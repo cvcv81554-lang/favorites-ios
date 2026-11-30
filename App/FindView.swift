@@ -44,6 +44,7 @@ struct FindView: View {
     @State private var nl = NLQuery()
     @State private var byAI = false
     @State private var aiTask: Task<Void, Never>?
+    @State private var history: [String] = []
 
     var body: some View {
         let nq = norm(q)
@@ -66,12 +67,20 @@ struct FindView: View {
             if !works.isEmpty { Section("الأعمال (\(works.count))") { ForEach(works.prefix(40)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
             if !studios.isEmpty { Section("الاستوديوهات") { ForEach(studios.prefix(20), id: \.self) { s in NavigationLink(value: Route.studio(s)) { Text(s) } } } }
             if !tags.isEmpty { Section("الوسوم") { ForEach(tags.prefix(20), id: \.self) { t in NavigationLink(value: Route.tag(t)) { Text("#\(t)") } } } }
+            if q.isEmpty && !history.isEmpty {
+                Section("عمليات البحث الأخيرة") {
+                    FlowLayout { ForEach(history, id: \.self) { h in Button { q = h } label: { Label(h, systemImage: "clock.arrow.circlepath").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
+                    Button("مسح السجل", role: .destructive) { history = []; try? model.store.setKV("search_hist", .array([])) }.font(Theme.font(12))
+                }
+            }
             if q.isEmpty { Section { Text("اكتب اسمًا أو عملًا أو استوديو أو وسمًا… أو صف ما تريد: «شقراء برازيلية بين 20 و25 تقييمها 4 فما فوق».").foregroundStyle(Theme.muted) } }
             else if perf.isEmpty && works.isEmpty && studios.isEmpty && tags.isEmpty { Text("لا نتائج").foregroundStyle(Theme.muted) }
         }
         .navigationTitle("بحث")
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "اسم، عمل، استوديو… أو وصف")
         .onChange(of: q) { _, v in update(v) }
+        .onSubmit(of: .search) { remember(q) }
+        .onAppear { history = (model.store.kv("search_hist")?.array ?? []).compactMap { $0.string } }
     }
 
     func performers(_ nq: String, _ nlMode: Bool) -> [Performer] {
@@ -97,6 +106,13 @@ struct FindView: View {
     func tagsFound(_ nq: String, _ nlMode: Bool) -> [String] {
         if nlMode || nq.isEmpty { return [] }
         return Array(Set(model.works.flatMap { $0.tg }.filter { norm($0).contains(nq) })).sorted()
+    }
+
+    /// سجل البحث على جهازك فقط (آخر 12).
+    func remember(_ v: String) {
+        let t = v.trimmingCharacters(in: .whitespaces); guard t.count >= 2 else { return }
+        history = [t] + history.filter { $0 != t }.prefix(11)
+        try? model.store.setKV("search_hist", .array(history.map { .string($0) }))
     }
 
     func update(_ v: String) {

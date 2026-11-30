@@ -93,6 +93,8 @@ struct StudioView: View {
     @State private var tab = 0
     @State private var sorting = false
     @State private var viewing: StudioViewing?
+    @State private var onlyP: String?
+    @State private var shuffleSeed = 0
 
     var visible: [StudioImg] {
         let ids = Set(model.performers.filter { !$0.isMinor }.map(\.id))
@@ -100,9 +102,23 @@ struct StudioView: View {
     }
 
     var body: some View {
-        let all = visible
-        let shown: [StudioImg] = tab == 0 ? all.filter { !$0.seen } : tab == 1 ? all : all.filter(\.like)
+        let all = visible.filter { onlyP == nil || $0.pid == onlyP }
+        let base: [StudioImg] = tab == 0 ? all.filter { !$0.seen } : tab == 1 ? all : all.filter(\.like)
+        var rng = SeededRandom(seed: UInt64(shuffleSeed))
+        let shown = shuffleSeed == 0 ? base : base.shuffled(using: &rng)
         VStack(spacing: 0) {
+            ChipRow {
+                Menu {
+                    Button("كل الممثلات") { onlyP = nil }
+                    let pl = performersWithPhotos
+                    ForEach(pl.indices, id: \.self) { i in Button("\(pl[i].0.name) (\(pl[i].1))") { onlyP = pl[i].0.id } }
+                } label: {
+                    Label(onlyP.flatMap { model.performer($0)?.name } ?? "كل الممثلات", systemImage: "person.crop.circle").font(Theme.font(13))
+                        .padding(.horizontal, 12).padding(.vertical, 6).background(onlyP == nil ? Theme.surface : Theme.gold.opacity(0.22), in: Capsule())
+                }
+                Chip(text: shuffleSeed == 0 ? "ترتيب: الأحدث" : "ترتيب: عشوائي", on: shuffleSeed != 0) { shuffleSeed = shuffleSeed == 0 ? Int.random(in: 1...999_999) : 0 }
+                Text("\(shown.count) صورة").font(Theme.font(12)).foregroundStyle(Theme.muted)
+            }
             Picker("", selection: $tab) { Text("جديد (\(all.filter { !$0.seen }.count))").tag(0); Text("الكل").tag(1); Text("المفضلة").tag(2); Text("الألبومات").tag(3) }.pickerStyle(.segmented).padding(16)
             if tab == 3 { albums(all) } else { grid(shown) }
         }
@@ -135,6 +151,13 @@ struct StudioView: View {
         Button("إضافة لصورها") { addToPerformer(x) }
         Button("إخفاء", role: .destructive) { hide(x.id) }
     }
+    /// ممثلات لهن صور في الاستديو (للفلتر) مع العدد.
+    var performersWithPhotos: [(Performer, Int)] {
+        var c: [String: Int] = [:]
+        for x in visible { c[x.pid, default: 0] += 1 }
+        return c.compactMap { k, v in model.performer(k).map { ($0, v) } }.sorted { $0.1 > $1.1 }
+    }
+
     func open(_ x: StudioImg, in l: [StudioImg]) {
         let items = Array(l.prefix(600))
         viewing = StudioViewing(items: items, start: items.firstIndex { $0.id == x.id } ?? 0)
