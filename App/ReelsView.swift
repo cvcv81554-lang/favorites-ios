@@ -64,6 +64,45 @@ final class ReelsState {
     var good = Set<String>()
     var alt: [String: String] = [:]
     private var probing = Set<String>()
+    /// مرشحات الاكتشاف الظاهرة في المقاطع (معرّف الممثلة المؤقت ⇒ المرشحة).
+    var candById: [String: RecCand] = [:]
+
+    /// إعلانات مرشحات الاكتشاف (تطابق 70٪+) من ThePornDB — ذاكرة 3 أيام. بوابة +18 قبل أي طلب.
+    @MainActor func candidateReels(_ m: AppModel) async -> [Reel] {
+        let st = m.discover
+        if st.pool.isEmpty { st.load(m.store) }
+        let ranked = rankRecs(st.pool.filter(\.adult), m.performers, hidden: st.hidden)
+        let scored = scoreCandidates(ranked, feats: st.candFeats, profile: m.tasteProfile(), feedback: st.feedback).filter { $0.match >= minTasteMatch }.prefix(12)
+        var cache = m.store.kv("cand_reels")?.object ?? [:]
+        let now = Date().timeIntervalSince1970
+        var out: [Reel] = []
+        for s in scored {
+            var works: [JSONObject] = []
+            if let e = cache[s.id]?.object, now - (e["t"]?.number ?? 0) < 3 * 86400 {
+                works = (e["w"]?.array ?? []).compactMap { $0.object }
+            } else {
+                var tid: String? = s.id.hasPrefix("tp:") ? String(s.id.dropFirst(3)) : nil
+                if tid == nil, let l = try? await TPDB.search(s.c.name) {
+                    tid = l.first { norm($0.name) == norm(s.c.name) && (s.c.birth.isEmpty || $0.birth.isEmpty || $0.birth == s.c.birth) }?.id
+                }
+                if let t = tid, let w = try? await TPDB.scenes(t, maxPages: 1) { works = Array(w.filter { !($0["tr"]?.text ?? "").isEmpty }.prefix(6)) }
+                cache[s.id] = ["t": .double(now), "w": .array(works.map { .object($0) })]
+            }
+            let photos: [JSONValue] = s.c.image.isEmpty ? [] : [.string(s.c.image)]
+            let p = Performer(["id": .string("cand:\(s.id)"), "name": .string(s.c.name), "birth": .string(s.c.birth), "photos": .array(photos)])
+            if p.isMinor { continue }
+            candById[p.id] = s.c
+            for w in works.prefix(2) {
+                var g = FavCore.WorkGroup(key: "cand:\(s.id):\(wKeyOf(w))")
+                g.t = w["t"]?.text ?? ""; g.s = w["s"]?.text ?? ""; g.p = w["p"]?.text ?? ""; g.tr = w["tr"]?.text ?? ""; g.d = w["d"]?.text ?? ""; g.du = w["du"]?.int ?? 0
+                g.who = [p]
+                if !hostUsable(hosts, g.tr) { continue }
+                out.append(Reel(g: g, url: g.tr, why: "✦ مقترحة لك · تطابق \(Int((s.match * 100).rounded()))٪", explore: true, src: "اكتشاف"))
+            }
+        }
+        try? m.store.setKV("cand_reels", .object(cache))
+        return out.shuffled()
+    }
 
     /// ما يُعرض: كل المقاطع ما عدا التي فشل فحصها.
     var visible: [Reel] { feed.filter { !bad.contains($0.id) } }
@@ -174,6 +213,20 @@ final class ReelsState {
         msg = "فحص المقاطع…"
         await probeAhead(m, from: nil, n: 8)
         msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash." : ""
+        // تبويب «لك»: إعلانات مرشحات تطابق ذوقك تُدمج بعد أول المقاطع (واحد كل 5)
+        if !favs && focus == nil {
+            Task { @MainActor in
+                let cr = await self.candidateReels(m)
+                guard !cr.isEmpty else { return }
+                var out = Array(self.feed.prefix(4)), rest = Array(self.feed.dropFirst(4)), j = 0
+                var k = 0
+                while !rest.isEmpty || j < cr.count {
+                    if !rest.isEmpty { out.append(rest.removeFirst()); k += 1 }
+                    if (k % 5 == 0 || rest.isEmpty) && j < cr.count { out.append(cr[j]); j += 1 }
+                }
+                self.feed = out
+            }
+        }
         if cfg.prefetch { Task.detached { [feed = feed, cfg = cfg] in for r in feed.prefix(min(cfg.count, 20)) where !r.g.key.hasPrefix("stash:") && !r.g.key.hasPrefix("emb:") { _ = await ClipCache.download(r.url) }; ClipCache.prune(limitGB: cfg.gb) } }
     }
 
@@ -329,7 +382,7 @@ struct ReelPage: View {
                     side(liked ? "heart.fill" : "heart", liked ? Theme.rose : .white, "إعجاب") { toggleLike() }
                     side(saved ? "bookmark.fill" : "bookmark", saved ? Theme.gold : .white, "حفظ") { model.reelSig = toggleSave(model.reelSig, g); model.saveReelSig() }
                     if reel.len > 0 || reel.full { side("play.rectangle.fill", Theme.gold, "كاملًا") { model.reelSig = recordAction(model.reelSig, g, "full"); model.saveReelSig(); player?.pause(); onFull() } }
-                    else if !g.key.hasPrefix("stash:") && !g.key.hasPrefix("emb:") { NavigationLink(value: Route.work(g.key)) { sideLabel("note.text", .white, "العمل") } }
+                    else if !g.key.hasPrefix("stash:") && !g.key.hasPrefix("emb:") && !g.key.hasPrefix("cand:") { NavigationLink(value: Route.work(g.key)) { sideLabel("note.text", .white, "العمل") } }
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 54)
@@ -340,7 +393,7 @@ struct ReelPage: View {
     func avatar(_ p: Performer) -> some View {
         ZStack(alignment: .bottom) {
             Button { openProfile() } label: { Avatar(p: p, size: 48).overlay(Circle().stroke(.white, lineWidth: 1.5)) }
-            if !(model.performer(p.id)?.fav ?? true) {
+            if st.candById[p.id] != nil || !(model.performer(p.id)?.fav ?? true) {
                 Button { follow(p) } label: { Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 20, height: 20).background(Theme.rose, in: Circle()) }.offset(y: 10)
             }
         }
@@ -419,6 +472,12 @@ struct ReelPage: View {
         onFocus("pf", p.id, p.name)
     }
     func follow(_ p: Performer) {
+        if let c = st.candById[p.id] {
+            Haptic.success()
+            model.reelSig = recordAction(model.reelSig, g, "follow"); model.saveReelSig()
+            Task { model.toast = await model.addCandidate(c, feats: model.discover.candFeats[c.id] ?? [:]); st.candById[p.id] = nil }
+            return
+        }
         guard let cur = model.performer(p.id) else { return }
         if model.save(cur.with(["fav": true])) { model.reelSig = recordAction(model.reelSig, g, "follow"); model.saveReelSig(); model.toast = "أُضيفت \(p.name) لمفضلاتك ⭐" }
     }

@@ -5,6 +5,9 @@ import FavCore
 struct ToolsView: View {
     var body: some View {
         List {
+            NavigationLink(value: Route.topList) { Label("ترتيبي", systemImage: "list.number") }
+            NavigationLink(value: Route.compare([])) { Label("مقارنة جنبًا إلى جنب", systemImage: "rectangle.split.3x1") }
+            NavigationLink { DuplicatesView() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
             NavigationLink { DuelView() } label: { Label("المواجهة (Elo)", systemImage: "bolt.fill") }
             NavigationLink { TiersView() } label: { Label("المستويات S·A·B·C·D", systemImage: "list.number") }
             NavigationLink { RatingSessionView() } label: { Label("جلسة تقييم", systemImage: "star.leadinghalf.filled") }

@@ -1,0 +1,246 @@
+import SwiftUI
+import FavCore
+
+// MARK: - أشبهها
+
+/// ممثلات يشبهن ممثلة بعينها (خصائص موثّقة): من مرشحات الاكتشاف، ومن مكتبتك، وبحث جديد في StashDB انطلاقًا منها.
+struct SimilarView: View {
+    @Environment(AppModel.self) private var model
+    let id: String
+    @State private var extra: [RecCand] = []
+    @State private var extraAttrs: [String: Features] = [:]
+    @State private var loading = false
+    @State private var msg = ""
+
+    struct SimItem: Identifiable { let id: String; let name: String; let image: String; let sub: String; let s: PairSimilarity; let route: Route }
+
+    func newItems(_ p: Performer, _ f: Features) -> [SimItem] {
+        let st = model.discover
+        let names = Set(model.performers.map { norm($0.name) })
+        var seen = Set<String>()
+        var cands: [(RecCand, Features)] = []
+        for c in st.pool + extra where c.adult && !st.hidden.contains(c.id) && !names.contains(norm(c.name)) && seen.insert(c.id).inserted {
+            if let cf = st.candFeats[c.id] ?? extraAttrs[c.id] { cands.append((c, cf)) }
+        }
+        return mostSimilar(to: f, among: cands, limit: 40).map { x in
+            SimItem(id: x.0.id, name: x.0.name, image: x.0.image, sub: [x.0.age.map { "\($0) سنة" } ?? "", x.0.country].filter { !$0.isEmpty }.joined(separator: " · "), s: x.1, route: .candidate(x.0))
+        }
+    }
+    func mineItems(_ p: Performer, _ f: Features) -> [SimItem] {
+        var l: [(Performer, Features)] = []
+        for q in model.performers where q.id != p.id { if let qf = model.feats[q.id] { l.append((q, qf)) } }
+        return mostSimilar(to: f, among: l, limit: 20).map { x in SimItem(id: x.0.id, name: x.0.name, image: x.0.cover, sub: x.0.country, s: x.1, route: .performer(x.0.id)) }
+    }
+
+    var body: some View {
+        if let p = model.performer(id) {
+            let f = model.feats[p.id] ?? [:]
+            let newOnes = newItems(p, f)
+            let mine = mineItems(p, f)
+            List {
+                Section {
+                    HStack { Avatar(p: p, size: 54); VStack(alignment: .leading) { Text("يشبهن \(p.name)").font(Theme.font(17, .bold)); Text("من خصائصها الموثّقة (الشعر، العرق، العيون، الطول، العمر، القوام…) — تطابق 70٪ فأكثر").font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
+                    if f.isEmpty { Text("لا بيانات وصفية لها بعد — افتح ملفها ← ⋯ ← «تحديث من المصدرين».").foregroundStyle(Theme.gold) }
+                    if !p.stashIds.isEmpty {
+                        Button { Task { await search(p) } } label: { loading ? AnyView(HStack { ProgressView(); Text(msg) }) : AnyView(Label("ابحث عن المزيد انطلاقًا منها", systemImage: "sparkle.magnifyingglass")) }.disabled(loading || f.isEmpty)
+                    }
+                }
+                Section("جديدات يشبهنها (\(newOnes.count))") {
+                    ForEach(newOnes) { x in NavigationLink(value: x.route) { simRow(image: x.image, name: x.name, sub: x.sub, s: x.s) } }
+                    if newOnes.isEmpty && !f.isEmpty { Text("لا أحد بعد — اضغط «ابحث عن المزيد».").foregroundStyle(Theme.muted) }
+                }
+                Section("في مكتبتك (\(mine.count))") {
+                    ForEach(mine) { x in NavigationLink(value: x.route) { simRow(image: x.image, name: x.name, sub: x.sub, s: x.s) } }
+                }
+            }
+            .navigationTitle("أشبهها")
+        }
+    }
+
+    func simRow(image: String, name: String, sub: String, s: PairSimilarity) -> some View {
+        HStack(spacing: 12) {
+            Group { if image.isEmpty { Theme.surface } else { PhotoView(ref: image) } }.frame(width: 54, height: 70).clipShape(RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(Theme.font(15, .semibold))
+                if !sub.isEmpty { Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
+                Text(s.same.prefix(3).joined(separator: " · ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(2)
+            }
+            Spacer()
+            Text("\(Int((s.match * 100).rounded()))٪").font(Theme.font(16, .bold)).foregroundStyle(Theme.ok)
+        }
+    }
+
+    /// من عملن معها + من بلدها في StashDB، مع خصائصهن (بوابة +18 داخل الجلب). تُضاف أيضًا لمرشحات الاكتشاف.
+    @MainActor func search(_ p: Performer) async {
+        guard let sid = p.stashIds.first else { return }
+        loading = true; defer { loading = false }
+        do {
+            let got = try await StashDB.recPoolFull(seeds: [(sid, 1)], countries: p.country.isEmpty ? [] : [p.country.uppercased()]) { m in Task { @MainActor in msg = m } }
+            extra = got.cands.filter(\.adult)
+            extraAttrs = got.attrs.mapValues { featuresOf($0) }
+            let st = model.discover
+            var cache = model.store.kv("cand_attrs")?.object ?? [:]
+            for (k, v) in got.attrs { cache[k] = .object(v) }
+            for c in extra where !st.pool.contains(where: { $0.id == c.id }) { st.pool.append(c) }
+            try? model.store.setKV("cand_attrs", .object(cache))
+            try? model.store.setKV("rec_pool", .array(st.pool.map(\.json)))
+            st.candFeats.merge(extraAttrs) { a, _ in a }
+        } catch { msg = error.localizedDescription }
+    }
+}
+
+// MARK: - ترتيبي
+
+/// ترتيبك الشخصي لمفضلاتك (بالسحب) مع حركة كل واحدة منذ آخر شهر.
+struct TopListView: View {
+    @Environment(AppModel.self) private var model
+    @State private var ids: [String] = []
+    @State private var adding = false
+    var body: some View {
+        let before = (model.store.kv("my_rank_snap")?["ids"]?.array ?? []).compactMap { $0.string }
+        let moves = rankMovement(current: ids, before: before)
+        List {
+            Section { Text("اسحب لإعادة الترتيب. يُحفظ تلقائيًا، وتظهر حركة كل واحدة منذ بداية الشهر.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            ForEach(Array(ids.enumerated()), id: \.element) { e in
+                if let p = model.performer(e.element) {
+                    HStack(spacing: 12) {
+                        Text("\(e.offset + 1)").font(Theme.font(e.offset < 3 ? 22 : 16, .heavy)).foregroundStyle(e.offset < 3 ? Theme.gold : Theme.muted).frame(width: 34)
+                        PhotoView(ref: p.cover).frame(width: 48, height: 62).clipShape(RoundedRectangle(cornerRadius: 8))
+                        VStack(alignment: .leading) { Text(p.name).font(Theme.font(15, .semibold)); if p.rating > 0 { Stars(value: p.rating, size: 9) } }
+                        Spacer()
+                        movement(moves[p.id] ?? nil, isNew: moves[p.id] != nil && moves[p.id]! == nil)
+                    }
+                    .swipeActions { Button("إزالة", role: .destructive) { ids.removeAll { $0 == p.id }; save() } }
+                }
+            }
+            .onMove { ids.move(fromOffsets: $0, toOffset: $1); save(); Haptic.tap() }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("ترتيبي (\(ids.count))")
+        .toolbar { Button { adding = true } label: { Image(systemName: "plus") } }
+        .sheet(isPresented: $adding) { NavigationStack { pickList } }
+        .onAppear { load() }
+    }
+    @ViewBuilder func movement(_ m: Int?, isNew: Bool) -> some View {
+        if isNew { Text("جديدة").font(Theme.font(11, .bold)).foregroundStyle(Theme.gold) }
+        else if let m, m != 0 { Label("\(abs(m))", systemImage: m > 0 ? "arrow.up" : "arrow.down").font(Theme.font(12, .bold)).foregroundStyle(m > 0 ? Theme.ok : Theme.rose) }
+        else { Text("—").foregroundStyle(Theme.muted) }
+    }
+    var pickList: some View {
+        List(model.performers.filter { !ids.contains($0.id) && ($0.fav || $0.rating >= 3.5) }.sorted { $0.rating > $1.rating }) { p in
+            Button { ids.append(p.id); save() } label: { PerformerRow(p: p) }.buttonStyle(.plain)
+        }.navigationTitle("أضف لترتيبك").toolbar { Button("تم") { adding = false } }
+    }
+    func load() {
+        ids = (model.store.kv("my_rank")?.array ?? []).compactMap { $0.string }.filter { model.performer($0) != nil }
+        if ids.isEmpty { ids = model.performers.filter { $0.fav || $0.rating >= 4 }.sorted { $0.rating != $1.rating ? $0.rating > $1.rating : $0.elo > $1.elo }.prefix(20).map(\.id); save() }
+        // لقطة شهرية للمقارنة
+        let month = String(todayStr().prefix(7))
+        if model.store.kv("my_rank_snap")?["m"]?.string != month {
+            try? model.store.setKV("my_rank_snap", ["m": .string(month), "ids": .array(ids.map { .string($0) })])
+        }
+    }
+    func save() { try? model.store.setKV("my_rank", .array(ids.map { .string($0) })) }
+}
+
+extension AppModel {
+    /// ترتيبها في «ترتيبي» (1 = الأولى) أو nil.
+    func myRank(_ id: String) -> Int? { (store.kv("my_rank")?.array ?? []).firstIndex { $0.string == id }.map { $0 + 1 } }
+}
+
+// MARK: - مقارنة
+
+/// مقارنة جنبًا إلى جنب (حتى 3): الخصائص، التقييم، الأعمال، المشاهدة، ونسبة التشابه بينهن.
+struct CompareView: View {
+    @Environment(AppModel.self) private var model
+    @State var ids: [String]
+    @State private var picking = false
+    var body: some View {
+        let ps = ids.compactMap { model.performer($0) }
+        ScrollView {
+            VStack(spacing: 14) {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(ps) { p in
+                        VStack(spacing: 6) {
+                            NavigationLink(value: Route.performer(p.id)) { PosterCard(p: p, width: nil, height: 180) }.buttonStyle(.plain)
+                            Button { ids.removeAll { $0 == p.id } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
+                        }
+                    }
+                    if ps.count < 3 {
+                        Button { picking = true } label: { VStack { Image(systemName: "plus").font(.system(size: 26)); Text("أضف").font(Theme.font(12)) }.frame(maxWidth: .infinity).frame(height: 180).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.plain)
+                    }
+                }
+                if ps.count >= 2 {
+                    Card {
+                        Text("التشابه").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold)
+                        ForEach(0..<ps.count, id: \.self) { i in
+                            ForEach((i + 1)..<ps.count, id: \.self) { j in
+                                let s = pairSimilarity(model.feats[ps[i].id] ?? [:], model.feats[ps[j].id] ?? [:])
+                                HStack { Text("\(ps[i].name) ↔ \(ps[j].name)").font(Theme.font(13)); Spacer(); Text(s.evidence == 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(14, .bold)).foregroundStyle(Theme.ok) }
+                            }
+                        }
+                    }
+                }
+                ForEach(rows(ps)) { r in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(r.title).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        HStack(alignment: .top, spacing: 10) {
+                            ForEach(Array(r.values.enumerated()), id: \.offset) { v in
+                                Text(v.element.isEmpty ? "—" : v.element).font(Theme.font(14, .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                                    .foregroundStyle(best(r, v.offset) ? Theme.gold : .primary)
+                            }
+                            if ps.count < 3 { Spacer().frame(maxWidth: .infinity) }
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    Divider().opacity(0.3)
+                }
+            }.padding(16)
+        }
+        .background(Theme.bg).navigationTitle("مقارنة")
+        .sheet(isPresented: $picking) {
+            NavigationStack {
+                List(model.performers.filter { !ids.contains($0.id) }.sorted { $0.name < $1.name }) { p in Button { ids.append(p.id); picking = false } label: { PerformerRow(p: p) }.buttonStyle(.plain) }
+                    .navigationTitle("اختر ممثلة")
+            }
+        }
+    }
+    struct Row: Identifiable { let title: String; let values: [String]; let higherBetter: Bool; var id: String { title } }
+    /// الصفوف: العنوان، القيم، وهل الأعلى أفضل (يُميَّز بالذهبي).
+    func rows(_ ps: [Performer]) -> [Row] {
+        func f(_ p: Performer, _ k: String) -> String {
+            guard let v = model.feats[p.id]?[k] else { return "" }
+            if let s = v.str { return attrLabel(k, s) }
+            if let n = v.num { return "\(Int(n))" }
+            return ""
+        }
+        let ws = model.works
+        func seen(_ p: Performer) -> Int { ws.filter { g in g.seen && g.who.contains { $0.id == p.id } }.count }
+        func topStudio(_ p: Performer) -> String { var c: [String: Int] = [:]; for w in p.works { let s = w["s"]?.text ?? ""; if !s.isEmpty { c[s, default: 0] += 1 } }; return c.max { $0.value < $1.value }?.key ?? "" }
+        func r(_ t: String, _ v: [String], _ hb: Bool = false) -> Row { Row(title: t, values: v, higherBetter: hb) }
+        return [
+            r("تقييمك", ps.map { $0.rating > 0 ? String(format: "%.1f ★", $0.rating) : "" }, true),
+            r("ترتيبي", ps.map { p in model.myRank(p.id).map { "#\($0)" } ?? "" }),
+            r("العمر", ps.map { p in p.age.map { "\($0)" } ?? "" }),
+            r("البلد", ps.map { $0.country }),
+            r("الطول (سم)", ps.map { f($0, "height") }),
+            r("الشعر", ps.map { f($0, "hair_color") }),
+            r("العيون", ps.map { f($0, "eye_color") }),
+            r("العرق", ps.map { f($0, "ethnicity") }),
+            r("الصدر", ps.map { f($0, "breast_type") }),
+            r("الوشوم", ps.map { f($0, "tattoos") }),
+            r("بدأت", ps.map { f($0, "career_start_year") }),
+            r("الأعمال", ps.map { "\($0.works.count)" }, true),
+            r("شاهدت لها", ps.map { "\(seen($0))" }, true),
+            r("المواجهات (Elo)", ps.map { $0.raw["elo"] == nil ? "" : "\(Int($0.elo))" }, true),
+            r("أكثر استوديو", ps.map { topStudio($0) }),
+            r("زياراتك لملفها", ps.map { "\($0.views)" }, true),
+        ]
+    }
+    func best(_ r: Row, _ i: Int) -> Bool {
+        guard r.higherBetter else { return false }
+        let nums = r.values.map { Double($0.filter { $0.isNumber || $0 == "." }) ?? -1 }
+        guard let m = nums.max(), m > 0, nums.filter({ $0 == m }).count == 1 else { return false }
+        return nums[i] == m
+    }
+}

@@ -10,13 +10,14 @@ struct LibraryView: View {
     @State private var list: String?
     @State private var smart: Smart?
     @State private var grid = true
+    @AppStorage("lib_cols") private var cols = 2
     @State private var selecting = false
     @State private var selected = Set<String>()
     @State private var adding = false
     @State private var manageLists = false
     @State private var confirmDelete = false
 
-    enum Sort: String, CaseIterable, Identifiable { case recent = "آخر تعديل", rating = "التقييم", name = "الاسم", added = "المضافة حديثًا", works = "عدد الأعمال", youngest = "الأصغر", elo = "المواجهات"; var id: String { rawValue } }
+    enum Sort: String, CaseIterable, Identifiable { case recent = "آخر تعديل", rating = "التقييم", name = "الاسم", added = "المضافة حديثًا", works = "عدد الأعمال", youngest = "الأصغر", elo = "المواجهات", rank = "ترتيبي"; var id: String { rawValue } }
     enum Smart: String, CaseIterable, Identifiable {
         case top = "4.5+", unrated = "بلا تقييم", unseen = "لها أعمال لم أشاهدها", upcoming = "لها جديد قادم", recent30 = "أُضيفت خلال 30 يومًا", nophoto = "بلا صور", noworks = "بلا أعمال", nobirth = "بلا تاريخ ميلاد", bday = "عيد ميلادها هذا الشهر", unlinked = "غير مرتبطة بمصدر"
         var id: String { rawValue }
@@ -55,6 +56,9 @@ struct LibraryView: View {
         case .works: l.sort { $0.works.count > $1.works.count }
         case .youngest: l.sort { $0.birth > $1.birth }
         case .elo: l.sort { $0.elo > $1.elo }
+        case .rank:
+            let r = Dictionary((model.store.kv("my_rank")?.array ?? []).enumerated().compactMap { e in e.element.string.map { ($0, e.offset) } }, uniquingKeysWith: { a, _ in a })
+            l.sort { (r[$0.id] ?? 99_999) < (r[$1.id] ?? 99_999) }
         }
         return l
     }
@@ -67,8 +71,8 @@ struct LibraryView: View {
                 if model.performers.isEmpty {
                     EmptyStateView(icon: "person.2", title: "لا ممثلات بعد", message: "أضف ممثلة (+) أو استورد نسختك الاحتياطية من «المزيد».").frame(height: 380)
                 } else if grid {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 14) {
-                        ForEach(items) { p in cell(p) { PerformerCard(p: p) } }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols == 3 ? 8 : 12), count: cols), spacing: cols == 3 ? 10 : 14) {
+                        ForEach(items) { p in cell(p) { PerformerCard(p: p, compact: cols == 3) } }
                     }.padding(.horizontal, 16)
                 } else {
                     LazyVStack(spacing: 8) { ForEach(items) { p in cell(p) { PerformerRow(p: p) } } }.padding(.horizontal, 16)
@@ -87,6 +91,7 @@ struct LibraryView: View {
                 Menu {
                     Picker("الترتيب", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
                     Button(grid ? "عرض قائمة" : "عرض شبكة") { grid.toggle() }
+                    if grid { Button(cols == 2 ? "شبكة أكثف (3 أعمدة)" : "شبكة أكبر (عمودان)") { withAnimation { cols = cols == 2 ? 3 : 2 } } }
                     Button("القوائم…") { manageLists = true }
                     NavigationLink { DuplicatesView() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
                 } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
@@ -155,8 +160,9 @@ struct LibraryView: View {
 
 struct PerformerCard: View {
     let p: Performer
+    var compact = false
     var body: some View {
-        PosterCard(p: p, width: nil, height: 236, caption: [p.age.map { "\($0)" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty)
+        PosterCard(p: p, width: nil, height: compact ? 170 : 236, caption: [p.age.map { "\($0)" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty)
     }
 }
 

@@ -39,6 +39,9 @@ struct HomeView: View {
                     StatTile(value: "\(ws.count)", label: "عمل"); StatTile(value: "\(ws.filter { $0.isUpcoming() }.count)", label: "قادم")
                 }.padding(.horizontal, 16)
                 shortcuts
+                newsCard
+                suggestions
+                PerformerShelf(title: "ترتيبي", items: myTop) { p in model.myRank(p.id).map { "#\($0)" } }
                 insightCard
                 PerformerShelf(title: "تابعت مؤخرًا", items: recent(ps))
                 PerformerShelf(title: "الأعلى تقييمًا", items: ps.filter { $0.rating > 0 }.sorted { $0.rating > $1.rating })
@@ -59,6 +62,42 @@ struct HomeView: View {
         .toolbar {
             NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }
             NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }
+        }
+    }
+
+    var myTop: [Performer] { (model.store.kv("my_rank")?.array ?? []).compactMap { $0.string.flatMap { model.performer($0) } }.prefix(15).map { $0 } }
+
+    /// آخر 3 أخبار عن ممثلاتك.
+    @ViewBuilder var newsCard: some View {
+        let log = (model.store.kv("news_log")?.array ?? []).compactMap { $0.object }
+        let items = Array(newsFeed(lib: model.performers, log: log).filter { $0.date <= todayStr() }.prefix(3))
+        if !items.isEmpty {
+            NavigationLink(value: Route.news) {
+                Card {
+                    HStack { Label("آخر الأخبار", systemImage: "newspaper.fill").font(Theme.font(16, .bold)).foregroundStyle(Theme.gold); Spacer(); Image(systemName: "chevron.left").font(.system(size: 12)).foregroundStyle(Theme.muted) }
+                    ForEach(items) { n in
+                        HStack(spacing: 10) {
+                            PhotoView(ref: n.image).frame(width: 34, height: 34).clipShape(Circle())
+                            VStack(alignment: .leading, spacing: 1) { Text(n.name).font(Theme.font(13, .bold)); Text(n.text).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1) }
+                        }
+                    }
+                }
+            }.buttonStyle(.plain).padding(.horizontal, 16)
+        }
+    }
+
+    /// مقترحات اليوم (تطابق 70٪+) من الاكتشاف.
+    @ViewBuilder var suggestions: some View {
+        let st = model.discover
+        let scored = scoreCandidates(rankRecs(st.pool, model.performers, hidden: st.hidden), feats: st.candFeats, profile: model.tasteProfile(), feedback: st.feedback)
+            .filter { $0.match >= minTasteMatch }.sorted { $0.match > $1.match }
+        if !scored.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack { Text("مقترحات لك").font(Theme.font(19, .bold)); Spacer(); Text("تطابق 70٪+").font(Theme.font(12)).foregroundStyle(Theme.muted) }.padding(.horizontal, 16)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) { ForEach(scored.prefix(12)) { s in NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(.plain) } }.padding(.horizontal, 16)
+                }
+            }
         }
     }
 
@@ -101,6 +140,8 @@ struct HomeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 link("آخر الأخبار", "newspaper.fill", .news)
+                link("ترتيبي", "list.number", .topList)
+                link("مقارنة", "rectangle.split.3x1", .compare([]))
                 link("18–21", "sparkles", .young)
                 link("مقاطع", "play.rectangle.fill", .reels)
                 link("يومياتي", "calendar", .journal)

@@ -84,6 +84,7 @@ struct PerformerShelf: View {
 
 /// صف عمل في القوائم.
 struct WorkRow: View {
+    @Environment(AppModel.self) private var model
     let g: FavCore.WorkGroup
     var meta: String {
         var parts: [String] = [g.who.prefix(2).map { $0.name }.joined(separator: "، "), g.s]
@@ -106,6 +107,15 @@ struct WorkRow: View {
             }
         }
         .padding(.vertical, 3)
+        .contextMenu {
+            Button { apply { w in if g.seen { w["w"] = nil; w["wd"] = nil } else { w["w"] = 1; w["wd"] = .string(todayStr()); w["q"] = nil } } } label: { Label(g.seen ? "إلغاء المشاهدة" : "شاهدته اليوم", systemImage: g.seen ? "eye.slash" : "checkmark.circle") }
+            if !g.seen { Button { apply { w in w["q"] = g.q ? nil : .int(1) } } label: { Label(g.q ? "إزالة من «للمشاهدة»" : "أضف إلى «للمشاهدة»", systemImage: "bookmark") } }
+            Menu { ForEach([5, 4, 3, 2, 1], id: \.self) { v in Button(String(repeating: "★", count: v)) { apply { w in w["r"] = .int(Int64(v)) } } }; Button("بلا تقييم") { apply { w in w["r"] = nil } } } label: { Label("قيّم العمل", systemImage: "star") }
+        }
+    }
+    func apply(_ fn: (inout JSONObject) -> Void) {
+        Haptic.tap()
+        model.save(applyToGroup(g, in: Dictionary(uniqueKeysWithValues: model.performers.map { ($0.id, $0) }), fn))
     }
 }
 
@@ -155,7 +165,7 @@ struct StatTile: View {
 enum Route: Hashable {
     case performer(String), work(String), candidate(RecCand), studio(String), tag(String)
     case journal, stats, tools, find, reels, network, stash, missing(String?), faces, facesAlbum(String), intelligence, sources(String?), link(String)
-    case news, young
+    case news, young, topList, similar(String), compare([String])
 }
 
 /// وجهات التنقل الموحدة.
@@ -170,6 +180,9 @@ struct RouteDestinations: ViewModifier {
             case .tag(let t): FilteredWorksView(title: "#\(t)", filter: { $0.tg.contains { norm($0) == norm(t) } })
             case .journal: JournalView()
             case .news: NewsView()
+            case .topList: TopListView()
+            case .similar(let id): SimilarView(id: id)
+            case .compare(let ids): CompareView(ids: ids)
             case .young: YoungView()
             case .stats: StatsView()
             case .tools: ToolsView()
