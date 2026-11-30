@@ -53,7 +53,11 @@ struct WorksView: View {
         .background(Theme.bg)
         .navigationTitle("الأعمال")
         .searchable(text: $query, prompt: "عنوان، استوديو، ممثلة، وسم…")
+        .refreshable { model.toast = await model.refreshAllWorks(link: true) }
         .toolbar {
+            Button { Task { model.toast = await model.refreshAllWorks(link: true) } } label: {
+                model.worksUpdating ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.triangle.2.circlepath"))
+            }.disabled(model.worksUpdating)
             Button { evening = true } label: { Image(systemName: "moon.stars.fill") }
             Button(selecting ? "تم" : "تحديد") { selecting.toggle(); selected = [] }
         }

@@ -154,19 +154,34 @@ public enum StashDB {
 
     /// مرشحات الاقتراحات: «عملت مع» بذورك، «وجوه جديدة»، «من بلدانك». القاصر يُستبعد مبكرًا.
     public static func recPool(seeds: [(String, Double)], countries: [String], progress: ((String) -> Void)? = nil) async throws -> [RecCand] {
-        let fields = "id name birth_date country gender career_start_year scene_count images{url width height}"
+        try await recPoolFull(seeds: seeds, countries: countries, progress: progress).cands
+    }
+
+    /// مثل recPool لكن يعيد أيضًا البيانات الوصفية الموثّقة لكل مرشحة (لتحليل الذوق دون طلب لكل واحدة).
+    public static func recPoolFull(seeds: [(String, Double)], countries: [String], now: Date = Date(), progress: ((String) -> Void)? = nil) async throws -> (cands: [RecCand], attrs: [String: JSONObject]) {
+        var fields = perfFull
         var byId: [String: RecCand] = [:]
+        var attrs: [String: JSONObject] = [:]
         func absorb(_ list: JSONValue?, seed: String? = nil, lane: String? = nil) {
             for p in (list?.array ?? []).compactMap({ $0.object }) {
                 if let g = p["gender"]?.string, g != "FEMALE" { continue }
-                if !adultOk(["birth": p["birth_date"] ?? .null]) { continue }
+                if !adultOk(["birth": p["birth_date"] ?? .null], now: now) { continue }   // بوابة +18 قبل أي استخدام
                 let id = p["id"]!.text
-                var c = byId[id] ?? RecCand(id: id, name: p["name"]?.text ?? "", birth: p["birth_date"]?.text ?? "", country: p["country"]?.text ?? "",
-                                            image: bestImage(p["images"]), careerStart: p["career_start_year"]?.int, scenes: p["scene_count"]?.int)
+                attrs[id] = p
+                if verifiedYoungAdult(p["birth_date"]?.text ?? "", now: now) != nil { byId[id, default: RecCand(id: id, name: p["name"]?.text ?? "")].lanes.insert("young") }
+                let old = byId[id]
+                var c = old.map { $0.birth.isEmpty ? RecCand(id: id, name: p["name"]?.text ?? "", birth: p["birth_date"]?.text ?? "", country: p["country"]?.text ?? "",
+                                                             image: bestImage(p["images"]), careerStart: p["career_start_year"]?.int, scenes: p["scene_count"]?.int) : $0 }
+                    ?? RecCand(id: id, name: p["name"]?.text ?? "", birth: p["birth_date"]?.text ?? "", country: p["country"]?.text ?? "",
+                               image: bestImage(p["images"]), careerStart: p["career_start_year"]?.int, scenes: p["scene_count"]?.int)
+                if let o = old { c.withSeeds.formUnion(o.withSeeds); c.lanes.formUnion(o.lanes) }
                 if let s = seed { c.withSeeds.insert(s) }; if let l = lane { c.lanes.insert(l) }
                 byId[id] = c
             }
         }
+        // الحقول الكاملة قد يرفضها الخادم ⇒ نعود للأساسية
+        do { _ = try await q("query{queryPerformers(input:{gender:FEMALE,per_page:1}){performers{\(fields)}}}") }
+        catch let e as SourceError { if e.status == 401 || e.status == 403 { throw e }; fields = perfBasic }
         for (i, s) in seeds.enumerated() {
             progress?("تحليل مكتبتك… \(i + 1)/\(seeds.count)")
             do { absorb(try await q("query($id:ID!){queryPerformers(input:{performed_with:$id,gender:FEMALE,sort:SHARED_SCENE_COUNT,direction:DESC,per_page:20}){performers{\(fields)}}}", ["id": .string(s.0)])["queryPerformers"]?["performers"], seed: s.0) }
@@ -174,14 +189,31 @@ public enum StashDB {
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
         progress?("وجوه جديدة…")
-        if let d = try? await q("query{queryPerformers(input:{gender:FEMALE,sort:DEBUT,direction:DESC,per_page:30}){performers{\(fields)}}}") { absorb(d["queryPerformers"]?["performers"], lane: "debut") }
+        for page in 1...2 {
+            if let d = try? await q("query($p:Int!){queryPerformers(input:{gender:FEMALE,sort:DEBUT,direction:DESC,page:$p,per_page:40}){performers{\(fields)}}}", ["p": .int(Int64(page))]) { absorb(d["queryPerformers"]?["performers"], lane: "debut") }
+        }
+        // 18–21: مواليد آخر 22 سنة (تاريخ كامل موثّق فقط بعد التحقق في absorb)
+        progress?("18–21…")
+        let t = ymd(now), since = String(format: "%04d-%02d-%02d", t.0 - 22, t.1, min(t.2, 28))
+        var gotYoung = false
+        for page in 1...3 {
+            guard let d = try? await q("query($d:String!,$p:Int!){queryPerformers(input:{gender:FEMALE,birthdate:{value:$d,modifier:GREATER_THAN},sort:DEBUT,direction:DESC,page:$p,per_page:40}){performers{\(fields)}}}",
+                                       ["d": .string(since), "p": .int(Int64(page))]) else { break }
+            let l = d["queryPerformers"]?["performers"]; absorb(l, lane: "young"); gotYoung = true
+            if (l?.array?.count ?? 0) < 40 { break }
+        }
+        if !gotYoung, let d = try? await q("query{queryPerformers(input:{gender:FEMALE,sort:BIRTHDATE,direction:DESC,per_page:60}){performers{\(fields)}}}") {
+            absorb(d["queryPerformers"]?["performers"], lane: "young")
+        }
         for c in countries.prefix(2) {
             progress?("من \(c)…")
             if let d = try? await q("query($c:String!){queryPerformers(input:{gender:FEMALE,country:{value:$c,modifier:EQUALS},sort:POPULARITY,direction:DESC,per_page:25}){performers{\(fields)}}}", ["c": .string(c)]) {
                 absorb(d["queryPerformers"]?["performers"], lane: "country")
             }
         }
-        return Array(byId.values)
+        // مسار young يُبقى فقط لمن تحقق عمرها 18–21 بتاريخ كامل
+        for (id, c) in byId where c.lanes.contains("young") && !c.young18to21 { byId[id]?.lanes.remove("young") }
+        return (Array(byId.values.filter { !$0.name.isEmpty }), attrs)
     }
 }
 
@@ -228,7 +260,7 @@ public enum TPDB {
     public static func scenes(_ performerId: String, maxPages: Int = 5) async throws -> [JSONObject] {
         var out: [JSONObject] = []
         for page in 1...max(1, maxPages) {
-            let d = try await get("/performers/\(enc(performerId))/scenes?page=\(page)&per_page=100")
+            let d = try await get("/performers/\(enc(performerId))/scenes?page=\(page)&per_page=100&orderBy=recently_released")
             for s in (d["data"]?.array ?? []).compactMap({ $0.object }) {
                 let img = (s["background"]?["large"] ?? s["posters"]?["large"] ?? s["image"])?.text ?? ""
                 var w: JSONObject = ["t": .string((s["title"]?.text ?? "").trimmingCharacters(in: .whitespaces)), "s": .string(s["site"]?["name"]?.text ?? ""), "ip": .string(s["id"]!.text),

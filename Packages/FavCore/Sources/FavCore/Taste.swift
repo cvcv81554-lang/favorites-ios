@@ -107,7 +107,19 @@ public func learn(_ w: [String: Double], _ feats: Features, _ delta: Double) -> 
     return o
 }
 
-public struct Similarity: Sendable { public let score: Double; public let why: [String]; public let diff: [String] }
+public struct Similarity: Sendable {
+    public let score: Double; public let why: [String]; public let diff: [String]
+    /// مجموع أوزان الخصائص التي قورنت فعلًا (كلما قلّ، قلّت الثقة في النسبة).
+    public var evidence: Double = 0
+    public init(score: Double, why: [String], diff: [String], evidence: Double = 0) { self.score = score; self.why = why; self.diff = diff; self.evidence = evidence }
+}
+
+/// نسبة التطابق المعروضة: التشابه مسحوبًا نحو 50٪ حين تكون الخصائص المقارنة قليلة —
+/// فلا تصل مرشحة لـ70٪ بخاصية واحدة متطابقة.
+public func tasteMatch(_ s: Similarity, fullEvidence: Double = 3.0) -> Double {
+    let k = min(1, max(0, s.evidence / fullEvidence))
+    return min(1, max(0, 0.5 + (s.score - 0.5) * k))
+}
 
 /// تشابه مرشحة مع الذوق: درجة 0..1 + أسباب التشابه + أوجه الاختلاف.
 public func similarity(_ p: TasteProfile, _ f: Features, fb: [String: Double] = [:], weights extra: [String: Double] = [:]) -> Similarity {
@@ -135,7 +147,7 @@ public func similarity(_ p: TasteProfile, _ f: Features, fb: [String: Double] = 
     var score = total == 0 ? 0 : got / total
     var adj = 0.0; for (k, v) in f { if let s = v.str { adj += fb["\(k)=\(s)"] ?? 0 } }
     score = min(1, max(0, score + adj * 0.08))
-    return Similarity(score: score, why: why, diff: diff)
+    return Similarity(score: score, why: why, diff: diff, evidence: total)
 }
 
 /// وزن مفضلة في التحليل: المفضلة ★ أساس، والتقييم الأعلى يزيد الوزن (0.6..2).

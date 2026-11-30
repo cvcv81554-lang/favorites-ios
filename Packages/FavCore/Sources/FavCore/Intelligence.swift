@@ -407,7 +407,12 @@ public func learnedPreferences(dna: TasteDNA, archetypes arch: [Archetype], memo
 // MARK: Recommendation portfolio + simulator
 
 public struct Scored: Identifiable, Sendable { public let c: RecCand; public let score: Double; public let confidence: Double; public let why, diff: [String]; public var id: String { c.id }
-    public init(c: RecCand, score: Double, confidence: Double, why: [String], diff: [String]) { self.c = c; self.score = score; self.confidence = confidence; self.why = why; self.diff = diff } }
+    /// نسبة تطابق الذوق (0..1) من خصائص موثّقة؛ ‎-1 = لم تُحلَّل بعد (بلا بيانات وصفية).
+    public let match: Double
+    public init(c: RecCand, score: Double, confidence: Double, why: [String], diff: [String], match: Double = -1) { self.c = c; self.score = score; self.confidence = confidence; self.why = why; self.diff = diff; self.match = match } }
+
+/// الحد الأدنى لنسبة التطابق المعروضة في الاقتراحات (طلب المستخدم: لا اقتراح أقل من 70٪).
+public let minTasteMatch = 0.70
 
 /// يقيّم مرشحات الاقتراح بذوقك (مع أوزان مؤقتة للمحاكاة دون حفظها).
 public func scoreCandidates(_ cands: [RecCand], feats: [String: Features], profile: TasteProfile, feedback: [String: Double] = [:], fieldWeights: [String: Double] = [:], rejected: Set<String> = []) -> [Scored] {
@@ -416,8 +421,9 @@ public func scoreCandidates(_ cands: [RecCand], feats: [String: Features], profi
         let f = (feats[c.id] ?? [:]).filter { k, v in !rejected.contains("t:\(k)=\(v.str ?? "")") }
         let sim = similarity(profile, f, fb: feedback, weights: fieldWeights)
         let coverage = min(1, Double(f.count) / 6)
-        let score = f.isEmpty ? c.score * 0.6 : 0.7 * sim.score + 0.3 * c.score
-        return Scored(c: c, score: score, confidence: coverage * (profile.sufficient ? 1 : 0.5), why: c.reasons + sim.why, diff: sim.diff)
+        let match = f.isEmpty || !profile.sufficient ? -1 : tasteMatch(sim)
+        let score = match < 0 ? c.score * 0.5 : 0.75 * match + 0.25 * c.score
+        return Scored(c: c, score: score, confidence: coverage * (profile.sufficient ? 1 : 0.5), why: c.reasons + sim.why, diff: sim.diff, match: match)
     }.sorted { $0.score > $1.score }
 }
 

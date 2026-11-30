@@ -158,6 +158,7 @@ struct StatTile: View {
 enum Route: Hashable {
     case performer(String), work(String), candidate(RecCand), studio(String), tag(String)
     case journal, stats, tools, find, reels, network, stash, missing(String?), faces, facesAlbum(String), intelligence, sources(String?), link(String)
+    case news, young
 }
 
 /// وجهات التنقل الموحدة.
@@ -171,6 +172,8 @@ struct RouteDestinations: ViewModifier {
             case .studio(let s): FilteredWorksView(title: s, filter: { norm($0.s) == norm(s) })
             case .tag(let t): FilteredWorksView(title: "#\(t)", filter: { $0.tg.contains { norm($0) == norm(t) } })
             case .journal: JournalView()
+            case .news: NewsView()
+            case .young: YoungView()
             case .stats: StatsView()
             case .tools: ToolsView()
             case .find: FindView()

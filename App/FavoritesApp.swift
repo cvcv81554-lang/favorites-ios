@@ -26,6 +26,7 @@ struct FavoritesApp: App {
         .onChange(of: phase) { _, p in
             model.privacy.onPhase(p)
             if p == .background { Background.schedule(); WidgetBridge.publish(model) }
+            if p == .active { Task { await model.autoUpdate() } }
         }
     }
 }
@@ -63,6 +64,9 @@ final class AppModel {
     var busy: String?
     let privacy = Privacy()
     var revision = 0
+    /// حالة الاكتشاف مشتركة (تتحدث تلقائيًا وتُعرض في «اكتشف» و«18–21»).
+    let discover = DiscoverState()
+    var worksUpdating = false
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Favorites", isDirectory: true)
@@ -79,6 +83,7 @@ final class AppModel {
     @MainActor func startup() async {
         privacy.load(store)
         WidgetBridge.publish(self)
+        await autoUpdate()
     }
 
     func reload() {

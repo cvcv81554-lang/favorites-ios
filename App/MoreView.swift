@@ -8,6 +8,8 @@ struct MoreView: View {
     var body: some View {
         List {
             Section("الأقسام") {
+                NavigationLink(value: Route.news) { Label("آخر الأخبار", systemImage: "newspaper") }
+                NavigationLink(value: Route.young) { Label("18–21", systemImage: "sparkles") }
                 NavigationLink(value: Route.intelligence) { Label("ذكاء المفضلة", systemImage: "brain.head.profile") }
                 NavigationLink(value: Route.reels) { Label("مقاطع", systemImage: "play.rectangle.on.rectangle") }
                 NavigationLink(value: Route.find) { Label("بحث شامل وباللغة الطبيعية", systemImage: "magnifyingglass") }

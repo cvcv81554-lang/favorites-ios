@@ -83,6 +83,8 @@ struct HomeView: View {
     var shortcuts: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
+                link("آخر الأخبار", "newspaper.fill", .news)
+                link("18–21", "sparkles", .young)
                 link("مقاطع", "play.rectangle.fill", .reels)
                 link("يومياتي", "calendar", .journal)
                 link("الذكاء", "brain.head.profile", .intelligence)

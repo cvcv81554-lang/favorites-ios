@@ -172,14 +172,24 @@ enum Background {
         Net.shared.keys = { Keychain.get($0.rawValue) }
         var added = 0
         var changed: [Performer] = []
-        for p in store.loadAll().filter({ $0.fav && !$0.isMinor }).prefix(12) {
-            var incoming: [JSONObject] = []
-            if let s = p.stashIds.first, let w = try? await StashDB.scenes(s, maxPages: 1) { incoming += w }
-            if let t = p.pdbIds.first, let w = try? await TPDB.scenes(t, maxPages: 1) { incoming += w }
-            let m = mergeWorks(p.works, incoming)
-            if m.added > 0 { added += m.added; changed.append(p.with(["works": .array(m.list.map { .object($0) })])) }
+        var log = (store.kv("news_log")?.array ?? []).compactMap { $0.object }
+        let follow = store.loadAll().filter { $0.fav && !$0.isMinor && (!$0.stashIds.isEmpty || !$0.pdbIds.isEmpty) }
+        // تناوب: كل مرة 12 مختلفة (مهلة iOS للخلفية قصيرة)
+        let start = (store.kv("bg_cursor")?.int ?? 0) % max(1, follow.count)
+        let batch = (0..<min(12, follow.count)).map { follow[(start + $0) % follow.count] }
+        try? store.setKV("bg_cursor", .int(Int64(start + batch.count)))
+        for p in batch {
+            if Task.isCancelled { break }
+            let r = await AppModel.latestWorks(p, pages: 1)
+            let before = Set(p.works.map(wKeyOf))
+            let m = mergeWorks(p.works, r.works)
+            if m.added > 0 {
+                added += m.added
+                if !p.works.isEmpty { for w in m.list where !before.contains(wKeyOf(w)) { log.append(newsLogEntry(performerId: p.id, work: w)) } }
+                changed.append(p.with(["works": .array(m.list.map { .object($0) })]))
+            }
         }
-        if !changed.isEmpty { _ = try? store.save(changed) }
+        if !changed.isEmpty { _ = try? store.save(changed); try? store.setKV("news_log", .array(trimNewsLog(log).map { .object($0) })) }
         return added
     }
     /// تذكير بإصدارات المفضلات (مساء اليوم السابق) — إشعارات محلية بلا إنترنت، بنص عام.
