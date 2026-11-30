@@ -278,6 +278,33 @@ public enum TPDB {
         return out.filter { !($0["t"]?.text ?? "").isEmpty }
     }
 
+    /// وجوه من أحدث الإصدارات في ThePornDB (مصدر ثانٍ للاكتشاف): الإناث فقط، بوابة +18 بتاريخ ميلادها إن ذُكر،
+    /// وتاريخ غير موجود ⇒ لا تُقترح حتى تُجلب خصائصها ويُتحقق منها.
+    public static func recentPerformers(pages: Int = 2) async -> [RecCand] {
+        var byId: [String: RecCand] = [:]
+        for page in 1...max(1, pages) {
+            guard let d = try? await get("/scenes?page=\(page)&per_page=50&orderBy=recently_released") else { break }
+            for sc in (d["data"]?.array ?? []).compactMap({ $0.object }) {
+                for x in (sc["performers"]?.array ?? []).compactMap({ $0.object }) {
+                    let par = x["parent"]?.object
+                    let ex = par?["extras"]?.object ?? x["extras"]?.object ?? x["extra"]?.object ?? [:]
+                    guard (ex["gender"]?.text ?? "").lowercased() == "female" else { continue }
+                    let birth = ex["birthday"]?.text ?? ""
+                    guard !birth.isEmpty, adultOk(["birth": .string(birth)]) else { continue }
+                    let id = (par?["id"] ?? x["id"])?.text ?? ""
+                    guard !id.isEmpty else { continue }
+                    var c = byId["tp:" + id] ?? RecCand(id: "tp:" + id, name: (par?["name"] ?? x["name"])?.text ?? "", birth: birth,
+                                                         country: (ex["birthplace_code"]?.text).flatMap { $0.count == 2 ? $0 : nil } ?? "",
+                                                         image: ((par?["image"] ?? x["image"]) ?? (par?["thumbnail"] ?? x["thumbnail"]))?.text ?? "",
+                                                         careerStart: Int(ex["career_start_year"]?.text ?? ""))
+                    c.lanes.insert("tpdbnew")
+                    if !c.name.isEmpty { byId[c.id] = c }
+                }
+            }
+        }
+        return Array(byId.values)
+    }
+
     public static func performer(_ id: String) async throws -> JSONObject? {
         let d = try await get("/performers/\(enc(id))")
         return d["data"]?.object ?? d

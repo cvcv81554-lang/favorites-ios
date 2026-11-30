@@ -181,11 +181,12 @@ enum Background {
         for p in batch {
             if Task.isCancelled { break }
             let r = await AppModel.latestWorks(p, pages: 1)
-            let before = Set(p.works.map(wKeyOf))
             let m = mergeWorks(p.works, r.works)
             if m.added > 0 {
                 added += m.added
-                if !p.works.isEmpty { for w in m.list where !before.contains(wKeyOf(w)) { log.append(newsLogEntry(performerId: p.id, work: w)) } }
+                if !p.works.isEmpty, let ms = worksMilestone(before: p.works.count, after: m.list.count) {
+                    log.append(newsLogEntry(performerId: p.id, kind: .milestone, text: "وصلت إلى \(ms) عمل في مسيرتها"))
+                }
                 changed.append(p.with(["works": .array(m.list.map { .object($0) })]))
             }
         }

@@ -88,6 +88,7 @@ struct LibraryView: View {
                     Picker("الترتيب", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
                     Button(grid ? "عرض قائمة" : "عرض شبكة") { grid.toggle() }
                     Button("القوائم…") { manageLists = true }
+                    NavigationLink { DuplicatesView() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
                 } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
                 Button { adding = true } label: { Image(systemName: "plus") }
             }
@@ -122,10 +123,23 @@ struct LibraryView: View {
         }
     }
 
+    func mergeSelected() {
+        let ps = selected.compactMap { model.performer($0) }.sorted { richness($0) > richness($1) }
+        guard var base = ps.first else { return }
+        for o in ps.dropFirst() { guard let m = mergePerformers(base, o) else { model.toast = "تعذّر الدمج (بوابة +18)"; return }; base = m }
+        if model.save(base) { for o in ps.dropFirst() { model.delete(o.id) }; model.toast = "دُمجت \(ps.count) سجلات في \(base.name)"; selected = []; selecting = false }
+    }
+
     var bulkBar: some View {
         HStack(spacing: 14) {
             Text("\(selected.count)").font(Theme.font(15, .bold))
-            Button("مفضلة") { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["fav": true]) }) }
+            Button("مفضلة") { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["fav": true]) }); Haptic.success() }
+            Menu("تقييم") { ForEach([5.0, 4.5, 4, 3.5, 3, 2], id: \.self) { v in Button(String(format: "%.1f ★", v)) { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["rating": .double(v)]) }); Haptic.success() } } }
+            Menu("المزيد") {
+                Button("تحديث من المصدرين") { let ids = Array(selected); Task { var n = 0; for id in ids { if let p = model.performer(id) { model.busy = "تحديث \(p.name)…"; if await model.refreshFromSources(p).hasPrefix("تم") { n += 1 } } }; model.toast = "حُدّثت \(n) من \(ids.count)" } }
+                if selected.count >= 2 { Button("دمجهن في سجل واحد") { mergeSelected() } }
+                Button("إزالة من المفضلة") { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["fav": false]) }) }
+            }
             Menu("إلى قائمة") { ForEach(model.lists.indices, id: \.self) { i in
                 let id = model.lists[i]["id"]?.string ?? ""
                 Button(model.lists[i]["name"]?.text ?? id) {
@@ -142,16 +156,11 @@ struct LibraryView: View {
 struct PerformerCard: View {
     let p: Performer
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .topTrailing) {
-                PhotoView(ref: p.cover).frame(height: 210).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16))
-                if p.fav { Image(systemName: "star.fill").foregroundStyle(Theme.gold).padding(8).background(.black.opacity(0.45), in: Circle()).padding(6) }
-            }
-            Text(p.name).font(Theme.font(15, .semibold)).lineLimit(1)
-            HStack { if p.rating > 0 { Stars(value: p.rating, size: 10) }; Spacer(); Text(p.country).font(Theme.font(12)).foregroundStyle(Theme.muted) }
-        }
+        PosterCard(p: p, width: nil, height: 236, caption: [p.age.map { "\($0)" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty)
     }
 }
+
+extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
 
 struct PerformerRow: View {
     let p: Performer

@@ -51,6 +51,9 @@ final class DiscoverState {
             var l = got.cands
             var cache = m.store.kv("cand_attrs")?.object ?? [:]
             for (id, d) in got.attrs { cache[id] = .object(d) }
+            // ThePornDB (مصدر ثانٍ): وجوه من أحدث الإصدارات
+            msg = "أحدث الإصدارات في ThePornDB…"
+            for c in await TPDB.recentPerformers(pages: 2) where !l.contains(where: { norm($0.name) == norm(c.name) }) { l.append(c) }
             // ThePornDB: من عملن مع مفضلاتك هناك (يُدمج بالاسم مع StashDB)
             for p in m.performers.filter({ $0.fav }).shuffled().prefix(6) {
                 guard let t = p.pdbIds.first, let co = try? await TPDB.coStars(t) else { continue }
@@ -72,7 +75,7 @@ final class DiscoverState {
             let ranked = rankRecs(pool, m.performers, hidden: hidden)
             var n = 0
             for c in ranked where c.id.hasPrefix("tp:") && cache[c.id] == nil {
-                if n >= 25 { break }
+                if n >= 45 { break }
                 if let tp = try? await TPDB.performer(String(c.id.dropFirst(3))) {
                     let d = tpdbAsStash(tp)
                     if adultOk(["birth": d["birth_date"] ?? .null]) { cache[c.id] = .object(d) } else { hidden.insert(c.id) }
@@ -96,6 +99,8 @@ final class DiscoverState {
 struct DiscoverView: View {
     @Environment(AppModel.self) private var model
     @State private var ignore = Set<String>()
+    @State private var showFilter = false
+    @State private var swiping: SwipeBatch?
     var st: DiscoverState { model.discover }
 
     var body: some View {
@@ -105,8 +110,10 @@ struct DiscoverView: View {
         let profile = buildProfile(fs, total: favs.count, weights: weights, ignore: ignore)
         let ranked = rankRecs(st.pool, model.performers, hidden: st.hidden)
         let all = scoreCandidates(ranked, feats: st.candFeats, profile: profile, feedback: st.feedback, fieldWeights: userFieldWeights((model.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string }))
-        // لا اقتراح بتطابق أقل من 70٪ (ولا مرشحة غير محلَّلة)
-        let scored = all.filter { $0.match >= minTasteMatch }.sorted { $0.match != $1.match ? $0.match > $1.match : $0.score > $1.score }
+        // لا اقتراح بتطابق أقل من 70٪ (ولا مرشحة غير محلَّلة) + فلاترك
+        let filter = DiscoverFilter(model.store.kv("disc_filter"))
+        let scored = all.filter { $0.match >= minTasteMatch && filter.accepts($0, st.candFeats[$0.id] ?? [:]) }
+            .sorted { $0.match != $1.match ? $0.match > $1.match : $0.score > $1.score }
         let pending = all.filter { $0.match < 0 }.count
         let pf = portfolio(scored)
         ScrollView {
@@ -120,6 +127,16 @@ struct DiscoverView: View {
                     }
                 }
                 statusCard(total: all.count, shown: scored.count, pending: pending)
+                HStack(spacing: 10) {
+                    Button { swiping = SwipeBatch(items: scored.filter { !st.saved.contains($0.id) }) } label: {
+                        Label("مراجعة بالسحب (\(scored.count))", systemImage: "hand.draw.fill").font(Theme.font(14, .bold)).foregroundStyle(.black)
+                            .padding(.horizontal, 16).padding(.vertical, 10).background(Theme.gold, in: Capsule())
+                    }.disabled(scored.isEmpty)
+                    Button { showFilter = true } label: {
+                        Label(filter.isDefault ? "فلاتر" : "فلاتر مفعّلة", systemImage: "line.3.horizontal.decrease.circle\(filter.isDefault ? "" : ".fill")").font(Theme.font(14, .semibold))
+                            .padding(.horizontal, 14).padding(.vertical, 10).background(Theme.surface, in: Capsule())
+                    }
+                }.padding(.horizontal, 16)
                 lane("جديد منذ آخر تحديث", scored.filter { st.lastNew.contains($0.id) })
                 youngLane(scored.filter { $0.c.young18to21 })
                 lane("اختيار اليوم", pickOfDay(scored))
@@ -130,6 +147,7 @@ struct DiscoverView: View {
                 lane("وجوه جديدة", scored.filter { $0.c.lanes.contains("debut") })
                 lane("من بلدك المفضل", scored.filter { $0.c.lanes.contains("country") })
                 lane("عملن مع مفضلاتك في ThePornDB", scored.filter { $0.c.lanes.contains("tpdb") })
+                lane("من أحدث الإصدارات (ThePornDB)", scored.filter { $0.c.lanes.contains("tpdbnew") })
                 if !st.saved.isEmpty { lane("محفوظة لاحقًا", scored.filter { st.saved.contains($0.id) }) }
                 if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12.5)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
             }.padding(.vertical, 12)
@@ -144,7 +162,15 @@ struct DiscoverView: View {
         .onAppear { if st.pool.isEmpty { st.load(model.store) }; ignore = Set((model.store.kv("taste_ignore")?.array ?? []).compactMap { $0.string }) }
         .task { if Date().timeIntervalSince1970 - st.at > 12 * 3600 && !st.loading && !Keychain.get(APIKeyName.stash.rawValue).isEmpty { await st.refresh(model) } }
         .refreshable { await st.refresh(model) }
+        .sheet(isPresented: $showFilter) { NavigationStack { DiscoverFilterView(countries: countryList) } }
+        .fullScreenCover(item: $swiping) { b in SwipeDiscoverView(items: b.items) }
         .environment(st)
+    }
+
+    var countryList: [String] {
+        var cc: [String: Int] = [:]
+        for c in st.pool where !c.country.isEmpty { cc[c.country.uppercased(), default: 0] += 1 }
+        return cc.sorted { $0.value > $1.value }.map(\.key)
     }
 
     /// اختيار اليوم: ثابت طوال اليوم، من المطابقات 70٪+ فقط، ومتنوع البلدان.
@@ -248,7 +274,7 @@ struct CandidateScreen: View {
                 HStack(spacing: 10) {
                     Button { Task { await add(f) } } label: { Label("إضافة لمكتبتي", systemImage: "plus.circle.fill") }.buttonStyle(.borderedProminent).disabled(busy || !c.adult)
                     Button { st.saved.insert(c.id); st.persist(model.store); model.toast = "حُفظت لاحقًا" } label: { Label("لاحقًا", systemImage: "bookmark") }.buttonStyle(.bordered)
-                    Button(role: .destructive) { st.hidden.insert(c.id); st.feedback = learn(st.feedback, f, -0.3); st.persist(model.store); dismiss() } label: { Text("ليست ذوقي") }.buttonStyle(.bordered)
+                    Button(role: .destructive) { model.rejectCandidate(c, feats: f); dismiss() } label: { Text("ليست ذوقي") }.buttonStyle(.bordered)
                 }
             }.padding(16)
         }
@@ -257,18 +283,9 @@ struct CandidateScreen: View {
     }
 
     @MainActor func add(_ f: Features) async {
-        guard c.adult else { return }
-        if model.performers.contains(where: { norm($0.name) == norm(c.name) }) { model.toast = "موجودة في مكتبتك"; return }
         busy = true
-        let id = "p-" + UUID().uuidString.lowercased()
-        var r: JSONObject = ["id": .string(id), "name": .string(c.name), "birth": .string(c.birth), "country": .string(c.country), "fav": true,
-                             "source": .string("\(c.id.hasPrefix("tp:") ? "ThePornDB" : "StashDB") (اقتراح ذكي)"), "added": .double(Date().timeIntervalSince1970 * 1000),
-                             "notes": .string("تمت الإضافة بناءً على اقتراح ذكي (\(c.reasons.first ?? ""))")]
-        if c.id.hasPrefix("tp:") { r["pdbId"] = .string(String(c.id.dropFirst(3))) } else { r["stashId"] = .string(c.id) }
-        if !c.image.isEmpty { r["photos"] = [.string(c.image)]; r["thumb"] = .string(c.image) }
-        guard model.save(Performer(r)) else { busy = false; return }
-        st.feedback = learn(st.feedback, f, 0.3); st.persist(model.store)
-        model.toast = await model.refreshFromSources(model.performer(id)!)
+        model.toast = await model.addCandidate(c, feats: f)
+        Haptic.success()
         busy = false
     }
 }
@@ -358,3 +375,5 @@ struct TasteMapView: View {
         }.background(Theme.bg).navigationTitle("خريطة الذوق")
     }
 }
+
+struct SwipeBatch: Identifiable { let id = UUID(); let items: [Scored] }

@@ -17,9 +17,8 @@ struct PerformerScreen: View {
     var body: some View {
         if let p = model.performer(id) {
             ScrollView {
+                cover(p)
                 VStack(alignment: .leading, spacing: 14) {
-                    gallery(p)
-                    header(p)
                     infoCard(p)
                     predictionCard(p)
                     ratingCards(p)
@@ -32,8 +31,11 @@ struct PerformerScreen: View {
                     worksSection(p)
                 }.padding(16)
             }
+            .ignoresSafeArea(edges: .top)
             .background(Theme.bg)
             .navigationTitle(p.name).navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .zoomDest(id)
             .toolbar { menu(p) }
             .sheet(isPresented: $editing) { NavigationStack { EditPerformerView(existing: p) } }
             .fullScreenCover(item: Binding(get: { viewer.map { ViewerIndex(i: $0) } }, set: { viewer = $0?.i })) { v in PhotoViewer(p: p, start: v.i) }
@@ -43,6 +45,46 @@ struct PerformerScreen: View {
                 model.save(p.with(["views": .int(Int64(p.views + 1)), "lastView": .double(Date().timeIntervalSince1970 * 1000)], touch: false))
             }
         } else { EmptyStateView(icon: "person.slash", title: "غير موجودة", message: "") }
+    }
+
+    /// الغلاف: صورها بعرض الشاشة (تمرير بينها)، يتمدد عند السحب، وعليه الاسم والتقييم والمفضلة.
+    func cover(_ p: Performer) -> some View {
+        let refs = p.photos.isEmpty ? [p.thumb] : p.photos
+        return GeometryReader { geo in
+            let pull = max(0, geo.frame(in: .global).minY)
+            ZStack(alignment: .bottom) {
+                TabView {
+                    ForEach(Array(refs.enumerated()), id: \.offset) { e in
+                        PhotoView(ref: e.element).frame(width: geo.size.width, height: 600 + pull).contentShape(Rectangle()).onTapGesture { viewer = e.offset }
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: refs.count > 1 ? .automatic : .never))
+                LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.22), .init(color: .clear, location: 0.55),
+                                       .init(color: Theme.bg.opacity(0.9), location: 0.88), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .bottom) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(p.name).font(Theme.font(32, .bold)).foregroundStyle(.white).shadow(radius: 6)
+                            if !p.aliases.isEmpty { Text(p.aliases).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
+                            Text([p.age.map { "\($0) سنة" } ?? "", p.country, p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(Theme.font(13)).foregroundStyle(Theme.gold)
+                        }
+                        Spacer()
+                        GlassButton(icon: p.fav ? "heart.fill" : "heart", tint: p.fav ? Theme.rose : .white) { model.save(p.with(["fav": .bool(!p.fav)])) }
+                    }
+                    StarPicker(value: p.rating) { v in
+                        Haptic.success()
+                        model.save(p.with(["rating": .double(v), "tier": .string(p.tier.isEmpty ? tierFromRating(v) : p.tier)]))
+                        var log = PredictionLog(json: model.store.kv("intel_pred")); log.resolve(p.id, actual: v); try? model.store.setKV("intel_pred", log.json)
+                    }
+                }.padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            .frame(width: geo.size.width, height: 600 + pull)
+            .clipped()
+            .offset(y: -pull)
+        }
+        .frame(height: 600)
     }
 
     func gallery(_ p: Performer) -> some View {
@@ -218,6 +260,7 @@ struct PerformerScreen: View {
             }
             if !p.works.isEmpty { NavigationLink(value: Route.missing(p.id)) { Label("أعمالها الناقصة في خادمك", systemImage: "rectangle.stack.badge.minus") } }
             if p.photos.count >= 2 { NavigationLink(value: Route.facesAlbum(p.id)) { Label("فحص صورها بالوجه", systemImage: "face.smiling") } }
+            if !p.photos.isEmpty { NavigationLink { PhotoTidyView(id: p.id) } label: { Label("ترتيب الصور واختيار الغلاف", systemImage: "photo.stack") } }
             Menu("ثقة تقييمي") {
                 Button("متأكد") { model.save(p.with(["rconf": 3], touch: false)) }
                 Button("جزئي") { model.save(p.with(["rconf": 2], touch: false)) }
@@ -267,7 +310,7 @@ struct PhotoViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $i) {
                 ForEach(Array(refs.enumerated()), id: \.offset) { k, ref in
-                    PhotoView(ref: ref).scaledToFit().scaleEffect(scale)
+                    PhotoView(ref: ref, fit: true).scaleEffect(scale)
                         .gesture(MagnificationGesture().onChanged { scale = max(1, $0) }.onEnded { _ in withAnimation { scale = 1 } }).tag(k)
                 }
             }.tabViewStyle(.page)

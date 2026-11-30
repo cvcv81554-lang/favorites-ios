@@ -39,17 +39,31 @@ final class DiscoverNewsTests: XCTestCase {
         XCTAssertNil(verifiedYoungAdult("2004-11-23", now: now))                          // 22 ⇒ خرجت
     }
 
-    func testNewsFeed() {
-        let fav = Performer(["id": "f", "name": "Fav", "fav": true, "birth": "1995-11-26",
-                             "works": [["t": "Recent", "s": "S", "d": "2026-11-20"], ["t": "Soon", "s": "S", "d": "2026-12-05"], ["t": "Old", "s": "S", "d": "2019-01-01"], ["t": "OldFound", "s": "S", "d": "2018-05-05"]]])
-        let other = Performer(["id": "o", "name": "Other", "works": [["t": "NotFollowed", "s": "S", "d": "2026-11-21"]]])
-        let works = groupWorks([fav, other])
-        let log = [newsLogEntry(performerId: "f", work: ["t": "OldFound", "s": "S", "d": "2018-05-05"], now: now)]
-        let n = newsFeed(works: works, lib: [fav, other], log: log, now: now)
-        XCTAssertTrue(n.contains { $0.kind == .released && $0.title == "Recent" })
-        XCTAssertTrue(n.contains { $0.kind == .upcoming && $0.title == "Soon" })
-        XCTAssertTrue(n.contains { $0.kind == .found && $0.title == "OldFound" })
-        XCTAssertTrue(n.contains { $0.kind == .birthday && $0.title == "Fav" })
-        XCTAssertFalse(n.contains { $0.title == "Old" || $0.title == "NotFollowed" })
+    func testProfileChangesMakeNews() {
+        let old = profileSnapshot(["name": "Ana", "aliases": ["Ana B"], "hair_color": "BROWN", "career_start_year": 2018, "tattoos": [], "piercings": [["location": "ear"]]], images: 4)
+        let new = profileSnapshot(["name": "Ana", "aliases": ["Ana B", "Annie"], "hair_color": "BLONDE", "career_start_year": 2018, "career_end_year": 2025,
+                                   "tattoos": [["location": "arm"]], "piercings": [["location": "ear"]]], images: 7)
+        let ch = profileChanges(old: old, new: new).map(\.1)
+        XCTAssertTrue(ch.contains { $0.contains("اعتزال") })
+        XCTAssertTrue(ch.contains { $0.contains("Annie") })
+        XCTAssertTrue(ch.contains { $0.contains("شعر") })
+        XCTAssertTrue(ch.contains { $0.contains("وشم") })
+        XCTAssertTrue(ch.contains { $0.contains("3 صورة") })
+        // بيانات ناقصة في الجديدة ليست خبرًا
+        XCTAssertTrue(profileChanges(old: old, new: profileSnapshot(["name": "Ana"], images: 0)).isEmpty)
+        XCTAssertEqual(worksMilestone(before: 95, after: 103), 100)
+        XCTAssertNil(worksMilestone(before: 101, after: 120))
+    }
+
+    func testNewsFeedIsInfoOnly() {
+        let fav = Performer(["id": "f", "name": "Fav", "fav": true, "birth": "1995-11-26", "works": [["t": "Recent", "s": "S", "d": "2026-11-20"]]])
+        let other = Performer(["id": "o", "name": "Other"])
+        let log = [newsLogEntry(performerId: "f", kind: .career, text: "أعلنت اعتزالها (2026)", now: now),
+                   newsLogEntry(performerId: "o", kind: .look, text: "وشم جديد", now: now)]
+        let n = newsFeed(lib: [fav, other], log: log, now: now)
+        XCTAssertTrue(n.contains { $0.kind == .career && $0.performerId == "f" })
+        XCTAssertTrue(n.contains { $0.kind == .birthday && $0.performerId == "f" })
+        XCTAssertFalse(n.contains { $0.performerId == "o" })          // لا تتابعها
+        XCTAssertFalse(n.contains { $0.text.contains("Recent") })     // لا أعمال
     }
 }

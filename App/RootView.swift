@@ -5,12 +5,12 @@ import FavCore
 struct RootView: View {
     var body: some View {
         TabView {
-            NavigationStack { HomeView().routes() }.tabItem { Label("الرئيسية", systemImage: "house.fill") }
-            NavigationStack { LibraryView().routes() }.tabItem { Label("المكتبة", systemImage: "person.2.fill") }
-            NavigationStack { WorksView().routes() }.tabItem { Label("الأعمال", systemImage: "film.stack") }
-            NavigationStack { DiscoverView().routes() }.tabItem { Label("اكتشف", systemImage: "sparkles") }
-            NavigationStack { StudioView().routes() }.tabItem { Label("الاستديو", systemImage: "photo.on.rectangle.angled") }
-            NavigationStack { MoreView().routes() }.tabItem { Label("المزيد", systemImage: "ellipsis.circle") }
+            ZoomRoot { NavigationStack { HomeView().routes() } }.tabItem { Label("الرئيسية", systemImage: "house.fill") }
+            ZoomRoot { NavigationStack { LibraryView().routes() } }.tabItem { Label("المكتبة", systemImage: "person.2.fill") }
+            ZoomRoot { NavigationStack { WorksView().routes() } }.tabItem { Label("الأعمال", systemImage: "film.stack") }
+            ZoomRoot { NavigationStack { DiscoverView().routes() } }.tabItem { Label("اكتشف", systemImage: "sparkles") }
+            ZoomRoot { NavigationStack { StudioView().routes() } }.tabItem { Label("الاستديو", systemImage: "photo.on.rectangle.angled") }
+            ZoomRoot { NavigationStack { MoreView().routes() } }.tabItem { Label("المزيد", systemImage: "ellipsis.circle") }
         }
     }
 }
@@ -31,7 +31,7 @@ struct HomeView: View {
     var body: some View {
         let ps = model.performers, ws = model.works
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 22) {
                 if let star = Self.starOfDay(ps, skip: skip) { hero(star) }
                 else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية من «المزيد» ← «استيراد نسخة احتياطية»، أو أضف ممثلة من «المكتبة».").frame(height: 300) }
                 HStack(spacing: 8) {
@@ -49,10 +49,13 @@ struct HomeView: View {
                 PerformerShelf(title: "بانتظار تقييمك", items: ps.filter { $0.rating == 0 })
                 PerformerShelf(title: "أُضيفت حديثًا", items: ps.sorted { $0.added > $1.added })
             }
-            .padding(.vertical, 12)
+            .padding(.bottom, 24)
         }
+        .ignoresSafeArea(edges: .top)
         .background(Theme.bg)
         .navigationTitle("الرئيسية")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }
             NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }
@@ -61,23 +64,37 @@ struct HomeView: View {
 
     func recent(_ ps: [Performer]) -> [Performer] { ps.filter { ($0.raw["lastView"]?.number ?? 0) > 0 }.sorted { ($0.raw["lastView"]?.number ?? 0) > ($1.raw["lastView"]?.number ?? 0) } }
 
+    /// غلاف بعرض الشاشة يمتد تحت شريط الحالة، يتمدد عند السحب للأسفل.
     func hero(_ star: Performer) -> some View {
-        NavigationLink(value: Route.performer(star.id)) {
+        GeometryReader { geo in
+            let pull = max(0, geo.frame(in: .global).minY)
             ZStack(alignment: .bottomLeading) {
-                PhotoView(ref: star.cover).frame(height: 440).frame(maxWidth: .infinity)
-                LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
-                HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("نجمة اليوم").font(Theme.font(13, .semibold)).foregroundStyle(Theme.gold)
-                        Text(star.name).font(Theme.font(28, .bold))
-                        if star.rating > 0 { Stars(value: star.rating, size: 14) }
-                    }
-                    Spacer()
-                    Button { skip += 1 } label: { Image(systemName: "arrow.triangle.2.circlepath").padding(10).background(.ultraThinMaterial, in: Circle()) }
-                }.padding(18)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 22)).padding(.horizontal, 16)
-        }.buttonStyle(.plain)
+                    NavigationLink(value: Route.performer(star.id)) { PhotoView(ref: star.cover).frame(width: geo.size.width, height: 560 + pull) }.buttonStyle(.plain)
+                    LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25), .init(color: .clear, location: 0.5),
+                                           .init(color: Theme.bg.opacity(0.85), location: 0.85), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("✦ نجمة اليوم").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
+                        Text(star.name).font(Theme.font(34, .bold)).foregroundStyle(.white).shadow(radius: 6)
+                        HStack(spacing: 8) {
+                            if star.rating > 0 { Stars(value: star.rating, size: 14) }
+                            Text([star.age.map { "\($0) سنة" } ?? "", star.country].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
+                        }
+                        HStack(spacing: 10) {
+                            NavigationLink(value: Route.performer(star.id)) {
+                                Label("افتح ملفها", systemImage: "person.crop.rectangle").font(Theme.font(14, .bold)).foregroundStyle(.black)
+                                    .padding(.horizontal, 16).padding(.vertical, 10).background(Theme.gold, in: Capsule())
+                            }.buttonStyle(.plain)
+                            GlassButton(icon: star.fav ? "heart.fill" : "heart", tint: star.fav ? Theme.rose : .white) { model.save(star.with(["fav": .bool(!star.fav)])) }
+                            GlassButton(icon: "shuffle") { withAnimation(.snappy) { skip += 1 } }
+                        }.padding(.top, 6)
+                    }.padding(.horizontal, 20).padding(.bottom, 18)
+                }
+                .frame(width: geo.size.width, height: 560 + pull)
+                .clipped()
+                .offset(y: -pull)
+                .zoomSource(star.id)
+        }
+        .frame(height: 560)
     }
 
     var shortcuts: some View {

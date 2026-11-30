@@ -61,11 +61,7 @@ struct Avatar: View {
 struct MiniPerformer: View {
     let p: Performer; var caption: String? = nil
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            PhotoView(ref: p.cover).frame(width: 120, height: 160).clipShape(RoundedRectangle(cornerRadius: 14))
-            Text(p.name).font(Theme.font(13, .semibold)).lineLimit(1)
-            if let caption { Text(caption).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1) }
-        }.frame(width: 120)
+        PosterCard(p: p, caption: caption)
     }
 }
 
@@ -75,11 +71,12 @@ struct PerformerShelf: View {
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(Theme.font(17, .bold)).padding(.horizontal, 16)
+                HStack { Text(title).font(Theme.font(19, .bold)); Spacer(); if items.count > 14 { Text("\(items.count)").font(Theme.font(12)).foregroundStyle(Theme.muted) } }.padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) { ForEach(items.prefix(14)) { p in NavigationLink(value: Route.performer(p.id)) { MiniPerformer(p: p, caption: caption(p)) }.buttonStyle(.plain) } }
-                        .padding(.horizontal, 16)
+                    LazyHStack(spacing: 12) { ForEach(items.prefix(20)) { p in NavigationLink(value: Route.performer(p.id)) { MiniPerformer(p: p, caption: caption(p)) }.buttonStyle(.plain) } }
+                        .padding(.horizontal, 16).padding(.vertical, 6)
                 }
+                .scrollTargetBehavior(.viewAligned)
             }
         }
     }

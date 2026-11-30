@@ -92,6 +92,7 @@ struct StudioView: View {
     @State private var st = StudioState()
     @State private var tab = 0
     @State private var sorting = false
+    @State private var viewing: StudioViewing?
 
     var visible: [StudioImg] {
         let ids = Set(model.performers.filter { !$0.isMinor }.map(\.id))
@@ -115,14 +116,17 @@ struct StudioView: View {
             if !all.filter({ !$0.seen }).isEmpty { Button("فرز") { sorting = true } }
         }
         .safeAreaInset(edge: .bottom) { if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12.5)).padding(10).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 6) } }
+        .fullScreenCover(item: $viewing) { v in StudioViewer(st: st, items: v.items, start: v.start) { x in addToPerformer(x) } }
         .fullScreenCover(isPresented: $sorting) { SwipeSorter(st: st, items: all.filter { !$0.seen }) }
         .onAppear { if st.imgs.isEmpty { st.load(model.store) } }
         .overlay { if st.imgs.isEmpty && !st.running { EmptyStateView(icon: "photo.stack", title: "الاستديو فارغ", message: "اضغط ⋯ ← «البحث عن صور جديدة» لجلب صور مفضلاتك الرسمية من المصادر.") } }
     }
 
-    @ViewBuilder func cell(_ x: StudioImg) -> some View {
+    @ViewBuilder func cell(_ x: StudioImg, in l: [StudioImg]) -> some View {
         let photo = PhotoView(ref: x.url).frame(height: 160).frame(maxWidth: .infinity).clipped()
         photo
+            .contentShape(Rectangle())
+            .onTapGesture { open(x, in: l) }
             .overlay(alignment: .bottomTrailing) { if x.like { Image(systemName: "heart.fill").foregroundStyle(Theme.rose).padding(6) } }
             .contextMenu { cellMenu(x) }
     }
@@ -131,6 +135,11 @@ struct StudioView: View {
         Button("إضافة لصورها") { addToPerformer(x) }
         Button("إخفاء", role: .destructive) { hide(x.id) }
     }
+    func open(_ x: StudioImg, in l: [StudioImg]) {
+        let items = Array(l.prefix(600))
+        viewing = StudioViewing(items: items, start: items.firstIndex { $0.id == x.id } ?? 0)
+        if !x.seen { st.imgs[x.id]?.seen = true; st.save(model.store) }
+    }
     func toggleLike(_ id: String) { st.imgs[id]?.like.toggle(); st.save(model.store) }
     func hide(_ id: String) { st.imgs[id]?.hide = true; st.save(model.store) }
 
@@ -138,7 +147,7 @@ struct StudioView: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
                 ForEach(l.prefix(600)) { x in
-                    cell(x)
+                    cell(x, in: l)
                 }
             }.padding(.horizontal, 4)
         }
@@ -218,4 +227,64 @@ struct SwipeSorter: View {
         i += 1
     }
     func undo() { guard let last = history.popLast() else { return }; st.imgs[last.0] = last.1; i = max(0, i - 1) }
+}
+
+struct StudioViewing: Identifiable { let id = UUID(); let items: [StudioImg]; let start: Int }
+
+/// عارض الاستديو: تمرير بين الصور بحجمها الكامل، تكبير، إعجاب، إضافة لصورها، إخفاء، وفتح ملفها.
+struct StudioViewer: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let st: StudioState
+    let items: [StudioImg]
+    let start: Int
+    let onAdd: (StudioImg) -> Void
+    @State private var i = 0
+    @State private var scale: CGFloat = 1
+    @State private var chrome = true
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            TabView(selection: $i) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { e in
+                    PhotoView(ref: e.element.url, fit: true)
+                        .scaleEffect(i == e.offset ? scale : 1)
+                        .gesture(MagnificationGesture().onChanged { scale = max(1, $0) }.onEnded { _ in withAnimation { scale = 1 } })
+                        .onTapGesture { withAnimation { chrome.toggle() } }
+                        .tag(e.offset)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea()
+            if chrome, i < items.count { bars(items[i]) }
+        }
+        .statusBarHidden(!chrome)
+        .onAppear { i = start }
+        .onChange(of: i) { _, k in if k < items.count, st.imgs[items[k].id]?.seen == false { st.imgs[items[k].id]?.seen = true; st.save(model.store) } }
+    }
+    func bars(_ x: StudioImg) -> some View {
+        let liked = st.imgs[x.id]?.like ?? x.like
+        return VStack {
+            HStack {
+                Button { dismiss() } label: { Image(systemName: "xmark").padding(12).background(.ultraThinMaterial, in: Circle()) }
+                Spacer()
+                Text("\(i + 1)/\(items.count)").font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule())
+                Spacer()
+                if let p = model.performer(x.pid) {
+                    Text(p.name).font(Theme.font(13, .semibold)).padding(.horizontal, 10).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule())
+                }
+            }.padding()
+            Spacer()
+            HStack(spacing: 28) {
+                Button { st.imgs[x.id]?.like.toggle(); st.save(model.store); UIImpactFeedbackGenerator(style: .light).impactOccurred() } label: {
+                    VStack { Image(systemName: liked ? "heart.fill" : "heart").font(.system(size: 24)).foregroundStyle(liked ? Theme.rose : .white); Text("إعجاب").font(Theme.font(11)) }
+                }
+                Button { onAdd(x) } label: { VStack { Image(systemName: "person.crop.square.badge.plus").font(.system(size: 24)); Text("لصورها").font(Theme.font(11)) } }
+                Button { st.imgs[x.id]?.hide = true; st.save(model.store); if i + 1 < items.count { i += 1 } else { dismiss() } } label: {
+                    VStack { Image(systemName: "eye.slash").font(.system(size: 24)); Text("إخفاء").font(Theme.font(11)) }
+                }
+            }
+            .foregroundStyle(.white).padding(.horizontal, 26).padding(.vertical, 12).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 30)
+        }
+    }
 }

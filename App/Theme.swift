@@ -39,8 +39,11 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) { content }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
+            .background(
+                LinearGradient(colors: [Theme.surface, Theme.surface.opacity(0.85)], startPoint: .top, endPoint: .bottom),
+                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(LinearGradient(colors: [Theme.gold.opacity(0.22), .white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .shadow(color: .black.opacity(0.3), radius: 10, y: 5)
     }
 }
 
@@ -65,6 +68,8 @@ struct Stars: View {
 struct PhotoView: View {
     @Environment(AppModel.self) private var model
     let ref: String
+    /// true = تُعرض الصورة كاملة (للعارض)، false = تملأ الإطار.
+    var fit = false
     @State private var allowedRef: String?   // الموافقة مرتبطة بالرابط نفسه فقط
 
     static let trustedHosts = ["theporndb.net", "metadataapi.net", "stashdb.org", "wikimedia.org", "wikipedia.org"]
@@ -76,11 +81,11 @@ struct PhotoView: View {
     var body: some View {
         Group {
             if ref.hasPrefix("file:"), let u = model.store.photoURL(ref), let img = UIImage(contentsOfFile: u.path) {
-                Image(uiImage: img).resizable().scaledToFill()
+                if fit { Image(uiImage: img).resizable().scaledToFit() } else { Image(uiImage: img).resizable().scaledToFill() }
             } else if ref.hasPrefix("https://"), let u = URL(string: ref) {
                 if Self.isTrusted(u) || allowedRef == ref {
                     AsyncImage(url: u) { phase in
-                        if let img = phase.image { img.resizable().scaledToFill() } else { placeholder }
+                        if let img = phase.image { if fit { img.resizable().scaledToFit() } else { img.resizable().scaledToFill() } } else if phase.error != nil { placeholder } else { ZStack { placeholder; ProgressView() } }
                     }
                 } else {
                     ZStack {

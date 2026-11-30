@@ -2,16 +2,29 @@ import SwiftUI
 import FavCore
 
 /// نتيجة جلب أحدث أعمال ممثلة من المصدرين.
-struct FetchedWorks: Sendable { let id: String; let works: [JSONObject]; let ok: Bool }
+struct FetchedWorks: Sendable {
+    let id: String; let works: [JSONObject]; let ok: Bool
+    /// ملفها الرسمي (بصيغة StashDB، مدموج من المصدرين) وعدد صورها الرسمية — للأخبار.
+    var profile: JSONObject? = nil
+    var images = 0
+}
 
 extension AppModel {
     /// أحدث أعمالها (الأحدث أولًا) من كل معرّفاتها في StashDB وThePornDB.
-    static func latestWorks(_ p: Performer, pages: Int) async -> FetchedWorks {
+    static func latestWorks(_ p: Performer, pages: Int, profile: Bool = false) async -> FetchedWorks {
         var inc: [JSONObject] = []
         var ok = false
         for s in p.stashIds.prefix(2) { if let w = try? await StashDB.scenes(s, maxPages: pages) { inc += w; ok = true } }
         for t in p.pdbIds.prefix(2) { if let w = try? await TPDB.scenes(t, maxPages: pages) { inc += w; ok = true } }
-        return FetchedWorks(id: p.id, works: inc, ok: ok)
+        var r = FetchedWorks(id: p.id, works: inc, ok: ok)
+        guard profile else { return r }
+        var d: JSONObject? = nil
+        var imgs = 0
+        if let s = p.stashIds.first, let x = try? await StashDB.performer(s) { d = x; imgs += StashDB.images(x).count }
+        if let t = p.pdbIds.first, let tp = try? await TPDB.performer(t) { let x = tpdbAsStash(tp); d = d.map { fillFrom($0, x) } ?? x; imgs += TPDB.images(tp).count }
+        // بوابة +18: ملف يقول إنها قاصر لا يُستخدم ولا يُعرض
+        if let x = d, adultOk(["birth": x["birth_date"] ?? .null]) { r.profile = x; r.images = imgs }
+        return r
     }
 
     /// تحديث أعمال كل من تتابعهن (مفضلة أو تقييم 3.5+): 4 في وقت واحد، دمج بلا تكرار ولا حذف،
@@ -31,6 +44,9 @@ extension AppModel {
         let linked = performers.filter { p in follow.contains { $0.id == p.id } && (!p.stashIds.isEmpty || !p.pdbIds.isEmpty) }
         if linked.isEmpty { return "لا ممثلات مرتبطة بمصدر بعد — افتح ممثلة ← «تحديث من المصدرين»\(linkedMsg)" }
         var log = (store.kv("news_log")?.array ?? []).compactMap { $0.object }
+        var snaps = store.kv("profile_snap")?.object ?? [:]
+        var attrCache = store.kv("attr_cache")?.object ?? [:]
+        var news = 0
         var changed: [Performer] = []
         var added = 0, failed = 0, done = 0
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -38,32 +54,44 @@ extension AppModel {
             done += 1
             busy = "تحديث الأعمال \(done)/\(linked.count)…"
             guard r.ok else { failed += 1; return }
-            guard let cur = performer(r.id), !r.works.isEmpty else { return }
-            let before = Set(cur.works.map(wKeyOf))
+            guard let cur = performer(r.id) else { return }
+            // الأخبار: ما تغيّر في ملفها الرسمي منذ آخر تحديث (أول مرة = أساس للمقارنة فقط)
+            if let d = r.profile {
+                let snap = profileSnapshot(d, images: r.images)
+                if let old = snaps[cur.id]?.object {
+                    for (k, txt) in profileChanges(old: old, new: snap) { log.append(newsLogEntry(performerId: cur.id, kind: k, text: txt)); news += 1 }
+                }
+                snaps[cur.id] = .object(snap)
+                attrCache[cur.id] = ["t": .double(Date().timeIntervalSince1970 * 1000), "d": .object(d)]
+            }
+            guard !r.works.isEmpty else { return }
             let m = mergeWorks(cur.works, r.works)
             guard m.added > 0 || m.filled > 0 else { return }
             added += m.added
-            if !cur.works.isEmpty {   // أول جلب لممثلة ليس «خبرًا»
-                for w in m.list where !before.contains(wKeyOf(w)) { log.append(newsLogEntry(performerId: cur.id, work: w)) }
+            if !cur.works.isEmpty, let ms = worksMilestone(before: cur.works.count, after: m.list.count) {
+                log.append(newsLogEntry(performerId: cur.id, kind: .milestone, text: "وصلت إلى \(ms) عمل في مسيرتها")); news += 1
             }
             changed.append(cur.with(["works": .array(m.list.map { .object($0) }), "worksAt": .int(nowMs)]))
         }
         await withTaskGroup(of: FetchedWorks.self) { group in
             var i = 0
             func pagesFor(_ p: Performer) -> Int { p.raw["worksAt"] == nil ? 10 : 2 }
-            while i < min(4, linked.count) { let p = linked[i]; let pg = pagesFor(p); group.addTask { await AppModel.latestWorks(p, pages: pg) }; i += 1 }
+            while i < min(4, linked.count) { let p = linked[i]; let pg = pagesFor(p); group.addTask { await AppModel.latestWorks(p, pages: pg, profile: true) }; i += 1 }
             for await r in group {
                 apply(r)
-                if i < linked.count { let p = linked[i]; let pg = pagesFor(p); group.addTask { await AppModel.latestWorks(p, pages: pg) }; i += 1 }
+                if i < linked.count { let p = linked[i]; let pg = pagesFor(p); group.addTask { await AppModel.latestWorks(p, pages: pg, profile: true) }; i += 1 }
             }
         }
-        if !changed.isEmpty { save(changed) }
         try? store.setKV("news_log", .array(trimNewsLog(log).map { .object($0) }))
+        try? store.setKV("profile_snap", .object(snaps))
+        try? store.setKV("attr_cache", .object(attrCache))
+        if !changed.isEmpty { save(changed) } else { reload() }
         try? store.setKV("works_at", .double(Date().timeIntervalSince1970))
         if pref("notify_release")?.bool ?? true { await Background.scheduleReleaseReminders(works) }
         WidgetBridge.publish(self)
         let fail = failed > 0 ? " · تعذّر \(failed) (الشبكة أو المفتاح)" : ""
-        return "حُدّثت أعمال \(linked.count) ممثلة: \(added == 0 ? "لا جديد" : "\(added) عمل جديد")\(fail)\(linkedMsg)"
+        let nw = news > 0 ? " · \(news) خبر جديد" : ""
+        return "حُدّثت \(linked.count) ممثلة: \(added == 0 ? "لا أعمال جديدة" : "\(added) عمل جديد")\(nw)\(fail)\(linkedMsg)"
     }
 
     /// تحديث تلقائي عند فتح التطبيق أو العودة إليه: الأعمال كل 6 ساعات، والاكتشاف كل 12 ساعة.
@@ -71,7 +99,7 @@ extension AppModel {
         let now = Date().timeIntervalSince1970
         if now - (store.kv("works_at")?.number ?? 0) > 6 * 3600 {
             let m = await refreshAllWorks()
-            if !m.contains("لا جديد") && !m.hasPrefix("لا ممثلات") { toast = m }
+            if !m.contains("لا أعمال جديدة") && !m.hasPrefix("لا ممثلات") { toast = m }
         }
         if discover.pool.isEmpty { discover.load(store) }
         if now - discover.at > 12 * 3600, !Keychain.get(APIKeyName.stash.rawValue).isEmpty, !discover.loading {
@@ -82,6 +110,7 @@ extension AppModel {
 
 // MARK: - آخر الأخبار
 
+/// أخبار ومعلومات ممثلاتك فقط (لا قوائم أعمال): اعتزال/عودة، اسم فني جديد، تغيّر المظهر، صور رسمية جديدة، مراحل المسيرة، أعياد الميلاد.
 struct NewsView: View {
     @Environment(AppModel.self) private var model
     @State private var filter: NewsItem.Kind?
@@ -89,7 +118,7 @@ struct NewsView: View {
 
     var body: some View {
         let log = (model.store.kv("news_log")?.array ?? []).compactMap { $0.object }
-        let all = newsFeed(works: model.works, lib: model.performers, log: log)
+        let all = newsFeed(lib: model.performers, log: log)
         let items = filter.map { k in all.filter { $0.kind == k } } ?? all
         let today = todayStr()
         let week = todayStr(Calendar.current.date(byAdding: .day, value: -7, to: Date())!)
@@ -97,9 +126,11 @@ struct NewsView: View {
             Section {
                 ChipRow {
                     Chip(text: "الكل", on: filter == nil) { filter = nil }
-                    Chip(text: "صدر حديثًا", on: filter == .released) { filter = .released }
-                    Chip(text: "اكتُشف جديد", on: filter == .found) { filter = .found }
-                    Chip(text: "قادم", on: filter == .upcoming) { filter = .upcoming }
+                    Chip(text: "المسيرة", on: filter == .career) { filter = .career }
+                    Chip(text: "الأسماء", on: filter == .name) { filter = .name }
+                    Chip(text: "المظهر", on: filter == .look) { filter = .look }
+                    Chip(text: "صور جديدة", on: filter == .photos) { filter = .photos }
+                    Chip(text: "مراحل", on: filter == .milestone) { filter = .milestone }
                     Chip(text: "أعياد ميلاد", on: filter == .birthday) { filter = .birthday }
                 }.listRowInsets(EdgeInsets())
                 HStack {
@@ -110,12 +141,14 @@ struct NewsView: View {
                 }
                 if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.gold) }
             }
-            section("اليوم", items.filter { $0.kind != .upcoming && $0.date == today })
-            section("هذا الأسبوع", items.filter { $0.kind != .upcoming && $0.date < today && $0.date >= week })
-            section("قادم قريبًا", items.filter { $0.kind == .upcoming })
-            section("أعياد ميلاد قريبة", items.filter { $0.kind == .birthday && $0.date > today })
-            section("سابقًا", items.filter { $0.kind != .upcoming && $0.kind != .birthday && $0.date < week })
-            if items.isEmpty { Text("لا أخبار بعد — اضغط «تحديث الآن» لجلب أحدث أعمال ممثلاتك من المصدرين.").foregroundStyle(Theme.muted) }
+            section("قريبًا", items.filter { $0.date > today })
+            section("اليوم", items.filter { $0.date == today })
+            section("هذا الأسبوع", items.filter { $0.date < today && $0.date >= week })
+            section("سابقًا", items.filter { $0.date < week })
+            if items.isEmpty {
+                Text("لا أخبار بعد. يقارن التطبيق ملفات ممثلاتك الرسمية بين كل تحديث وآخر — أول تحديث يسجّل الأساس، والأخبار تظهر من التحديث التالي (تلقائيًا كل 6 ساعات).")
+                    .font(Theme.font(13)).foregroundStyle(Theme.muted)
+            }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("آخر الأخبار")
@@ -129,31 +162,39 @@ struct NewsView: View {
     }
 
     @ViewBuilder func section(_ title: String, _ l: [NewsItem]) -> some View {
-        if !l.isEmpty { Section(title) { ForEach(l.prefix(80)) { n in row(n) } } }
+        if !l.isEmpty { Section(title) { ForEach(l.prefix(100)) { n in NavigationLink(value: Route.performer(n.performerId)) { row(n) } } } }
     }
 
-    @ViewBuilder func row(_ n: NewsItem) -> some View {
-        let content = HStack(spacing: 12) {
+    func row(_ n: NewsItem) -> some View {
+        HStack(spacing: 12) {
             Group { if n.image.isEmpty { Theme.surface } else { PhotoView(ref: n.image) } }
-                .frame(width: n.kind == .birthday ? 48 : 84, height: 48).clipShape(RoundedRectangle(cornerRadius: n.kind == .birthday ? 24 : 8))
+                .frame(width: 50, height: 50).clipShape(Circle()).overlay(Circle().stroke(color(n.kind), lineWidth: 2))
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) { badge(n.kind); Text(n.title).font(Theme.font(14, .semibold)).lineLimit(1) }
-                Text(n.detail).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(2)
+                HStack(spacing: 6) { Image(systemName: icon(n.kind)).font(.system(size: 12)).foregroundStyle(color(n.kind)); Text(n.name).font(Theme.font(14.5, .bold)) }
+                Text(n.text).font(Theme.font(13))
             }
-        }
-        if let k = n.workKey { NavigationLink(value: Route.work(k)) { content } }
-        else if let p = n.performerIds.first { NavigationLink(value: Route.performer(p)) { content } }
-        else { content }
+        }.padding(.vertical, 2)
     }
-
-    func badge(_ k: NewsItem.Kind) -> some View {
-        let (t, c): (String, Color) = switch k {
-        case .released: ("جديد", Theme.ok)
-        case .found: ("أُضيف", Theme.gold)
-        case .upcoming: ("قادم", Theme.copper)
-        case .birthday: ("🎂", Theme.rose)
+    func icon(_ k: NewsItem.Kind) -> String {
+        switch k {
+        case .career: return "flag.fill"
+        case .name: return "character.cursor.ibeam"
+        case .look: return "sparkles"
+        case .photos: return "photo.on.rectangle"
+        case .milestone: return "trophy.fill"
+        case .birthday: return "gift.fill"
+        case .info: return "info.circle.fill"
         }
-        return Text(t).font(Theme.font(10.5, .bold)).padding(.horizontal, 6).padding(.vertical, 2).background(c.opacity(0.2), in: Capsule()).foregroundStyle(c)
+    }
+    func color(_ k: NewsItem.Kind) -> Color {
+        switch k {
+        case .career: return Theme.copper
+        case .name, .info: return Theme.gold
+        case .look: return Theme.rose
+        case .photos: return Theme.ok
+        case .milestone: return Theme.gold
+        case .birthday: return Theme.rose
+        }
     }
 }
 
