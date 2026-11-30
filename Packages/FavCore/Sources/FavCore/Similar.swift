@@ -41,10 +41,10 @@ public func mostSimilar<T>(to f: Features, among items: [(T, Features)], min: Do
     items.map { ($0.0, pairSimilarity(f, $0.1)) }.filter { $0.1.match >= min }.sorted { $0.1.match > $1.1.match }.prefix(limit).map { $0 }
 }
 
-/// حركة الترتيب منذ لقطة سابقة: موجب = صعدت، سالب = نزلت، nil = جديدة في الترتيب.
-public func rankMovement(current: [String], before: [String]) -> [String: Int?] {
+/// حركة الترتيب منذ لقطة سابقة: موجب = صعدت، سالب = نزلت. من ليست في الناتج = جديدة في الترتيب.
+public func rankMovement(current: [String], before: [String]) -> [String: Int] {
     let old = Dictionary(before.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-    var out: [String: Int?] = [:]
-    for (i, id) in current.enumerated() { out[id] = old[id].map { $0 - i } }
+    var out: [String: Int] = [:]
+    for (i, id) in current.enumerated() { if let o = old[id] { out[id] = o - i } }
     return out
 }

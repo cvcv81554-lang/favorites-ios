@@ -108,7 +108,7 @@ struct TopListView: View {
                         PhotoView(ref: p.cover).frame(width: 48, height: 62).clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading) { Text(p.name).font(Theme.font(15, .semibold)); if p.rating > 0 { Stars(value: p.rating, size: 9) } }
                         Spacer()
-                        movement(moves[p.id] ?? nil, isNew: moves[p.id] != nil && moves[p.id]! == nil)
+                        movement(moves[p.id], isNew: !before.isEmpty && moves[p.id] == nil)
                     }
                     .swipeActions { Button("إزالة", role: .destructive) { ids.removeAll { $0 == p.id }; save() } }
                 }

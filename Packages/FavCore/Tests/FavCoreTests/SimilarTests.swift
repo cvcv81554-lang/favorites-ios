@@ -17,7 +17,7 @@ final class SimilarTests: XCTestCase {
 
     func testRankMovement() {
         let m = rankMovement(current: ["b", "a", "c", "d"], before: ["a", "b", "c"])
-        XCTAssertEqual(m["b"], .some(1)); XCTAssertEqual(m["a"], .some(-1)); XCTAssertEqual(m["c"], .some(0))
-        XCTAssertEqual(m["d"], .some(nil))
+        XCTAssertEqual(m["b"], 1); XCTAssertEqual(m["a"], -1); XCTAssertEqual(m["c"], 0)
+        XCTAssertNil(m["d"])   // جديدة
     }
 }
