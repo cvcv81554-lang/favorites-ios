@@ -172,7 +172,7 @@ struct DiscoverFilterView: View {
             Section { Button("إعادة الضبط") { f = DiscoverFilter() } }
         }
         .navigationTitle("فلاتر الاكتشاف")
-        .toolbar { Button("تطبيق") { if f.ageMin > f.ageMax { swap(&f.ageMin, &f.ageMax) }; if f.heightMin > f.heightMax { swap(&f.heightMin, &f.heightMax) }; try? model.store.setKV("disc_filter", f.json); dismiss() }.font(Theme.font(15, .bold)) }
+        .toolbar { Button("تطبيق") { if f.ageMin > f.ageMax { let t = f.ageMin; f.ageMin = f.ageMax; f.ageMax = t }; if f.heightMin > f.heightMax { let t = f.heightMin; f.heightMin = f.heightMax; f.heightMax = t }; try? model.store.setKV("disc_filter", f.json); dismiss() }.font(Theme.font(15, .bold)) }
         .onAppear { f = DiscoverFilter(model.store.kv("disc_filter")) }
     }
 }
