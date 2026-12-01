@@ -172,7 +172,7 @@ struct CompareView: View {
                 }
                 if ps.count >= 2 {
                     Card {
-                        Text("التشابه").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold)
+                        Text("التشابه").font(Theme.font(15, .bold))
                         ForEach(0..<ps.count, id: \.self) { i in
                             ForEach((i + 1)..<ps.count, id: \.self) { j in
                                 let s = pairSimilarity(model.feats[ps[i].id] ?? [:], model.feats[ps[j].id] ?? [:])

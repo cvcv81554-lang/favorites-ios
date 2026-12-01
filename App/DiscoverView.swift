@@ -262,10 +262,10 @@ struct CandidateScreen: View {
                 Text(c.name).font(Theme.font(26, .bold))
                 Text([c.age.map { "\($0) سنة" } ?? "", c.country, c.careerStart.map { "منذ \($0)" } ?? "", c.scenes.map { "\($0) مشهد" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
                 Text(c.id.hasPrefix("tp:") ? "المصدر: ThePornDB" : "المصدر: StashDB").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                if !c.reasons.isEmpty { Card { Text("لماذا اقترحناها").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold); ForEach(c.reasons, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
+                if !c.reasons.isEmpty { Card { Text("لماذا اقترحناها").font(Theme.font(15, .semibold)); ForEach(c.reasons, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
                 if let pred {
                     Card {
-                        HStack { Text("تقييمك المتوقع").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold); Spacer(); ConfidenceBadge(value: pred.confidence) }
+                        HStack { Text("تقييمك المتوقع").font(Theme.font(15, .semibold)); Spacer(); ConfidenceBadge(value: pred.confidence) }
                         HStack { Stars(value: pred.rating, size: 14); Text(String(format: "%.1f", pred.rating)).font(Theme.font(15, .bold)) }
                         ForEach(pred.reasons, id: \.self) { Text("• \($0)").font(Theme.font(12.5)) }
                         if !pred.missing.isEmpty { Text("بيانات ناقصة: \(pred.missing.joined(separator: "، "))").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
@@ -365,7 +365,7 @@ struct TasteMapView: View {
                 Text("ذوقك عبر الزمن").font(Theme.font(17, .bold))
                 ForEach(years, id: \.year) { y in
                     Card {
-                        Text("\(y.year)").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold)
+                        Text("\(y.year)").font(Theme.font(15, .bold))
                         Text("أضفت \(y.added) · شاهدت \(y.watched)").font(Theme.font(12.5))
                         if !y.traits.isEmpty { Text("الغالب: " + y.traits.joined(separator: "، ")).font(Theme.font(12.5)) }
                         if !y.studios.isEmpty { Text("استوديوهات: " + y.studios.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }

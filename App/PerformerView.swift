@@ -108,31 +108,6 @@ struct PerformerScreen: View {
             .padding(.horizontal, 12).padding(.vertical, 8).background(Theme.surface, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
     }
 
-    func gallery(_ p: Performer) -> some View {
-        let refs = p.photos.isEmpty ? [p.thumb] : p.photos
-        return TabView {
-            ForEach(Array(refs.enumerated()), id: \.offset) { i, ref in
-                PhotoView(ref: ref).frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture { viewer = i }
-            }
-        }
-        .tabViewStyle(.page).frame(height: 470).clipShape(RoundedRectangle(cornerRadius: 22))
-    }
-
-    func header(_ p: Performer) -> some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(p.name).font(Theme.font(26, .bold))
-                if !p.aliases.isEmpty { Text(p.aliases).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(2) }
-                StarPicker(value: p.rating) { v in
-                    model.save(p.with(["rating": .double(v), "tier": .string(p.tier.isEmpty ? tierFromRating(v) : p.tier)]))
-                    var log = PredictionLog(json: model.store.kv("intel_pred")); log.resolve(p.id, actual: v); try? model.store.setKV("intel_pred", log.json)
-                }
-            }
-            Spacer()
-            Button { model.save(p.with(["fav": .bool(!p.fav)])) } label: { Image(systemName: p.fav ? "star.fill" : "star").font(.system(size: 26)).foregroundStyle(Theme.gold) }
-        }
-    }
-
     func infoCard(_ p: Performer) -> some View {
         Card {
             row("العمر", p.age.map { "\($0) سنة" } ?? (p.birth.isEmpty ? "غير معروف — غير موثّق" : p.birth))
@@ -152,7 +127,7 @@ struct PerformerScreen: View {
     @ViewBuilder func predictionCard(_ p: Performer) -> some View {
         if p.rating == 0, let f = model.feats[p.id], let pr = predictRating(f, samples: samples(model.performers, model.feats), excludeId: p.id) {
             Card {
-                HStack { Label("تقييمك المتوقع", systemImage: "wand.and.stars").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold); Spacer(); ConfidenceBadge(value: pr.confidence) }
+                HStack { Label("تقييمك المتوقع", systemImage: "wand.and.stars").font(Theme.font(15, .semibold)); Spacer(); ConfidenceBadge(value: pr.confidence) }
                 HStack { Stars(value: pr.rating, size: 14); Text(String(format: "%.1f", pr.rating)).font(Theme.font(15, .bold)) }
                 ForEach(pr.reasons, id: \.self) { Text("• \($0)").font(Theme.font(12.5)) }
                 if !pr.missing.isEmpty { Text("ينقص: \(pr.missing.joined(separator: "، "))").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
@@ -165,13 +140,13 @@ struct PerformerScreen: View {
     @ViewBuilder func ratingCards(_ p: Performer) -> some View {
         if !p.criteriaValues.isEmpty {
             Card {
-                Text("المعايير").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold)
+                Text("المعايير").font(Theme.font(15, .semibold))
                 ForEach(Performer.criteria.indices, id: \.self) { i in if let v = p.criteriaValues[Performer.criteria[i].0] { BarRow(label: Performer.criteria[i].1, value: v, max: 5) } }
             }
         }
         if !p.bodyValues.isEmpty {
             Card {
-                Text("تفاصيل الجسم").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold)
+                Text("تفاصيل الجسم").font(Theme.font(15, .semibold))
                 ForEach(Performer.bodyDetails.indices, id: \.self) { i in if let v = p.bodyValues[Performer.bodyDetails[i].0] { BarRow(label: Performer.bodyDetails[i].1, value: v, max: 5) } }
             }
         }
@@ -184,7 +159,7 @@ struct PerformerScreen: View {
             let costars = Array(Set(model.works.filter { g in g.who.contains { $0.id == p.id } }.flatMap(\.who).filter { $0.id != p.id && $0.fav }.map(\.name)))
             if !traits.isEmpty || !costars.isEmpty {
                 Card {
-                    Text("لماذا تحبها؟").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold)
+                    Text("لماذا تحبها؟").font(Theme.font(15, .semibold))
                     ForEach(Array(traits.prefix(6).enumerated()), id: \.offset) { _, t in BarRow(label: t.0, value: t.2, max: 1, text: "\(t.1)/\(others.count)") }
                     if !costars.isEmpty { Text("عملت مع مفضلاتك: " + costars.prefix(5).joined(separator: "، ")).font(Theme.font(12.5)) }
                     Text("من بيانات المصادر الموثّقة فقط — تشابه وليس سببًا مؤكدًا.").font(Theme.font(11)).foregroundStyle(Theme.muted)
@@ -197,7 +172,7 @@ struct PerformerScreen: View {
         let c = careerOf(p)
         if !c.isEmpty {
             Card {
-                Text("مسيرتها").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold)
+                Text("مسيرتها").font(Theme.font(15, .semibold))
                 Chart(c.years, id: \.year) { y in
                     BarMark(x: .value("السنة", String(y.year)), y: .value("الأعمال", y.count)).foregroundStyle(Theme.copper.opacity(0.6))
                     BarMark(x: .value("السنة", String(y.year)), y: .value("شاهدت", y.seen)).foregroundStyle(Theme.gold)
@@ -230,7 +205,7 @@ struct PerformerScreen: View {
         let acc: [(String, URL)] = p.accounts.compactMap { a in accountURL(platform: a.platform, value: a.value).map { (platforms.first { $0.key == a.platform }?.label ?? a.platform, $0) } }
         if !acc.isEmpty {
             Card {
-                Text("حساباتها").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold)
+                Text("حساباتها").font(Theme.font(15, .semibold))
                 FlowLayout { ForEach(acc, id: \.1) { a in Link(a.0, destination: a.1).font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.bg, in: Capsule()) } }
             }
         }
@@ -246,7 +221,7 @@ struct PerformerScreen: View {
 
     func detectiveCard(_ d: [FieldConflict]) -> some View {
         Card {
-            Text("محقق البيانات").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold)
+            Text("محقق البيانات").font(Theme.font(15, .semibold))
             if d.isEmpty { Text("المصدران متفقان في الحقول المتاحة.").font(Theme.font(13)) }
             ForEach(d) { c in VStack(alignment: .leading) { Text(c.field).font(Theme.font(13, .semibold)); Text("StashDB: \(c.stash) · ThePornDB: \(c.tpdb)").font(Theme.font(12.5)).foregroundStyle(Theme.muted) } }
         }

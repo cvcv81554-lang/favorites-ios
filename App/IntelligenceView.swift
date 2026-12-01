@@ -49,7 +49,7 @@ struct IntelligenceView: View {
             effects("تقلّ معها تقييماتك", dna.negative, Theme.rose)
             if !dna.synergies.isEmpty {
                 Card {
-                    Text("تراكيب أقوى من مجموع أجزائها").font(Theme.font(15, .semibold)).foregroundStyle(Theme.gold)
+                    Text("تراكيب أقوى من مجموع أجزائها").font(Theme.font(15, .semibold))
                     ForEach(dna.synergies.prefix(8)) { c in comboRow(c) }
                 }
             }
@@ -164,7 +164,7 @@ struct ArchetypeCard: View {
     @State private var text = ""
     var body: some View {
         Card {
-            HStack { Text(name).font(Theme.font(15, .bold)).foregroundStyle(Theme.gold); Spacer(); Text("\(a.members.count) · متوسط \(String(format: "%.1f", a.avgRating))").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            HStack { Text(name).font(Theme.font(15, .bold)); Spacer(); Text("\(a.members.count) · متوسط \(String(format: "%.1f", a.avgRating))").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             Text(a.traits.prefix(5).map { "\(traitLabel($0.0)) \(Int(($0.1 * 100).rounded()))٪" }.joined(separator: " · ")).font(Theme.font(12))
             ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach(a.members.prefix(10)) { p in NavigationLink(value: Route.performer(p.id)) { Avatar(p: p, size: 36) } } } }
             HStack { Button("إعادة تسمية") { text = name; renaming = true }; Spacer(); Button("تجاهل هذا النمط", role: .destructive) { set("__dismissed") } }.font(Theme.font(12))

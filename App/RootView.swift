@@ -74,7 +74,7 @@ struct HomeView: View {
         if !items.isEmpty {
             NavigationLink(value: Route.news) {
                 Card {
-                    HStack { Label("آخر الأخبار", systemImage: "newspaper.fill").font(Theme.font(16, .bold)).foregroundStyle(Theme.gold); Spacer(); Image(systemName: "chevron.left").font(.system(size: 12)).foregroundStyle(Theme.muted) }
+                    HStack { Label("آخر الأخبار", systemImage: "newspaper.fill").font(Theme.font(16, .bold)); Spacer(); Image(systemName: "chevron.left").font(.system(size: 12)).foregroundStyle(Theme.muted) }
                     ForEach(items) { n in
                         HStack(spacing: 10) {
                             PhotoView(ref: n.image).frame(width: 34, height: 34).clipShape(Circle())
