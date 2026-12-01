@@ -12,6 +12,10 @@ struct MoreView: View {
                 NavigationLink(value: Route.young) { Label("18–21", systemImage: "sparkles") }
                 NavigationLink(value: Route.topList) { Label("ترتيبي", systemImage: "list.number") }
                 NavigationLink(value: Route.compare([])) { Label("مقارنة", systemImage: "rectangle.split.3x1") }
+                NavigationLink(value: Route.calendar) { Label("التقويم", systemImage: "calendar") }
+                NavigationLink(value: Route.pairings) { Label("الثنائيات", systemImage: "person.2") }
+                NavigationLink(value: Route.countries) { Label("البلدان", systemImage: "globe") }
+                NavigationLink(value: Route.cohorts) { Label("الدفعات (سنة البداية)", systemImage: "clock.arrow.circlepath") }
                 NavigationLink(value: Route.bracket) { Label("البطولة", systemImage: "trophy") }
                 NavigationLink(value: Route.tags) { Label("تصفح بالوسوم", systemImage: "tag") }
                 NavigationLink(value: Route.myStudios) { Label("استوديوهاتي", systemImage: "building.2") }
