@@ -7,7 +7,16 @@ enum Theme {
     static let bg = Color(red: 0.071, green: 0.071, blue: 0.078)
     static let surface = Color(red: 0.118, green: 0.118, blue: 0.126)
     static let line = Color.white.opacity(0.08)
-    static let gold = Color(red: 0.85, green: 0.71, blue: 0.47)
+    /// لون التمييز الوحيد — يختاره المستخدم من «المظهر» (الاسم «gold» باقٍ للتوافق مع بقية الكود).
+    static var gold: Color { (accents.first { $0.id == UserDefaults.standard.string(forKey: "accent") } ?? accents[0]).color }
+    struct Accent { let id: String; let name: String; let color: Color }
+    static let accents: [Accent] = [
+        Accent(id: "gold", name: "ذهبي", color: Color(red: 0.85, green: 0.71, blue: 0.47)),
+        Accent(id: "wine", name: "خمري", color: Color(red: 0.80, green: 0.36, blue: 0.42)),
+        Accent(id: "silver", name: "فضي", color: Color(red: 0.78, green: 0.80, blue: 0.84)),
+        Accent(id: "emerald", name: "زمردي", color: Color(red: 0.42, green: 0.74, blue: 0.60)),
+        Accent(id: "sky", name: "سماوي", color: Color(red: 0.50, green: 0.70, blue: 0.90)),
+    ]
     static let copper = Color(red: 0.78, green: 0.52, blue: 0.36)
     static let burgundy = Color(red: 0.45, green: 0.12, blue: 0.20)
     static let rose = Color(red: 0.88, green: 0.36, blue: 0.48)

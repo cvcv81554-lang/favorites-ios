@@ -137,6 +137,28 @@ public enum StashDB {
     static let perfFull = "id name disambiguation aliases gender birth_date country ethnicity hair_color eye_color height cup_size band_size waist_size hip_size breast_type career_start_year career_end_year tattoos{location} piercings{location} scene_count images{url width height}"
     static let perfBasic = "id name aliases gender birth_date country height career_start_year scene_count images{url width height}"
 
+    /// أحدث إصدارات استوديو (بالاسم) من StashDB. المشهد يُستبعد إن كانت أي مشاركة فيه قاصرًا حسب تاريخها (بوابة +18).
+    public static func studioLatest(_ name: String, limit: Int = 20) async throws -> (studio: String, works: [JSONObject]) {
+        let st = try await q("query($n:String!){queryStudios(input:{name:$n,per_page:5}){studios{id name}}}", ["n": .string(name)])
+        let list = (st["queryStudios"]?["studios"]?.array ?? []).compactMap { $0.object }
+        guard let hit = list.first(where: { norm($0["name"]?.text ?? "") == norm(name) }) ?? list.first, let id = hit["id"]?.text else { return (name, []) }
+        let d = try await q("query($id:ID!,$pp:Int!){queryScenes(input:{studios:{value:[$id],modifier:INCLUDES},sort:DATE,direction:DESC,per_page:$pp}){scenes{id title release_date duration images{url width height} performers{performer{id name gender birth_date}}}}}",
+                            ["id": .string(id), "pp": .int(Int64(limit))])
+        var out: [JSONObject] = []
+        for sc in (d["queryScenes"]?["scenes"]?.array ?? []).compactMap({ $0.object }) {
+            let ps = (sc["performers"]?.array ?? []).compactMap { $0["performer"]?.object }
+            if ps.contains(where: { !adultOk(["birth": $0["birth_date"] ?? .null]) }) { continue }
+            var w: JSONObject = ["t": .string(sc["title"]?.text ?? ""), "s": .string(hit["name"]?.text ?? name), "is": .string(sc["id"]?.text ?? ""),
+                                 "u": .string("https://stashdb.org/scenes/\(sc["id"]?.text ?? "")"),
+                                 "who": .array(ps.filter { ($0["gender"]?.text ?? "FEMALE") == "FEMALE" }.map { .string($0["name"]?.text ?? "") })]
+            for (k, v) in ydOf(sc["release_date"]?.text ?? "") { w[k] = .string(v) }
+            let img = bestImage(sc["images"], wide: true); if !img.isEmpty { w["p"] = .string(img) }
+            if let du = sc["duration"]?.number { w["du"] = .int(Int64((du > 180 ? du / 60 : du).rounded())) }
+            if !(w["t"]?.text ?? "").isEmpty { out.append(w) }
+        }
+        return (hit["name"]?.text ?? name, out)
+    }
+
     /// الملف المهني الكامل (بيانات وصفية موثّقة فقط).
     public static func performer(_ id: String) async throws -> JSONObject? {
         for f in [perfFull, perfBasic] {

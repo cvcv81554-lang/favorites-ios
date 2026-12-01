@@ -41,6 +41,7 @@ struct HomeView: View {
                 shortcuts
                 newsCard
                 suggestions
+                BecauseYouLikeShelf()
                 PerformerShelf(title: "ترتيبي", items: myTop) { p in model.myRank(p.id).map { "#\($0)" } }
                 insightCard
                 PerformerShelf(title: "تابعت مؤخرًا", items: recent(ps))
@@ -142,6 +143,9 @@ struct HomeView: View {
                 link("آخر الأخبار", "newspaper.fill", .news)
                 link("ترتيبي", "list.number", .topList)
                 link("مقارنة", "rectangle.split.3x1", .compare([]))
+                link("البطولة", "trophy", .bracket)
+                link("الوسوم", "tag", .tags)
+                link("استوديوهاتي", "building.2", .myStudios)
                 link("18–21", "sparkles", .young)
                 link("مقاطع", "play.rectangle.fill", .reels)
                 link("يومياتي", "calendar", .journal)

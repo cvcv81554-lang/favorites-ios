@@ -12,6 +12,9 @@ struct MoreView: View {
                 NavigationLink(value: Route.young) { Label("18–21", systemImage: "sparkles") }
                 NavigationLink(value: Route.topList) { Label("ترتيبي", systemImage: "list.number") }
                 NavigationLink(value: Route.compare([])) { Label("مقارنة", systemImage: "rectangle.split.3x1") }
+                NavigationLink(value: Route.bracket) { Label("البطولة", systemImage: "trophy") }
+                NavigationLink(value: Route.tags) { Label("تصفح بالوسوم", systemImage: "tag") }
+                NavigationLink(value: Route.myStudios) { Label("استوديوهاتي", systemImage: "building.2") }
                 NavigationLink(value: Route.intelligence) { Label("ذكاء المفضلة", systemImage: "brain.head.profile") }
                 NavigationLink(value: Route.reels) { Label("مقاطع", systemImage: "play.rectangle.on.rectangle") }
                 NavigationLink(value: Route.find) { Label("بحث شامل وباللغة الطبيعية", systemImage: "magnifyingglass") }
@@ -32,6 +35,7 @@ struct MoreView: View {
             Section("المصادر") { NavigationLink { KeysView() } label: { Label("مفاتيح ThePornDB وStashDB", systemImage: "key") } }
             Section("الخصوصية والأمان") {
                 NavigationLink { PrivacySettingsView() } label: { Label("القفل والإخفاء", systemImage: "lock") }
+                NavigationLink(value: Route.appearance) { Label("المظهر (لون التمييز)", systemImage: "paintpalette") }
                 NavigationLink { NotificationsView() } label: { Label("التنبيهات", systemImage: "bell") }
                 row("بوابة +18", "أي سجل تاريخه يقول أقل من 18 أو تاريخه غير صالح يُرفض في الحفظ والاستيراد والعرض والبحث.")
                 row("بياناتك على جهازك", "لا حسابات ولا خوادم. القاعدة والصور داخل التطبيق وخارج نسخ iCloud.")
