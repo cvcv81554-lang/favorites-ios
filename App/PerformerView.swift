@@ -13,6 +13,8 @@ struct PerformerScreen: View {
     @State private var detective: [FieldConflict]?
     @State private var workFilter = 0
     @State private var counted = false
+    @State private var bioOpen = false
+    @State private var outside: [(String, Int)]?
 
     var body: some View {
         if let p = model.performer(id) {
@@ -20,13 +22,16 @@ struct PerformerScreen: View {
                 cover(p)
                 VStack(alignment: .leading, spacing: 14) {
                     quickActions(p)
+                    bioCard(p)
                     infoCard(p)
+                    officialCard(p)
                     predictionCard(p)
                     ratingCards(p)
                     whyCard(p)
                     careerCard(p)
                     relatedCard(p)
                     accountsCard(p)
+                    coStarsCard(p)
                     if !p.tags.isEmpty || !p.lists.isEmpty || !p.notes.isEmpty { extrasCard(p) }
                     if let d = detective { detectiveCard(d) }
                     worksSection(p)
@@ -45,6 +50,7 @@ struct PerformerScreen: View {
                 if counted { return }; counted = true   // عدد الزيارات (محلي على الجهاز)
                 model.save(p.with(["views": .int(Int64(p.views + 1)), "lastView": .double(Date().timeIntervalSince1970 * 1000)], touch: false))
             }
+            .task { await refreshExtras(p) }
         } else { EmptyStateView(icon: "person.slash", title: "غير موجودة", message: "") }
     }
 
@@ -68,7 +74,7 @@ struct PerformerScreen: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(p.name).font(Theme.font(32, .bold)).foregroundStyle(.white).shadow(radius: 6)
                             if !p.aliases.isEmpty { Text(p.aliases).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
-                            Text([p.age.map { "\($0) سنة" } ?? "", p.country, p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · "))
+                            Text([p.age.map { "\($0) سنة" } ?? "", p.country, officialData(p).flatMap { careerStatus($0) } ?? "", p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(Theme.font(13)).foregroundStyle(Theme.gold)
                         }
                         Spacer()
@@ -202,13 +208,92 @@ struct PerformerScreen: View {
     }
 
     @ViewBuilder func accountsCard(_ p: Performer) -> some View {
-        let acc: [(String, URL)] = p.accounts.compactMap { a in accountURL(platform: a.platform, value: a.value).map { (platforms.first { $0.key == a.platform }?.label ?? a.platform, $0) } }
+        let mine: [(String, URL)] = p.accounts.compactMap { a in accountURL(platform: a.platform, value: a.value).map { (platforms.first { $0.key == a.platform }?.label ?? a.platform, $0) } }
+        let official: [(String, URL)] = (p.raw["links"]?.array ?? []).compactMap { x in
+            guard let u = URL(string: x["u"]?.text ?? ""), u.scheme == "https" else { return nil }; return (x["n"]?.text ?? u.host ?? "", u)
+        }
+        let hosts = Set(mine.compactMap { $0.1.host })
+        let acc = mine + official.filter { !hosts.contains($0.1.host ?? "") }
         if !acc.isEmpty {
             Card {
                 Text("حساباتها").font(Theme.font(15, .semibold))
                 FlowLayout { ForEach(acc, id: \.1) { a in Link(a.0, destination: a.1).font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.bg, in: Capsule()) } }
             }
         }
+    }
+
+    /// ملفها الموثّق كاملًا من المصادر (ذاكرة attr_cache).
+    func officialData(_ p: Performer) -> JSONObject? { model.store.kv("attr_cache")?[p.id]?["d"]?.object }
+
+    @ViewBuilder func officialCard(_ p: Performer) -> some View {
+        let facts = officialData(p).map(officialFacts) ?? []
+        if !facts.isEmpty {
+            Card {
+                Text("بياناتها الموثّقة").font(Theme.font(15, .semibold))
+                ForEach(facts.indices, id: \.self) { i in row(facts[i].0, facts[i].1) }
+                Text("من StashDB وThePornDB").font(Theme.font(12)).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    @ViewBuilder func bioCard(_ p: Performer) -> some View {
+        let bio = (p.raw["bio"]?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !bio.isEmpty {
+            Card {
+                Text("نبذة").font(Theme.font(15, .semibold))
+                Text(bio).font(Theme.font(14)).foregroundStyle(.primary.opacity(0.9)).lineLimit(bioOpen ? nil : 5)
+                if bio.count > 280 { Button(bioOpen ? "أقل" : "المزيد") { withAnimation { bioOpen.toggle() } }.font(Theme.font(13)) }
+            }
+        }
+    }
+
+    /// أكثر من عملت معهن: من مكتبتك (من الأعمال المشتركة) + من خارجها (ThePornDB، عند الطلب).
+    @ViewBuilder func coStarsCard(_ p: Performer) -> some View {
+        let inLib = Array(coStarsInLibrary(p.id, works: model.works).prefix(12))
+        if !inLib.isEmpty || !p.pdbIds.isEmpty {
+            Card {
+                Text("عملت معهن").font(Theme.font(15, .semibold))
+                if !inLib.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(inLib.indices, id: \.self) { i in
+                                NavigationLink(value: Route.performer(inLib[i].0.id)) {
+                                    VStack(spacing: 4) { Avatar(p: inLib[i].0, size: 56); Text(inLib[i].0.name).font(Theme.font(12)).lineLimit(1); Text("\(inLib[i].1) عمل").font(Theme.font(12)).foregroundStyle(Theme.muted) }.frame(width: 76)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                if let others = outside {
+                    if others.isEmpty { Text("لا أحد خارج مكتبتك").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                    ForEach(others.prefix(10).indices, id: \.self) { i in
+                        HStack { Text(others[i].0); Spacer(); Text("\(others[i].1) عمل").foregroundStyle(Theme.muted); NavigationLink(value: Route.sources(others[i].0)) { Text("إضافة") } }.font(Theme.font(13))
+                    }
+                } else if let t = p.pdbIds.first {
+                    Button { Task { await loadOutside(t) } } label: { Label("من خارج مكتبتك (ThePornDB)", systemImage: "person.2") }.font(Theme.font(13))
+                }
+            }
+        }
+    }
+    @MainActor func loadOutside(_ pdb: String) async {
+        guard let co = try? await TPDB.coStars(pdb) else { outside = []; return }
+        let names = Set(model.performers.map { norm($0.name) })
+        outside = co.values.filter { !names.contains(norm($0.0)) }.sorted { $0.1 > $1.1 }.map { ($0.0, $0.1) }
+    }
+
+    /// نبذتها وروابطها الرسمية — تُجلب عند فتح ملفها إن مرّ 14 يومًا (أو لم تُجلب)، ولا تغيّر «آخر تعديل».
+    @MainActor func refreshExtras(_ p: Performer) async {
+        guard !p.stashIds.isEmpty || !p.pdbIds.isEmpty else { return }
+        let now = Date().timeIntervalSince1970
+        if let t = p.raw["linksAt"]?.number, now - t < 14 * 86400 { return }
+        let s: JSONObject? = p.stashIds.first != nil ? await StashDB.performerLinks(p.stashIds[0]) : nil
+        let tp: JSONObject? = p.pdbIds.first != nil ? (try? await TPDB.performer(p.pdbIds[0])) ?? nil : nil
+        if let tp, !adultOk(["birth": tpdbAsStash(tp)["birth_date"] ?? .null]) { return }   // بوابة +18
+        var ch: JSONObject = ["linksAt": .double(now)]
+        let links = officialLinks(stash: s, tpdb: tp)
+        if !links.isEmpty { ch["links"] = .array(links.map { .object($0) }) }
+        if let bio = tp?["bio"]?.text, !bio.isEmpty, (p.raw["bio"]?.text ?? "").isEmpty { ch["bio"] = .string(String(bio.prefix(3000))) }
+        if let cur = model.performer(p.id) { model.save(cur.with(ch, touch: false)) }
     }
 
     func extrasCard(_ p: Performer) -> some View {

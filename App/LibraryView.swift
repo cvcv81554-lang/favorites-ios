@@ -185,12 +185,33 @@ struct PerformerRow: View {
 /// إضافة: من المصادر (موصى به) أو يدويًا.
 struct AddChooser: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var pasted: String?
+    @State private var resolving = false
     var body: some View {
         List {
+            Section {
+                PasteButton(payloadType: String.self) { s in Task { await resolve(s.first ?? "") } }
+                    .tint(Theme.gold)
+                Text("انسخ اسمها أو رابط ملفها (StashDB أو ThePornDB) من أي مكان، ثم الصق هنا").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                if resolving { ProgressView() }
+            }
             NavigationLink { SourceSearchView(initial: "", linkTo: nil) } label: { Label("من المصادر (StashDB + ThePornDB)", systemImage: "magnifyingglass") }
             NavigationLink { EditPerformerView(existing: nil) } label: { Label("إدخال يدوي", systemImage: "square.and.pencil") }
         }
         .navigationTitle("إضافة ممثلة").toolbar { Button("إغلاق") { dismiss() } }
+        .navigationDestination(item: $pasted) { q in SourceSearchView(initial: q, linkTo: nil) }
+    }
+    /// رابط StashDB ⇒ اسمها من المصدر؛ رابط ThePornDB ⇒ الاسم من الرابط؛ غير ذلك ⇒ نص البحث نفسه.
+    @MainActor func resolve(_ raw: String) async {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        resolving = true; defer { resolving = false }
+        if let u = URL(string: t), let h = u.host?.lowercased() {
+            let parts = u.pathComponents.filter { $0 != "/" }
+            if h.hasSuffix("stashdb.org"), parts.count >= 2, parts[0] == "performers", let d = try? await StashDB.performer(parts[1]), let n = d["name"]?.text { pasted = n; return }
+            if h.hasSuffix("theporndb.net"), parts.count >= 2, parts[0] == "performers" { pasted = parts[1].replacingOccurrences(of: "-", with: " "); return }
+        }
+        pasted = String(t.prefix(80))
     }
 }
 

@@ -137,6 +137,14 @@ public enum StashDB {
     static let perfFull = "id name disambiguation aliases gender birth_date country ethnicity hair_color eye_color height cup_size band_size waist_size hip_size breast_type career_start_year career_end_year tattoos{location} piercings{location} scene_count images{url width height}"
     static let perfBasic = "id name aliases gender birth_date country height career_start_year scene_count images{url width height}"
 
+    /// روابطها الرسمية في StashDB (الصيغة الحديثة ثم القديمة).
+    public static func performerLinks(_ id: String) async -> JSONObject? {
+        for f in ["urls{url site{name}}", "urls{url type}"] {
+            if let d = try? await q("query($id:ID!){findPerformer(id:$id){\(f)}}", ["id": .string(id)])["findPerformer"]?.object { return d }
+        }
+        return nil
+    }
+
     /// أحدث إصدارات استوديو (بالاسم) من StashDB. المشهد يُستبعد إن كانت أي مشاركة فيه قاصرًا حسب تاريخها (بوابة +18).
     public static func studioLatest(_ name: String, limit: Int = 20) async throws -> (studio: String, works: [JSONObject]) {
         let st = try await q("query($n:String!){queryStudios(input:{name:$n,per_page:5}){studios{id name}}}", ["n": .string(name)])
