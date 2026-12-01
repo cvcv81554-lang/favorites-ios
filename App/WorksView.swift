@@ -269,7 +269,7 @@ struct WorkSheetView: View {
         Section("حالتي") {
             Toggle("شاهدته", isOn: bind({ $0.seen }) { on, w in if on { w["w"] = 1; w["wd"] = .string(todayStr()); w["q"] = nil } else { w["w"] = nil; w["wd"] = nil } })
             if g.seen { Text("تاريخ المشاهدة: \(g.wd)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-            Toggle("للمشاهدة 🔖", isOn: bind({ $0.q }) { on, w in w["q"] = on ? 1 : nil })
+            Toggle("للمشاهدة", isOn: bind({ $0.q }) { on, w in w["q"] = on ? 1 : nil })
             Toggle("قادم", isOn: bind({ $0.upc }) { on, w in w["upc"] = on ? 1 : nil })
             Toggle("أنصح به", isOn: bind({ $0.rec }) { on, w in w["rec"] = on ? 1 : nil })
             Toggle("مفضل", isOn: bind({ $0.fav }) { on, w in w["fav"] = on ? 1 : nil })

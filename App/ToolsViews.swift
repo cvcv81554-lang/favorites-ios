@@ -114,7 +114,7 @@ struct AchievementsView: View {
                 Image(systemName: a.icon).foregroundStyle(a.reached > 0 ? Theme.gold : Theme.muted).frame(width: 30)
                 VStack(alignment: .leading) {
                     Text(a.title).font(Theme.font(15, .semibold))
-                    Text(a.next.map { "\(a.value) / \($0)" } ?? "اكتمل (\(a.value)) 🏆").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(a.next.map { "\(a.value) / \($0)" } ?? "اكتمل (\(a.value))").font(Theme.font(12)).foregroundStyle(Theme.muted)
                     ProgressView(value: Double(a.value), total: Double(a.next ?? max(1, a.value))).tint(Theme.gold)
                 }
                 Text(String(repeating: "★", count: a.reached)).foregroundStyle(Theme.gold)

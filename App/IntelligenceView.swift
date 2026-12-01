@@ -182,7 +182,7 @@ struct ShiftsView: View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("الفترة", selection: $days) { Text("30 يومًا").tag(30); Text("90").tag(90); Text("6 أشهر").tag(180); Text("سنة").tag(365) }.pickerStyle(.segmented)
             Text("نسبة كل خاصية فيما أضفته (مفضلة أو 4+) وفيما شاهدته — الفترة الأخيرة مقابل ما قبلها.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-            group("يزداد ↑", s.rising, Theme.ok); group("يقل ↓", s.falling, Theme.rose); group("جديد يظهر ✦", s.emerging, Theme.gold)
+            group("يزداد ↑", s.rising, Theme.ok); group("يقل ↓", s.falling, Theme.rose); group("جديد يظهر", s.emerging, Theme.gold)
             if s.rising.isEmpty && s.falling.isEmpty && s.emerging.isEmpty { Text("لا تغيّر واضح (أو البيانات قليلة في إحدى الفترتين).").foregroundStyle(Theme.muted) }
         }
     }
@@ -299,7 +299,7 @@ struct GraphView: View {
             Picker("الثانية", selection: $b) { Text("—").tag(""); ForEach(ps) { Text($0.name).tag($0.id) } }
             if !a.isEmpty && !b.isEmpty {
                 if let path = kg.path("p:\(a)", "p:\(b)") {
-                    Card { ForEach(path, id: \.self) { n in Text((n.hasPrefix("p:") ? "👤 " : n.hasPrefix("w:") ? "🎬 " : n.hasPrefix("s:") ? "🏢 " : n.hasPrefix("t:") ? "# " : "📁 ") + (kg.labels[n] ?? n)).font(Theme.font(13)) } }
+                    Card { ForEach(path, id: \.self) { n in Text((n.hasPrefix("p:") ? "ممثلة: " : n.hasPrefix("w:") ? "عمل: " : n.hasPrefix("s:") ? "استوديو: " : n.hasPrefix("t:") ? "وسم: " : "قائمة: ") + (kg.labels[n] ?? n)).font(Theme.font(13)) } }
                 } else { Text("لا رابط بينهما في بياناتك.").foregroundStyle(Theme.muted) }
             }
         }

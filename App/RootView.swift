@@ -47,7 +47,7 @@ struct HomeView: View {
                 PerformerShelf(title: "الأعلى تقييمًا", items: ps.filter { $0.rating > 0 }.sorted { $0.rating > $1.rating })
                 upcoming(ws)
                 PerformerShelf(title: "أعياد ميلاد قريبة", items: upcomingBirthdays(ps).map(\.0)) { p in
-                    upcomingBirthdays([p]).first.map { $0.1 == 0 ? "اليوم! تكمل \($0.2)" : "بعد \($0.1) يوم · \($0.2)" }
+                    upcomingBirthdays([p]).first.map { $0.1 == 0 ? "اليوم، تكمل \($0.2)" : "بعد \($0.1) يوم · \($0.2)" }
                 }
                 PerformerShelf(title: "بانتظار تقييمك", items: ps.filter { $0.rating == 0 })
                 PerformerShelf(title: "أُضيفت حديثًا", items: ps.sorted { $0.added > $1.added })
@@ -112,7 +112,7 @@ struct HomeView: View {
                     LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25), .init(color: .clear, location: 0.5),
                                            .init(color: Theme.bg.opacity(0.85), location: 0.85), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("✦ نجمة اليوم").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
+                        Text("نجمة اليوم").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
                         Text(star.name).font(Theme.font(34, .bold)).foregroundStyle(.white).shadow(radius: 6)
                         HStack(spacing: 8) {
                             if star.rating > 0 { Stars(value: star.rating, size: 14) }

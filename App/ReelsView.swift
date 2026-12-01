@@ -97,7 +97,7 @@ final class ReelsState {
                 g.t = w["t"]?.text ?? ""; g.s = w["s"]?.text ?? ""; g.p = w["p"]?.text ?? ""; g.tr = w["tr"]?.text ?? ""; g.d = w["d"]?.text ?? ""; g.du = w["du"]?.int ?? 0
                 g.who = [p]
                 if !hostUsable(hosts, g.tr) { continue }
-                out.append(Reel(g: g, url: g.tr, why: "✦ مقترحة لك · تطابق \(Int((s.match * 100).rounded()))٪", explore: true, src: "اكتشاف"))
+                out.append(Reel(g: g, url: g.tr, why: "مقترحة لك · تطابق \(Int((s.match * 100).rounded()))٪", explore: true, src: "اكتشاف"))
             }
         }
         try? m.store.setKV("cand_reels", .object(cache))
@@ -479,7 +479,7 @@ struct ReelPage: View {
             return
         }
         guard let cur = model.performer(p.id) else { return }
-        if model.save(cur.with(["fav": true])) { model.reelSig = recordAction(model.reelSig, g, "follow"); model.saveReelSig(); model.toast = "أُضيفت \(p.name) لمفضلاتك ⭐" }
+        if model.save(cur.with(["fav": true])) { model.reelSig = recordAction(model.reelSig, g, "follow"); model.saveReelSig(); model.toast = "أُضيفت \(p.name) لمفضلاتك" }
     }
 }
 

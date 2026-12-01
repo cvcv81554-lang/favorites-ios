@@ -55,7 +55,7 @@ struct FindView: View {
         let tags = tagsFound(nq, nlMode)
         List {
             if nlMode {
-                Section(byAI ? "✨ فهمت (بنموذج Apple على جهازك)" : "فهمت") {
+                Section(byAI ? "فهمت (بنموذج Apple على جهازك)" : "فهمت") {
                     FlowLayout { ForEach(nl.labels, id: \.self) { l in Button { nl = nl.without(l) } label: { Label(l, systemImage: "xmark.circle.fill").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
                     let missing = model.performers.filter { model.feats[$0.id] == nil }.count
                     if missing > 0 && (!nl.hair.isEmpty || !nl.eth.isEmpty || !nl.eyes.isEmpty || nl.tattoos != nil || nl.breast != nil) {

@@ -78,8 +78,7 @@ struct PosterCard: View {
         .overlay(alignment: .topTrailing) {
             if p.fav { Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Theme.rose).padding(6).background(.black.opacity(0.45), in: Circle()).padding(7) }
         }
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.07)))
-        .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
         .zoomSource(p.id)
     }
 }

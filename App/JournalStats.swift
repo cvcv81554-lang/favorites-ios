@@ -57,7 +57,7 @@ struct JournalView: View {
     }
     func shift(_ d: Int) { var m = month.month! + d, y = month.year!; if m < 1 { m = 12; y -= 1 }; if m > 12 { m = 1; y += 1 }; month = DateComponents(year: y, month: m) }
     func goalBar(_ cur: Int) -> some View {
-        VStack(alignment: .leading) { Text(cur >= goal ? "🎯 حققت هدف الشهر (\(cur)/\(goal))" : "هدف الشهر: \(cur) من \(goal)").font(Theme.font(14, .semibold)); ProgressView(value: min(1, Double(cur) / Double(goal))).tint(Theme.gold) }
+        VStack(alignment: .leading) { Text(cur >= goal ? "حققت هدف الشهر (\(cur)/\(goal))" : "هدف الشهر: \(cur) من \(goal)").font(Theme.font(14, .semibold)); ProgressView(value: min(1, Double(cur) / Double(goal))).tint(Theme.gold) }
     }
 
     var goalsTab: some View {
@@ -74,7 +74,7 @@ struct JournalView: View {
                 Text("المرحلة التالية").font(Theme.font(16, .bold))
                 Text("شاهدت \(total) — باقي \(ms.next - total) على \(ms.next)").font(Theme.font(13)).foregroundStyle(Theme.muted)
                 ProgressView(value: Double(total - ms.prev) / Double(ms.next - ms.prev)).tint(Theme.gold)
-                Text("🔥 سلسلتك الحالية: \(st.current) يوم · الأطول: \(st.best) يوم").font(Theme.font(13)).foregroundStyle(Theme.gold)
+                Text("سلسلتك الحالية: \(st.current) يوم · الأطول: \(st.best) يوم").font(Theme.font(13)).foregroundStyle(Theme.gold)
             }
             SectionHeader(title: "إكمال أعمال مفضلاتك")
             ForEach(performerMilestones(model.works, model.performers).prefix(40), id: \.p.id) { m in

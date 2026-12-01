@@ -168,9 +168,9 @@ struct NewsView: View {
     func row(_ n: NewsItem) -> some View {
         HStack(spacing: 12) {
             Group { if n.image.isEmpty { Theme.surface } else { PhotoView(ref: n.image) } }
-                .frame(width: 50, height: 50).clipShape(Circle()).overlay(Circle().stroke(color(n.kind), lineWidth: 2))
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) { Image(systemName: icon(n.kind)).font(.system(size: 12)).foregroundStyle(color(n.kind)); Text(n.name).font(Theme.font(14.5, .bold)) }
+                .frame(width: 48, height: 48).clipShape(Circle())
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) { Circle().fill(color(n.kind)).frame(width: 6, height: 6); Text(n.name).font(Theme.font(15, .medium)); Image(systemName: icon(n.kind)).font(.system(size: 12)).foregroundStyle(Theme.muted) }
                 Text(n.text).font(Theme.font(13))
             }
         }.padding(.vertical, 2)

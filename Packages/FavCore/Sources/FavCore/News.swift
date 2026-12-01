@@ -84,7 +84,7 @@ public func newsFeed(lib: [Performer], log: [JSONObject], now: Date = Date(), da
     for (p, inDays, age) in upcomingBirthdays(following, days: 7, now: now) {
         let d = todayStr(gregorian.date(byAdding: .day, value: inDays, to: now) ?? now)
         out.append(NewsItem(kind: .birthday, date: d, performerId: p.id, name: p.name,
-                            text: inDays == 0 ? "عيد ميلادها اليوم 🎂 تكمل \(age)" : "عيد ميلادها بعد \(inDays) \(inDays == 1 ? "يوم" : "أيام") — تكمل \(age)", image: p.cover))
+                            text: inDays == 0 ? "عيد ميلادها اليوم، تكمل \(age)" : "عيد ميلادها بعد \(inDays) \(inDays == 1 ? "يوم" : "أيام") — تكمل \(age)", image: p.cover))
     }
     return out.sorted { $0.date > $1.date }
 }

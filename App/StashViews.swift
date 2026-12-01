@@ -152,7 +152,7 @@ struct StashLibraryView: View {
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .bottomLeading) {
                 PhotoView(ref: g.p).aspectRatio(16 / 9, contentMode: .fill).clipShape(RoundedRectangle(cornerRadius: 10))
-                Text([g.du > 0 ? "\(g.du) د" : "", ex.height >= 2000 ? "4K" : ex.height >= 1000 ? "HD" : "", ex.direct ? "" : "HLS", ex.plays > 0 ? "👁 \(ex.plays)" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([g.du > 0 ? "\(g.du) د" : "", ex.height >= 2000 ? "4K" : ex.height >= 1000 ? "HD" : "", ex.direct ? "" : "HLS", ex.plays > 0 ? "\(ex.plays) مشاهدة" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(Theme.font(10.5)).padding(4).background(.black.opacity(0.6), in: Capsule()).padding(4)
             }
             Text(g.t).font(Theme.font(12.5, .semibold)).lineLimit(1)

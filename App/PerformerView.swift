@@ -96,15 +96,16 @@ struct PerformerScreen: View {
                 } else {
                     Button { var l = (model.store.kv("my_rank")?.array ?? []); l.append(.string(p.id)); try? model.store.setKV("my_rank", .array(l)); Haptic.success(); model.reload() } label: { pill("أضف لترتيبي", "plus", Theme.muted) }.buttonStyle(.plain)
                 }
-                NavigationLink(value: Route.similar(p.id)) { pill("أشبهها", "person.2.wave.2", Theme.rose) }.buttonStyle(.plain)
-                NavigationLink(value: Route.compare([p.id])) { pill("قارن", "rectangle.split.3x1", Theme.copper) }.buttonStyle(.plain)
-                if p.photos.count > 1 { NavigationLink { PhotoTidyView(id: p.id) } label: { pill("صورها (\(p.photos.count))", "photo.stack", Theme.ok) }.buttonStyle(.plain) }
+                NavigationLink(value: Route.similar(p.id)) { pill("أشبهها", "person.2.wave.2", Theme.muted) }.buttonStyle(.plain)
+                NavigationLink(value: Route.compare([p.id])) { pill("قارن", "rectangle.split.3x1", Theme.muted) }.buttonStyle(.plain)
+                if p.photos.count > 1 { NavigationLink { PhotoTidyView(id: p.id) } label: { pill("صورها (\(p.photos.count))", "photo.stack", Theme.muted) }.buttonStyle(.plain) }
             }
         }
     }
     func pill(_ t: String, _ icon: String, _ c: Color) -> some View {
-        Label(t, systemImage: icon).font(Theme.font(13, .semibold)).foregroundStyle(c)
-            .padding(.horizontal, 12).padding(.vertical, 8).background(c.opacity(0.13), in: Capsule()).overlay(Capsule().stroke(c.opacity(0.3)))
+        Label { Text(t).foregroundStyle(c == Theme.muted ? Color.primary : c) } icon: { Image(systemName: icon).foregroundStyle(c) }
+            .font(Theme.font(13, .medium))
+            .padding(.horizontal, 12).padding(.vertical, 8).background(Theme.surface, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
     }
 
     func gallery(_ p: Performer) -> some View {
