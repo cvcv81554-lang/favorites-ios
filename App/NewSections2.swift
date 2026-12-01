@@ -186,8 +186,24 @@ struct MyStudiosView: View {
 /// لون التمييز الوحيد في التطبيق (يُطبَّق فورًا على ما يُرسم بعده، وكاملًا بعد إعادة الفتح).
 struct AppearanceView: View {
     @AppStorage("accent") private var accent = "gold"
+    @State private var icon: String? = UIApplication.shared.alternateIconName
+    @State private var iconMsg = ""
+    let icons: [(String?, String, String)] = [(nil, "AppIcon", "الأصلية"), ("AltNotes", "AltNotes", "ملاحظات (متخفية)"), ("AltFiles", "AltFiles", "ملفات (متخفية)")]
     var body: some View {
         List {
+            Section("أيقونة التطبيق") {
+                ForEach(icons.indices, id: \.self) { i in
+                    Button { setIcon(icons[i].0) } label: {
+                        HStack(spacing: 12) {
+                            Image(uiImage: UIImage(named: icons[i].1) ?? UIImage()).resizable().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10))
+                            Text(icons[i].2); Spacer()
+                            if icon == icons[i].0 { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
+                        }
+                    }.buttonStyle(.plain)
+                }
+                Text("أيقونة محايدة لا توحي بمحتوى التطبيق على شاشتك الرئيسية. اسم التطبيق تحتها يبقى «المفضلة» (iOS لا يسمح بتغييره).").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                if !iconMsg.isEmpty { Text(iconMsg).font(Theme.font(12)).foregroundStyle(Theme.rose) }
+            }
             Section("لون التمييز") {
                 ForEach(Theme.accents, id: \.id) { a in
                     Button { accent = a.id; Haptic.tap() } label: {
@@ -197,6 +213,12 @@ struct AppearanceView: View {
             }
             Section { Text("لون واحد يميّز تقييمك وترتيبك والزر الرئيسي، والباقي رمادي هادئ لتبقى الصور هي البطلة.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
         }.navigationTitle("المظهر")
+    }
+    func setIcon(_ name: String?) {
+        guard UIApplication.shared.supportsAlternateIcons else { iconMsg = "جهازك لا يدعم تغيير الأيقونة"; return }
+        UIApplication.shared.setAlternateIconName(name) { err in
+            Task { @MainActor in if let err { iconMsg = err.localizedDescription } else { icon = name; iconMsg = ""; Haptic.success() } }
+        }
     }
 }
 
