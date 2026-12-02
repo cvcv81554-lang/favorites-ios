@@ -9,6 +9,7 @@ struct FavoritesApp: App {
 
     init() {
         Theme.registerFonts()
+        URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
         Background.register()
     }
 
@@ -26,7 +27,7 @@ struct FavoritesApp: App {
         .onChange(of: phase) { _, p in
             model.privacy.onPhase(p)
             if p == .background { Background.schedule(); WidgetBridge.publish(model) }
-            if p == .active { Task { await model.autoUpdate() } }
+            if p == .active { model.store.clearCache(); Task { await model.autoUpdate() } }
         }
     }
 }
@@ -100,11 +101,29 @@ final class AppModel {
 
     // MARK: الحفظ (نقطة واحدة — ترفض القاصر دائمًا)
     @discardableResult func save(_ ps: [Performer]) -> Bool {
-        do { let ok = try store.save(ps); reload(); if ok.count < ps.count { toast = "رُفض سجل: العمر أقل من 18 أو التاريخ غير صالح" }; return ok.count == ps.count }
+        do { let ok = try store.save(ps); merge(ok); if ok.count < ps.count { toast = "رُفض سجل: العمر أقل من 18 أو التاريخ غير صالح" }; return ok.count == ps.count }
         catch { toast = error.localizedDescription; return false }
     }
+
+    /// يدمج السجلات المحفوظة في الذاكرة (الأحدث أولًا كما في القاعدة). الأعمال تُجمَّع من جديد فقط
+    /// إن تغيّر ما تعرضه (الأعمال، الاسم، الصورة، المفضلة، التقييم) — زيارة الملف وحدها لا تكلّف شيئًا.
+    private func merge(_ saved: [Performer]) {
+        guard !saved.isEmpty else { return }
+        let old = Dictionary(performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let ids = Set(saved.map(\.id))
+        performers = saved.filter { !$0.isMinor } + performers.filter { !ids.contains($0.id) }
+        let regroup = saved.contains { n in
+            guard let o = old[n.id] else { return true }
+            return o.raw["works"] != n.raw["works"] || o.name != n.name || o.cover != n.cover || o.fav != n.fav || o.rating != n.rating
+        }
+        if regroup { works = groupWorks(performers) }
+        revision += 1
+    }
     @discardableResult func save(_ p: Performer) -> Bool { save([p]) }
-    func delete(_ id: String) { try? store.delete(id); reload() }
+    func delete(_ id: String) {
+        try? store.delete(id)
+        performers.removeAll { $0.id == id }; works = groupWorks(performers); feats[id] = nil; revision += 1
+    }
 
     func performer(_ id: String) -> Performer? { performers.first { $0.id == id } }
     func listName(_ id: String) -> String { lists.first { $0["id"]?.string == id }?["name"]?.text ?? id }

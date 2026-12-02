@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import CoreText
 import FavCore
 
@@ -76,7 +77,8 @@ struct PhotoView: View {
     let ref: String
     /// true = تُعرض الصورة كاملة (للعارض)، false = تملأ الإطار.
     var fit = false
-    @State private var allowedRef: String?   // الموافقة مرتبطة بالرابط نفسه فقط
+    @State private var allowedRef: String?
+    @State private var local: UIImage?   // الموافقة مرتبطة بالرابط نفسه فقط
 
     static let trustedHosts = ["theporndb.net", "metadataapi.net", "stashdb.org", "wikimedia.org", "wikipedia.org"]
     static func isTrusted(_ u: URL) -> Bool {
@@ -86,8 +88,10 @@ struct PhotoView: View {
 
     var body: some View {
         Group {
-            if ref.hasPrefix("file:"), let u = model.store.photoURL(ref), let img = UIImage(contentsOfFile: u.path) {
-                if fit { Image(uiImage: img).resizable().scaledToFit() } else { Image(uiImage: img).resizable().scaledToFill() }
+            if ref.hasPrefix("file:") {
+                if let img = local {
+                    if fit { Image(uiImage: img).resizable().scaledToFit() } else { Image(uiImage: img).resizable().scaledToFill() }
+                } else { placeholder.task(id: ref) { local = await LocalImages.load(model.store.photoURL(ref), max: fit ? 2400 : 900) } }
             } else if ref.hasPrefix("https://"), let u = URL(string: ref) {
                 if Self.isTrusted(u) || allowedRef == ref {
                     AsyncImage(url: u) { phase in
@@ -120,5 +124,23 @@ struct EmptyStateView: View {
             Text(message).font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
         }
         .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// صور الجهاز مصغّرة (ImageIO) خارج خيط الواجهة، مع ذاكرة — فلا يعلق التمرير ولا فتح الملفات.
+enum LocalImages {
+    nonisolated(unsafe) static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.totalCostLimit = 120 << 20; return c }()
+    static func load(_ url: URL?, max: Int) async -> UIImage? {
+        guard let url else { return nil }
+        let key = "\(url.path)#\(max)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        let img = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                                       kCGImageSourceThumbnailMaxPixelSize: max] as CFDictionary) else { return nil }
+            return UIImage(cgImage: cg)
+        }.value
+        if let img { cache.setObject(img, forKey: key, cost: Int(img.size.width * img.size.height * 4)) }
+        return img
     }
 }

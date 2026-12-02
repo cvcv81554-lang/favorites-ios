@@ -10,6 +10,8 @@ public final class Store: @unchecked Sendable {
     var dbURL: URL { dir.appendingPathComponent("library.sqlite") }
     private var db: OpaquePointer?
     private let lock = NSLock()
+    /// نسخة محلولة من جدول kv في الذاكرة — الشاشات تقرأ منه عشرات المرات في الثانية.
+    private var kvCache: [String: JSONValue?] = [:]
 
     public init(directory: URL) throws {
         dir = directory
@@ -55,6 +57,7 @@ public final class Store: @unchecked Sendable {
         var st: OpaquePointer?
         guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO recs(id,json,updated) VALUES(?,?,?)", -1, &st, nil) == SQLITE_OK else { try? exec("ROLLBACK"); throw StoreError.sql("prepare") }
         defer { sqlite3_finalize(st) }
+        var stored: [Performer] = []   // كما حُفظت فعلًا (مع added/updated) — للذاكرة دون إعادة قراءة
         for p in ok {
             var raw = p.raw
             if raw["added"] == nil { raw["added"] = raw["updated"] ?? .int(Int64(now.timeIntervalSince1970 * 1000)) }
@@ -65,9 +68,10 @@ public final class Store: @unchecked Sendable {
             sqlite3_bind_text(st, 2, json, -1, transient)
             sqlite3_bind_int64(st, 3, Performer(raw).updated)
             if sqlite3_step(st) != SQLITE_DONE { try? exec("ROLLBACK"); throw StoreError.sql("insert \(p.id)") }
+            stored.append(Performer(raw))
         }
         try exec("COMMIT")
-        return ok
+        return stored
     }
 
     public func delete(_ id: String) throws {
@@ -81,6 +85,14 @@ public final class Store: @unchecked Sendable {
     // MARK: مفاتيح/قيم (الإعدادات، القوائم، ذاكرات المحركات…)
     public func kv(_ k: String) -> JSONValue? {
         lock.lock(); defer { lock.unlock() }
+        if let hit = kvCache[k] { return hit }
+        let v = kvFromDB(k)
+        kvCache[k] = .some(v)
+        return v
+    }
+    /// يُفرغ الذاكرة (بعد كتابة نسخة أخرى من القاعدة، مثل مهمة الخلفية).
+    public func clearCache() { lock.lock(); kvCache = [:]; lock.unlock() }
+    private func kvFromDB(_ k: String) -> JSONValue? {
         var st: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT json FROM kv WHERE k=?", -1, &st, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(st) }
@@ -96,6 +108,7 @@ public final class Store: @unchecked Sendable {
         defer { sqlite3_finalize(st) }
         sqlite3_bind_text(st, 1, k, -1, transient); sqlite3_bind_text(st, 2, json, -1, transient)
         if sqlite3_step(st) != SQLITE_DONE { throw StoreError.sql("kv step") }
+        kvCache[k] = .some(v)
     }
 
     // MARK: الصور
@@ -142,6 +155,7 @@ public final class Store: @unchecked Sendable {
         sqlite3_close(db); db = nil
         for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(at: URL(fileURLWithPath: dbURL.path + suffix)) }
         try FileManager.default.copyItem(at: snapshotURL, to: dbURL)
+        kvCache = [:]
         if sqlite3_open(dbURL.path, &db) != SQLITE_OK { throw StoreError.open }
     }
 

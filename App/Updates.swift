@@ -85,7 +85,8 @@ extension AppModel {
         try? store.setKV("news_log", .array(trimNewsLog(log).map { .object($0) }))
         try? store.setKV("profile_snap", .object(snaps))
         try? store.setKV("attr_cache", .object(attrCache))
-        if !changed.isEmpty { save(changed) } else { reload() }
+        if !changed.isEmpty { save(changed) }
+        reload()
         try? store.setKV("works_at", .double(Date().timeIntervalSince1970))
         if pref("notify_release")?.bool ?? true { await Background.scheduleReleaseReminders(works) }
         WidgetBridge.publish(self)
