@@ -152,6 +152,7 @@ struct DiscoverView: View {
                 if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12.5)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
             }.padding(.vertical, 12)
         }
+        .accessibilityIdentifier("discover.scroll")
         .background(Theme.bg)
         .navigationTitle("اكتشف")
         .toolbar {

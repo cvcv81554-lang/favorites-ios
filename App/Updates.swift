@@ -97,6 +97,7 @@ extension AppModel {
 
     /// تحديث تلقائي عند فتح التطبيق أو العودة إليه: الأعمال كل 6 ساعات، والاكتشاف كل 12 ساعة.
     @MainActor func autoUpdate() async {
+        if DemoData.enabled { return }
         let now = Date().timeIntervalSince1970
         if now - (store.kv("works_at")?.number ?? 0) > 6 * 3600 {
             let m = await refreshAllWorks()
@@ -151,6 +152,7 @@ struct NewsView: View {
                     .font(Theme.font(13)).foregroundStyle(Theme.muted)
             }
         }
+        .accessibilityIdentifier("news.list")
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("آخر الأخبار")
         .refreshable { msg = await model.refreshAllWorks(link: true) }

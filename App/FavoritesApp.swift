@@ -70,19 +70,22 @@ final class AppModel {
     var worksUpdating = false
 
     init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Favorites", isDirectory: true)
+        let demo = DemoData.enabled
+        let base = demo ? DemoData.directory() : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Favorites", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         var dir = base
         var v = URLResourceValues(); v.isExcludedFromBackup = true   // بياناتك تبقى على جهازك: خارج نسخ iCloud
         try? dir.setResourceValues(v)
         do { store = try Store(directory: base) } catch { fatalError("تعذّر فتح قاعدة البيانات: \(error)") }
-        Net.shared.keys = { Keychain.get($0.rawValue) }
+        if demo { DemoData.seed(store) }   // اختبارات المحاكي فقط — مجلد مؤقت، لا مساس بمكتبتك
+        Net.shared.keys = { demo ? "" : Keychain.get($0.rawValue) }
         reload()
         reelSig = decayReels(ReelSignals(json: store.kv("reels_sig")), today: reelDay())
     }
 
     @MainActor func startup() async {
         privacy.load(store)
+        if DemoData.enabled { return }   // اختبارات المحاكي: بلا شبكة ولا ويدجت
         WidgetBridge.publish(self)
         await autoUpdate()
     }

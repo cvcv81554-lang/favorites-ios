@@ -1,0 +1,99 @@
+import XCTest
+
+/// جولة على المحاكي ببيانات تجريبية محايدة (‎-UITestDemo): لقطات شاشة لكل قسم + أزمنة فتح الملف والتمرير.
+/// الأزمنة على المحاكي للمقارنة قبل/بعد فقط — ليست أرقام الجوال الحقيقي.
+final class FavoritesUITests: XCTestCase {
+    var app: XCUIApplication!
+    var perf: [String] = []
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-UITestDemo"]
+        app.launch()
+    }
+
+    func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name; a.lifetime = .keepAlways; add(a)
+    }
+    func note(_ line: String) { perf.append(line) }
+    func flushNotes() {
+        let a = XCTAttachment(string: perf.joined(separator: "\n"))
+        a.name = "perf"; a.lifetime = .keepAlways; add(a)
+    }
+    func ms(_ t0: Date) -> Int { Int(Date().timeIntervalSince(t0) * 1000) }
+
+    func back() {
+        let b = app.navigationBars.buttons.element(boundBy: 0)
+        if b.exists && b.isHittable { b.tap() } else { app.swipeRight() }
+    }
+
+    func testTour() {
+        let t0 = Date()
+        let home = app.scrollViews["home.scroll"]
+        guard home.waitForExistence(timeout: 120) else { shot("00-no-home"); note("home: not found"); flushNotes(); return }
+        note("launch_to_home_ms=\(ms(t0))")
+        sleep(3)
+        shot("01-home-top")
+
+        // التمرير في الرئيسية
+        var t = Date()
+        for _ in 0..<5 { home.swipeUp(velocity: .fast) }
+        note("home_scroll_5_swipes_ms=\(ms(t))")
+        shot("02-home-scrolled")
+        for _ in 0..<6 { home.swipeDown(velocity: .fast) }
+
+        // فتح ملف ممثلة (5 مرات)
+        let cards = app.buttons.matching(identifier: "shelf.performer")
+        var opens: [Int] = []
+        for k in 0..<5 {
+            let card = cards.element(boundBy: k)
+            var tries = 0
+            while !(card.exists && card.isHittable) && tries < 6 { home.swipeUp(); tries += 1 }
+            guard card.exists && card.isHittable else { note("card \(k): not hittable"); continue }
+            t = Date()
+            card.tap()
+            if app.scrollViews["performer.screen"].waitForExistence(timeout: 20) {
+                opens.append(ms(t))
+                if k == 0 {
+                    sleep(2); shot("03-performer-top")
+                    app.scrollViews["performer.screen"].swipeUp(); sleep(1); shot("04-performer-middle")
+                    app.scrollViews["performer.screen"].swipeUp(); app.scrollViews["performer.screen"].swipeUp(); sleep(1); shot("05-performer-works")
+                }
+            } else { note("card \(k): performer screen did not appear") }
+            back()
+            _ = home.waitForExistence(timeout: 10)
+            sleep(1)
+        }
+        note("open_profile_ms=\(opens.map(String.init).joined(separator: ","))")
+        if !opens.isEmpty { note("open_profile_avg_ms=\(opens.reduce(0, +) / opens.count)") }
+
+        // اكتشف
+        let tabs = app.tabBars.buttons
+        if tabs["اكتشف"].exists {
+            t = Date(); tabs["اكتشف"].tap()
+            if app.scrollViews["discover.scroll"].waitForExistence(timeout: 20) { note("discover_open_ms=\(ms(t))") }
+            sleep(2); shot("06-discover-top")
+            app.scrollViews["discover.scroll"].swipeUp(); sleep(1); shot("07-discover-lanes")
+        }
+        // المكتبة
+        if tabs["المكتبة"].exists { tabs["المكتبة"].tap(); sleep(2); shot("08-library") }
+        // الأعمال
+        if tabs["الأعمال"].exists { tabs["الأعمال"].tap(); sleep(2); shot("09-works") }
+        // الأخبار والمقاطع من الرئيسية
+        if tabs["الرئيسية"].exists {
+            tabs["الرئيسية"].tap()
+            for _ in 0..<4 { home.swipeDown(velocity: .fast) }
+            let news = app.buttons["آخر الأخبار"].firstMatch
+            var tries = 0
+            while !(news.exists && news.isHittable) && tries < 3 { home.swipeUp(); tries += 1 }
+            if news.exists && news.isHittable { news.tap(); _ = app.collectionViews["news.list"].waitForExistence(timeout: 10); sleep(2); shot("10-news"); back() }
+            else { note("news: link not found") }
+            sleep(1)
+            let reels = app.buttons["home.reels"].firstMatch
+            if reels.waitForExistence(timeout: 5) && reels.isHittable { reels.tap(); sleep(4); shot("11-reels") }
+        }
+        flushNotes()
+    }
+}

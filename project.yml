@@ -39,7 +39,8 @@ targets:
         SWIFT_VERSION: "5.0"
         ENABLE_PREVIEWS: NO
     scheme:
-      testTargets: []
+      testTargets:
+        - FavoritesUITests
   FavoritesWidget:
     type: app-extension
     platform: iOS
@@ -58,3 +59,17 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         SKIP_INSTALL: YES
+  FavoritesUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Favorites
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.favlib.favoritesnative.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Favorites
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"

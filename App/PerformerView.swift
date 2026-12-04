@@ -37,6 +37,7 @@ struct PerformerScreen: View {
                     worksSection(p)
                 }.padding(16)
             }
+            .accessibilityIdentifier("performer.screen")
             .ignoresSafeArea(edges: .top)
             .background(Theme.bg)
             .navigationTitle(p.name).navigationBarTitleDisplayMode(.inline)

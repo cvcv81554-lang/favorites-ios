@@ -55,6 +55,7 @@ struct HomeView: View {
             }
             .padding(.bottom, 24)
         }
+        .accessibilityIdentifier("home.scroll")
         .ignoresSafeArea(edges: .top)
         .background(Theme.bg)
         .navigationTitle("الرئيسية")
@@ -62,7 +63,7 @@ struct HomeView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }
-            NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }
+            NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }.accessibilityIdentifier("home.reels")
         }
     }
 
