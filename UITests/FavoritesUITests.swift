@@ -37,10 +37,12 @@ final class FavoritesUITests: XCTestCase {
         sleep(3)
         shot("01-home-top")
 
-        // التمرير في الرئيسية
+        // التمرير في الرئيسية (+ تقطيع الإطارات من داخل التطبيق)
+        if app.buttons["perf.reset"].exists { app.buttons["perf.reset"].tap() }
         var t = Date()
         for _ in 0..<5 { home.swipeUp(velocity: .fast) }
         note("home_scroll_5_swipes_ms=\(ms(t))")
+        if app.buttons["perf.publish"].exists { app.buttons["perf.publish"].tap(); note("app_home_scroll: " + app.staticTexts["perf.label"].label) }
         shot("02-home-scrolled")
         for _ in 0..<6 { home.swipeDown(velocity: .fast) }
 
@@ -67,6 +69,7 @@ final class FavoritesUITests: XCTestCase {
             sleep(1)
         }
         note("open_profile_ms=\(opens.map(String.init).joined(separator: ","))")
+        if app.staticTexts["perf.label"].exists { note("app_open: " + app.staticTexts["perf.label"].label) }
         if !opens.isEmpty { note("open_profile_avg_ms=\(opens.reduce(0, +) / opens.count)") }
 
         // اكتشف

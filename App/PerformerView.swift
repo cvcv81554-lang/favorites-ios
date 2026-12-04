@@ -38,6 +38,7 @@ struct PerformerScreen: View {
                 }.padding(16)
             }
             .accessibilityIdentifier("performer.screen")
+            .onAppear { PerfProbe.shared.stop("open", as: "open_appear_ms"); DispatchQueue.main.async { PerfProbe.shared.stopOnce("open", as: "open_frame_ms") } }
             .ignoresSafeArea(edges: .top)
             .background(Theme.bg)
             .navigationTitle(p.name).navigationBarTitleDisplayMode(.inline)

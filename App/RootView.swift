@@ -12,6 +12,7 @@ struct RootView: View {
             ZoomRoot { NavigationStack { StudioView().routes() } }.tabItem { Label("الاستديو", systemImage: "photo.on.rectangle.angled") }
             ZoomRoot { NavigationStack { MoreView().routes() } }.tabItem { Label("المزيد", systemImage: "ellipsis.circle") }
         }
+        .overlay(alignment: .topLeading) { if DemoData.enabled { PerfOverlay().padding(.top, 60) } }
     }
 }
 

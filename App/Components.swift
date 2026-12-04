@@ -73,7 +73,7 @@ struct PerformerShelf: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack { Text(title).font(Theme.font(19, .bold)); Spacer(); if items.count > 14 { Text("\(items.count)").font(Theme.font(12)).foregroundStyle(Theme.muted) } }.padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) { ForEach(items.prefix(20)) { p in NavigationLink(value: Route.performer(p.id)) { MiniPerformer(p: p, caption: caption(p)) }.buttonStyle(.plain).accessibilityIdentifier("shelf.performer") } }
+                    LazyHStack(spacing: 12) { ForEach(items.prefix(20)) { p in NavigationLink(value: Route.performer(p.id)) { MiniPerformer(p: p, caption: caption(p)) }.buttonStyle(.plain).simultaneousGesture(TapGesture().onEnded { PerfProbe.shared.start("open") }).accessibilityIdentifier("shelf.performer") } }
                         .padding(.horizontal, 16).padding(.vertical, 6)
                 }
                 .scrollTargetBehavior(.viewAligned)
