@@ -7,7 +7,8 @@ final class RecommendTests: XCTestCase {
     func testPersonalizedPageRankDecaysWithDistance() {
         let adj: [String: [String: Double]] = ["a": ["b": 1], "b": ["a": 1, "c": 1], "c": ["b": 1]]
         let r = personalizedPageRank(adj, seeds: ["a": 1])
-        XCTAssertGreaterThan(r["a"] ?? 0, r["b"] ?? 0)
+        // b عقدة وسطى (درجتها 2) فقد تفوق البذرة نفسها — المهم أن البعيد أقل من القريب
+        XCTAssertGreaterThan(r["a"] ?? 0, r["c"] ?? 0)
         XCTAssertGreaterThan(r["b"] ?? 0, r["c"] ?? 0)
         XCTAssertGreaterThan(r["c"] ?? 0, 0)
         XCTAssertNil(r["d"])

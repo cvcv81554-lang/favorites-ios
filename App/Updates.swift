@@ -95,6 +95,45 @@ extension AppModel {
         return "حُدّثت \(linked.count) ممثلة: \(added == 0 ? "لا أعمال جديدة" : "\(added) عمل جديد")\(nw)\(fail)\(linkedMsg)"
     }
 
+    /// أخبار الصحافة من خلاصات RSS الرسمية (XBIZ، AVN): ما يذكر ممثلاتك بالاسم الكامل فقط، آخر 60 يومًا، بلا تكرار.
+    /// يعيد عدد الأخبار الجديدة ورسالة عن المصادر التي تعذّرت (محجوبة على شبكتك مثلًا).
+    @MainActor func refreshPress() async -> (added: Int, note: String) {
+        var items: [FeedItem] = []
+        var failed: [String] = []
+        await withTaskGroup(of: (PressSource, Data?, String).self) { g in
+            for src in pressSources {
+                g.addTask {
+                    guard let u = URL(string: src.url) else { return (src, nil, "") }
+                    var req = URLRequest(url: u, timeoutInterval: 20)
+                    req.setValue("Favorites-iOS (RSS reader)", forHTTPHeaderField: "User-Agent")
+                    do {
+                        let (d, r) = try await URLSession.shared.data(for: req)
+                        if let h = r as? HTTPURLResponse, h.statusCode >= 400 { return (src, nil, "HTTP \(h.statusCode)") }
+                        return (src, d, "")
+                    } catch { return (src, nil, error.localizedDescription) }
+                }
+            }
+            for await (src, d, err) in g {
+                if let d { items += parseFeed(d, source: src.name) } else { failed.append(looksBlocked(err) ? "\(src.name) محجوب على شبكتك" : "\(src.name) لم يستجب") }
+            }
+        }
+        let since = todayStr(Calendar.current.date(byAdding: .day, value: -60, to: Date()) ?? Date())
+        var log = (store.kv("news_log")?.array ?? []).compactMap { $0.object }
+        var seenKey = Set(log.filter { $0["kind"]?.string == "press" }.compactMap { e in e["p"]?.string.map { "\($0)|\(pressKey(e["txt"]?.string ?? ""))" } })
+        var added = 0
+        for (it, p) in matchPress(items, lib: performers, since: since) {
+            let k = "\(p.id)|\(pressKey(it.title))"
+            if seenKey.contains(k) { continue }
+            log.append(newsLogEntry(performerId: p.id, kind: .press, text: it.title, at: it.date.isEmpty ? todayStr() : it.date,
+                                    url: it.link, source: it.source, category: pressCategory(it.title)))
+            seenKey.insert(k); added += 1
+        }
+        if added > 0 { try? store.setKV("news_log", .array(trimNewsLog(log).map { .object($0) })); tasteRevision += 1 }
+        try? store.setKV("press_at", .double(Date().timeIntervalSince1970))
+        try? store.setKV("press_status", .string(failed.joined(separator: " · ")))
+        return (added, failed.joined(separator: " · "))
+    }
+
     /// تحديث تلقائي عند فتح التطبيق أو العودة إليه: الأعمال كل 6 ساعات، والاكتشاف كل 12 ساعة.
     @MainActor func autoUpdate() async {
         if DemoData.enabled { return }
@@ -103,6 +142,7 @@ extension AppModel {
             let m = await refreshAllWorks()
             if !m.contains("لا أعمال جديدة") && !m.hasPrefix("لا ممثلات") { toast = m }
         }
+        if now - (store.kv("press_at")?.number ?? 0) > 6 * 3600 { _ = await refreshPress() }
         if discover.pool.isEmpty { discover.load(store) }
         if now - discover.at > 12 * 3600, !Keychain.get(APIKeyName.stash.rawValue).isEmpty, !discover.loading {
             await discover.refresh(self)
@@ -128,6 +168,7 @@ struct NewsView: View {
             Section {
                 ChipRow {
                     Chip(text: "الكل", on: filter == nil) { filter = nil }
+                    Chip(text: "الصحافة", on: filter == .press) { filter = .press }
                     Chip(text: "المسيرة", on: filter == .career) { filter = .career }
                     Chip(text: "الأسماء", on: filter == .name) { filter = .name }
                     Chip(text: "المظهر", on: filter == .look) { filter = .look }
@@ -138,24 +179,31 @@ struct NewsView: View {
                 HStack {
                     Text(lastUpdate).font(Theme.font(12)).foregroundStyle(Theme.muted)
                     Spacer()
-                    Button { Task { msg = await model.refreshAllWorks(link: true) } } label: { model.worksUpdating ? AnyView(ProgressView()) : AnyView(Label("تحديث الآن", systemImage: "arrow.clockwise")) }
+                    Button { Task { await refreshAll() } } label: { model.worksUpdating ? AnyView(ProgressView()) : AnyView(Label("تحديث الآن", systemImage: "arrow.clockwise")) }
                         .disabled(model.worksUpdating)
                 }
                 if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.gold) }
+                if let st = model.store.kv("press_status")?.string, !st.isEmpty { Text("مصادر الأخبار: \(st) — يُعاد المحاولة تلقائيًا.").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
             }
             section("قريبًا", items.filter { $0.date > today })
             section("اليوم", items.filter { $0.date == today })
             section("هذا الأسبوع", items.filter { $0.date < today && $0.date >= week })
             section("سابقًا", items.filter { $0.date < week })
             if items.isEmpty {
-                Text("لا أخبار بعد. يقارن التطبيق ملفات ممثلاتك الرسمية بين كل تحديث وآخر — أول تحديث يسجّل الأساس، والأخبار تظهر من التحديث التالي (تلقائيًا كل 6 ساعات).")
+                Text("لا أخبار بعد. المصادر: خلاصات الأخبار الرسمية (XBIZ وAVN) لما يذكر ممثلاتك بالاسم الكامل، وتغيّرات ملفاتهن الرسمية في StashDB وThePornDB بين كل تحديث وآخر، وأعياد الميلاد. التحديث تلقائي كل 6 ساعات.")
                     .font(Theme.font(13)).foregroundStyle(Theme.muted)
             }
         }
         .accessibilityIdentifier("news.list")
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("آخر الأخبار")
-        .refreshable { msg = await model.refreshAllWorks(link: true) }
+        .refreshable { await refreshAll() }
+    }
+
+    @MainActor func refreshAll() async {
+        let p = await model.refreshPress()
+        let w = await model.refreshAllWorks(link: true)
+        msg = w + (p.added > 0 ? " · \(p.added) خبر صحفي جديد" : "")
     }
 
     var lastUpdate: String {
@@ -165,7 +213,13 @@ struct NewsView: View {
     }
 
     @ViewBuilder func section(_ title: String, _ l: [NewsItem]) -> some View {
-        if !l.isEmpty { Section(title) { ForEach(l.prefix(100)) { n in NavigationLink(value: Route.performer(n.performerId)) { row(n) } } } }
+        if !l.isEmpty {
+            Section(title) {
+                ForEach(l.prefix(100)) { n in
+                    if n.kind == .press { pressRow(n) } else { NavigationLink(value: Route.performer(n.performerId)) { row(n) } }
+                }
+            }
+        }
     }
 
     func row(_ n: NewsItem) -> some View {
@@ -178,6 +232,27 @@ struct NewsView: View {
             }
         }.padding(.vertical, 2)
     }
+    /// خبر صحفي: العنوان، المصدر والتاريخ والتصنيف، ورابط الخبر الأصلي (يفتح في المتصفح). ملفها بالضغط على الصورة.
+    func pressRow(_ n: NewsItem) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            NavigationLink(value: Route.performer(n.performerId)) {
+                Group { if n.image.isEmpty { Theme.surface } else { PhotoView(ref: n.image) } }.frame(width: 48, height: 48).clipShape(Circle())
+            }.buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(n.name).font(Theme.font(14, .medium))
+                    Text(pressCategoryNames[n.category] ?? "خبر").font(Theme.font(11)).padding(.horizontal, 6).padding(.vertical, 1).background(Theme.gold.opacity(0.18), in: Capsule())
+                }
+                Text(n.text).font(Theme.font(13)).environment(\.layoutDirection, .leftToRight).multilineTextAlignment(.leading)
+                HStack(spacing: 6) {
+                    Text("\(n.source) · \(n.date)").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    Spacer()
+                    if let u = URL(string: n.url), u.scheme == "https" || u.scheme == "http" { Link(destination: u) { Label("المصدر", systemImage: "arrow.up.forward.square").font(Theme.font(12)) } }
+                }
+            }
+        }.padding(.vertical, 2)
+    }
+
     func icon(_ k: NewsItem.Kind) -> String {
         switch k {
         case .career: return "flag.fill"
@@ -187,6 +262,7 @@ struct NewsView: View {
         case .milestone: return "trophy.fill"
         case .birthday: return "gift.fill"
         case .info: return "info.circle.fill"
+        case .press: return "newspaper.fill"
         }
     }
     func color(_ k: NewsItem.Kind) -> Color {
@@ -197,6 +273,7 @@ struct NewsView: View {
         case .photos: return Theme.ok
         case .milestone: return Theme.gold
         case .birthday: return Theme.rose
+        case .press: return Theme.gold
         }
     }
 }
