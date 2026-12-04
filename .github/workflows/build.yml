@@ -132,7 +132,8 @@ jobs:
           core=${{ needs.core.result }} ios=${{ needs.ios.result }} uitest=${{ needs.uitest.result }}
           EOF
           gh release view ci >/dev/null 2>&1 || gh release create ci --target "$GITHUB_SHA" --title "CI diagnostics" --notes "Build logs and simulator screenshots (neutral demo data). Not an app release." --prerelease --latest=false
-          find diag -type f -size +0 -print0 | xargs -0 -I{} sh -c 'gh release upload ci "$1" --clobber || echo "skip $1"' _ {}
+          B="${GITHUB_REF_NAME##*/}"; for f in $(find diag -type f -size +0); do cp "$f" "diag/$B-$(basename "$f")"; done
+          find diag -maxdepth 1 -type f -name "$B-*" -size +0 -print0 | xargs -0 -I{} sh -c 'gh release upload ci "$1" --clobber || echo "skip $1"' _ {}
           gh release edit ci --notes "Run ${{ github.run_number }} on ${{ github.ref_name }} (${GITHUB_SHA::7}): core=${{ needs.core.result }} ios=${{ needs.ios.result }} uitest=${{ needs.uitest.result }}" --prerelease --latest=false
 
   release:
