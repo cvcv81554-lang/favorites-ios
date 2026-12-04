@@ -52,14 +52,17 @@ final class PerfProbe {
     }
 }
 
-/// عنصر مخفي للقراءة من الاختبار + زر إعادة الضبط.
+/// شريط صغير (وضع الاختبار فقط) يقرأه اختبار الواجهة: النتائج + زرا إعادة الضبط والنشر.
 struct PerfOverlay: View {
     var body: some View {
-        VStack(spacing: 0) {
-            Text(PerfProbe.shared.text.isEmpty ? "-" : PerfProbe.shared.text).font(.system(size: 2)).opacity(0.02).accessibilityIdentifier("perf.label")
-            Button(" ") { PerfProbe.shared.resetHitches() }.font(.system(size: 2)).opacity(0.02).accessibilityIdentifier("perf.reset")
-            Button(" ") { PerfProbe.shared.publish() }.font(.system(size: 2)).opacity(0.02).accessibilityIdentifier("perf.publish")
-        }.frame(width: 4, height: 12).allowsHitTesting(true)
+        HStack(spacing: 4) {
+            Button("R") { PerfProbe.shared.resetHitches() }.accessibilityIdentifier("perf.reset")
+            Button("P") { PerfProbe.shared.publish() }.accessibilityIdentifier("perf.publish")
+            Text(PerfProbe.shared.text.isEmpty ? "-" : PerfProbe.shared.text).lineLimit(1).accessibilityIdentifier("perf.label")
+        }
+        .font(.system(size: 9, design: .monospaced)).foregroundStyle(.white)
+        .padding(.horizontal, 6).frame(height: 22).background(.black, in: Capsule())
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
