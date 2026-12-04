@@ -91,6 +91,21 @@ final class FavoritesUITests: XCTestCase {
             if news.exists && news.isHittable { news.tap(); _ = app.collectionViews["news.list"].waitForExistence(timeout: 10); sleep(2); shot("10-news"); back() }
             else { note("news: link not found") }
             sleep(1)
+            // رحلة اكتشاف وملخص الشهر
+            for _ in 0..<4 { home.swipeDown(velocity: .fast) }
+            let journey = app.buttons["رحلة اكتشاف"].firstMatch
+            if journey.waitForExistence(timeout: 5) && journey.isHittable {
+                journey.tap(); sleep(2)
+                let first = app.collectionViews.cells.element(boundBy: 0)
+                if first.waitForExistence(timeout: 5) { first.tap(); sleep(2); shot("12-journey-step1")
+                    let opt = app.collectionViews.cells.element(boundBy: 3)
+                    if opt.exists && opt.isHittable { opt.tap(); sleep(1); shot("13-journey-step2") }
+                }
+                back(); sleep(1)
+            } else { note("journey: link not found") }
+            let recap = app.buttons["ملخص الشهر"].firstMatch
+            if recap.waitForExistence(timeout: 5) && recap.isHittable { recap.tap(); sleep(2); shot("14-month-recap"); back(); sleep(1) }
+            else { note("recap: link not found") }
             let reels = app.buttons["home.reels"].firstMatch
             if reels.waitForExistence(timeout: 5) && reels.isHittable { reels.tap(); sleep(4); shot("11-reels") }
         }

@@ -142,6 +142,8 @@ struct HomeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 link("آخر الأخبار", "newspaper.fill", .news)
+                link("رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", .journey)
+                link("ملخص الشهر", "calendar.badge.clock", .recap)
                 link("ترتيبي", "list.number", .topList)
                 link("مقارنة", "rectangle.split.3x1", .compare([]))
                 link("التقويم", "calendar", .calendar)
