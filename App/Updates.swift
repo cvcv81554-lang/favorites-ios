@@ -212,9 +212,7 @@ struct YoungView: View {
 
     var body: some View {
         let st = model.discover
-        let profile = model.tasteProfile()
-        let ranked = rankRecs(st.pool.filter(\.young18to21), model.performers, hidden: st.hidden)
-        let scored = scoreCandidates(ranked, feats: st.candFeats, profile: profile, feedback: st.feedback)
+        let scored = model.derived.scored.filter { $0.c.young18to21 && st.youngVerify[$0.id] != "x" }
         let shown = onlyMatch ? scored.filter { $0.match >= minTasteMatch } : scored.sorted { $0.match > $1.match }
         let mine = model.performers.filter { verifiedYoungAdult($0.birth) != nil }.sorted { $0.birth > $1.birth }
         VStack(spacing: 0) {
@@ -229,7 +227,7 @@ struct YoungView: View {
                             Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }.disabled(st.loading)
                         }
                         if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                        Text("من StashDB: مواليد آخر 22 سنة بتاريخ ميلاد كامل، والعمر يُتحقق منه محليًا (18–21). تاريخ ناقص ⇒ لا تظهر.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                        Text("من StashDB: مواليد آخر 22 سنة بتاريخ ميلاد كامل، والعمر يُتحقق منه محليًا (18–21). تاريخ ناقص ⇒ لا تظهر. ويُقارن بتاريخها في ThePornDB: إن اختلف التاريخان تُستبعد.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                     }
                     ForEach(shown) { s in NavigationLink(value: Route.candidate(s.c)) { candRow(s) } }
                     if shown.isEmpty && st.at > 0 { Text(onlyMatch ? "لا مرشحات 18–21 بتطابق 70٪+ الآن — جرّب إلغاء الحد أو حدّث لاحقًا." : "لا مرشحات الآن").foregroundStyle(Theme.muted) }
@@ -251,6 +249,7 @@ struct YoungView: View {
                 Text(s.c.name).font(Theme.font(15, .semibold))
                 Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
                 if let w = s.why.first { Text(w).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1) }
+                Text(model.discover.youngVerify[s.id] == "2" ? "العمر مؤكد من مصدرين" : "العمر من مصدر واحد").font(Theme.font(11)).foregroundStyle(model.discover.youngVerify[s.id] == "2" ? Theme.ok : Theme.muted)
             }
             Spacer()
             Text(s.match < 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(15, .bold)).foregroundStyle(s.match >= minTasteMatch ? Theme.ok : Theme.muted)

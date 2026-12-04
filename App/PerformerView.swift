@@ -15,6 +15,9 @@ struct PerformerScreen: View {
     @State private var counted = false
     @State private var bioOpen = false
     @State private var outside: [(String, Int)]?
+    /// كل ما يحتاج حسابًا ثقيلًا (مرتبطات، تشابه، تنبؤ، مسيرة، أعمالها) — يُحسب مرة في الخلفية لا في كل رسم.
+    @State private var info: ProfileInfo?
+    @State private var page = 0
 
     var body: some View {
         if let p = model.performer(id) {
@@ -47,50 +50,58 @@ struct PerformerScreen: View {
             .sheet(isPresented: $editing) { NavigationStack { EditPerformerView(existing: p) } }
             .fullScreenCover(item: Binding(get: { viewer.map { ViewerIndex(i: $0) } }, set: { viewer = $0?.i })) { v in PhotoViewer(p: p, start: v.i) }
             .confirmationDialog("حذف \(p.name)؟", isPresented: $confirmDelete, titleVisibility: .visible) { Button("حذف", role: .destructive) { model.delete(p.id); dismiss() } }
-            .onAppear {
-                if counted { return }; counted = true   // عدد الزيارات (محلي على الجهاز)
-                model.save(p.with(["views": .int(Int64(p.views + 1)), "lastView": .double(Date().timeIntervalSince1970 * 1000)], touch: false))
+            .task(id: model.tasteRevision) { await computeInfo() }
+            .task {
+                // عدد الزيارات (محلي على الجهاز) — بعد انتهاء حركة الفتح، فلا يُعاد رسم ما خلفها أثناء الانتقال
+                if !counted {
+                    counted = true
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    if let cur = model.performer(id) { model.save(cur.with(["views": .int(Int64(cur.views + 1)), "lastView": .double(Date().timeIntervalSince1970 * 1000)], touch: false)) }
+                }
+                await refreshExtras(p)
             }
-            .task { await refreshExtras(p) }
         } else { EmptyStateView(icon: "person.slash", title: "غير موجودة", message: "") }
     }
 
     /// الغلاف: صورها بعرض الشاشة (تمرير بينها)، يتمدد عند السحب، وعليه الاسم والتقييم والمفضلة.
+    /// تُحمَّل الصورة الظاهرة وجارتاها فقط، والتمدد بتأثير مرئي (بلا إعادة ترتيب للصور مع كل إطار).
     func cover(_ p: Performer) -> some View {
         let refs = p.photos.isEmpty ? [p.thumb] : p.photos
-        return GeometryReader { geo in
-            let pull = max(0, geo.frame(in: .global).minY)
-            ZStack(alignment: .bottom) {
-                TabView {
-                    ForEach(Array(refs.enumerated()), id: \.offset) { e in
-                        PhotoView(ref: e.element).frame(width: geo.size.width, height: 600 + pull).contentShape(Rectangle()).onTapGesture { viewer = e.offset }
+        return ZStack(alignment: .bottom) {
+            TabView(selection: $page) {
+                ForEach(Array(refs.enumerated()), id: \.offset) { e in
+                    Group {
+                        if abs(e.offset - page) <= 1 { PhotoView(ref: e.element, smart: true) } else { Theme.surface }
                     }
+                    .contentShape(Rectangle()).onTapGesture { viewer = e.offset }
+                    .tag(e.offset)
                 }
-                .tabViewStyle(.page(indexDisplayMode: refs.count > 1 ? .automatic : .never))
-                LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.22), .init(color: .clear, location: 0.55),
-                                       .init(color: Theme.bg.opacity(0.9), location: 0.88), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom)
-                    .allowsHitTesting(false)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .bottom) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(p.name).font(Theme.font(32, .bold)).foregroundStyle(.white).shadow(radius: 6)
-                            if !p.aliases.isEmpty { Text(p.aliases).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
-                            Text([p.age.map { "\($0) سنة" } ?? "", p.country, officialData(p).flatMap { careerStatus($0) } ?? "", p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(Theme.font(13)).foregroundStyle(Theme.gold)
-                        }
-                        Spacer()
-                        GlassButton(icon: p.fav ? "heart.fill" : "heart", tint: p.fav ? Theme.rose : .white) { model.save(p.with(["fav": .bool(!p.fav)])) }
-                    }
-                    StarPicker(value: p.rating) { v in
-                        Haptic.success()
-                        model.save(p.with(["rating": .double(v), "tier": .string(p.tier.isEmpty ? tierFromRating(v) : p.tier)]))
-                        var log = PredictionLog(json: model.store.kv("intel_pred")); log.resolve(p.id, actual: v); try? model.store.setKV("intel_pred", log.json)
-                    }
-                }.padding(.horizontal, 16).padding(.bottom, 8)
             }
-            .frame(width: geo.size.width, height: 600 + pull)
-            .clipped()
-            .offset(y: -pull)
+            .tabViewStyle(.page(indexDisplayMode: refs.count > 1 ? .automatic : .never))
+            .visualEffect { content, proxy in
+                let y = proxy.frame(in: .global).minY
+                return content.scaleEffect(y > 0 ? 1 + y / 600 : 1, anchor: .bottom)
+            }
+            LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.22), .init(color: .clear, location: 0.55),
+                                   .init(color: Theme.bg.opacity(0.9), location: 0.88), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(p.name).font(Theme.font(32, .bold)).foregroundStyle(.white).shadow(radius: 6)
+                        if !p.aliases.isEmpty { Text(p.aliases).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
+                        Text([p.age.map { "\($0) سنة" } ?? "", p.country, officialData(p).flatMap { careerStatus($0) } ?? "", p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(Theme.font(13)).foregroundStyle(Theme.gold)
+                    }
+                    Spacer()
+                    GlassButton(icon: p.fav ? "heart.fill" : "heart", tint: p.fav ? Theme.rose : .white) { model.save(p.with(["fav": .bool(!p.fav)])) }
+                }
+                StarPicker(value: p.rating) { v in
+                    Haptic.success()
+                    model.save(p.with(["rating": .double(v), "tier": .string(p.tier.isEmpty ? tierFromRating(v) : p.tier)]))
+                    var log = PredictionLog(json: model.store.kv("intel_pred")); log.resolve(p.id, actual: v); try? model.store.setKV("intel_pred", log.json)
+                }
+            }.padding(.horizontal, 16).padding(.bottom, 8)
         }
         .frame(height: 600)
     }
@@ -132,7 +143,7 @@ struct PerformerScreen: View {
     @ViewBuilder func row(_ k: String, _ v: String) -> some View { if !v.isEmpty { HStack { Text(k).foregroundStyle(Theme.muted); Spacer(); Text(v).multilineTextAlignment(.trailing) }.font(Theme.font(14)) } }
 
     @ViewBuilder func predictionCard(_ p: Performer) -> some View {
-        if p.rating == 0, let f = model.feats[p.id], let pr = predictRating(f, samples: samples(model.performers, model.feats), excludeId: p.id) {
+        if p.rating == 0, let pr = info?.prediction {
             Card {
                 HStack { Label("تقييمك المتوقع", systemImage: "wand.and.stars").font(Theme.font(15, .semibold)); Spacer(); ConfidenceBadge(value: pr.confidence) }
                 HStack { Stars(value: pr.rating, size: 14); Text(String(format: "%.1f", pr.rating)).font(Theme.font(15, .bold)) }
@@ -160,14 +171,13 @@ struct PerformerScreen: View {
     }
 
     @ViewBuilder func whyCard(_ p: Performer) -> some View {
-        if p.fav || p.rating >= 4, let her = model.feats[p.id] {
-            let others = model.performers.filter { ($0.fav || $0.rating >= 4) && $0.id != p.id }.compactMap { model.feats[$0.id] }
-            let traits = sharedTraits(her, others)
-            let costars = Array(Set(model.works.filter { g in g.who.contains { $0.id == p.id } }.flatMap(\.who).filter { $0.id != p.id && $0.fav }.map(\.name)))
+        if p.fav || p.rating >= 4, let inf = info {
+            let traits = inf.traits
+            let costars = inf.costarFavs
             if !traits.isEmpty || !costars.isEmpty {
                 Card {
                     Text("لماذا تحبها؟").font(Theme.font(15, .semibold))
-                    ForEach(Array(traits.prefix(6).enumerated()), id: \.offset) { _, t in BarRow(label: t.0, value: t.2, max: 1, text: "\(t.1)/\(others.count)") }
+                    ForEach(Array(traits.prefix(6).enumerated()), id: \.offset) { _, t in BarRow(label: t.0, value: t.2, max: 1, text: "\(t.1)/\(inf.othersCount)") }
                     if !costars.isEmpty { Text("عملت مع مفضلاتك: " + costars.prefix(5).joined(separator: "، ")).font(Theme.font(12.5)) }
                     Text("من بيانات المصادر الموثّقة فقط — تشابه وليس سببًا مؤكدًا.").font(Theme.font(11)).foregroundStyle(Theme.muted)
                 }
@@ -176,8 +186,7 @@ struct PerformerScreen: View {
     }
 
     @ViewBuilder func careerCard(_ p: Performer) -> some View {
-        let c = careerOf(p)
-        if !c.isEmpty {
+        if let c = info?.career, !c.isEmpty {
             Card {
                 Text("مسيرتها").font(Theme.font(15, .semibold))
                 Chart(c.years, id: \.year) { y in
@@ -198,8 +207,7 @@ struct PerformerScreen: View {
     }
 
     @ViewBuilder func relatedCard(_ p: Performer) -> some View {
-        let kg = KnowledgeGraph(lib: model.performers, works: model.works, lists: model.lists)
-        let rel: [(Performer, String)] = kg.related(performer: p.id, k: 8).compactMap { r in model.performer(r.0).map { ($0, r.2) } }
+        let rel: [(Performer, String)] = info?.related ?? []
         if !rel.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("مرتبطات بها في مكتبتك").font(Theme.font(15, .semibold))
@@ -250,7 +258,7 @@ struct PerformerScreen: View {
 
     /// أكثر من عملت معهن: من مكتبتك (من الأعمال المشتركة) + من خارجها (ThePornDB، عند الطلب).
     @ViewBuilder func coStarsCard(_ p: Performer) -> some View {
-        let inLib = Array(coStarsInLibrary(p.id, works: model.works).prefix(12))
+        let inLib = info?.coStars ?? []
         if !inLib.isEmpty || !p.pdbIds.isEmpty {
             Card {
                 Text("عملت معهن").font(Theme.font(15, .semibold))
@@ -314,7 +322,7 @@ struct PerformerScreen: View {
     }
 
     @ViewBuilder func worksSection(_ p: Performer) -> some View {
-        let all = model.works.filter { g in g.who.contains { $0.id == p.id } }.sorted { $0.date > $1.date }
+        let all = info?.works ?? []
         if !all.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("أعمالها (\(all.count))").font(Theme.font(17, .bold))
@@ -352,6 +360,13 @@ struct PerformerScreen: View {
         } label: { Image(systemName: "ellipsis.circle") }
     }
 
+    /// يحسب البيانات الثقيلة خارج خيط الواجهة من لقطة ثابتة للمكتبة.
+    @MainActor func computeInfo() async {
+        let lib = model.performers, works = model.works, lists = model.lists, feats = model.feats, pid = id
+        let r = await Task.detached(priority: .userInitiated) { ProfileInfo.compute(id: pid, lib: lib, works: works, lists: lists, feats: feats) }.value
+        if !Task.isCancelled { info = r }
+    }
+
     @MainActor func runDetective(_ p: Performer) async {
         model.busy = "مقارنة المصدرين…"
         let s = try? await StashDB.performer(p.stashIds[0])
@@ -362,6 +377,37 @@ struct PerformerScreen: View {
 }
 
 struct ViewerIndex: Identifiable { let i: Int; var id: Int { i } }
+
+/// نتائج صفحة الممثلة الثقيلة (تُحسب مرة لكل تغيير حقيقي في المكتبة).
+struct ProfileInfo: Sendable {
+    var related: [(Performer, String)] = []
+    var traits: [(String, Int, Double)] = []
+    var othersCount = 0
+    var costarFavs: [String] = []
+    var prediction: Prediction?
+    var career: Career?
+    var coStars: [(Performer, Int)] = []
+    var works: [FavCore.WorkGroup] = []
+
+    static func compute(id: String, lib: [Performer], works: [FavCore.WorkGroup], lists: [JSONObject], feats: [String: Features]) -> ProfileInfo {
+        var o = ProfileInfo()
+        guard let p = lib.first(where: { $0.id == id }) else { return o }
+        let mine = works.filter { g in g.who.contains { $0.id == id } }.sorted { $0.date > $1.date }
+        o.works = mine
+        let byId = Dictionary(lib.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let kg = KnowledgeGraph(lib: lib, works: works, lists: lists)
+        o.related = kg.related(performer: id, k: 8).compactMap { r in byId[r.0].map { ($0, r.2) } }
+        if let her = feats[id] {
+            let others = lib.filter { ($0.fav || $0.rating >= 4) && $0.id != id }.compactMap { feats[$0.id] }
+            o.traits = sharedTraits(her, others); o.othersCount = others.count
+            o.prediction = predictRating(her, samples: samples(lib, feats), excludeId: id)
+        }
+        o.costarFavs = Array(Set(mine.flatMap(\.who).filter { $0.id != id && $0.fav }.map(\.name)))
+        o.career = careerOf(p)
+        o.coStars = Array(coStarsInLibrary(id, works: mine).prefix(12))
+        return o
+    }
+}
 
 /// نجوم قابلة للضغط (أنصاف).
 struct StarPicker: View {
@@ -392,7 +438,7 @@ struct PhotoViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $i) {
                 ForEach(Array(refs.enumerated()), id: \.offset) { k, ref in
-                    PhotoView(ref: ref, fit: true).scaleEffect(scale)
+                    Group { if abs(k - i) <= 1 { PhotoView(ref: ref, fit: true) } else { Color.black } }.scaleEffect(scale)
                         .gesture(MagnificationGesture().onChanged { scale = max(1, $0) }.onEnded { _ in withAnimation { scale = 1 } }).tag(k)
                 }
             }.tabViewStyle(.page)

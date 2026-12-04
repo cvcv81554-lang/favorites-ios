@@ -3,7 +3,7 @@ import Foundation
 /// «آخر الأخبار»: أخبار ومعلومات عن ممثلاتك — لا قوائم أعمال (تلك في «الأعمال»).
 /// المصدر: تغيّر ملفها الرسمي في StashDB/ThePornDB بين تحديث وآخر، ومراحل مسيرتها، وأعياد الميلاد. لا شيء مخترع.
 public struct NewsItem: Identifiable, Sendable {
-    public enum Kind: String, Sendable { case career, name, look, photos, milestone, birthday, info }
+    public enum Kind: String, Sendable { case career, name, look, photos, milestone, birthday, info, press }
     public let kind: Kind
     /// تاريخ الخبر yyyy-mm-dd (تاريخ اكتشاف التغيير، أو عيد الميلاد).
     public let date: String
@@ -11,6 +11,10 @@ public struct NewsItem: Identifiable, Sendable {
     public let name: String
     public let text: String
     public let image: String
+    /// أخبار الصحافة: رابط الخبر الأصلي، اسم المصدر، وتصنيفه (مقابلة، جوائز…).
+    public var url = ""
+    public var source = ""
+    public var category = ""
     public var id: String { "\(kind.rawValue)|\(performerId)|\(date)|\(text)" }
 }
 
@@ -64,8 +68,12 @@ public func worksMilestone(before: Int, after: Int) -> Int? {
 }
 
 /// إدخال في سجل الأخبار (kv: news_log).
-public func newsLogEntry(performerId: String, kind: NewsItem.Kind, text: String, now: Date = Date()) -> JSONObject {
-    ["at": .string(todayStr(now)), "p": .string(performerId), "kind": .string(kind.rawValue), "txt": .string(text)]
+public func newsLogEntry(performerId: String, kind: NewsItem.Kind, text: String, now: Date = Date(), at: String? = nil, url: String = "", source: String = "", category: String = "") -> JSONObject {
+    var o: JSONObject = ["at": .string(at ?? todayStr(now)), "p": .string(performerId), "kind": .string(kind.rawValue), "txt": .string(text)]
+    if !url.isEmpty { o["u"] = .string(url) }
+    if !source.isEmpty { o["src"] = .string(source) }
+    if !category.isEmpty { o["cat"] = .string(category) }
+    return o
 }
 
 /// يبني الأخبار من السجل (آخر [days] يومًا) + أعياد الميلاد القريبة. القاصر لا تظهر أبدًا.
@@ -78,7 +86,8 @@ public func newsFeed(lib: [Performer], log: [JSONObject], now: Date = Date(), da
     for e in log.reversed() {
         guard let pid = e["p"]?.string, let p = byId[pid], let at = e["at"]?.string, at >= since,
               let k = e["kind"]?.string.flatMap(NewsItem.Kind.init(rawValue:)), let txt = e["txt"]?.string, !txt.isEmpty else { continue }
-        let item = NewsItem(kind: k, date: at, performerId: pid, name: p.name, text: txt, image: p.cover)
+        var item = NewsItem(kind: k, date: at, performerId: pid, name: p.name, text: txt, image: p.cover)
+        item.url = e["u"]?.string ?? ""; item.source = e["src"]?.string ?? ""; item.category = e["cat"]?.string ?? ""
         if seen.insert(item.id).inserted { out.append(item) }
     }
     for (p, inDays, age) in upcomingBirthdays(following, days: 7, now: now) {

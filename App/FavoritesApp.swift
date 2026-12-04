@@ -4,6 +4,7 @@ import FavCore
 
 @main
 struct FavoritesApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var phase
 
@@ -26,7 +27,7 @@ struct FavoritesApp: App {
         }
         .onChange(of: phase) { _, p in
             model.privacy.onPhase(p)
-            if p == .background { Background.schedule(); WidgetBridge.publish(model) }
+            if p == .background { model.flushReelSig(); Background.schedule(); WidgetBridge.publish(model) }
             if p == .active { model.store.clearCache(); Task { await model.autoUpdate() } }
         }
     }
@@ -65,6 +66,12 @@ final class AppModel {
     var busy: String?
     let privacy = Privacy()
     var revision = 0
+    /// يزيد فقط حين يتغير ما يؤثر في الذوق والاقتراحات والأعمال (لا عند زيارة ملف أو تغيير بسيط).
+    var tasteRevision = 0
+    /// نتائج مشتقة ثقيلة محسوبة في الخلفية (اقتراحات، ملف الذوق…).
+    let derived = Derived()
+    @ObservationIgnored private var index: [String: Int] = [:]
+    @ObservationIgnored private var indexRev = -1
     /// حالة الاكتشاف مشتركة (تتحدث تلقائيًا وتُعرض في «اكتشف» و«18–21»).
     let discover = DiscoverState()
     var worksUpdating = false
@@ -86,6 +93,8 @@ final class AppModel {
     @MainActor func startup() async {
         privacy.load(store)
         if DemoData.enabled { return }   // اختبارات المحاكي: بلا شبكة ولا ويدجت
+        NetworkWatch.shared.onChange = { [weak self] in self?.networkChanged() }
+        NetworkWatch.shared.start()
         WidgetBridge.publish(self)
         await autoUpdate()
     }
@@ -100,6 +109,7 @@ final class AppModel {
         for p in performers { if let d = cache[p.id]?["d"]?.object { f[p.id] = featuresOf(d) } }
         feats = f
         revision += 1
+        tasteRevision += 1
     }
 
     // MARK: الحفظ (نقطة واحدة — ترفض القاصر دائمًا)
@@ -113,22 +123,45 @@ final class AppModel {
     private func merge(_ saved: [Performer]) {
         guard !saved.isEmpty else { return }
         let old = Dictionary(performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let ids = Set(saved.map(\.id))
-        performers = saved.filter { !$0.isMinor } + performers.filter { !ids.contains($0.id) }
+        // سجل لم يتغير «آخر تعديل» فيه (زيارة، عدّاد) يبقى في مكانه — لا يُعاد ترتيب المكتبة كلها
+        var list = performers
+        var pos: [String: Int] = [:]
+        for (i, p) in list.enumerated() where pos[p.id] == nil { pos[p.id] = i }
+        var front: [Performer] = []
+        for n in saved where !n.isMinor {
+            if let o = old[n.id], o.updated == n.updated, let i = pos[n.id] { list[i] = n } else { front.append(n) }
+        }
+        let frontIds = Set(front.map(\.id))
+        performers = front + (frontIds.isEmpty ? list : list.filter { !frontIds.contains($0.id) })
         let regroup = saved.contains { n in
             guard let o = old[n.id] else { return true }
             return o.raw["works"] != n.raw["works"] || o.name != n.name || o.cover != n.cover || o.fav != n.fav || o.rating != n.rating
         }
+        let tasteChange = regroup || saved.contains { n in
+            guard let o = old[n.id] else { return true }
+            return o.raw["stashIds"] != n.raw["stashIds"] || o.raw["pdbIds"] != n.raw["pdbIds"] || o.raw["stashId"] != n.raw["stashId"] || o.raw["pdbId"] != n.raw["pdbId"] || o.birth != n.birth || o.country != n.country
+        }
         if regroup { works = groupWorks(performers) }
         revision += 1
+        if tasteChange { tasteRevision += 1 }
     }
     @discardableResult func save(_ p: Performer) -> Bool { save([p]) }
     func delete(_ id: String) {
         try? store.delete(id)
-        performers.removeAll { $0.id == id }; works = groupWorks(performers); feats[id] = nil; revision += 1
+        performers.removeAll { $0.id == id }; works = groupWorks(performers); feats[id] = nil; revision += 1; tasteRevision += 1
     }
 
-    func performer(_ id: String) -> Performer? { performers.first { $0.id == id } }
+    /// بحث بالمعرّف عبر فهرس (بدل المرور على المكتبة كلها في كل استدعاء).
+    func performer(_ id: String) -> Performer? {
+        let ps = performers
+        if indexRev != revision || index.count != ps.count {
+            var m: [String: Int] = [:]; m.reserveCapacity(ps.count)
+            for (i, p) in ps.enumerated() where m[p.id] == nil { m[p.id] = i }
+            index = m; indexRev = revision
+        }
+        if let i = index[id], i < ps.count, ps[i].id == id { return ps[i] }
+        return ps.first { $0.id == id }
+    }
     func listName(_ id: String) -> String { lists.first { $0["id"]?.string == id }?["name"]?.text ?? id }
     func setLists(_ l: [JSONObject]) { try? store.setKV("lists", .array(l.map { .object($0) })); reload() }
     func setWLists(_ l: [JSONObject]) { try? store.setKV("wlists", .array(l.map { .object($0) })); reload() }
@@ -138,7 +171,26 @@ final class AppModel {
     func setPref(_ k: String, _ v: JSONValue) { try? store.setKV("pref_" + k, v) }
 
     // MARK: إشارات المقاطع
-    func saveReelSig() { try? store.setKV("reels_sig", reelSig.json) }
+    /// الحفظ مؤجل ومدمج (كل ~1.5 ث) بدل ترميز وكتابة السجل كاملًا مع كل سحبة.
+    @ObservationIgnored private var sigSave: Task<Void, Never>?
+    func saveReelSig() {
+        sigSave?.cancel()
+        sigSave = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if Task.isCancelled { return }
+            self?.flushReelSig()
+        }
+    }
+    func flushReelSig() { sigSave?.cancel(); sigSave = nil; try? store.setKV("reels_sig", reelSig.json) }
+
+    /// تغيّرت الشبكة (أو شغّلت/أوقفت VPN): تُعاد تجربة المصادر المحجوبة.
+    func networkChanged() {
+        let r = clearBlocked(store.kv("reel_hosts")?.object ?? [:])
+        if r.cleared > 0 {
+            try? store.setKV("reel_hosts", .object(r.hosts))
+            toast = "تغيّرت الشبكة — نعيد تجربة \(r.cleared) مصدر كان محجوبًا"
+        }
+    }
 
     // MARK: تحديث من المصدرين
     /// يجمع كل سجلاتها بكل أسمائها من StashDB وThePornDB: معلومات، أعمال، صور — بلا تكرار، وبوابة +18 أولًا.

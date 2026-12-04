@@ -71,8 +71,8 @@ final class ReelsState {
     @MainActor func candidateReels(_ m: AppModel) async -> [Reel] {
         let st = m.discover
         if st.pool.isEmpty { st.load(m.store) }
-        let ranked = rankRecs(st.pool.filter(\.adult), m.performers, hidden: st.hidden)
-        let scored = scoreCandidates(ranked, feats: st.candFeats, profile: m.tasteProfile(), feedback: st.feedback).filter { $0.match >= minTasteMatch }.prefix(12)
+        m.derived.refresh(m)
+        let scored = m.derived.scored.filter { $0.c.adult && $0.match >= minTasteMatch }.prefix(12)
         var cache = m.store.kv("cand_reels")?.object ?? [:]
         let now = Date().timeIntervalSince1970
         var out: [Reel] = []
@@ -212,7 +212,10 @@ final class ReelsState {
         bad = []; good = []; alt = [:]
         msg = "فحص المقاطع…"
         await probeAhead(m, from: nil, n: 8)
-        msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash." : ""
+        let now = Date().timeIntervalSince1970 * 1000
+        let blocked = hosts.filter { $0.value["ok"]?.bool == false && !hostStale($0.value.object, now: now) }.map(\.key).sorted()
+        let blockedNote = blocked.isEmpty ? "" : "\n\(blocked.count) مصدر محجوب على شبكتك الحالية (\(blocked.prefix(3).joined(separator: "، "))) — يُعاد فحصها تلقائيًا عند تغيّر الشبكة أو بعد 6 ساعات."
+        msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash." + blockedNote : ""
         // تبويب «لك»: إعلانات مرشحات تطابق ذوقك تُدمج بعد أول المقاطع (واحد كل 5)
         if !favs && focus == nil {
             Task { @MainActor in
@@ -337,6 +340,8 @@ struct ReelPage: View {
     @State private var watched: Double = 0
     @State private var loops = 0
     @State private var observer: Any?
+    @State private var tokens: [NSObjectProtocol] = []
+    @State private var preparing: Task<Void, Never>?
     @State private var failed = ""
 
     var g: FavCore.WorkGroup { reel.g }
@@ -403,21 +408,25 @@ struct ReelPage: View {
 
     // MARK: التشغيل
     func prepare() {
-        guard player == nil, !g.key.hasPrefix("emb:") else { return }
-        Task { @MainActor in
+        guard player == nil, preparing == nil, !g.key.hasPrefix("emb:") else { return }
+        preparing = Task { @MainActor in
+            defer { preparing = nil }
             let src = st.playURL(reel)
             var url = URL(string: src)
             if let c = ClipCache.cached(src) { url = c }
             if let ex = st.extras[g.key], !ex.direct, let h = await StashServer.hls(ex.id) { url = URL(string: h) }
+            if Task.isCancelled { return }
             guard let u = url else { failed = "رابط غير صالح"; return }
             let item = AVPlayerItem(url: u)
             item.preferredForwardBufferDuration = 4
             item.preferredPeakBitRate = 0   // أعلى جودة متاحة
             let p = AVPlayer(playerItem: item); p.isMuted = muted; p.automaticallyWaitsToMinimizeStalling = false
             if reel.start > 0 { await p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
+            if Task.isCancelled { p.replaceCurrentItem(with: nil); return }   // الصفحة اختفت قبل الجاهزية
             observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { t in tick(t, p) }
-            NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)); if active { p.play() } }
-            NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { n in fail((n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription ?? "") }
+            let t1 = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)); if active { p.play() } }
+            let t2 = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { n in fail((n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription ?? "") }
+            tokens = [t1, t2]
             player = p
             Task { await measure(item) }
             if active { activate() }
@@ -454,7 +463,13 @@ struct ReelPage: View {
             model.saveReelSig()
         }
     }
-    func teardown() { if let o = observer { player?.removeTimeObserver(o) }; observer = nil; player = nil }
+    /// تنظيف كامل: المراقبات (كانت تتراكم مع كل مقطع ولا تُزال) والمشغل والتحضير الجاري.
+    func teardown() {
+        preparing?.cancel(); preparing = nil
+        if let o = observer { player?.removeTimeObserver(o) }; observer = nil
+        for t in tokens { NotificationCenter.default.removeObserver(t) }; tokens = []
+        player?.pause(); player?.replaceCurrentItem(with: nil); player = nil
+    }
     func togglePause() { guard let p = player else { return }; paused.toggle(); paused ? p.pause() : p.playImmediately(atRate: speed) }
     func like(at pt: CGPoint) {
         let id = Int(Date().timeIntervalSince1970 * 1000)
@@ -484,22 +499,44 @@ struct ReelPage: View {
 }
 
 /// مشغّل التضمين الرسمي (WKWebView) — يبقى داخل مضيف التضمين ولا يفتح روابط خارجه.
+/// مشغّل موقع مضمَّن: بعرض الجوال، بلا تكبير بالقرص أو النقرتين، وبلا تمرير داخل الصفحة —
+/// قبل هذا كانت الصفحة تُفتح بعرض كمبيوتر فتتكبر الشاشة وتكبر أزرار المشغّل معها.
 struct EmbedWeb: UIViewRepresentable {
     let url: String
+    static let fitScript = """
+    (function(){
+      var m=document.querySelector('meta[name=viewport]');
+      if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}
+      m.content='width=device-width,initial-scale=1,maximum-scale=1,minimum-scale=1,user-scalable=no,viewport-fit=cover';
+      var s=document.createElement('style');
+      s.textContent='html,body{margin:0;padding:0;background:#000;overflow:hidden;width:100%;height:100%;-webkit-text-size-adjust:100%;touch-action:manipulation}video,iframe{max-width:100%!important;max-height:100%!important;object-fit:contain}';
+      (document.head||document.documentElement).appendChild(s);
+    })();
+    """
     func makeCoordinator() -> Coord { Coord(host: URL(string: url)?.host ?? "") }
     func makeUIView(context: Context) -> WKWebView {
         let c = WKWebViewConfiguration(); c.allowsInlineMediaPlayback = true; c.mediaTypesRequiringUserActionForPlayback = []
+        c.ignoresViewportScaleLimits = false
+        c.userContentController.addUserScript(WKUserScript(source: Self.fitScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let w = WKWebView(frame: .zero, configuration: c); w.isOpaque = false; w.backgroundColor = .black; w.navigationDelegate = context.coordinator
+        let sv = w.scrollView
+        sv.delegate = context.coordinator
+        sv.minimumZoomScale = 1; sv.maximumZoomScale = 1; sv.bouncesZoom = false
+        sv.isScrollEnabled = false; sv.bounces = false
+        sv.contentInsetAdjustmentBehavior = .never
+        sv.pinchGestureRecognizer?.isEnabled = false
         if let u = URL(string: url) { w.load(URLRequest(url: u)) }
         return w
     }
     func updateUIView(_ v: WKWebView, context: Context) {}
-    static func dismantleUIView(_ v: WKWebView, coordinator: Coord) { v.loadHTMLString("", baseURL: nil) }
-    final class Coord: NSObject, WKNavigationDelegate {
+    static func dismantleUIView(_ v: WKWebView, coordinator: Coord) { v.scrollView.delegate = nil; v.stopLoading(); v.loadHTMLString("", baseURL: nil) }
+    final class Coord: NSObject, WKNavigationDelegate, UIScrollViewDelegate {
         let host: String; init(host: String) { self.host = host }
         func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             decisionHandler(a.request.url?.host == host || a.request.url?.scheme == "about" ? .allow : .cancel)
         }
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { nil }
+        func scrollViewDidZoom(_ scrollView: UIScrollView) { if scrollView.zoomScale != 1 { scrollView.setZoomScale(1, animated: false) } }
     }
 }
 
@@ -537,39 +574,74 @@ struct ReelsLibraryView: View {
 }
 
 /// مشغّل الفيديو الكامل: VideoPlayer مع تقديم بمصغرات Stash (VTT)، ±10، ومزامنة مكان التوقف وعدد المشاهدات مع Stash.
+/// المشغل الكامل: طبقة تشغيل صافية بأزرار ثابتة الحجم (لا تكبير بالنقرتين كما في مشغل النظام)،
+/// دوران أفقي مسموح هنا فقط، إخفاء الأزرار بنقرة، ملء/ملاءمة باختيارك، ومعاينة المشاهد (Stash) أثناء السحب.
 struct FullVideoView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     let url: String; let title: String; var start: Int = 0; var stash: StashExtra? = nil
     @State private var player: AVPlayer?
+    @State private var observer: Any?
     @State private var cues: [VttCue] = []
     @State private var sprites: [String: UIImage] = [:]
     @State private var pos: Double = 0
     @State private var dur: Double = 0
     @State private var scrub: Double?
     @State private var began = Date()
+    @State private var paused = false
+    @State private var controls = true
+    @State private var fill = false
+    @State private var hideTask: Task<Void, Never>?
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let player { VideoPlayer(player: player).ignoresSafeArea() } else { ProgressView() }
-            VStack {
-                HStack { Button { dismiss() } label: { Image(systemName: "xmark").padding(10).background(.ultraThinMaterial, in: Circle()) }; Text(title).font(Theme.font(14, .semibold)).lineLimit(1); Spacer() }.padding()
+            if let player { PlayerLayerView(player: player, fill: fill).ignoresSafeArea().allowsHitTesting(false) } else { ProgressView().tint(.white) }
+            Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.easeOut(duration: 0.2)) { controls.toggle() }; if controls { autoHide() } }
+            if controls { overlay.transition(.opacity) }
+        }
+        .statusBarHidden(!controls)
+        .persistentSystemOverlays(.hidden)
+        .environment(\.dynamicTypeSize, .large)
+        .task { Orientation.allow(.allButUpsideDown); await setup() }
+        .onDisappear { finish(); Orientation.allow(.portrait) }
+    }
+
+    var overlay: some View {
+        VStack {
+            HStack(spacing: 12) {
+                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
+                Text(title).font(Theme.font(14, .semibold)).lineLimit(1)
                 Spacer()
-                if let s = scrub, let c = cueAt(cues, s), let img = sprites[c.url]?.cgImage?.cropping(to: CGRect(x: c.x, y: c.y, width: c.w, height: c.h)) {
-                    Image(uiImage: UIImage(cgImage: img)).resizable().scaledToFit().frame(width: 200).clipShape(RoundedRectangle(cornerRadius: 8))
+                Button { fill.toggle(); autoHide() } label: { Image(systemName: fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 15)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
+            }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
+            Spacer()
+            HStack(spacing: 40) {
+                Button { seek(pos - 10) } label: { Image(systemName: "gobackward.10").font(.system(size: 26)) }
+                Button { togglePlay() } label: { Image(systemName: paused ? "play.fill" : "pause.fill").font(.system(size: 34)) }
+                Button { seek(pos + 10) } label: { Image(systemName: "goforward.10").font(.system(size: 26)) }
+            }.foregroundStyle(.white).environment(\.layoutDirection, .leftToRight)
+            Spacer()
+            if let s = scrub, let c = cueAt(cues, s), let img = sprites[c.url]?.cgImage?.cropping(to: CGRect(x: c.x, y: c.y, width: c.w, height: c.h)) {
+                Image(uiImage: UIImage(cgImage: img)).resizable().scaledToFit().frame(width: 200).clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            if dur > 0 {
+                HStack(spacing: 10) {
+                    Text(clock(scrub ?? pos)).font(.system(size: 12, design: .monospaced))
+                    Slider(value: Binding(get: { scrub ?? pos }, set: { scrub = $0; hideTask?.cancel() }), in: 0...max(dur, 1)) { editing in if !editing, let s = scrub { seek(s); scrub = nil } }
+                    Text(clock(dur)).font(.system(size: 12, design: .monospaced))
                 }
-                if dur > 0 {
-                    HStack {
-                        Button { seek(pos - 10) } label: { Image(systemName: "gobackward.10") }
-                        Slider(value: Binding(get: { scrub ?? pos }, set: { scrub = $0 }), in: 0...dur) { editing in if !editing, let s = scrub { seek(s); scrub = nil } }
-                        Button { seek(pos + 10) } label: { Image(systemName: "goforward.10") }
-                    }.padding().background(.ultraThinMaterial).environment(\.layoutDirection, .leftToRight)
-                }
+                .foregroundStyle(.white).padding(.horizontal).padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal).padding(.bottom, 8)
+                .environment(\.layoutDirection, .leftToRight)
             }
         }
-        .task { await setup() }
-        .onDisappear { finish() }
     }
+    func clock(_ t: Double) -> String { let x = Int(max(0, t)); return x >= 3600 ? String(format: "%d:%02d:%02d", x / 3600, x / 60 % 60, x % 60) : String(format: "%d:%02d", x / 60, x % 60) }
+    func autoHide() {
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in try? await Task.sleep(nanoseconds: 3_500_000_000); if !Task.isCancelled && !paused && scrub == nil { withAnimation { controls = false } } }
+    }
+    func togglePlay() { guard let p = player else { return }; paused.toggle(); paused ? p.pause() : p.play(); if !paused { autoHide() } }
     func setup() async {
         var u = URL(string: url)
         if let c = ClipCache.cached(url) { u = c }
@@ -579,16 +651,18 @@ struct FullVideoView: View {
         let saved = model.store.kv("resume_pos")?[url]?.number ?? 0
         let from = start > 0 ? start : Int(stash?.resume ?? saved)
         if from > 10 || start > 0 { await p.seek(to: CMTime(seconds: Double(from), preferredTimescale: 600)) }
-        p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { t in pos = t.seconds; if let d = p.currentItem?.duration.seconds, d.isFinite { dur = d } }
-        player = p; p.play(); began = Date()
+        observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { t in pos = t.seconds; if let d = p.currentItem?.duration.seconds, d.isFinite { dur = d } }
+        player = p; p.play(); began = Date(); autoHide()
         if let v = stash?.vtt, !v.isEmpty {
             cues = await StashServer.thumbs(v)
             for s in Set(cues.map(\.url)).prefix(4) { if let su = URL(string: s), let res = try? await URLSession.shared.data(from: su), let img = UIImage(data: res.0) { sprites[s] = img } }
         }
     }
-    func seek(_ s: Double) { player?.seek(to: CMTime(seconds: max(0, s), preferredTimescale: 600)) }
+    func seek(_ s: Double) { player?.seek(to: CMTime(seconds: max(0, s), preferredTimescale: 600)); autoHide() }
     func finish() {
+        hideTask?.cancel()
         player?.pause()
+        if let o = observer { player?.removeTimeObserver(o) }; observer = nil
         if stash == nil {
             var r = model.store.kv("resume_pos")?.object ?? [:]
             r[url] = dur > 0 && pos > dur - 20 ? nil : (pos > 10 ? .double(pos) : nil)

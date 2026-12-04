@@ -1,0 +1,53 @@
+import Foundation
+import Network
+import CFNetwork
+import UIKit
+
+/// مراقبة الشبكة: حين يتغير الاتصال (واي فاي ↔ جوال، أو تشغيل/إيقاف VPN من تطبيق تختاره أنت)
+/// تُمسح علامات «محجوب» فتُعاد تجربة المصادر تلقائيًا. التطبيق نفسه لا يتجاوز أي حماية ولا يشغّل VPN.
+final class NetworkWatch: @unchecked Sendable {
+    static let shared = NetworkWatch()
+    private let monitor = NWPathMonitor()
+    private var lastSig = ""
+    private var started = false
+    /// يُستدعى على الخيط الرئيسي عند تغيّر الشبكة (لا عند أول قراءة).
+    var onChange: (() -> Void)?
+
+    func start() {
+        guard !started else { return }
+        started = true
+        monitor.pathUpdateHandler = { [weak self] path in
+            let ifs = path.availableInterfaces.map { "\($0.type)-\($0.name)" }.sorted().joined(separator: ",")
+            let sig = "\(path.status == .satisfied)|\(ifs)|\(NetworkWatch.vpnActive())"
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let changed = !self.lastSig.isEmpty && sig != self.lastSig
+                self.lastSig = sig
+                if changed { self.onChange?() }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "favorites.netwatch"))
+    }
+
+    /// هل يعمل VPN على الجهاز؟ (قراءة إعدادات النظام فقط — لا صلاحيات خاصة.)
+    static func vpnActive() -> Bool {
+        guard let dict = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
+              let scoped = dict["__SCOPED__"] as? [String: Any] else { return false }
+        return scoped.keys.contains { k in ["tap", "tun", "ppp", "ipsec", "utun"].contains { k.hasPrefix($0) } }
+    }
+}
+
+/// السماح بالدوران مؤقتًا (لمشغل الفيديو بملء الشاشة فقط) — بقية التطبيق عمودي.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    nonisolated(unsafe) static var mask: UIInterfaceOrientationMask = .portrait
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask { AppDelegate.mask }
+}
+
+enum Orientation {
+    @MainActor static func allow(_ m: UIInterfaceOrientationMask) {
+        AppDelegate.mask = m
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        for w in scene.windows { w.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
+        if m == .portrait { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in } }
+    }
+}

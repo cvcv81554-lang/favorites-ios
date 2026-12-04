@@ -12,8 +12,37 @@ final class DiscoverState {
     var at: Double = 0
     var msg = ""
     var loading = false
+    /// يزيد مع كل تفاعل محفوظ (حفظ/إخفاء/تعلّم) — لإعادة حساب الترتيب في الخلفية.
+    var revision = 0
+    var loaded = false
+    /// مرات ظهور كل مرشحة (n) وآخر ظهور (t) — لتبريد التكرار.
+    var seen: [String: [String: Double]] = [:]
+    var seenRevision = 0
+    @ObservationIgnored private var sessionSeen = Set<String>()
+    @ObservationIgnored private var unsavedSeen = 0
+    /// تشخيص آخر تحديث (للبطاقة «لماذا لا تظهر اقتراحات؟»).
+    var diag: [String: Int] = [:]
+
+    /// تسجيل ظهور مرة واحدة لكل جلسة.
+    func markSeen(_ id: String, _ s: Store) {
+        guard sessionSeen.insert(id).inserted else { return }
+        var v = seen[id] ?? [:]
+        v["n"] = (v["n"] ?? 0) + 1; v["t"] = Date().timeIntervalSince1970
+        seen[id] = v
+        unsavedSeen += 1
+        if unsavedSeen >= 12 { persistSeen(s) }
+    }
+    /// يحفظ سجل الظهور (آخر 60 يومًا) ويُطلق إعادة الترتيب — عند مغادرة «اكتشف» لا أثناء التصفح.
+    func persistSeen(_ s: Store, recompute: Bool = false) {
+        let cut = Date().timeIntervalSince1970 - 60 * 86400
+        seen = seen.filter { ($0.value["t"] ?? 0) >= cut }
+        try? s.setKV("rec_seen", .object(seen.mapValues { .object($0.mapValues { .double($0) }) }))
+        unsavedSeen = 0
+        if recompute { seenRevision += 1 }
+    }
 
     func load(_ s: Store) {
+        loaded = true
         pool = (s.kv("rec_pool")?.array ?? []).compactMap { RecCand(json: $0) }
         at = s.kv("rec_pool_at")?.number ?? 0
         candFeats = (s.kv("cand_attrs")?.object ?? [:]).compactMapValues { $0.object.map { featuresOf($0) } }
@@ -21,8 +50,11 @@ final class DiscoverState {
         hidden = Set((s.kv("rec_hidden")?.array ?? []).compactMap { $0.string }); saved = Set((s.kv("rec_saved")?.array ?? []).compactMap { $0.string })
         firstSeen = (s.kv("rec_first")?.object ?? [:]).compactMapValues { $0.number }
         lastNew = Set((s.kv("rec_last_new")?.array ?? []).compactMap { $0.string })
+        seen = (s.kv("rec_seen")?.object ?? [:]).compactMapValues { $0.object?.compactMapValues { $0.number } }
+        youngVerify = (s.kv("young_verify")?.object ?? [:]).compactMapValues { $0.string }
     }
     func persist(_ s: Store) {
+        revision += 1
         try? s.setKV("rec_fb", .object(feedback.mapValues { .double($0) }))
         try? s.setKV("rec_hidden", .array(hidden.sorted().map { .string($0) })); try? s.setKV("rec_saved", .array(saved.sorted().map { .string($0) }))
     }
@@ -39,6 +71,12 @@ final class DiscoverState {
     @MainActor func refresh(_ m: AppModel) async {
         guard !loading else { return }
         loading = true; defer { loading = false }
+        // بيانات مفضلاتك أولًا (بدونها يبقى ملف الذوق فارغًا وتختفي كل النسب) — تُجلب تلقائيًا الآن
+        let favLinked = m.performers.filter { ($0.fav || $0.rating >= 4) && (!$0.stashIds.isEmpty || !$0.pdbIds.isEmpty) }
+        if favLinked.contains(where: { m.feats[$0.id] == nil }) {
+            msg = "جلب بيانات مفضلاتك…"
+            _ = await m.refreshAttributes(limit: 40)
+        }
         firstSeen = (m.store.kv("rec_first")?.object ?? [:]).compactMapValues { $0.number }
         let all = m.performers.filter { $0.fav || $0.rating >= 4 }.flatMap { p in p.stashIds.prefix(1).map { ($0, seedWeight(p)) } }.sorted { $0.1 > $1.1 }
         var cursor = m.store.kv("rec_seed_cursor")?.int ?? 0
@@ -54,10 +92,15 @@ final class DiscoverState {
             // ThePornDB (مصدر ثانٍ): وجوه من أحدث الإصدارات
             msg = "أحدث الإصدارات في ThePornDB…"
             for c in await TPDB.recentPerformers(pages: 2) where !l.contains(where: { norm($0.name) == norm(c.name) }) { l.append(c) }
-            // ThePornDB: من عملن مع مفضلاتك هناك (يُدمج بالاسم مع StashDB)
-            for p in m.performers.filter({ $0.fav }).shuffled().prefix(6) {
+            // ThePornDB: من عملن مع مفضلاتك هناك (يُدمج بالاسم مع StashDB) — أولًا مفضلاتك غير الموجودة في StashDB
+            let tpSeeds = m.performers.filter { ($0.fav || $0.rating >= 4) && !$0.pdbIds.isEmpty }
+            let tpOrder = tpSeeds.filter { $0.stashIds.isEmpty } + tpSeeds.filter { !$0.stashIds.isEmpty }.shuffled()
+            var tpUsed = 0
+            for p in tpOrder.prefix(10) {
                 guard let t = p.pdbIds.first, let co = try? await TPDB.coStars(t) else { continue }
-                for (id, v) in co where !l.contains(where: { norm($0.name) == norm(v.0) }) {
+                tpUsed += 1
+                for (id, v) in co {
+                    if let i = l.firstIndex(where: { norm($0.name) == norm(v.0) }) { l[i].withSeeds.insert(p.stashIds.first ?? p.id); continue }
                     var c = RecCand(id: "tp:\(id)", name: v.0); c.withSeeds.insert(p.stashIds.first ?? p.id); c.lanes.insert("tpdb"); l.append(c)
                 }
             }
@@ -75,7 +118,7 @@ final class DiscoverState {
             let ranked = rankRecs(pool, m.performers, hidden: hidden)
             var n = 0
             for c in ranked where c.id.hasPrefix("tp:") && cache[c.id] == nil {
-                if n >= 45 { break }
+                if n >= 60 { break }
                 if let tp = try? await TPDB.performer(String(c.id.dropFirst(3))) {
                     let d = tpdbAsStash(tp)
                     if adultOk(["birth": d["birth_date"] ?? .null]) { cache[c.id] = .object(d) } else { hidden.insert(c.id) }
@@ -90,10 +133,33 @@ final class DiscoverState {
             try? m.store.setKV("rec_seed_cursor", .int(Int64(cursor)))
             try? m.store.setKV("rec_last_new", .array(lastNew.sorted().map { .string($0) }))
             candFeats = cache.compactMapValues { $0.object.map { featuresOf($0) } }
+            msg = "التحقق من أعمار 18–21 من مصدر ثانٍ…"
+            await verifyYoung(m)
             persist(m.store)
+            diag = ["favs": m.performers.filter { $0.fav || $0.rating >= 4 }.count, "favData": favLinked.filter { m.feats[$0.id] != nil }.count,
+                    "favLinked": favLinked.count, "stashSeeds": seeds.count, "tpdbSeeds": tpUsed, "pool": pool.count,
+                    "analyzed": pool.filter { candFeats[$0.id] != nil }.count]
             msg = ""
         } catch { msg = error.localizedDescription }
     }
+
+    /// 18–21: نتحقق من تاريخ الميلاد في ThePornDB أيضًا. اختلاف التاريخين ⇒ تُستبعد من القسم؛ تطابقهما ⇒ «مؤكد من مصدرين».
+    /// (kv: young_verify = {id: "2" مؤكد | "1" مصدر واحد | "x" متعارض}). البوابة الأساسية لا تتغير.
+    @MainActor func verifyYoung(_ m: AppModel) async {
+        var v = (m.store.kv("young_verify")?.object ?? [:]).compactMapValues { $0.string }
+        let young = pool.filter { $0.young18to21 && !$0.id.hasPrefix("tp:") && v[$0.id] == nil }.prefix(30)
+        for c in young {
+            guard let l = try? await TPDB.search(c.name) else { continue }
+            let same = l.filter { norm($0.name) == norm(c.name) && !$0.birth.isEmpty }
+            if same.isEmpty { v[c.id] = "1"; continue }
+            let agree = same.compactMap { birthAgreement(c.birth, $0.birth) }
+            v[c.id] = agree.contains(true) ? "2" : agree.contains(false) ? "x" : "1"
+        }
+        for c in pool where c.young18to21 && c.id.hasPrefix("tp:") && v[c.id] == nil { v[c.id] = "1" }
+        youngVerify = v
+        try? m.store.setKV("young_verify", .object(v.mapValues { .string($0) }))
+    }
+    var youngVerify: [String: String] = [:]
 }
 
 struct DiscoverView: View {
@@ -101,20 +167,21 @@ struct DiscoverView: View {
     @State private var ignore = Set<String>()
     @State private var showFilter = false
     @State private var swiping: SwipeBatch?
+    @State private var showDiag = false
+    /// «70٪ فأكثر فقط» — اختياري الآن؛ الافتراضي ترتيب كامل من الأعلى للأقل مع النسبة على كل مرشحة.
+    @AppStorage("disc_only70") private var only70 = false
     var st: DiscoverState { model.discover }
 
     var body: some View {
         let favs = model.performers.filter { $0.fav || $0.rating >= 4 }
-        let fs = favs.compactMap { model.feats[$0.id] }
-        let weights = favs.filter { model.feats[$0.id] != nil }.map { tasteWeight(fav: $0.fav, rating: $0.rating) }
-        let profile = buildProfile(fs, total: favs.count, weights: weights, ignore: ignore)
-        let ranked = rankRecs(st.pool, model.performers, hidden: st.hidden)
-        let all = scoreCandidates(ranked, feats: st.candFeats, profile: profile, feedback: st.feedback, fieldWeights: userFieldWeights((model.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string }))
-        // لا اقتراح بتطابق أقل من 70٪ (ولا مرشحة غير محلَّلة) + فلاترك
+        // الترتيب والملف يُحسبان في الخلفية (Derived) — هنا القراءة فقط
+        let profile = model.derived.profile
+        let all = model.derived.scored
+        // فلاترك + (اختياريًا) حد 70٪. الترتيب من الخلفية (هجين ومتنوع) يبقى كما هو.
         let filter = DiscoverFilter(model.store.kv("disc_filter"))
-        let scored = all.filter { $0.match >= minTasteMatch && filter.accepts($0, st.candFeats[$0.id] ?? [:]) }
-            .sorted { $0.match != $1.match ? $0.match > $1.match : $0.score > $1.score }
+        let scored = all.filter { (!only70 || $0.match >= minTasteMatch) && filter.accepts($0, st.candFeats[$0.id] ?? [:]) }
         let pending = all.filter { $0.match < 0 }.count
+        let strong = all.filter { $0.match >= minTasteMatch }.count
         let pf = portfolio(scored)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -126,7 +193,8 @@ struct DiscoverView: View {
                         Button { Task { await st.refresh(model) } } label: { Label("جمع المرشحات", systemImage: "sparkles") }.buttonStyle(.borderedProminent)
                     }
                 }
-                statusCard(total: all.count, shown: scored.count, pending: pending)
+                statusCard(total: all.count, shown: scored.count, pending: pending, strong: strong)
+                if showDiag || (model.derived.ready && scored.count < 6) { diagCard(profile, shown: scored.count) }
                 HStack(spacing: 10) {
                     Button { swiping = SwipeBatch(items: scored.filter { !st.saved.contains($0.id) }) } label: {
                         Label("مراجعة بالسحب (\(scored.count))", systemImage: "hand.draw.fill").font(Theme.font(14, .bold)).foregroundStyle(.black)
@@ -138,7 +206,7 @@ struct DiscoverView: View {
                     }
                 }.padding(.horizontal, 16)
                 lane("جديد منذ آخر تحديث", scored.filter { st.lastNew.contains($0.id) })
-                youngLane(scored.filter { $0.c.young18to21 })
+                youngLane(scored.filter { $0.c.young18to21 && st.youngVerify[$0.id] != "x" })
                 lane("اختيار اليوم", pickOfDay(scored))
                 lane("ثقة عالية", pf.highConfidence)
                 lane("الأقرب لذوقك (آمن)", pf.safe)
@@ -161,6 +229,7 @@ struct DiscoverView: View {
             Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }
         }
         .onAppear { if st.pool.isEmpty { st.load(model.store) }; ignore = Set((model.store.kv("taste_ignore")?.array ?? []).compactMap { $0.string }) }
+        .onDisappear { st.persistSeen(model.store, recompute: true) }
         .task { if Date().timeIntervalSince1970 - st.at > 12 * 3600 && !st.loading && !Keychain.get(APIKeyName.stash.rawValue).isEmpty { await st.refresh(model) } }
         .refreshable { await st.refresh(model) }
         .sheet(isPresented: $showFilter) { NavigationStack { DiscoverFilterView(countries: countryList) } }
@@ -180,14 +249,44 @@ struct DiscoverView: View {
         return dailyPick(scored.map(\.c)).compactMap { byId[$0.id] }
     }
 
-    func statusCard(total: Int, shown: Int, pending: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    func statusCard(total: Int, shown: Int, pending: Int, strong: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             Text(st.at == 0 ? "لم تُجمع مرشحات بعد" : "آخر تحديث \(Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named))) · يتجدد تلقائيًا كل 12 ساعة")
                 .font(Theme.font(12)).foregroundStyle(Theme.muted)
             if total > 0 {
-                Text("\(shown) مطابقة 70٪ فأكثر من \(total) مرشحة\(pending > 0 ? " · \(pending) بلا بيانات كافية للحكم" : "")").font(Theme.font(12)).foregroundStyle(Theme.gold)
+                Text("\(shown) معروضة من \(total) مرشحة · \(strong) منها 70٪ فأكثر\(pending > 0 ? " · \(pending) بلا دليل كافٍ" : "")").font(Theme.font(12)).foregroundStyle(Theme.gold)
+            }
+            HStack {
+                Toggle("70٪ فأكثر فقط", isOn: $only70).font(Theme.font(12.5)).fixedSize()
+                Spacer()
+                Button(showDiag ? "إخفاء التشخيص" : "تشخيص") { showDiag.toggle() }.font(Theme.font(12.5))
             }
         }.padding(.horizontal, 16)
+    }
+
+    /// «لماذا لا تظهر اقتراحات؟» — أين تنقطع السلسلة بالأرقام.
+    func diagCard(_ p: TasteProfile, shown: Int) -> some View {
+        let d = st.diag
+        let favs = model.performers.filter { $0.fav || $0.rating >= 4 }
+        let linked = favs.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count
+        let analyzed = st.pool.filter { st.candFeats[$0.id] != nil }.count
+        return Card {
+            Text("تشخيص الاقتراحات").font(Theme.font(15, .semibold))
+            diagRow("مفضلاتك (مفضلة أو 4+)", "\(favs.count)", favs.count >= 3)
+            diagRow("مرتبطة بمصدر", "\(linked)", linked >= 3)
+            diagRow("لها بيانات موثّقة (ملف الذوق)", "\(p.analyzed)", p.sufficient)
+            diagRow("بذور StashDB / ThePornDB (آخر تحديث)", "\(d["stashSeeds"] ?? 0) / \(d["tpdbSeeds"] ?? 0)", (d["stashSeeds"] ?? 0) + (d["tpdbSeeds"] ?? 0) > 0 || st.at == 0)
+            diagRow("المرشحات المجموعة", "\(st.pool.count)", st.pool.count > 0)
+            diagRow("منها محلَّلة الصفات", "\(analyzed)", analyzed > 0)
+            diagRow("مستبعدة مؤقتًا (تكررت بلا تفاعل)", "\(model.derived.cooledCount)", true)
+            diagRow("معروضة الآن", "\(shown)", shown > 0)
+            if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(Theme.rose) }
+            if !p.sufficient { Text("الحل: افتح 3 مفضلات على الأقل ← «تحديث من المصدرين»، أو اضغط «تحديث بيانات مفضلاتك».").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            else if st.pool.isEmpty { Text("الحل: اسحب للأسفل لجمع المرشحات (يحتاج مفتاح StashDB).").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+        }.padding(.horizontal, 16)
+    }
+    func diagRow(_ k: String, _ v: String, _ ok: Bool) -> some View {
+        HStack { Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(ok ? Theme.ok : Theme.rose).font(.system(size: 13)); Text(k).font(Theme.font(12.5)); Spacer(); Text(v).font(Theme.font(12.5, .semibold)) }
     }
 
     @ViewBuilder func youngLane(_ l: [Scored]) -> some View {
@@ -227,7 +326,7 @@ struct DiscoverView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(Theme.font(17, .bold)).padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) { ForEach(l.prefix(12)) { s in NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(.plain) } }.padding(.horizontal, 16)
+                    LazyHStack(spacing: 12) { ForEach(l.prefix(12)) { s in NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(.plain).onAppear { st.markSeen(s.id, model.store) } } }.padding(.horizontal, 16)
                 }
             }
         }
@@ -299,7 +398,7 @@ struct TasteSettingsView: View {
         List {
             Section("الخصائص المحسوبة في تحليل ذوقك") {
                 ForEach(catFields + numFields, id: \.self) { k in
-                    Toggle(fieldNames[k] ?? k, isOn: Binding(get: { !ignore.contains(k) }, set: { if $0 { ignore.remove(k) } else { ignore.insert(k) }; try? model.store.setKV("taste_ignore", .array(ignore.sorted().map { .string($0) })) }))
+                    Toggle(fieldNames[k] ?? k, isOn: Binding(get: { !ignore.contains(k) }, set: { if $0 { ignore.remove(k) } else { ignore.insert(k) }; try? model.store.setKV("taste_ignore", .array(ignore.sorted().map { .string($0) })); model.derived.refresh(model, force: true) }))
                 }
             }
         }
@@ -325,7 +424,7 @@ struct SimulatorView: View {
                 Button("حفظ كأوزاني") {
                     var a = (model.store.kv("intel_answers")?.object ?? [:])
                     for (k, v) in w { a[k] = .string(v >= 1.3 ? "more" : v <= 0.6 ? "less" : "same") }
-                    try? model.store.setKV("intel_answers", .object(a)); model.toast = "حُفظت"
+                    try? model.store.setKV("intel_answers", .object(a)); model.derived.refresh(model, force: true); model.toast = "حُفظت"
                 }.disabled(w.isEmpty)
                 Button("إعادة") { w = [:] }
             }

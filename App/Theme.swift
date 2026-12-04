@@ -1,6 +1,8 @@
 import SwiftUI
 import ImageIO
 import CoreText
+import Vision
+import Nuke
 import FavCore
 
 /// هوية «المفضلة»: داكن، ذهبي ونحاسي، ولمسات خمرية. خط IBM Plex Sans Arabic (ترخيص OFL — مضمّن).
@@ -72,13 +74,20 @@ struct Stars: View {
 /// صورة من مرجع محلي (file:) أو رابط https — تملأ إطارها بلا تشويه.
 /// الروابط تُحمَّل تلقائيًا فقط من مضيفات المصادر الرسمية؛ غيرها (قد يأتي من ملف مستورد) لا يُطلب إلا بضغطك —
 /// حتى لا يكشف ملفٌ اتصالك لموقع مجهول.
+/// الأداء: كل صورة تُصغَّر لحجم مكانها على الشاشة (لا تُفك بحجمها الأصلي)، خارج خيط الواجهة، مع ذاكرة في الرام وعلى القرص.
+/// [smart]: القص حول الوجه (Vision على الجهاز) بدل المنتصف — للأغلفة الكبيرة.
 struct PhotoView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.displayScale) private var scale
     let ref: String
     /// true = تُعرض الصورة كاملة (للعارض)، false = تملأ الإطار.
     var fit = false
+    var smart = false
     @State private var allowedRef: String?
-    @State private var local: UIImage?   // الموافقة مرتبطة بالرابط نفسه فقط
+    @State private var img: UIImage?
+    @State private var loadedKey = ""
+    @State private var failed = false
+    @State private var focus: UnitPoint?
 
     static let trustedHosts = ["theporndb.net", "metadataapi.net", "stashdb.org", "wikimedia.org", "wikipedia.org"]
     static func isTrusted(_ u: URL) -> Bool {
@@ -87,30 +96,138 @@ struct PhotoView: View {
     }
 
     var body: some View {
-        Group {
-            if ref.hasPrefix("file:") {
-                if let img = local {
-                    if fit { Image(uiImage: img).resizable().scaledToFit() } else { Image(uiImage: img).resizable().scaledToFill() }
-                } else { placeholder.task(id: ref) { local = await LocalImages.load(model.store.photoURL(ref), max: fit ? 2400 : 900) } }
-            } else if ref.hasPrefix("https://"), let u = URL(string: ref) {
-                if Self.isTrusted(u) || allowedRef == ref {
-                    AsyncImage(url: u) { phase in
-                        if let img = phase.image { if fit { img.resizable().scaledToFit() } else { img.resizable().scaledToFill() } } else if phase.error != nil { placeholder } else { ZStack { placeholder; ProgressView() } }
-                    }
-                } else {
+        GeometryReader { geo in
+            let px = ImageLoader.bucket(max(geo.size.width, geo.size.height) * scale, fit: fit)
+            let key = "\(ref)#\(px)"
+            Group {
+                if let img {
+                    picture(img, size: geo.size)
+                } else if ref.hasPrefix("https://"), let u = URL(string: ref), !(Self.isTrusted(u) || allowedRef == ref) {
                     ZStack {
                         placeholder
                         Button { allowedRef = ref } label: {
                             Label("تحميل الصورة من \(u.host ?? "")", systemImage: "arrow.down.circle").font(Theme.font(11))
                         }.buttonStyle(.bordered).padding(6)
                     }
+                } else {
+                    ZStack { placeholder; if !failed && (ref.hasPrefix("https://") || ref.hasPrefix("file:")) { ProgressView() } }
                 }
-            } else { placeholder }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .task(id: key + (allowedRef ?? "")) { await load(key: key, px: px) }
         }
         .clipped()
     }
+
+    @MainActor func load(key: String, px: CGFloat) async {
+        if key == loadedKey, img != nil { return }
+        // ذاكرة فورية (بلا وميض)
+        if let hit = ImageLoader.cached(ref, px: px, store: model.store) { img = hit; loadedKey = key; await detectFocus(hit); return }
+        if ref.hasPrefix("https://"), let u = URL(string: ref), !(Self.isTrusted(u) || allowedRef == ref) { return }
+        failed = false
+        let got = await ImageLoader.load(ref, px: px, store: model.store)
+        if Task.isCancelled { return }
+        if let got { img = got; loadedKey = key; await detectFocus(got) } else if img == nil { failed = true }
+    }
+
+    @MainActor func detectFocus(_ image: UIImage) async {
+        guard smart, !fit, focus == nil else { return }
+        focus = await FaceFocus.focus(ref, image)
+    }
+
+    @ViewBuilder func picture(_ image: UIImage, size: CGSize) -> some View {
+        if fit {
+            Image(uiImage: image).resizable().scaledToFit().frame(width: size.width, height: size.height)
+        } else {
+            let lowRes = smart && image.size.height * image.scale < size.height * scale * 0.55
+            ZStack {
+                if lowRes {
+                    // صورة صغيرة: لا تُكبَّر حتى تتشوش — تُعرض كاملة فوق خلفية ممّوهة منها
+                    filled(image, size, .center).blur(radius: 24).opacity(0.7)
+                    Image(uiImage: image).resizable().scaledToFit().frame(width: size.width, height: size.height)
+                } else {
+                    filled(image, size, focus ?? FaceFocus.defaultFocus(image, size))
+                }
+            }
+        }
+    }
+
+    /// تعبئة الإطار مع إبقاء نقطة [f] (الوجه) في الوسط قدر الإمكان، بلا تشويه.
+    func filled(_ image: UIImage, _ size: CGSize, _ f: UnitPoint) -> some View {
+        let iw = max(image.size.width, 1), ih = max(image.size.height, 1)
+        let s = max(size.width / iw, size.height / ih)
+        let w = iw * s, h = ih * s
+        let ox = min(0, max(size.width - w, size.width / 2 - f.x * w))
+        let oy = min(0, max(size.height - h, size.height / 2 - f.y * h))
+        return Image(uiImage: image).resizable().frame(width: w, height: h)
+            .offset(x: ox, y: oy)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .clipped()
+            .environment(\.layoutDirection, .leftToRight)
+    }
+
     private var placeholder: some View {
         ZStack { Theme.surface; Image(systemName: "person.crop.rectangle").font(.system(size: 26)).foregroundStyle(Theme.muted) }
+    }
+}
+
+/// تحميل الصور: الروابط عبر Nuke (ذاكرة رام + قرص، دمج الطلبات المكررة، فك وتصغير خارج خيط الواجهة)،
+/// وصور الجهاز عبر ImageIO. الحجم المطلوب يُقرَّب لدرجات ثابتة حتى لا يُعاد التحميل مع كل تغيّر صغير في الإطار.
+enum ImageLoader {
+    static let pipeline: ImagePipeline = {
+        var c = ImagePipeline.Configuration.withDataCache(name: "com.favlib.images", sizeLimit: 600 << 20)
+        c.imageCache = ImageCache(costLimit: 160 << 20, countLimit: 800)
+        return ImagePipeline(configuration: c)
+    }()
+
+    static func bucket(_ px: CGFloat, fit: Bool) -> CGFloat {
+        let steps: [CGFloat] = [160, 320, 640, 1000, 1500, 2400]
+        let want = fit ? max(px, 1500) : max(px, 1)
+        return steps.first { $0 >= want } ?? 2400
+    }
+
+    static func request(_ u: URL, px: CGFloat) -> ImageRequest {
+        ImageRequest(url: u, processors: [ImageProcessors.Resize(size: CGSize(width: px, height: px), unit: .pixels, contentMode: .aspectFill, crop: false, upscale: false)])
+    }
+
+    static func cached(_ ref: String, px: CGFloat, store: Store) -> UIImage? {
+        if ref.hasPrefix("file:") { return LocalImages.cached(store.photoURL(ref), max: Int(px)) }
+        guard ref.hasPrefix("https://"), let u = URL(string: ref) else { return nil }
+        return pipeline.cache.cachedImage(for: request(u, px: px), caches: [.memory])?.image
+    }
+
+    static func load(_ ref: String, px: CGFloat, store: Store) async -> UIImage? {
+        if ref.hasPrefix("file:") { return await LocalImages.load(store.photoURL(ref), max: Int(px)) }
+        guard ref.hasPrefix("https://"), let u = URL(string: ref) else { return nil }
+        return try? await pipeline.image(for: request(u, px: px))
+    }
+}
+
+/// موضع الوجه في الصورة (Vision على الجهاز، مرة واحدة لكل صورة) — للقص حول الوجه بدل المنتصف.
+enum FaceFocus {
+    nonisolated(unsafe) static var memo: [String: UnitPoint] = [:]
+    static let lock = NSLock()
+
+    static func focus(_ ref: String, _ image: UIImage) async -> UnitPoint? {
+        lock.lock(); let hit = memo[ref]; lock.unlock()
+        if let hit { return hit }
+        guard let cg = image.cgImage else { return nil }
+        let p = await Task.detached(priority: .utility) { () -> UnitPoint? in
+            let req = VNDetectFaceRectanglesRequest()
+            try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+            guard let f = (req.results ?? []).max(by: { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }) else { return nil }
+            let b = f.boundingBox   // إحداثيات Vision: الأصل أسفل اليسار
+            return UnitPoint(x: b.midX, y: 1 - b.midY)
+        }.value
+        let out = p ?? UnitPoint(x: 0.5, y: 0.3)
+        lock.lock(); memo[ref] = out; lock.unlock()
+        return out
+    }
+
+    /// بلا كشف: الصورة الطولية في إطار أعرض منها تُقص من الثلث العلوي (حيث الوجه غالبًا) لا من المنتصف.
+    static func defaultFocus(_ image: UIImage, _ size: CGSize) -> UnitPoint {
+        let ir = image.size.height / max(image.size.width, 1), fr = size.height / max(size.width, 1)
+        return ir > fr * 1.05 ? UnitPoint(x: 0.5, y: 0.3) : .center
     }
 }
 
@@ -130,6 +247,10 @@ struct EmptyStateView: View {
 /// صور الجهاز مصغّرة (ImageIO) خارج خيط الواجهة، مع ذاكرة — فلا يعلق التمرير ولا فتح الملفات.
 enum LocalImages {
     nonisolated(unsafe) static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.totalCostLimit = 120 << 20; return c }()
+    static func cached(_ url: URL?, max: Int) -> UIImage? {
+        guard let url else { return nil }
+        return cache.object(forKey: "\(url.path)#\(max)" as NSString)
+    }
     static func load(_ url: URL?, max: Int) async -> UIImage? {
         guard let url else { return nil }
         let key = "\(url.path)#\(max)" as NSString

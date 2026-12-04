@@ -12,6 +12,7 @@ struct RootView: View {
             ZoomRoot { NavigationStack { StudioView().routes() } }.tabItem { Label("الاستديو", systemImage: "photo.on.rectangle.angled") }
             ZoomRoot { NavigationStack { MoreView().routes() } }.tabItem { Label("المزيد", systemImage: "ellipsis.circle") }
         }
+        .background(DerivedDriver())
     }
 }
 
@@ -71,8 +72,7 @@ struct HomeView: View {
 
     /// آخر 3 أخبار عن ممثلاتك.
     @ViewBuilder var newsCard: some View {
-        let log = (model.store.kv("news_log")?.array ?? []).compactMap { $0.object }
-        let items = Array(newsFeed(lib: model.performers, log: log).filter { $0.date <= todayStr() }.prefix(3))
+        let items = model.derived.topNews
         if !items.isEmpty {
             NavigationLink(value: Route.news) {
                 Card {
@@ -90,9 +90,7 @@ struct HomeView: View {
 
     /// مقترحات اليوم (تطابق 70٪+) من الاكتشاف.
     @ViewBuilder var suggestions: some View {
-        let st = model.discover
-        let scored = scoreCandidates(rankRecs(st.pool, model.performers, hidden: st.hidden), feats: st.candFeats, profile: model.tasteProfile(), feedback: st.feedback)
-            .filter { $0.match >= minTasteMatch }.sorted { $0.match > $1.match }
+        let scored = model.derived.scored.filter { $0.match >= minTasteMatch }.sorted { $0.match > $1.match }
         if !scored.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack { Text("مقترحات لك").font(Theme.font(19, .bold)); Spacer(); Text("تطابق 70٪+").font(Theme.font(12)).foregroundStyle(Theme.muted) }.padding(.horizontal, 16)
@@ -106,36 +104,38 @@ struct HomeView: View {
     func recent(_ ps: [Performer]) -> [Performer] { ps.filter { ($0.raw["lastView"]?.number ?? 0) > 0 }.sorted { ($0.raw["lastView"]?.number ?? 0) > ($1.raw["lastView"]?.number ?? 0) } }
 
     /// غلاف بعرض الشاشة يمتد تحت شريط الحالة، يتمدد عند السحب للأسفل.
+    /// الصورة تُقص حول الوجه (لا من المنتصف)، والصغيرة لا تُكبَّر حتى تتشوش، والتمدد بتأثير مرئي بلا إعادة تحميل.
     func hero(_ star: Performer) -> some View {
-        GeometryReader { geo in
-            let pull = max(0, geo.frame(in: .global).minY)
-            ZStack(alignment: .bottomLeading) {
-                    NavigationLink(value: Route.performer(star.id)) { PhotoView(ref: star.cover).frame(width: geo.size.width, height: 560 + pull) }.buttonStyle(.plain)
-                    LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25), .init(color: .clear, location: 0.5),
-                                           .init(color: Theme.bg.opacity(0.85), location: 0.85), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("نجمة اليوم").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
-                        Text(star.name).font(Theme.font(34, .bold)).foregroundStyle(.white).shadow(radius: 6)
-                        HStack(spacing: 8) {
-                            if star.rating > 0 { Stars(value: star.rating, size: 14) }
-                            Text([star.age.map { "\($0) سنة" } ?? "", star.country].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
-                        }
-                        HStack(spacing: 10) {
-                            NavigationLink(value: Route.performer(star.id)) {
-                                Label("افتح ملفها", systemImage: "person.crop.rectangle").font(Theme.font(14, .bold)).foregroundStyle(.black)
-                                    .padding(.horizontal, 16).padding(.vertical, 10).background(Theme.gold, in: Capsule())
-                            }.buttonStyle(.plain)
-                            GlassButton(icon: star.fav ? "heart.fill" : "heart", tint: star.fav ? Theme.rose : .white) { model.save(star.with(["fav": .bool(!star.fav)])) }
-                            GlassButton(icon: "shuffle") { withAnimation(.snappy) { skip += 1 } }
-                        }.padding(.top, 6)
-                    }.padding(.horizontal, 20).padding(.bottom, 18)
+        ZStack(alignment: .bottomLeading) {
+            NavigationLink(value: Route.performer(star.id)) {
+                PhotoView(ref: star.cover, smart: true)
+                    .visualEffect { content, proxy in
+                        let y = proxy.frame(in: .global).minY
+                        return content.scaleEffect(y > 0 ? 1 + y / 560 : 1, anchor: .bottom)
+                    }
+            }.buttonStyle(.plain)
+            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25), .init(color: .clear, location: 0.5),
+                                   .init(color: Theme.bg.opacity(0.85), location: 0.85), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("نجمة اليوم").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
+                Text(star.name).font(Theme.font(34, .bold)).foregroundStyle(.white).shadow(radius: 6)
+                HStack(spacing: 8) {
+                    if star.rating > 0 { Stars(value: star.rating, size: 14) }
+                    Text([star.age.map { "\($0) سنة" } ?? "", star.country].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
                 }
-                .frame(width: geo.size.width, height: 560 + pull)
-                .clipped()
-                .offset(y: -pull)
-                .zoomSource(star.id)
+                HStack(spacing: 10) {
+                    NavigationLink(value: Route.performer(star.id)) {
+                        Label("افتح ملفها", systemImage: "person.crop.rectangle").font(Theme.font(14, .bold)).foregroundStyle(.black)
+                            .padding(.horizontal, 16).padding(.vertical, 10).background(Theme.gold, in: Capsule())
+                    }.buttonStyle(.plain)
+                    GlassButton(icon: star.fav ? "heart.fill" : "heart", tint: star.fav ? Theme.rose : .white) { model.save(star.with(["fav": .bool(!star.fav)])) }
+                    GlassButton(icon: "shuffle") { withAnimation(.snappy) { skip += 1 } }
+                }.padding(.top, 6)
+            }.padding(.horizontal, 20).padding(.bottom, 18)
         }
         .frame(height: 560)
+        .frame(maxWidth: .infinity)
+        .zoomSource(star.id)
     }
 
     var shortcuts: some View {
@@ -169,8 +169,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder var insightCard: some View {
-        let s = samples(model.performers, model.feats)
-        if s.count >= 6, let top = tasteDNA(s).strong.first {
+        if let top = model.derived.insight {
             NavigationLink(value: Route.intelligence) {
                 Card {
                     Label("من ذكاء المفضلة", systemImage: "brain.head.profile").font(Theme.font(13, .semibold)).foregroundStyle(Theme.gold)

@@ -8,6 +8,9 @@ options:
 packages:
   FavCore:
     path: Packages/FavCore
+  Nuke:
+    url: https://github.com/kean/Nuke
+    exactVersion: 12.8.0
 targets:
   Favorites:
     type: application
@@ -16,6 +19,8 @@ targets:
       - path: App
     dependencies:
       - package: FavCore
+      - package: Nuke
+        product: Nuke
       - target: FavoritesWidget
         embed: true
     settings:
@@ -32,7 +37,7 @@ targets:
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         INFOPLIST_KEY_CFBundleDisplayName: "المفضلة"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: NO
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         TARGETED_DEVICE_FAMILY: "1"

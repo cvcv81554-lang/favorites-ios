@@ -228,23 +228,15 @@ struct AppearanceView: View {
 struct BecauseYouLikeShelf: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let rank = (model.store.kv("my_rank")?.array ?? []).compactMap { $0.string }
-        let anchor = rank.lazy.compactMap { model.performer($0) }.first { model.feats[$0.id] != nil }
-            ?? model.performers.filter { model.feats[$0.id] != nil }.max { $0.rating < $1.rating }
-        if let a = anchor, let f = model.feats[a.id] {
-            let st = model.discover
-            let names = Set(model.performers.map { norm($0.name) })
-            let cands = st.pool.filter { $0.adult && !st.hidden.contains($0.id) && !names.contains(norm($0.name)) }.compactMap { c in st.candFeats[c.id].map { (c, $0) } }
-            let l = mostSimilar(to: f, among: cands, limit: 12)
+        if let b = model.derived.because {
+            let a = b.anchor, l = b.items
             if !l.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("لأنك تحب \(a.name)").font(Theme.font(19, .semibold)).padding(.horizontal, 16)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 12) {
-                            ForEach(l.indices, id: \.self) { i in
-                                NavigationLink(value: Route.candidate(l[i].0)) {
-                                    CandCard(s: Scored(c: l[i].0, score: l[i].1.match, confidence: 0.7, why: l[i].1.same, diff: l[i].1.different, match: l[i].1.match))
-                                }.buttonStyle(.plain)
+                            ForEach(l) { sc in
+                                NavigationLink(value: Route.candidate(sc.c)) { CandCard(s: sc) }.buttonStyle(.plain)
                             }
                         }.padding(.horizontal, 16)
                     }

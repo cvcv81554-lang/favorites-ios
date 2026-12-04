@@ -49,6 +49,8 @@ struct NetworkView: View {
                 Button("تفريغ المقاطع المحفوظة", role: .destructive) { ClipCache.prune(limitGB: 0); cache = ClipCache.stats() }
             }
             Section("الخوادم على شبكتك") {
+                HStack { Text("VPN على الجهاز"); Spacer(); Text(NetworkWatch.vpnActive() ? "يعمل" : "لا يعمل").foregroundStyle(Theme.muted).font(Theme.font(12)) }
+                Text("المحجوب يُعاد فحصه تلقائيًا بعد 6 ساعات، وفورًا عند تغيّر الشبكة (واي فاي، جوال، أو تشغيل VPN من تطبيق تختاره أنت).").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                 let hosts = (model.store.kv("reel_hosts")?.object ?? [:]).sorted { $0.key < $1.key }
                 if hosts.isEmpty { Text("تُسجَّل هنا الخوادم عند التشغيل.").foregroundStyle(Theme.muted) }
                 ForEach(hosts, id: \.key) { e in HStack { Text(e.key).font(Theme.font(12.5)); Spacer(); Text(e.value["ok"]?.bool == false ? "محجوب" : "يعمل").foregroundStyle(e.value["ok"]?.bool == false ? Theme.rose : Theme.ok).font(Theme.font(12)) } }

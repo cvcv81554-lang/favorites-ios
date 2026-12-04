@@ -194,7 +194,17 @@ public func hostStale(_ h: [String: JSONValue]?, now: Double) -> Bool {
     guard let h else { return true }
     return now - (h["t"]?.number ?? 0) > (h["ok"]?.bool == true ? 14 * 86_400_000 : 6 * 3_600_000)
 }
-public func hostUsable(_ hosts: [String: JSONValue], _ url: String) -> Bool { hosts[hostOf(url)]?["ok"]?.bool != false }
+/// قابل للتشغيل؟ المحجوب يُعاد تجربته بعد 6 ساعات (قبل هذا كان يبقى محجوبًا للأبد حتى لو تغيّرت شبكتك).
+public func hostUsable(_ hosts: [String: JSONValue], _ url: String, now: Double = Date().timeIntervalSince1970 * 1000) -> Bool {
+    guard let h = hosts[hostOf(url)]?.object else { return true }
+    if h["ok"]?.bool != false { return true }
+    return hostStale(h, now: now)
+}
+/// يمسح علامات «محجوب» (بعد تغيّر الشبكة) ويعيد عددها.
+public func clearBlocked(_ hosts: [String: JSONValue]) -> (hosts: [String: JSONValue], cleared: Int) {
+    let kept = hosts.filter { $0.value["ok"]?.bool != false }
+    return (kept, hosts.count - kept.count)
+}
 public func looksBlocked(_ err: String) -> Bool { matches(err, #"TLS|-1200|-1005|reset|Handshake|connection was lost|closed"#, options: .caseInsensitive) }
 /// معاينة لا إعلان: بلا صوت أو أقل من 480p.
 public func isPreviewClip(_ q: [String: Double]?) -> Bool { guard let q else { return false }; return q["a"] == 0 || (q["h"] ?? 9999) < 480 }
