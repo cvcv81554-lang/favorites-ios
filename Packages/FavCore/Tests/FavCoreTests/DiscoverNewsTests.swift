@@ -23,6 +23,17 @@ final class DiscoverNewsTests: XCTestCase {
         XCTAssertLessThan(off, 0.4)
     }
 
+    /// ذوق متنوع (لا صفة تتجاوز النصف): من تطابق الصفات الغالبة يجب أن تبلغ 70٪، والمخالفة لا.
+    func testDiverseTasteCanStillReach70() {
+        let hair = ["BLONDE", "BLONDE", "BRUNETTE", "BRUNETTE", "BLACK", "RED"], eth = ["CAUCASIAN", "CAUCASIAN", "CAUCASIAN", "LATIN", "LATIN", "ASIAN"]
+        let f: [Features] = (0..<6).map { i in ["hair_color": .s(hair[i]), "ethnicity": .s(eth[i]), "country": .s(i % 2 == 0 ? "US" : "CZ"), "height": .n(160 + Double(i))] }
+        let p = buildProfile(f)
+        let top = tasteMatch(similarity(p, ["hair_color": .s("BLONDE"), "ethnicity": .s("CAUCASIAN"), "country": .s("US"), "height": .n(162)]))
+        XCTAssertGreaterThanOrEqual(top, minTasteMatch)
+        let off = tasteMatch(similarity(p, ["hair_color": .s("GRAY"), "ethnicity": .s("INDIAN"), "country": .s("JP"), "height": .n(185)]))
+        XCTAssertLessThan(off, 0.5)
+    }
+
     func testScoreCandidatesMarksUnanalyzed() {
         let p = profile()
         let a = RecCand(id: "a", name: "A", birth: "1998-01-01"), b = RecCand(id: "b", name: "B", birth: "1998-01-01")

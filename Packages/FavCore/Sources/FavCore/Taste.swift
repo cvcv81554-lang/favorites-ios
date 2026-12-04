@@ -122,8 +122,10 @@ public func tasteMatch(_ s: Similarity, fullEvidence: Double = 3.0) -> Double {
 }
 
 /// تشابه مرشحة مع الذوق: درجة 0..1 + أسباب التشابه + أوجه الاختلاف.
+/// الدرجة نسبةً لأفضل تطابق ممكن مع ذوقك: من تحمل الصفة الغالبة عند مفضلاتك في كل خاصية تأخذ 100٪.
+/// (قبل هذا كانت تُقاس بحصة الصفة الخام، فذوق متنوع — أشقر 45٪ مثلًا — لا يسمح لأي مرشحة ببلوغ 70٪ مهما طابقت.)
 public func similarity(_ p: TasteProfile, _ f: Features, fb: [String: Double] = [:], weights extra: [String: Double] = [:]) -> Similarity {
-    var got = 0.0, total = 0.0, why: [String] = [], diff: [String] = []
+    var got = 0.0, best = 0.0, total = 0.0, why: [String] = [], diff: [String] = []
     let w: [String: Double] = ["ethnicity": 1.2, "hair_color": 1.0, "eye_color": 0.5, "breast_type": 0.8, "country": 0.6, "tattoos": 0.5, "piercings": 0.3, "active": 0.3]
     for (k, c) in p.cats {
         guard let v = f[k]?.str, c.n >= 2 else { continue }
@@ -131,20 +133,21 @@ public func similarity(_ p: TasteProfile, _ f: Features, fb: [String: Double] = 
         total += weight
         let share = c.shareOf(v)
         got += weight * share
+        best += weight * c.share
         if c.strong && v == c.top.key { why.append("\(fieldNames[k] ?? k) \(attrLabel(k, v)) مثل \(Int((c.share * 100).rounded()))٪ من مفضلاتك") }
         else if c.strong && share == 0 { diff.append("\(fieldNames[k] ?? k) \(attrLabel(k, v)) (أغلب مفضلاتك \(attrLabel(k, c.top.key)))") }
     }
     let nw: [String: Double] = ["height": 0.8, "age": 0.7, "career_start_year": 0.4, "cup": 0.6, "waist_size": 0.3, "hip_size": 0.3]
     for (k, s) in p.nums {
         guard let v = f[k]?.num else { continue }
-        let weight = (nw[k] ?? 0.3) * (extra[k] ?? 1); total += weight
+        let weight = (nw[k] ?? 0.3) * (extra[k] ?? 1); total += weight; best += weight
         let sd = max(s.sd, k == "height" ? 4 : k == "age" ? 3 : 2)
         let z = abs(v - s.mean) / sd
         let m = exp(-z * z / 2); got += weight * m
         if m > 0.75 && k == "height" { why.append("طولها \(Int(v.rounded())) سم قريب من متوسط مفضلاتك") }
         if m > 0.75 && k == "age" { why.append("عمرها \(Int(v.rounded())) ضمن الفئة التي تفضّلها") }
     }
-    var score = total == 0 ? 0 : got / total
+    var score = best <= 0 ? 0 : min(1, got / best)
     var adj = 0.0; for (k, v) in f { if let s = v.str { adj += fb["\(k)=\(s)"] ?? 0 } }
     score = min(1, max(0, score + adj * 0.08))
     return Similarity(score: score, why: why, diff: diff, evidence: total)

@@ -13,6 +13,8 @@ final class DiscoverState {
     var msg = ""
     var loading = false
     /// يزيد مع كل تفاعل محفوظ (حفظ/إخفاء/تعلّم) — لإعادة حساب الترتيب في الخلفية.
+    /// إصدار طريقة الجمع — رفعه يعيد جمع المرشحات تلقائيًا بعد تحديث التطبيق.
+    static let version = 2
     var revision = 0
     var loaded = false
     /// مرات ظهور كل مرشحة (n) وآخر ظهور (t) — لتبريد التكرار.
@@ -127,7 +129,7 @@ final class DiscoverState {
             }
             let keep = Set(pool.map(\.id))
             cache = cache.filter { keep.contains($0.key) }
-            try? m.store.setKV("rec_pool", .array(pool.map(\.json))); try? m.store.setKV("rec_pool_at", .double(at))
+            try? m.store.setKV("rec_pool", .array(pool.map(\.json))); try? m.store.setKV("rec_pool_at", .double(at)); try? m.store.setKV("rec_ver", .double(Double(Self.version)))
             try? m.store.setKV("cand_attrs", .object(cache))
             try? m.store.setKV("rec_first", .object(firstSeen.filter { keep.contains($0.key) }.mapValues { .double($0) }))
             try? m.store.setKV("rec_seed_cursor", .int(Int64(cursor)))
@@ -230,7 +232,11 @@ struct DiscoverView: View {
         }
         .onAppear { if st.pool.isEmpty { st.load(model.store) }; ignore = Set((model.store.kv("taste_ignore")?.array ?? []).compactMap { $0.string }) }
         .onDisappear { st.persistSeen(model.store, recompute: true) }
-        .task { if Date().timeIntervalSince1970 - st.at > 12 * 3600 && !st.loading && !Keychain.get(APIKeyName.stash.rawValue).isEmpty { await st.refresh(model) } }
+        .task {
+            // تحديث تلقائي كل 12 ساعة — وفورًا أول مرة بعد تحديث التطبيق (المرشحات القديمة جُمعت بلا بذور ThePornDB ولا تحقق 18–21)
+            let stale = Date().timeIntervalSince1970 - st.at > 12 * 3600 || (model.store.kv("rec_ver")?.number ?? 0) < Double(DiscoverState.version)
+            if stale && !st.loading && !Keychain.get(APIKeyName.stash.rawValue).isEmpty { await st.refresh(model) }
+        }
         .refreshable { await st.refresh(model) }
         .sheet(isPresented: $showFilter) { NavigationStack { DiscoverFilterView(countries: countryList) } }
         .fullScreenCover(item: $swiping) { b in SwipeDiscoverView(items: b.items) }

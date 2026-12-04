@@ -58,6 +58,7 @@ struct HomeView: View {
             .padding(.bottom, 24)
         }
         .accessibilityIdentifier("home.scroll")
+        .noTopEdgeEffect()
         .ignoresSafeArea(edges: .top)
         .background(Theme.bg)
         .navigationTitle("الرئيسية")

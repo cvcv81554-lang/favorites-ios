@@ -83,6 +83,8 @@ struct PhotoView: View {
     /// true = تُعرض الصورة كاملة (للعارض)، false = تملأ الإطار.
     var fit = false
     var smart = false
+    /// الصورة كاملة داخل الإطار (بلا قص) فوق خلفية ممّوهة منها — لصور الأعمال (لقطات المشاهد بنسب مختلفة).
+    var whole = false
     @State private var allowedRef: String?
     @State private var img: UIImage?
     @State private var loadedKey = ""
@@ -141,7 +143,7 @@ struct PhotoView: View {
         } else {
             let lowRes = smart && image.size.height * image.scale < size.height * scale * 0.55
             ZStack {
-                if lowRes {
+                if whole || lowRes {
                     // صورة صغيرة: لا تُكبَّر حتى تتشوش — تُعرض كاملة فوق خلفية ممّوهة منها
                     filled(image, size, .center).blur(radius: 24).opacity(0.7)
                     Image(uiImage: image).resizable().scaledToFit().frame(width: size.width, height: size.height)

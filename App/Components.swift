@@ -94,7 +94,7 @@ struct WorkRow: View {
     }
     var body: some View {
         HStack(spacing: 12) {
-            PhotoView(ref: g.p).frame(width: 96, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
+            PhotoView(ref: g.p, whole: true).frame(width: 112, height: 63).clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 3) {
                 Text(g.t).font(Theme.font(14.5, .semibold)).lineLimit(2)
                 Text(meta).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -211,3 +211,10 @@ struct RouteDestinations: ViewModifier {
     }
 }
 extension View { func routes() -> some View { modifier(RouteDestinations()) } }
+
+extension View {
+    /// iOS 26: إخفاء طبقة التمويه أعلى الشاشة (كانت تغطي صورة الغلاف كشريط).
+    @ViewBuilder func noTopEdgeEffect() -> some View {
+        if #available(iOS 26.0, *) { self.scrollEdgeEffectHidden(true, for: .top) } else { self }
+    }
+}

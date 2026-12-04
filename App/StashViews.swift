@@ -153,7 +153,7 @@ struct StashLibraryView: View {
     func sceneCard(_ g: FavCore.WorkGroup, _ ex: StashExtra) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .bottomLeading) {
-                PhotoView(ref: g.p).aspectRatio(16 / 9, contentMode: .fill).clipShape(RoundedRectangle(cornerRadius: 10))
+                PhotoView(ref: g.p, whole: true).aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 10))
                 Text([g.du > 0 ? "\(g.du) د" : "", ex.height >= 2000 ? "4K" : ex.height >= 1000 ? "HD" : "", ex.direct ? "" : "HLS", ex.plays > 0 ? "\(ex.plays) مشاهدة" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(Theme.font(10.5)).padding(4).background(.black.opacity(0.6), in: Capsule()).padding(4)
             }
@@ -172,7 +172,7 @@ struct StashLibraryView: View {
     var resumeList: some View {
         List(resume, id: \.0.key) { it in
             Button { playing = PlayItem(g: it.0, ex: it.1) } label: {
-                HStack { PhotoView(ref: it.0.p).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 6))
+                HStack { PhotoView(ref: it.0.p, whole: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 6))
                     VStack(alignment: .leading) { Text(it.0.t).lineLimit(1); if it.0.du > 0 { ProgressView(value: min(1, it.1.resume / Double(it.0.du * 60))).tint(Theme.gold) } } }
             }
         }.scrollContentBackground(.hidden).overlay { if resume.isEmpty { Text("لا فيديوهات متوقفة في منتصفها").foregroundStyle(Theme.muted) } }
