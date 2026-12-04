@@ -602,7 +602,7 @@ struct FullVideoView: View {
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
         .environment(\.dynamicTypeSize, .large)
-        .task { Orientation.allow(.allButUpsideDown); await setup() }
+        .task { await MainActor.run { Orientation.allow(.allButUpsideDown) }; await setup() }
         .onDisappear { finish(); Orientation.allow(.portrait) }
     }
 

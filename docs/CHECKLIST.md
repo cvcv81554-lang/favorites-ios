@@ -92,10 +92,31 @@ Logic in `FavCore/Intelligence.swift` is unit-tested (🟩); its screen («ذك�
 | Library health / cleanup / data detective / hidden gems / hall of fame / smart lists | 🟩 · 🟦 |
 | Learning controls (pause, exclude records, reset) | 🟦 |
 
+## Stage 7: upgrade (2026-12-04, branch `work/upgrade`)
+Plan and analysis: the «تقرير وخطة تطوير تطبيق المفضلة (iOS)» doc, approved by the user.
+
+| Item | Status | Notes |
+|---|---|---|
+| Image pipeline (Nuke 12.8): downsampled to on-screen size, off-main decode, memory + disk cache | 🟩 sim | |
+| Face-aware cover crop (Vision); small images shown whole over a blurred fill | 🟩 sim | Real photos need the user's trial |
+| Derived data computed in the background (recommendations, profile, insight, home news, «لأنك تحب») | 🟩 sim | |
+| Profile page: heavy cards computed once off-main; cover loads visible photo ± 1; visit saved after the transition | 🟩 sim | See timings below |
+| Reels: embeds at phone width, zoom disabled | 🟦 | Needs real embeds on the iPhone |
+| Reels: «blocked» marks expire after 6 h and clear on network change (VPN the user runs) | 🟩 unit | |
+| Reels: observer leak fixed; cancellable preparation; batched signal saving | 🟦 | |
+| Full-screen player: fixed-size controls, landscape only there, fill/fit toggle | 🟦 | Needs the iPhone |
+| Hybrid recommendations (attributes + Personalized PageRank + feedback), diversity, cooldown | 🟩 unit · 🟩 sim | |
+| Discover diagnostics card; 70% threshold optional | 🟩 sim | |
+| Favourites' data fetched automatically; ThePornDB seeds | 🟦 | Needs live keys |
+| 18–21: birth date cross-checked with ThePornDB, conflicts excluded | 🟩 unit (rule) · 🟦 network | |
+| Press news (XBIZ, AVN RSS): full-name matching, category, source, date, link | 🟩 unit · 🟦 network | |
+| New: «رحلة اكتشاف» (discovery journey) | 🟩 sim | |
+| New: «ملخص الشهر» (month recap) | 🟩 sim | |
+
 ## Building and testing
 | Item | Status |
 |---|---|
 | GitHub Actions: FavCore tests on macOS | 🟩 |
-| GitHub Actions: build the app + widget + IPA + `latest` release | 🟩 (3.0.9) |
-| Simulator tests (XCUITest) | ⬜ |
+| GitHub Actions: build the app + widget + IPA + `latest` release | 🟩 |
+| Simulator tests (XCUITest): UI tour with neutral demo data (800 performers), screenshots + timings → `ci` pre-release | 🟩 |
 | Install on a real iPhone via AltStore | ⬜ (needs the user's trial) |
