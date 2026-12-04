@@ -56,12 +56,12 @@ final class PerfProbe {
 struct PerfOverlay: View {
     var body: some View {
         HStack(spacing: 4) {
-            Button("R") { PerfProbe.shared.resetHitches() }.accessibilityIdentifier("perf.reset")
-            Button("P") { PerfProbe.shared.publish() }.accessibilityIdentifier("perf.publish")
+            Button { PerfProbe.shared.resetHitches() } label: { Text("R").frame(width: 44, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.reset")
+            Button { PerfProbe.shared.publish() } label: { Text("P").frame(width: 44, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.publish")
             Text(PerfProbe.shared.text.isEmpty ? "-" : PerfProbe.shared.text).lineLimit(1).accessibilityIdentifier("perf.label")
         }
         .font(.system(size: 9, design: .monospaced)).foregroundStyle(.white)
-        .padding(.horizontal, 6).frame(height: 22).background(.black, in: Capsule())
+        .padding(.horizontal, 6).frame(height: 34).background(.black, in: Capsule())
         .environment(\.layoutDirection, .leftToRight)
     }
 }
