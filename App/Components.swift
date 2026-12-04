@@ -152,8 +152,9 @@ struct StatTile: View {
     let value: String; let label: String; var sub: String? = nil; var subColor: Color = Theme.muted
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(Theme.font(24, .bold)).foregroundStyle(Theme.gold)
-            Text(label).font(Theme.font(12)).foregroundStyle(Theme.muted)
+            // رقم كبير (مثل 10071) يصغر قليلًا بدل أن ينكسر على سطرين
+            Text(value).font(Theme.font(24, .bold)).foregroundStyle(Theme.gold).lineLimit(1).minimumScaleFactor(0.5)
+            Text(label).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
             if let sub { Text(sub).font(Theme.font(11)).foregroundStyle(subColor) }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
