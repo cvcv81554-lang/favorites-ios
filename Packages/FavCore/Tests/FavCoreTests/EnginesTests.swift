@@ -46,6 +46,15 @@ final class EnginesTests: XCTestCase {
         XCTAssertEqual(again.list.first?["p"]?.text, "https://cdn.example.com/wide.jpg")
     }
 
+    /// الصورة الأصلية (بلا قص) تحلّ محل الخلفية المقصوصة 16:9، والعكس لا.
+    func testMergeOriginalBeatsCroppedBackground() {
+        let cur: [JSONObject] = [["t": .string("Scene B"), "ip": .string("xyz"), "p": .string("https://cdn.example.com/bg-large.jpg"), "pw": .bool(true)]]
+        let m = mergeWorks(cur, [["t": .string("Scene B"), "ip": .string("xyz"), "p": .string("https://cdn.example.com/original.jpg"), "pw": .bool(true), "pq": .int(2)]])
+        XCTAssertEqual(m.list.first?["p"]?.text, "https://cdn.example.com/original.jpg")
+        let back = mergeWorks(m.list, [["t": .string("Scene B"), "ip": .string("xyz"), "p": .string("https://cdn.example.com/bg2.jpg"), "pw": .bool(true), "pq": .int(1)]])
+        XCTAssertEqual(back.list.first?["p"]?.text, "https://cdn.example.com/original.jpg")
+    }
+
     func testMergeWorksFillsOnlyEmptyAndNeverDeletes() {
         let cur: [JSONObject] = [["t": "Scene", "s": "S", "d": "2020-01-01", "r": 5, "n": "ملاحظتي"]]
         let inc: [JSONObject] = [["t": "scene", "s": "S", "d": "2020-01-02", "is": "X1", "n": "ليست لي", "p": "https://i/x.jpg"], ["t": "New", "s": "S"]]

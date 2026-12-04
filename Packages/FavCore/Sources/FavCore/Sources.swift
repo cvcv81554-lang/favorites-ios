@@ -138,7 +138,7 @@ public enum StashDB {
                 for (k, v) in ydOf((s["release_date"] ?? s["date"])?.text ?? "") { w[k] = .string(v) }
                 if let du = s["duration"]?.number { w["du"] = .int(Int64((du > 180 ? du / 60 : du).rounded())) }
                 if let ds = s["details"]?.text, !ds.isEmpty { w["ds"] = .string(cut(ds, 280)) }
-                let img = bestImage(s["images"], wide: true); if !img.isEmpty { w["p"] = .string(img); if imageIsWide(s["images"], img) { w["pw"] = .bool(true) } }
+                let img = bestImage(s["images"], wide: true); if !img.isEmpty { w["p"] = .string(img); if imageIsWide(s["images"], img) { w["pw"] = .bool(true); w["pq"] = .int(2) } }
                 out.append(w)
             }
             if sc.count < 100 { break }
@@ -172,7 +172,7 @@ public enum StashDB {
                                  "u": .string("https://stashdb.org/scenes/\(sc["id"]?.text ?? "")"),
                                  "who": .array(ps.filter { ($0["gender"]?.text ?? "FEMALE") == "FEMALE" }.map { .string($0["name"]?.text ?? "") })]
             for (k, v) in ydOf(sc["release_date"]?.text ?? "") { w[k] = .string(v) }
-            let img = bestImage(sc["images"], wide: true); if !img.isEmpty { w["p"] = .string(img); if imageIsWide(sc["images"], img) { w["pw"] = .bool(true) } }
+            let img = bestImage(sc["images"], wide: true); if !img.isEmpty { w["p"] = .string(img); if imageIsWide(sc["images"], img) { w["pw"] = .bool(true); w["pq"] = .int(2) } }
             if let du = sc["duration"]?.number { w["du"] = .int(Int64((du > 180 ? du / 60 : du).rounded())) }
             if !(w["t"]?.text ?? "").isEmpty { out.append(w) }
         }
@@ -304,15 +304,18 @@ public enum TPDB {
         for page in 1...max(1, maxPages) {
             let d = try await get("/performers/\(enc(performerId))/scenes?page=\(page)&per_page=100&orderBy=recently_released")
             for s in (d["data"]?.array ?? []).compactMap({ $0.object }) {
-                // الصورة الأفقية (لقطة المشهد) أولًا؛ الملصق الطولي فقط إن لم توجد غيره
-                let wide = firstText([s["background"]?["large"], s["background"]?["full"], s["image"]])
-                let img = wide.isEmpty ? firstText([s["posters"]?["large"], s["poster"]]) : wide
+                // الصورة الأصلية من الاستوديو أولًا (كاملة بلا قص)، ثم الخلفية (نسخة مقصوصة 16:9 — كانت تقص الرؤوس)،
+                // والملصق الطولي فقط إن لم يوجد غيرهما
+                let orig = firstText([s["image"]])
+                let back = firstText([s["background"]?["full"], s["background"]?["large"]])
+                let img = firstText([s["image"], s["background"]?["full"], s["background"]?["large"], s["posters"]?["large"], s["poster"]])
+                let q = !orig.isEmpty ? 2 : !back.isEmpty ? 1 : 0
                 var w: JSONObject = ["t": .string((s["title"]?.text ?? "").trimmingCharacters(in: .whitespaces)), "s": .string(s["site"]?["name"]?.text ?? ""), "ip": .string(s["id"]!.text),
                                      "tg": .array((s["tags"]?.array ?? []).prefix(8).compactMap { $0["name"].map { JSONValue.string($0.text) } })]
                 for (k, v) in ydOf(s["date"]?.text ?? "") { w[k] = .string(v) }
                 if let du = s["duration"]?.number, du > 0 { w["du"] = .int(Int64((du > 180 ? du / 60 : du).rounded())) }
                 if let ds = s["description"]?.text, !ds.isEmpty { w["ds"] = .string(cut(ds, 280)) }
-                if safeHttps(.string(img)) { w["p"] = .string(img); if !wide.isEmpty { w["pw"] = .bool(true) } }
+                if safeHttps(.string(img)) { w["p"] = .string(img); w["pq"] = .int(Int64(q)); if q > 0 { w["pw"] = .bool(true) } }
                 if let u = s["url"], safeHttps(u) { w["u"] = u }
                 let tr = trailerOf(s); if !tr.isEmpty { w["tr"] = .string(tr) }
                 out.append(w)
@@ -437,9 +440,10 @@ public func mergeWorks(_ cur: [JSONObject], _ incoming: [JSONObject]) -> (list: 
         if i == nil { i = (byT[normTitle(w["t"]?.text ?? "")] ?? []).first { sameWork(out[$0], w) } }
         guard let t = i else { var n = w; if n["a"] == nil { n["a"] = .int(now) }; out.append(n); index(out.count - 1); added += 1; continue }
         var ch = false
-        // صورة أفقية جديدة تحلّ محل ملصق طولي قديم (كانت تظهر مقصوصة في القوائم)
-        if w["pw"]?.bool == true, out[t]["pw"]?.bool != true, let np = w["p"], safeHttps(np) {
-            out[t]["p"] = np; out[t]["pw"] = .bool(true); ch = true
+        // صورة أفضل تحلّ محل الأسوأ: الأصلية (2) > الخلفية المقصوصة (1) > الملصق الطولي (0)
+        func quality(_ o: JSONObject) -> Int { o["pq"]?.int.map { Int($0) } ?? (o["pw"]?.bool == true ? 1 : 0) }
+        if let np = w["p"], safeHttps(np), quality(w) > quality(out[t]) {
+            out[t]["p"] = np; out[t]["pq"] = .int(Int64(quality(w))); if quality(w) > 0 { out[t]["pw"] = .bool(true) }; ch = true
         }
         for (f, v) in w {
             let e = out[t][f]

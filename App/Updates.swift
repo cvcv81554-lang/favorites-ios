@@ -139,10 +139,10 @@ extension AppModel {
         if DemoData.enabled { return }
         let now = Date().timeIntervalSince1970
         // تحديث فوري مرة واحدة بعد هذا الإصدار: يستبدل ملصقات الأعمال الطولية بلقطات أفقية
-        let imgFix = (store.kv("works_img_ver")?.number ?? 0) < 1
+        let imgFix = (store.kv("works_img_ver")?.number ?? 0) < 2
         if imgFix || now - (store.kv("works_at")?.number ?? 0) > 6 * 3600 {
             let m = await refreshAllWorks()
-            if imgFix { try? store.setKV("works_img_ver", .double(1)) }
+            if imgFix { try? store.setKV("works_img_ver", .double(2)) }
             if !m.contains("لا أعمال جديدة") && !m.hasPrefix("لا ممثلات") { toast = m }
         }
         if now - (store.kv("press_at")?.number ?? 0) > 6 * 3600 { _ = await refreshPress() }
