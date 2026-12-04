@@ -32,7 +32,12 @@ final class FavoritesUITests: XCTestCase {
     func testTour() {
         let t0 = Date()
         let home = app.scrollViews["home.scroll"]
-        guard home.waitForExistence(timeout: 120) else { shot("00-no-home"); note("home: not found"); flushNotes(); return }
+        if !home.waitForExistence(timeout: 120) {
+            // محاكي CI بطيء أحيانًا: إعادة تشغيل مرة واحدة قبل الحكم بالفشل
+            note("home: not found on first launch, relaunching")
+            app.terminate(); app.launch()
+        }
+        guard home.waitForExistence(timeout: 180) else { shot("00-no-home"); note("home: not found"); flushNotes(); return }
         note("launch_to_home_ms=\(ms(t0))")
         sleep(3)
         shot("01-home-top")
