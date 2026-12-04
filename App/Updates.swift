@@ -138,8 +138,11 @@ extension AppModel {
     @MainActor func autoUpdate() async {
         if DemoData.enabled { return }
         let now = Date().timeIntervalSince1970
-        if now - (store.kv("works_at")?.number ?? 0) > 6 * 3600 {
+        // تحديث فوري مرة واحدة بعد هذا الإصدار: يستبدل ملصقات الأعمال الطولية بلقطات أفقية
+        let imgFix = (store.kv("works_img_ver")?.number ?? 0) < 1
+        if imgFix || now - (store.kv("works_at")?.number ?? 0) > 6 * 3600 {
             let m = await refreshAllWorks()
+            if imgFix { try? store.setKV("works_img_ver", .double(1)) }
             if !m.contains("لا أعمال جديدة") && !m.hasPrefix("لا ممثلات") { toast = m }
         }
         if now - (store.kv("press_at")?.number ?? 0) > 6 * 3600 { _ = await refreshPress() }

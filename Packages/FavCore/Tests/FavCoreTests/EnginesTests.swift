@@ -35,6 +35,17 @@ final class EnginesTests: XCTestCase {
         XCTAssertEqual(predictWork(g3, t)?.rating, nil)   // دعم قليل ⇒ لا تنبؤ
     }
 
+    /// لقطة أفقية جديدة تحلّ محل ملصق طولي قديم، ولا تُستبدل أفقية بأخرى.
+    func testMergeReplacesPosterWithWideImage() {
+        let cur: [JSONObject] = [["t": .string("Scene A"), "ip": .string("abc"), "p": .string("https://cdn.example.com/poster.jpg")]]
+        let inc: [JSONObject] = [["t": .string("Scene A"), "ip": .string("abc"), "p": .string("https://cdn.example.com/wide.jpg"), "pw": .bool(true)]]
+        let m = mergeWorks(cur, inc)
+        XCTAssertEqual(m.list.first?["p"]?.text, "https://cdn.example.com/wide.jpg")
+        XCTAssertEqual(m.list.first?["pw"]?.bool, true)
+        let again = mergeWorks(m.list, [["t": .string("Scene A"), "ip": .string("abc"), "p": .string("https://cdn.example.com/other.jpg"), "pw": .bool(true)]])
+        XCTAssertEqual(again.list.first?["p"]?.text, "https://cdn.example.com/wide.jpg")
+    }
+
     func testMergeWorksFillsOnlyEmptyAndNeverDeletes() {
         let cur: [JSONObject] = [["t": "Scene", "s": "S", "d": "2020-01-01", "r": 5, "n": "ملاحظتي"]]
         let inc: [JSONObject] = [["t": "scene", "s": "S", "d": "2020-01-02", "is": "X1", "n": "ليست لي", "p": "https://i/x.jpg"], ["t": "New", "s": "S"]]

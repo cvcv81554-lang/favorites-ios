@@ -133,7 +133,7 @@ struct PhotoView: View {
     }
 
     @MainActor func detectFocus(_ image: UIImage) async {
-        guard smart, !fit, focus == nil else { return }
+        guard smart || whole, !fit, focus == nil else { return }
         focus = await FaceFocus.focus(ref, image)
     }
 
@@ -142,8 +142,11 @@ struct PhotoView: View {
             Image(uiImage: image).resizable().scaledToFit().frame(width: size.width, height: size.height)
         } else {
             let lowRes = smart && image.size.height * image.scale < size.height * scale * 0.55
+            // «كاملة» فقط حين تكون نسبتها قريبة من الإطار؛ ملصق طولي في إطار أفقي يملأ الإطار حول الوجه بدل شريط ضيق
+            let ratio = (image.size.width / max(image.size.height, 1)) / max(size.width / max(size.height, 1), 0.01)
+            let showWhole = whole && ratio > 0.6 && ratio < 1.7
             ZStack {
-                if whole || lowRes {
+                if showWhole || lowRes {
                     // صورة صغيرة: لا تُكبَّر حتى تتشوش — تُعرض كاملة فوق خلفية ممّوهة منها
                     filled(image, size, .center).blur(radius: 24).opacity(0.7)
                     Image(uiImage: image).resizable().scaledToFit().frame(width: size.width, height: size.height)
