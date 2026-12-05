@@ -156,6 +156,7 @@ extension AppModel {
             try? store.setKV("social_at", .double(now))
             let m = await refreshSocial()
             if (store.kv("social_status")?["n"]?.int ?? 0) > 0 && m.contains("مقطع جديد") { toast = "مقاطع حسابات مفضلاتك: \(m)" }
+            await analyzeSocial()   // بصمات الصور (المكرر) والتعرّف بالوجه
         }
     }
 }

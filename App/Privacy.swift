@@ -152,6 +152,12 @@ enum Background {
             let work = Task {
                 let n = await checkNewWorks()
                 if n > 0 { await notify("أعمال جديدة لمفضلاتك", "\(n) عمل جديد — افتح المفضلة") }
+                // مقاطع حسابات مفضلاتك (RedGIFs وBluesky) — نص عام بلا أسماء
+                let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Favorites", isDirectory: true)
+                if !Task.isCancelled, let store = try? Store(directory: base) {
+                    let s = await SocialBackground.check(store)
+                    if s > 0 { await notify("مقاطع جديدة من مفضلاتك", "\(s) مقطع جديد في «الحسابات»") }
+                }
                 task.setTaskCompleted(success: true)
             }
             task.expirationHandler = { work.cancel() }

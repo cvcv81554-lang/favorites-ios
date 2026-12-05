@@ -85,6 +85,11 @@ final class ReelsState {
     var socialMeta: [String: SocialClip] = [:]
     /// صاحب المقطع ممثلة من مكتبتك؟
     var socialInLib = Set<String>()
+    /// مقاطع تعرّف التطبيق على صاحبتها بالوجه (نسبة التطابق).
+    var faceTagged: [String: Int] = [:]
+    /// صف «الجديد»: حسابات لها مقاطع لم تشاهدها.
+    var stories: [SocialStory] = []
+    var storyWho: [String: Performer] = [:]
 
     /// إعلانات مرشحات الاكتشاف (تطابق 70٪+) من ThePornDB — ذاكرة 3 أيام. بوابة +18 قبل أي طلب.
     @MainActor func candidateReels(_ m: AppModel) async -> [Reel] {
@@ -153,7 +158,7 @@ final class ReelsState {
         let list = visible
         let start = id.flatMap { i in list.firstIndex { $0.id == i } } ?? 0
         let todo = list[start..<min(list.count, start + n)].filter { r in
-            !good.contains(r.id) && !bad.contains(r.id) && !probing.contains(r.id) && !r.g.key.hasPrefix("stash:") && !r.g.key.hasPrefix("emb:") && !isHLS(r.url)
+            !good.contains(r.id) && !bad.contains(r.id) && !probing.contains(r.id) && !r.g.key.hasPrefix("stash:") && !r.g.key.hasPrefix("emb:") && !isHLS(r.url) && !(alt[r.id]?.hasPrefix("file:") ?? false)
         }
         if todo.isEmpty { return }
         for r in todo { probing.insert(r.id) }
@@ -191,8 +196,8 @@ final class ReelsState {
         hosts = m.store.kv("reel_hosts")?.object ?? [:]
         quality = (m.store.kv("reel_quality")?.object ?? [:]).mapValues { ($0.object ?? [:]).compactMapValues { $0.number } }
         if social {
-            feed = socialReels(m, focus: focus, seed: seed)
             bad = []; good = []; alt = [:]
+            feed = socialReels(m, focus: focus, seed: seed)
             if !feed.isEmpty { msg = "فحص المقاطع…"; await probeAhead(m, from: nil, n: 8) }
             msg = visible.isEmpty ? (SocialCfg(m.store.kv("social_cfg")).on
                 ? "لا مقاطع بعد — سجّل الدخول من ⋯ ← «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)» (وراجع إعدادات العرض هناك)، ثم اسحب للأسفل للتحديث."
@@ -274,19 +279,38 @@ final class ReelsState {
             for v in cache[p.id]?.array ?? [] { if let c = SocialClip(v), seen.insert(c.key).inserted { clips.append(c); owner[c.key] = p } }
         }
         for v in m.store.kv("social_feed")?.array ?? [] { if let c = SocialClip(v), seen.insert(c.key).inserted { clips.append(c) } }
+        // المحفوظة على جهازك: تبقى حتى لو انتهى رابطها
+        let saved = SocialSaved.all(m.store)
+        for (c, _) in saved where seen.insert(c.key).inserted { clips.append(c) }
+        let savedFiles = Dictionary(saved.map { ($0.0.key, $0.1) }, uniquingKeysWith: { a, _ in a })
+        // التعرّف بالوجه: مقطع من حساب غريب لممثلة من مكتبتك
+        let faces = (m.store.kv("social_faces")?.object ?? [:]).compactMapValues { $0.object }
+        let hashes = (m.store.kv("social_hash")?.object ?? [:]).compactMapValues { $0.string.flatMap { UInt64($0, radix: 16) } }
         let sc = SocialCfg(m.store.kv("social_cfg"))
         var cands: [SocialCandidate] = [], who: [String: Performer] = [:]
-        for c in socialVisible(clips.filter { clipAlive($0, now: now) }, show: sc.shown, followingOnly: sc.followingSet) {
-            let p = owner[c.key] ?? byHandle["\(c.platform.rawValue):\(c.handle.lowercased())"]
+        faceTagged = [:]
+        for c in socialVisible(clips.filter { clipAlive($0, now: now) || savedFiles[$0.key] != nil }, show: sc.shown, followingOnly: sc.followingSet) {
+            if socialMuted(c, words: sc.muted) { continue }
+            var p = owner[c.key] ?? byHandle["\(c.platform.rawValue):\(c.handle.lowercased())"]
+            if p == nil, let f = faces[c.key], let pid = f["p"]?.string, let hit = m.performer(pid) {
+                p = hit; faceTagged[c.key] = Int(((f["s"]?.number ?? 0) * 100).rounded())
+            }
             if p?.isMinor == true { continue }
-            if !hostUsable(hosts, c.video) || !qualityOk(quality, c.video, hqOnly: cfg.hqOnly) { continue }
+            if savedFiles[c.key] == nil && (!hostUsable(hosts, c.video) || !qualityOk(quality, c.video, hqOnly: cfg.hqOnly)) { continue }
             let w = p ?? Performer(["id": .string("soc:\(c.platform.rawValue):\(c.handle.lowercased())"), "name": .string(c.handle.isEmpty ? c.platform.name : c.handle),
                                     "photos": .array(c.avatar.isEmpty ? [] : [.string(c.avatar)])])
             who[c.key] = w
             cands.append(SocialCandidate(clip: c, whoId: w.id, inLibrary: p != nil, fav: p?.fav ?? false))
         }
+        cands = dedupeSocial(cands, hashes: hashes)
+        if focus == nil { stories = socialStories(cands, sig: m.reelSig); storyWho = Dictionary(cands.map { ($0.whoId, who[$0.clip.key]!) }, uniquingKeysWith: { a, _ in a }) }
+        var ranked = rankSocial(cands, sig: m.reelSig, now: now, seed: seed)
+        // حساب واحد (من صف الجديد أو صفحته): الذي لم تره أولًا ثم الأحدث — مثل فتح حسابه
+        if focus?.0 == "pf" {
+            ranked.sort { a, b in a.seen != b.seen ? !a.seen : a.cand.clip.ts > b.cand.clip.ts }
+        }
         var out: [Reel] = []
-        for r in rankSocial(cands, sig: m.reelSig, now: now, seed: seed) {
+        for r in ranked {
             let c = r.cand.clip
             socialMeta[c.key] = c
             if r.cand.inLibrary { socialInLib.insert(c.key) }
@@ -295,12 +319,17 @@ final class ReelsState {
             g.p = c.poster; g.tr = c.video; g.u = c.link; g.d = c.day; g.y = String(c.day.prefix(4))
             g.du = max(1, Int((c.dur / 60).rounded(.up))); g.who = [who[c.key]!]
             if let f = focus, !reelFocusMatch(g, kind: f.0, value: f.1) { continue }
-            out.append(Reel(g: g, url: c.video, why: r.why, explore: r.why == "مقترح لك", src: "\(c.platform.name) · @\(c.handle)"))
+            if let f = savedFiles[c.key] { alt[c.key] = f.absoluteString }
+            let why = faceTagged[c.key].map { "تعرّفت عليها بالوجه · \($0)٪" } ?? r.why
+            out.append(Reel(g: g, url: c.video, why: why, explore: r.why == "مقترح لك", src: "\(c.platform.name) · @\(c.handle)"))
         }
         return out
     }
 
     /// يضيف لنهاية الخلاصة ما جدّ (بدون إعادة ترتيب ما أمامك) — مثل التمرير اللانهائي.
+    /// بعد التحليل (الوجوه والمكرر): يحدّث صف «الجديد» والوسوم دون أن يغيّر ما أمامك.
+    @MainActor func applyAnalysis(_ m: AppModel, focus: (String, String)?, seed: UInt64) { _ = socialReels(m, focus: focus, seed: seed) }
+
     @discardableResult @MainActor func appendSocial(_ m: AppModel, focus: (String, String)?, seed: UInt64) -> Int {
         let have = Set(feed.map(\.id))
         let add = socialReels(m, focus: focus, seed: seed).filter { !have.contains($0.id) && m.reelSig.clips[$0.g.key]?["n"] == nil }
@@ -329,6 +358,8 @@ struct ReelsView: View {
     @State private var socialShow = "all"
     @State private var socialStatus: [SocialPlatform: Bool] = [:]
     @State private var pill: String?
+    @State private var grid: SocialGridTarget?
+    @State private var savedSheet = false
     @State private var focus: (String, String, String)?
     @State private var cur: String?
     @State private var muted = false
@@ -362,7 +393,7 @@ struct ReelsView: View {
                             ReelPage(reel: r, active: cur == r.id, muted: muted, speed: speed, clean: clean, st: st,
                                      onEnd: { if st.cfg.auto { next(after: r) } }, onMenu: { menuFor = r }, onFull: { full = r },
                                      onFocus: { k, v, l in focus = (k, v, l); Task { await rebuild() } },
-                                     onFail: { skipFailed(r) })
+                                     onFail: { skipFailed(r) }, onAccount: { id, t in grid = SocialGridTarget(id: id, title: t) })
                                 .frame(width: screen.width, height: screen.height).clipped().id(r.id)
                         }
                     }.scrollTargetLayout()
@@ -375,6 +406,11 @@ struct ReelsView: View {
                 }
                 .onChange(of: cur) { _, c in
                     Task { await st.probeAhead(model, from: c) }
+                    // تشغيل بلا انتظار: المقاطع الثلاثة التالية تُحمَّل الآن (MP4 فقط)
+                    if social, let c, let i = st.visible.firstIndex(where: { $0.id == c }) {
+                        let next = st.visible.dropFirst(i + 1).prefix(3).map { st.playURL($0) }.filter { !$0.hasPrefix("file:") }
+                        Task.detached(priority: .utility) { for u in next { _ = await ClipCache.download(u) } }
+                    }
                     // قرب النهاية في «الحسابات»: يُجلب الجديد ويُضاف للنهاية (مرة كل دقيقتين على الأكثر)
                     if social, let c, let i = st.visible.firstIndex(where: { $0.id == c }), i >= st.visible.count - 4,
                        Date().timeIntervalSince(lastMore) > 120 {
@@ -393,6 +429,13 @@ struct ReelsView: View {
             favs = c.favTab; social = c.socialTab; muted = !c.sound
             await rebuild(); await refreshSocialIfStale()
         }
+        .sheet(item: $grid) { t in
+            SocialAccountGrid(target: t, st: st) { id in
+                focus = ("pf", t.id, t.title)
+                Task { await rebuild(); cur = id }
+            }.presentationDetents([.large])
+        }
+        .sheet(isPresented: $savedSheet) { SocialSavedView() }
         .sheet(item: $menuFor) { r in ReelMenu(reel: r, speed: $speed, clean: $clean, st: st) { remove(r) }.presentationDetents([.medium, .large]) }
         .fullScreenCover(item: $full) { r in FullVideoView(url: st.playURL(r), title: r.g.t, start: r.start, stash: st.extras[r.g.key]) }
         .sheet(isPresented: $library) { NavigationStack { ReelsLibraryView(groups: Dictionary(st.visible.map { ($0.g.key, $0.g) }, uniquingKeysWith: { a, _ in a })) } }
@@ -411,6 +454,7 @@ struct ReelsView: View {
                 Spacer()
                 Menu {
                     Button("سجلّي / المحفوظة / أعجبتني") { library = true }
+                    Button("المحفوظة على جهازي") { savedSheet = true }
                     Button(muted ? "تشغيل الصوت" : "كتم الصوت") { muted.toggle(); var c = ReelsCfg(model.store.kv("reels_cfg")); c.sound = !muted; try? model.store.setKV("reels_cfg", c.json) }
                     Button(st.cfg.auto ? "إيقاف التمرير التلقائي" : "تمرير تلقائي") { st.cfg.auto.toggle(); try? model.store.setKV("reels_cfg", st.cfg.json) }
                     Button("الوضع النظيف") { clean = true }
@@ -425,6 +469,11 @@ struct ReelsView: View {
                     var c = SocialCfg(model.store.kv("social_cfg")); c.show = v; try? model.store.setKV("social_cfg", c.json)
                     Task { await rebuild() }
                 }.padding(.top, 2)
+                if !st.stories.isEmpty {
+                    SocialStoriesRow(stories: st.stories, who: st.storyWho) { s in
+                        focus = ("pf", s.whoId, s.title); Task { await rebuild() }
+                    }.padding(.top, 4)
+                }
             }
             if let p = pill {
                 Text(p).font(Theme.font(13, .semibold)).foregroundStyle(.black)
@@ -445,6 +494,7 @@ struct ReelsView: View {
         socialShow = SocialCfg(model.store.kv("social_cfg")).show
         for p in SocialPlatform.allCases { socialStatus[p] = await SocialSession.signedIn(p) }
         let r = await model.refreshSocialFeed()
+        Task { await model.analyzeSocial(); if social { st.applyAnalysis(model, focus: focus.map { ($0.0, $0.1) }, seed: seed) } }
         guard social, !r.isEmpty else { return }
         if st.visible.isEmpty { await rebuild() } else { showPill(st.appendSocial(model, focus: focus.map { ($0.0, $0.1) }, seed: seed)) }
     }
@@ -469,6 +519,8 @@ struct ReelPage: View {
     let reel: Reel; let active: Bool; let muted: Bool; let speed: Float; let clean: Bool; let st: ReelsState
     let onEnd: () -> Void; let onMenu: () -> Void; let onFull: () -> Void; let onFocus: (String, String, String) -> Void
     var onFail: () -> Void = {}
+    /// صفحة الحساب (شبكة مقاطعه) — لمقاطع «الحسابات».
+    var onAccount: (String, String) -> Void = { _, _ in }
     @State private var player: AVPlayer?
     @State private var paused = false
     @State private var hearts: [Heart] = []
@@ -661,7 +713,7 @@ extension ReelPage {
                     // صاحب الحساب
                     HStack(spacing: 10) {
                         ZStack(alignment: .bottomTrailing) {
-                            Button { openProfile() } label: {
+                            Button { player?.pause(); if let who { onAccount(who.id, inLib ? who.name : (c.name.isEmpty ? "@\(c.handle)" : c.name)) } } label: {
                                 Group { if let who, !who.cover.isEmpty { Avatar(p: who, size: 42) } else { PlatformBadge(p: c.platform, size: 42) } }
                                     .overlay(Circle().stroke(.white, lineWidth: 1.5))
                             }.buttonStyle(.plain)
@@ -670,13 +722,13 @@ extension ReelPage {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 6) {
                                 Text(inLib ? (who?.name ?? c.handle) : (c.name.isEmpty ? "@\(c.handle)" : c.name)).font(Theme.font(15.5, .bold)).lineLimit(1)
-                                if inLib { Image(systemName: "checkmark.seal.fill").font(.system(size: 12)).foregroundStyle(Theme.gold) }
+                                if inLib { Image(systemName: st.faceTagged[g.key] != nil ? "faceid" : "checkmark.seal.fill").font(.system(size: 12)).foregroundStyle(Theme.gold) }
                                 if c.following == true { Text("تتابعه").font(Theme.font(10.5, .semibold)).padding(.horizontal, 6).padding(.vertical, 1.5).background(.white.opacity(0.18), in: Capsule()) }
                             }
                             Text(["@\(c.handle)", agoText(c.ts)].filter { $0 != "@" && !$0.isEmpty }.joined(separator: " · "))
                                 .font(Theme.font(12)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
                         }
-                        .onTapGesture { if let who { onFocus("pf", who.id, inLib ? who.name : "@\(c.handle)") } }
+                        .onTapGesture { player?.pause(); if let who { onAccount(who.id, inLib ? who.name : (c.name.isEmpty ? "@\(c.handle)" : c.name)) } }
                     }
                     // الوصف
                     if !c.text.isEmpty {
@@ -698,7 +750,11 @@ extension ReelPage {
                         side("plus.circle.fill", Theme.rose, "مفضلة") { follow(who!) }
                     }
                     side(liked ? "heart.fill" : "heart", liked ? Theme.rose : .white, c.likes > 0 ? compactNum(c.likes + (liked ? 1 : 0)) : "إعجاب") { toggleLike() }
-                    side(saved ? "bookmark.fill" : "bookmark", saved ? Theme.gold : .white, "حفظ") { model.reelSig = toggleSave(model.reelSig, g); model.saveReelSig() }
+                    side(saved ? "bookmark.fill" : "bookmark", saved ? Theme.gold : .white, saved ? "محفوظ" : "حفظ") {
+                        let was = saved
+                        model.reelSig = toggleSave(model.reelSig, g); model.saveReelSig()
+                        if was == SocialSaved.isSaved(model.store, c.key) { Task { model.toast = await SocialSaved.toggle(c, model) } }
+                    }
                     if let u = URL(string: c.link) {
                         ShareLink(item: u) { sideLabel("paperplane", .white, "مشاركة") }
                         side("arrow.up.forward.app", .white, c.platform.name) { player?.pause(); openURL(u) }
@@ -763,11 +819,41 @@ struct ReelMenu: View {
         List {
             Picker("السرعة", selection: $speed) { Text("0.5").tag(Float(0.5)); Text("1").tag(Float(1)); Text("1.5").tag(Float(1.5)); Text("2").tag(Float(2)) }.pickerStyle(.segmented)
             Button { model.reelSig = recordAction(model.reelSig, reel.g, "nope"); model.saveReelSig(); onRemove(); dismiss() } label: { Label("غير مهتم", systemImage: "heart.slash") }
-            ForEach(reel.g.who) { p in Button { model.reelSig = dislikeReel(model.reelSig, performerId: p.id); model.saveReelSig(); onRemove(); dismiss() } label: { Label("أقل من \(p.name)", systemImage: "person.fill.xmark") } }
+            if let c = st.socialMeta[reel.g.key], let w = reel.g.who.first {
+                Section("@\(c.handle)") {
+                    Button { nudge(w.id, +1); dismiss() } label: { Label("أكثر من هذا الحساب", systemImage: "hand.thumbsup") }
+                    Button { nudge(w.id, -1); onRemove(); dismiss() } label: { Label("أقل من هذا الحساب", systemImage: "hand.thumbsdown") }
+                    Button(role: .destructive) { model.reelSig = dislikeReel(model.reelSig, performerId: w.id); model.saveReelSig(); onRemove(); dismiss() } label: { Label("إخفاء هذا الحساب", systemImage: "person.fill.xmark") }
+                    Button { Task { model.toast = await SocialSaved.toggle(c, model) } } label: {
+                        Label(SocialSaved.isSaved(model.store, c.key) ? "إزالة من جهازي" : "حفظ على جهازي", systemImage: "arrow.down.circle")
+                    }
+                }
+                Section("إخفاء كلمة") {
+                    HStack {
+                        TextField("كلمة أو وسم (مثل #tag)", text: $word).textInputAutocapitalization(.never)
+                        Button("إخفاء") { muteWord(c) }.disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    Text("أي مقطع فيه هذه الكلمة (في الوصف أو اسم الحساب) لن يظهر. تديرها من إعدادات «مقاطع الحسابات».").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                }
+            }
+            if st.socialMeta[reel.g.key] == nil { ForEach(reel.g.who) { p in Button { model.reelSig = dislikeReel(model.reelSig, performerId: p.id); model.saveReelSig(); onRemove(); dismiss() } label: { Label("أقل من \(p.name)", systemImage: "person.fill.xmark") } } }
             if !reel.g.s.isEmpty { Button { model.reelSig = dislikeReel(model.reelSig, studio: reel.g.s); model.saveReelSig(); onRemove(); dismiss() } label: { Label("أقل من \(reel.g.s)", systemImage: "building.2") } }
             Button { model.reelSig = dislikeReel(model.reelSig, hideKey: reel.g.key); model.saveReelSig(); onRemove(); dismiss() } label: { Label("إخفاء هذا المقطع", systemImage: "eye.slash") }
             Toggle("الوضع النظيف", isOn: $clean)
         }
+    }
+    @State private var word = ""
+    /// ميل يدوي لحساب: +1 / −1 (لا يصل للإخفاء −2).
+    func nudge(_ id: String, _ d: Double) {
+        let k = "pf:\(id)"; model.reelSig.aff[k] = min(2, max(-1.5, (model.reelSig.aff[k] ?? 0) + d)); model.saveReelSig()
+    }
+    func muteWord(_ c: SocialClip) {
+        let w = word.trimmingCharacters(in: .whitespaces); guard !w.isEmpty else { return }
+        var cfg = SocialCfg(model.store.kv("social_cfg")); if !cfg.muted.contains(where: { $0.lowercased() == w.lowercased() }) { cfg.muted.append(w) }
+        try? model.store.setKV("social_cfg", cfg.json)
+        model.toast = "لن تظهر مقاطع فيها «\(w)»"
+        if socialMuted(c, words: [w]) { onRemove() }
+        dismiss()
     }
 }
 

@@ -19,15 +19,20 @@ struct SocialCfg {
     var show = "all"
     /// تشخيص: إظهار المتصفح المخفي في زاوية الشاشة أثناء الجلب.
     var debug = false
+    /// كلمات مخفية: أي مقطع فيه واحدة منها لا يظهر.
+    var muted: [String] = []
+    /// إشعار حين تنزّل مفضلاتك مقاطع جديدة.
+    var notify = true
     init(_ j: JSONValue?) {
         on = j?["on"]?.bool ?? true; show = j?["show"]?.string ?? "all"; debug = j?["dbg"]?.bool ?? false
+        muted = (j?["mute"]?.array ?? []).compactMap(\.string); notify = j?["ntf"]?.bool ?? true
         for p in SocialPlatform.allCases {
             enabledMap[p] = j?[p.rawValue]?.bool ?? true
             followingMap[p] = j?[p.rawValue + "f"]?.bool ?? false
         }
     }
     var json: JSONValue {
-        var o: JSONObject = ["on": .bool(on), "show": .string(show), "dbg": .bool(debug)]
+        var o: JSONObject = ["on": .bool(on), "show": .string(show), "dbg": .bool(debug), "mute": .array(muted.map { .string($0) }), "ntf": .bool(notify)]
         for p in SocialPlatform.allCases { o[p.rawValue] = .bool(enabled(p)); o[p.rawValue + "f"] = .bool(followingOnly(p)) }
         return .object(o)
     }
@@ -526,6 +531,11 @@ struct SocialAccountsView: View {
     @State private var progress = ""
     @State private var running = false
     @State private var counts: (total: Int, by: [SocialPlatform: Int]) = (0, [:])
+    @State private var newWord = ""
+    var faceState: String {
+        let n = (model.store.kv("face_prof")?.object ?? [:]).count
+        return !FaceEngine.ready ? "نزّل النموذج" : n == 0 ? "جهّز البصمات" : "جاهز · \(n) ممثلة"
+    }
 
     var body: some View {
         List {
@@ -546,6 +556,27 @@ struct SocialAccountsView: View {
                 NavigationLink { SocialHandlesView() } label: {
                     Label { VStack(alignment: .leading, spacing: 2) { Text("حسابات ممثلاتك"); Text(handlesSummary).font(Theme.font(12)).foregroundStyle(Theme.muted) } }
                         icon: { Image(systemName: "person.crop.rectangle.stack.fill").foregroundStyle(Theme.gold) }
+                }
+            }
+            Section {
+                Toggle("إشعار بمقاطع مفضلاتك الجديدة", isOn: Binding(get: { cfg.notify }, set: { cfg.notify = $0; save() }))
+                NavigationLink(value: Route.faces) {
+                    HStack {
+                        Text("التعرّف على ممثلاتك بالوجه")
+                        Spacer()
+                        Text(faceState).font(Theme.font(12)).foregroundStyle(faceState.hasPrefix("جاهز") ? Theme.ok : Theme.gold)
+                    }
+                }
+            } header: { Text("ذكاء التبويب") } footer: {
+                Text("الإشعار للمفضلات في RedGIFs وBluesky (يعمل في الخلفية حين يسمح iOS، بنص عام بلا أسماء). التعرّف بالوجه على جهازك: مقطع من حساب غريب لممثلة من مكتبتك يُنسب لها (تطابق قوي فقط). نفس المقطع على أكثر من منصة يظهر مرة واحدة.")
+            }
+            Section("كلمات مخفية") {
+                ForEach(cfg.muted, id: \.self) { w in Text(w) }
+                    .onDelete { cfg.muted.remove(atOffsets: $0); save() }
+                HStack {
+                    TextField("أضف كلمة أو وسمًا", text: $newWord).textInputAutocapitalization(.never)
+                    Button("إضافة") { let w = newWord.trimmingCharacters(in: .whitespaces); if !w.isEmpty && !cfg.muted.contains(w) { cfg.muted.append(w); save() }; newWord = "" }
+                        .disabled(newWord.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             Section("متقدم") {

@@ -269,4 +269,26 @@ final class SocialTests: XCTestCase {
         XCTAssertNil(socialHandle(fromURL: "https://www.redgifs.com/watch/abc"))
         XCTAssertEqual(SocialPlatform.allCases.count, 4)
     }
+
+    // MARK: المكرر، الكلمات المخفية، الجديد
+
+    func testDedupeMuteStories() {
+        func c(_ k: String, _ pl: SocialPlatform, _ h: String, dur: Double, likes: Int = 0, video: String? = nil) -> SocialClip {
+            var x = SocialClip(key: k, platform: pl, handle: h, video: video ?? "https://v/\(k).mp4", text: "hello Beach day", ts: 100, dur: dur); x.likes = likes; return x
+        }
+        let a = SocialCandidate(clip: c("soc:x:1", .x, "jane", dur: 12, likes: 10), whoId: "p1", inLibrary: true)
+        let b = SocialCandidate(clip: c("soc:rg:z", .rg, "janedoe", dur: 12.4, likes: 900), whoId: "p1", inLibrary: true)
+        let d = SocialCandidate(clip: c("soc:bsky:q", .bsky, "jane.bsky", dur: 0, video: "https://v/p.m3u8"), whoId: "p1", inLibrary: true)
+        let e = SocialCandidate(clip: c("soc:x:2", .x, "jane", dur: 30), whoId: "p1", inLibrary: true)
+        let hashes: [String: UInt64] = ["soc:x:1": 0b1111_0000, "soc:rg:z": 0b1111_0001, "soc:bsky:q": 0b1111_0011, "soc:x:2": 0xFFFF_0000_FFFF]
+        let kept = dedupeSocial([a, b, d, e], hashes: hashes).map(\.clip.key)
+        XCTAssertEqual(Set(kept), ["soc:rg:z", "soc:x:2"], "نفس الفيديو على 3 منصات ⇒ واحد (MP4 الأكثر إعجابًا)، والمختلف يبقى")
+        XCTAssertTrue(socialMuted(a.clip, words: ["beach"]))
+        XCTAssertFalse(socialMuted(a.clip, words: ["  ", "forest"]))
+        var sig = ReelSignals(); sig.clips["soc:x:2"] = ["n": 1]
+        let other = SocialCandidate(clip: c("soc:x:9", .x, "other", dur: 5), whoId: "soc:x:other")
+        let st = socialStories([a, b, e, other], sig: sig)
+        XCTAssertEqual(st.map(\.whoId), ["p1", "soc:x:other"], "مكتبتك أولًا")
+        XCTAssertEqual(st[0].unseen, 2, "المشاهد لا يُعد")
+    }
 }

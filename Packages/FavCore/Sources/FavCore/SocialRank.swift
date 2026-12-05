@@ -103,3 +103,54 @@ public func rankSocial(_ cands: [SocialCandidate], sig: ReelSignals, now: Double
     let seen = arrange(scored.filter(\.seen))
     return Array((unseen + seen).prefix(n))
 }
+
+// MARK: حذف المكرر بين المنصات، الكلمات المخفية، وصف «الجديد»
+
+/// نفس الفيديو على أكثر من منصة (بصمة الصورة المصغّرة dHash متقاربة ≤ 4 بت، والمدة متقاربة إن عُرفت) ⇒ يبقى واحد:
+/// الأولوية لصاحبة من مكتبتك، ثم من تتابعه، ثم MP4 (يُحفظ ويُحمَّل مسبقًا) على HLS، ثم الأكثر إعجابًا.
+public func dedupeSocial(_ cands: [SocialCandidate], hashes: [String: UInt64]) -> [SocialCandidate] {
+    func rank(_ c: SocialCandidate) -> (Int, Int, Int, Int) {
+        (c.inLibrary ? 1 : 0, c.clip.following == true ? 1 : 0, c.clip.video.lowercased().contains(".m3u8") ? 0 : 1, c.clip.likes)
+    }
+    var kept: [SocialCandidate] = []
+    var keptHash: [(UInt64, Double, Int)] = []   // (بصمة، مدة، موضع في kept)
+    for c in cands.sorted(by: { rank($0) > rank($1) }) {
+        guard let h = hashes[c.clip.key] else { kept.append(c); continue }
+        let dup = keptHash.first { k in
+            (k.0 ^ h).nonzeroBitCount <= 4 && (k.1 <= 0 || c.clip.dur <= 0 || abs(k.1 - c.clip.dur) <= 1.5)
+        }
+        if dup != nil { continue }
+        keptHash.append((h, c.clip.dur, kept.count)); kept.append(c)
+    }
+    return kept
+}
+
+/// يخفي المقاطع التي فيها كلمة من كلماتك المخفية (في الوصف أو اسم الحساب)، بلا حساسية لحالة الأحرف.
+public func socialMuted(_ c: SocialClip, words: [String]) -> Bool {
+    let t = (c.text + " " + c.handle + " " + c.name).lowercased()
+    return words.contains { let w = $0.trimmingCharacters(in: .whitespaces).lowercased(); return !w.isEmpty && t.contains(w) }
+}
+
+/// صف «الجديد» أعلى التبويب: الحسابات التي لها مقاطع لم تشاهدها، المكتبة والمفضلة أولًا ثم ميلك ثم الأحدث.
+public struct SocialStory: Sendable, Identifiable {
+    public let whoId: String, title: String, platform: SocialPlatform
+    public let unseen: Int, latest: Double, inLibrary: Bool
+    public var id: String { whoId }
+}
+public func socialStories(_ cands: [SocialCandidate], sig: ReelSignals, limit: Int = 20) -> [SocialStory] {
+    var by: [String: (SocialCandidate, Int, Double)] = [:]
+    for c in cands where sig.clips[c.clip.key]?["n"] == nil && (sig.clips[c.clip.key]?["h"] ?? 0) != 1 {
+        let cur = by[c.whoId]
+        by[c.whoId] = (cur?.0 ?? c, (cur?.1 ?? 0) + 1, max(cur?.2 ?? 0, c.clip.ts))
+    }
+    return by.values.sorted { a, b in
+        let fa = a.0.fav || a.0.inLibrary, fb = b.0.fav || b.0.inLibrary
+        if fa != fb { return fa }
+        let aa = sig.aff["pf:\(a.0.whoId)"] ?? 0, ab = sig.aff["pf:\(b.0.whoId)"] ?? 0
+        if abs(aa - ab) > 0.3 { return aa > ab }
+        return a.2 > b.2
+    }.prefix(limit).map { x in
+        let c = x.0.clip
+        return SocialStory(whoId: x.0.whoId, title: c.name.isEmpty ? c.handle : c.name, platform: c.platform, unseen: x.1, latest: x.2, inLibrary: x.0.inLibrary)
+    }
+}
