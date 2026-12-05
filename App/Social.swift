@@ -510,133 +510,270 @@ struct SocialLoginWeb: UIViewRepresentable {
     func updateUIView(_ v: WKWebView, context: Context) {}
 }
 
-/// «مقاطع الحسابات»: الدخول، التشغيل، التحديث، وحسابات مفضلاتك المعروفة.
+/// إحصاءات المقاطع المحفوظة لكل منصة (الخلاصة + حسابات ممثلاتك).
+@MainActor func socialCounts(_ store: Store) -> (total: Int, by: [SocialPlatform: Int]) {
+    var keys = Set<String>(), by: [SocialPlatform: Int] = [:]
+    let all = (store.kv("social_feed")?.array ?? []) + (store.kv("social_cache")?.object ?? [:]).values.flatMap { $0.array ?? [] }
+    for v in all { if let c = SocialClip(v), clipAlive(c), keys.insert(c.key).inserted { by[c.platform, default: 0] += 1 } }
+    return (keys.count, by)
+}
+
+/// «مقاطع الحسابات»: لوحة واحدة — ملخص وتحديث، المنصات (كل منصة لها صفحتها)، العرض، حسابات ممثلاتك، ومتقدم.
 struct SocialAccountsView: View {
     @Environment(AppModel.self) private var model
     @State private var cfg = SocialCfg(nil)
     @State private var signed: [SocialPlatform: Bool] = [:]
-    @State private var login: SocialPlatform?
     @State private var progress = ""
     @State private var running = false
-    @State private var bskyId = ""
-    @State private var bskyPw = ""
-    @State private var bskyMsg = ""
-
-    struct Row: Identifiable { let id: String; let name: String; let platform: SocialPlatform; let handle: String; let clips: Int }
-
-    var rows: [Row] {
-        let cache = model.store.kv("social_cache")?.object ?? [:]
-        return model.performers.filter { !$0.isMinor }.sorted { $0.fav != $1.fav ? $0.fav : $0.rating > $1.rating }.flatMap { p in
-            let clips = (cache[p.id]?.array ?? []).compactMap(SocialClip.init)
-            return socialHandles(p).map { h in
-                Row(id: "\(p.id):\(h.0.rawValue):\(h.1)", name: p.name, platform: h.0, handle: h.1,
-                    clips: clips.filter { $0.platform == h.0 && $0.handle.lowercased() == h.1.lowercased() }.count)
-            }
-        }
-    }
+    @State private var counts: (total: Int, by: [SocialPlatform: Int]) = (0, [:])
 
     var body: some View {
         List {
+            Section { summary }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             Section {
-                Toggle("تشغيل مقاطع الحسابات", isOn: Binding(get: { cfg.on }, set: { cfg.on = $0; save() }))
-                Text("تبويب «الحسابات» في «مقاطع»: فيديوهات X وانستقرام وRedGIFs وBluesky — من تتابعهم والمقترح وحسابات ممثلاتك، منفصلة عن الإعلانات وباقي المصادر. يُجلب من جوالك، لا خادم ولا حاسوب.")
-                    .font(Theme.font(12)).foregroundStyle(Theme.muted)
-            }
+                ForEach(SocialPlatform.allCases) { p in
+                    NavigationLink { SocialPlatformView(p: p) } label: { platformRow(p) }
+                }
+            } header: { Text("المنصات") } footer: { Text("اضغط على منصة لتسجيل الدخول واختيار ما يطلع لك منها.") }
             Section("العرض في تبويب «الحسابات»") {
-                Picker("المنصات", selection: Binding(get: { cfg.show }, set: { cfg.show = $0; save() })) {
+                Picker("المنصات الظاهرة", selection: Binding(get: { cfg.show }, set: { cfg.show = $0; save() })) {
                     Text("الكل").tag("all")
                     ForEach(SocialPlatform.allCases) { p in Text("\(p.name) بس").tag(p.rawValue) }
                 }
-            }
-            ForEach(SocialPlatform.allCases) { p in
-                Section(p.name) {
-                    if p != .rg {
-                        HStack { Text("الجلسة"); Spacer(); Text(signed[p] == true ? "مسجّل ✓" : (p == .bsky ? "بلا دخول (العام فقط)" : "غير مسجّل")).foregroundStyle(signed[p] == true ? Theme.ok : Theme.muted) }
-                    }
-                    Toggle("جلب مقاطع \(p.name)", isOn: Binding(get: { cfg.enabled(p) }, set: { cfg.enabledMap[p] = $0; save() }))
-                    Picker("يطلع لي", selection: Binding(get: { cfg.followingOnly(p) }, set: { cfg.followingMap[p] = $0; save() })) {
-                        Text("كل المقاطع").tag(false); Text(p == .rg ? "حسابات ممثلاتي بس" : "اللي أتابعهم بس").tag(true)
-                    }
-                    Text(explain(p)).font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-                    if p.viaWeb {
-                        if signed[p] == true { Button("تسجيل الخروج", role: .destructive) { Task { await SocialSession.signOut(p); await refreshStatus() } } }
-                        else { Button("تسجيل الدخول") { login = p } }
-                    } else if p == .bsky {
-                        if signed[p] == true {
-                            Button("تسجيل الخروج", role: .destructive) { Bluesky.logout(); Task { await refreshStatus() } }
-                        } else {
-                            TextField("اسم المستخدم (مثل name.bsky.social)", text: $bskyId).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            SecureField("كلمة مرور التطبيق (App Password)", text: $bskyPw)
-                            Button("دخول") { Task { await bskyLogin() } }.disabled(bskyId.isEmpty || bskyPw.isEmpty)
-                            Text("من Bluesky: الإعدادات ← الخصوصية والأمان ← كلمات مرور التطبيقات ← أضف واحدة. لا تستخدم كلمة مرورك الأساسية.")
-                                .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-                        }
-                        if !bskyMsg.isEmpty { Text(bskyMsg).font(Theme.font(12)).foregroundStyle(bskyMsg.hasPrefix("✓") ? Theme.ok : Theme.rose) }
-                    }
-                }
-            }
-            Section("الجلب") {
-                Button(running ? "جارٍ الجلب…" : "تحديث الآن") {
-                    Task {
-                        running = true
-                        progress = "الخلاصات والمقترح…"
-                        let f = await model.refreshSocialFeed(force: true)
-                        let a = await model.refreshSocial(manual: true) { progress = $0 }
-                        progress = ["الخلاصة: " + f, "الحسابات: " + a].joined(separator: "\n")
-                        running = false
-                    }
-                }.disabled(running || !cfg.on)
-                if !progress.isEmpty { Text(progress).font(Theme.font(12.5)) }
-                if let st = model.store.kv("social_status"), let at = st["at"]?.number, !running {
-                    Text("آخر جلب: \(Date(timeIntervalSince1970: at).formatted(date: .abbreviated, time: .shortened)) — \(st["msg"]?.text ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                }
-                if let d = model.store.kv("social_diag"), let lines = d["lines"]?.array, !running {
-                    ForEach(lines.map(\.text), id: \.self) { Text($0).font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                }
-                Toggle("إظهار المتصفح أثناء الجلب (تشخيص)", isOn: Binding(get: { cfg.debug }, set: { cfg.debug = $0; save() }))
-                Text("تلقائيًا: الرئيسية والمقترح كل 30 دقيقة، وحسابات ممثلاتك عند فتح التطبيق (مرة كل ساعة، كل حساب كل 6 ساعات، حتى 12 حسابًا بفاصل ثوانٍ). اسحب للأسفل في تبويب «الحسابات» للتحديث فورًا.")
-                    .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-            }
-            Section("حسابات ممثلاتك (\(rows.count))") {
-                let all = model.performers.filter { !$0.isMinor }
-                Text("الممثلات \(all.count) · لها حساب معروف \(Set(rows.map { $0.id.split(separator: ":").first ?? "" }).count) · مربوطة بالمصادر \(all.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count)")
-                    .font(Theme.font(12)).foregroundStyle(Theme.muted)
-                if rows.isEmpty {
-                    Text("لا حسابات معروفة بعد. «تحديث الآن» يبحث عن حساباتها في StashDB وThePornDB (حتى 60 ممثلة في كل ضغطة)، أو أضفها بنفسك من ملفها ← تعديل ← الحسابات.").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
-                }
-                ForEach(rows) { r in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) { Text(r.name).font(Theme.font(14)); Text("\(r.platform.name) · @\(r.handle)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                        Spacer()
-                        Text(r.clips > 0 ? "\(r.clips) مقطع" : "—").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                    }
-                }
+                Text("تقدر تبدّل بسرعة من شريط المنصات أعلى التبويب نفسه.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }
             Section {
-                Text("هذه الطريقة غير رسمية: إن غيّر X أو انستقرام مواقعهم قد تتوقف حتى تُحدَّث، والإكثار منها قد يقيّد الحساب المستخدم — لذلك الحساب الثانوي أسلم.")
+                NavigationLink { SocialHandlesView() } label: {
+                    Label { VStack(alignment: .leading, spacing: 2) { Text("حسابات ممثلاتك"); Text(handlesSummary).font(Theme.font(12)).foregroundStyle(Theme.muted) } }
+                        icon: { Image(systemName: "person.crop.rectangle.stack.fill").foregroundStyle(Theme.gold) }
+                }
+            }
+            Section("متقدم") {
+                Toggle("تشغيل مقاطع الحسابات", isOn: Binding(get: { cfg.on }, set: { cfg.on = $0; save() }))
+                Toggle("إظهار المتصفح أثناء الجلب (تشخيص)", isOn: Binding(get: { cfg.debug }, set: { cfg.debug = $0; save() }))
+                if let d = model.store.kv("social_diag"), let lines = d["lines"]?.array, !lines.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("آخر جلب للخلاصات").font(Theme.font(12.5, .semibold))
+                        ForEach(lines.map(\.text), id: \.self) { Text($0).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.muted) }
+                    }
+                }
+                Text("تلقائيًا: الخلاصات كل 30 دقيقة، وحسابات ممثلاتك عند فتح التطبيق (كل حساب كل 6 ساعات، حتى 12 حسابًا بفاصل ثوانٍ). X وانستقرام بطريقة غير رسمية: قد تتوقف إن غيّروا مواقعهم، والإكثار قد يقيّد الحساب — لذلك الحساب الثانوي أسلم.")
                     .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }
         }
         .navigationTitle("مقاطع الحسابات")
-        .sheet(item: $login) { p in SocialLoginView(platform: p) { Task { await refreshStatus() } } }
-        .task { cfg = SocialCfg(model.store.kv("social_cfg")); await refreshStatus() }
+        .task { cfg = SocialCfg(model.store.kv("social_cfg")); counts = socialCounts(model.store); await refreshStatus() }
+    }
+
+    var summary: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(counts.total)").font(Theme.font(34, .bold))
+                    Text("مقطع جاهز في تبويب «الحسابات»").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                HStack(spacing: -6) { ForEach(SocialPlatform.allCases.filter { cfg.enabled($0) }) { PlatformBadge(p: $0, size: 26) } }
+            }
+            HStack(spacing: 8) {
+                ForEach(SocialPlatform.allCases) { p in
+                    VStack(spacing: 3) {
+                        Text("\(counts.by[p] ?? 0)").font(Theme.font(15, .bold))
+                        Text(p.name).font(Theme.font(10.5)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(alignment: .top) { Capsule().fill(p.brand).frame(width: 18, height: 3).offset(y: 4) }
+                }
+            }
+            Button {
+                Task {
+                    running = true; progress = "الخلاصات والمقترح…"
+                    let f = await model.refreshSocialFeed(force: true)
+                    let a = await model.refreshSocial(manual: true) { progress = $0 }
+                    progress = ["الخلاصات: " + f, "الحسابات: " + a].joined(separator: "\n")
+                    counts = socialCounts(model.store); running = false
+                }
+            } label: {
+                HStack { if running { ProgressView().tint(.black) } else { Image(systemName: "arrow.clockwise") }; Text(running ? "جارٍ الجلب…" : "تحديث الآن") }
+                    .font(Theme.font(15, .bold)).frame(maxWidth: .infinity).padding(.vertical, 11)
+                    .background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+            }.buttonStyle(.plain).disabled(running || !cfg.on)
+            if !progress.isEmpty { Text(progress).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            else if let st = model.store.kv("social_status"), let at = st["at"]?.number {
+                Text("آخر جلب \(agoText(at)) — \(st["msg"]?.text ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(3)
+            }
+        }
+        .padding(16)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line))
+        .padding(.vertical, 4)
+    }
+
+    func platformRow(_ p: SocialPlatform) -> some View {
+        let on = cfg.enabled(p), ok = signed[p] == true
+        let state: (String, Color) = !on ? ("متوقف", Theme.muted) : ok ? (p == .rg ? "جاهز" : "متصل", Theme.ok) : (p == .bsky ? "العام فقط" : "سجّل الدخول", Theme.gold)
+        return HStack(spacing: 12) {
+            PlatformBadge(p: p, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.name).font(Theme.font(15, .semibold))
+                Text(cfg.followingOnly(p) ? (p == .rg ? "حسابات ممثلاتي بس" : "اللي أتابعهم بس") : "كل المقاطع").font(Theme.font(12)).foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            Text(state.0).font(Theme.font(11.5, .semibold)).padding(.horizontal, 8).padding(.vertical, 3)
+                .background(state.1.opacity(0.15), in: Capsule()).foregroundStyle(state.1)
+        }.padding(.vertical, 2)
+    }
+
+    var handlesSummary: String {
+        var n: [SocialPlatform: Int] = [:]
+        for p in model.performers where !p.isMinor { for h in socialHandles(p) { n[h.0, default: 0] += 1 } }
+        let parts = SocialPlatform.allCases.compactMap { p in n[p].map { "\(p.name) \($0)" } }
+        return parts.isEmpty ? "لا حسابات معروفة بعد" : parts.joined(separator: " · ")
     }
 
     func save() { try? model.store.setKV("social_cfg", cfg.json) }
-    func explain(_ p: SocialPlatform) -> String {
+    @MainActor func refreshStatus() async { for p in SocialPlatform.allCases { signed[p] = await SocialSession.signedIn(p) } }
+}
+
+/// صفحة منصة: التشغيل، ما يطلع لك، الدخول، والإحصاء.
+struct SocialPlatformView: View {
+    @Environment(AppModel.self) private var model
+    let p: SocialPlatform
+    @State private var cfg = SocialCfg(nil)
+    @State private var signed = false
+    @State private var login = false
+    @State private var bskyId = ""
+    @State private var bskyPw = ""
+    @State private var bskyMsg = ""
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 14) {
+                    PlatformBadge(p: p, size: 54)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(p.name).font(Theme.font(22, .bold))
+                        Text(about).font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                    }
+                }.padding(.vertical, 6)
+                Toggle("جلب مقاطع \(p.name)", isOn: Binding(get: { cfg.enabled(p) }, set: { cfg.enabledMap[p] = $0; save() }))
+            }
+            Section {
+                Picker("يطلع لي", selection: Binding(get: { cfg.followingOnly(p) }, set: { cfg.followingMap[p] = $0; save() })) {
+                    Text("كل المقاطع").tag(false); Text(p == .rg ? "حسابات ممثلاتي بس" : "اللي أتابعهم بس").tag(true)
+                }.pickerStyle(.inline).labelsHidden()
+            } header: { Text("يطلع لي") } footer: { Text(explain) }
+            Section("الحساب") {
+                switch p {
+                case .rg:
+                    Label("بلا تسجيل دخول — يستخدم الواجهة الرسمية بمفتاح مؤقت.", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ok).font(Theme.font(13))
+                    Text("محجوب على بعض الشبكات؛ إن لم يستجب شغّل VPN من تطبيق تختاره ثم حدّث.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                case .bsky:
+                    if signed {
+                        HStack { Text("مسجّل باسم"); Spacer(); Text(Keychain.get("bsky_id")).foregroundStyle(Theme.muted) }
+                        Button("تسجيل الخروج", role: .destructive) { Bluesky.logout(); signed = false }
+                    } else {
+                        TextField("اسم المستخدم (مثل name.bsky.social)", text: $bskyId).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("كلمة مرور التطبيق (App Password)", text: $bskyPw)
+                        Button("دخول") { Task { await bskyLogin() } }.disabled(bskyId.isEmpty || bskyPw.isEmpty)
+                        Text("من Bluesky: الإعدادات ← الخصوصية والأمان ← كلمات مرور التطبيقات ← أضف واحدة. لا تستخدم كلمة مرورك الأساسية. بدون دخول تظهر حسابات ممثلاتك فقط.")
+                            .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    }
+                    if !bskyMsg.isEmpty { Text(bskyMsg).font(Theme.font(12)).foregroundStyle(bskyMsg.hasPrefix("✓") ? Theme.ok : Theme.rose) }
+                default:
+                    HStack { Text("الجلسة"); Spacer(); Text(signed ? "مسجّل ✓" : "غير مسجّل").foregroundStyle(signed ? Theme.ok : Theme.muted) }
+                    if signed { Button("تسجيل الخروج", role: .destructive) { Task { await SocialSession.signOut(p); signed = await SocialSession.signedIn(p) } } }
+                    else { Button("تسجيل الدخول") { login = true } }
+                    Text("ادخل باسم المستخدم وكلمة المرور داخل صفحة \(p.name) الرسمية. الأفضل حساب ثانوي.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                }
+            }
+            if let line = diagLine {
+                Section("آخر جلب") { Text(line).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.muted) }
+            }
+        }
+        .navigationTitle(p.name).navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $login) { SocialLoginView(platform: p) { Task { signed = await SocialSession.signedIn(p) } } }
+        .task { cfg = SocialCfg(model.store.kv("social_cfg")); signed = await SocialSession.signedIn(p) }
+    }
+
+    var about: String {
         switch p {
-        case .rg: return cfg.followingOnly(p) ? "مقاطع حسابات ممثلاتك في RedGIFs فقط." : "الرائج في RedGIFs + حسابات ممثلاتك. بلا تسجيل دخول. محجوب على بعض الشبكات (يعمل مع VPN)."
-        case .bsky: return cfg.followingOnly(p) ? "مقاطع اللي تتابعهم في Bluesky فقط (يحتاج دخول)." : "اللي تتابعهم + خلاصة الفيديو المقترحة (بدخول) + حسابات ممثلاتك (بلا دخول)."
-        default: return cfg.followingOnly(p) ? "مقاطع الحسابات اللي تتابعها في \(p.name) فقط." : "اللي تتابعهم + اللي يقترحه \(p.name) + حسابات ممثلاتك."
+        case .x: return "من تتابعهم والمقترح وحسابات ممثلاتك — بجلستك."
+        case .ig: return "الرئيسية والريلز وحسابات ممثلاتك — بجلستك."
+        case .rg: return "الرائج وحسابات ممثلاتك — بلا حساب."
+        case .bsky: return "حسابات ممثلاتك علنًا، ومن تتابعهم والمقترح بدخول."
         }
     }
+    var explain: String {
+        switch p {
+        case .rg: return cfg.followingOnly(p) ? "مقاطع حسابات ممثلاتك في RedGIFs فقط." : "الرائج في RedGIFs + حسابات ممثلاتك."
+        case .bsky: return cfg.followingOnly(p) ? "مقاطع اللي تتابعهم في Bluesky فقط (يحتاج دخول)." : "اللي تتابعهم + خلاصة الفيديو المقترحة (بدخول) + حسابات ممثلاتك."
+        default: return cfg.followingOnly(p) ? "مقاطع الحسابات اللي تتابعها في \(p.name) فقط — والمقترح لا يُفتح أصلًا." : "اللي تتابعهم + اللي يقترحه \(p.name) + حسابات ممثلاتك."
+        }
+    }
+    var diagLine: String? { (model.store.kv("social_diag")?["lines"]?.array ?? []).map(\.text).first { $0.hasPrefix(p.name + ":") } }
+    func save() { try? model.store.setKV("social_cfg", cfg.json) }
     @MainActor func bskyLogin() async {
         let id = bskyId.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "@", with: "")
         Keychain.set("bsky_id", id); Keychain.set("bsky_pw", bskyPw.trimmingCharacters(in: .whitespaces)); Keychain.set("bsky_jwt", "")
         bskyMsg = "جارٍ الدخول…"
         let (s, e) = await Bluesky.session(fresh: true)
-        if s != nil { bskyMsg = "✓ تم الدخول"; bskyPw = "" } else { bskyMsg = e ?? "تعذّر الدخول"; Bluesky.logout() }
-        await refreshStatus()
+        if s != nil { bskyMsg = "✓ تم الدخول"; bskyPw = ""; signed = true } else { bskyMsg = e ?? "تعذّر الدخول"; Bluesky.logout(); signed = false }
     }
-    @MainActor func refreshStatus() async { for p in SocialPlatform.allCases { signed[p] = await SocialSession.signedIn(p) } }
+}
+
+/// حسابات ممثلاتك المعروفة: بحث وتصفية بالمنصة وعدد المقاطع.
+struct SocialHandlesView: View {
+    @Environment(AppModel.self) private var model
+    @State private var q = ""
+    @State private var only: SocialPlatform?
+
+    struct Row: Identifiable { let id: String; let pid: String; let name: String; let platform: SocialPlatform; let handle: String; let clips: Int }
+
+    var rows: [Row] {
+        let cache = model.store.kv("social_cache")?.object ?? [:]
+        let nq = norm(q)
+        return model.performers.filter { !$0.isMinor && (nq.isEmpty || norm($0.name).contains(nq)) }
+            .sorted { $0.fav != $1.fav ? $0.fav : $0.rating > $1.rating }.flatMap { p in
+                let clips = (cache[p.id]?.array ?? []).compactMap(SocialClip.init)
+                return socialHandles(p).filter { only == nil || $0.0 == only }.map { h in
+                    Row(id: "\(p.id):\(h.0.rawValue):\(h.1)", pid: p.id, name: p.name, platform: h.0, handle: h.1,
+                        clips: clips.filter { $0.platform == h.0 && $0.handle.lowercased() == h.1.lowercased() }.count)
+                }
+            }
+    }
+
+    var body: some View {
+        let all = model.performers.filter { !$0.isMinor }
+        let r = rows
+        List {
+            Section {
+                Picker("المنصة", selection: $only) {
+                    Text("الكل").tag(SocialPlatform?.none)
+                    ForEach(SocialPlatform.allCases) { p in Text(p.name).tag(Optional(p)) }
+                }
+                Text("الممثلات \(all.count) · لها حساب \(Set(r.map(\.pid)).count) · مربوطة بالمصادر \(all.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count)")
+                    .font(Theme.font(12)).foregroundStyle(Theme.muted)
+            } footer: { Text("«تحديث الآن» يبحث عن حساباتهن في StashDB وThePornDB (حتى 60 ممثلة في كل مرة). تقدر تضيف حسابًا بنفسك من ملفها ← تعديل ← الحسابات.") }
+            Section {
+                if r.isEmpty { Text("لا حسابات").foregroundStyle(Theme.muted) }
+                ForEach(r) { row in
+                    NavigationLink(value: Route.performer(row.pid)) {
+                        HStack(spacing: 12) {
+                            if let p = model.performer(row.pid) { Avatar(p: p, size: 38).overlay(alignment: .bottomTrailing) { PlatformBadge(p: row.platform, size: 15).offset(x: 2, y: 2) } }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.name).font(Theme.font(14.5, .semibold))
+                                Text("@\(row.handle)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                            }
+                            Spacer()
+                            Text(row.clips > 0 ? "\(row.clips)" : "—").font(Theme.font(13, .semibold)).foregroundStyle(row.clips > 0 ? .primary : Theme.muted)
+                        }
+                    }
+                }
+            }
+        }
+        .searchable(text: $q, prompt: "ابحث باسم الممثلة")
+        .navigationTitle("حسابات ممثلاتك").navigationBarTitleDisplayMode(.inline)
+    }
 }

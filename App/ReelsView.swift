@@ -81,6 +81,10 @@ final class ReelsState {
     private var probing = Set<String>()
     /// مرشحات الاكتشاف الظاهرة في المقاطع (معرّف الممثلة المؤقت ⇒ المرشحة).
     var candById: [String: RecCand] = [:]
+    /// تفاصيل مقاطع «الحسابات» (المنصة، صاحب الحساب، الشعبية، الوقت) — للواجهة.
+    var socialMeta: [String: SocialClip] = [:]
+    /// صاحب المقطع ممثلة من مكتبتك؟
+    var socialInLib = Set<String>()
 
     /// إعلانات مرشحات الاكتشاف (تطابق 70٪+) من ThePornDB — ذاكرة 3 أيام. بوابة +18 قبل أي طلب.
     @MainActor func candidateReels(_ m: AppModel) async -> [Reel] {
@@ -284,22 +288,24 @@ final class ReelsState {
         var out: [Reel] = []
         for r in rankSocial(cands, sig: m.reelSig, now: now, seed: seed) {
             let c = r.cand.clip
+            socialMeta[c.key] = c
+            if r.cand.inLibrary { socialInLib.insert(c.key) }
             var g = FavCore.WorkGroup(key: c.key)
             g.t = c.text.isEmpty ? (c.name.isEmpty ? "@\(c.handle)" : c.name) : String(c.text.prefix(160))
             g.p = c.poster; g.tr = c.video; g.u = c.link; g.d = c.day; g.y = String(c.day.prefix(4))
             g.du = max(1, Int((c.dur / 60).rounded(.up))); g.who = [who[c.key]!]
             if let f = focus, !reelFocusMatch(g, kind: f.0, value: f.1) { continue }
-            let pop = c.likes >= 1000 ? " · ♥ \(c.likes >= 1_000_000 ? "\(c.likes / 1_000_000)M" : "\(c.likes / 1000)K")" : ""
-            out.append(Reel(g: g, url: c.video, why: r.why + pop, explore: r.why == "مقترح لك", src: "\(c.platform.name) · @\(c.handle)"))
+            out.append(Reel(g: g, url: c.video, why: r.why, explore: r.why == "مقترح لك", src: "\(c.platform.name) · @\(c.handle)"))
         }
         return out
     }
 
     /// يضيف لنهاية الخلاصة ما جدّ (بدون إعادة ترتيب ما أمامك) — مثل التمرير اللانهائي.
-    @MainActor func appendSocial(_ m: AppModel, focus: (String, String)?, seed: UInt64) {
+    @discardableResult @MainActor func appendSocial(_ m: AppModel, focus: (String, String)?, seed: UInt64) -> Int {
         let have = Set(feed.map(\.id))
         let add = socialReels(m, focus: focus, seed: seed).filter { !have.contains($0.id) && m.reelSig.clips[$0.g.key]?["n"] == nil }
         if !add.isEmpty { feed += add }
+        return add.count
     }
 
     func markBlocked(_ m: AppModel, _ url: String, _ why: String) {
@@ -320,6 +326,9 @@ struct ReelsView: View {
     @State private var favs = false
     @State private var social = false
     @State private var lastMore = Date.distantPast
+    @State private var socialShow = "all"
+    @State private var socialStatus: [SocialPlatform: Bool] = [:]
+    @State private var pill: String?
     @State private var focus: (String, String, String)?
     @State private var cur: String?
     @State private var muted = false
@@ -333,7 +342,11 @@ struct ReelsView: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
-            if st.visible.isEmpty {
+            if st.visible.isEmpty && social && !st.loading {
+                SocialEmptyState(msg: st.msg, status: socialStatus, loading: st.loading) {
+                    Task { st.loading = true; st.msg = "جلب الجديد…"; _ = await model.refreshSocialFeed(force: true); await rebuild() }
+                }.padding(.top, 60)
+            } else if st.visible.isEmpty {
                 VStack(spacing: 12) {
                     if st.loading { ProgressView() }
                     Text(st.msg.isEmpty ? "تجهيز المقاطع…" : st.msg).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).padding()
@@ -366,7 +379,7 @@ struct ReelsView: View {
                     if social, let c, let i = st.visible.firstIndex(where: { $0.id == c }), i >= st.visible.count - 4,
                        Date().timeIntervalSince(lastMore) > 120 {
                         lastMore = Date()
-                        Task { _ = await model.refreshSocialFeed(force: true); seed &+= 1; st.appendSocial(model, focus: focus.map { ($0.0, $0.1) }, seed: seed) }
+                        Task { _ = await model.refreshSocialFeed(force: true); seed &+= 1; showPill(st.appendSocial(model, focus: focus.map { ($0.0, $0.1) }, seed: seed)) }
                     }
                 }
             }
@@ -406,6 +419,18 @@ struct ReelsView: View {
                     NavigationLink(value: Route.network) { Text("الشبكة والمقاطع") }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(.white).padding(10) }
             }
+            if social && focus == nil {
+                SocialPlatformChips(selected: socialShow) { v in
+                    socialShow = v
+                    var c = SocialCfg(model.store.kv("social_cfg")); c.show = v; try? model.store.setKV("social_cfg", c.json)
+                    Task { await rebuild() }
+                }.padding(.top, 2)
+            }
+            if let p = pill {
+                Text(p).font(Theme.font(13, .semibold)).foregroundStyle(.black)
+                    .padding(.horizontal, 14).padding(.vertical, 7).background(.white, in: Capsule()).shadow(radius: 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
             if let f = focus { Button { focus = nil; Task { await rebuild() } } label: { Label(f.2, systemImage: "xmark.circle.fill").font(Theme.font(13)).padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule()) } }
             if !st.msg.isEmpty && !st.visible.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(.white.opacity(0.8)).padding(8).background(.black.opacity(0.5), in: Capsule()) }
         }.padding(.top, 44).padding(.horizontal, 8)
@@ -417,9 +442,16 @@ struct ReelsView: View {
     /// تبويب «الحسابات»: إن مرّ 30 دقيقة على آخر جلب يُجلب الجديد ثم تُعاد الخلاصة.
     func refreshSocialIfStale() async {
         guard social else { return }
+        socialShow = SocialCfg(model.store.kv("social_cfg")).show
+        for p in SocialPlatform.allCases { socialStatus[p] = await SocialSession.signedIn(p) }
         let r = await model.refreshSocialFeed()
         guard social, !r.isEmpty else { return }
-        if st.visible.isEmpty { await rebuild() } else { st.appendSocial(model, focus: focus.map { ($0.0, $0.1) }, seed: seed) }
+        if st.visible.isEmpty { await rebuild() } else { showPill(st.appendSocial(model, focus: focus.map { ($0.0, $0.1) }, seed: seed)) }
+    }
+    func showPill(_ n: Int) {
+        guard n > 0 else { return }
+        withAnimation(.spring) { pill = "وصل \(n) مقطع جديد" }
+        Task { try? await Task.sleep(nanoseconds: 2_800_000_000); withAnimation { pill = nil } }
     }
     /// مقاس الشاشة الكامل (ثابت) — يمنع تكبير الفيديو أو قفزه حين تختفي الأشرطة.
     var screen: CGSize { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.size ?? CGSize(width: 390, height: 844) }
@@ -447,6 +479,8 @@ struct ReelPage: View {
     @State private var tokens: [NSObjectProtocol] = []
     @State private var preparing: Task<Void, Never>?
     @State private var failed = ""
+    @State private var prog: Double = 0
+    @State private var expanded = false
 
     var g: FavCore.WorkGroup { reel.g }
     var liked: Bool { model.reelSig.clips[g.key]?["l"] == 1 }
@@ -457,11 +491,21 @@ struct ReelPage: View {
             Color.black
             if !g.p.isEmpty { PhotoView(ref: g.p).blur(radius: 30).opacity(0.45) }
             if g.key.hasPrefix("emb:") { if active { EmbedWeb(url: reel.url).padding(.vertical, 90) } }
-            else if let player { PlayerLayerView(player: player, fill: false).allowsHitTesting(false) } else if failed.isEmpty { ProgressView().tint(.white) }
+            else if let player { PlayerLayerView(player: player, fill: false).allowsHitTesting(false) }
+            else if failed.isEmpty {
+                ZStack {
+                    if g.key.hasPrefix("soc:") && !g.p.isEmpty { PhotoView(ref: g.p, fit: true).allowsHitTesting(false) }   // الصورة فورًا بدل الانتظار
+                    ProgressView().tint(.white)
+                }
+            }
             if !failed.isEmpty { Text("تعذّر تشغيل هذا المقطع — ننتقل للتالي").font(Theme.font(13)).foregroundStyle(.white.opacity(0.7)).padding().multilineTextAlignment(.center) }
             if paused { Image(systemName: "play.fill").font(.system(size: 60)).foregroundStyle(.white.opacity(0.7)) }
             ForEach(hearts) { h in Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(Theme.rose).position(h.at).transition(.scale.combined(with: .opacity)) }
-            if !clean { overlay }
+            if !clean { if let c = st.socialMeta[g.key] { socialOverlay(c) } else { overlay } }
+            if player != nil && !g.key.hasPrefix("emb:") {   // شريط التقدم
+                VStack { Spacer(); GeometryReader { geo in Capsule().fill(.white.opacity(0.85)).frame(width: geo.size.width * min(1, max(0, prog)), height: 2.5) }
+                    .frame(height: 2.5).background(.white.opacity(0.15)).padding(.bottom, 34) }.allowsHitTesting(false)
+            }
         }
         .contentShape(Rectangle())
         .gesture(SpatialTapGesture(count: 2).onEnded { v in like(at: v.location) }.exclusively(before: TapGesture().onEnded { togglePause() }))
@@ -539,6 +583,8 @@ struct ReelPage: View {
     }
     func tick(_ t: CMTime, _ p: AVPlayer) {
         if p.currentItem?.status == .failed { fail(p.currentItem?.error?.localizedDescription ?? "") }
+        let total = reel.len > 0 ? Double(reel.len) : (p.currentItem?.duration.seconds ?? 0)
+        if total.isFinite && total > 0 { prog = (t.seconds - Double(reel.start)) / total }
         if reel.len > 0 && t.seconds >= Double(reel.start + reel.len) { loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
     }
     func fail(_ why: String) {
@@ -600,6 +646,69 @@ struct ReelPage: View {
         }
         guard let cur = model.performer(p.id) else { return }
         if model.save(cur.with(["fav": true])) { model.reelSig = recordAction(model.reelSig, g, "follow"); model.saveReelSig(); model.toast = "أُضيفت \(p.name) لمفضلاتك" }
+    }
+}
+
+// MARK: واجهة مقاطع «الحسابات» — على نمط الريلز: صاحب الحساب والمنصة، الوصف القابل للتوسيع، الشعبية، وأزرار جانبية.
+extension ReelPage {
+    @ViewBuilder func socialOverlay(_ c: SocialClip) -> some View {
+        let who = g.who.first
+        let inLib = st.socialInLib.contains(g.key)
+        VStack {
+            Spacer()
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    // صاحب الحساب
+                    HStack(spacing: 10) {
+                        ZStack(alignment: .bottomTrailing) {
+                            Button { openProfile() } label: {
+                                Group { if let who, !who.cover.isEmpty { Avatar(p: who, size: 42) } else { PlatformBadge(p: c.platform, size: 42) } }
+                                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                            }.buttonStyle(.plain)
+                            PlatformBadge(p: c.platform, size: 17).offset(x: 3, y: 3)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 6) {
+                                Text(inLib ? (who?.name ?? c.handle) : (c.name.isEmpty ? "@\(c.handle)" : c.name)).font(Theme.font(15.5, .bold)).lineLimit(1)
+                                if inLib { Image(systemName: "checkmark.seal.fill").font(.system(size: 12)).foregroundStyle(Theme.gold) }
+                                if c.following == true { Text("تتابعه").font(Theme.font(10.5, .semibold)).padding(.horizontal, 6).padding(.vertical, 1.5).background(.white.opacity(0.18), in: Capsule()) }
+                            }
+                            Text(["@\(c.handle)", agoText(c.ts)].filter { $0 != "@" && !$0.isEmpty }.joined(separator: " · "))
+                                .font(Theme.font(12)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                        }
+                        .onTapGesture { if let who { onFocus("pf", who.id, inLib ? who.name : "@\(c.handle)") } }
+                    }
+                    // الوصف
+                    if !c.text.isEmpty {
+                        Text(c.text).font(Theme.font(13.5)).lineLimit(expanded ? 8 : 2)
+                            .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { expanded.toggle() } }
+                    }
+                    // السبب والشعبية
+                    HStack(spacing: 6) {
+                        Text(reel.why).font(Theme.font(11.5, .semibold)).padding(.horizontal, 8).padding(.vertical, 3)
+                            .background((reel.explore ? Theme.rose : c.platform.tint).opacity(0.22), in: Capsule())
+                            .foregroundStyle(reel.explore ? Theme.rose : .white)
+                        if c.views > 0 { Label(compactNum(c.views), systemImage: "play.fill").font(Theme.font(11.5)).foregroundStyle(.white.opacity(0.75)) }
+                    }
+                }
+                .foregroundStyle(.white)
+                Spacer(minLength: 8)
+                VStack(spacing: 20) {
+                    if who != nil && (st.candById[who!.id] != nil || (model.performer(who!.id).map { !$0.fav } ?? false)) {
+                        side("plus.circle.fill", Theme.rose, "مفضلة") { follow(who!) }
+                    }
+                    side(liked ? "heart.fill" : "heart", liked ? Theme.rose : .white, c.likes > 0 ? compactNum(c.likes + (liked ? 1 : 0)) : "إعجاب") { toggleLike() }
+                    side(saved ? "bookmark.fill" : "bookmark", saved ? Theme.gold : .white, "حفظ") { model.reelSig = toggleSave(model.reelSig, g); model.saveReelSig() }
+                    if let u = URL(string: c.link) {
+                        ShareLink(item: u) { sideLabel("paperplane", .white, "مشاركة") }
+                        side("arrow.up.forward.app", .white, c.platform.name) { player?.pause(); openURL(u) }
+                    }
+                    side("ellipsis", .white, "") { onMenu() }
+                }
+            }
+            .padding(.horizontal, 16).padding(.bottom, 50)
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
+        }
     }
 }
 
