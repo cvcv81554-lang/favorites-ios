@@ -59,7 +59,7 @@ public func socialScore(_ c: SocialCandidate, sig: ReelSignals, now: Double) -> 
 }
 
 /// الخلاصة: ما لم تره أولًا (مرتبًا)، ثم ما رأيته (حتى لا تفرغ)، مع:
-/// • تنويع الكُتّاب: كل مقطع إضافي لنفس الحساب يخسر 0.8، ولا يتكرر حساب ضمن آخر 3.
+/// • تنويع الكُتّاب: كل مقطع إضافي لنفس الحساب يخسر 0.5، ولا يتتالى نفس الحساب، ويتأخر إن ظهر ضمن آخر 3.
 /// • توازن داخل/خارج الشبكة ~50/50 (حين يوجد الاثنان).
 /// • استكشاف ~15٪: مقطع لم تره من خارج القمة (يتغير مع [seed] عند كل تحديث).
 public func rankSocial(_ cands: [SocialCandidate], sig: ReelSignals, now: Double = Date().timeIntervalSince1970, seed: UInt64 = 0, n: Int = 400,
@@ -79,14 +79,14 @@ public func rankSocial(_ cands: [SocialCandidate], sig: ReelSignals, now: Double
             var pickIdx: Int?
             if out.count >= 2 && rng.unit() < explore && rest.count > 6 {          // استكشاف
                 let i = 3 + Int(rng.unit() * Double(min(rest.count - 3, 40)))
-                if !recent.contains(rest[i].cand.whoId) { pickIdx = i }
+                if recent.last != rest[i].cand.whoId { pickIdx = i }
             }
             if pickIdx == nil {
                 let wantIn: Bool? = bothNets ? (inNet <= outNet) : nil
                 var best = -Double.infinity
                 for (i, r) in rest.prefix(60).enumerated() {
-                    var eff = r.score - 0.8 * Double(perAuthor[r.cand.whoId] ?? 0)
-                    if recent.contains(r.cand.whoId) { eff -= 5 }
+                    var eff = r.score - 0.5 * Double(perAuthor[r.cand.whoId] ?? 0)
+                    if recent.last == r.cand.whoId { eff -= 5 } else if recent.contains(r.cand.whoId) { eff -= 1 }
                     if let w = wantIn, (r.cand.clip.following == true) != w { eff -= 0.6 }
                     if eff > best { best = eff; pickIdx = i }
                 }
