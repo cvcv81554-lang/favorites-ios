@@ -208,14 +208,37 @@ final class ReelsState {
                 return r.variant(full: true, src: "\(src) · فيديو كامل")
             }
         }
-        feed = weave(weave(trailers, server), embeds, bPerA: 1)
+        // مقاطع حسابات مفضلاتك في X وانستقرام (الأحدث يتقدم) — منتهية الروابط تُستبعد
+        var social: [Reel] = []
+        if SocialCfg(m.store.kv("social_cfg")).on {
+            let cache = m.store.kv("social_cache")?.object ?? [:]
+            let now = Date().timeIntervalSince1970
+            var groups: [FavCore.WorkGroup] = [], clipOf: [String: SocialClip] = [:]
+            for p in m.performers where !p.isMinor {
+                for v in cache[p.id]?.array ?? [] {
+                    guard let c = SocialClip(v), clipAlive(c, now: now) else { continue }
+                    var g = FavCore.WorkGroup(key: c.key)
+                    g.t = c.text.isEmpty ? "@\(c.handle)" : String(c.text.prefix(160)); g.p = c.poster; g.tr = c.video; g.u = c.link
+                    g.d = c.day; g.y = String(c.day.prefix(4)); g.du = max(1, Int((c.dur / 60).rounded(.up))); g.who = [p]
+                    groups.append(g); clipOf[c.key] = c
+                }
+            }
+            social = rankReels(groups.filter(inFocus), taste, m.reelSig, favsOnly: fav, seed: seed, n: 150,
+                               playable: { u in hostUsable(self.hosts, u) && qualityOk(self.quality, u, hqOnly: self.cfg.hqOnly) }).map { r in
+                guard let c = clipOf[r.g.key] else { return r }
+                let days = Int((now - c.ts) / 86400)
+                let why = c.ts <= 0 ? "من حسابها" : days < 1 ? "جديد اليوم من حسابها" : days < 30 ? "من حسابها · قبل \(days) يوم" : "من حسابها"
+                return Reel(g: r.g, url: r.url, why: why, explore: r.explore, src: "\(c.platform.name) · @\(c.handle)")
+            }
+        }
+        feed = weave(weave(weave(trailers, server), embeds, bPerA: 1), social, bPerA: 1)
         bad = []; good = []; alt = [:]
         msg = "فحص المقاطع…"
         await probeAhead(m, from: nil, n: 8)
         let now = Date().timeIntervalSince1970 * 1000
         let blocked = hosts.filter { $0.value["ok"]?.bool == false && !hostStale($0.value.object, now: now) }.map(\.key).sorted()
         let blockedNote = blocked.isEmpty ? "" : "\n\(blocked.count) مصدر محجوب على شبكتك الحالية (\(blocked.prefix(3).joined(separator: "، "))) — يُعاد فحصها تلقائيًا عند تغيّر الشبكة أو بعد 6 ساعات."
-        msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash." + blockedNote : ""
+        msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash، أو سجّل الدخول في «مقاطع حسابات X وانستقرام»." + blockedNote : ""
         // تبويب «لك»: إعلانات مرشحات تطابق ذوقك تُدمج بعد أول المقاطع (واحد كل 5)
         if !favs && focus == nil {
             Task { @MainActor in
@@ -307,6 +330,7 @@ struct ReelsView: View {
                     Button(st.cfg.auto ? "إيقاف التمرير التلقائي" : "تمرير تلقائي") { st.cfg.auto.toggle(); try? model.store.setKV("reels_cfg", st.cfg.json) }
                     Button("الوضع النظيف") { clean = true }
                     NavigationLink(value: Route.stash) { Text("مكتبة Stash") }
+                    NavigationLink(value: Route.social) { Text("مقاطع حسابات X وانستقرام") }
                     NavigationLink(value: Route.network) { Text("الشبكة والمقاطع") }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(.white).padding(10) }
             }
@@ -330,6 +354,7 @@ struct ReelsView: View {
 /// صفحة مقطع: مشغّل Apple (AVPlayer)، نقرة = إيقاف، نقرتان = ♥ مكان الإصبع، سحب لليسار = ملفها، ضغط مطوّل = القائمة.
 struct ReelPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
     let reel: Reel; let active: Bool; let muted: Bool; let speed: Float; let clean: Bool; let st: ReelsState
     let onEnd: () -> Void; let onMenu: () -> Void; let onFull: () -> Void; let onFocus: (String, String, String) -> Void
     var onFail: () -> Void = {}
@@ -387,6 +412,7 @@ struct ReelPage: View {
                     side(liked ? "heart.fill" : "heart", liked ? Theme.rose : .white, "إعجاب") { toggleLike() }
                     side(saved ? "bookmark.fill" : "bookmark", saved ? Theme.gold : .white, "حفظ") { model.reelSig = toggleSave(model.reelSig, g); model.saveReelSig() }
                     if reel.len > 0 || reel.full { side("play.rectangle.fill", Theme.gold, "كاملًا") { model.reelSig = recordAction(model.reelSig, g, "full"); model.saveReelSig(); player?.pause(); onFull() } }
+                    else if g.key.hasPrefix("soc:"), let u = URL(string: g.u) { side("arrow.up.forward.app", .white, "المنشور") { player?.pause(); openURL(u) } }
                     else if !g.key.hasPrefix("stash:") && !g.key.hasPrefix("emb:") && !g.key.hasPrefix("cand:") { NavigationLink(value: Route.work(g.key)) { sideLabel("note.text", .white, "العمل") } }
                 }
             }

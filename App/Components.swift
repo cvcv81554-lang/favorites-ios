@@ -166,7 +166,7 @@ struct StatTile: View {
 enum Route: Hashable {
     case performer(String), work(String), candidate(RecCand), studio(String), tag(String)
     case journal, stats, tools, find, reels, network, stash, missing(String?), faces, facesAlbum(String), intelligence, sources(String?), link(String)
-    case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap
+    case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social
 }
 
 /// وجهات التنقل الموحدة.
@@ -189,6 +189,7 @@ struct RouteDestinations: ViewModifier {
             case .cohorts: CohortsView()
             case .journey: JourneyView()
             case .recap: MonthRecapView()
+            case .social: SocialAccountsView()
             case .tags: TagsBrowseView()
             case .myStudios: MyStudiosView()
             case .appearance: AppearanceView()

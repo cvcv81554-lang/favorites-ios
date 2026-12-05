@@ -297,14 +297,7 @@ struct PerformerScreen: View {
         guard !p.stashIds.isEmpty || !p.pdbIds.isEmpty else { return }
         let now = Date().timeIntervalSince1970
         if let t = p.raw["linksAt"]?.number, now - t < 14 * 86400 { return }
-        let s: JSONObject? = p.stashIds.first != nil ? await StashDB.performerLinks(p.stashIds[0]) : nil
-        let tp: JSONObject? = p.pdbIds.first != nil ? (try? await TPDB.performer(p.pdbIds[0])) ?? nil : nil
-        if let tp, !adultOk(["birth": tpdbAsStash(tp)["birth_date"] ?? .null]) { return }   // بوابة +18
-        var ch: JSONObject = ["linksAt": .double(now)]
-        let links = officialLinks(stash: s, tpdb: tp)
-        if !links.isEmpty { ch["links"] = .array(links.map { .object($0) }) }
-        if let bio = tp?["bio"]?.text, !bio.isEmpty, (p.raw["bio"]?.text ?? "").isEmpty { ch["bio"] = .string(String(bio.prefix(3000))) }
-        if let cur = model.performer(p.id) { model.save(cur.with(ch, touch: false)) }
+        await model.fetchLinks(p)
     }
 
     func extrasCard(_ p: Performer) -> some View {

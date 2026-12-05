@@ -150,6 +150,12 @@ extension AppModel {
         if now - discover.at > 12 * 3600, !Keychain.get(APIKeyName.stash.rawValue).isEmpty, !discover.loading {
             await discover.refresh(self)
         }
+        // مقاطع حسابات مفضلاتك (X وانستقرام): مرة كل ساعة على الأكثر، وكل حساب كل 6 ساعات
+        if SocialCfg(store.kv("social_cfg")).on, now - (store.kv("social_at")?.number ?? 0) > 3600 {
+            try? store.setKV("social_at", .double(now))
+            let m = await refreshSocial()
+            if (store.kv("social_status")?["n"]?.int ?? 0) > 0 && m.contains("مقطع جديد") { toast = "مقاطع حسابات مفضلاتك: \(m)" }
+        }
     }
 }
 
