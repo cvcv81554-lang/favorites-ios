@@ -23,6 +23,14 @@ final class SocialTests: XCTestCase {
               {"type":"animated_gif","video_info":{"variants":[{"bitrate":0,"content_type":"video/mp4","url":"https://video.twimg.com/g.mp4"}]}}]}}}}}}}}
       ]},
       {"type":"TimelineAddEntries","entries":[
+        {"entryId":"promoted-tweet-444","content":{"itemContent":{"promotedMetadata":{"advertiser_results":{}},"tweet_results":{"result":{"rest_id":"444",
+          "core":{"user_results":{"result":{"legacy":{"screen_name":"AdBrand"}}}},
+          "legacy":{"created_at":"Mon Nov 30 11:00:00 +0000 2026","full_text":"buy","id_str":"444",
+            "extended_entities":{"media":[{"type":"video","video_info":{"variants":[{"bitrate":1,"content_type":"video/mp4","url":"https://video.twimg.com/444.mp4"}]}}]}}}}}}},
+        {"entryId":"tweet-555","content":{"itemContent":{"tweet_results":{"result":{"rest_id":"555",
+          "core":{"user_results":{"result":{"legacy":{"screen_name":"Reposter"}}}},
+          "legacy":{"created_at":"Mon Nov 30 12:00:00 +0000 2026","full_text":"RT","id_str":"555","retweeted_status_result":{},
+            "extended_entities":{"media":[{"type":"video","video_info":{"variants":[{"bitrate":1,"content_type":"video/mp4","url":"https://video.twimg.com/111/720x1280/b.mp4"}]}}]}}}}}}},
         {"entryId":"tweet-333","content":{"itemContent":{"tweet_results":{"result":{"rest_id":"333",
           "core":{"user_results":{"result":{"legacy":{"screen_name":"SomeoneElse"}}}},
           "legacy":{"created_at":"Mon Nov 30 10:00:00 +0000 2026","full_text":"not hers","id_str":"333",
@@ -41,6 +49,8 @@ final class SocialTests: XCTestCase {
                           {"url":"https://scontent.cdninstagram.com/v_hi.mp4?oe=7FFFFFFF","width":720,"height":1280}]}}},
       {"node":{"media":{"code":"OTHER1","product_type":"clips","taken_at":1764600000,"user":{"username":"another.one"},
         "video_versions":[{"url":"https://scontent.cdninstagram.com/o.mp4","width":720,"height":1280}]}}},
+      {"node":{"media":{"code":"AD1","product_type":"clips","taken_at":1764650000,"ad_id":"777","user":{"username":"jane.doe"},
+        "video_versions":[{"url":"https://scontent.cdninstagram.com/ad.mp4","width":720,"height":1280}]}}},
       {"node":{"media":{"code":"PHOTO1","taken_at":1764500000,"user":{"username":"jane.doe"},"caption":null,"video_versions":null}}}
     ]}}}
     """
@@ -56,6 +66,18 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(c[0].dur, 15.5, accuracy: 0.01)
         XCTAssertEqual(c[0].h, 1280)
         XCTAssertEqual(c[0].poster, "https://pbs.twimg.com/thumb/111.jpg")
+    }
+
+    func testFeedsAllAccountsNoAds() {
+        let x = parseXMedia(Data(xJSON.utf8), handle: nil)
+        XCTAssertEqual(Set(x.map(\.key)), ["soc:x:111", "soc:x:333"], "الرئيسية: كل الحسابات، بلا إعلان مموّل ولا إعادة نشر")
+        XCTAssertEqual(x.first { $0.key == "soc:x:333" }?.handle, "SomeoneElse")
+        XCTAssertEqual(x.first { $0.key == "soc:x:333" }?.link, "https://x.com/SomeoneElse/status/333")
+        let ig = parseIGMedia(Data(igJSON.utf8), handle: nil)
+        XCTAssertEqual(Set(ig.map(\.key)), ["soc:ig:ABC123", "soc:ig:OTHER1"], "الإعلان يُستبعد")
+        let o = socialOrder([SocialClip(key: "1", platform: .x, handle: "a", video: "v1", ts: 30), SocialClip(key: "2", platform: .x, handle: "a", video: "v2", ts: 20),
+                             SocialClip(key: "3", platform: .ig, handle: "b", video: "v3", ts: 10)])
+        XCTAssertEqual(o.map(\.key), ["1", "3", "2"], "الأحدث أولًا بلا تتالي نفس الحساب")
     }
 
     func testParseIG() {
@@ -135,7 +157,7 @@ final class SocialTests: XCTestCase {
         let c = Performer(["id": "c", "name": "C", "fav": false, "accounts": [["p": "x", "v": "ccc"]]])
         let minor = Performer(["id": "m", "name": "M", "fav": true, "birth": "2015-01-01", "accounts": [["p": "x", "v": "mmm"]]])
         let q = socialQueue([a, b, c, minor], checked: ["x:aaa": now - 7 * 3600, "x:bbb": now - 3600], platforms: [.x, .ig], now: now)
-        XCTAssertEqual(q.map(\.stateKey), ["ig:bbb.ig", "x:aaa"], "غير المفضلة والقاصر لا يُفحصان؛ المفحوص قبل ساعة ينتظر؛ الذي لم يُفحص قط أولًا")
+        XCTAssertEqual(q.map(\.stateKey), ["ig:bbb.ig", "x:ccc", "x:aaa"], "كل المكتبة عدا القاصر؛ المفحوص قبل ساعة ينتظر؛ لم يُفحص قط أولًا والمفضلة قبل غيرها")
         XCTAssertEqual(socialQueue([a, b], checked: [:], platforms: [.x], now: now).map(\.handle), ["bbb", "aaa"], "الأعلى تقييمًا أولًا")
         XCTAssertEqual(socialQueue([a, b], checked: [:], platforms: [.x], now: now, limit: 1).count, 1)
     }

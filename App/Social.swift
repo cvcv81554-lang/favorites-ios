@@ -106,30 +106,52 @@ struct SocialCfg {
         (win.first { $0.isKeyWindow } ?? win.first)?.addSubview(w)
     }
 
-    /// يفتح صفحة الحساب وينتظر ردود الفيديو (حتى ~14 ث)، ويمرر مرة لجلب دفعة ثانية.
-    /// wall = الصفحة طلبت تسجيل الدخول (الجلسة انتهت).
-    func fetch(_ t: SocialTarget) async -> (clips: [SocialClip], wall: Bool) {
+    /// يمرر الصفحة وكل حاوية قابلة للتمرير (الريلز تمرَّر داخل حاوية لا النافذة).
+    static let scroll = "(function(){window.scrollBy(0,4000);document.querySelectorAll('div').forEach(function(e){if(e.scrollHeight>e.clientHeight+200){var o=getComputedStyle(e).overflowY;if(o=='auto'||o=='scroll'){e.scrollTop+=4000}}});return 0})()"
+    static func tab(_ i: Int) -> String { "(function(){var t=document.querySelectorAll('[role=\"tab\"]');if(t.length>\(i)){t[\(i)].click()}return t.length})()" }
+
+    /// يفتح [url] وينتظر أول ردود فيها فيديو (حتى ~14 ث)، ثم ينفذ [steps] بالترتيب (3 ث بعد كل خطوة).
+    /// [handle] = nil ⇒ كل الحسابات (الرئيسية والمقترح). wall = الصفحة طلبت تسجيل الدخول.
+    func capture(_ url: URL, platform: SocialPlatform, handle: String?, steps: [String]) async -> (clips: [SocialClip], wall: Bool) {
         sink.texts = []; sink.bytes = 0; loaded = false; navFailed = false
-        web.load(URLRequest(url: t.platform.mediaPage(t.handle)))
+        web.load(URLRequest(url: url))
         let start = Date()
-        var firstHit: Date?, scrolled = false
         while Date().timeIntervalSince(start) < 14 {
             try? await Task.sleep(nanoseconds: 400_000_000)
-            if navFailed { break }
-            if firstHit == nil && !sink.texts.isEmpty { firstHit = Date() }
-            if let f = firstHit {
-                let since = Date().timeIntervalSince(f)
-                if !scrolled && since > 1.5 { scrolled = true; _ = try? await web.evaluateJavaScript("window.scrollTo(0, document.body.scrollHeight); 0") }
-                if since > 4.5 { break }
-            } else if loaded && Date().timeIntervalSince(start) > 9 { break }
+            if navFailed || !sink.texts.isEmpty { break }
+            if loaded && Date().timeIntervalSince(start) > 9 { break }
         }
-        if t.platform == .ig, let arr = try? await web.evaluateJavaScript(Self.embedded) as? [String] { sink.texts += arr }
-        let url = web.url?.absoluteString ?? ""
-        let wall = url.contains("/login") || url.contains("/accounts/") || url.contains("/i/flow/")
-        let texts = sink.texts, pl = t.platform, h = t.handle
-        let clips = await Task.detached(priority: .utility) { socialClips(texts, platform: pl, handle: h) }.value
+        if !sink.texts.isEmpty {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            for js in steps {
+                _ = try? await web.evaluateJavaScript(js)
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+        }
+        if platform == .ig, let arr = try? await web.evaluateJavaScript(Self.embedded) as? [String] { sink.texts += arr }
+        let u = web.url?.absoluteString ?? ""
+        let wall = u.contains("/login") || u.contains("/accounts/") || u.contains("/i/flow/")
+        let texts = sink.texts
+        let clips = await Task.detached(priority: .utility) { socialClips(texts, platform: platform, handle: handle) }.value
         web.stopLoading()
         return (clips, wall && clips.isEmpty)
+    }
+
+    /// فيديوهات حساب واحد (صفحة الوسائط في X، الريلز في انستقرام).
+    func fetch(_ t: SocialTarget) async -> (clips: [SocialClip], wall: Bool) {
+        await capture(t.platform.mediaPage(t.handle), platform: t.platform, handle: t.handle, steps: [Self.scroll])
+    }
+
+    /// الخلاصة: من تتابعهم + ما تقترحه المنصة.
+    /// X: الرئيسية «لك» ثم «متابَعون» (ثم تُعاد كما كانت). انستقرام: الرئيسية ثم الريلز.
+    func feed(_ p: SocialPlatform) async -> (clips: [SocialClip], wall: Bool) {
+        if p == .x {
+            return await capture(URL(string: "https://x.com/home")!, platform: .x, handle: nil, steps: [Self.scroll, Self.tab(1), Self.scroll, Self.tab(0)])
+        }
+        let home = await capture(URL(string: "https://www.instagram.com/")!, platform: .ig, handle: nil, steps: [Self.scroll])
+        if home.wall { return home }
+        let reels = await capture(URL(string: "https://www.instagram.com/reels/")!, platform: .ig, handle: nil, steps: [Self.scroll, Self.scroll])
+        return (home.clips + reels.clips, reels.wall)
     }
 
     func close() {
@@ -174,6 +196,36 @@ extension AppModel {
         return !socialHandles(cur.with(ch, touch: false)).isEmpty
     }
 
+    @MainActor static var socialFeedRunning = false
+
+    /// خلاصة «الحسابات» (kv: social_feed): من تتابعهم + المقترح في X وانستقرام. مرة كل 30 دقيقة ما لم يُطلب.
+    @MainActor func refreshSocialFeed(force: Bool = false) async -> String {
+        if DemoData.enabled { return "" }
+        let cfg = SocialCfg(store.kv("social_cfg"))
+        guard cfg.on else { return "مقاطع الحسابات متوقفة" }
+        let now = Date().timeIntervalSince1970
+        guard force || now - (store.kv("social_feed_at")?.number ?? 0) > 1800 else { return "" }
+        guard !Self.socialFeedRunning else { return "الجلب يعمل الآن…" }
+        Self.socialFeedRunning = true; defer { Self.socialFeedRunning = false }
+        var platforms: [SocialPlatform] = []
+        for p in SocialPlatform.allCases where cfg.enabled(p) { if await SocialSession.signedIn(p) { platforms.append(p) } }
+        if platforms.isEmpty { return "سجّل الدخول في X أو انستقرام أولًا" }
+        try? store.setKV("social_feed_at", .double(now))
+        let fetcher = SocialFetcher()
+        var got: [SocialClip] = [], notes: [String] = []
+        for p in platforms {
+            let r = await fetcher.feed(p)
+            if r.wall { notes.append("انتهت جلستك في \(p.name) — سجّل الدخول من جديد") }
+            got += r.clips
+        }
+        fetcher.close()
+        let old = (store.kv("social_feed")?.array ?? []).compactMap(SocialClip.init)
+        let oldKeys = Set(old.map(\.key))
+        let added = got.filter { !oldKeys.contains($0.key) }.count
+        try? store.setKV("social_feed", .array(mergeClips(old, got, keep: 400, now: now).map(\.json)))
+        return ([added > 0 ? "\(added) مقطع جديد" : "لا مقاطع جديدة"] + notes).joined(separator: " · ")
+    }
+
     /// جولة جلب: روابط مفضلات بلا روابط ← الحسابات المستحقة واحدًا واحدًا (بفاصل 1.5–3.5 ث) ← حفظ.
     @MainActor func refreshSocial(manual: Bool = false, progress: ((String) -> Void)? = nil) async -> String {
         if DemoData.enabled { return "" }
@@ -184,8 +236,8 @@ extension AppModel {
 
         // مفضلات بلا حساب معروف: روابطها الرسمية (أو بحث بالاسم إن لم تكن مربوطة)، مرة كل 7 أيام
         let now0 = Date().timeIntervalSince1970
-        let need = performers.filter { $0.fav && !$0.isMinor && socialHandles($0).isEmpty && now0 - ($0.raw["socAt"]?.number ?? 0) > 7 * 86400 }
-            .sorted { $0.rating > $1.rating }.prefix(manual ? 60 : 15)
+        let need = performers.filter { !$0.isMinor && socialHandles($0).isEmpty && now0 - ($0.raw["socAt"]?.number ?? 0) > 7 * 86400 }
+            .sorted { $0.fav != $1.fav ? $0.fav : $0.rating > $1.rating }.prefix(manual ? 60 : 15)
         var found = 0, none = 0, failed = 0
         for (i, p) in need.enumerated() {
             progress?("البحث عن حسابات \(p.name) (\(i + 1)/\(need.count))…")
@@ -200,8 +252,8 @@ extension AppModel {
         var checked = (store.kv("social_checked")?.object ?? [:]).compactMapValues { $0.number }
         let queue = socialQueue(performers, checked: checked, platforms: platforms, now: now, every: manual ? 3600 : 6 * 3600, limit: manual ? 30 : 12)
         if queue.isEmpty {
-            let known = performers.contains { $0.fav && !socialHandles($0).isEmpty }
-            var m = known ? "كل الحسابات فُحصت مؤخرًا" : "لا حسابات X أو انستقرام معروفة لمفضلاتك — أضفها من «تعديل ← الحسابات»"
+            let known = performers.contains { !socialHandles($0).isEmpty }
+            var m = known ? "كل الحسابات فُحصت مؤخرًا" : "لا حسابات X أو انستقرام معروفة لممثلاتك — أضفها من «تعديل ← الحسابات»"
             if !linkNote.isEmpty { m += "\n" + linkNote }
             try? store.setKV("social_status", ["at": .double(now), "msg": .string(m)])
             return m
@@ -278,7 +330,7 @@ struct SocialAccountsView: View {
 
     var rows: [Row] {
         let cache = model.store.kv("social_cache")?.object ?? [:]
-        return model.performers.filter { $0.fav && !$0.isMinor }.sorted { $0.rating > $1.rating }.flatMap { p in
+        return model.performers.filter { !$0.isMinor }.sorted { $0.fav != $1.fav ? $0.fav : $0.rating > $1.rating }.flatMap { p in
             let clips = (cache[p.id]?.array ?? []).compactMap(SocialClip.init)
             return socialHandles(p).map { h in
                 Row(id: "\(p.id):\(h.0.rawValue):\(h.1)", name: p.name, platform: h.0, handle: h.1,
@@ -290,8 +342,8 @@ struct SocialAccountsView: View {
     var body: some View {
         List {
             Section {
-                Toggle("جلب مقاطع حسابات مفضلاتك", isOn: Binding(get: { cfg.on }, set: { cfg.on = $0; save() }))
-                Text("التطبيق يفتح صفحة حساب كل ممثلة في X وانستقرام بجلستك، في الخلفية، ويضيف فيديوهاتها لقسم «مقاطع». كل شيء من جوالك — لا خادم ولا حاسوب.")
+                Toggle("تشغيل مقاطع X وانستقرام", isOn: Binding(get: { cfg.on }, set: { cfg.on = $0; save() }))
+                Text("تبويب «الحسابات» في «مقاطع»: فيديوهات من تتابعهم وما تقترحه X وانستقرام، وفيديوهات حسابات ممثلاتك — منفصلة عن الإعلانات وباقي المصادر. يُجلب من جوالك بجلستك، لا خادم ولا حاسوب.")
                     .font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
             ForEach(SocialPlatform.allCases) { p in
@@ -304,18 +356,25 @@ struct SocialAccountsView: View {
             }
             Section("الجلب") {
                 Button(running ? "جارٍ الجلب…" : "تحديث الآن") {
-                    Task { running = true; progress = await model.refreshSocial(manual: true) { progress = $0 }; running = false }
+                    Task {
+                        running = true
+                        progress = "الرئيسية والمقترح…"
+                        let f = await model.refreshSocialFeed(force: true)
+                        let a = await model.refreshSocial(manual: true) { progress = $0 }
+                        progress = ["الخلاصة: " + f, "الحسابات: " + a].joined(separator: "\n")
+                        running = false
+                    }
                 }.disabled(running || !cfg.on)
                 if !progress.isEmpty { Text(progress).font(Theme.font(12.5)) }
                 if let st = model.store.kv("social_status"), let at = st["at"]?.number, !running {
                     Text("آخر جلب: \(Date(timeIntervalSince1970: at).formatted(date: .abbreviated, time: .shortened)) — \(st["msg"]?.text ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }
-                Text("تلقائيًا عند فتح التطبيق (مرة كل ساعة على الأكثر): كل حساب يُفحص مرة كل 6 ساعات، حتى 12 حسابًا في كل مرة، بفاصل ثوانٍ بينها كأنك تتصفح.")
+                Text("تلقائيًا: الرئيسية والمقترح كل 30 دقيقة، وحسابات ممثلاتك عند فتح التطبيق (مرة كل ساعة، كل حساب كل 6 ساعات، حتى 12 حسابًا بفاصل ثوانٍ). اسحب للأسفل في تبويب «الحسابات» للتحديث فورًا.")
                     .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }
-            Section("حسابات مفضلاتك (\(rows.count))") {
-                let favs = model.performers.filter { $0.fav && !$0.isMinor }
-                Text("المفضلات \(favs.count) · لها حساب معروف \(Set(rows.map { $0.id.split(separator: ":").first ?? "" }).count) · مربوطة بالمصادر \(favs.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count)")
+            Section("حسابات ممثلاتك (\(rows.count))") {
+                let all = model.performers.filter { !$0.isMinor }
+                Text("الممثلات \(all.count) · لها حساب معروف \(Set(rows.map { $0.id.split(separator: ":").first ?? "" }).count) · مربوطة بالمصادر \(all.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count)")
                     .font(Theme.font(12)).foregroundStyle(Theme.muted)
                 if rows.isEmpty {
                     Text("لا حسابات معروفة بعد. «تحديث الآن» يبحث عن حساباتها في StashDB وThePornDB (حتى 60 ممثلة في كل ضغطة)، أو أضفها بنفسك من ملفها ← تعديل ← الحسابات.").font(Theme.font(12.5)).foregroundStyle(Theme.muted)

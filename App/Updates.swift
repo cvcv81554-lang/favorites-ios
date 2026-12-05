@@ -151,6 +151,7 @@ extension AppModel {
             await discover.refresh(self)
         }
         // مقاطع حسابات مفضلاتك (X وانستقرام): مرة كل ساعة على الأكثر، وكل حساب كل 6 ساعات
+        _ = await refreshSocialFeed()   // الرئيسية والمقترح: كل 30 دقيقة على الأكثر
         if SocialCfg(store.kv("social_cfg")).on, now - (store.kv("social_at")?.number ?? 0) > 3600 {
             try? store.setKV("social_at", .double(now))
             let m = await refreshSocial()

@@ -91,7 +91,7 @@ struct PhotoView: View {
     @State private var failed = false
     @State private var focus: UnitPoint?
 
-    static let trustedHosts = ["theporndb.net", "metadataapi.net", "stashdb.org", "wikimedia.org", "wikipedia.org"]
+    static let trustedHosts = ["theporndb.net", "metadataapi.net", "stashdb.org", "wikimedia.org", "wikipedia.org", "twimg.com", "cdninstagram.com", "fbcdn.net"]
     static func isTrusted(_ u: URL) -> Bool {
         guard let h = u.host?.lowercased() else { return false }
         return trustedHosts.contains { h == $0 || h.hasSuffix("." + $0) }

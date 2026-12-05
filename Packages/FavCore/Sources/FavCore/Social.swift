@@ -19,11 +19,13 @@ public struct SocialClip: Sendable, Equatable {
     public var key: String, platform: SocialPlatform, handle: String
     public var video: String, poster: String, text: String, link: String
     public var ts: Double, dur: Double, w: Int, h: Int
+    /// صورة صاحب الحساب واسمه الظاهر (للحسابات خارج مكتبتك).
+    public var avatar = "", name = ""
 
     public init(key: String, platform: SocialPlatform, handle: String, video: String, poster: String = "", text: String = "", link: String = "",
-                ts: Double = 0, dur: Double = 0, w: Int = 0, h: Int = 0) {
+                ts: Double = 0, dur: Double = 0, w: Int = 0, h: Int = 0, avatar: String = "", name: String = "") {
         self.key = key; self.platform = platform; self.handle = handle; self.video = video; self.poster = poster
-        self.text = text; self.link = link; self.ts = ts; self.dur = dur; self.w = w; self.h = h
+        self.text = text; self.link = link; self.ts = ts; self.dur = dur; self.w = w; self.h = h; self.avatar = avatar; self.name = name
     }
 
     /// يوم النشر (UTC) بصيغة yyyy-MM-dd.
@@ -35,12 +37,14 @@ public struct SocialClip: Sendable, Equatable {
 
     public var json: JSONValue {
         ["k": .string(key), "pl": .string(platform.rawValue), "h": .string(handle), "u": .string(video), "p": .string(poster),
-         "t": .string(text), "l": .string(link), "ts": .double(ts), "du": .double(dur), "w": .int(Int64(w)), "ht": .int(Int64(h))]
+         "t": .string(text), "l": .string(link), "ts": .double(ts), "du": .double(dur), "w": .int(Int64(w)), "ht": .int(Int64(h)),
+         "av": .string(avatar), "an": .string(name)]
     }
     public init?(_ j: JSONValue) {
         guard let k = j["k"]?.string, let pl = SocialPlatform(rawValue: j["pl"]?.string ?? ""), let u = j["u"]?.string, !u.isEmpty else { return nil }
         self.init(key: k, platform: pl, handle: j["h"]?.text ?? "", video: u, poster: j["p"]?.text ?? "", text: j["t"]?.text ?? "", link: j["l"]?.text ?? "",
-                  ts: j["ts"]?.number ?? 0, dur: j["du"]?.number ?? 0, w: j["w"]?.int ?? 0, h: j["ht"]?.int ?? 0)
+                  ts: j["ts"]?.number ?? 0, dur: j["du"]?.number ?? 0, w: j["w"]?.int ?? 0, h: j["ht"]?.int ?? 0,
+                  avatar: j["av"]?.text ?? "", name: j["an"]?.text ?? "")
     }
 }
 
@@ -133,19 +137,29 @@ private let xDate: DateFormatter = {
     let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEE MMM dd HH:mm:ss Z yyyy"; return f
 }()
 
-/// فيديوهات حساب X من رد صفحة الحساب (أي رد GraphQL فيه تغريدات): أعلى جودة MP4 لكل فيديو.
-/// تُستبعد: الصور، الـ GIF، وتغريدات الحسابات الأخرى (إعادة النشر والاقتباس).
-public func parseXMedia(_ data: Data, handle: String) -> [SocialClip] {
+/// فيديوهات X من رد GraphQL (صفحة حساب أو الرئيسية): أعلى جودة MP4 لكل فيديو.
+/// [handle]: لحساب محدد تُستبعد تغريدات غيره (إعادة النشر والاقتباس)؛ nil = كل الحسابات (الرئيسية).
+/// تُستبعد دائمًا: الصور، الـ GIF، والإعلانات المموّلة.
+public func parseXMedia(_ data: Data, handle: String?) -> [SocialClip] {
     guard let root = try? JSONSerialization.jsonObject(with: data) else { return [] }
+    var promoted = Set<String>()
+    walk(root) { d in
+        guard d["promotedMetadata"] != nil, let r = d["tweet_results"] else { return }
+        walk(r) { t in if t["legacy"] != nil, let id = str(t["rest_id"]) { promoted.insert(id) } }
+    }
     var out: [SocialClip] = [], seen = Set<String>()
     walk(root) { d in
         guard let legacy = d["legacy"] as? [String: Any], let ext = legacy["extended_entities"] as? [String: Any],
               let media = ext["media"] as? [[String: Any]] else { return }
-        if let author = firstString(d["core"], key: "screen_name"), author.lowercased() != handle.lowercased() { return }
-        guard let id = str(d["rest_id"]) ?? str(legacy["id_str"]) else { return }
+        let author = firstString(d["core"], key: "screen_name") ?? handle ?? ""
+        if let handle, !author.isEmpty, author.lowercased() != handle.lowercased() { return }
+        guard let id = str(d["rest_id"]) ?? str(legacy["id_str"]), !promoted.contains(id) else { return }
+        if legacy["retweeted_status_result"] != nil { return }   // إعادة نشر: الأصل يُقرأ بمفرده
         let text = ((legacy["full_text"] as? String) ?? "").replacingOccurrences(of: #"\s*https://t\.co/\S+"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let ts = (legacy["created_at"] as? String).flatMap { xDate.date(from: $0)?.timeIntervalSince1970 } ?? 0
+        let avatar = firstString(d["core"], key: "profile_image_url_https") ?? firstString(d["core"], key: "image_url") ?? ""
+        let name = firstString(d["core"], key: "name") ?? ""
         for (i, m) in media.enumerated() where (m["type"] as? String) == "video" {
             let info = m["video_info"] as? [String: Any]
             let mp4 = ((info?["variants"] as? [[String: Any]]) ?? [])
@@ -153,11 +167,12 @@ public func parseXMedia(_ data: Data, handle: String) -> [SocialClip] {
                 .max { (num($0["bitrate"]) ?? 0) < (num($1["bitrate"]) ?? 0) }
             guard let url = mp4?["url"] as? String else { continue }
             let key = "soc:x:\(id)" + (i > 0 ? "-\(i)" : "")
-            guard seen.insert(key).inserted else { continue }
+            guard seen.insert(key).inserted, seen.insert(url).inserted else { continue }
             let oi = m["original_info"] as? [String: Any]
-            out.append(SocialClip(key: key, platform: .x, handle: handle, video: url, poster: (m["media_url_https"] as? String) ?? "", text: text,
-                                  link: "https://x.com/\(handle)/status/\(id)", ts: ts, dur: (num(info?["duration_millis"]) ?? 0) / 1000,
-                                  w: Int(num(oi?["width"]) ?? 0), h: Int(num(oi?["height"]) ?? 0)))
+            out.append(SocialClip(key: key, platform: .x, handle: author, video: url, poster: (m["media_url_https"] as? String) ?? "", text: text,
+                                  link: author.isEmpty ? "https://x.com/i/status/\(id)" : "https://x.com/\(author)/status/\(id)", ts: ts,
+                                  dur: (num(info?["duration_millis"]) ?? 0) / 1000, w: Int(num(oi?["width"]) ?? 0), h: Int(num(oi?["height"]) ?? 0),
+                                  avatar: avatar.replacingOccurrences(of: "_normal.", with: "_400x400."), name: name))
         }
     }
     return out
@@ -165,17 +180,21 @@ public func parseXMedia(_ data: Data, handle: String) -> [SocialClip] {
 
 // MARK: تحليل ردود انستقرام
 
-/// فيديوهات حساب انستقرام من ردود صفحته (الريلز والمنشورات): أعلى دقة لكل فيديو. منشورات الحسابات الأخرى تُستبعد.
-public func parseIGMedia(_ data: Data, handle: String) -> [SocialClip] {
+/// فيديوهات انستقرام من ردود الصفحة (ريلز، منشورات، الرئيسية): أعلى دقة لكل فيديو.
+/// [handle]: لحساب محدد يُستبعد غيره؛ nil = كل الحسابات. الإعلانات المموّلة تُستبعد دائمًا.
+public func parseIGMedia(_ data: Data, handle: String?) -> [SocialClip] {
     guard let root = try? JSONSerialization.jsonObject(with: data) else { return [] }
     return parseIGMedia(any: root, handle: handle)
 }
-func parseIGMedia(any root: Any, handle: String) -> [SocialClip] {
+func parseIGMedia(any root: Any, handle: String?) -> [SocialClip] {
     var out: [SocialClip] = [], seen = Set<String>()
+    func isSet(_ v: Any?) -> Bool { v != nil && !(v is NSNull) }
     walk(root) { d in
         guard let vv = d["video_versions"] as? [[String: Any]], !vv.isEmpty else { return }
-        let user = ((d["user"] as? [String: Any])?["username"] as? String) ?? ((d["owner"] as? [String: Any])?["username"] as? String)
-        if let user, user.lowercased() != handle.lowercased() { return }
+        if isSet(d["ad_id"]) || (d["is_ad"] as? Bool) == true || isSet(d["injected"]) || isSet(d["ad_action"]) { return }   // إعلان
+        let u = (d["user"] as? [String: Any]) ?? (d["owner"] as? [String: Any])
+        let user = u?["username"] as? String
+        if let handle, let user, user.lowercased() != handle.lowercased() { return }
         let code = d["code"] as? String
         guard let id = code ?? str(d["pk"]) ?? str(d["id"]) else { return }
         func area(_ x: [String: Any]) -> Double { (num(x["width"]) ?? 0) * (num(x["height"]) ?? 0) }
@@ -183,18 +202,20 @@ func parseIGMedia(any root: Any, handle: String) -> [SocialClip] {
               let url = best["url"] as? String else { return }
         let key = "soc:ig:\(id)"
         guard seen.insert(key).inserted else { return }
+        let author = user ?? handle ?? ""
         let cands = ((d["image_versions2"] as? [String: Any])?["candidates"] as? [[String: Any]]) ?? []
         let poster = (cands.max { area($0) < area($1) }?["url"] as? String) ?? ""
         let text = ((d["caption"] as? [String: Any])?["text"] as? String) ?? ""
         let kind = (d["product_type"] as? String) == "clips" ? "reel" : "p"
-        out.append(SocialClip(key: key, platform: .ig, handle: handle, video: url, poster: poster, text: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                              link: code.map { "https://www.instagram.com/\(kind)/\($0)/" } ?? "https://www.instagram.com/\(handle)/",
-                              ts: num(d["taken_at"]) ?? 0, dur: num(d["video_duration"]) ?? 0, w: Int(num(best["width"]) ?? 0), h: Int(num(best["height"]) ?? 0)))
+        out.append(SocialClip(key: key, platform: .ig, handle: author, video: url, poster: poster, text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                              link: code.map { "https://www.instagram.com/\(kind)/\($0)/" } ?? "https://www.instagram.com/\(author)/",
+                              ts: num(d["taken_at"]) ?? 0, dur: num(d["video_duration"]) ?? 0, w: Int(num(best["width"]) ?? 0), h: Int(num(best["height"]) ?? 0),
+                              avatar: (u?["profile_pic_url"] as? String) ?? "", name: (u?["full_name"] as? String) ?? ""))
     }
     return out
 }
 
-public func parseSocial(_ data: Data, platform: SocialPlatform, handle: String) -> [SocialClip] {
+public func parseSocial(_ data: Data, platform: SocialPlatform, handle: String?) -> [SocialClip] {
     platform == .x ? parseXMedia(data, handle: handle) : parseIGMedia(data, handle: handle)
 }
 
@@ -209,7 +230,7 @@ public func socialPayloads(_ text: String) -> [Data] {
 }
 
 /// كل مقاطع الحساب من مجموعة ردود ملتقطة (بلا تكرار).
-public func socialClips(_ texts: [String], platform: SocialPlatform, handle: String) -> [SocialClip] {
+public func socialClips(_ texts: [String], platform: SocialPlatform, handle: String?) -> [SocialClip] {
     var out: [SocialClip] = [], seen = Set<String>()
     for t in texts { for d in socialPayloads(t) { for c in parseSocial(d, platform: platform, handle: handle) where seen.insert(c.key).inserted { out.append(c) } } }
     return out
@@ -240,24 +261,37 @@ public struct SocialTarget: Sendable, Equatable {
     public var stateKey: String { "\(platform.rawValue):\(handle.lowercased())" }
 }
 
-/// الحسابات المستحقة للفحص: مفضلاتك البالغات فقط، الحساب يُفحص مرة كل [every] ثانية،
-/// لم يُفحص قط أولًا ثم الأعلى تقييمًا ثم الأقدم فحصًا — حتى [limit] في الجولة (لطف بالحساب).
+/// الحسابات المستحقة للفحص: كل ممثلات مكتبتك البالغات (المفضلات أولًا)، الحساب يُفحص مرة كل [every] ثانية،
+/// لم يُفحص قط أولًا ثم المفضلة ثم الأعلى تقييمًا ثم الأقدم فحصًا — حتى [limit] في الجولة (لطف بالحساب).
 public func socialQueue(_ perfs: [Performer], checked: [String: Double], platforms: Set<SocialPlatform>, now: Double = Date().timeIntervalSince1970,
                         every: Double = 6 * 3600, limit: Int = 12) -> [SocialTarget] {
-    var l: [(SocialTarget, Double, Double)] = []
+    var l: [(SocialTarget, Double, Bool, Double)] = []
     var seen = Set<String>()
-    for p in perfs where p.fav && !p.isMinor {
+    for p in perfs where !p.isMinor {
         for (pl, h) in socialHandles(p) where platforms.contains(pl) {
             let t = SocialTarget(pid: p.id, platform: pl, handle: h)
             guard seen.insert(t.stateKey).inserted else { continue }
             let last = checked[t.stateKey] ?? 0
-            if now - last >= every { l.append((t, last, p.rating)) }
+            if now - last >= every { l.append((t, last, p.fav, p.rating)) }
         }
     }
     l.sort { a, b in
         if (a.1 == 0) != (b.1 == 0) { return a.1 == 0 }
-        if a.2 != b.2 { return a.2 > b.2 }
+        if a.2 != b.2 { return a.2 }
+        if a.3 != b.3 { return a.3 > b.3 }
         return a.1 < b.1
     }
     return Array(l.prefix(limit).map(\.0))
+}
+
+/// خلاصة «الحسابات»: مقاطع الحسابات + الرئيسية والمقترح، الأحدث أولًا، ولا يتتالى مقطعان لنفس الحساب (ما أمكن).
+public func socialOrder(_ clips: [SocialClip]) -> [SocialClip] {
+    var rest = clips.sorted { $0.ts == $1.ts ? $0.key > $1.key : $0.ts > $1.ts }
+    var out: [SocialClip] = []
+    while !rest.isEmpty {
+        let last = out.last?.handle.lowercased()
+        let i = rest.firstIndex { $0.handle.lowercased() != last } ?? 0
+        out.append(rest.remove(at: i))
+    }
+    return out
 }
