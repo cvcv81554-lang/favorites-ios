@@ -5,10 +5,19 @@ import Foundation
 // هنا فقط تحليل تلك الردود وتخزين المقاطع، بلا أي اتصال.
 
 public enum SocialPlatform: String, Sendable, CaseIterable, Identifiable {
-    case x, ig
+    case x, ig, rg, bsky
     public var id: String { rawValue }
-    public var name: String { self == .x ? "X" : "Instagram" }
-    /// صفحة الحساب التي تُفتح لجلب فيديوهاته.
+    public var name: String {
+        switch self {
+        case .x: return "X"
+        case .ig: return "Instagram"
+        case .rg: return "RedGIFs"
+        case .bsky: return "Bluesky"
+        }
+    }
+    /// X وانستقرام: صفحات الموقع بجلستك (متصفح مخفي). RedGIFs وBluesky: واجهتهم البرمجية الرسمية.
+    public var viaWeb: Bool { self == .x || self == .ig }
+    /// صفحة الحساب التي تُفتح لجلب فيديوهاته (X وانستقرام).
     public func mediaPage(_ handle: String) -> URL {
         URL(string: self == .x ? "https://x.com/\(handle)/media" : "https://www.instagram.com/\(handle)/reels/")!
     }
@@ -75,6 +84,14 @@ public func socialHandle(fromURL s: String) -> (SocialPlatform, String)? {
         guard !igReserved.contains(first.lowercased()), matches(first, #"^[A-Za-z0-9._]{1,30}$"#) else { return nil }
         return (.ig, first)
     }
+    if h == "redgifs.com" || h == "v3.redgifs.com" {   // redgifs.com/users/<name>
+        guard ["users", "creators"].contains(first.lowercased()), parts.count > 1, matches(parts[1], #"^[A-Za-z0-9._\-]{1,40}$"#) else { return nil }
+        return (.rg, parts[1])
+    }
+    if h == "bsky.app" {   // bsky.app/profile/<handle>
+        guard first.lowercased() == "profile", parts.count > 1, matches(parts[1], #"^[A-Za-z0-9.\-:]{3,253}$"#) else { return nil }
+        return (.bsky, parts[1])
+    }
     return nil
 }
 
@@ -99,7 +116,7 @@ public func socialFromSources(stash: JSONObject?, tpdb: JSONObject?) -> [(Social
     func scan(_ v: JSONValue?) {
         switch v {
         case .string(let s)?:
-            if s.count < 300, s.lowercased().contains("twitter.com") || s.lowercased().contains("x.com") || s.lowercased().contains("instagram.com"),
+            if s.count < 300, ["twitter.com", "x.com", "instagram.com", "redgifs.com", "bsky.app"].contains(where: { s.lowercased().contains($0) }),
                let h = socialHandle(fromURL: s), seen.insert("\(h.0.rawValue):\(h.1.lowercased())").inserted { out.append(h) }
         case .array(let a)?: a.forEach { scan($0) }
         case .object(let o)?: o.keys.sorted().forEach { scan(o[$0]) }
@@ -241,8 +258,82 @@ func parseIGMedia(any root: Any, handle: String?) -> [SocialClip] {
     return out
 }
 
+// MARK: RedGIFs (الواجهة الرسمية v2)
+
+/// مقاطع RedGIFs من رد /v2/gifs/search أو /v2/users/<name>/search: أعلى جودة MP4، بلا صور.
+public func parseRedGifs(_ data: Data, handle: String?) -> [SocialClip] {
+    guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+    var avatars: [String: String] = [:]
+    for u in (root["users"] as? [[String: Any]]) ?? [] {
+        if let n = u["username"] as? String, let a = u["profileImageUrl"] as? String { avatars[n.lowercased()] = a }
+    }
+    var out: [SocialClip] = [], seen = Set<String>()
+    for g in (root["gifs"] as? [[String: Any]]) ?? [] {
+        guard let id = g["id"] as? String, let urls = g["urls"] as? [String: Any] else { continue }
+        if let t = num(g["type"]), t == 2 { continue }   // صورة
+        let video = [urls["hd"], urls["sd"]].compactMap { $0 as? String }.first { $0.hasPrefix("https://") && $0.lowercased().contains(".mp4") }
+        guard let video else { continue }
+        let user = (g["userName"] as? String) ?? handle ?? ""
+        if let handle, !user.isEmpty, user.lowercased() != handle.lowercased() { continue }
+        guard seen.insert(id).inserted else { continue }
+        var c = SocialClip(key: "soc:rg:\(id.lowercased())", platform: .rg, handle: user, video: video,
+                           poster: (urls["poster"] as? String) ?? (urls["thumbnail"] as? String) ?? "",
+                           text: ((g["tags"] as? [String]) ?? []).prefix(5).map { "#\($0)" }.joined(separator: " "),
+                           link: "https://www.redgifs.com/watch/\(id.lowercased())", ts: num(g["createDate"]) ?? 0, dur: num(g["duration"]) ?? 0,
+                           w: Int(num(g["width"]) ?? 0), h: Int(num(g["height"]) ?? 0), avatar: avatars[user.lowercased()] ?? "", name: user)
+        c.likes = Int(num(g["likes"]) ?? 0); c.views = Int(num(g["views"]) ?? 0)
+        out.append(c)
+    }
+    return out
+}
+
+// MARK: Bluesky (AT Protocol)
+
+private let isoDate: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
+private let isoDate2 = ISO8601DateFormatter()
+
+/// مقاطع Bluesky من رد getAuthorFeed / getTimeline / getFeed: فيديو المنشور (HLS)، بما فيه الفيديو مع اقتباس.
+/// [following] = true لكل ما في «المتابَعون» (getTimeline).
+public func parseBluesky(_ data: Data, handle: String?, following: Bool? = nil) -> [SocialClip] {
+    guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+    let items = ((root["feed"] as? [[String: Any]]) ?? []).compactMap { $0["post"] as? [String: Any] } + ((root["posts"] as? [[String: Any]]) ?? [])
+    var out: [SocialClip] = [], seen = Set<String>()
+    for p in items {
+        var e = p["embed"] as? [String: Any]
+        if let m = e?["media"] as? [String: Any] { e = m }   // recordWithMedia
+        guard let e, (e["$type"] as? String)?.hasPrefix("app.bsky.embed.video") == true, let playlist = e["playlist"] as? String,
+              playlist.hasPrefix("https://") else { continue }
+        let author = p["author"] as? [String: Any]
+        let h = (author?["handle"] as? String) ?? handle ?? ""
+        if let handle, !h.isEmpty, h.lowercased() != handle.lowercased() { continue }
+        let uri = (p["uri"] as? String) ?? ""
+        let rkey = uri.split(separator: "/").last.map(String.init) ?? ""
+        let vid = (e["cid"] as? String) ?? rkey
+        guard !vid.isEmpty, seen.insert(vid).inserted else { continue }
+        let rec = p["record"] as? [String: Any]
+        let created = (rec?["createdAt"] as? String) ?? (p["indexedAt"] as? String) ?? ""
+        let ts = (isoDate.date(from: created) ?? isoDate2.date(from: created))?.timeIntervalSince1970 ?? 0
+        let ar = e["aspectRatio"] as? [String: Any]
+        var c = SocialClip(key: "soc:bsky:\(vid)", platform: .bsky, handle: h, video: playlist, poster: (e["thumbnail"] as? String) ?? "",
+                           text: ((rec?["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                           link: "https://bsky.app/profile/\(h)/post/\(rkey)", ts: ts, dur: 0,
+                           w: Int(num(ar?["width"]) ?? 0), h: Int(num(ar?["height"]) ?? 0),
+                           avatar: (author?["avatar"] as? String) ?? "", name: (author?["displayName"] as? String) ?? "")
+        if let viewer = author?["viewer"] as? [String: Any] { c.following = viewer["following"] != nil }
+        if following == true { c.following = true }
+        c.likes = Int(num(p["likeCount"]) ?? 0)
+        out.append(c)
+    }
+    return out
+}
+
 public func parseSocial(_ data: Data, platform: SocialPlatform, handle: String?) -> [SocialClip] {
-    platform == .x ? parseXMedia(data, handle: handle) : parseIGMedia(data, handle: handle)
+    switch platform {
+    case .x: return parseXMedia(data, handle: handle)
+    case .ig: return parseIGMedia(data, handle: handle)
+    case .rg: return parseRedGifs(data, handle: handle)
+    case .bsky: return parseBluesky(data, handle: handle)
+    }
 }
 
 /// نص رد كما التقطته الصفحة ⇒ كتل JSON: يُزال «for (;;);» الذي يسبق بعض ردود انستقرام،
@@ -264,10 +355,12 @@ public func socialClips(_ texts: [String], platform: SocialPlatform, handle: Str
 
 // MARK: الصلاحية والتخزين
 
-/// روابط انستقرام موقّعة تنتهي (oe= وقت انتهاء بالست عشري). روابط X لا تنتهي ⇒ nil.
+/// روابط موقّعة تنتهي: انستقرام (oe= بالست عشري) وRedGIFs (expires= بالثواني). روابط X وBluesky لا تنتهي ⇒ nil.
 public func clipExpiry(_ url: String) -> Double? {
-    guard let q = URLComponents(string: url)?.queryItems, let oe = q.first(where: { $0.name == "oe" })?.value, let t = UInt64(oe, radix: 16) else { return nil }
-    return Double(t)
+    guard let q = URLComponents(string: url)?.queryItems else { return nil }
+    if let oe = q.first(where: { $0.name == "oe" })?.value, let t = UInt64(oe, radix: 16) { return Double(t) }
+    if let ex = q.first(where: { $0.name == "expires" })?.value, let t = Double(ex) { return t > 1e12 ? t / 1000 : t }
+    return nil
 }
 /// صالح للتشغيل (باقٍ ساعة على الأقل قبل انتهاء الرابط).
 public func clipAlive(_ c: SocialClip, now: Double = Date().timeIntervalSince1970) -> Bool {

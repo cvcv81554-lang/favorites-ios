@@ -25,14 +25,28 @@ struct ReelsCfg {
                            "n": .int(Int64(count)), "gb": .int(Int64(gb)), "emb": .array(emb.map { .string($0) })] }
 }
 
+/// مقطع للتشغيل: RedGIFs يتحقق من «User-Agent» ⇒ نفس هوية الطلب الذي جلب الرابط.
+func mediaAsset(_ u: URL) -> AVURLAsset {
+    if u.host?.lowercased().contains("redgifs.com") == true {
+        return AVURLAsset(url: u, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": SocialUA.value]])
+    }
+    return AVURLAsset(url: u)
+}
+/// بث HLS (Bluesky): لا يُحفظ كملف ولا يُفحص بأبعاده (المسارات تظهر بعد التشغيل).
+func isHLS(_ url: String) -> Bool { url.lowercased().contains(".m3u8") }
+
 /// ذاكرة المقاطع على الجهاز (Caches/clips) بحد كلي (افتراضي 3 GB) — الأقدم يُزال أولًا.
 enum ClipCache {
     static var dir: URL { let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("clips"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); return d }
     static func file(_ url: String) -> URL { dir.appendingPathComponent(StudioState.key(url) + ".mp4") }
-    static func cached(_ url: String) -> URL? { FileManager.default.fileExists(atPath: file(url).path) ? file(url) : nil }
+    static func cached(_ url: String) -> URL? { !isHLS(url) && FileManager.default.fileExists(atPath: file(url).path) ? file(url) : nil }
     static func download(_ url: String) async -> URL? {
+        if isHLS(url) { return nil }
         if let c = cached(url) { return c }
-        guard let u = URL(string: url), let res = try? await URLSession.shared.download(from: u), ((res.1 as? HTTPURLResponse)?.statusCode ?? 0) < 400 else { return nil }
+        guard let u = URL(string: url) else { return nil }
+        var req = URLRequest(url: u)
+        if u.host?.lowercased().contains("redgifs.com") == true { req.setValue(SocialUA.value, forHTTPHeaderField: "User-Agent") }
+        guard let res = try? await URLSession.shared.download(for: req), ((res.1 as? HTTPURLResponse)?.statusCode ?? 0) < 400 else { return nil }
         try? FileManager.default.moveItem(at: res.0, to: file(url))
         return cached(url)
     }
@@ -114,7 +128,7 @@ final class ReelsState {
         guard let u = ClipCache.cached(url) ?? URL(string: url) else { return (false, 0, false, "bad url") }
         return await withTaskGroup(of: (Bool, Double, Bool, String).self) { g in
             g.addTask {
-                let a = AVURLAsset(url: u)
+                let a = mediaAsset(u)
                 do {
                     let (playable, tracks) = try await a.load(.isPlayable, .tracks)
                     guard playable else { return (false, 0, false, "not playable") }
@@ -135,7 +149,7 @@ final class ReelsState {
         let list = visible
         let start = id.flatMap { i in list.firstIndex { $0.id == i } } ?? 0
         let todo = list[start..<min(list.count, start + n)].filter { r in
-            !good.contains(r.id) && !bad.contains(r.id) && !probing.contains(r.id) && !r.g.key.hasPrefix("stash:") && !r.g.key.hasPrefix("emb:")
+            !good.contains(r.id) && !bad.contains(r.id) && !probing.contains(r.id) && !r.g.key.hasPrefix("stash:") && !r.g.key.hasPrefix("emb:") && !isHLS(r.url)
         }
         if todo.isEmpty { return }
         for r in todo { probing.insert(r.id) }
@@ -177,8 +191,8 @@ final class ReelsState {
             bad = []; good = []; alt = [:]
             if !feed.isEmpty { msg = "فحص المقاطع…"; await probeAhead(m, from: nil, n: 8) }
             msg = visible.isEmpty ? (SocialCfg(m.store.kv("social_cfg")).on
-                ? "لا مقاطع بعد — سجّل الدخول من ⋯ ← «مقاطع حسابات X وانستقرام» (وراجع إعدادات العرض هناك)، ثم اسحب للأسفل للتحديث."
-                : "مقاطع X وانستقرام متوقفة — شغّلها من ⋯ ← «مقاطع حسابات X وانستقرام».") : ""
+                ? "لا مقاطع بعد — سجّل الدخول من ⋯ ← «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)» (وراجع إعدادات العرض هناك)، ثم اسحب للأسفل للتحديث."
+                : "مقاطع X وانستقرام متوقفة — شغّلها من ⋯ ← «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)».") : ""
             if cfg.prefetch { Task.detached { [feed = feed] in for r in feed.prefix(15) { _ = await ClipCache.download(r.url) } } }
             return
         }
@@ -226,7 +240,7 @@ final class ReelsState {
         let now = Date().timeIntervalSince1970 * 1000
         let blocked = hosts.filter { $0.value["ok"]?.bool == false && !hostStale($0.value.object, now: now) }.map(\.key).sorted()
         let blockedNote = blocked.isEmpty ? "" : "\n\(blocked.count) مصدر محجوب على شبكتك الحالية (\(blocked.prefix(3).joined(separator: "، "))) — يُعاد فحصها تلقائيًا عند تغيّر الشبكة أو بعد 6 ساعات."
-        msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash، أو سجّل الدخول في «مقاطع حسابات X وانستقرام»." + blockedNote : ""
+        msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash، أو سجّل الدخول في «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)»." + blockedNote : ""
         // تبويب «لك»: إعلانات مرشحات تطابق ذوقك تُدمج بعد أول المقاطع (واحد كل 5)
         if !favs && focus == nil {
             Task { @MainActor in
@@ -388,7 +402,7 @@ struct ReelsView: View {
                     Button(st.cfg.auto ? "إيقاف التمرير التلقائي" : "تمرير تلقائي") { st.cfg.auto.toggle(); try? model.store.setKV("reels_cfg", st.cfg.json) }
                     Button("الوضع النظيف") { clean = true }
                     NavigationLink(value: Route.stash) { Text("مكتبة Stash") }
-                    NavigationLink(value: Route.social) { Text("مقاطع حسابات X وانستقرام") }
+                    NavigationLink(value: Route.social) { Text("مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)") }
                     NavigationLink(value: Route.network) { Text("الشبكة والمقاطع") }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(.white).padding(10) }
             }
@@ -508,7 +522,7 @@ struct ReelPage: View {
             if let ex = st.extras[g.key], !ex.direct, let h = await StashServer.hls(ex.id) { url = URL(string: h) }
             if Task.isCancelled { return }
             guard let u = url else { failed = "رابط غير صالح"; return }
-            let item = AVPlayerItem(url: u)
+            let item = AVPlayerItem(asset: mediaAsset(u))
             item.preferredForwardBufferDuration = 4
             item.preferredPeakBitRate = 0   // أعلى جودة متاحة
             let p = AVPlayer(playerItem: item); p.isMuted = muted; p.automaticallyWaitsToMinimizeStalling = false
@@ -738,7 +752,7 @@ struct FullVideoView: View {
         if let c = ClipCache.cached(url) { u = c }
         if let s = stash, !s.direct, let h = await StashServer.hls(s.id) { u = URL(string: h) }
         guard let u else { return }
-        let p = AVPlayer(url: u)
+        let p = AVPlayer(playerItem: AVPlayerItem(asset: mediaAsset(u)))
         let saved = model.store.kv("resume_pos")?[url]?.number ?? 0
         let from = start > 0 ? start : Int(stash?.resume ?? saved)
         if from > 10 || start > 0 { await p.seek(to: CMTime(seconds: Double(from), preferredTimescale: 600)) }

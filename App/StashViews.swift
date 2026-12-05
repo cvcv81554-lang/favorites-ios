@@ -15,7 +15,7 @@ struct NetworkView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink(value: Route.social) { Label("مقاطع حسابات X وانستقرام", systemImage: "person.crop.square.badge.video") }
+                NavigationLink(value: Route.social) { Label("مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)", systemImage: "person.crop.square.badge.video") }
             }
             Section("المصادر الرسمية") {
                 status("StashDB", srcStatus["s"]); status("ThePornDB", srcStatus["t"])

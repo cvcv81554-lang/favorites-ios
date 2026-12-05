@@ -212,4 +212,61 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(rankSocial(cands, sig: sig, now: now, seed: 7).map(\.cand.clip.key), rankSocial(cands, sig: sig, now: now, seed: 7).map(\.cand.clip.key), "ثابت لنفس البذرة")
         XCTAssertEqual(Set(rankSocial(cands, sig: sig, now: now, seed: 7).map(\.cand.clip.key)).count, 10, "الاستكشاف لا يضيّع ولا يكرر")
     }
+
+    // MARK: RedGIFs و Bluesky
+
+    let rgJSON = """
+    {"page":1,"pages":3,"total":120,"gifs":[
+      {"id":"BrightHappyFox","createDate":1764700000,"duration":14.5,"hasAudio":true,"width":1080,"height":1920,"likes":3200,"views":91000,"type":1,
+       "userName":"janedoe","tags":["Tag One","Tag Two"],
+       "urls":{"sd":"https://media.redgifs.com/BrightHappyFox-mobile.mp4?expires=1764900000&signature=abc&for=x","hd":"https://media.redgifs.com/BrightHappyFox.mp4?expires=1764900000&signature=def&for=x",
+               "poster":"https://media.redgifs.com/BrightHappyFox-poster.jpg","thumbnail":"https://media.redgifs.com/BrightHappyFox-mobile.jpg"}},
+      {"id":"StillImage","createDate":1764600000,"type":2,"userName":"janedoe","urls":{"hd":"https://media.redgifs.com/StillImage.jpg"}},
+      {"id":"OtherOne","createDate":1764650000,"type":1,"userName":"someone","urls":{"hd":"https://media.redgifs.com/OtherOne.mp4"}}
+    ],"users":[{"username":"janedoe","profileImageUrl":"https://userpic.redgifs.com/a/b/janedoe.png"}]}
+    """
+
+    // بشكل رد getAuthorFeed الحقيقي (مختصر): فيديو، فيديو مع اقتباس (recordWithMedia)، ومنشور بلا فيديو.
+    let bskyJSON = """
+    {"feed":[
+      {"post":{"uri":"at://did:plc:abc/app.bsky.feed.post/3n2opitysuc2j","cid":"bafyrei1",
+        "author":{"did":"did:plc:abc","handle":"jane.bsky.social","displayName":"Jane","avatar":"https://cdn.bsky.app/img/avatar/plain/did:plc:abc/x","viewer":{"following":"at://did:plc:me/app.bsky.graph.follow/1"}},
+        "record":{"$type":"app.bsky.feed.post","createdAt":"2026-11-19T18:33:36.814Z","text":"hello"},
+        "embed":{"cid":"bafkvid1","playlist":"https://video.bsky.app/watch/did%3Aplc%3Aabc/bafkvid1/playlist.m3u8","thumbnail":"https://video.bsky.app/watch/did%3Aplc%3Aabc/bafkvid1/thumbnail.jpg",
+                 "aspectRatio":{"height":1620,"width":1080},"$type":"app.bsky.embed.video#view"},"likeCount":1860}},
+      {"post":{"uri":"at://did:plc:abc/app.bsky.feed.post/3zzz","cid":"bafyrei2","author":{"handle":"jane.bsky.social"},
+        "record":{"createdAt":"2026-11-18T10:00:00Z","text":"quote"},
+        "embed":{"$type":"app.bsky.embed.recordWithMedia#view","media":{"$type":"app.bsky.embed.video#view","cid":"bafkvid2","playlist":"https://video.bsky.app/watch/x/bafkvid2/playlist.m3u8"}}}},
+      {"post":{"uri":"at://did:plc:abc/app.bsky.feed.post/3yyy","author":{"handle":"jane.bsky.social"},"record":{"text":"no video"}}}
+    ]}
+    """
+
+    func testRedGifs() {
+        let c = parseRedGifs(Data(rgJSON.utf8), handle: "JaneDoe")
+        XCTAssertEqual(c.map(\.key), ["soc:rg:brighthappyfox"], "الصورة والحساب الآخر يُستبعدان")
+        XCTAssertTrue(c[0].video.contains("BrightHappyFox.mp4"), "HD أولًا")
+        XCTAssertEqual(c[0].avatar, "https://userpic.redgifs.com/a/b/janedoe.png")
+        XCTAssertEqual(c[0].likes, 3200); XCTAssertEqual(c[0].views, 91000)
+        XCTAssertEqual(c[0].text, "#Tag One #Tag Two")
+        XCTAssertEqual(c[0].link, "https://www.redgifs.com/watch/brighthappyfox")
+        XCTAssertEqual(clipExpiry(c[0].video), 1764900000)
+        XCTAssertFalse(clipAlive(c[0], now: 1764900000 - 600), "رابط RedGIFs موقّع ينتهي")
+        XCTAssertEqual(parseRedGifs(Data(rgJSON.utf8), handle: nil).count, 2, "الرائج: كل الحسابات")
+    }
+
+    func testBluesky() {
+        let c = parseBluesky(Data(bskyJSON.utf8), handle: "jane.bsky.social")
+        XCTAssertEqual(c.map(\.key), ["soc:bsky:bafkvid1", "soc:bsky:bafkvid2"])
+        XCTAssertTrue(c[0].video.hasSuffix("playlist.m3u8"))
+        XCTAssertEqual(c[0].link, "https://bsky.app/profile/jane.bsky.social/post/3n2opitysuc2j")
+        XCTAssertEqual(c[0].following, true, "viewer.following ⇒ تتابعها")
+        XCTAssertNil(c[1].following)
+        XCTAssertEqual(c[0].likes, 1860); XCTAssertEqual(c[0].h, 1620)
+        XCTAssertEqual(c[0].day, "2026-11-19"); XCTAssertEqual(c[1].day, "2026-11-18")
+        XCTAssertEqual(parseBluesky(Data(bskyJSON.utf8), handle: nil, following: true).allSatisfy { $0.following == true }, true)
+        XCTAssertEqual(socialHandle(fromURL: "https://bsky.app/profile/jane.bsky.social")?.0, .bsky)
+        XCTAssertEqual(socialHandle(fromURL: "https://www.redgifs.com/users/janedoe")?.1, "janedoe")
+        XCTAssertNil(socialHandle(fromURL: "https://www.redgifs.com/watch/abc"))
+        XCTAssertEqual(SocialPlatform.allCases.count, 4)
+    }
 }

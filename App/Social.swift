@@ -2,41 +2,55 @@ import SwiftUI
 import WebKit
 import FavCore
 
-// «مقاطع الحسابات»: فيديوهات حسابات مفضلاتك في X وانستقرام، تُجلب من جوالك بجلستك أنت —
-// التطبيق يفتح صفحة الحساب في متصفح مخفي داخله ويلتقط ما تحمّله الصفحة نفسها، ثم يضيف المقاطع لقسم «مقاطع».
-// لا خادم ولا حاسوب، والطلبات بسرعة تصفح عادي.
+// «مقاطع الحسابات»: فيديوهات X وانستقرام وRedGIFs وBluesky، تُجلب من جوالك —
+// X وانستقرام: التطبيق يفتح الصفحة بجلستك في متصفح مخفي ويلتقط ما تحمّله الصفحة نفسها.
+// RedGIFs وBluesky: الواجهات البرمجية الرسمية. لا خادم ولا حاسوب، والطلبات بسرعة تصفح عادي.
 
-/// الإعدادات (kv: social_cfg).
+/// هوية الطلبات (نفسها للمتصفح المخفي وواجهة RedGIFs ومشغّل الفيديو — RedGIFs يتحقق منها).
+enum SocialUA { static let value = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1" }
+
+/// الإعدادات (kv: social_cfg). المفاتيح القديمة (x, ig, xf, igf) كما هي.
 struct SocialCfg {
-    var on = true, x = true, ig = true
+    var on = true
+    var enabledMap: [SocialPlatform: Bool] = [:]
     /// لكل منصة: «اللي أتابعهم بس» (true) أو كل المقاطع: المتابَعون + المقترح (false).
-    var xFollowing = false, igFollowing = false
-    /// العرض في تبويب «الحسابات»: all | x | ig
+    var followingMap: [SocialPlatform: Bool] = [:]
+    /// العرض في تبويب «الحسابات»: all أو اسم منصة.
     var show = "all"
     /// تشخيص: إظهار المتصفح المخفي في زاوية الشاشة أثناء الجلب.
     var debug = false
     init(_ j: JSONValue?) {
-        on = j?["on"]?.bool ?? true; x = j?["x"]?.bool ?? true; ig = j?["ig"]?.bool ?? true
-        xFollowing = j?["xf"]?.bool ?? false; igFollowing = j?["igf"]?.bool ?? false; show = j?["show"]?.string ?? "all"
-        debug = j?["dbg"]?.bool ?? false
+        on = j?["on"]?.bool ?? true; show = j?["show"]?.string ?? "all"; debug = j?["dbg"]?.bool ?? false
+        for p in SocialPlatform.allCases {
+            enabledMap[p] = j?[p.rawValue]?.bool ?? true
+            followingMap[p] = j?[p.rawValue + "f"]?.bool ?? false
+        }
     }
-    var json: JSONValue { ["on": .bool(on), "x": .bool(x), "ig": .bool(ig), "xf": .bool(xFollowing), "igf": .bool(igFollowing), "show": .string(show), "dbg": .bool(debug)] }
-    func enabled(_ p: SocialPlatform) -> Bool { p == .x ? x : ig }
-    func followingOnly(_ p: SocialPlatform) -> Bool { p == .x ? xFollowing : igFollowing }
-    var shown: Set<SocialPlatform> { show == "x" ? [.x] : show == "ig" ? [.ig] : [.x, .ig] }
+    var json: JSONValue {
+        var o: JSONObject = ["on": .bool(on), "show": .string(show), "dbg": .bool(debug)]
+        for p in SocialPlatform.allCases { o[p.rawValue] = .bool(enabled(p)); o[p.rawValue + "f"] = .bool(followingOnly(p)) }
+        return .object(o)
+    }
+    func enabled(_ p: SocialPlatform) -> Bool { enabledMap[p] ?? true }
+    func followingOnly(_ p: SocialPlatform) -> Bool { followingMap[p] ?? false }
+    var shown: Set<SocialPlatform> { SocialPlatform(rawValue: show).map { [$0] } ?? Set(SocialPlatform.allCases) }
     var followingSet: Set<SocialPlatform> { Set(SocialPlatform.allCases.filter(followingOnly)) }
 }
 
 /// الجلسات: تُحفظ في مخزن متصفح التطبيق (مثل Safari)، لا يرى التطبيق كلمة المرور.
 @MainActor enum SocialSession {
-    static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
+    static let userAgent = SocialUA.value
     static func domains(_ p: SocialPlatform) -> [String] { p == .x ? ["x.com", "twitter.com"] : ["instagram.com"] }
+    /// X وانستقرام: جلسة الموقع. RedGIFs: لا دخول (مفتاح مؤقت). Bluesky: كلمة مرور تطبيق (اختيارية — العام يعمل بدونها).
     static func signedIn(_ p: SocialPlatform) async -> Bool {
+        if p == .rg { return true }
+        if p == .bsky { return Bluesky.hasLogin }
         let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
         let name = p == .x ? "auth_token" : "sessionid"
         return cookies.contains { c in c.name == name && domains(p).contains { c.domain.hasSuffix($0) } && (c.expiresDate.map { $0 > Date() } ?? true) }
     }
     static func signOut(_ p: SocialPlatform) async {
+        if p == .bsky { Bluesky.logout(); return }
         let store = WKWebsiteDataStore.default()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let recs = await store.dataRecords(ofTypes: types).filter { r in domains(p).contains { r.displayName.contains($0) } }
@@ -44,6 +58,107 @@ struct SocialCfg {
     }
     static func loginURL(_ p: SocialPlatform) -> URL {
         URL(string: p == .x ? "https://x.com/i/flow/login" : "https://www.instagram.com/accounts/login/")!
+    }
+}
+
+/// RedGIFs — الواجهة الرسمية v2 بمفتاح مؤقت (بلا حساب). الطلب والتشغيل بنفس الهوية.
+enum RedGifs {
+    actor TokenBox { var token: String?; var at = Date.distantPast
+        func get() -> String? { Date().timeIntervalSince(at) < 20 * 3600 ? token : nil }
+        func set(_ t: String?) { token = t; at = t == nil ? .distantPast : Date() } }
+    static let box = TokenBox()
+
+    static func request(_ path: String) async -> (Data?, String?) {
+        func call(_ token: String?) async -> (Data?, Int, String?) {
+            var r = URLRequest(url: URL(string: "https://api.redgifs.com" + path)!, timeoutInterval: 20)
+            r.setValue(SocialUA.value, forHTTPHeaderField: "User-Agent")
+            if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            do { let (d, res) = try await URLSession.shared.data(for: r); return (d, (res as? HTTPURLResponse)?.statusCode ?? 0, nil) }
+            catch { return (nil, 0, error.localizedDescription) }
+        }
+        var token = await box.get()
+        if token == nil {
+            let (d, code, err) = await call(nil)
+            if let err { return (nil, "RedGIFs لا يستجيب على شبكتك (\(err)) — قد يحتاج VPN") }
+            guard code == 200, let d, let t = (try? JSONSerialization.jsonObject(with: Data(d)) as? [String: Any])?["token"] as? String else { return (nil, "RedGIFs: تعذّر المفتاح المؤقت (\(code))") }
+            await box.set(t); token = t
+        }
+        var (d, code, err) = await call(token)
+        if code == 401 {   // انتهى المفتاح ⇒ مرة أخرى بمفتاح جديد
+            await box.set(nil)
+            let (d2, c2, _) = await call(nil)
+            if c2 == 200, let d2, let t = (try? JSONSerialization.jsonObject(with: d2) as? [String: Any])?["token"] as? String { await box.set(t); (d, code, err) = await call(t) }
+        }
+        if let err { return (nil, "RedGIFs لا يستجيب على شبكتك (\(err)) — قد يحتاج VPN") }
+        return code == 200 ? (d, nil) : (nil, "RedGIFs: خطأ \(code)")
+    }
+    static func account(_ name: String) async -> ([SocialClip], String?) {
+        let (d, e) = await request("/v2/users/\(name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name)/search?order=new&count=40&type=g")
+        return (d.map { parseRedGifs($0, handle: name) } ?? [], e)
+    }
+    /// «المقترح»: الرائج الآن.
+    static func trending() async -> ([SocialClip], String?) {
+        let (d, e) = await request("/v2/gifs/search?order=trending&count=80&type=g")
+        return (d.map { parseRedGifs($0, handle: nil) } ?? [], e)
+    }
+}
+
+/// Bluesky — بروتوكول AT الرسمي. العام (حسابات ممثلاتك) بلا دخول؛ «من تتابعهم» و«المقترح» بكلمة مرور تطبيق.
+enum Bluesky {
+    static let pub = "https://public.api.bsky.app/xrpc/"
+    static var hasLogin: Bool { !Keychain.get("bsky_id").isEmpty && !Keychain.get("bsky_pw").isEmpty }
+    static func logout() { Keychain.set("bsky_id", ""); Keychain.set("bsky_pw", ""); Keychain.set("bsky_jwt", "") }
+
+    struct Session { let pds: String; let jwt: String }
+    /// جلسة: من الذاكرة إن كانت حديثة (90 دقيقة)، وإلا تسجيل دخول جديد بكلمة مرور التطبيق.
+    static func session(fresh: Bool = false) async -> (Session?, String?) {
+        let id = Keychain.get("bsky_id"), pw = Keychain.get("bsky_pw")
+        guard !id.isEmpty, !pw.isEmpty else { return (nil, nil) }
+        let cached = Keychain.get("bsky_jwt").split(separator: "|").map(String.init)
+        if !fresh, cached.count == 3, let t = Double(cached[0]), Date().timeIntervalSince1970 - t < 90 * 60 { return (Session(pds: cached[1], jwt: cached[2]), nil) }
+        var r = URLRequest(url: URL(string: "https://bsky.social/xrpc/com.atproto.server.createSession")!, timeoutInterval: 20)
+        r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["identifier": id, "password": pw])
+        guard let (d, res) = try? await URLSession.shared.data(for: r) else { return (nil, "Bluesky لا يستجيب") }
+        let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let jwt = j["accessJwt"] as? String else {
+            return (nil, code == 401 ? "Bluesky: اسم المستخدم أو كلمة مرور التطبيق غير صحيحة" : "Bluesky: خطأ دخول \(code)")
+        }
+        let services = ((j["didDoc"] as? [String: Any])?["service"] as? [[String: Any]]) ?? []
+        let pds = (services.first { ($0["id"] as? String)?.hasSuffix("atproto_pds") == true }?["serviceEndpoint"] as? String) ?? "https://bsky.social"
+        Keychain.set("bsky_jwt", "\(Date().timeIntervalSince1970)|\(pds)|\(jwt)")
+        return (Session(pds: pds, jwt: jwt), nil)
+    }
+    static func get(_ method: String, _ q: String, auth: Session?) async -> (Data?, Int) {
+        let base = auth.map { $0.pds + "/xrpc/" } ?? pub
+        var r = URLRequest(url: URL(string: base + method + "?" + q)!, timeoutInterval: 20)
+        if let auth { r.setValue("Bearer \(auth.jwt)", forHTTPHeaderField: "Authorization") }
+        guard let (d, res) = try? await URLSession.shared.data(for: r) else { return (nil, 0) }
+        return (d, (res as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+    static func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
+
+    static func account(_ handle: String) async -> ([SocialClip], String?) {
+        let (s, _) = await session()
+        var (d, code) = await get("app.bsky.feed.getAuthorFeed", "actor=\(enc(handle))&filter=posts_with_video&limit=50", auth: s)
+        if code == 401, s != nil { (d, code) = await get("app.bsky.feed.getAuthorFeed", "actor=\(enc(handle))&filter=posts_with_video&limit=50", auth: nil) }
+        guard code == 200, let d else { return ([], code == 0 ? "Bluesky لا يستجيب" : "Bluesky: خطأ \(code)") }
+        return (parseBluesky(d, handle: handle), nil)
+    }
+    /// «من تتابعهم» (getTimeline، فيديوهات فقط) + «المقترح» (خلاصة الفيديو الرسمية).
+    static func feed(followingOnly: Bool) async -> ([SocialClip], String?) {
+        let (s0, e) = await session()
+        guard var s = s0 else { return ([], e ?? "سجّل الدخول في Bluesky لترى من تتابعهم والمقترح") }
+        var (d, code) = await get("app.bsky.feed.getTimeline", "limit=100", auth: s)
+        if code == 401, let s2 = await session(fresh: true).0 { s = s2; (d, code) = await get("app.bsky.feed.getTimeline", "limit=100", auth: s) }
+        var out = code == 200 ? (d.map { parseBluesky($0, handle: nil, following: true) } ?? []) : []
+        var note: String? = code == 200 ? nil : "Bluesky: خطأ \(code)"
+        if !followingOnly {
+            let feedURI = "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/thevids"
+            let (v, c2) = await get("app.bsky.feed.getFeed", "feed=\(enc(feedURI))&limit=60", auth: s)
+            if c2 == 200, let v { out += parseBluesky(v, handle: nil) } else if note == nil { note = "Bluesky: المقترح غير متاح (\(c2))" }
+        }
+        return (out, note)
     }
 }
 
@@ -256,22 +371,35 @@ extension AppModel {
         }
         Self.socialFeedRunning = true; defer { Self.socialFeedRunning = false }
         var platforms: [SocialPlatform] = []
-        for p in SocialPlatform.allCases where cfg.enabled(p) { if await SocialSession.signedIn(p) { platforms.append(p) } }
+        for p in SocialPlatform.allCases where cfg.enabled(p) {
+            // RedGIFs «حسابات ممثلاتي بس» = لا خلاصة عامة (حساباتهن تُجلب في جولة الحسابات)
+            if p == .rg && cfg.followingOnly(p) { continue }
+            if await SocialSession.signedIn(p) { platforms.append(p) }
+        }
         if platforms.isEmpty { return "سجّل الدخول في X أو انستقرام أولًا" }
         try? store.setKV("social_feed_at", .double(now))
-        let fetcher = SocialFetcher(visible: cfg.debug)
+        var fetcher: SocialFetcher?
         let old = (store.kv("social_feed")?.array ?? []).compactMap(SocialClip.init)
         let oldKeys = Set(old.map(\.key))
         var got: [SocialClip] = [], notes: [String] = [], diag: [String] = []
         for p in platforms {
-            let before = fetcher.responses
-            let r = await fetcher.feed(p, followingOnly: cfg.followingOnly(p))
-            if r.wall { notes.append("انتهت جلستك في \(p.name) — سجّل الدخول من جديد") }
-            let new = Set(r.clips.map(\.key)).subtracting(oldKeys).count
-            diag.append("\(p.name): \(fetcher.responses - before) رد · \(r.clips.count) مقطع · \(new) جديد" + (r.wall ? " · يطلب الدخول" : ""))
-            got += r.clips
+            var clips: [SocialClip] = [], line = ""
+            if p.viaWeb {
+                let f = fetcher ?? SocialFetcher(visible: cfg.debug); fetcher = f
+                let before = f.responses
+                let r = await f.feed(p, followingOnly: cfg.followingOnly(p))
+                if r.wall { notes.append("انتهت جلستك في \(p.name) — سجّل الدخول من جديد") }
+                clips = r.clips; line = "\(f.responses - before) رد · " + (r.wall ? "يطلب الدخول · " : "")
+            } else {
+                let r: ([SocialClip], String?)
+                if p == .rg { r = await RedGifs.trending() } else { r = await Bluesky.feed(followingOnly: cfg.followingOnly(p)) }
+                clips = r.0; if let e = r.1 { notes.append(e); line = e + " · " }
+            }
+            let new = Set(clips.map(\.key)).subtracting(oldKeys).count
+            diag.append("\(p.name): " + line + "\(clips.count) مقطع · \(new) جديد")
+            got += clips
         }
-        fetcher.close()
+        fetcher?.close()
         let added = Set(got.map(\.key)).subtracting(oldKeys).count
         try? store.setKV("social_feed", .array(mergeClips(old, got, keep: 600, now: now).map(\.json)))
         try? store.setKV("social_diag", ["at": .double(now), "lines": .array(diag.map { .string($0) })])
@@ -299,25 +427,37 @@ extension AppModel {
         let linkNote = need.isEmpty ? "" : "روابط \(need.count) ممثلة: لها حسابات \(found)، بلا حسابات \(none)" + (failed > 0 ? "، تعذّر \(failed) (المصادر لم تستجب)" : "")
 
         var platforms = Set<SocialPlatform>()
-        for p in SocialPlatform.allCases where cfg.enabled(p) { if await SocialSession.signedIn(p) { platforms.insert(p) } }
-        if platforms.isEmpty { return "سجّل الدخول في X أو انستقرام أولًا" + (linkNote.isEmpty ? "" : "\n" + linkNote) }
+        for p in SocialPlatform.allCases where cfg.enabled(p) {
+            if !p.viaWeb || p == .bsky { platforms.insert(p); continue }   // RedGIFs وBluesky العامة بلا دخول
+            if await SocialSession.signedIn(p) { platforms.insert(p) }
+        }
+        if platforms.isEmpty { return "شغّل منصة واحدة على الأقل" + (linkNote.isEmpty ? "" : "\n" + linkNote) }
         let now = Date().timeIntervalSince1970
         var checked = (store.kv("social_checked")?.object ?? [:]).compactMapValues { $0.number }
         let queue = socialQueue(performers, checked: checked, platforms: platforms, now: now, every: manual ? 3600 : 6 * 3600, limit: manual ? 30 : 12)
         if queue.isEmpty {
             let known = performers.contains { !socialHandles($0).isEmpty }
-            var m = known ? "كل الحسابات فُحصت مؤخرًا" : "لا حسابات X أو انستقرام معروفة لممثلاتك — أضفها من «تعديل ← الحسابات»"
+            var m = known ? "كل الحسابات فُحصت مؤخرًا" : "لا حسابات معروفة لممثلاتك — أضفها من «تعديل ← الحسابات»"
             if !linkNote.isEmpty { m += "\n" + linkNote }
             try? store.setKV("social_status", ["at": .double(now), "msg": .string(m)])
             return m
         }
         var cache = store.kv("social_cache")?.object ?? [:]
-        let fetcher = SocialFetcher(visible: cfg.debug)
-        var added = 0, hit = 0, walls = Set<SocialPlatform>()
+        var fetcher: SocialFetcher?
+        var added = 0, hit = 0, walls = Set<SocialPlatform>(), down = Set<String>()
         for (i, t) in queue.enumerated() {
-            if walls.contains(t.platform) { continue }
+            if walls.contains(t.platform) || down.contains(t.platform.rawValue) { continue }
             progress?("\(t.platform.name) · @\(t.handle) (\(i + 1)/\(queue.count))")
-            let r = await fetcher.fetch(t)
+            var r: (clips: [SocialClip], wall: Bool)
+            if t.platform.viaWeb {
+                let f = fetcher ?? SocialFetcher(visible: cfg.debug); fetcher = f
+                r = await f.fetch(t)
+            } else {
+                let x: ([SocialClip], String?)
+                if t.platform == .rg { x = await RedGifs.account(t.handle) } else { x = await Bluesky.account(t.handle) }
+                if let e = x.1, x.0.isEmpty, e.contains("لا يستجيب") { down.insert(t.platform.rawValue); walls.insert(t.platform); continue }
+                r = (x.0, false)
+            }
             if r.wall { walls.insert(t.platform); continue }
             checked[t.stateKey] = now
             let old = (cache[t.pid]?.array ?? []).compactMap(SocialClip.init)
@@ -327,11 +467,11 @@ extension AppModel {
             cache[t.pid] = .array(mergeClips(old, r.clips, keep: 40, now: now).map(\.json))
             if i + 1 < queue.count { try? await Task.sleep(nanoseconds: UInt64.random(in: 1_500_000_000...3_500_000_000)) }
         }
-        fetcher.close()
+        fetcher?.close()
         try? store.setKV("social_cache", .object(cache))
         try? store.setKV("social_checked", .object(checked.mapValues { .double($0) }))
         var m = added > 0 ? "\(added) مقطع جديد من \(hit) حساب" : "لا مقاطع جديدة (\(queue.count - walls.count) حساب فُحص)"
-        for p in walls { m += " · انتهت جلستك في \(p.name) — سجّل الدخول من جديد" }
+        for p in walls { m += p.viaWeb ? " · انتهت جلستك في \(p.name) — سجّل الدخول من جديد" : " · \(p.name) لا يستجيب على شبكتك (قد يحتاج VPN)" }
         if !linkNote.isEmpty { m += "\n" + linkNote }
         try? store.setKV("social_status", ["at": .double(now), "msg": .string(m), "n": .int(Int64(added))])
         return m
@@ -378,6 +518,9 @@ struct SocialAccountsView: View {
     @State private var login: SocialPlatform?
     @State private var progress = ""
     @State private var running = false
+    @State private var bskyId = ""
+    @State private var bskyPw = ""
+    @State private var bskyMsg = ""
 
     struct Row: Identifiable { let id: String; let name: String; let platform: SocialPlatform; let handle: String; let clips: Int }
 
@@ -395,33 +538,48 @@ struct SocialAccountsView: View {
     var body: some View {
         List {
             Section {
-                Toggle("تشغيل مقاطع X وانستقرام", isOn: Binding(get: { cfg.on }, set: { cfg.on = $0; save() }))
-                Text("تبويب «الحسابات» في «مقاطع»: فيديوهات من تتابعهم وما تقترحه X وانستقرام، وفيديوهات حسابات ممثلاتك — منفصلة عن الإعلانات وباقي المصادر. يُجلب من جوالك بجلستك، لا خادم ولا حاسوب.")
+                Toggle("تشغيل مقاطع الحسابات", isOn: Binding(get: { cfg.on }, set: { cfg.on = $0; save() }))
+                Text("تبويب «الحسابات» في «مقاطع»: فيديوهات X وانستقرام وRedGIFs وBluesky — من تتابعهم والمقترح وحسابات ممثلاتك، منفصلة عن الإعلانات وباقي المصادر. يُجلب من جوالك، لا خادم ولا حاسوب.")
                     .font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
             Section("العرض في تبويب «الحسابات»") {
                 Picker("المنصات", selection: Binding(get: { cfg.show }, set: { cfg.show = $0; save() })) {
-                    Text("الكل").tag("all"); Text("X بس").tag("x"); Text("انستقرام بس").tag("ig")
-                }.pickerStyle(.segmented)
+                    Text("الكل").tag("all")
+                    ForEach(SocialPlatform.allCases) { p in Text("\(p.name) بس").tag(p.rawValue) }
+                }
             }
             ForEach(SocialPlatform.allCases) { p in
                 Section(p.name) {
-                    HStack { Text("الجلسة"); Spacer(); Text(signed[p] == true ? "مسجّل ✓" : "غير مسجّل").foregroundStyle(signed[p] == true ? Theme.ok : Theme.muted) }
-                    Toggle("جلب مقاطع \(p.name)", isOn: Binding(get: { cfg.enabled(p) }, set: { if p == .x { cfg.x = $0 } else { cfg.ig = $0 }; save() }))
-                    Picker("يطلع لي", selection: Binding(get: { cfg.followingOnly(p) }, set: { if p == .x { cfg.xFollowing = $0 } else { cfg.igFollowing = $0 }; save() })) {
-                        Text("كل المقاطع").tag(false); Text("اللي أتابعهم بس").tag(true)
+                    if p != .rg {
+                        HStack { Text("الجلسة"); Spacer(); Text(signed[p] == true ? "مسجّل ✓" : (p == .bsky ? "بلا دخول (العام فقط)" : "غير مسجّل")).foregroundStyle(signed[p] == true ? Theme.ok : Theme.muted) }
                     }
-                    Text(cfg.followingOnly(p) ? "مقاطع الحسابات اللي تتابعها في \(p.name) فقط." : "اللي تتابعهم + اللي يقترحه \(p.name) + حسابات ممثلاتك.")
-                        .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-                    if signed[p] == true { Button("تسجيل الخروج", role: .destructive) { Task { await SocialSession.signOut(p); await refreshStatus() } } }
-                    else { Button("تسجيل الدخول") { login = p } }
+                    Toggle("جلب مقاطع \(p.name)", isOn: Binding(get: { cfg.enabled(p) }, set: { cfg.enabledMap[p] = $0; save() }))
+                    Picker("يطلع لي", selection: Binding(get: { cfg.followingOnly(p) }, set: { cfg.followingMap[p] = $0; save() })) {
+                        Text("كل المقاطع").tag(false); Text(p == .rg ? "حسابات ممثلاتي بس" : "اللي أتابعهم بس").tag(true)
+                    }
+                    Text(explain(p)).font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    if p.viaWeb {
+                        if signed[p] == true { Button("تسجيل الخروج", role: .destructive) { Task { await SocialSession.signOut(p); await refreshStatus() } } }
+                        else { Button("تسجيل الدخول") { login = p } }
+                    } else if p == .bsky {
+                        if signed[p] == true {
+                            Button("تسجيل الخروج", role: .destructive) { Bluesky.logout(); Task { await refreshStatus() } }
+                        } else {
+                            TextField("اسم المستخدم (مثل name.bsky.social)", text: $bskyId).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            SecureField("كلمة مرور التطبيق (App Password)", text: $bskyPw)
+                            Button("دخول") { Task { await bskyLogin() } }.disabled(bskyId.isEmpty || bskyPw.isEmpty)
+                            Text("من Bluesky: الإعدادات ← الخصوصية والأمان ← كلمات مرور التطبيقات ← أضف واحدة. لا تستخدم كلمة مرورك الأساسية.")
+                                .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                        }
+                        if !bskyMsg.isEmpty { Text(bskyMsg).font(Theme.font(12)).foregroundStyle(bskyMsg.hasPrefix("✓") ? Theme.ok : Theme.rose) }
+                    }
                 }
             }
             Section("الجلب") {
                 Button(running ? "جارٍ الجلب…" : "تحديث الآن") {
                     Task {
                         running = true
-                        progress = "الرئيسية والمقترح…"
+                        progress = "الخلاصات والمقترح…"
                         let f = await model.refreshSocialFeed(force: true)
                         let a = await model.refreshSocial(manual: true) { progress = $0 }
                         progress = ["الخلاصة: " + f, "الحسابات: " + a].joined(separator: "\n")
@@ -465,5 +623,20 @@ struct SocialAccountsView: View {
     }
 
     func save() { try? model.store.setKV("social_cfg", cfg.json) }
+    func explain(_ p: SocialPlatform) -> String {
+        switch p {
+        case .rg: return cfg.followingOnly(p) ? "مقاطع حسابات ممثلاتك في RedGIFs فقط." : "الرائج في RedGIFs + حسابات ممثلاتك. بلا تسجيل دخول. محجوب على بعض الشبكات (يعمل مع VPN)."
+        case .bsky: return cfg.followingOnly(p) ? "مقاطع اللي تتابعهم في Bluesky فقط (يحتاج دخول)." : "اللي تتابعهم + خلاصة الفيديو المقترحة (بدخول) + حسابات ممثلاتك (بلا دخول)."
+        default: return cfg.followingOnly(p) ? "مقاطع الحسابات اللي تتابعها في \(p.name) فقط." : "اللي تتابعهم + اللي يقترحه \(p.name) + حسابات ممثلاتك."
+        }
+    }
+    @MainActor func bskyLogin() async {
+        let id = bskyId.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "@", with: "")
+        Keychain.set("bsky_id", id); Keychain.set("bsky_pw", bskyPw.trimmingCharacters(in: .whitespaces)); Keychain.set("bsky_jwt", "")
+        bskyMsg = "جارٍ الدخول…"
+        let (s, e) = await Bluesky.session(fresh: true)
+        if s != nil { bskyMsg = "✓ تم الدخول"; bskyPw = "" } else { bskyMsg = e ?? "تعذّر الدخول"; Bluesky.logout() }
+        await refreshStatus()
+    }
     @MainActor func refreshStatus() async { for p in SocialPlatform.allCases { signed[p] = await SocialSession.signedIn(p) } }
 }
