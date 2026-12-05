@@ -51,7 +51,9 @@ private let igReserved: Set<String> = ["p", "reel", "reels", "explore", "account
 
 /// (المنصة، اسم المستخدم) من رابط حساب، أو nil إن لم يكن حسابًا في X أو انستقرام.
 public func socialHandle(fromURL s: String) -> (SocialPlatform, String)? {
-    guard let u = URL(string: s.trimmingCharacters(in: .whitespaces)), let host = u.host?.lowercased() else { return nil }
+    var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !t.contains("://") { t = "https://" + t }   // «twitter.com/name» بلا بادئة (يقبل http أيضًا — نأخذ الاسم فقط)
+    guard let u = URL(string: t), let host = u.host?.lowercased() else { return nil }
     let parts = u.path.split(separator: "/").map(String.init)
     guard let first = parts.first else { return nil }
     var h = host
@@ -78,7 +80,36 @@ public func socialHandles(_ p: Performer) -> [(SocialPlatform, String)] {
         if let u = accountURL(platform: a.platform, value: a.value) { add(socialHandle(fromURL: u.absoluteString)) }
     }
     for l in p.raw["links"]?.array ?? [] { add(socialHandle(fromURL: l["u"]?.text ?? "")) }
+    for x in p.raw["social"]?.array ?? [] { if let pl = SocialPlatform(rawValue: x["p"]?.text ?? ""), let h = x["h"]?.string, !h.isEmpty { add((pl, h)) } }
     return out
+}
+
+/// حسابات X وانستقرام من ردود المصدرين كما هي (كل الروابط فيها، حتى http التي لا تُحفظ كرابط).
+public func socialFromSources(stash: JSONObject?, tpdb: JSONObject?) -> [(SocialPlatform, String)] {
+    var out: [(SocialPlatform, String)] = [], seen = Set<String>()
+    func scan(_ v: JSONValue?) {
+        switch v {
+        case .string(let s)?:
+            if s.count < 300, s.lowercased().contains("twitter.com") || s.lowercased().contains("x.com") || s.lowercased().contains("instagram.com"),
+               let h = socialHandle(fromURL: s), seen.insert("\(h.0.rawValue):\(h.1.lowercased())").inserted { out.append(h) }
+        case .array(let a)?: a.forEach { scan($0) }
+        case .object(let o)?: o.keys.sorted().forEach { scan(o[$0]) }
+        default: break
+        }
+    }
+    scan(stash?["urls"]); scan(tpdb?["links"]); scan(tpdb?["extras"])
+    return out
+}
+
+/// مطابقة ممثلة بنتائج بحث بالاسم: الاسم أو اسم فني مطابق تمامًا، وتاريخ الميلاد لا يتعارض — وإلا لا شيء (لا تخمين).
+public func pickByName(_ p: Performer, _ l: [Candidate]) -> Candidate? {
+    let names = Set(([p.name] + p.aliases.split(separator: ",").map(String.init)).map(norm).filter { !$0.isEmpty })
+    let hits = l.filter { c in
+        let cn = Set(([c.name] + c.aliases.split(separator: ",").map(String.init)).map(norm))
+        return !names.isDisjoint(with: cn) && (p.birth.isEmpty || c.birth.isEmpty || p.birth == c.birth)
+    }
+    if hits.count == 1 { return hits[0] }
+    return hits.first { norm($0.name) == norm(p.name) && !$0.birth.isEmpty && $0.birth == p.birth }
 }
 
 // MARK: تحليل ردود X

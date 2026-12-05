@@ -98,6 +98,21 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(h.map { "\($0.0.rawValue):\($0.1)" }, ["x:JaneDoeXX", "ig:jane.doe", "ig:jane.doe2"], "ما أضفته أولًا، والمكرر (بحالة أحرف مختلفة) يُحذف")
     }
 
+    func testFromSourcesAndNameMatch() {
+        let stash: JSONObject = ["urls": [["url": "https://twitter.com/JaneDoeXX", "site": ["name": "Twitter"]], ["url": "https://onlyfans.com/jane", "site": ["name": "OnlyFans"]]]]
+        let tpdb: JSONObject = ["extras": ["links": ["Instagram": "http://instagram.com/jane.doe", "Twitter": "twitter.com/janedoexx"]], "bio": "Follow me on twitter.com and more"]
+        XCTAssertEqual(socialFromSources(stash: stash, tpdb: tpdb).map { "\($0.0.rawValue):\($0.1)" }, ["x:JaneDoeXX", "ig:jane.doe"], "http وبلا بادئة مقبولة، والمكرر يُحذف")
+        let p = Performer(["id": "1", "name": "Jane Doe", "birth": "1995-03-04", "social": [["p": "ig", "h": "jane.doe"]]])
+        XCTAssertEqual(socialHandles(p).map(\.1), ["jane.doe"])
+        let a = Candidate(source: "stash", id: "a", name: "Jane Doe", birth: "1995-03-04")
+        let b = Candidate(source: "stash", id: "b", name: "Jane Doe", birth: "1990-01-01")
+        let c = Candidate(source: "stash", id: "c", name: "Janet Doel")
+        XCTAssertEqual(pickByName(p, [a, b, c])?.id, "a", "الميلاد يحسم بين المتشابهين")
+        XCTAssertNil(pickByName(p, [b, c]), "ميلاد متعارض ⇒ لا مطابقة")
+        let q = Performer(["id": "2", "name": "Jane Doe"])
+        XCTAssertNil(pickByName(q, [a, b]), "اسمان متطابقان بلا ميلاد للتمييز ⇒ لا تخمين")
+    }
+
     func testExpiryAndMerge() {
         let now = 1_764_700_000.0
         XCTAssertEqual(clipExpiry("https://a/v.mp4?x=1&oe=6930A000"), Double(0x6930A000))

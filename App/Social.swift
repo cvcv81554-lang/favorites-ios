@@ -151,16 +151,27 @@ extension AppModel {
     @MainActor static var socialRunning = false
 
     /// روابطها الرسمية ونبذتها من StashDB / ThePornDB (لا تغيّر «آخر تعديل»).
-    @MainActor func fetchLinks(_ p: Performer) async {
+    /// [search]: إن لم تكن مربوطة بالمصدر، تُبحث بالاسم (مطابقة تامة + ميلاد غير متعارض، وإلا لا شيء).
+    /// النتيجة: nil = تعذّر الوصول للمصدرين (يُعاد لاحقًا)، true = وُجد لها حساب X أو انستقرام.
+    @discardableResult @MainActor func fetchLinks(_ p: Performer, search: Bool = false) async -> Bool? {
         let now = Date().timeIntervalSince1970
-        let s: JSONObject? = p.stashIds.first != nil ? await StashDB.performerLinks(p.stashIds[0]) : nil
-        let tp: JSONObject? = p.pdbIds.first != nil ? (try? await TPDB.performer(p.pdbIds[0])) ?? nil : nil
-        if let tp, !adultOk(["birth": tpdbAsStash(tp)["birth_date"] ?? .null]) { return }   // بوابة +18
-        var ch: JSONObject = ["linksAt": .double(now)]
+        var sid = p.stashIds.first, tid = p.pdbIds.first, reached = false
+        if search && sid == nil, let l = try? await StashDB.search(p.name) { reached = true; sid = pickByName(p, l)?.id }
+        if search && tid == nil, let l = try? await TPDB.search(p.name) { reached = true; tid = pickByName(p, l)?.id }
+        let s: JSONObject? = sid != nil ? await StashDB.performerLinks(sid!) : nil
+        let tp: JSONObject? = tid != nil ? (try? await TPDB.performer(tid!)) ?? nil : nil
+        if s != nil || tp != nil { reached = true }
+        guard reached else { return nil }
+        if let tp, !adultOk(["birth": tpdbAsStash(tp)["birth_date"] ?? .null]) { return false }   // بوابة +18
+        var ch: JSONObject = ["linksAt": .double(now), "socAt": .double(now)]
         let links = officialLinks(stash: s, tpdb: tp)
         if !links.isEmpty { ch["links"] = .array(links.map { .object($0) }) }
+        let social = socialFromSources(stash: s, tpdb: tp)
+        if !social.isEmpty { ch["social"] = .array(social.map { .object(["p": .string($0.0.rawValue), "h": .string($0.1)]) }) }
         if let bio = tp?["bio"]?.text, !bio.isEmpty, (p.raw["bio"]?.text ?? "").isEmpty { ch["bio"] = .string(String(bio.prefix(3000))) }
-        if let cur = performer(p.id) { save(cur.with(ch, touch: false)) }
+        guard let cur = performer(p.id) else { return nil }
+        save(cur.with(ch, touch: false))
+        return !socialHandles(cur.with(ch, touch: false)).isEmpty
     }
 
     /// جولة جلب: روابط مفضلات بلا روابط ← الحسابات المستحقة واحدًا واحدًا (بفاصل 1.5–3.5 ث) ← حفظ.
@@ -170,23 +181,28 @@ extension AppModel {
         guard cfg.on else { return "مقاطع الحسابات متوقفة" }
         guard !Self.socialRunning else { return "الجلب يعمل الآن…" }
         Self.socialRunning = true; defer { Self.socialRunning = false }
+
+        // مفضلات بلا حساب معروف: روابطها الرسمية (أو بحث بالاسم إن لم تكن مربوطة)، مرة كل 7 أيام
+        let now0 = Date().timeIntervalSince1970
+        let need = performers.filter { $0.fav && !$0.isMinor && socialHandles($0).isEmpty && now0 - ($0.raw["socAt"]?.number ?? 0) > 7 * 86400 }
+            .sorted { $0.rating > $1.rating }.prefix(manual ? 60 : 15)
+        var found = 0, none = 0, failed = 0
+        for (i, p) in need.enumerated() {
+            progress?("البحث عن حسابات \(p.name) (\(i + 1)/\(need.count))…")
+            switch await fetchLinks(p, search: true) { case true?: found += 1; case false?: none += 1; case nil: failed += 1 }
+        }
+        let linkNote = need.isEmpty ? "" : "روابط \(need.count) ممثلة: لها حسابات \(found)، بلا حسابات \(none)" + (failed > 0 ? "، تعذّر \(failed) (المصادر لم تستجب)" : "")
+
         var platforms = Set<SocialPlatform>()
         for p in SocialPlatform.allCases where cfg.enabled(p) { if await SocialSession.signedIn(p) { platforms.insert(p) } }
-        if platforms.isEmpty { return "سجّل الدخول في X أو انستقرام أولًا" }
-
-        var linked = 0
-        for p in performers where p.fav && !p.isMinor && p.raw["linksAt"] == nil && (!p.stashIds.isEmpty || !p.pdbIds.isEmpty) {
-            progress?("جلب روابط حسابات \(p.name)…")
-            await fetchLinks(p); linked += 1
-            if linked >= (manual ? 40 : 15) { break }
-        }
-
+        if platforms.isEmpty { return "سجّل الدخول في X أو انستقرام أولًا" + (linkNote.isEmpty ? "" : "\n" + linkNote) }
         let now = Date().timeIntervalSince1970
         var checked = (store.kv("social_checked")?.object ?? [:]).compactMapValues { $0.number }
         let queue = socialQueue(performers, checked: checked, platforms: platforms, now: now, every: manual ? 3600 : 6 * 3600, limit: manual ? 30 : 12)
         if queue.isEmpty {
             let known = performers.contains { $0.fav && !socialHandles($0).isEmpty }
-            let m = known ? "كل الحسابات فُحصت مؤخرًا" : "لا حسابات معروفة لمفضلاتك بعد — أضفها من «تعديل ← الحسابات»"
+            var m = known ? "كل الحسابات فُحصت مؤخرًا" : "لا حسابات X أو انستقرام معروفة لمفضلاتك — أضفها من «تعديل ← الحسابات»"
+            if !linkNote.isEmpty { m += "\n" + linkNote }
             try? store.setKV("social_status", ["at": .double(now), "msg": .string(m)])
             return m
         }
@@ -211,6 +227,7 @@ extension AppModel {
         try? store.setKV("social_checked", .object(checked.mapValues { .double($0) }))
         var m = added > 0 ? "\(added) مقطع جديد من \(hit) حساب" : "لا مقاطع جديدة (\(queue.count - walls.count) حساب فُحص)"
         for p in walls { m += " · انتهت جلستك في \(p.name) — سجّل الدخول من جديد" }
+        if !linkNote.isEmpty { m += "\n" + linkNote }
         try? store.setKV("social_status", ["at": .double(now), "msg": .string(m), "n": .int(Int64(added))])
         return m
     }
@@ -297,8 +314,11 @@ struct SocialAccountsView: View {
                     .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }
             Section("حسابات مفضلاتك (\(rows.count))") {
+                let favs = model.performers.filter { $0.fav && !$0.isMinor }
+                Text("المفضلات \(favs.count) · لها حساب معروف \(Set(rows.map { $0.id.split(separator: ":").first ?? "" }).count) · مربوطة بالمصادر \(favs.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count)")
+                    .font(Theme.font(12)).foregroundStyle(Theme.muted)
                 if rows.isEmpty {
-                    Text("لا حسابات معروفة بعد. «تحديث الآن» يجلب روابطها الرسمية من StashDB، أو أضفها بنفسك من ملفها ← تعديل ← الحسابات.").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                    Text("لا حسابات معروفة بعد. «تحديث الآن» يبحث عن حساباتها في StashDB وThePornDB (حتى 60 ممثلة في كل ضغطة)، أو أضفها بنفسك من ملفها ← تعديل ← الحسابات.").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
                 }
                 ForEach(rows) { r in
                     HStack {
