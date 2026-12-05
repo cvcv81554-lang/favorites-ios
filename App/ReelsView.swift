@@ -173,7 +173,7 @@ final class ReelsState {
         hosts = m.store.kv("reel_hosts")?.object ?? [:]
         quality = (m.store.kv("reel_quality")?.object ?? [:]).mapValues { ($0.object ?? [:]).compactMapValues { $0.number } }
         if social {
-            feed = socialReels(m, focus: focus)
+            feed = socialReels(m, focus: focus, seed: seed)
             bad = []; good = []; alt = [:]
             if !feed.isEmpty { msg = "فحص المقاطع…"; await probeAhead(m, from: nil, n: 8) }
             msg = visible.isEmpty ? (SocialCfg(m.store.kv("social_cfg")).on
@@ -245,8 +245,9 @@ final class ReelsState {
     }
 
     /// تبويب «الحسابات» وحده: مقاطع X وانستقرام (حسابات ممثلاتك + من تتابعهم + المقترح) — بلا إعلانات ولا مصادر أخرى.
+    /// الترتيب بـ rankSocial (توقّع تفاعلك + إرهاق المكرر + تنويع الحسابات + توازن المتابَع/المقترح + استكشاف).
     /// صاحب الحساب إن كان من مكتبتك تظهر ممثلتك (والقاصر يُستبعد)، وإلا يظهر الحساب نفسه.
-    @MainActor func socialReels(_ m: AppModel, focus: (String, String)?) -> [Reel] {
+    @MainActor func socialReels(_ m: AppModel, focus: (String, String)?, seed: UInt64) -> [Reel] {
         let now = Date().timeIntervalSince1970
         let cache = m.store.kv("social_cache")?.object ?? [:]
         var owner: [String: Performer] = [:], byHandle: [String: Performer] = [:], clips: [SocialClip] = [], seen = Set<String>()
@@ -256,26 +257,35 @@ final class ReelsState {
         }
         for v in m.store.kv("social_feed")?.array ?? [] { if let c = SocialClip(v), seen.insert(c.key).inserted { clips.append(c) } }
         let sc = SocialCfg(m.store.kv("social_cfg"))
-        var out: [Reel] = []
-        for c in socialOrder(socialVisible(clips.filter { clipAlive($0, now: now) }, show: sc.shown, followingOnly: sc.followingSet)) {
+        var cands: [SocialCandidate] = [], who: [String: Performer] = [:]
+        for c in socialVisible(clips.filter { clipAlive($0, now: now) }, show: sc.shown, followingOnly: sc.followingSet) {
             let p = owner[c.key] ?? byHandle["\(c.platform.rawValue):\(c.handle.lowercased())"]
             if p?.isMinor == true { continue }
-            if m.reelSig.clips[c.key]?["h"] == 1 { continue }
             if !hostUsable(hosts, c.video) || !qualityOk(quality, c.video, hqOnly: cfg.hqOnly) { continue }
-            let who = p ?? Performer(["id": .string("soc:\(c.platform.rawValue):\(c.handle.lowercased())"), "name": .string(c.handle.isEmpty ? c.platform.name : c.handle),
-                                      "photos": .array(c.avatar.isEmpty ? [] : [.string(c.avatar)])])
+            let w = p ?? Performer(["id": .string("soc:\(c.platform.rawValue):\(c.handle.lowercased())"), "name": .string(c.handle.isEmpty ? c.platform.name : c.handle),
+                                    "photos": .array(c.avatar.isEmpty ? [] : [.string(c.avatar)])])
+            who[c.key] = w
+            cands.append(SocialCandidate(clip: c, whoId: w.id, inLibrary: p != nil, fav: p?.fav ?? false))
+        }
+        var out: [Reel] = []
+        for r in rankSocial(cands, sig: m.reelSig, now: now, seed: seed) {
+            let c = r.cand.clip
             var g = FavCore.WorkGroup(key: c.key)
             g.t = c.text.isEmpty ? (c.name.isEmpty ? "@\(c.handle)" : c.name) : String(c.text.prefix(160))
             g.p = c.poster; g.tr = c.video; g.u = c.link; g.d = c.day; g.y = String(c.day.prefix(4))
-            g.du = max(1, Int((c.dur / 60).rounded(.up))); g.who = [who]
+            g.du = max(1, Int((c.dur / 60).rounded(.up))); g.who = [who[c.key]!]
             if let f = focus, !reelFocusMatch(g, kind: f.0, value: f.1) { continue }
-            let days = c.ts > 0 ? Int((now - c.ts) / 86400) : -1
-            let when = days < 0 ? "" : days == 0 ? "اليوم" : days < 30 ? "قبل \(days) يوم" : ""
-            let why = [p != nil ? "من مكتبتك: \(p!.name)" : (c.name.isEmpty ? "" : c.name), when].filter { !$0.isEmpty }.joined(separator: " · ")
-            out.append(Reel(g: g, url: c.video, why: why, src: "\(c.platform.name) · @\(c.handle)"))
-            if out.count >= 400 { break }
+            let pop = c.likes >= 1000 ? " · ♥ \(c.likes >= 1_000_000 ? "\(c.likes / 1_000_000)M" : "\(c.likes / 1000)K")" : ""
+            out.append(Reel(g: g, url: c.video, why: r.why + pop, explore: r.why == "مقترح لك", src: "\(c.platform.name) · @\(c.handle)"))
         }
         return out
+    }
+
+    /// يضيف لنهاية الخلاصة ما جدّ (بدون إعادة ترتيب ما أمامك) — مثل التمرير اللانهائي.
+    @MainActor func appendSocial(_ m: AppModel, focus: (String, String)?, seed: UInt64) {
+        let have = Set(feed.map(\.id))
+        let add = socialReels(m, focus: focus, seed: seed).filter { !have.contains($0.id) && m.reelSig.clips[$0.g.key]?["n"] == nil }
+        if !add.isEmpty { feed += add }
     }
 
     func markBlocked(_ m: AppModel, _ url: String, _ why: String) {
@@ -295,6 +305,7 @@ struct ReelsView: View {
     @State private var st = ReelsState()
     @State private var favs = false
     @State private var social = false
+    @State private var lastMore = Date.distantPast
     @State private var focus: (String, String, String)?
     @State private var cur: String?
     @State private var muted = false
@@ -335,7 +346,15 @@ struct ReelsView: View {
                     if social { st.msg = "جلب الجديد من X وانستقرام…"; _ = await model.refreshSocialFeed(force: true) }
                     seed &+= 1; await rebuild()
                 }
-                .onChange(of: cur) { _, c in Task { await st.probeAhead(model, from: c) } }
+                .onChange(of: cur) { _, c in
+                    Task { await st.probeAhead(model, from: c) }
+                    // قرب النهاية في «الحسابات»: يُجلب الجديد ويُضاف للنهاية (مرة كل دقيقتين على الأكثر)
+                    if social, let c, let i = st.visible.firstIndex(where: { $0.id == c }), i >= st.visible.count - 4,
+                       Date().timeIntervalSince(lastMore) > 120 {
+                        lastMore = Date()
+                        Task { _ = await model.refreshSocialFeed(force: true); seed &+= 1; st.appendSocial(model, focus: focus.map { ($0.0, $0.1) }, seed: seed) }
+                    }
+                }
             }
             if !clean { topBar } else { HStack { Spacer(); Button { clean = false } label: { Image(systemName: "eye").padding(10) } }.padding(.top, 50) }
         }
@@ -385,7 +404,8 @@ struct ReelsView: View {
     func refreshSocialIfStale() async {
         guard social else { return }
         let r = await model.refreshSocialFeed()
-        if social && !r.isEmpty { await rebuild() }
+        guard social, !r.isEmpty else { return }
+        if st.visible.isEmpty { await rebuild() } else { st.appendSocial(model, focus: focus.map { ($0.0, $0.1) }, seed: seed) }
     }
     /// مقاس الشاشة الكامل (ثابت) — يمنع تكبير الفيديو أو قفزه حين تختفي الأشرطة.
     var screen: CGSize { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.size ?? CGSize(width: 390, height: 844) }

@@ -10,8 +10,8 @@ final class SocialTests: XCTestCase {
       {"type":"TimelineAddToModule","moduleItems":[
         {"entryId":"profile-grid-0-tweet-111","item":{"itemContent":{"tweet_results":{"result":{"__typename":"Tweet","rest_id":"111",
           "core":{"user_results":{"result":{"core":{"screen_name":"JaneDoeXX"},"legacy":{},"relationship_perspectives":{"following":true}}}},
-          "legacy":{"created_at":"Wed Dec 02 18:34:00 +0000 2026","full_text":"New video out now https://t.co/abc","id_str":"111",
-            "extended_entities":{"media":[{"type":"video","media_url_https":"https://pbs.twimg.com/thumb/111.jpg","original_info":{"width":720,"height":1280},
+          "views":{"count":"5000"},"legacy":{"created_at":"Wed Dec 02 18:34:00 +0000 2026","full_text":"New video out now https://t.co/abc","id_str":"111","favorite_count":250,
+            "extended_entities":{"media":[{"type":"video","id_str":"9111","media_url_https":"https://pbs.twimg.com/thumb/111.jpg","original_info":{"width":720,"height":1280},
               "video_info":{"duration_millis":15500,"variants":[
                 {"content_type":"application/x-mpegURL","url":"https://video.twimg.com/111/pl.m3u8"},
                 {"bitrate":632000,"content_type":"video/mp4","url":"https://video.twimg.com/111/320x568/a.mp4"},
@@ -34,7 +34,7 @@ final class SocialTests: XCTestCase {
         {"entryId":"tweet-333","content":{"itemContent":{"tweet_results":{"result":{"rest_id":"333",
           "core":{"user_results":{"result":{"legacy":{"screen_name":"SomeoneElse"}}}},
           "legacy":{"created_at":"Mon Nov 30 10:00:00 +0000 2026","full_text":"not hers","id_str":"333",
-            "extended_entities":{"media":[{"type":"video","video_info":{"variants":[{"bitrate":1,"content_type":"video/mp4","url":"https://video.twimg.com/333.mp4"}]}}]}}}}}}}
+            "extended_entities":{"media":[{"type":"video","id_str":"9333","video_info":{"variants":[{"bitrate":1,"content_type":"video/mp4","url":"https://video.twimg.com/333.mp4"}]}}]}}}}}}}
       ]}
     ]}}}}}}
     """
@@ -43,7 +43,7 @@ final class SocialTests: XCTestCase {
     let igJSON = """
     {"data":{"xdt_api__v1__clips__user__connection_v2":{"edges":[
       {"node":{"media":{"code":"ABC123","pk":"9001","product_type":"clips","taken_at":1764700000,"video_duration":12.4,
-        "user":{"username":"jane.doe","friendship_status":{"following":true}},"caption":{"text":"  Behind the scenes  "},
+        "user":{"username":"jane.doe","friendship_status":{"following":true}},"like_count":900,"play_count":30000,"caption":{"text":"  Behind the scenes  "},
         "image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/s.jpg","width":360,"height":640},{"url":"https://scontent.cdninstagram.com/l.jpg","width":1080,"height":1920}]},
         "video_versions":[{"url":"https://scontent.cdninstagram.com/v_low.mp4?oe=7FFFFFFF","width":480,"height":854},
                           {"url":"https://scontent.cdninstagram.com/v_hi.mp4?oe=7FFFFFFF","width":720,"height":1280}]}}},
@@ -58,7 +58,7 @@ final class SocialTests: XCTestCase {
     func testParseX() {
         let c = parseXMedia(Data(xJSON.utf8), handle: "JaneDoeXX")
         XCTAssertEqual(c.count, 1, "الصورة والـGIF وتغريدة الحساب الآخر تُستبعد")
-        XCTAssertEqual(c[0].key, "soc:x:111")
+        XCTAssertEqual(c[0].key, "soc:x:9111")
         XCTAssertEqual(c[0].video, "https://video.twimg.com/111/720x1280/b.mp4", "أعلى جودة MP4، لا m3u8")
         XCTAssertEqual(c[0].text, "New video out now", "رابط t.co يُحذف")
         XCTAssertEqual(c[0].link, "https://x.com/JaneDoeXX/status/111")
@@ -66,24 +66,25 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(c[0].dur, 15.5, accuracy: 0.01)
         XCTAssertEqual(c[0].h, 1280)
         XCTAssertEqual(c[0].poster, "https://pbs.twimg.com/thumb/111.jpg")
+        XCTAssertEqual(c[0].likes, 250); XCTAssertEqual(c[0].views, 5000)
     }
 
     func testFeedsAllAccountsNoAds() {
         let x = parseXMedia(Data(xJSON.utf8), handle: nil)
-        XCTAssertEqual(Set(x.map(\.key)), ["soc:x:111", "soc:x:333"], "الرئيسية: كل الحسابات، بلا إعلان مموّل ولا إعادة نشر")
-        XCTAssertEqual(x.first { $0.key == "soc:x:333" }?.handle, "SomeoneElse")
-        XCTAssertEqual(x.first { $0.key == "soc:x:333" }?.link, "https://x.com/SomeoneElse/status/333")
+        XCTAssertEqual(Set(x.map(\.key)), ["soc:x:9111", "soc:x:9333"], "الرئيسية: كل الحسابات، بلا إعلان مموّل ولا إعادة نشر")
+        XCTAssertEqual(x.first { $0.key == "soc:x:9333" }?.handle, "SomeoneElse")
+        XCTAssertEqual(x.first { $0.key == "soc:x:9333" }?.link, "https://x.com/SomeoneElse/status/333")
         let ig = parseIGMedia(Data(igJSON.utf8), handle: nil)
         XCTAssertEqual(Set(ig.map(\.key)), ["soc:ig:ABC123", "soc:ig:OTHER1"], "الإعلان يُستبعد")
-        XCTAssertEqual(x.first { $0.key == "soc:x:111" }?.following, true)
-        XCTAssertNil(x.first { $0.key == "soc:x:333" }?.following)
+        XCTAssertEqual(x.first { $0.key == "soc:x:9111" }?.following, true)
+        XCTAssertNil(x.first { $0.key == "soc:x:9333" }?.following)
         XCTAssertEqual(ig.first { $0.key == "soc:ig:ABC123" }?.following, true)
         let all = x + ig
         XCTAssertEqual(Set(socialVisible(all, show: [.x, .ig], followingOnly: []).map(\.key)).count, 4)
-        XCTAssertEqual(Set(socialVisible(all, show: [.x], followingOnly: []).map(\.key)), ["soc:x:111", "soc:x:333"], "X بس")
-        XCTAssertEqual(Set(socialVisible(all, show: [.x, .ig], followingOnly: [.x]).map(\.key)), ["soc:x:111", "soc:ig:ABC123", "soc:ig:OTHER1"], "X: المتابَعون بس، انستقرام: الكل")
-        let reload = SocialClip(key: "soc:x:111", platform: .x, handle: "JaneDoeXX", video: "https://video.twimg.com/n.mp4", ts: 1)
-        XCTAssertEqual(mergeClips(x, [reload]).first { $0.key == "soc:x:111" }?.following, true, "التحديث لا يمسح حالة المتابعة")
+        XCTAssertEqual(Set(socialVisible(all, show: [.x], followingOnly: []).map(\.key)), ["soc:x:9111", "soc:x:9333"], "X بس")
+        XCTAssertEqual(Set(socialVisible(all, show: [.x, .ig], followingOnly: [.x]).map(\.key)), ["soc:x:9111", "soc:ig:ABC123", "soc:ig:OTHER1"], "X: المتابَعون بس، انستقرام: الكل")
+        let reload = SocialClip(key: "soc:x:9111", platform: .x, handle: "JaneDoeXX", video: "https://video.twimg.com/n.mp4", ts: 1)
+        XCTAssertEqual(mergeClips(x, [reload]).first { $0.key == "soc:x:9111" }?.following, true, "التحديث لا يمسح حالة المتابعة")
         XCTAssertEqual(SocialClip(x[0].json)?.following, x[0].following)
         let o = socialOrder([SocialClip(key: "1", platform: .x, handle: "a", video: "v1", ts: 30), SocialClip(key: "2", platform: .x, handle: "a", video: "v2", ts: 20),
                              SocialClip(key: "3", platform: .ig, handle: "b", video: "v3", ts: 10)])
@@ -99,6 +100,7 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(c[0].text, "Behind the scenes")
         XCTAssertEqual(c[0].link, "https://www.instagram.com/reel/ABC123/")
         XCTAssertEqual(c[0].dur, 12.4, accuracy: 0.01)
+        XCTAssertEqual(c[0].likes, 900); XCTAssertEqual(c[0].views, 30000)
     }
 
     func testPayloads() {
@@ -170,5 +172,44 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(q.map(\.stateKey), ["ig:bbb.ig", "x:ccc", "x:aaa"], "كل المكتبة عدا القاصر؛ المفحوص قبل ساعة ينتظر؛ لم يُفحص قط أولًا والمفضلة قبل غيرها")
         XCTAssertEqual(socialQueue([a, b], checked: [:], platforms: [.x], now: now).map(\.handle), ["bbb", "aaa"], "الأعلى تقييمًا أولًا")
         XCTAssertEqual(socialQueue([a, b], checked: [:], platforms: [.x], now: now, limit: 1).count, 1)
+    }
+
+    // MARK: الترتيب
+
+    func clip(_ k: String, _ h: String, ts: Double, fo: Bool? = nil, likes: Int = 0) -> SocialClip {
+        var c = SocialClip(key: k, platform: .x, handle: h, video: "https://video.twimg.com/\(k).mp4", ts: ts); c.following = fo; c.likes = likes; return c
+    }
+
+    func testRankUnseenFirstAndFatigue() {
+        let now = 2_000_000_000.0
+        let a = SocialCandidate(clip: clip("a", "u1", ts: now - 3600), whoId: "soc:x:u1")
+        let b = SocialCandidate(clip: clip("b", "u2", ts: now - 7200), whoId: "soc:x:u2")
+        let c = SocialCandidate(clip: clip("c", "u3", ts: now - 86400 * 3), whoId: "soc:x:u3")
+        var sig = ReelSignals()
+        sig.clips["a"] = ["n": 1, "w": 1, "v": now - 600]          // شاهدته قبل 10 دقائق
+        let r = rankSocial([a, b, c], sig: sig, now: now)
+        XCTAssertEqual(r.map(\.cand.clip.key), ["b", "c", "a"], "ما لم تره أولًا، والمشاهد للتو آخرًا")
+        XCTAssertTrue(r.last!.seen)
+        sig.clips["c"] = ["h": 1]
+        XCTAssertFalse(rankSocial([a, b, c], sig: sig, now: now).contains { $0.cand.clip.key == "c" }, "«غير مهتم» لا يعود")
+        sig.aff["pf:soc:x:u2"] = -2
+        XCTAssertFalse(rankSocial([a, b, c], sig: sig, now: now).contains { $0.cand.clip.key == "b" }, "حساب حظرته لا يظهر")
+    }
+
+    func testRankAffinityDiversityAndBalance() {
+        let now = 2_000_000_000.0
+        var cands: [SocialCandidate] = []
+        for i in 0..<5 { cands.append(SocialCandidate(clip: clip("loved\(i)", "loved", ts: now - Double(i) * 60, fo: true), whoId: "soc:x:loved")) }
+        for i in 0..<5 { cands.append(SocialCandidate(clip: clip("other\(i)", "other\(i)", ts: now - 3600 - Double(i) * 60, fo: false), whoId: "soc:x:other\(i)")) }
+        var sig = ReelSignals(); sig.aff["pf:soc:x:loved"] = 1.5
+        let r = rankSocial(cands, sig: sig, now: now, seed: 1, explore: 0)
+        XCTAssertEqual(r.count, 10)
+        XCTAssertEqual(r.first?.cand.whoId, "soc:x:loved", "الحساب الذي تحبه يتصدر")
+        XCTAssertTrue(r.first!.why.contains("@loved"))
+        for i in 1..<r.count { XCTAssertFalse(r[i].cand.whoId == "soc:x:loved" && r[i - 1].cand.whoId == "soc:x:loved", "لا يتتالى نفس الحساب") }
+        let firstSix = r.prefix(6).map { $0.cand.clip.following == true }
+        XCTAssertGreaterThanOrEqual(firstSix.filter { $0 }.count, 2); XCTAssertGreaterThanOrEqual(firstSix.filter { !$0 }.count, 2)
+        XCTAssertEqual(rankSocial(cands, sig: sig, now: now, seed: 7).map(\.cand.clip.key), rankSocial(cands, sig: sig, now: now, seed: 7).map(\.cand.clip.key), "ثابت لنفس البذرة")
+        XCTAssertEqual(Set(rankSocial(cands, sig: sig, now: now, seed: 7).map(\.cand.clip.key)).count, 10, "الاستكشاف لا يضيّع ولا يكرر")
     }
 }

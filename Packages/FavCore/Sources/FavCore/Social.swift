@@ -23,6 +23,8 @@ public struct SocialClip: Sendable, Equatable {
     public var avatar = "", name = ""
     /// هل تتابع صاحب الحساب؟ nil = غير معروف من الرد.
     public var following: Bool?
+    /// شعبيته وقت الجلب (إعجابات ومشاهدات) — إشارة للترتيب.
+    public var likes = 0, views = 0
 
     public init(key: String, platform: SocialPlatform, handle: String, video: String, poster: String = "", text: String = "", link: String = "",
                 ts: Double = 0, dur: Double = 0, w: Int = 0, h: Int = 0, avatar: String = "", name: String = "") {
@@ -40,14 +42,14 @@ public struct SocialClip: Sendable, Equatable {
     public var json: JSONValue {
         ["k": .string(key), "pl": .string(platform.rawValue), "h": .string(handle), "u": .string(video), "p": .string(poster),
          "t": .string(text), "l": .string(link), "ts": .double(ts), "du": .double(dur), "w": .int(Int64(w)), "ht": .int(Int64(h)),
-         "av": .string(avatar), "an": .string(name), "fo": following.map { .bool($0) } ?? .null]
+         "av": .string(avatar), "an": .string(name), "fo": following.map { .bool($0) } ?? .null, "lk": .int(Int64(likes)), "vw": .int(Int64(views))]
     }
     public init?(_ j: JSONValue) {
         guard let k = j["k"]?.string, let pl = SocialPlatform(rawValue: j["pl"]?.string ?? ""), let u = j["u"]?.string, !u.isEmpty else { return nil }
         self.init(key: k, platform: pl, handle: j["h"]?.text ?? "", video: u, poster: j["p"]?.text ?? "", text: j["t"]?.text ?? "", link: j["l"]?.text ?? "",
                   ts: j["ts"]?.number ?? 0, dur: j["du"]?.number ?? 0, w: j["w"]?.int ?? 0, h: j["ht"]?.int ?? 0,
                   avatar: j["av"]?.text ?? "", name: j["an"]?.text ?? "")
-        following = j["fo"]?.bool
+        following = j["fo"]?.bool; likes = j["lk"]?.int ?? 0; views = j["vw"]?.int ?? 0
     }
 }
 
@@ -173,20 +175,24 @@ public func parseXMedia(_ data: Data, handle: String?) -> [SocialClip] {
         let avatar = firstString(d["core"], key: "profile_image_url_https") ?? firstString(d["core"], key: "image_url") ?? ""
         let name = firstString(d["core"], key: "name") ?? ""
         let following = firstBool(d["core"], key: "following")
+        let likes = Int(num(legacy["favorite_count"]) ?? 0)
+        let views = Int(num((d["views"] as? [String: Any])?["count"]) ?? 0)
         for (i, m) in media.enumerated() where (m["type"] as? String) == "video" {
             let info = m["video_info"] as? [String: Any]
             let mp4 = ((info?["variants"] as? [[String: Any]]) ?? [])
                 .filter { ($0["content_type"] as? String) == "video/mp4" && (($0["url"] as? String) ?? "").hasPrefix("https://") }
                 .max { (num($0["bitrate"]) ?? 0) < (num($1["bitrate"]) ?? 0) }
             guard let url = mp4?["url"] as? String else { continue }
-            let key = "soc:x:\(id)" + (i > 0 ? "-\(i)" : "")
+            // المفتاح = معرّف الفيديو نفسه: نفس الفيديو في تغريدات مختلفة (اقتباس، إعادة رفع) = مقطع واحد
+            let mid = str(m["id_str"]) ?? str(m["media_key"]).map { String($0.split(separator: "_").last ?? "") } ?? "\(id)-\(i)"
+            let key = "soc:x:\(mid)"
             guard seen.insert(key).inserted, seen.insert(url).inserted else { continue }
             let oi = m["original_info"] as? [String: Any]
             var c = SocialClip(key: key, platform: .x, handle: author, video: url, poster: (m["media_url_https"] as? String) ?? "", text: text,
                                   link: author.isEmpty ? "https://x.com/i/status/\(id)" : "https://x.com/\(author)/status/\(id)", ts: ts,
                                   dur: (num(info?["duration_millis"]) ?? 0) / 1000, w: Int(num(oi?["width"]) ?? 0), h: Int(num(oi?["height"]) ?? 0),
                                   avatar: avatar.replacingOccurrences(of: "_normal.", with: "_400x400."), name: name)
-            c.following = following
+            c.following = following; c.likes = likes; c.views = views
             out.append(c)
         }
     }
@@ -217,6 +223,7 @@ func parseIGMedia(any root: Any, handle: String?) -> [SocialClip] {
               let url = best["url"] as? String else { return }
         let key = "soc:ig:\(id)"
         guard seen.insert(key).inserted else { return }
+        if let pk = str(d["pk"]), code != nil { seen.insert("soc:ig:\(pk)") }
         let author = user ?? handle ?? ""
         let cands = ((d["image_versions2"] as? [String: Any])?["candidates"] as? [[String: Any]]) ?? []
         let poster = (cands.max { area($0) < area($1) }?["url"] as? String) ?? ""
@@ -227,6 +234,8 @@ func parseIGMedia(any root: Any, handle: String?) -> [SocialClip] {
                               ts: num(d["taken_at"]) ?? 0, dur: num(d["video_duration"]) ?? 0, w: Int(num(best["width"]) ?? 0), h: Int(num(best["height"]) ?? 0),
                               avatar: (u?["profile_pic_url"] as? String) ?? "", name: (u?["full_name"] as? String) ?? "")
         c.following = (u?["friendship_status"] as? [String: Any])?["following"] as? Bool
+        c.likes = Int(num(d["like_count"]) ?? 0)
+        c.views = Int(num(d["play_count"]) ?? num(d["ig_play_count"]) ?? num(d["view_count"]) ?? num(d["video_view_count"]) ?? 0)
         out.append(c)
     }
     return out

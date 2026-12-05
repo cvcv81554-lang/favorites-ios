@@ -13,11 +13,14 @@ struct SocialCfg {
     var xFollowing = false, igFollowing = false
     /// العرض في تبويب «الحسابات»: all | x | ig
     var show = "all"
+    /// تشخيص: إظهار المتصفح المخفي في زاوية الشاشة أثناء الجلب.
+    var debug = false
     init(_ j: JSONValue?) {
         on = j?["on"]?.bool ?? true; x = j?["x"]?.bool ?? true; ig = j?["ig"]?.bool ?? true
         xFollowing = j?["xf"]?.bool ?? false; igFollowing = j?["igf"]?.bool ?? false; show = j?["show"]?.string ?? "all"
+        debug = j?["dbg"]?.bool ?? false
     }
-    var json: JSONValue { ["on": .bool(on), "x": .bool(x), "ig": .bool(ig), "xf": .bool(xFollowing), "igf": .bool(igFollowing), "show": .string(show)] }
+    var json: JSONValue { ["on": .bool(on), "x": .bool(x), "ig": .bool(ig), "xf": .bool(xFollowing), "igf": .bool(igFollowing), "show": .string(show), "dbg": .bool(debug)] }
     func enabled(_ p: SocialPlatform) -> Bool { p == .x ? x : ig }
     func followingOnly(_ p: SocialPlatform) -> Bool { p == .x ? xFollowing : igFollowing }
     var shown: Set<SocialPlatform> { show == "x" ? [.x] : show == "ig" ? [.ig] : [.x, .ig] }
@@ -94,7 +97,8 @@ struct SocialCfg {
     private var loaded = false
     private var navFailed = false
 
-    override init() {
+    /// [visible]: تشخيص — يظهر المتصفح صغيرًا في زاوية الشاشة لترى ما تفتحه الصفحة فعلًا.
+    init(visible: Bool = false) {
         let s = Sink()
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
@@ -105,6 +109,11 @@ struct SocialCfg {
         uc.addUserScript(WKUserScript(source: Self.hook, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         cfg.userContentController = uc
         let w = WKWebView(frame: CGRect(x: -3000, y: 0, width: 390, height: 844), configuration: cfg)
+        if visible {
+            let b = UIScreen.main.bounds
+            w.frame = CGRect(x: b.width - 170, y: b.height - 330, width: 160, height: 280)
+            w.layer.borderWidth = 2; w.layer.borderColor = UIColor.systemYellow.cgColor; w.layer.cornerRadius = 10; w.clipsToBounds = true
+        }
         w.customUserAgent = SocialSession.userAgent
         w.isUserInteractionEnabled = false
         w.accessibilityElementsHidden = true
@@ -123,6 +132,7 @@ struct SocialCfg {
     /// يفتح [url] وينتظر أول ردود فيها فيديو (حتى ~14 ث)، ثم ينفذ مراحل [phases] بالترتيب (3 ث بعد كل خطوة).
     /// يعيد مقاطع كل مرحلة منفصلة (المرحلة الأولى تشمل التحميل الأول). [handle] = nil ⇒ كل الحسابات.
     /// wall = الصفحة طلبت تسجيل الدخول.
+    private(set) var responses = 0
     func capture(_ url: URL, platform: SocialPlatform, handle: String?, phases: [[String]]) async -> (phases: [[SocialClip]], wall: Bool) {
         sink.texts = []; sink.bytes = 0; loaded = false; navFailed = false
         web.load(URLRequest(url: url))
@@ -147,6 +157,7 @@ struct SocialCfg {
         let u = web.url?.absoluteString ?? ""
         let wall = u.contains("/login") || u.contains("/accounts/") || u.contains("/i/flow/")
         let texts = sink.texts
+        responses += texts.count
         var bounds = [0] + cuts + [texts.count]
         bounds = bounds.map { min($0, texts.count) }
         let slices = (0..<(bounds.count - 1)).map { Array(texts[bounds[$0]..<max(bounds[$0], bounds[$0 + 1])]) }
@@ -224,31 +235,46 @@ extension AppModel {
 
     @MainActor static var socialFeedRunning = false
 
+    /// المفاتيح تغيّرت (فيديو X يُعرف بمعرّفه لا بالتغريدة) ⇒ تفريغ مرة واحدة ليُجلب من جديد بلا تكرار.
+    @MainActor func socialMigrate() {
+        guard (store.kv("social_ver")?.int ?? 0) < 2 else { return }
+        for k in ["social_feed", "social_cache", "social_checked"] { try? store.setKV(k, k == "social_feed" ? .array([]) : .object([:])) }
+        try? store.setKV("social_feed_at", .double(0)); try? store.setKV("social_ver", .int(2))
+    }
+
     /// خلاصة «الحسابات» (kv: social_feed): من تتابعهم + المقترح في X وانستقرام. مرة كل 30 دقيقة ما لم يُطلب.
     @MainActor func refreshSocialFeed(force: Bool = false) async -> String {
         if DemoData.enabled { return "" }
         let cfg = SocialCfg(store.kv("social_cfg"))
         guard cfg.on else { return "مقاطع الحسابات متوقفة" }
         let now = Date().timeIntervalSince1970
+        socialMigrate()
         guard force || now - (store.kv("social_feed_at")?.number ?? 0) > 1800 else { return "" }
-        guard !Self.socialFeedRunning else { return "الجلب يعمل الآن…" }
+        if Self.socialFeedRunning {   // جلب آخر يعمل: انتظر نتيجته بدل التجاهل
+            for _ in 0..<150 where Self.socialFeedRunning { try? await Task.sleep(nanoseconds: 400_000_000) }
+            return Self.socialFeedRunning ? "الجلب يعمل الآن…" : "تم"
+        }
         Self.socialFeedRunning = true; defer { Self.socialFeedRunning = false }
         var platforms: [SocialPlatform] = []
         for p in SocialPlatform.allCases where cfg.enabled(p) { if await SocialSession.signedIn(p) { platforms.append(p) } }
         if platforms.isEmpty { return "سجّل الدخول في X أو انستقرام أولًا" }
         try? store.setKV("social_feed_at", .double(now))
-        let fetcher = SocialFetcher()
-        var got: [SocialClip] = [], notes: [String] = []
+        let fetcher = SocialFetcher(visible: cfg.debug)
+        let old = (store.kv("social_feed")?.array ?? []).compactMap(SocialClip.init)
+        let oldKeys = Set(old.map(\.key))
+        var got: [SocialClip] = [], notes: [String] = [], diag: [String] = []
         for p in platforms {
+            let before = fetcher.responses
             let r = await fetcher.feed(p, followingOnly: cfg.followingOnly(p))
             if r.wall { notes.append("انتهت جلستك في \(p.name) — سجّل الدخول من جديد") }
+            let new = Set(r.clips.map(\.key)).subtracting(oldKeys).count
+            diag.append("\(p.name): \(fetcher.responses - before) رد · \(r.clips.count) مقطع · \(new) جديد" + (r.wall ? " · يطلب الدخول" : ""))
             got += r.clips
         }
         fetcher.close()
-        let old = (store.kv("social_feed")?.array ?? []).compactMap(SocialClip.init)
-        let oldKeys = Set(old.map(\.key))
-        let added = got.filter { !oldKeys.contains($0.key) }.count
-        try? store.setKV("social_feed", .array(mergeClips(old, got, keep: 400, now: now).map(\.json)))
+        let added = Set(got.map(\.key)).subtracting(oldKeys).count
+        try? store.setKV("social_feed", .array(mergeClips(old, got, keep: 600, now: now).map(\.json)))
+        try? store.setKV("social_diag", ["at": .double(now), "lines": .array(diag.map { .string($0) })])
         return ([added > 0 ? "\(added) مقطع جديد" : "لا مقاطع جديدة"] + notes).joined(separator: " · ")
     }
 
@@ -259,6 +285,7 @@ extension AppModel {
         guard cfg.on else { return "مقاطع الحسابات متوقفة" }
         guard !Self.socialRunning else { return "الجلب يعمل الآن…" }
         Self.socialRunning = true; defer { Self.socialRunning = false }
+        socialMigrate()
 
         // مفضلات بلا حساب معروف: روابطها الرسمية (أو بحث بالاسم إن لم تكن مربوطة)، مرة كل 7 أيام
         let now0 = Date().timeIntervalSince1970
@@ -285,7 +312,7 @@ extension AppModel {
             return m
         }
         var cache = store.kv("social_cache")?.object ?? [:]
-        let fetcher = SocialFetcher()
+        let fetcher = SocialFetcher(visible: cfg.debug)
         var added = 0, hit = 0, walls = Set<SocialPlatform>()
         for (i, t) in queue.enumerated() {
             if walls.contains(t.platform) { continue }
@@ -405,6 +432,10 @@ struct SocialAccountsView: View {
                 if let st = model.store.kv("social_status"), let at = st["at"]?.number, !running {
                     Text("آخر جلب: \(Date(timeIntervalSince1970: at).formatted(date: .abbreviated, time: .shortened)) — \(st["msg"]?.text ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }
+                if let d = model.store.kv("social_diag"), let lines = d["lines"]?.array, !running {
+                    ForEach(lines.map(\.text), id: \.self) { Text($0).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                }
+                Toggle("إظهار المتصفح أثناء الجلب (تشخيص)", isOn: Binding(get: { cfg.debug }, set: { cfg.debug = $0; save() }))
                 Text("تلقائيًا: الرئيسية والمقترح كل 30 دقيقة، وحسابات ممثلاتك عند فتح التطبيق (مرة كل ساعة، كل حساب كل 6 ساعات، حتى 12 حسابًا بفاصل ثوانٍ). اسحب للأسفل في تبويب «الحسابات» للتحديث فورًا.")
                     .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }
