@@ -21,6 +21,8 @@ public struct SocialClip: Sendable, Equatable {
     public var ts: Double, dur: Double, w: Int, h: Int
     /// صورة صاحب الحساب واسمه الظاهر (للحسابات خارج مكتبتك).
     public var avatar = "", name = ""
+    /// هل تتابع صاحب الحساب؟ nil = غير معروف من الرد.
+    public var following: Bool?
 
     public init(key: String, platform: SocialPlatform, handle: String, video: String, poster: String = "", text: String = "", link: String = "",
                 ts: Double = 0, dur: Double = 0, w: Int = 0, h: Int = 0, avatar: String = "", name: String = "") {
@@ -38,13 +40,14 @@ public struct SocialClip: Sendable, Equatable {
     public var json: JSONValue {
         ["k": .string(key), "pl": .string(platform.rawValue), "h": .string(handle), "u": .string(video), "p": .string(poster),
          "t": .string(text), "l": .string(link), "ts": .double(ts), "du": .double(dur), "w": .int(Int64(w)), "ht": .int(Int64(h)),
-         "av": .string(avatar), "an": .string(name)]
+         "av": .string(avatar), "an": .string(name), "fo": following.map { .bool($0) } ?? .null]
     }
     public init?(_ j: JSONValue) {
         guard let k = j["k"]?.string, let pl = SocialPlatform(rawValue: j["pl"]?.string ?? ""), let u = j["u"]?.string, !u.isEmpty else { return nil }
         self.init(key: k, platform: pl, handle: j["h"]?.text ?? "", video: u, poster: j["p"]?.text ?? "", text: j["t"]?.text ?? "", link: j["l"]?.text ?? "",
                   ts: j["ts"]?.number ?? 0, dur: j["du"]?.number ?? 0, w: j["w"]?.int ?? 0, h: j["ht"]?.int ?? 0,
                   avatar: j["av"]?.text ?? "", name: j["an"]?.text ?? "")
+        following = j["fo"]?.bool
     }
 }
 
@@ -130,6 +133,15 @@ private func firstString(_ v: Any?, key: String, depth: Int = 0) -> String? {
     } else if let a = v as? [Any] { for x in a { if let s = firstString(x, key: key, depth: depth + 1) { return s } } }
     return nil
 }
+private func firstBool(_ v: Any?, key: String, depth: Int = 0) -> Bool? {
+    guard depth < 8 else { return nil }
+    if let d = v as? [String: Any] {
+        if let b = d[key] as? Bool { return b }
+        if let n = d[key] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() { return n.boolValue }
+        for x in d.values { if let b = firstBool(x, key: key, depth: depth + 1) { return b } }
+    } else if let a = v as? [Any] { for x in a { if let b = firstBool(x, key: key, depth: depth + 1) { return b } } }
+    return nil
+}
 private func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue ?? (v as? String).flatMap(Double.init) }
 private func str(_ v: Any?) -> String? { (v as? String) ?? (v as? NSNumber)?.stringValue }
 
@@ -160,6 +172,7 @@ public func parseXMedia(_ data: Data, handle: String?) -> [SocialClip] {
         let ts = (legacy["created_at"] as? String).flatMap { xDate.date(from: $0)?.timeIntervalSince1970 } ?? 0
         let avatar = firstString(d["core"], key: "profile_image_url_https") ?? firstString(d["core"], key: "image_url") ?? ""
         let name = firstString(d["core"], key: "name") ?? ""
+        let following = firstBool(d["core"], key: "following")
         for (i, m) in media.enumerated() where (m["type"] as? String) == "video" {
             let info = m["video_info"] as? [String: Any]
             let mp4 = ((info?["variants"] as? [[String: Any]]) ?? [])
@@ -169,10 +182,12 @@ public func parseXMedia(_ data: Data, handle: String?) -> [SocialClip] {
             let key = "soc:x:\(id)" + (i > 0 ? "-\(i)" : "")
             guard seen.insert(key).inserted, seen.insert(url).inserted else { continue }
             let oi = m["original_info"] as? [String: Any]
-            out.append(SocialClip(key: key, platform: .x, handle: author, video: url, poster: (m["media_url_https"] as? String) ?? "", text: text,
+            var c = SocialClip(key: key, platform: .x, handle: author, video: url, poster: (m["media_url_https"] as? String) ?? "", text: text,
                                   link: author.isEmpty ? "https://x.com/i/status/\(id)" : "https://x.com/\(author)/status/\(id)", ts: ts,
                                   dur: (num(info?["duration_millis"]) ?? 0) / 1000, w: Int(num(oi?["width"]) ?? 0), h: Int(num(oi?["height"]) ?? 0),
-                                  avatar: avatar.replacingOccurrences(of: "_normal.", with: "_400x400."), name: name))
+                                  avatar: avatar.replacingOccurrences(of: "_normal.", with: "_400x400."), name: name)
+            c.following = following
+            out.append(c)
         }
     }
     return out
@@ -207,10 +222,12 @@ func parseIGMedia(any root: Any, handle: String?) -> [SocialClip] {
         let poster = (cands.max { area($0) < area($1) }?["url"] as? String) ?? ""
         let text = ((d["caption"] as? [String: Any])?["text"] as? String) ?? ""
         let kind = (d["product_type"] as? String) == "clips" ? "reel" : "p"
-        out.append(SocialClip(key: key, platform: .ig, handle: author, video: url, poster: poster, text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+        var c = SocialClip(key: key, platform: .ig, handle: author, video: url, poster: poster, text: text.trimmingCharacters(in: .whitespacesAndNewlines),
                               link: code.map { "https://www.instagram.com/\(kind)/\($0)/" } ?? "https://www.instagram.com/\(author)/",
                               ts: num(d["taken_at"]) ?? 0, dur: num(d["video_duration"]) ?? 0, w: Int(num(best["width"]) ?? 0), h: Int(num(best["height"]) ?? 0),
-                              avatar: (u?["profile_pic_url"] as? String) ?? "", name: (u?["full_name"] as? String) ?? ""))
+                              avatar: (u?["profile_pic_url"] as? String) ?? "", name: (u?["full_name"] as? String) ?? "")
+        c.following = (u?["friendship_status"] as? [String: Any])?["following"] as? Bool
+        out.append(c)
     }
     return out
 }
@@ -252,7 +269,7 @@ public func clipAlive(_ c: SocialClip, now: Double = Date().timeIntervalSince197
 public func mergeClips(_ old: [SocialClip], _ new: [SocialClip], keep: Int = 30, now: Double = Date().timeIntervalSince1970) -> [SocialClip] {
     var byKey: [String: SocialClip] = [:]
     for c in old { byKey[c.key] = c }
-    for c in new { byKey[c.key] = c }
+    for c in new { var n = c; if n.following == nil { n.following = byKey[c.key]?.following }; byKey[c.key] = n }
     return Array(byKey.values.filter { clipAlive($0, now: now) }.sorted { $0.ts == $1.ts ? $0.key > $1.key : $0.ts > $1.ts }.prefix(keep))
 }
 
@@ -294,4 +311,12 @@ public func socialOrder(_ clips: [SocialClip]) -> [SocialClip] {
         out.append(rest.remove(at: i))
     }
     return out
+}
+
+/// ما يُعرض حسب إعداداتك: [show] المنصات الظاهرة، و[followingOnly] المنصات التي تريد منها «اللي أتابعهم بس».
+/// تتابع الحساب إن قال ذلك أي مقطع له (الرد لا يذكر المتابعة في كل مقطع).
+public func socialVisible(_ clips: [SocialClip], show: Set<SocialPlatform>, followingOnly: Set<SocialPlatform>) -> [SocialClip] {
+    func k(_ c: SocialClip) -> String { "\(c.platform.rawValue):\(c.handle.lowercased())" }
+    let followed = Set(clips.filter { $0.following == true }.map(k))
+    return clips.filter { show.contains($0.platform) && (!followingOnly.contains($0.platform) || followed.contains(k($0))) }
 }

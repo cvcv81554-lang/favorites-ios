@@ -9,9 +9,19 @@ import FavCore
 /// الإعدادات (kv: social_cfg).
 struct SocialCfg {
     var on = true, x = true, ig = true
-    init(_ j: JSONValue?) { on = j?["on"]?.bool ?? true; x = j?["x"]?.bool ?? true; ig = j?["ig"]?.bool ?? true }
-    var json: JSONValue { ["on": .bool(on), "x": .bool(x), "ig": .bool(ig)] }
+    /// لكل منصة: «اللي أتابعهم بس» (true) أو كل المقاطع: المتابَعون + المقترح (false).
+    var xFollowing = false, igFollowing = false
+    /// العرض في تبويب «الحسابات»: all | x | ig
+    var show = "all"
+    init(_ j: JSONValue?) {
+        on = j?["on"]?.bool ?? true; x = j?["x"]?.bool ?? true; ig = j?["ig"]?.bool ?? true
+        xFollowing = j?["xf"]?.bool ?? false; igFollowing = j?["igf"]?.bool ?? false; show = j?["show"]?.string ?? "all"
+    }
+    var json: JSONValue { ["on": .bool(on), "x": .bool(x), "ig": .bool(ig), "xf": .bool(xFollowing), "igf": .bool(igFollowing), "show": .string(show)] }
     func enabled(_ p: SocialPlatform) -> Bool { p == .x ? x : ig }
+    func followingOnly(_ p: SocialPlatform) -> Bool { p == .x ? xFollowing : igFollowing }
+    var shown: Set<SocialPlatform> { show == "x" ? [.x] : show == "ig" ? [.ig] : [.x, .ig] }
+    var followingSet: Set<SocialPlatform> { Set(SocialPlatform.allCases.filter(followingOnly)) }
 }
 
 /// الجلسات: تُحفظ في مخزن متصفح التطبيق (مثل Safari)، لا يرى التطبيق كلمة المرور.
@@ -110,9 +120,10 @@ struct SocialCfg {
     static let scroll = "(function(){window.scrollBy(0,4000);document.querySelectorAll('div').forEach(function(e){if(e.scrollHeight>e.clientHeight+200){var o=getComputedStyle(e).overflowY;if(o=='auto'||o=='scroll'){e.scrollTop+=4000}}});return 0})()"
     static func tab(_ i: Int) -> String { "(function(){var t=document.querySelectorAll('[role=\"tab\"]');if(t.length>\(i)){t[\(i)].click()}return t.length})()" }
 
-    /// يفتح [url] وينتظر أول ردود فيها فيديو (حتى ~14 ث)، ثم ينفذ [steps] بالترتيب (3 ث بعد كل خطوة).
-    /// [handle] = nil ⇒ كل الحسابات (الرئيسية والمقترح). wall = الصفحة طلبت تسجيل الدخول.
-    func capture(_ url: URL, platform: SocialPlatform, handle: String?, steps: [String]) async -> (clips: [SocialClip], wall: Bool) {
+    /// يفتح [url] وينتظر أول ردود فيها فيديو (حتى ~14 ث)، ثم ينفذ مراحل [phases] بالترتيب (3 ث بعد كل خطوة).
+    /// يعيد مقاطع كل مرحلة منفصلة (المرحلة الأولى تشمل التحميل الأول). [handle] = nil ⇒ كل الحسابات.
+    /// wall = الصفحة طلبت تسجيل الدخول.
+    func capture(_ url: URL, platform: SocialPlatform, handle: String?, phases: [[String]]) async -> (phases: [[SocialClip]], wall: Bool) {
         sink.texts = []; sink.bytes = 0; loaded = false; navFailed = false
         web.load(URLRequest(url: url))
         let start = Date()
@@ -121,37 +132,52 @@ struct SocialCfg {
             if navFailed || !sink.texts.isEmpty { break }
             if loaded && Date().timeIntervalSince(start) > 9 { break }
         }
+        var cuts: [Int] = []
         if !sink.texts.isEmpty {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            for js in steps {
-                _ = try? await web.evaluateJavaScript(js)
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            for (i, steps) in phases.enumerated() {
+                if i > 0 { cuts.append(sink.texts.count) }
+                for js in steps {
+                    _ = try? await web.evaluateJavaScript(js)
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                }
             }
         }
-        if platform == .ig, let arr = try? await web.evaluateJavaScript(Self.embedded) as? [String] { sink.texts += arr }
+        if platform == .ig, let arr = try? await web.evaluateJavaScript(Self.embedded) as? [String] { sink.texts.insert(contentsOf: arr, at: 0); cuts = cuts.map { $0 + arr.count } }
         let u = web.url?.absoluteString ?? ""
         let wall = u.contains("/login") || u.contains("/accounts/") || u.contains("/i/flow/")
         let texts = sink.texts
-        let clips = await Task.detached(priority: .utility) { socialClips(texts, platform: platform, handle: handle) }.value
+        var bounds = [0] + cuts + [texts.count]
+        bounds = bounds.map { min($0, texts.count) }
+        let slices = (0..<(bounds.count - 1)).map { Array(texts[bounds[$0]..<max(bounds[$0], bounds[$0 + 1])]) }
+        let out = await Task.detached(priority: .utility) { slices.map { socialClips($0, platform: platform, handle: handle) } }.value
         web.stopLoading()
-        return (clips, wall && clips.isEmpty)
+        return (out, wall && out.allSatisfy(\.isEmpty))
     }
 
     /// فيديوهات حساب واحد (صفحة الوسائط في X، الريلز في انستقرام).
     func fetch(_ t: SocialTarget) async -> (clips: [SocialClip], wall: Bool) {
-        await capture(t.platform.mediaPage(t.handle), platform: t.platform, handle: t.handle, steps: [Self.scroll])
+        let r = await capture(t.platform.mediaPage(t.handle), platform: t.platform, handle: t.handle, phases: [[Self.scroll]])
+        return (r.phases.flatMap { $0 }, r.wall)
     }
 
     /// الخلاصة: من تتابعهم + ما تقترحه المنصة.
     /// X: الرئيسية «لك» ثم «متابَعون» (ثم تُعاد كما كانت). انستقرام: الرئيسية ثم الريلز.
-    func feed(_ p: SocialPlatform) async -> (clips: [SocialClip], wall: Bool) {
+    /// [followingOnly]: لا يُفتح المقترح أصلًا (أقل طلبات).
+    func feed(_ p: SocialPlatform, followingOnly: Bool) async -> (clips: [SocialClip], wall: Bool) {
+        func mark(_ l: [SocialClip]) -> [SocialClip] { l.map { var c = $0; c.following = true; return c } }
         if p == .x {
-            return await capture(URL(string: "https://x.com/home")!, platform: .x, handle: nil, steps: [Self.scroll, Self.tab(1), Self.scroll, Self.tab(0)])
+            // المرحلة 2 = تبويب «متابَعون»: كل ما فيه لحسابات تتابعها
+            let phases: [[String]] = [followingOnly ? [] : [Self.scroll], [Self.tab(1), Self.scroll], [Self.tab(0)]]
+            let r = await capture(URL(string: "https://x.com/home")!, platform: .x, handle: nil, phases: phases)
+            let p = r.phases + Array(repeating: [], count: max(0, 3 - r.phases.count))
+            let all = (followingOnly ? [] : p[0] + p[2]) + mark(p[1])
+            return (all, r.wall)
         }
-        let home = await capture(URL(string: "https://www.instagram.com/")!, platform: .ig, handle: nil, steps: [Self.scroll])
-        if home.wall { return home }
-        let reels = await capture(URL(string: "https://www.instagram.com/reels/")!, platform: .ig, handle: nil, steps: [Self.scroll, Self.scroll])
-        return (home.clips + reels.clips, reels.wall)
+        let home = await capture(URL(string: "https://www.instagram.com/")!, platform: .ig, handle: nil, phases: [[Self.scroll]])
+        if home.wall || followingOnly { return (home.phases.flatMap { $0 }, home.wall) }
+        let reels = await capture(URL(string: "https://www.instagram.com/reels/")!, platform: .ig, handle: nil, phases: [[Self.scroll, Self.scroll]])
+        return (home.phases.flatMap { $0 } + reels.phases.flatMap { $0 }, reels.wall)
     }
 
     func close() {
@@ -214,7 +240,7 @@ extension AppModel {
         let fetcher = SocialFetcher()
         var got: [SocialClip] = [], notes: [String] = []
         for p in platforms {
-            let r = await fetcher.feed(p)
+            let r = await fetcher.feed(p, followingOnly: cfg.followingOnly(p))
             if r.wall { notes.append("انتهت جلستك في \(p.name) — سجّل الدخول من جديد") }
             got += r.clips
         }
@@ -346,10 +372,20 @@ struct SocialAccountsView: View {
                 Text("تبويب «الحسابات» في «مقاطع»: فيديوهات من تتابعهم وما تقترحه X وانستقرام، وفيديوهات حسابات ممثلاتك — منفصلة عن الإعلانات وباقي المصادر. يُجلب من جوالك بجلستك، لا خادم ولا حاسوب.")
                     .font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
+            Section("العرض في تبويب «الحسابات»") {
+                Picker("المنصات", selection: Binding(get: { cfg.show }, set: { cfg.show = $0; save() })) {
+                    Text("الكل").tag("all"); Text("X بس").tag("x"); Text("انستقرام بس").tag("ig")
+                }.pickerStyle(.segmented)
+            }
             ForEach(SocialPlatform.allCases) { p in
                 Section(p.name) {
                     HStack { Text("الجلسة"); Spacer(); Text(signed[p] == true ? "مسجّل ✓" : "غير مسجّل").foregroundStyle(signed[p] == true ? Theme.ok : Theme.muted) }
                     Toggle("جلب مقاطع \(p.name)", isOn: Binding(get: { cfg.enabled(p) }, set: { if p == .x { cfg.x = $0 } else { cfg.ig = $0 }; save() }))
+                    Picker("يطلع لي", selection: Binding(get: { cfg.followingOnly(p) }, set: { if p == .x { cfg.xFollowing = $0 } else { cfg.igFollowing = $0 }; save() })) {
+                        Text("كل المقاطع").tag(false); Text("اللي أتابعهم بس").tag(true)
+                    }
+                    Text(cfg.followingOnly(p) ? "مقاطع الحسابات اللي تتابعها في \(p.name) فقط." : "اللي تتابعهم + اللي يقترحه \(p.name) + حسابات ممثلاتك.")
+                        .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                     if signed[p] == true { Button("تسجيل الخروج", role: .destructive) { Task { await SocialSession.signOut(p); await refreshStatus() } } }
                     else { Button("تسجيل الدخول") { login = p } }
                 }

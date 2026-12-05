@@ -177,7 +177,7 @@ final class ReelsState {
             bad = []; good = []; alt = [:]
             if !feed.isEmpty { msg = "فحص المقاطع…"; await probeAhead(m, from: nil, n: 8) }
             msg = visible.isEmpty ? (SocialCfg(m.store.kv("social_cfg")).on
-                ? "لا مقاطع بعد — سجّل الدخول من ⋯ ← «مقاطع حسابات X وانستقرام»، ثم اسحب للأسفل للتحديث."
+                ? "لا مقاطع بعد — سجّل الدخول من ⋯ ← «مقاطع حسابات X وانستقرام» (وراجع إعدادات العرض هناك)، ثم اسحب للأسفل للتحديث."
                 : "مقاطع X وانستقرام متوقفة — شغّلها من ⋯ ← «مقاطع حسابات X وانستقرام».") : ""
             if cfg.prefetch { Task.detached { [feed = feed] in for r in feed.prefix(15) { _ = await ClipCache.download(r.url) } } }
             return
@@ -255,8 +255,9 @@ final class ReelsState {
             for v in cache[p.id]?.array ?? [] { if let c = SocialClip(v), seen.insert(c.key).inserted { clips.append(c); owner[c.key] = p } }
         }
         for v in m.store.kv("social_feed")?.array ?? [] { if let c = SocialClip(v), seen.insert(c.key).inserted { clips.append(c) } }
+        let sc = SocialCfg(m.store.kv("social_cfg"))
         var out: [Reel] = []
-        for c in socialOrder(clips.filter { clipAlive($0, now: now) }) {
+        for c in socialOrder(socialVisible(clips.filter { clipAlive($0, now: now) }, show: sc.shown, followingOnly: sc.followingSet)) {
             let p = owner[c.key] ?? byHandle["\(c.platform.rawValue):\(c.handle.lowercased())"]
             if p?.isMinor == true { continue }
             if m.reelSig.clips[c.key]?["h"] == 1 { continue }

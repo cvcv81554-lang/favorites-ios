@@ -9,7 +9,7 @@ final class SocialTests: XCTestCase {
     {"data":{"user":{"result":{"timeline":{"timeline":{"instructions":[
       {"type":"TimelineAddToModule","moduleItems":[
         {"entryId":"profile-grid-0-tweet-111","item":{"itemContent":{"tweet_results":{"result":{"__typename":"Tweet","rest_id":"111",
-          "core":{"user_results":{"result":{"core":{"screen_name":"JaneDoeXX"},"legacy":{}}}},
+          "core":{"user_results":{"result":{"core":{"screen_name":"JaneDoeXX"},"legacy":{},"relationship_perspectives":{"following":true}}}},
           "legacy":{"created_at":"Wed Dec 02 18:34:00 +0000 2026","full_text":"New video out now https://t.co/abc","id_str":"111",
             "extended_entities":{"media":[{"type":"video","media_url_https":"https://pbs.twimg.com/thumb/111.jpg","original_info":{"width":720,"height":1280},
               "video_info":{"duration_millis":15500,"variants":[
@@ -43,7 +43,7 @@ final class SocialTests: XCTestCase {
     let igJSON = """
     {"data":{"xdt_api__v1__clips__user__connection_v2":{"edges":[
       {"node":{"media":{"code":"ABC123","pk":"9001","product_type":"clips","taken_at":1764700000,"video_duration":12.4,
-        "user":{"username":"jane.doe"},"caption":{"text":"  Behind the scenes  "},
+        "user":{"username":"jane.doe","friendship_status":{"following":true}},"caption":{"text":"  Behind the scenes  "},
         "image_versions2":{"candidates":[{"url":"https://scontent.cdninstagram.com/s.jpg","width":360,"height":640},{"url":"https://scontent.cdninstagram.com/l.jpg","width":1080,"height":1920}]},
         "video_versions":[{"url":"https://scontent.cdninstagram.com/v_low.mp4?oe=7FFFFFFF","width":480,"height":854},
                           {"url":"https://scontent.cdninstagram.com/v_hi.mp4?oe=7FFFFFFF","width":720,"height":1280}]}}},
@@ -75,6 +75,16 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(x.first { $0.key == "soc:x:333" }?.link, "https://x.com/SomeoneElse/status/333")
         let ig = parseIGMedia(Data(igJSON.utf8), handle: nil)
         XCTAssertEqual(Set(ig.map(\.key)), ["soc:ig:ABC123", "soc:ig:OTHER1"], "الإعلان يُستبعد")
+        XCTAssertEqual(x.first { $0.key == "soc:x:111" }?.following, true)
+        XCTAssertNil(x.first { $0.key == "soc:x:333" }?.following)
+        XCTAssertEqual(ig.first { $0.key == "soc:ig:ABC123" }?.following, true)
+        let all = x + ig
+        XCTAssertEqual(Set(socialVisible(all, show: [.x, .ig], followingOnly: []).map(\.key)).count, 4)
+        XCTAssertEqual(Set(socialVisible(all, show: [.x], followingOnly: []).map(\.key)), ["soc:x:111", "soc:x:333"], "X بس")
+        XCTAssertEqual(Set(socialVisible(all, show: [.x, .ig], followingOnly: [.x]).map(\.key)), ["soc:x:111", "soc:ig:ABC123", "soc:ig:OTHER1"], "X: المتابَعون بس، انستقرام: الكل")
+        let reload = SocialClip(key: "soc:x:111", platform: .x, handle: "JaneDoeXX", video: "https://video.twimg.com/n.mp4", ts: 1)
+        XCTAssertEqual(mergeClips(x, [reload]).first { $0.key == "soc:x:111" }?.following, true, "التحديث لا يمسح حالة المتابعة")
+        XCTAssertEqual(SocialClip(x[0].json)?.following, x[0].following)
         let o = socialOrder([SocialClip(key: "1", platform: .x, handle: "a", video: "v1", ts: 30), SocialClip(key: "2", platform: .x, handle: "a", video: "v2", ts: 20),
                              SocialClip(key: "3", platform: .ig, handle: "b", video: "v3", ts: 10)])
         XCTAssertEqual(o.map(\.key), ["1", "3", "2"], "الأحدث أولًا بلا تتالي نفس الحساب")
