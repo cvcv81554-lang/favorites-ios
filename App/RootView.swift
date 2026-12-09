@@ -38,7 +38,7 @@ struct HomeView: View {
                 else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية من «المزيد» ← «استيراد نسخة احتياطية»، أو أضف ممثلة من «المكتبة».").frame(height: 300) }
                 HStack(spacing: 8) {
                     StatTile(value: "\(ps.count)", label: "ممثلة"); StatTile(value: "\(ps.filter(\.fav).count)", label: "مفضلة")
-                    StatTile(value: "\(ws.count)", label: "عمل"); StatTile(value: "\(ws.filter { $0.isUpcoming() }.count)", label: "قادم")
+                    StatTile(value: "\(ws.count)", label: "عمل"); StatTile(value: "\(model.derived.upcomingCount)", label: "قادم")
                 }.padding(.horizontal, 16)
                 shortcuts
                 newsCard
@@ -48,9 +48,11 @@ struct HomeView: View {
                 insightCard
                 PerformerShelf(title: "تابعت مؤخرًا", items: recent(ps))
                 PerformerShelf(title: "الأعلى تقييمًا", items: ps.filter { $0.rating > 0 }.sorted { $0.rating > $1.rating })
-                upcoming(ws)
-                PerformerShelf(title: "أعياد ميلاد قريبة", items: upcomingBirthdays(ps).map(\.0)) { p in
-                    upcomingBirthdays([p]).first.map { $0.1 == 0 ? "اليوم، تكمل \($0.2)" : "بعد \($0.1) يوم · \($0.2)" }
+                upcoming()
+                let bd = model.derived.birthdays
+                let bdById = Dictionary(bd.map { ($0.0.id, ($0.1, $0.2)) }, uniquingKeysWith: { a, _ in a })
+                PerformerShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in
+                    bdById[p.id].map { $0.0 == 0 ? "اليوم، تكمل \($0.1)" : "بعد \($0.0) يوم · \($0.1)" }
                 }
                 PerformerShelf(title: "بانتظار تقييمك", items: ps.filter { $0.rating == 0 })
                 PerformerShelf(title: "أُضيفت حديثًا", items: ps.sorted { $0.added > $1.added })
@@ -65,7 +67,7 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }
+            NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }.accessibilityIdentifier("home.search")
             NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }.accessibilityIdentifier("home.reels")
         }
     }
@@ -184,12 +186,12 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder func upcoming(_ ws: [FavCore.WorkGroup]) -> some View {
-        let l = ws.filter { $0.isUpcoming() && $0.who.contains(where: \.fav) }.sorted { $0.date < $1.date }.prefix(8)
+    @ViewBuilder func upcoming() -> some View {
+        let l = model.derived.upcomingFav
         if !l.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text("إصدارات قادمة لمفضلاتك").font(Theme.font(17, .bold))
-                ForEach(Array(l)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
+                ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
             }.padding(.horizontal, 16)
         }
     }

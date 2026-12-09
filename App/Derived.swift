@@ -19,6 +19,10 @@ final class Derived {
     private(set) var topNews: [NewsItem] = []
     /// «لأنك تحب…»: الممثلة المرجع وأشبه المرشحات بها.
     private(set) var because: (anchor: Performer, items: [Scored])?
+    /// الرئيسية: الإصدارات القادمة (العدد + 8 لمفضلاتك) وأعياد الميلاد — كانت تُحسب على كل الأعمال في كل رسم.
+    private(set) var upcomingCount = 0
+    private(set) var upcomingFav: [FavCore.WorkGroup] = []
+    private(set) var birthdays: [(Performer, Int, Int)] = []
     private(set) var ready = false
 
     @ObservationIgnored private var job: Task<Void, Never>?
@@ -32,12 +36,13 @@ final class Derived {
     struct Output: Sendable {
         let profile: TasteProfile; let scored: [Scored]; let cooled: Int; let insight: TraitEffect?; let samples: Int; let news: [NewsItem]
         let because: (anchor: Performer, items: [Scored])?
+        let upcomingCount: Int; let upcomingFav: [FavCore.WorkGroup]; let birthdays: [(Performer, Int, Int)]
     }
 
     /// مفتاح التغيير: يُعاد الحساب فقط حين يتغير ما يؤثر في النتيجة (لا عند زيارة ملف مثلًا).
     @MainActor static func key(_ m: AppModel) -> String {
         let d = m.discover
-        return "\(m.tasteRevision)|\(d.at)|\(d.pool.count)|\(d.candFeats.count)|\(d.feedback.count)|\(d.hidden.count)|\(d.revision)|\(d.seenRevision)"
+        return "\(m.tasteRevision)|\(m.works.count)|\(m.performers.count)|\(todayStr())|\(d.at)|\(d.pool.count)|\(d.candFeats.count)|\(d.feedback.count)|\(d.hidden.count)|\(d.revision)|\(d.seenRevision)"
     }
 
     @MainActor func refresh(_ m: AppModel, force: Bool = false) {
@@ -66,7 +71,8 @@ final class Derived {
     }
 
     @MainActor private func apply(_ o: Output) {
-        profile = o.profile; scored = o.scored; cooledCount = o.cooled; insight = o.insight; samplesCount = o.samples; topNews = o.news; because = o.because; ready = true
+        profile = o.profile; scored = o.scored; cooledCount = o.cooled; insight = o.insight; samplesCount = o.samples; topNews = o.news; because = o.because
+        upcomingCount = o.upcomingCount; upcomingFav = o.upcomingFav; birthdays = o.birthdays; ready = true
     }
 
     static func compute(_ i: Input) -> Output {
@@ -91,7 +97,11 @@ final class Derived {
             let l = mostSimilar(to: f, among: cands, limit: 12)
             if !l.isEmpty { because = (a, l.map { Scored(c: $0.0, score: $0.1.match, confidence: 0.7, why: $0.1.same, diff: $0.1.different, match: $0.1.match) }) }
         }
-        return Output(profile: profile, scored: scored, cooled: all.count - scored.count, insight: insight, samples: s.count, news: news, because: because)
+        let now = Date()
+        let up = i.works.filter { $0.isUpcoming(now: now) }
+        let upFav = Array(up.filter { $0.who.contains(where: \.fav) }.sorted { $0.date < $1.date }.prefix(8))
+        return Output(profile: profile, scored: scored, cooled: all.count - scored.count, insight: insight, samples: s.count, news: news, because: because,
+                      upcomingCount: up.count, upcomingFav: upFav, birthdays: Array(upcomingBirthdays(i.performers.filter { !$0.isMinor }).prefix(20)))
     }
 }
 

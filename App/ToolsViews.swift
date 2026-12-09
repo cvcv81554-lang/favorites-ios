@@ -7,20 +7,20 @@ struct ToolsView: View {
         List {
             NavigationLink(value: Route.topList) { Label("ترتيبي", systemImage: "list.number") }
             NavigationLink(value: Route.compare([])) { Label("مقارنة جنبًا إلى جنب", systemImage: "rectangle.split.3x1") }
-            NavigationLink { DuplicatesView() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
+            NavigationLink { DuplicatesView().themedScreen() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
             NavigationLink(value: Route.bracket) { Label("البطولة الإقصائية", systemImage: "trophy") }
-            NavigationLink { DuelView() } label: { Label("المواجهة (Elo)", systemImage: "bolt.fill") }
-            NavigationLink { TiersView() } label: { Label("المستويات S·A·B·C·D", systemImage: "list.number") }
-            NavigationLink { RatingSessionView() } label: { Label("جلسة تقييم", systemImage: "star.leadinghalf.filled") }
-            NavigationLink { AchievementsView() } label: { Label("الإنجازات", systemImage: "trophy.fill") }
-            NavigationLink { EveningView() } label: { Label("مزاج الليلة (سهرة)", systemImage: "moon.stars.fill") }
-            NavigationLink { CompletenessView() } label: { Label("اكتمال المكتبة", systemImage: "checkmark.seal") }
-            NavigationLink { OnThisDayView() } label: { Label("في مثل هذا اليوم", systemImage: "clock.arrow.circlepath") }
-            NavigationLink { WishListView() } label: { Label("قائمة الأمنيات", systemImage: "wand.and.rays") }
-            NavigationLink { ListsManager() } label: { Label("قوائمي", systemImage: "folder") }
-            NavigationLink { WorkListsManager() } label: { Label("قوائم الأعمال", systemImage: "film.stack") }
-            NavigationLink { SmartListsView() } label: { Label("قوائم ذكية وفلاتر محفوظة", systemImage: "line.3.horizontal.decrease.circle") }
-            NavigationLink { RandomPickView() } label: { Label("سحب عشوائي", systemImage: "dice.fill") }
+            NavigationLink { DuelView().themedScreen() } label: { Label("المواجهة (Elo)", systemImage: "bolt.fill") }
+            NavigationLink { TiersView().themedScreen() } label: { Label("المستويات S·A·B·C·D", systemImage: "list.number") }
+            NavigationLink { RatingSessionView().themedScreen() } label: { Label("جلسة تقييم", systemImage: "star.leadinghalf.filled") }
+            NavigationLink { AchievementsView().themedScreen() } label: { Label("الإنجازات", systemImage: "trophy.fill") }
+            NavigationLink { EveningView().themedScreen() } label: { Label("مزاج الليلة (سهرة)", systemImage: "moon.stars.fill") }
+            NavigationLink { CompletenessView().themedScreen() } label: { Label("اكتمال المكتبة", systemImage: "checkmark.seal") }
+            NavigationLink { OnThisDayView().themedScreen() } label: { Label("في مثل هذا اليوم", systemImage: "clock.arrow.circlepath") }
+            NavigationLink { WishListView().themedScreen() } label: { Label("قائمة الأمنيات", systemImage: "wand.and.rays") }
+            NavigationLink { ListsManager().themedScreen() } label: { Label("قوائمي", systemImage: "folder") }
+            NavigationLink { WorkListsManager().themedScreen() } label: { Label("قوائم الأعمال", systemImage: "film.stack") }
+            NavigationLink { SmartListsView().themedScreen() } label: { Label("قوائم ذكية وفلاتر محفوظة", systemImage: "line.3.horizontal.decrease.circle") }
+            NavigationLink { RandomPickView().themedScreen() } label: { Label("سحب عشوائي", systemImage: "dice.fill") }
         }.navigationTitle("الأدوات")
     }
 }
@@ -159,7 +159,7 @@ struct WishListView: View {
     var body: some View {
         List {
             HStack { TextField("اسم تضيفه لاحقًا", text: $name); Button("إضافة") { add() }.disabled(name.isEmpty) }
-            ForEach(items, id: \.self) { n in NavigationLink { SourceSearchView(initial: n, linkTo: nil) } label: { Text(n) } }.onDelete { items.remove(atOffsets: $0); persist() }
+            ForEach(items, id: \.self) { n in NavigationLink { SourceSearchView(initial: n, linkTo: nil).themedScreen() } label: { Text(n) } }.onDelete { items.remove(atOffsets: $0); persist() }
         }
         .navigationTitle("قائمة الأمنيات")
         .onAppear { items = ((try? JSONValue.parse((model.store.kv("prefs")?["vkte_wish"]?.string) ?? "[]"))?.array ?? []).compactMap { $0["n"]?.string ?? $0.string }.filter { n in !model.performers.contains { norm($0.name) == norm(n) } } }

@@ -226,8 +226,8 @@ struct DiscoverView: View {
         .background(Theme.bg)
         .navigationTitle("اكتشف")
         .toolbar {
-            NavigationLink { SimulatorView(st: st, profile: profile) } label: { Image(systemName: "slider.horizontal.3") }
-            NavigationLink { TasteMapView() } label: { Image(systemName: "map") }
+            NavigationLink { SimulatorView(st: st, profile: profile).themedScreen() } label: { Image(systemName: "slider.horizontal.3") }
+            NavigationLink { TasteMapView().themedScreen() } label: { Image(systemName: "map") }
             Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }
         }
         .onAppear { if st.pool.isEmpty { st.load(model.store) }; ignore = Set((model.store.kv("taste_ignore")?.array ?? []).compactMap { $0.string }) }
@@ -321,7 +321,7 @@ struct DiscoverView: View {
             HStack {
                 Button { Task { let n = await model.refreshAttributes(); model.toast = "حُدّثت بيانات \(n) ممثلة" } } label: { Label("تحديث بيانات مفضلاتك", systemImage: "arrow.down.circle") }.font(Theme.font(13))
                 Spacer()
-                NavigationLink { TasteSettingsView() } label: { Image(systemName: "gearshape") }
+                NavigationLink { TasteSettingsView().themedScreen() } label: { Image(systemName: "gearshape") }
             }
             Text("من البيانات الموثّقة في StashDB وThePornDB فقط — لا شيء يُستنتج من الصور.").font(Theme.font(11)).foregroundStyle(Theme.muted)
         }.padding(.horizontal, 16)

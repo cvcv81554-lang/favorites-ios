@@ -93,7 +93,7 @@ struct LibraryView: View {
                     Button(grid ? "عرض قائمة" : "عرض شبكة") { grid.toggle() }
                     if grid { Button(cols == 2 ? "شبكة أكثف (3 أعمدة)" : "شبكة أكبر (عمودان)") { withAnimation { cols = cols == 2 ? 3 : 2 } } }
                     Button("القوائم…") { manageLists = true }
-                    NavigationLink { DuplicatesView() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
+                    NavigationLink { DuplicatesView().themedScreen() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
                 } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
                 Button { adding = true } label: { Image(systemName: "plus") }
             }
@@ -195,8 +195,8 @@ struct AddChooser: View {
                 Text("انسخ اسمها أو رابط ملفها (StashDB أو ThePornDB) من أي مكان، ثم الصق هنا").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 if resolving { ProgressView() }
             }
-            NavigationLink { SourceSearchView(initial: "", linkTo: nil) } label: { Label("من المصادر (StashDB + ThePornDB)", systemImage: "magnifyingglass") }
-            NavigationLink { EditPerformerView(existing: nil) } label: { Label("إدخال يدوي", systemImage: "square.and.pencil") }
+            NavigationLink { SourceSearchView(initial: "", linkTo: nil).themedScreen() } label: { Label("من المصادر (StashDB + ThePornDB)", systemImage: "magnifyingglass") }
+            NavigationLink { EditPerformerView(existing: nil).themedScreen() } label: { Label("إدخال يدوي", systemImage: "square.and.pencil") }
         }
         .navigationTitle("إضافة ممثلة").toolbar { Button("إغلاق") { dismiss() } }
         .navigationDestination(item: $pasted) { q in SourceSearchView(initial: q, linkTo: nil) }

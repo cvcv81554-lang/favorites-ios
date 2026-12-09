@@ -5,6 +5,8 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.favlib.favoritesnative.refresh</string>
+		<string>com.favlib.favoritesnative.social</string>
+		<string>com.favlib.favoritesnative.socialdeep</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

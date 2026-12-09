@@ -118,7 +118,7 @@ struct PerformerScreen: View {
                 }
                 NavigationLink(value: Route.similar(p.id)) { pill("أشبهها", "person.2.wave.2", Theme.muted) }.buttonStyle(.plain)
                 NavigationLink(value: Route.compare([p.id])) { pill("قارن", "rectangle.split.3x1", Theme.muted) }.buttonStyle(.plain)
-                if p.photos.count > 1 { NavigationLink { PhotoTidyView(id: p.id) } label: { pill("صورها (\(p.photos.count))", "photo.stack", Theme.muted) }.buttonStyle(.plain) }
+                if p.photos.count > 1 { NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { pill("صورها (\(p.photos.count))", "photo.stack", Theme.muted) }.buttonStyle(.plain) }
             }
         }
     }
@@ -345,7 +345,7 @@ struct PerformerScreen: View {
             }
             if !p.works.isEmpty { NavigationLink(value: Route.missing(p.id)) { Label("أعمالها الناقصة في خادمك", systemImage: "rectangle.stack.badge.minus") } }
             if p.photos.count >= 2 { NavigationLink(value: Route.facesAlbum(p.id)) { Label("فحص صورها بالوجه", systemImage: "face.smiling") } }
-            if !p.photos.isEmpty { NavigationLink { PhotoTidyView(id: p.id) } label: { Label("ترتيب الصور واختيار الغلاف", systemImage: "photo.stack") } }
+            if !p.photos.isEmpty { NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { Label("ترتيب الصور واختيار الغلاف", systemImage: "photo.stack") } }
             Menu("ثقة تقييمي") {
                 Button("متأكد") { model.save(p.with(["rconf": 3], touch: false)) }
                 Button("جزئي") { model.save(p.with(["rconf": 2], touch: false)) }

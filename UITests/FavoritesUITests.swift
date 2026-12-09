@@ -85,10 +85,24 @@ final class FavoritesUITests: XCTestCase {
             sleep(2); shot("06-discover-top")
             app.scrollViews["discover.scroll"].swipeUp(); sleep(1); shot("07-discover-lanes")
         }
-        // المكتبة
-        if tabs["المكتبة"].exists { tabs["المكتبة"].tap(); sleep(2); shot("08-library") }
-        // الأعمال
-        if tabs["الأعمال"].exists { tabs["الأعمال"].tap(); sleep(2); shot("09-works") }
+        // المكتبة / الأعمال / الاستديو / المزيد — زمن فتح كل تبويب (حتى يستجيب التطبيق)
+        func openTab(_ name: String, _ shotName: String) {
+            guard tabs[name].exists else { note("\(name): tab missing"); return }
+            let t = Date(); tabs[name].tap()
+            _ = app.navigationBars.firstMatch.waitForExistence(timeout: 15)
+            note("tab_\(shotName)_ms=\(ms(t))")
+            sleep(2); shot(shotName)
+        }
+        openTab("المكتبة", "08-library")
+        if let list = [app.collectionViews.firstMatch, app.scrollViews.firstMatch].first(where: { $0.exists }) {
+            if app.buttons["perf.reset"].exists { app.buttons["perf.reset"].tap() }
+            let t = Date(); for _ in 0..<5 { list.swipeUp(velocity: .fast) }
+            note("library_scroll_5_swipes_ms=\(ms(t))")
+            if app.buttons["perf.publish"].exists { app.buttons["perf.publish"].tap(); note("app_library_scroll: " + app.staticTexts["perf.label"].label) }
+        }
+        openTab("الأعمال", "09-works")
+        openTab("الاستديو", "09b-studio")
+        openTab("المزيد", "09c-more")
         // الأخبار والمقاطع من الرئيسية
         if tabs["الرئيسية"].exists {
             tabs["الرئيسية"].tap()
@@ -114,6 +128,19 @@ final class FavoritesUITests: XCTestCase {
             let recap = app.buttons["ملخص الشهر"].firstMatch
             if recap.waitForExistence(timeout: 5) && recap.isHittable { recap.tap(); sleep(2); shot("14-month-recap"); back(); sleep(1) }
             else { note("recap: link not found") }
+            // البحث الشامل
+            let search = app.buttons["home.search"].firstMatch
+            if search.waitForExistence(timeout: 5) && search.isHittable {
+                let t = Date(); search.tap()
+                let field = app.searchFields.firstMatch
+                if field.waitForExistence(timeout: 10) {
+                    note("search_open_ms=\(ms(t))")
+                    field.tap(); field.typeText("a")
+                    let t2 = Date(); sleep(1); note("search_type_ms=\(ms(t2))")
+                    sleep(1); shot("15-search")
+                }
+                back(); sleep(1)
+            } else { note("search: button not found") }
             let reels = app.buttons["home.reels"].firstMatch
             if reels.waitForExistence(timeout: 5) && reels.isHittable { reels.tap(); sleep(4); shot("11-reels") }
         }

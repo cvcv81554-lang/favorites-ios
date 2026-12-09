@@ -166,14 +166,14 @@ struct StatTile: View {
 enum Route: Hashable {
     case performer(String), work(String), candidate(RecCand), studio(String), tag(String)
     case journal, stats, tools, find, reels, network, stash, missing(String?), faces, facesAlbum(String), intelligence, sources(String?), link(String)
-    case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social
+    case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics
 }
 
 /// وجهات التنقل الموحدة.
 struct RouteDestinations: ViewModifier {
     func body(content: Content) -> some View {
         content.navigationDestination(for: Route.self) { r in
-            switch r {
+            Group { switch r {
             case .performer(let id): PerformerScreen(id: id)
             case .work(let k): WorkSheetView(key: k)
             case .candidate(let c): CandidateScreen(c: c)
@@ -208,11 +208,22 @@ struct RouteDestinations: ViewModifier {
             case .intelligence: IntelligenceView()
             case .sources(let q): SourceSearchView(initial: q ?? "", linkTo: nil)
             case .link(let pid): SourceSearchView(initial: "", linkTo: pid)
-            }
+            case .diagnostics: DiagnosticsView()
+            } }
+            .themedScreen()
+            .onAppear { DiagLog.screen(String(describing: r).components(separatedBy: "(").first ?? "") }
         }
     }
 }
 extension View { func routes() -> some View { modifier(RouteDestinations()) } }
+
+extension View {
+    /// خلفية موحّدة لكل الشاشات: القوائم بلا خلفية النظام الرمادية، ولون التطبيق خلفها — فلا تختلف شاشة عن أخرى.
+    func themedScreen() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Theme.bg.ignoresSafeArea())
+    }
+}
 
 extension View {
     /// iOS 26: إخفاء طبقة التمويه أعلى الشاشة (كانت تغطي صورة الغلاف كشريط).

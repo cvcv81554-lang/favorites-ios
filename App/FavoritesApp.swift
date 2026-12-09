@@ -23,7 +23,7 @@ struct FavoritesApp: App {
                 .font(Theme.font(16))
                 .preferredColorScheme(.dark)
                 .tint(Theme.gold)
-                .task { await model.startup() }
+                .task { DiagLog.markLaunch(); await model.startup() }
         }
         .onChange(of: phase) { _, p in
             model.privacy.onPhase(p)
@@ -88,7 +88,11 @@ final class AppModel {
         Net.shared.keys = { demo ? "" : Keychain.get($0.rawValue) }
         reload()
         reelSig = decayReels(ReelSignals(json: store.kv("reels_sig")), today: reelDay())
+        AppModel.shared = self
     }
+
+    /// النموذج الحي — لمهام الخلفية (تحديث «الحسابات» حين يوقظ iOS التطبيق).
+    nonisolated(unsafe) static weak var shared: AppModel?
 
     @MainActor func startup() async {
         privacy.load(store)
@@ -97,6 +101,25 @@ final class AppModel {
         NetworkWatch.shared.start()
         WidgetBridge.publish(self)
         await autoUpdate()
+        Task { await socialLoop() }
+    }
+
+    /// والتطبيق مفتوح: «الحسابات» تتحدث كل ساعة من نفسها (الخلاصات + حسابات ممثلاتك + التحليل).
+    /// والتطبيق مفتوح أيضًا: النسخ الاحتياطي التلقائي إن استحق (بعد دقيقة من الفتح حتى لا يبطئ البداية).
+    @MainActor func socialLoop() async {
+        try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
+        if UIApplication.shared.applicationState == .active { await AutoBackup.runIfDue(self) }
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 5 * 60 * 1_000_000_000)
+            guard UIApplication.shared.applicationState == .active else { continue }
+            await AutoBackup.runIfDue(self)
+            let now = Date().timeIntervalSince1970
+            guard now - (store.kv("social_hourly")?.number ?? 0) >= 3600 else { continue }
+            try? store.setKV("social_hourly", .double(now))
+            _ = await refreshSocialFeed(force: true)
+            _ = await refreshSocial()
+            await analyzeSocial(limit: 40)
+        }
     }
 
     func reload() {

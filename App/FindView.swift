@@ -45,6 +45,7 @@ struct FindView: View {
     @State private var byAI = false
     @State private var aiTask: Task<Void, Never>?
     @State private var history: [String] = []
+    @State private var clipIndex: [ClipHit] = []
 
     var body: some View {
         let nq = norm(q)
@@ -53,7 +54,10 @@ struct FindView: View {
         let works = worksFound(nq, nlMode)
         let studios = studiosFound(nq, nlMode)
         let tags = tagsFound(nq, nlMode)
+        let secs = nlMode || nq.isEmpty ? [] : AppSection.catalog(model).filter { $0.matches(nq) }
+        let clips = nlMode || nq.count < 2 ? [] : Array(clipIndex.lazy.filter { $0.text.contains(nq) }.prefix(30))
         List {
+            if !secs.isEmpty { Section("الأقسام والإعدادات") { ForEach(secs) { $0.link } } }
             if nlMode {
                 Section(byAI ? "فهمت (بنموذج Apple على جهازك)" : "فهمت") {
                     FlowLayout { ForEach(nl.labels, id: \.self) { l in Button { nl = nl.without(l) } label: { Label(l, systemImage: "xmark.circle.fill").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
@@ -67,6 +71,22 @@ struct FindView: View {
             if !works.isEmpty { Section("الأعمال (\(works.count))") { ForEach(works.prefix(40)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
             if !studios.isEmpty { Section("الاستوديوهات") { ForEach(studios.prefix(20), id: \.self) { s in NavigationLink(value: Route.studio(s)) { Text(s) } } } }
             if !tags.isEmpty { Section("الوسوم") { ForEach(tags.prefix(20), id: \.self) { t in NavigationLink(value: Route.tag(t)) { Text("#\(t)") } } } }
+            if !clips.isEmpty {
+                Section("مقاطع الحسابات (\(clips.count))") {
+                    ForEach(clips) { h in
+                        let row = HStack(spacing: 10) {
+                            PlatformBadge(p: h.clip.platform, size: 26)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(h.who).font(Theme.font(14, .semibold)).lineLimit(1)
+                                if !h.clip.text.isEmpty { Text(h.clip.text).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(2) }
+                            }
+                        }
+                        if let pid = h.pid { NavigationLink(value: Route.performer(pid)) { row } }
+                        else if let u = URL(string: h.clip.link), !h.clip.link.isEmpty { Link(destination: u) { row }.foregroundStyle(.primary) }
+                        else { row }
+                    }
+                }
+            }
             if q.isEmpty && !history.isEmpty {
                 Section("عمليات البحث الأخيرة") {
                     FlowLayout { ForEach(history, id: \.self) { h in Button { q = h } label: { Label(h, systemImage: "clock.arrow.circlepath").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
@@ -74,13 +94,13 @@ struct FindView: View {
                 }
             }
             if q.isEmpty { Section { Text("اكتب اسمًا أو عملًا أو استوديو أو وسمًا… أو صف ما تريد: «شقراء برازيلية بين 20 و25 تقييمها 4 فما فوق».").foregroundStyle(Theme.muted) } }
-            else if perf.isEmpty && works.isEmpty && studios.isEmpty && tags.isEmpty { Text("لا نتائج").foregroundStyle(Theme.muted) }
+            else if perf.isEmpty && works.isEmpty && studios.isEmpty && tags.isEmpty && secs.isEmpty && clips.isEmpty { Text("لا نتائج").foregroundStyle(Theme.muted) }
         }
         .navigationTitle("بحث")
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "اسم، عمل، استوديو… أو وصف")
         .onChange(of: q) { _, v in update(v) }
         .onSubmit(of: .search) { remember(q) }
-        .onAppear { history = (model.store.kv("search_hist")?.array ?? []).compactMap { $0.string } }
+        .onAppear { history = (model.store.kv("search_hist")?.array ?? []).compactMap { $0.string }; if clipIndex.isEmpty { clipIndex = ClipHit.index(model) } }
     }
 
     func performers(_ nq: String, _ nlMode: Bool) -> [Performer] {
@@ -124,5 +144,30 @@ struct FindView: View {
         guard !isName, v.split(separator: " ").count >= 2, AppleAI.status == "available" else { return }
         aiTask = Task { try? await Task.sleep(nanoseconds: 700_000_000); if Task.isCancelled { return }
             if let a = await AppleAI.parse(v), !Task.isCancelled { await MainActor.run { nl = a; byAI = true } } }
+    }
+}
+
+/// فهرس مقاطع «الحسابات» للبحث (النص + الحساب + الاسم)، يُبنى مرة عند فتح البحث.
+struct ClipHit: Identifiable {
+    let clip: SocialClip
+    let pid: String?
+    let who: String
+    let text: String
+    var id: String { clip.key }
+    @MainActor static func index(_ m: AppModel) -> [ClipHit] {
+        var out: [ClipHit] = [], seen = Set<String>(), byHandle: [String: Performer] = [:]
+        for p in m.performers { for (pl, h) in socialHandles(p) { byHandle["\(pl.rawValue):\(h.lowercased())"] = p } }
+        func add(_ c: SocialClip, _ owner: Performer?) {
+            guard seen.insert(c.key).inserted else { return }
+            let p = owner ?? byHandle["\(c.platform.rawValue):\(c.handle.lowercased())"]
+            if p?.isMinor == true { return }
+            let who = p?.name ?? (c.name.isEmpty ? "@" + c.handle : c.name)
+            out.append(ClipHit(clip: c, pid: p?.id, who: who, text: norm([c.text, c.handle, c.name, p?.name ?? ""].joined(separator: " "))))
+        }
+        let cache = m.store.kv("social_cache")?.object ?? [:]
+        for p in m.performers { for v in cache[p.id]?.array ?? [] { if let c = SocialClip(v) { add(c, p) } } }
+        for v in m.store.kv("social_feed")?.array ?? [] { if let c = SocialClip(v) { add(c, nil) } }
+        for c in SocialSaved.entries(m.store) { add(c, nil) }
+        return out.sorted { $0.clip.ts > $1.clip.ts }
     }
 }

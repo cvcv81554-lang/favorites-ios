@@ -217,8 +217,10 @@ enum Bluesky {
     private var loaded = false
     private var navFailed = false
 
-    /// [visible]: تشخيص — يظهر المتصفح صغيرًا في زاوية الشاشة لترى ما تفتحه الصفحة فعلًا.
-    init(visible: Bool = false) {
+    /// حاوية بحجم نقطة واحدة خلف كل واجهة التطبيق: الصفحة «ظاهرة» للمتصفح فتعمل طبيعيًا، لكنها لا تُرى أبدًا.
+    private let holder = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+
+    override init() {
         let s = Sink()
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
@@ -228,21 +230,22 @@ enum Bluesky {
         uc.add(s, name: "favSocial")
         uc.addUserScript(WKUserScript(source: Self.hook, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         cfg.userContentController = uc
-        let w = WKWebView(frame: CGRect(x: -3000, y: 0, width: 390, height: 844), configuration: cfg)
-        if visible {
-            let b = UIScreen.main.bounds
-            w.frame = CGRect(x: b.width - 170, y: b.height - 330, width: 160, height: 280)
-            w.layer.borderWidth = 2; w.layer.borderColor = UIColor.systemYellow.cgColor; w.layer.cornerRadius = 10; w.clipsToBounds = true
-        }
+        let w = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: cfg)
         w.customUserAgent = SocialSession.userAgent
         w.isUserInteractionEnabled = false
         w.accessibilityElementsHidden = true
+        w.isOpaque = false; w.backgroundColor = .clear
         sink = s; web = w
         super.init()
         w.navigationDelegate = self
-        // داخل نافذة التطبيق (خارج الشاشة) حتى تعمل الصفحة بشكل طبيعي
+        holder.clipsToBounds = true
+        holder.isUserInteractionEnabled = false
+        holder.accessibilityElementsHidden = true
+        holder.alpha = 0.02
+        holder.addSubview(w)
+        // تحت كل شيء في النافذة (واجهة التطبيق تغطيه بالكامل)؛ بلا نافذة (في الخلفية) تعمل الصفحة بدونها
         let win = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        (win.first { $0.isKeyWindow } ?? win.first)?.addSubview(w)
+        (win.first { $0.isKeyWindow } ?? win.first)?.insertSubview(holder, at: 0)
     }
 
     /// يمرر الصفحة وكل حاوية قابلة للتمرير (الريلز تمرَّر داخل حاوية لا النافذة).
@@ -314,7 +317,7 @@ enum Bluesky {
     func close() {
         web.stopLoading()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "favSocial")
-        web.removeFromSuperview()
+        web.removeFromSuperview(); holder.removeFromSuperview()
     }
 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { loaded = true }
@@ -376,7 +379,9 @@ extension AppModel {
         }
         Self.socialFeedRunning = true; defer { Self.socialFeedRunning = false }
         var platforms: [SocialPlatform] = []
-        for p in SocialPlatform.allCases where cfg.enabled(p) {
+        // X وانستقرام تُجلب بصفحة ويب مخفية — iOS يوقف WebKit والتطبيق في الخلفية، فتُترك للمرة القادمة التي يُفتح فيها
+        let webOK = UIApplication.shared.applicationState == .active
+        for p in SocialPlatform.allCases where cfg.enabled(p) && (webOK || !p.viaWeb) {
             // RedGIFs «حسابات ممثلاتي بس» = لا خلاصة عامة (حساباتهن تُجلب في جولة الحسابات)
             if p == .rg && cfg.followingOnly(p) { continue }
             if await SocialSession.signedIn(p) { platforms.append(p) }
@@ -390,7 +395,7 @@ extension AppModel {
         for p in platforms {
             var clips: [SocialClip] = [], line = ""
             if p.viaWeb {
-                let f = fetcher ?? SocialFetcher(visible: cfg.debug); fetcher = f
+                let f = fetcher ?? SocialFetcher(); fetcher = f
                 let before = f.responses
                 let r = await f.feed(p, followingOnly: cfg.followingOnly(p))
                 if r.wall { notes.append("انتهت جلستك في \(p.name) — سجّل الدخول من جديد") }
@@ -432,7 +437,8 @@ extension AppModel {
         let linkNote = need.isEmpty ? "" : "روابط \(need.count) ممثلة: لها حسابات \(found)، بلا حسابات \(none)" + (failed > 0 ? "، تعذّر \(failed) (المصادر لم تستجب)" : "")
 
         var platforms = Set<SocialPlatform>()
-        for p in SocialPlatform.allCases where cfg.enabled(p) {
+        let webOK = UIApplication.shared.applicationState == .active
+        for p in SocialPlatform.allCases where cfg.enabled(p) && (webOK || !p.viaWeb) {
             if !p.viaWeb || p == .bsky { platforms.insert(p); continue }   // RedGIFs وBluesky العامة بلا دخول
             if await SocialSession.signedIn(p) { platforms.insert(p) }
         }
@@ -455,7 +461,7 @@ extension AppModel {
             progress?("\(t.platform.name) · @\(t.handle) (\(i + 1)/\(queue.count))")
             var r: (clips: [SocialClip], wall: Bool)
             if t.platform.viaWeb {
-                let f = fetcher ?? SocialFetcher(visible: cfg.debug); fetcher = f
+                let f = fetcher ?? SocialFetcher(); fetcher = f
                 r = await f.fetch(t)
             } else {
                 let x: ([SocialClip], String?)
@@ -542,7 +548,7 @@ struct SocialAccountsView: View {
             Section { summary }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             Section {
                 ForEach(SocialPlatform.allCases) { p in
-                    NavigationLink { SocialPlatformView(p: p) } label: { platformRow(p) }
+                    NavigationLink { SocialPlatformView(p: p).themedScreen() } label: { platformRow(p) }
                 }
             } header: { Text("المنصات") } footer: { Text("اضغط على منصة لتسجيل الدخول واختيار ما يطلع لك منها.") }
             Section("العرض في تبويب «الحسابات»") {
@@ -553,7 +559,7 @@ struct SocialAccountsView: View {
                 Text("تقدر تبدّل بسرعة من شريط المنصات أعلى التبويب نفسه.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }
             Section {
-                NavigationLink { SocialHandlesView() } label: {
+                NavigationLink { SocialHandlesView().themedScreen() } label: {
                     Label { VStack(alignment: .leading, spacing: 2) { Text("حسابات ممثلاتك"); Text(handlesSummary).font(Theme.font(12)).foregroundStyle(Theme.muted) } }
                         icon: { Image(systemName: "person.crop.rectangle.stack.fill").foregroundStyle(Theme.gold) }
                 }
@@ -581,7 +587,6 @@ struct SocialAccountsView: View {
             }
             Section("متقدم") {
                 Toggle("تشغيل مقاطع الحسابات", isOn: Binding(get: { cfg.on }, set: { cfg.on = $0; save() }))
-                Toggle("إظهار المتصفح أثناء الجلب (تشخيص)", isOn: Binding(get: { cfg.debug }, set: { cfg.debug = $0; save() }))
                 if let d = model.store.kv("social_diag"), let lines = d["lines"]?.array, !lines.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("آخر جلب للخلاصات").font(Theme.font(12.5, .semibold))

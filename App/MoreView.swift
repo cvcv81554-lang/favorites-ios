@@ -5,53 +5,62 @@ import FavCore
 
 struct MoreView: View {
     @Environment(AppModel.self) private var model
+    @State private var q = ""
+    @AppStorage("more_open") private var openRaw = ""
     var body: some View {
+        let all = AppSection.catalog(model)
+        let nq = norm(q)
         List {
-            Section("الأقسام") {
-                NavigationLink(value: Route.news) { Label("آخر الأخبار", systemImage: "newspaper") }
-                NavigationLink(value: Route.young) { Label("18–21", systemImage: "sparkles") }
-                NavigationLink(value: Route.topList) { Label("ترتيبي", systemImage: "list.number") }
-                NavigationLink(value: Route.compare([])) { Label("مقارنة", systemImage: "rectangle.split.3x1") }
-                NavigationLink(value: Route.calendar) { Label("التقويم", systemImage: "calendar") }
-                NavigationLink(value: Route.pairings) { Label("الثنائيات", systemImage: "person.2") }
-                NavigationLink(value: Route.countries) { Label("البلدان", systemImage: "globe") }
-                NavigationLink(value: Route.cohorts) { Label("الدفعات (سنة البداية)", systemImage: "clock.arrow.circlepath") }
-                NavigationLink(value: Route.bracket) { Label("البطولة", systemImage: "trophy") }
-                NavigationLink(value: Route.tags) { Label("تصفح بالوسوم", systemImage: "tag") }
-                NavigationLink(value: Route.myStudios) { Label("استوديوهاتي", systemImage: "building.2") }
-                NavigationLink(value: Route.intelligence) { Label("ذكاء المفضلة", systemImage: "brain.head.profile") }
-                NavigationLink(value: Route.reels) { Label("مقاطع", systemImage: "play.rectangle.on.rectangle") }
-                NavigationLink(value: Route.find) { Label("بحث شامل وباللغة الطبيعية", systemImage: "magnifyingglass") }
-                NavigationLink(value: Route.journal) { Label("يومياتي", systemImage: "book") }
-                NavigationLink(value: Route.stats) { Label("الإحصائيات وملخص السنة", systemImage: "chart.bar") }
-                NavigationLink(value: Route.tools) { Label("الأدوات", systemImage: "wrench.and.screwdriver") }
-                NavigationLink(value: Route.faces) { Label("ابحث بصورة (الوجه)", systemImage: "face.smiling") }
-                NavigationLink(value: Route.stash) { Label("مكتبة Stash", systemImage: "server.rack") }
-                NavigationLink(value: Route.missing(nil)) { Label("الأعمال الناقصة", systemImage: "rectangle.badge.xmark") }
-                NavigationLink(value: Route.network) { Label("الشبكة والمقاطع", systemImage: "network") }
-            }
-            Section("بياناتك") {
-                NavigationLink { ImportView() } label: { Label("استيراد نسخة احتياطية", systemImage: "square.and.arrow.down") }
-                NavigationLink { ExportView() } label: { Label("تصدير نسخة احتياطية", systemImage: "square.and.arrow.up") }
-                if model.store.hasRollbackPoint { NavigationLink { RollbackView() } label: { Label("التراجع عن آخر استيراد", systemImage: "arrow.uturn.backward") } }
-                backupReminder
-            }
-            Section("المصادر") { NavigationLink { KeysView() } label: { Label("مفاتيح ThePornDB وStashDB", systemImage: "key") } }
-            Section("الخصوصية والأمان") {
-                NavigationLink { PrivacySettingsView() } label: { Label("القفل والإخفاء", systemImage: "lock") }
-                NavigationLink(value: Route.appearance) { Label("المظهر (لون التمييز)", systemImage: "paintpalette") }
-                NavigationLink { NotificationsView() } label: { Label("التنبيهات", systemImage: "bell") }
-                row("بوابة +18", "أي سجل تاريخه يقول أقل من 18 أو تاريخه غير صالح يُرفض في الحفظ والاستيراد والعرض والبحث.")
-                row("بياناتك على جهازك", "لا حسابات ولا خوادم. القاعدة والصور داخل التطبيق وخارج نسخ iCloud.")
-            }
-            Section("عن التطبيق") {
-                row("المفضلة — النسخة الأصلية للآيفون", "Swift + SwiftUI. التطبيق السابق يبقى صالحًا حتى تتحقق من النقل.")
-                row("الإصدار", version)
+            if !nq.isEmpty {
+                let hits = all.filter { $0.matches(nq) }
+                Section(hits.isEmpty ? "لا قسم بهذا الاسم" : "الأقسام (\(hits.count))") { ForEach(hits) { $0.link } }
+                Section { NavigationLink(value: Route.find) { Label("ابحث عن «\(q)» في المكتبة والأعمال والمقاطع", systemImage: "magnifyingglass") } }
+            } else {
+                Section {
+                    NavigationLink(value: Route.find) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.gold)
+                                .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("بحث في كل شي").font(Theme.font(15, .semibold))
+                                Text("ممثلات، أعمال، استوديوهات، وسوم، مقاطع الحسابات والأقسام").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                            }
+                        }
+                    }.accessibilityIdentifier("more.find")
+                    backupReminder
+                }
+                ForEach(SectionGroup.allCases) { g in
+                    let items = all.filter { $0.group == g }
+                    if !items.isEmpty {
+                        Section {
+                            DisclosureGroup(isExpanded: binding(g)) { ForEach(items) { $0.link } } label: {
+                                HStack { Label(g.rawValue, systemImage: g.icon).font(Theme.font(15, .semibold)); Spacer(); Text("\(items.count)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                            }
+                        }
+                    }
+                }
+                Section("عن التطبيق") {
+                    row("بوابة +18", "أي سجل تاريخه يقول أقل من 18 أو تاريخه غير صالح يُرفض في الحفظ والاستيراد والعرض والبحث.")
+                    row("بياناتك على جهازك", "لا حسابات ولا خوادم. القاعدة والصور داخل التطبيق وخارج نسخ iCloud.")
+                    row("الإصدار", version)
+                }
             }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
         .navigationTitle("المزيد")
+        .searchable(text: $q, prompt: "ابحث عن قسم أو إعداد")
+    }
+    /// الفئات المفتوحة تُحفظ (أول مرة: «تصفّح» و«بياناتك» مفتوحتان).
+    func binding(_ g: SectionGroup) -> Binding<Bool> {
+        Binding(get: {
+            let set = openRaw.isEmpty ? [SectionGroup.browse.id, SectionGroup.data.id] : openRaw.components(separatedBy: "|")
+            return set.contains(g.id)
+        }, set: { on in
+            var set = Set(openRaw.isEmpty ? [SectionGroup.browse.id, SectionGroup.data.id] : openRaw.components(separatedBy: "|"))
+            if on { set.insert(g.id) } else { set.remove(g.id) }
+            openRaw = set.isEmpty ? "none" : set.sorted().joined(separator: "|")
+        })
     }
     var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -61,9 +70,17 @@ struct MoreView: View {
     @ViewBuilder var backupReminder: some View {
         let last = model.store.kv("last_backup")?.number ?? 0
         let days = last == 0 ? -1 : Int((Date().timeIntervalSince1970 - last) / 86400)
-        if days < 0 || days >= 14 {
-            Text(days < 0 ? "لم تصدّر نسخة احتياطية بعد — بياناتك على هذا الجهاز فقط. صدّر نسخة مشفّرة واحفظها في «الملفات»." : "آخر نسخة احتياطية قبل \(days) يومًا — صدّر نسخة جديدة.")
-                .font(Theme.font(12.5)).foregroundStyle(Theme.gold)
+        let cfg = AutoBackup.Cfg(model.store.kv("autobk_cfg"))
+        if days < 0 || days >= max(14, cfg.days * 2) {
+            NavigationLink { AutoBackupView().themedScreen() } label: {
+                Label(days < 0 ? "لا توجد نسخة احتياطية بعد — بياناتك على هذا الجهاز فقط." : "آخر نسخة احتياطية قبل \(days) يومًا.", systemImage: "exclamationmark.triangle")
+                    .font(Theme.font(12.5)).foregroundStyle(Theme.gold)
+            }
+        } else if cfg.on && AutoBackup.folderName == nil {
+            NavigationLink { AutoBackupView().themedScreen() } label: {
+                Label("النسخ التلقائي يعمل داخل التطبيق — اختر مجلدًا في iCloud Drive حتى لا تضيع لو حذفت التطبيق.", systemImage: "icloud")
+                    .font(Theme.font(12)).foregroundStyle(Theme.muted)
+            }
         }
     }
     func row(_ t: String, _ s: String) -> some View {
@@ -155,6 +172,9 @@ struct NotificationsView: View {
 /// الاستيراد: اختيار الملف ⇒ كلمة المرور (إن كان مشفّرًا) ⇒ معاينة بالأرقام قبل أي كتابة ⇒ نقطة استرجاع ⇒ استيراد ⇒ تقرير تحقق.
 struct ImportView: View {
     @Environment(AppModel.self) private var model
+    /// نسخة جاهزة للاسترجاع (من «النسخ التلقائي»).
+    var initial: URL? = nil
+    @State private var started = false
     @State private var picking = false
     @State private var encryptedText: String?
     @State private var password = ""
@@ -179,7 +199,8 @@ struct ImportView: View {
             if let error { Section { Text(error).foregroundStyle(Theme.rose) } }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
-        .navigationTitle("استيراد")
+        .navigationTitle(initial == nil ? "استيراد" : "استرجاع نسخة")
+        .onAppear { if let initial, !started { started = true; load(initial) } }
         .sheet(isPresented: $picking) {
             DocumentPicker { url in picking = false; load(url) } onCancel: { picking = false }.ignoresSafeArea()
         }
@@ -205,6 +226,14 @@ struct ImportView: View {
             line("رُفضت (أقل من 18 أو تاريخ غير صالح)", p.file.minorsSkipped)
             line("سجلات غير صالحة", p.file.invalid)
             line("قوائم جديدة", p.newLists + p.newWlists)
+            let lib = model.performers.count, inFile = p.file.items.count
+            if lib > 20 && inFile * 2 < lib {
+                Label("الملف فيه \(inFile) ممثلة ومكتبتك \(lib) — يبدو ملفًا قديمًا أو ناقصًا. الاستيراد لا يحذف شيئًا، لكن تأكد أنه الملف الصحيح.", systemImage: "exclamationmark.triangle")
+                    .font(Theme.font(12)).foregroundStyle(Theme.gold)
+            }
+            if p.file.invalid > 0 && p.file.invalid * 10 > max(1, inFile) {
+                Label("نسبة كبيرة من السجلات غير صالحة (\(p.file.invalid)) — قد يكون الملف تالفًا.", systemImage: "exclamationmark.octagon").font(Theme.font(12)).foregroundStyle(Theme.rose)
+            }
             Text("لا يُحذف أي سجل موجود. تُحفظ نقطة استرجاع قبل الاستيراد للتراجع.").font(Theme.font(12)).foregroundStyle(Theme.muted)
             Button("استيراد الآن") { apply(p) }.font(Theme.font(16, .semibold))
             Button("إلغاء", role: .cancel) { plan = nil }
@@ -229,6 +258,9 @@ struct ImportView: View {
         Task.detached {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if size > 1_500_000_000 { await MainActor.run { self.error = "الملف كبير جدًا (\(size / 1_000_000) ميغا) — ليس نسخة من «المفضلة» على الأغلب."; busy = nil }; return }
+            if size > 0 && size < 20 { await MainActor.run { self.error = "الملف فارغ تقريبًا — ليس نسخة احتياطية."; busy = nil }; return }
             let data: Data
             do { data = try Data(contentsOf: url, options: .mappedIfSafe) }
             catch { await MainActor.run { self.error = "تعذّرت قراءة الملف: \(error.localizedDescription)"; busy = nil }; return }

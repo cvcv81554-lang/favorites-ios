@@ -41,6 +41,10 @@ final class NetworkWatch: @unchecked Sendable {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     nonisolated(unsafe) static var mask: UIInterfaceOrientationMask = .portrait
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask { AppDelegate.mask }
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        DiagLog.shared.start()   // سجل الأداء والأعطال (على الجهاز فقط)
+        return true
+    }
 }
 
 enum Orientation {

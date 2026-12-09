@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import BackgroundTasks
 import FavCore
 
 // إضافات «الحسابات»: الحفظ على الجهاز، التحليل (بصمة الصورة للمكرر + التعرّف بالوجه)،
@@ -267,5 +268,69 @@ enum SocialBackground {
         try? store.setKV("social_cache", .object(cache))
         try? store.setKV("social_checked", .object(checked.mapValues { .double($0) }))
         return added
+    }
+}
+
+// MARK: التحديث التلقائي والتطبيق مغلق
+
+/// «الحسابات» تتحدث في الخلفية: iOS يقرر التوقيت الفعلي (نطلب كل ساعة، وغالبًا يأتي أقل حسب استخدامك والبطارية).
+/// • سريع (BGAppRefresh، ~30 ث): الخلاصات (الواجهات الرسمية + X/انستقرام إن سمح الوقت) وحسابات المفضلات في RedGIFs/Bluesky.
+/// • عميق (BGProcessing، حين يكون الجهاز خاملًا): جولة حسابات ممثلاتك كلها + تحليل الصور.
+enum SocialAuto {
+    static let refreshId = "com.favlib.favoritesnative.social"
+    static let deepId = "com.favlib.favoritesnative.socialdeep"
+
+    static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshId, using: nil) { task in
+            scheduleRefresh()
+            let work = Task { @MainActor in
+                let n = await run(deep: false)
+                if n > 0 { await Background.notify("مقاطع جديدة من مفضلاتك", "\(n) مقطع جديد في «الحسابات»") }
+                task.setTaskCompleted(success: true)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: deepId, using: nil) { task in
+            scheduleDeep()
+            let work = Task { @MainActor in
+                let n = await run(deep: true)
+                if n > 0 { await Background.notify("مقاطع جديدة من مفضلاتك", "\(n) مقطع جديد في «الحسابات»") }
+                task.setTaskCompleted(success: true)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+    }
+    static func schedule() { scheduleRefresh(); scheduleDeep() }
+    static func scheduleRefresh() {
+        let r = BGAppRefreshTaskRequest(identifier: refreshId); r.earliestBeginDate = Date(timeIntervalSinceNow: 3600)
+        try? BGTaskScheduler.shared.submit(r)
+    }
+    static func scheduleDeep() {
+        let r = BGProcessingTaskRequest(identifier: deepId)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: 3600); r.requiresNetworkConnectivity = true; r.requiresExternalPower = false
+        try? BGTaskScheduler.shared.submit(r)
+    }
+
+    /// يعيد عدد مقاطع المفضلات الجديدة (للإشعار).
+    @MainActor static func run(deep: Bool) async -> Int {
+        guard let m = AppModel.shared, SocialCfg(m.store.kv("social_cfg")).on else { return 0 }
+        let favIds = Set(m.performers.filter(\.fav).map(\.id))
+        func favKeys() -> Set<String> {
+            let cache = m.store.kv("social_cache")?.object ?? [:]
+            return Set(cache.filter { favIds.contains($0.key) }.values.flatMap { ($0.array ?? []).compactMap { $0["k"]?.string } })
+        }
+        let before = favKeys()
+        try? m.store.setKV("social_hourly", .double(Date().timeIntervalSince1970))
+        var n = await SocialBackground.check(m.store)          // المفضلات في RedGIFs/Bluesky (سريع)
+        if Task.isCancelled { return n }
+        _ = await m.refreshSocialFeed(force: true)             // الخلاصات
+        if deep && !Task.isCancelled {
+            _ = await m.refreshSocial()
+            await m.analyzeSocial(limit: 40)
+            n = max(n, favKeys().subtracting(before).count)
+        }
+        // المهمة الطويلة (غالبًا ليلًا والجهاز على الشاحن) فرصة للنسخ الاحتياطي المستحق
+        if deep && !Task.isCancelled { await AutoBackup.runIfDue(m) }
+        return n
     }
 }
