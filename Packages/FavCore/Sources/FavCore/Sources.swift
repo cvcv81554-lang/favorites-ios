@@ -181,6 +181,20 @@ public enum StashDB {
         return (hit["name"]?.text ?? name, out)
     }
 
+    /// شبكة الاستوديو: الشبكة الأم والمواقع الأخوات (من StashDB).
+    public static func studioNetwork(_ name: String) async throws -> (studio: String, parent: String?, sisters: [String], children: [String]) {
+        let st = try await q("query($n:String!){queryStudios(input:{name:$n,per_page:5}){studios{id name parent{id name} child_studios{name}}}}", ["n": .string(name)])
+        let list = (st["queryStudios"]?["studios"]?.array ?? []).compactMap { $0.object }
+        guard let hit = list.first(where: { norm($0["name"]?.text ?? "") == norm(name) }) ?? list.first else { return (name, nil, [], []) }
+        let children = (hit["child_studios"]?.array ?? []).compactMap { $0["name"]?.text }
+        var sisters: [String] = []
+        if let pid = hit["parent"]?["id"]?.text {
+            let d = try await q("query($id:ID!){findStudio(id:$id){child_studios{name}}}", ["id": .string(pid)])
+            sisters = (d["findStudio"]?["child_studios"]?.array ?? []).compactMap { $0["name"]?.text }.filter { norm($0) != norm(hit["name"]?.text ?? "") }
+        }
+        return (hit["name"]?.text ?? name, hit["parent"]?["name"]?.text, sisters.sorted(), children.sorted())
+    }
+
     /// الملف المهني الكامل (بيانات وصفية موثّقة فقط).
     public static func performer(_ id: String) async throws -> JSONObject? {
         for f in [perfFull, perfBasic] {

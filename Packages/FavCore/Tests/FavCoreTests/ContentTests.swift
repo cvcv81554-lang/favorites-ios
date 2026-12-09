@@ -93,3 +93,66 @@ final class ContentTests: XCTestCase {
         XCTAssertNil(MovieItem(tpdb: minor))
     }
 }
+
+final class Content2Tests: XCTestCase {
+    let now = ISO8601DateFormatter().date(from: "2026-12-09T12:00:00Z")!
+    func perf(_ id: String, fav: Bool = true, rating: Double = 5, birth: String = "1998-06-15", country: String = "US", added: Double = 0, works: [[String: JSONValue]]) -> Performer {
+        Performer(["id": .string(id), "name": .string("P\(id)"), "fav": .bool(fav), "rating": .double(rating), "birth": .string(birth), "country": .string(country),
+                   "added": .double(added), "photos": .array([.string("img:\(id)")]), "works": .array(works.map { .object($0) })])
+    }
+    func w(_ t: String, _ d: String, s: String = "S", seen: Bool = false, r: Int = 0, tg: [String] = [], du: Int = 0) -> [String: JSONValue] {
+        var o: [String: JSONValue] = ["t": .string(t), "d": .string(d), "s": .string(s), "tg": .array(tg.map { .string($0) })]
+        if seen { o["w"] = 1 }; if r > 0 { o["r"] = .int(Int64(r)) }; if du > 0 { o["du"] = .int(Int64(du)) }
+        return o
+    }
+
+    func testAge() {
+        XCTAssertEqual(ageAtWork(birth: "1998-06-15", workDate: "2020-06-14"), 21)
+        XCTAssertEqual(ageAtWork(birth: "1998-06-15", workDate: "2020-06-15"), 22)
+        XCTAssertNil(ageAtWork(birth: "", workDate: "2020-01-01"))
+    }
+
+    func testFirstTime() {
+        let p = perf("1", works: (1...6).map { w("w\($0)", "2020-0\($0)-01", tg: $0 == 6 ? ["a", "new"] : ["a"]) })
+        let ft = firstTimeTags(groupWorks([p]))
+        XCTAssertEqual(ft.count, 1)
+        XCTAssertEqual(ft.values.first?.first?.tag, "new")
+    }
+
+    func testSeries() {
+        XCTAssertEqual(seriesKey("Big Adventure Part 2")?.n, 2)
+        XCTAssertEqual(seriesKey("Big Adventure II")?.n, 2)
+        XCTAssertEqual(seriesKey("Big Adventure - Vol. 3")?.base, "Big Adventure")
+        XCTAssertNil(seriesKey("Just A Title"))
+        let p = perf("1", works: [w("Big Adventure", "2020-01-01"), w("Big Adventure Part 2", "2020-02-01"), w("Big Adventure Part 4", "2020-04-01", seen: true)])
+        let ss = workSeries(groupWorks([p]))
+        XCTAssertEqual(ss.count, 1); XCTAssertEqual(ss[0].parts.map(\.n), [1, 2, 4]); XCTAssertEqual(ss[0].missing, [3]); XCTAssertEqual(ss[0].seenCount, 1)
+    }
+
+    func testRaceMemoriesPairsStart() {
+        let a = perf("a", works: [w("x1", "2026-02-01", s: "S1"), w("x2", "2025-12-12", s: "S1"), w("x3", "2026-05-01", s: "S2", seen: true, r: 5, tg: ["t"], du: 40)])
+        let b = perf("b", works: [w("y1", "2026-03-01", s: "S1")])
+        let race = yearRace([a, b], year: 2026)
+        XCTAssertEqual(race.first?.p.id, "a"); XCTAssertEqual(race.first?.now, 2)
+        let mem = memories([a], days: 7, now: now)
+        XCTAssertTrue(mem.contains { $0.kind == "debut" && $0.text.contains("سنة") })
+        let groups = groupWorks([a, b])
+        let dp = dreamPairs([a, b], groups: groups, now: now)
+        XCTAssertEqual(dp.count, 1)
+        let sh = startHere("a", groups, now: now)
+        XCTAssertTrue(sh.contains { $0.label == "أول عمل لها" })
+        XCTAssertTrue(sh.contains { $0.label == "الأطول" })
+    }
+
+    func testMixesAndGuess() {
+        var ws: [[String: JSONValue]] = []
+        for i in 1...12 { ws.append(w("m\(i)", String(format: "2024-%02d-05", i), s: "S1", seen: i % 2 == 0, r: i % 2 == 0 ? 5 : 0, tg: ["tagA"])) }
+        let p = perf("1", works: ws)
+        let mixes = weeklyMixes(groupWorks([p]), seed: 202650, now: now)
+        XCTAssertFalse(mixes.isEmpty)
+        XCTAssertEqual(weeklyMixes(groupWorks([p]), seed: 202650, now: now).map { $0.works.map(\.key) }, mixes.map { $0.works.map(\.key) })
+        let lib = (1...5).map { perf("\($0)", works: []) }
+        let r = guessRound(lib, seed: 7)
+        XCTAssertNotNil(r); XCTAssertEqual(r?.options.count, 4); XCTAssertTrue(r!.options.contains { $0.id == r!.answer.id })
+    }
+}
