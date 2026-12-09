@@ -67,6 +67,7 @@ final class FavoritesUITests: XCTestCase {
                     sleep(2); shot("03-performer-top")
                     app.scrollViews["performer.screen"].swipeUp(); sleep(1); shot("04-performer-middle")
                     app.scrollViews["performer.screen"].swipeUp(); app.scrollViews["performer.screen"].swipeUp(); sleep(1); shot("05-performer-works")
+                    if app.buttons["performer.tab.2"].exists && app.buttons["performer.tab.2"].isHittable { app.buttons["performer.tab.2"].tap(); sleep(1); shot("05b-performer-career") }
                 }
             } else { note("card \(k): performer screen did not appear") }
             back()

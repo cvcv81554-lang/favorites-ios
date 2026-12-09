@@ -209,9 +209,9 @@ public func guessRound(_ lib: [Performer], seed: UInt64) -> GuessRound? {
     let pool = lib.filter { !$0.isMinor && !$0.photos.isEmpty }
     guard pool.count >= 4, let ans = pool.randomElement(using: &rng) else { return nil }
     let same = pool.filter { $0.id != ans.id && !ans.country.isEmpty && $0.country == ans.country }.shuffled(using: &rng)
-    let sameIds = Set(same.map(\.id))
-    let rest = pool.filter { $0.id != ans.id && !sameIds.contains($0.id) }.shuffled(using: &rng)
-    let wrong = Array((Array(same.prefix(2)) + rest).prefix(3))
+    let samePick = Array(same.prefix(2)), pickedIds = Set(samePick.map(\.id))
+    let rest = pool.filter { $0.id != ans.id && !pickedIds.contains($0.id) }.shuffled(using: &rng)
+    let wrong = Array((samePick + rest).prefix(3))
     guard wrong.count == 3 else { return nil }
     let photo = ans.photos.randomElement(using: &rng) ?? ans.cover
     return GuessRound(answer: ans, options: (wrong + [ans]).shuffled(using: &rng), photo: photo)

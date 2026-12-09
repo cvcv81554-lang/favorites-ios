@@ -78,22 +78,40 @@ struct CareerStatusView: View {
 // MARK: 2+3) في صفحة الممثلة: حالتها، أرقامها، خطها الزمني، أفلامها
 
 struct PerformerExtraCards: View {
+    enum Mode { case overview, career, media }
     @Environment(AppModel.self) private var model
     let p: Performer
+    var mode: Mode = .overview
+    @State private var picks: [StartPick] = []
     @State private var status: CareerStatus = .unknown
     @State private var nums: PerformerNumbers?
     @State private var events: [TimelineEvent] = []
     @State private var allEvents = false
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let n = nums, n.total > 0 { numbersCard(n) }
-            if !events.isEmpty { timelineCard }
-            PerformerMoviesCard(p: p)
+            switch mode {
+            case .overview:
+                if let n = nums, n.total > 0 { numbersCard(n) }
+                if !picks.isEmpty { startHereCard }
+            case .career: if !events.isEmpty { timelineCard }
+            case .media: PerformerMoviesCard(p: p)
+            }
         }
         .task(id: p.id + "\(p.works.count)") {
+            guard mode != .media else { return }
             let pp = p, flag = model.feats[p.id]?["active"]?.str, log = (model.store.kv("news_log")?.array ?? []).compactMap { $0.object }
-            let r = await Task.detached(priority: .userInitiated) { (careerStatus(pp, activeFlag: flag), performerNumbers(pp), performerTimeline(pp, newsLog: log)) }.value
-            status = r.0; nums = r.1; events = r.2
+            let ws = model.works, pid = p.id
+            let r = await Task.detached(priority: .userInitiated) { (careerStatus(pp, activeFlag: flag), performerNumbers(pp), performerTimeline(pp, newsLog: log), startHere(pid, ws)) }.value
+            status = r.0; nums = r.1; events = r.2; picks = r.3
+        }
+    }
+
+    var startHereCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ابدأ من هنا").font(Theme.font(17, .bold))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 10) { ForEach(picks) { s in NavigationLink(value: Route.work(s.g.key)) { WorkCard(g: s.g, caption: s.label) }.buttonStyle(.plain) } }
+            }
         }
     }
 
@@ -485,6 +503,8 @@ struct StudioPageView: View {
     @State private var err: String?
     @State private var followed = false
     @State private var allWorks = false
+    @State private var net: (parent: String?, sisters: [String], children: [String])?
+    @State private var netBusy = false
     var body: some View {
         List {
             if let st {
@@ -510,6 +530,21 @@ struct StudioPageView: View {
                     }
                 }
                 Section {
+                    if let net {
+                        if let par = net.parent { NavigationLink(value: Route.studio(par)) { Label("من شبكة \(par)", systemImage: "point.3.connected.trianglepath.dotted") } }
+                        let sib = net.parent == nil ? net.children : net.sisters
+                        if !sib.isEmpty {
+                            Text(net.parent == nil ? "مواقعه (\(sib.count))" : "مواقع أخوات (\(sib.count))").font(Theme.font(12.5, .semibold)).foregroundStyle(Theme.muted)
+                            ForEach(sib.prefix(30), id: \.self) { n in
+                                let c = model.works.filter { norm($0.s) == norm(n) }.count
+                                NavigationLink(value: Route.studio(n)) { HStack { Text(n); Spacer(); if c > 0 { Text("\(c) في مكتبتك").font(Theme.font(12)).foregroundStyle(Theme.gold) } } }
+                            }
+                        }
+                        if net.parent == nil && sib.isEmpty { Text("استوديو مستقل (ليس ضمن شبكة في StashDB)").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                    } else if netBusy { ProgressView() }
+                    else { Button { Task { await loadNet() } } label: { Label("اعرض شبكته ومواقعه الأخوات", systemImage: "point.3.connected.trianglepath.dotted") } }
+                } header: { Text("الشبكة") }
+                Section {
                     if let latest {
                         if latest.isEmpty { Text("لم يُعثر عليه في StashDB").foregroundStyle(Theme.muted) }
                         ForEach(latest.indices, id: \.self) { i in latestRow(latest[i]) }
@@ -529,6 +564,9 @@ struct StudioPageView: View {
             st = await Task.detached { studioStats(n, ws) }.value
             followed = (model.store.kv("my_studios")?.array ?? []).contains { norm($0.string ?? "") == norm(name) }
             if latest == nil, let feed = model.store.kv("studio_feed")?[name]?.array { latest = feed.compactMap { $0.object } }
+            if net == nil, let c = model.store.kv("studio_net")?[name]?.object {
+                net = (c["p"]?.string, (c["s"]?.array ?? []).compactMap(\.string), (c["c"]?.array ?? []).compactMap(\.string))
+            }
         }
     }
     func cell(_ v: String, _ l: String) -> some View {
@@ -555,6 +593,18 @@ struct StudioPageView: View {
             try? model.store.setKV("studio_feed", .object(feed))
         } catch { err = error.localizedDescription }
         loadingLatest = false
+    }
+    func loadNet() async {
+        netBusy = true; err = nil
+        do {
+            let r = try await StashDB.studioNetwork(name)
+            net = (r.parent, r.sisters, r.children)
+            var c = model.store.kv("studio_net")?.object ?? [:]
+            var o: [String: JSONValue] = ["s": .array(r.sisters.map { .string($0) }), "c": .array(r.children.map { .string($0) })]
+            if let p = r.parent { o["p"] = .string(p) }
+            c[name] = .object(o); try? model.store.setKV("studio_net", .object(c))
+        } catch { err = error.localizedDescription }
+        netBusy = false
     }
     func setFollow(_ on: Bool) {
         var l = (model.store.kv("my_studios")?.array ?? []).compactMap(\.string).filter { norm($0) != norm(name) }

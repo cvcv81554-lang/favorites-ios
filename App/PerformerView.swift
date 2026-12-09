@@ -18,6 +18,7 @@ struct PerformerScreen: View {
     /// كل ما يحتاج حسابًا ثقيلًا (مرتبطات، تشابه، تنبؤ، مسيرة، أعمالها) — يُحسب مرة في الخلفية لا في كل رسم.
     @State private var info: ProfileInfo?
     @State private var page = 0
+    @State private var section = 0
 
     var body: some View {
         if let p = model.performer(id) {
@@ -25,20 +26,32 @@ struct PerformerScreen: View {
                 cover(p)
                 VStack(alignment: .leading, spacing: 14) {
                     quickActions(p)
-                    bioCard(p)
-                    infoCard(p)
-                    officialCard(p)
-                    predictionCard(p)
-                    ratingCards(p)
-                    whyCard(p)
-                    careerCard(p)
-                    PerformerExtraCards(p: p)
-                    relatedCard(p)
-                    accountsCard(p)
-                    coStarsCard(p)
-                    if !p.tags.isEmpty || !p.lists.isEmpty || !p.notes.isEmpty { extrasCard(p) }
-                    if let d = detective { detectiveCard(d) }
-                    worksSection(p)
+                    sectionBar(p)
+                    switch section {
+                    case 1:
+                        worksSection(p)
+                    case 2:
+                        careerCard(p)
+                        PerformerExtraCards(p: p, mode: .career)
+                        coStarsCard(p)
+                        relatedCard(p)
+                    case 3:
+                        photosGrid(p)
+                    case 4:
+                        accountsCard(p)
+                        NavigationLink(value: Route.social) { Label("مقاطع حساباتها في «الحسابات»", systemImage: "play.rectangle.on.rectangle").font(Theme.font(13.5, .semibold)) }
+                        PerformerExtraCards(p: p, mode: .media)
+                    default:
+                        bioCard(p)
+                        PerformerExtraCards(p: p, mode: .overview)
+                        infoCard(p)
+                        officialCard(p)
+                        predictionCard(p)
+                        ratingCards(p)
+                        whyCard(p)
+                        if !p.tags.isEmpty || !p.lists.isEmpty || !p.notes.isEmpty { extrasCard(p) }
+                        if let d = detective { detectiveCard(d) }
+                    }
                 }.padding(16)
             }
             .accessibilityIdentifier("performer.screen")
@@ -317,13 +330,51 @@ struct PerformerScreen: View {
         }
     }
 
+    /// تبويبات صفحتها: نظرة / أعمالها / مسيرتها / صورها / حساباتها.
+    func sectionBar(_ p: Performer) -> some View {
+        let tabs = ["نظرة", "أعمالها", "مسيرتها", "صورها", "حساباتها"]
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(tabs.indices, id: \.self) { i in
+                    Button { withAnimation(.snappy) { section = i } } label: {
+                        Text(i == 1 && !p.works.isEmpty ? "\(tabs[i]) \(p.works.count)" : i == 3 && !p.photos.isEmpty ? "\(tabs[i]) \(p.photos.count)" : tabs[i])
+                            .font(Theme.font(13.5, section == i ? .bold : .regular)).padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(section == i ? Theme.gold : Theme.surface, in: Capsule()).foregroundStyle(section == i ? .black : .primary)
+                    }.buttonStyle(.plain).accessibilityIdentifier("performer.tab.\(i)")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder func photosGrid(_ p: Performer) -> some View {
+        if p.photos.isEmpty { Text("لا صور لها بعد — حدّثها من المصدرين من القائمة ⋯").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+        else {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                ForEach(Array(p.photos.enumerated()), id: \.offset) { i, ref in
+                    Button { viewer = i } label: { PhotoView(ref: ref, smart: true).frame(height: 150).frame(maxWidth: .infinity).clipped().clipShape(RoundedRectangle(cornerRadius: 10)) }.buttonStyle(.plain)
+                }
+            }
+            NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { Label("ترتيب الصور واختيار الغلاف", systemImage: "photo.stack").font(Theme.font(13)) }
+        }
+    }
+
     @ViewBuilder func worksSection(_ p: Performer) -> some View {
         let all = info?.works ?? []
         if !all.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("أعمالها (\(all.count))").font(Theme.font(17, .bold))
-                Picker("", selection: $workFilter) { Text("الكل").tag(0); Text("لم أشاهد").tag(1); Text("قادمة").tag(2); Text("قيّمتها").tag(3) }.pickerStyle(.segmented)
-                ForEach(filterWorks(all).prefix(80)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
+                Picker("", selection: $workFilter) { Text("الكل").tag(0); Text("لم أشاهد").tag(1); Text("قادمة").tag(2); Text("قيّمتها").tag(3); Text("بعمرها").tag(4) }.pickerStyle(.segmented)
+                if workFilter == 4 {
+                    let b = p.birth
+                    let byAge = Dictionary(grouping: filterWorks(all)) { ageAtWork(birth: b, workDate: $0.d) ?? 0 }
+                    if byAge.isEmpty { Text("يحتاج تاريخ ميلادها وتواريخ أعمالها").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                    ForEach(byAge.keys.sorted(), id: \.self) { a in
+                        Text("عمرها \(a) · \(byAge[a]!.count) عمل").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold).padding(.top, 6)
+                        ForEach(byAge[a]!) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
+                    }
+                } else {
+                    ForEach(filterWorks(all).prefix(80)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
+                }
             }
         }
     }
@@ -332,6 +383,9 @@ struct PerformerScreen: View {
         case 1: return all.filter { !$0.seen && !$0.isUpcoming() }
         case 2: return all.filter { $0.isUpcoming() }
         case 3: return all.filter { $0.r > 0 }.sorted { $0.r > $1.r }
+        case 4:
+            let b = model.performer(id)?.birth ?? ""
+            return all.filter { ageAtWork(birth: b, workDate: $0.d) != nil }.sorted { (ageAtWork(birth: b, workDate: $0.d) ?? 0, $0.d) < (ageAtWork(birth: b, workDate: $1.d) ?? 0, $1.d) }
         default: return all
         }
     }
