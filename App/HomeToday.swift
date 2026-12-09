@@ -235,6 +235,7 @@ struct GuessGameView: View {
 
 struct SeriesListView: View {
     @Environment(AppModel.self) private var model
+    var embedded = false
     var body: some View {
         let ss = model.derived.today.series
         List {
@@ -252,7 +253,7 @@ struct SeriesListView: View {
                     }
                 }
             }
-        }.navigationTitle("السلاسل")
+        }.scrollContentBackground(.hidden).navigationTitle(embedded ? "الأعمال" : "السلاسل")
     }
 }
 

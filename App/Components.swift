@@ -87,7 +87,7 @@ struct WorkRow: View {
     @Environment(AppModel.self) private var model
     let g: FavCore.WorkGroup
     var meta: String {
-        var parts: [String] = [g.who.prefix(2).map { $0.name }.joined(separator: "، "), g.s]
+        var parts: [String] = [g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، "), g.s]
         if !g.date.isEmpty { parts.append(String(g.date.prefix(4))) }
         if g.du > 0 { parts.append("\(g.du) د") }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
@@ -98,6 +98,10 @@ struct WorkRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(g.t).font(Theme.font(14.5, .semibold)).lineLimit(2)
                 Text(meta).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                if let ft = model.derived.today.firstTime[g.key]?.first {
+                    Text("جديد عليها · #\(ft.tag)").font(Theme.font(10.5, .semibold)).padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Theme.gold.opacity(0.18), in: Capsule()).foregroundStyle(Theme.gold).lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 4) {

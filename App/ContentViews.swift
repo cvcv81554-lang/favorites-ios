@@ -275,6 +275,7 @@ struct MovieDetailView: View {
 
 struct MoviesView: View {
     @Environment(AppModel.self) private var model
+    var embedded = false
     @State private var items: [(MovieItem, [Performer])] = []
     @State private var busy: String?
     @State private var q = ""
@@ -299,8 +300,9 @@ struct MoviesView: View {
                 }
             }
         }
-        .navigationTitle("الأفلام الكاملة")
-        .searchable(text: $q, prompt: "فيلم أو ممثلة")
+        .scrollContentBackground(.hidden)
+        .navigationTitle(embedded ? "الأعمال" : "الأفلام الكاملة")
+        .modifier(OptionalSearch(on: !embedded, text: $q, prompt: "فيلم أو ممثلة"))
         .onAppear { items = MovieCache.all(model) }
     }
     func refresh() async {
@@ -324,6 +326,7 @@ struct MoviesView: View {
 
 struct MissedWorksView: View {
     @Environment(AppModel.self) private var model
+    var embedded = false
     @State private var items: [MissedWork]?
     var body: some View {
         List {
@@ -343,7 +346,8 @@ struct MissedWorksView: View {
                 }
             } else { ProgressView() }
         }
-        .navigationTitle("أعمال فاتتك")
+        .scrollContentBackground(.hidden)
+        .navigationTitle(embedded ? "الأعمال" : "أعمال فاتتك")
         .task(id: model.works.count) {
             let ws = model.works
             items = await Task.detached(priority: .userInitiated) { missedWorks(ws) }.value
@@ -441,6 +445,7 @@ struct InlineTrailer: View {
 
 struct FreshView: View {
     @Environment(AppModel.self) private var model
+    var embedded = false
     @State private var days = 14
     @State private var items: [FreshWork]?
     var body: some View {
@@ -459,7 +464,8 @@ struct FreshView: View {
                 }
             } else { ProgressView() }
         }
-        .navigationTitle("الجديد في مكتبتك")
+        .scrollContentBackground(.hidden)
+        .navigationTitle(embedded ? "الأعمال" : "الجديد في مكتبتك")
         .task(id: "\(days)|\(model.works.count)") {
             let ws = model.works, d = days
             let fol = Set((model.store.kv("my_studios")?.array ?? []).compactMap { $0.string.map(norm) })
@@ -624,4 +630,10 @@ struct TasteView: View {
             Text(pct(share)).font(Theme.font(11.5)).foregroundStyle(Theme.muted).frame(width: 40, alignment: .trailing)
         }
     }
+}
+
+/// بحث اختياري (حين تُضمَّن الشاشة داخل شاشة لها بحثها لا نضيف بحثًا ثانيًا).
+struct OptionalSearch: ViewModifier {
+    let on: Bool; @Binding var text: String; let prompt: String
+    func body(content: Content) -> some View { if on { content.searchable(text: $text, prompt: prompt) } else { content } }
 }

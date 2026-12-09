@@ -17,7 +17,9 @@ struct LibraryView: View {
     @State private var manageLists = false
     @State private var confirmDelete = false
 
-    enum Sort: String, CaseIterable, Identifiable { case recent = "آخر تعديل", rating = "التقييم", name = "الاسم", added = "المضافة حديثًا", works = "عدد الأعمال", youngest = "الأصغر", elo = "المواجهات", rank = "ترتيبي"; var id: String { rawValue } }
+    enum Sort: String, CaseIterable, Identifiable { case recent = "آخر تعديل", rating = "التقييم", name = "الاسم", added = "المضافة حديثًا", works = "عدد الأعمال", lastWork = "آخر عمل", unseenN = "الأكثر غير مشاهد", taste = "الأقرب لذوقك", youngest = "الأصغر", elo = "المواجهات", rank = "ترتيبي"; var id: String { rawValue } }
+    enum Quick: String, CaseIterable, Identifiable { case active = "نشطة", returned = "رجعت", quiet = "هادئة", stopped = "متوقفة", unseen = "ما شفت أعمالها", incomplete = "ناقصة بيانات"; var id: String { rawValue } }
+    @State private var quick: Quick?
     enum Smart: String, CaseIterable, Identifiable {
         case top = "4.5+", unrated = "بلا تقييم", unseen = "لها أعمال لم أشاهدها", upcoming = "لها جديد قادم", recent30 = "أُضيفت خلال 30 يومًا", nophoto = "بلا صور", noworks = "بلا أعمال", nobirth = "بلا تاريخ ميلاد", bday = "عيد ميلادها هذا الشهر", unlinked = "غير مرتبطة بمصدر"
         var id: String { rawValue }
@@ -38,12 +40,25 @@ struct LibraryView: View {
         }
     }
 
+    func passesQuick(_ p: Performer, _ q: Quick) -> Bool {
+        let st = model.derived.today.status[p.id]?.key ?? "unknown"
+        switch q {
+        case .active: return st == "active" || st == "returned"
+        case .returned: return st == "returned"
+        case .quiet: return st == "quiet"
+        case .stopped: return st == "stopped"
+        case .unseen: return (model.derived.today.unseen[p.id] ?? 0) > 0
+        case .incomplete: return model.feats[p.id] == nil || p.birth.isEmpty || p.photos.isEmpty || (p.stashIds.isEmpty && p.pdbIds.isEmpty)
+        }
+    }
+
     var filtered: [Performer] {
         let q = norm(query)
         var l = model.performers.filter { p in
             if favOnly && !p.fav { return false }
             if let list, !p.lists.contains(list) { return false }
             if let smart, !passes(p, smart) { return false }
+            if let quick, !passesQuick(p, quick) { return false }
             if q.isEmpty { return true }
             if [p.name, p.aliases, p.country, p.notes].contains(where: { norm($0).contains(q) }) || p.tags.contains(where: { norm($0).contains(q) }) { return true }
             return p.works.contains { norm($0["t"]?.text ?? "").contains(q) || norm($0["s"]?.text ?? "").contains(q) }
@@ -54,6 +69,14 @@ struct LibraryView: View {
         case .name: l.sort { $0.name.localizedCompare($1.name) == .orderedAscending }
         case .added: l.sort { $0.added > $1.added }
         case .works: l.sort { $0.works.count > $1.works.count }
+        case .lastWork:
+            let last = Dictionary(l.map { p in (p.id, p.works.compactMap { $0["d"]?.text }.filter { $0 <= todayStr() }.max() ?? "") }, uniquingKeysWith: { a, _ in a })
+            l.sort { (last[$0.id] ?? "") > (last[$1.id] ?? "") }
+        case .unseenN: let u = model.derived.today.unseen; l.sort { (u[$0.id] ?? 0) > (u[$1.id] ?? 0) }
+        case .taste:
+            let prof = model.derived.profile, feats = model.feats
+            let m = Dictionary(l.map { p in (p.id, feats[p.id].map { tasteMatch(similarity(prof, $0)) } ?? -1) }, uniquingKeysWith: { a, _ in a })
+            l.sort { (m[$0.id] ?? -1) > (m[$1.id] ?? -1) }
         case .youngest: l.sort { $0.birth > $1.birth }
         case .elo: l.sort { $0.elo > $1.elo }
         case .rank:
@@ -72,7 +95,7 @@ struct LibraryView: View {
                     EmptyStateView(icon: "person.2", title: "لا ممثلات بعد", message: "أضف ممثلة (+) أو استورد نسختك الاحتياطية من «المزيد».").frame(height: 380)
                 } else if grid {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols == 3 ? 8 : 12), count: cols), spacing: cols == 3 ? 10 : 14) {
-                        ForEach(items) { p in cell(p) { PerformerCard(p: p, compact: cols == 3) } }
+                        ForEach(items) { p in cell(p) { PerformerCard(p: p, compact: cols == 3, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } }
                     }.padding(.horizontal, 16)
                 } else {
                     LazyVStack(spacing: 8) { ForEach(items) { p in cell(p) { PerformerRow(p: p) } } }.padding(.horizontal, 16)
@@ -118,6 +141,7 @@ struct LibraryView: View {
         ChipRow {
             Text("\(n) ممثلة").font(Theme.font(13)).foregroundStyle(Theme.muted)
             Chip(text: "المفضلة ★", on: favOnly) { favOnly.toggle() }
+            ForEach(Quick.allCases) { q in Chip(text: q.rawValue, on: quick == q) { quick = quick == q ? nil : q } }
             Menu { Button("الكل") { smart = nil }; ForEach(Smart.allCases) { s in Button(s.rawValue) { smart = s } } } label: {
                 Text(smart?.rawValue ?? "قوائم ذكية").font(Theme.font(13)).padding(.horizontal, 12).padding(.vertical, 6).background(smart == nil ? Theme.surface : Theme.gold.opacity(0.22), in: Capsule())
             }
@@ -161,8 +185,23 @@ struct LibraryView: View {
 struct PerformerCard: View {
     let p: Performer
     var compact = false
+    var status: CareerStatus? = nil
+    var unseen = 0
     var body: some View {
         PosterCard(p: p, width: nil, height: compact ? 170 : 236, caption: [p.age.map { "\($0)" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty)
+            .overlay(alignment: .topTrailing) {
+                HStack(spacing: 4) {
+                    if unseen > 0 { Text("\(unseen)").font(Theme.font(10.5, .bold)).padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white) }
+                    if let s = status, let c = StatusDot.color(s) { Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().stroke(.black.opacity(0.5), lineWidth: 1)) }
+                }.padding(8).accessibilityHidden(true)
+            }
+    }
+}
+
+/// لون حالة المسيرة (نشطة أخضر، رجعت ذهبي، هادئة رمادي، متوقفة وردي).
+enum StatusDot {
+    static func color(_ s: CareerStatus) -> Color? {
+        switch s { case .active: return Theme.ok; case .returned: return Theme.gold; case .quiet: return Theme.muted; case .stopped: return Theme.rose; case .unknown: return nil }
     }
 }
 

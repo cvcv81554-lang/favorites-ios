@@ -11,7 +11,7 @@ struct WorksView: View {
     @State private var evening = false
 
     enum Tab: String, CaseIterable, Identifiable {
-        case forYou = "لك", latest = "الأحدث", queue = "للمشاهدة", upcoming = "القادمة", seen = "شاهدتها", top = "الأعلى تقييمًا", diary = "يومياتي", byPerformer = "حسب الممثلة", studios = "الاستوديوهات"
+        case forYou = "لك", fresh = "الجديد", missed = "فاتتك", latest = "الأحدث", queue = "للمشاهدة", upcoming = "القادمة", seen = "شاهدتها", top = "الأعلى تقييمًا", series = "السلاسل", movies = "الأفلام", diary = "يومياتي", byPerformer = "حسب الممثلة", studios = "الاستوديوهات"
         var id: String { rawValue }
     }
 
@@ -80,6 +80,10 @@ struct WorksView: View {
     @ViewBuilder func content(_ all: [FavCore.WorkGroup]) -> some View {
         switch tab {
         case .forYou: ForYouList()
+        case .fresh: FreshView(embedded: true)
+        case .missed: MissedWorksView(embedded: true)
+        case .series: SeriesListView(embedded: true)
+        case .movies: MoviesView(embedded: true)
         case .byPerformer: ByPerformerList()
         case .studios: StudiosList()
         case .diary: DiaryList(works: items(all))
@@ -239,7 +243,27 @@ struct WorkSheetView: View {
                     Button("حفظ الملاحظة") { apply { $0["n"] = .string(note) } }
                 }
                 if !model.wlists.isEmpty { listsSection(g) }
-                Section("الممثلات") { ForEach(g.who) { p in NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 36); Text(p.name) } } } }
+                Section("الممثلات") { ForEach(g.who) { p in NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 36); Text(p.name); Spacer(); if let a = ageAtWork(birth: p.birth, workDate: g.d) { Text("كان عمرها \(a)").font(Theme.font(12)).foregroundStyle(Theme.muted) } } } } }
+                if let ft = model.derived.today.firstTime[g.key], !ft.isEmpty {
+                    Section("جديد عليها") { ForEach(ft.indices, id: \.self) { i in Label("أول مرة لـ\(ft[i].performer) في #\(ft[i].tag)", systemImage: "sparkle").font(Theme.font(13)) } }
+                }
+                if let sid = model.derived.today.seriesOf[g.key], let ser = model.derived.today.series.first(where: { $0.id == sid }) {
+                    Section("السلسلة: \(ser.title)") {
+                        ForEach(ser.parts, id: \.n) { p in
+                            if p.g.key == g.key { HStack { Text("\(p.n)").bold().foregroundStyle(Theme.gold); Text("هذا العمل").foregroundStyle(Theme.muted) } }
+                            else { NavigationLink(value: Route.work(p.g.key)) { HStack { Text("\(p.n)").bold().foregroundStyle(Theme.gold); Text(p.g.t).lineLimit(1); Spacer(); if p.g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok) } } } }
+                        }
+                        if !ser.missing.isEmpty { Text("ناقص: " + ser.missing.map(String.init).joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.gold) }
+                    }
+                }
+                let rel = relatedWorks(g)
+                if !rel.isEmpty {
+                    Section("أعمال قريبة منه") {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 10) { ForEach(rel, id: \.key) { r in NavigationLink(value: Route.work(r.key)) { WorkCard(g: r) }.buttonStyle(.plain) } }
+                        }.listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    }
+                }
                 if !g.s.isEmpty || !g.tg.isEmpty {
                     Section("استكشف") {
                         if !g.s.isEmpty { NavigationLink(value: Route.studio(g.s)) { Label("صفحة \(g.s)", systemImage: "building.2") } }
@@ -252,6 +276,16 @@ struct WorkSheetView: View {
             .onAppear { note = g.n }
             .fullScreenCover(isPresented: $playing) { FullVideoView(url: g.tr, title: g.t) }
         } else { EmptyStateView(icon: "film", title: "العمل غير موجود", message: "") }
+    }
+
+    /// أعمال قريبة: نفس الممثلات أولًا، ثم نفس الاستوديو والوسوم المشتركة.
+    func relatedWorks(_ g: FavCore.WorkGroup) -> [FavCore.WorkGroup] {
+        let ids = Set(g.who.map(\.id)), tags = Set(g.tg.map(norm)), st = norm(g.s)
+        return model.works.filter { $0.key != g.key && !$0.isUpcoming() }.map { o -> (FavCore.WorkGroup, Double) in
+            let shareP = Double(o.who.filter { ids.contains($0.id) }.count) * 3
+            let shareT = Double(o.tg.filter { tags.contains(norm($0)) }.count) * 0.6
+            return (o, shareP + shareT + (norm(o.s) == st && !st.isEmpty ? 1.2 : 0) + (o.seen ? -0.5 : 0))
+        }.filter { $0.1 >= 2 }.sorted { $0.1 > $1.1 }.prefix(10).map(\.0)
     }
 
     func infoSection(_ g: FavCore.WorkGroup) -> some View {

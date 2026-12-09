@@ -188,6 +188,10 @@ struct DiscoverView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 profileCard(profile, favs: favs.count)
+                HStack(spacing: 10) {
+                    discoverTile("ثنائيات تتمناها", "person.2.wave.2", "\(model.derived.today.dreams.count) ثنائي") { AnyView(DreamPairsView()) }
+                    discoverTile("خمّن مين", "questionmark.circle.fill", "لعبة من صورك") { AnyView(GuessGameView()) }
+                }.padding(.horizontal, 16)
                 if st.pool.isEmpty {
                     Card {
                         Text("ابدأ الاكتشاف").font(Theme.font(16, .bold))
@@ -309,6 +313,17 @@ struct DiscoverView: View {
         }
     }
 
+    func discoverTile(_ title: String, _ icon: String, _ sub: String, _ dest: @escaping () -> AnyView) -> some View {
+        NavigationLink { dest().themedScreen() } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.gold)
+                Text(title).font(Theme.font(14, .bold)).foregroundStyle(.primary)
+                Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
+        }.buttonStyle(.plain)
+    }
+
     func profileCard(_ p: TasteProfile, favs: Int) -> some View {
         Card {
             HStack { Text("ملف ذوقك").font(Theme.font(17, .bold)); Spacer(); Text("\(p.analyzed) من \(favs) مفضلة").font(Theme.font(12)).foregroundStyle(Theme.muted) }
@@ -321,6 +336,7 @@ struct DiscoverView: View {
             HStack {
                 Button { Task { let n = await model.refreshAttributes(); model.toast = "حُدّثت بيانات \(n) ممثلة" } } label: { Label("تحديث بيانات مفضلاتك", systemImage: "arrow.down.circle") }.font(Theme.font(13))
                 Spacer()
+                NavigationLink(value: Route.taste) { Text("الملف الكامل").font(Theme.font(13, .semibold)) }
                 NavigationLink { TasteSettingsView().themedScreen() } label: { Image(systemName: "gearshape") }
             }
             Text("من البيانات الموثّقة في StashDB وThePornDB فقط — لا شيء يُستنتج من الصور.").font(Theme.font(11)).foregroundStyle(Theme.muted)
