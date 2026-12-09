@@ -87,7 +87,10 @@ public func performerTimeline(_ p: Performer, newsLog: [JSONObject] = [], now: D
         out.append(TimelineEvent(day: d, kind: .start, title: "بداية المسيرة (حسب المصدر)", detail: "\(cs)"))
     }
     let past = ws.filter { $0.0 <= t }
-    if let f = past.first { out.append(TimelineEvent(day: f.0, kind: .first, title: "أول عمل", detail: title(f.1) + (f.1["s"]?.text.map { $0.isEmpty ? "" : " · \($0)" } ?? ""))) }
+    if let f = past.first {
+        let st = f.1["s"]?.text ?? ""
+        out.append(TimelineEvent(day: f.0, kind: .first, title: "أول عمل", detail: title(f.1) + (st.isEmpty ? "" : " · \(st)")))
+    }
     // أول عمل مع أكثر 5 استوديوهات
     var studioCount: [String: Int] = [:], studioName: [String: String] = [:]
     for (_, w) in past { let s = (w["s"]?.text ?? "").trimmingCharacters(in: .whitespaces); if s.isEmpty { continue }; studioCount[norm(s), default: 0] += 1; studioName[norm(s)] = studioName[norm(s)] ?? s }
