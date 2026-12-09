@@ -224,6 +224,7 @@ public struct DreamPair: Identifiable, Sendable {
     public let score: Double
     public let why: [String]
     public var id: String { [a.id, b.id].sorted().joined(separator: "+") }
+    public init(a: Performer, b: Performer, score: Double, why: [String]) { self.a = a; self.b = b; self.score = score; self.why = why }
 }
 /// اثنتان من مفضلاتك لم تجتمعا في أي عمل، لكن بينهما استوديوهات مشتركة وفترة نشاط متداخلة.
 public func dreamPairs(_ lib: [Performer], groups: [WorkGroup], limit: Int = 30, now: Date = Date()) -> [DreamPair] {

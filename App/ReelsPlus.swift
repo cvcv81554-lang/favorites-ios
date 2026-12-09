@@ -248,7 +248,7 @@ struct FrequentAccountsSection: View {
             if let pid = faces[s.key] { e.4[pid, default: 0] += 1 }
             c[k] = e
         }
-        return c.values.filter { $0.3 >= 4 }.sorted { $0.3 > $1.3 }.prefix(15).map { e in
+        return c.values.filter { $0.3 >= 4 }.sorted { $0.3 > $1.3 }.prefix(15).map { e -> (platform: SocialPlatform, handle: String, name: String, count: Int, face: Performer?) in
             let face = e.4.filter { $0.value >= 2 }.max { $0.value < $1.value }.flatMap { model.performer($0.key) }
             return (e.0, e.1, e.2, e.3, face)
         }

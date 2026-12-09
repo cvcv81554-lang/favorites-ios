@@ -156,9 +156,9 @@ struct TodayData: Sendable {
         t.returned.sort { $0.1 > $1.1 }
         let missed = missedWorks(i.works, now: now)
         t.missedCount = missed.count; t.missed = Array(missed.prefix(12))
-        t.memories = Array(memories(lib, days: 7, now: now).prefix(10))
-        t.mixes = weeklyMixes(i.works, seed: weekSeed(now), now: now)
-        t.dreams = dreamPairs(lib, groups: i.works, limit: 30, now: now)
+        t.memories = Array(FavCore.memories(lib, days: 7, now: now).prefix(10))
+        t.mixes = FavCore.weeklyMixes(i.works, seed: weekSeed(now), now: now)
+        t.dreams = FavCore.dreamPairs(lib, groups: i.works, limit: 30, now: now)
         // تحقّقت أمنية: عمل صدر خلال 60 يومًا يجمع ثنائيًا كان «متمنّى» (مفضلتان لم تجتمعا قبله)
         let recent = i.works.filter { g in g.who.filter { $0.fav || $0.rating >= 4 }.count >= 2 && (g.date >= todayStr(now.addingTimeInterval(-60 * 86400))) && g.date <= todayStr(now) }
         for g in recent {
@@ -171,8 +171,8 @@ struct TodayData: Sendable {
         }
         let weekEnd = todayStr(now.addingTimeInterval(7 * 86400))
         t.upcomingWeek = i.works.filter { $0.isUpcoming(now: now) && !$0.d.isEmpty && $0.d <= weekEnd && $0.who.contains { $0.fav || $0.rating >= 3.5 } }.sorted { $0.d < $1.d }
-        t.firstTime = firstTimeTags(i.works)
-        t.series = workSeries(i.works)
+        t.firstTime = FavCore.firstTimeTags(i.works)
+        t.series = FavCore.workSeries(i.works)
         for s in t.series { for part in s.parts { t.seriesOf[part.g.key] = s.id } }
         return t
     }
