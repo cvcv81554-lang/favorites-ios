@@ -419,7 +419,7 @@ struct VLCSurface: UIViewRepresentable {
     let c: VLCController; let item: PlayItem; let from: Double
     func makeUIView(context: Context) -> UIView {
         let v = UIView(); v.backgroundColor = .black
-        DispatchQueue.main.async { c.start(item, in: v, from: from) }
+        Task { @MainActor in c.start(item, in: v, from: from) }
         return v
     }
     func updateUIView(_ v: UIView, context: Context) {}

@@ -134,7 +134,7 @@ struct DebutsView: View {
         ScrollView {
             Picker("", selection: $sort) { Text("الأحدث").tag(0); Text("الأقدم").tag(1); Text("الأصغر عمرًا").tag(2) }.pickerStyle(.segmented).padding(.horizontal, 16)
             if let items {
-                let l = sort == 0 ? items : sort == 1 ? items.reversed() : items.sorted { ($0.age ?? 99) < ($1.age ?? 99) }
+                let l = sort == 0 ? items : sort == 1 ? Array(items.reversed()) : items.sorted { ($0.age ?? 99) < ($1.age ?? 99) }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 14) {
                     ForEach(l) { d in
                         NavigationLink(value: Route.work(d.g.key)) {
