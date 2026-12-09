@@ -369,6 +369,12 @@ struct ReelsView: View {
     @State private var full: Reel?
     @State private var seed = UInt64(Date().timeIntervalSince1970)
     @State private var library = false
+    @State private var mix = ReelMix.all
+    @State private var plus = ReelsPlus(nil)
+    @State private var newCount = 0
+    @State private var newDone = false
+    @State private var sleepAt: Date?
+    @State private var healthSheet = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -393,7 +399,8 @@ struct ReelsView: View {
                             ReelPage(reel: r, active: cur == r.id, muted: muted, speed: speed, clean: clean, st: st,
                                      onEnd: { if st.cfg.auto { next(after: r) } }, onMenu: { menuFor = r }, onFull: { full = r },
                                      onFocus: { k, v, l in focus = (k, v, l); Task { await rebuild() } },
-                                     onFail: { skipFailed(r) }, onAccount: { id, t in grid = SocialGridTarget(id: id, title: t) })
+                                     onFail: { skipFailed(r) }, onAccount: { id, t in grid = SocialGridTarget(id: id, title: t) },
+                                     onNope: { remove(r) })
                                 .frame(width: screen.width, height: screen.height).clipped().id(r.id)
                         }
                     }.scrollTargetLayout()
@@ -407,7 +414,12 @@ struct ReelsView: View {
                 .onChange(of: cur) { _, c in
                     Task { await st.probeAhead(model, from: c) }
                     // تشغيل بلا انتظار: المقاطع الثلاثة التالية تُحمَّل الآن (MP4 فقط)
-                    if social, let c, let i = st.visible.firstIndex(where: { $0.id == c }) {
+                    if let c, newCount > 0, !newDone, let i = st.visible.firstIndex(where: { $0.id == c }), i >= newCount {
+                        newDone = true
+                        withAnimation(.spring) { pill = "شفت كل الجديد ✓" }
+                        Task { try? await Task.sleep(nanoseconds: 2_500_000_000); withAnimation { pill = nil } }
+                    }
+                    if social, let c, let i = st.visible.firstIndex(where: { $0.id == c }), !DataSaver.active(model) {
                         let next = st.visible.dropFirst(i + 1).prefix(3).map { st.playURL($0) }.filter { !$0.hasPrefix("file:") }
                         Task.detached(priority: .utility) { for u in next { _ = await ClipCache.download(u) } }
                     }
@@ -427,6 +439,9 @@ struct ReelsView: View {
         .task {
             let c = ReelsCfg(model.store.kv("reels_cfg"))
             favs = c.favTab; social = c.socialTab; muted = !c.sound
+            plus = ReelsPlus.load(model)
+            var saveNow = plus; saveNow.lastVisit = Date().timeIntervalSince1970; saveNow.save(model)   // الجلسة تقارن بآخر زيارة قبلها
+            _ = DataSaver.monitor
             await rebuild(); await refreshSocialIfStale()
         }
         .sheet(item: $grid) { t in
@@ -436,43 +451,76 @@ struct ReelsView: View {
             }.presentationDetents([.large])
         }
         .sheet(isPresented: $savedSheet) { SocialSavedView() }
+        .sheet(isPresented: $healthSheet) { NavigationStack { SourceHealthView().themedScreen().routes() } }
+        .task(id: sleepAt) {
+            guard let at = sleepAt else { return }
+            try? await Task.sleep(nanoseconds: UInt64(max(0, at.timeIntervalSinceNow) * 1_000_000_000))
+            if !Task.isCancelled, sleepAt == at { dismiss() }
+        }
         .sheet(item: $menuFor) { r in ReelMenu(reel: r, speed: $speed, clean: $clean, st: st) { remove(r) }.presentationDetents([.medium, .large]) }
         .fullScreenCover(item: $full) { r in FullVideoView(url: st.playURL(r), title: r.g.t, start: r.start, stash: st.extras[r.g.key]) }
         .sheet(isPresented: $library) { NavigationStack { ReelsLibraryView(groups: Dictionary(st.visible.map { ($0.g.key, $0.g) }, uniquingKeysWith: { a, _ in a })) } }
     }
 
     var topBar: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Button { dismiss() } label: { Image(systemName: "xmark").foregroundStyle(.white).padding(10) }
-                Spacer()
-                tab("مفضلاتي", favs && !social && focus == nil) { favs = true; social = false; focus = nil; saveTab(); Task { await rebuild() } }
-                Text("|").foregroundStyle(.white.opacity(0.3))
-                tab("لك", !favs && !social && focus == nil) { favs = false; social = false; focus = nil; saveTab(); Task { await rebuild() } }
-                Text("|").foregroundStyle(.white.opacity(0.3))
-                tab("الحسابات", social && focus == nil) { social = true; focus = nil; saveTab(); Task { await rebuild(); await refreshSocialIfStale() } }
-                Spacer()
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                glassIcon("xmark") { dismiss() }
+                Spacer(minLength: 0)
+                HStack(spacing: 2) {
+                    tab("مفضلاتي", favs && !social && focus == nil) { favs = true; social = false; focus = nil; saveTab(); Task { await rebuild() } }
+                    tab("لك", !favs && !social && focus == nil) { favs = false; social = false; focus = nil; saveTab(); Task { await rebuild() } }
+                    tab("الحسابات", social && focus == nil) { social = true; focus = nil; saveTab(); Task { await rebuild(); await refreshSocialIfStale() } }
+                }
+                .padding(3).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark)
+                Spacer(minLength: 0)
                 Menu {
-                    Button("سجلّي / المحفوظة / أعجبتني") { library = true }
-                    Button("المحفوظة على جهازي") { savedSheet = true }
-                    Button(muted ? "تشغيل الصوت" : "كتم الصوت") { muted.toggle(); var c = ReelsCfg(model.store.kv("reels_cfg")); c.sound = !muted; try? model.store.setKV("reels_cfg", c.json) }
-                    Button(st.cfg.auto ? "إيقاف التمرير التلقائي" : "تمرير تلقائي") { st.cfg.auto.toggle(); try? model.store.setKV("reels_cfg", st.cfg.json) }
-                    Button("الوضع النظيف") { clean = true }
-                    NavigationLink(value: Route.stash) { Text("مكتبة Stash") }
-                    NavigationLink(value: Route.social) { Text("مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)") }
-                    NavigationLink(value: Route.network) { Text("الشبكة والمقاطع") }
-                } label: { Image(systemName: "ellipsis").foregroundStyle(.white).padding(10) }
+                    Section {
+                        Button { library = true } label: { Label("سجلّي / المحفوظة / أعجبتني", systemImage: "clock.arrow.circlepath") }
+                        Button { savedSheet = true } label: { Label("المحفوظة على جهازي", systemImage: "arrow.down.circle") }
+                    }
+                    Section {
+                        Button { muted.toggle(); var c = ReelsCfg(model.store.kv("reels_cfg")); c.sound = !muted; try? model.store.setKV("reels_cfg", c.json) } label: { Label(muted ? "تشغيل الصوت" : "كتم الصوت", systemImage: muted ? "speaker.wave.2" : "speaker.slash") }
+                        Button { st.cfg.auto.toggle(); try? model.store.setKV("reels_cfg", st.cfg.json) } label: { Label(st.cfg.auto ? "إيقاف العرض المتواصل" : "عرض متواصل (ينتقل تلقائيًا)", systemImage: "play.square.stack") }
+                        Menu {
+                            ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { sleepAt = Date().addingTimeInterval(Double(m) * 60); showMsg("يتوقف بعد \(m) دقيقة") } }
+                            if sleepAt != nil { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil } }
+                        } label: { Label(sleepAt == nil ? "مؤقت إيقاف" : "مؤقت: \(Int(max(0, sleepAt!.timeIntervalSinceNow) / 60)) د", systemImage: "moon.zzz") }
+                        Button { plus.saver.toggle(); var x = ReelsPlus.load(model); x.saver = plus.saver; x.save(model) } label: { Label(plus.saver ? "توفير البيانات على الجوال ✓" : "توفير البيانات على الجوال", systemImage: "antenna.radiowaves.left.and.right") }
+                        Button { clean = true } label: { Label("الوضع النظيف", systemImage: "eye.slash") }
+                    }
+                    Section {
+                        Button { healthSheet = true } label: { Label("حالة المصادر", systemImage: "stethoscope") }
+                        NavigationLink(value: Route.stash) { Label("مكتبة Stash", systemImage: "server.rack") }
+                        NavigationLink(value: Route.social) { Label("إعدادات الحسابات", systemImage: "person.crop.square.badge.video") }
+                        NavigationLink(value: Route.network) { Label("الشبكة والمقاطع", systemImage: "network") }
+                    }
+                } label: { glassLabel("ellipsis") }
+            }
+            if focus == nil {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(ReelMix.allCases) { m in
+                            Button { mix = m; Task { await rebuild() } } label: {
+                                Label(m == .newOnly && newCount > 0 ? "\(m.rawValue) \(newCount)" : m.rawValue, systemImage: m.icon).font(Theme.font(12.5, mix == m ? .bold : .medium))
+                                    .padding(.horizontal, 11).padding(.vertical, 6)
+                                    .background(mix == m ? AnyShapeStyle(.white) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+                                    .foregroundStyle(mix == m ? .black : .white)
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, 8)
+                }.environment(\.colorScheme, .dark)
             }
             if social && focus == nil {
                 SocialPlatformChips(selected: socialShow) { v in
                     socialShow = v
                     var c = SocialCfg(model.store.kv("social_cfg")); c.show = v; try? model.store.setKV("social_cfg", c.json)
                     Task { await rebuild() }
-                }.padding(.top, 2)
+                }
                 if !st.stories.isEmpty {
                     SocialStoriesRow(stories: st.stories, who: st.storyWho) { s in
                         focus = ("pf", s.whoId, s.title); Task { await rebuild() }
-                    }.padding(.top, 4)
+                    }.padding(.top, 2)
                 }
             }
             if let p = pill {
@@ -480,12 +528,22 @@ struct ReelsView: View {
                     .padding(.horizontal, 14).padding(.vertical, 7).background(.white, in: Capsule()).shadow(radius: 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            if let f = focus { Button { focus = nil; Task { await rebuild() } } label: { Label(f.2, systemImage: "xmark.circle.fill").font(Theme.font(13)).padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule()) } }
-            if !st.msg.isEmpty && !st.visible.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(.white.opacity(0.8)).padding(8).background(.black.opacity(0.5), in: Capsule()) }
-        }.padding(.top, 44).padding(.horizontal, 8)
+            if let f = focus { Button { focus = nil; Task { await rebuild() } } label: { Label(f.2, systemImage: "xmark.circle.fill").font(Theme.font(13)).padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule()) }.environment(\.colorScheme, .dark) }
+            if !st.msg.isEmpty && !st.visible.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.5), in: Capsule()) }
+        }.padding(.top, 48).padding(.horizontal, 10)
     }
+    func glassIcon(_ name: String, _ f: @escaping () -> Void) -> some View { Button(action: f) { glassLabel(name) } }
+    func glassLabel(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: 38, height: 38).background(.ultraThinMaterial, in: Circle()).environment(\.colorScheme, .dark)
+    }
+    func showMsg(_ t: String) { withAnimation(.spring) { pill = t }; Task { try? await Task.sleep(nanoseconds: 2_200_000_000); withAnimation { pill = nil } } }
     func tab(_ t: String, _ on: Bool, _ f: @escaping () -> Void) -> some View {
-        Button(action: f) { VStack(spacing: 3) { Text(t).font(Theme.font(16.5, on ? .bold : .medium)).foregroundStyle(on ? .white : .white.opacity(0.6)); Capsule().fill(.white).frame(width: on ? 22 : 0, height: 2.5) } }.padding(.horizontal, 10)
+        Button(action: f) {
+            Text(t).font(Theme.font(14.5, on ? .bold : .medium)).foregroundStyle(on ? .black : .white.opacity(0.8))
+                .padding(.horizontal, 13).padding(.vertical, 7)
+                .background(on ? AnyShapeStyle(.white) : AnyShapeStyle(.clear), in: Capsule())
+        }.buttonStyle(.plain)
     }
     func saveTab() { var c = ReelsCfg(model.store.kv("reels_cfg")); c.favTab = favs; c.socialTab = social; try? model.store.setKV("reels_cfg", c.json) }
     /// تبويب «الحسابات»: إن مرّ 30 دقيقة على آخر جلب يُجلب الجديد ثم تُعاد الخلاصة.
@@ -505,7 +563,23 @@ struct ReelsView: View {
     }
     /// مقاس الشاشة الكامل (ثابت) — يمنع تكبير الفيديو أو قفزه حين تختفي الأشرطة.
     var screen: CGSize { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.size ?? CGSize(width: 390, height: 844) }
-    func rebuild() async { await st.build(model, favs: favs, social: social, focus: focus.map { ($0.0, $0.1) }, seed: seed); cur = st.visible.first?.id }
+    func rebuild() async {
+        await st.build(model, favs: favs, social: social, focus: focus.map { ($0.0, $0.1) }, seed: seed)
+        let lv = plus.lastVisit
+        if mix != .all && focus == nil {
+            st.feed = st.feed.filter { mix.accepts($0, model, meta: st.socialMeta[$0.g.key], lastVisit: lv) }
+            if st.feed.isEmpty { st.msg = mix == .newOnly ? "لا جديد منذ آخر زيارة — شفت كل شي" : "لا مقاطع في «\(mix.rawValue)» الآن" }
+        }
+        // الجديد منذ آخر زيارة أولًا (بترتيبه)، ثم الباقي
+        let fresh = st.feed.filter { ReelNew.isNew($0, meta: st.socialMeta[$0.g.key], since: lv) }
+        newCount = fresh.count; newDone = false
+        if !fresh.isEmpty && focus == nil {
+            let ids = Set(fresh.map(\.id))
+            st.feed = fresh + st.feed.filter { !ids.contains($0.id) }
+            if mix != .newOnly { showMsg("\(fresh.count) جديد منذ آخر زيارة") }
+        }
+        cur = st.visible.first?.id
+    }
     func next(after r: Reel) { let l = st.visible; if let i = l.firstIndex(where: { $0.id == r.id }), i + 1 < l.count { withAnimation { cur = l[i + 1].id } } }
     func remove(_ r: Reel) { next(after: r); st.feed.removeAll { $0.id == r.id } }
     /// مقطع فشل أثناء التشغيل ⇒ يُتخطى تلقائيًا للتالي بلا رسالة خطأ.
@@ -521,6 +595,9 @@ struct ReelPage: View {
     var onFail: () -> Void = {}
     /// صفحة الحساب (شبكة مقاطعه) — لمقاطع «الحسابات».
     var onAccount: (String, String) -> Void = { _, _ in }
+    /// «مو مهتم»: إشارة سلبية فورية + إزالة المقطع.
+    var onNope: () -> Void = {}
+    @State private var translate = false
     @State private var player: AVPlayer?
     @State private var paused = false
     @State private var hearts: [Heart] = []
@@ -582,13 +659,14 @@ struct ReelPage: View {
                     Button { if !g.s.isEmpty { onFocus("st", g.s, g.s) } } label: { Label([g.s, g.y, reel.src].filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "building.2").font(Theme.font(12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
                 }.foregroundStyle(.white)
                 Spacer()
-                VStack(spacing: 18) {
+                VStack(spacing: 12) {
                     if let p = g.who.first { avatar(p) }
                     side(liked ? "heart.fill" : "heart", liked ? Theme.rose : .white, "إعجاب") { toggleLike() }
                     side(saved ? "bookmark.fill" : "bookmark", saved ? Theme.gold : .white, "حفظ") { model.reelSig = toggleSave(model.reelSig, g); model.saveReelSig() }
                     if reel.len > 0 || reel.full { side("play.rectangle.fill", Theme.gold, "كاملًا") { model.reelSig = recordAction(model.reelSig, g, "full"); model.saveReelSig(); player?.pause(); onFull() } }
                     else if g.key.hasPrefix("soc:"), let u = URL(string: g.u) { side("arrow.up.forward.app", .white, "المنشور") { player?.pause(); openURL(u) } }
                     else if !g.key.hasPrefix("stash:") && !g.key.hasPrefix("emb:") && !g.key.hasPrefix("cand:") { NavigationLink(value: Route.work(g.key)) { sideLabel("note.text", .white, "العمل") } }
+                    extraSide
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 54)
@@ -605,7 +683,36 @@ struct ReelPage: View {
         }
     }
     func side(_ icon: String, _ c: Color, _ t: String, _ f: @escaping () -> Void) -> some View { Button(action: f) { sideLabel(icon, c, t) } }
-    func sideLabel(_ icon: String, _ c: Color, _ t: String) -> some View { VStack(spacing: 2) { Image(systemName: icon).font(.system(size: 28)).foregroundStyle(c); Text(t).font(Theme.font(11)).foregroundStyle(.white) }.shadow(radius: 4) }
+    func sideLabel(_ icon: String, _ c: Color, _ t: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 21, weight: .semibold)).foregroundStyle(c)
+                .frame(width: 46, height: 46).background(.ultraThinMaterial, in: Circle()).environment(\.colorScheme, .dark)
+            if !t.isEmpty { Text(t).font(Theme.font(10.5, .medium)).foregroundStyle(.white).lineLimit(1) }
+        }.shadow(color: .black.opacity(0.35), radius: 4)
+    }
+    /// أزرار مشتركة: «للمشاهدة» للأعمال، «مو مهتم»، و«نافذة صغيرة».
+    @ViewBuilder var extraSide: some View {
+        if !g.key.hasPrefix("soc:") && !g.key.hasPrefix("stash:") && !g.key.hasPrefix("emb:") && !g.key.hasPrefix("cand:") && model.works.contains(where: { $0.key == g.key }) {
+            let queued = model.works.first { $0.key == g.key }?.q == true
+            side(queued ? "bookmark.circle.fill" : "text.badge.plus", queued ? Theme.gold : .white, queued ? "في قائمتك" : "للمشاهدة") { toggleQueue() }
+        }
+        side("hand.thumbsdown", .white, "مو مهتم") { model.reelSig = recordAction(model.reelSig, g, "nope"); model.saveReelSig(); Haptic.tap(); onNope() }
+        if AVPictureInPictureController.isPictureInPictureSupported(), !g.key.hasPrefix("emb:"), player != nil {
+            side("pip.enter", .white, "نافذة") { startPiP() }
+        }
+    }
+    func toggleQueue() {
+        guard let cur = model.works.first(where: { $0.key == g.key }) else { return }
+        let on = !cur.q
+        model.save(applyToGroup(cur, in: Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })) { $0["q"] = on ? .int(1) : nil })
+        Haptic.tap(); model.toast = on ? "أُضيف إلى «للمشاهدة»" : "أُزيل من «للمشاهدة»"
+    }
+    func startPiP() {
+        guard let p = player, let item = p.currentItem, let asset = item.asset as? AVURLAsset else { return }
+        let t = p.currentTime().seconds
+        p.pause(); paused = true
+        if !PiPManager.shared.start(url: asset.url, at: t.isFinite ? t : 0, muted: false) { model.toast = "النافذة الصغيرة غير متاحة هنا" }
+    }
 
     // MARK: التشغيل
     func prepare() {
@@ -619,8 +726,8 @@ struct ReelPage: View {
             if Task.isCancelled { return }
             guard let u = url else { failed = "رابط غير صالح"; return }
             let item = AVPlayerItem(asset: mediaAsset(u))
-            item.preferredForwardBufferDuration = 4
-            item.preferredPeakBitRate = 0   // أعلى جودة متاحة
+            if DataSaver.active(model) { item.preferredForwardBufferDuration = 2; item.preferredPeakBitRate = 1_500_000 }   // بيانات الجوال: أخف
+            else { item.preferredForwardBufferDuration = 4; item.preferredPeakBitRate = 0 }   // واي فاي: أعلى جودة متاحة
             let p = AVPlayer(playerItem: item); p.isMuted = muted; p.automaticallyWaitsToMinimizeStalling = false
             if reel.start > 0 { await p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
             if Task.isCancelled { p.replaceCurrentItem(with: nil); return }   // الصفحة اختفت قبل الجاهزية
@@ -734,6 +841,11 @@ extension ReelPage {
                     if !c.text.isEmpty {
                         Text(c.text).font(Theme.font(13.5)).lineLimit(expanded ? 8 : 2)
                             .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { expanded.toggle() } }
+                            .modifier(TranslateCaption(show: $translate, text: c.text))
+                        if needsTranslation(c.text) {
+                            Button { player?.pause(); translate = true } label: { Label("ترجم", systemImage: "character.bubble").font(Theme.font(11.5, .semibold)) }
+                                .buttonStyle(.plain).foregroundStyle(.white.opacity(0.85))
+                        }
                     }
                     // السبب والشعبية
                     HStack(spacing: 6) {
@@ -745,7 +857,7 @@ extension ReelPage {
                 }
                 .foregroundStyle(.white)
                 Spacer(minLength: 8)
-                VStack(spacing: 20) {
+                VStack(spacing: 12) {
                     if who != nil && (st.candById[who!.id] != nil || (model.performer(who!.id).map { !$0.fav } ?? false)) {
                         side("plus.circle.fill", Theme.rose, "مفضلة") { follow(who!) }
                     }
@@ -759,6 +871,8 @@ extension ReelPage {
                         ShareLink(item: u) { sideLabel("paperplane", .white, "مشاركة") }
                         side("arrow.up.forward.app", .white, c.platform.name) { player?.pause(); openURL(u) }
                     }
+                    if let who, model.performer(who.id) != nil { NavigationLink(value: Route.performer(who.id)) { sideLabel("person.crop.rectangle", .white, "أعمالها") } }
+                    extraSide
                     side("ellipsis", .white, "") { onMenu() }
                 }
             }

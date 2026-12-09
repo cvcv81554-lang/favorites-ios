@@ -381,7 +381,7 @@ extension AppModel {
         var platforms: [SocialPlatform] = []
         // X وانستقرام تُجلب بصفحة ويب مخفية — iOS يوقف WebKit والتطبيق في الخلفية، فتُترك للمرة القادمة التي يُفتح فيها
         let webOK = UIApplication.shared.applicationState == .active
-        for p in SocialPlatform.allCases where cfg.enabled(p) && (webOK || !p.viaWeb) {
+        for p in SocialPlatform.allCases where cfg.enabled(p) && (webOK || !p.viaWeb) && !SourceHealth.paused(self, p) {
             // RedGIFs «حسابات ممثلاتي بس» = لا خلاصة عامة (حساباتهن تُجلب في جولة الحسابات)
             if p == .rg && cfg.followingOnly(p) { continue }
             if await SocialSession.signedIn(p) { platforms.append(p) }
@@ -405,6 +405,8 @@ extension AppModel {
                 if p == .rg { r = await RedGifs.trending() } else { r = await Bluesky.feed(followingOnly: cfg.followingOnly(p)) }
                 clips = r.0; if let e = r.1 { notes.append(e); line = e + " · " }
             }
+            let failed = (p.viaWeb && line.contains("يطلب الدخول")) || (!p.viaWeb && clips.isEmpty && !line.isEmpty)
+            SourceHealth.record(self, p, ok: !failed, err: failed ? (p.viaWeb ? "انتهت جلستك — سجّل الدخول من جديد" : line.replacingOccurrences(of: " · ", with: "")) : "")
             let new = Set(clips.map(\.key)).subtracting(oldKeys).count
             diag.append("\(p.name): " + line + "\(clips.count) مقطع · \(new) جديد")
             got += clips

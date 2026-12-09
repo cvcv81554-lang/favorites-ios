@@ -202,6 +202,10 @@ struct SocialSavedView: View {
     @State private var items: [SocialSavedItem] = []
     @State private var playing: SocialSavedItem?
     @State private var showPlayer = false
+    @State private var folders: [String: [String]] = [:]
+    @State private var moving: SocialSavedItem?
+    @State private var newFolder = ""
+    @State private var askName = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -212,31 +216,61 @@ struct SocialSavedView: View {
                         Text("اضغط «حفظ» على أي مقطع في «الحسابات» لتنزل نسخة على جهازك تعمل بلا إنترنت.").font(Theme.font(12.5)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                     }.padding(40)
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
-                    ForEach(items) { it in
-                        Button { playing = it; showPlayer = true } label: {
-                            Color.black.aspectRatio(9 / 16, contentMode: .fit)
-                                .overlay { if !it.c.poster.isEmpty { PhotoView(ref: it.c.poster) } }
-                                .clipped()
-                                .overlay(alignment: .bottomLeading) {
-                                    HStack(spacing: 4) { PlatformBadge(p: it.c.platform, size: 16); Text("@\(it.c.handle)").font(.system(size: 10.5, weight: .semibold)).lineLimit(1) }
-                                        .foregroundStyle(.white).padding(5).shadow(radius: 3)
-                                }
-                        }.buttonStyle(.plain)
-                        .contextMenu {
-                            Button("إزالة من جهازي", role: .destructive) { Task { model.toast = await SocialSaved.toggle(it.c, model); load() } }
+                LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
+                    ForEach(groups, id: \.0) { grp in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack { Label(grp.0, systemImage: grp.2 ? "folder.fill" : "person.crop.circle").font(Theme.font(14, .bold)); Spacer(); Text("\(grp.1.count)").font(Theme.font(12)).foregroundStyle(Theme.muted) }.padding(.horizontal, 12)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) { ForEach(grp.1) { it in tile(it) } }
                         }
                     }
-                }
+                }.padding(.top, 8)
             }
             .background(Theme.bg)
             .navigationTitle("المحفوظة على جهازي").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إغلاق") { dismiss() } } }
             .onAppear(perform: load)
             .fullScreenCover(isPresented: $showPlayer) { if let p = playing { FullVideoView(url: p.file.absoluteString, title: p.c.text.isEmpty ? "@\(p.c.handle)" : p.c.text) } }
+            .confirmationDialog("انقل إلى مجلد", isPresented: Binding(get: { moving != nil && !askName }, set: { if !$0 && !askName { moving = nil } }), titleVisibility: .visible) {
+                ForEach(folders.keys.sorted(), id: \.self) { f in Button(f) { if let m = moving { SavedFolders.move(model, key: m.c.key, to: f); moving = nil; load() } } }
+                Button("مجلد جديد…") { askName = true }
+                if let m = moving, SavedFolders.folder(of: m.c.key, model) != nil { Button("بلا مجلد (حسب الحساب)") { SavedFolders.move(model, key: m.c.key, to: nil); moving = nil; load() } }
+            }
+            .alert("اسم المجلد", isPresented: $askName) {
+                TextField("مثلًا: الأفضل", text: $newFolder)
+                Button("حفظ") { let n = newFolder.trimmingCharacters(in: .whitespaces); if let m = moving, !n.isEmpty { SavedFolders.move(model, key: m.c.key, to: n) }; newFolder = ""; moving = nil; askName = false; load() }
+                Button("إلغاء", role: .cancel) { newFolder = ""; moving = nil; askName = false }
+            }
         }
     }
-    func load() { items = SocialSaved.all(model.store).map { SocialSavedItem(c: $0.0, file: $0.1) } }
+    /// المجلدات أولًا، ثم البقية مجمّعة حسب الحساب/الممثلة.
+    var groups: [(String, [SocialSavedItem], Bool)] {
+        var out: [(String, [SocialSavedItem], Bool)] = []
+        var used = Set<String>()
+        for f in folders.keys.sorted() {
+            let l = items.filter { folders[f]!.contains($0.c.key) }
+            used.formUnion(l.map(\.id)); if !l.isEmpty { out.append((f, l, true)) }
+        }
+        var byWho: [String: [SocialSavedItem]] = [:]
+        for it in items where !used.contains(it.id) {
+            let owner = model.performers.first { p in socialHandles(p).contains { $0.0 == it.c.platform && $0.1.lowercased() == it.c.handle.lowercased() } }?.name ?? "@\(it.c.handle)"
+            byWho[owner, default: []].append(it)
+        }
+        for (k, v) in byWho.sorted(by: { $0.value.count > $1.value.count }) { out.append((k, v, false)) }
+        return out
+    }
+    func tile(_ it: SocialSavedItem) -> some View {
+        Button { playing = it; showPlayer = true } label: {
+            Color.black.aspectRatio(9 / 16, contentMode: .fit)
+                .overlay { if !it.c.poster.isEmpty { PhotoView(ref: it.c.poster) } }
+                .clipped()
+                .overlay(alignment: .bottomLeading) { PlatformBadge(p: it.c.platform, size: 16).padding(5).shadow(radius: 3) }
+        }.buttonStyle(.plain)
+        .contextMenu {
+            Button { moving = it } label: { Label("انقل إلى مجلد", systemImage: "folder") }
+            Button("إزالة من جهازي", role: .destructive) { Task { model.toast = await SocialSaved.toggle(it.c, model); load() } }
+        }
+    }
+    func load() { items = SocialSaved.all(model.store).map { SocialSavedItem(c: $0.0, file: $0.1) }; folders = SavedFolders.all(model) }
 }
 
 // MARK: فحص الخلفية: مقاطع مفضلاتك الجديدة (RedGIFs وBluesky — واجهات رسمية تعمل في الخلفية)
@@ -331,6 +365,7 @@ enum SocialAuto {
         }
         // المهمة الطويلة (غالبًا ليلًا والجهاز على الشاحن) فرصة للنسخ الاحتياطي المستحق
         if deep && !Task.isCancelled { await AutoBackup.runIfDue(m) }
+        if !Task.isCancelled { await WeeklyClipSummary.runIfDue(m) }
         return n
     }
 }

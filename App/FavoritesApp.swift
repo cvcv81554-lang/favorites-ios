@@ -119,6 +119,7 @@ final class AppModel {
             _ = await refreshSocialFeed(force: true)
             _ = await refreshSocial()
             await analyzeSocial(limit: 40)
+            await WeeklyClipSummary.runIfDue(self)
         }
     }
 
