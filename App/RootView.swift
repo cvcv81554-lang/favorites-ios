@@ -9,7 +9,6 @@ struct RootView: View {
             ZoomRoot { NavigationStack { LibraryView().routes() } }.tabItem { Label("المكتبة", systemImage: "person.2.fill") }
             ZoomRoot { NavigationStack { WorksView().routes() } }.tabItem { Label("الأعمال", systemImage: "film.stack") }
             ZoomRoot { NavigationStack { DiscoverView().routes() } }.tabItem { Label("اكتشف", systemImage: "sparkles") }
-            ZoomRoot { NavigationStack { StudioView().routes() } }.tabItem { Label("الاستديو", systemImage: "photo.on.rectangle.angled") }
             ZoomRoot { NavigationStack { MoreView().routes() } }.tabItem { Label("المزيد", systemImage: "ellipsis.circle") }
         }
         .overlay(alignment: .bottom) { if DemoData.enabled { PerfOverlay().padding(.bottom, 92).padding(.horizontal, 60) } }

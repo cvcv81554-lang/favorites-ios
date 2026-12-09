@@ -166,7 +166,7 @@ struct StatTile: View {
 enum Route: Hashable {
     case performer(String), work(String), candidate(RecCand), studio(String), tag(String)
     case journal, stats, tools, find, reels, network, stash, missing(String?), faces, facesAlbum(String), intelligence, sources(String?), link(String)
-    case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics
+    case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics, gallery
 }
 
 /// وجهات التنقل الموحدة.
@@ -209,6 +209,7 @@ struct RouteDestinations: ViewModifier {
             case .sources(let q): SourceSearchView(initial: q ?? "", linkTo: nil)
             case .link(let pid): SourceSearchView(initial: "", linkTo: pid)
             case .diagnostics: DiagnosticsView()
+            case .gallery: StudioView()
             } }
             .themedScreen()
             .onAppear { DiagLog.screen(String(describing: r).components(separatedBy: "(").first ?? "") }

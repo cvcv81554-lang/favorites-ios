@@ -61,6 +61,7 @@ struct AppSection: Identifiable {
             .init("studios", "استوديوهاتي", "building.2", .browse, keys: "شركات استديو", route: .myStudios),
             .init("journey", "رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", .browse, keys: "رحلة اقتراح", route: .journey),
             // مكتبتي وترتيبي
+            .init("gallery", "الاستديو (صورك)", "photo.on.rectangle.angled", .library, keys: "استديو صور البوم معرض", route: .gallery),
             .init("top", "ترتيبي", "list.number", .library, keys: "ترتيب افضل قائمة توب", route: .topList),
             .init("compare", "مقارنة", "rectangle.split.3x1", .library, keys: "قارن", route: .compare([])),
             .init("pairs", "الثنائيات", "person.2", .library, keys: "ثنائي مشترك", route: .pairings),

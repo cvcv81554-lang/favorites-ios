@@ -101,8 +101,14 @@ final class FavoritesUITests: XCTestCase {
             if app.buttons["perf.publish"].exists { app.buttons["perf.publish"].tap(); note("app_library_scroll: " + app.staticTexts["perf.label"].label) }
         }
         openTab("الأعمال", "09-works")
-        openTab("الاستديو", "09b-studio")
         openTab("المزيد", "09c-more")
+        let gal = app.buttons["more.gallery"].firstMatch
+        if gal.waitForExistence(timeout: 5) {
+            let t = Date(); gal.tap()
+            _ = app.navigationBars["الاستديو"].waitForExistence(timeout: 15)
+            note("gallery_open_ms=\(ms(t))"); sleep(2); shot("09b-studio")
+            back(); sleep(1)
+        } else { note("gallery: row not found") }
         // الأخبار والمقاطع من الرئيسية
         if tabs["الرئيسية"].exists {
             tabs["الرئيسية"].tap()

@@ -27,6 +27,16 @@ struct MoreView: View {
                             }
                         }
                     }.accessibilityIdentifier("more.find")
+                    NavigationLink(value: Route.gallery) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "photo.on.rectangle.angled").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.gold)
+                                .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("الاستديو").font(Theme.font(15, .semibold))
+                                Text("صور مفضلاتك وألبوماتك").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                            }
+                        }
+                    }.accessibilityIdentifier("more.gallery")
                     backupReminder
                 }
                 ForEach(SectionGroup.allCases) { g in
