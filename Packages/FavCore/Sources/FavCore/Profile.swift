@@ -47,7 +47,8 @@ public func officialFacts(_ d: JSONObject) -> [(String, String)] {
 public func careerStatus(_ d: JSONObject, now: Date = Date()) -> String? {
     let s = d["career_start_year"]?.int, e = d["career_end_year"]?.int
     if let e, e > 0 { return s.map { "معتزلة (\($0)–\(e))" } ?? "معتزلة منذ \(e)" }
-    if let s, s > 0 { let y = ymd(now).0 - s; return "نشطة منذ \(s)" + (y > 0 ? " · \(y) \(y == 1 ? "سنة" : y <= 10 ? "سنوات" : "سنة")" : "") }
+    // بلا سنة نهاية لا نستطيع القول إنها «نشطة» (StashDB كثيرًا لا يحدّث النهاية) — الحالة الفعلية تُحسب من تواريخ أعمالها
+    if let s, s > 0 { return "بدأت \(s)" }
     return nil
 }
 

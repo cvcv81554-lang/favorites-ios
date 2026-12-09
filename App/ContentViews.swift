@@ -45,7 +45,7 @@ struct CareerStatusView: View {
         .task {
             let lib = model.performers, feats = model.feats
             rows = await Task.detached(priority: .userInitiated) {
-                lib.filter { !$0.isMinor }.map { ($0, careerStatus($0, activeFlag: feats[$0.id]?["active"]?.str)) }
+                lib.filter { !$0.isMinor }.map { ($0, careerStatus($0, activeFlag: feats[$0.id]?["active"]?.str, endYear: feats[$0.id]?["career_end_year"]?.num.map { Int($0) })) }
                     .filter { $0.1 != .unknown }
                     .sorted { a, b in
                         if case .returned(_, let x) = a.1, case .returned(_, let y) = b.1 { return x > y }
@@ -99,9 +99,9 @@ struct PerformerExtraCards: View {
         }
         .task(id: p.id + "\(p.works.count)") {
             guard mode != .media else { return }
-            let pp = p, flag = model.feats[p.id]?["active"]?.str, log = (model.store.kv("news_log")?.array ?? []).compactMap { $0.object }
+            let pp = p, flag = model.feats[p.id]?["active"]?.str, endY = model.feats[p.id]?["career_end_year"]?.num.map { Int($0) }, log = (model.store.kv("news_log")?.array ?? []).compactMap { $0.object }
             let ws = model.works, pid = p.id
-            let r = await Task.detached(priority: .userInitiated) { (careerStatus(pp, activeFlag: flag), performerNumbers(pp), performerTimeline(pp, newsLog: log), startHere(pid, ws)) }.value
+            let r = await Task.detached(priority: .userInitiated) { (careerStatus(pp, activeFlag: flag, endYear: endY), performerNumbers(pp), performerTimeline(pp, newsLog: log), startHere(pid, ws)) }.value
             status = r.0; nums = r.1; events = r.2; picks = r.3
         }
     }
@@ -432,6 +432,7 @@ struct DirectorView: View {
 // MARK: 7) إعلان العمل داخل صفحته (صامت ويتكرر، والضغط يفتحه كاملًا)
 
 struct InlineTrailer: View {
+    @Environment(AppModel.self) private var model
     let url: String
     let poster: String
     var onTap: () -> Void
@@ -450,7 +451,7 @@ struct InlineTrailer: View {
         .onDisappear { player?.pause(); player = nil; looper = nil; ready = false }
     }
     func start() {
-        guard player == nil, let u = URL(string: url), !UIAccessibility.isReduceMotionEnabled, UIAccessibility.isVideoAutoplayEnabled else { return }
+        guard player == nil, avPlayable(url), let u = URL(string: url), !UIAccessibility.isReduceMotionEnabled, UIAccessibility.isVideoAutoplayEnabled, !DataSaver.active(model) else { return }
         let item = AVPlayerItem(asset: mediaAsset(u))
         let q = AVQueuePlayer(); q.isMuted = true
         looper = AVPlayerLooper(player: q, templateItem: item)

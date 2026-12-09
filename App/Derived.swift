@@ -146,7 +146,7 @@ struct TodayData: Sendable {
         t.fresh = Array(freshInLibrary(i.works, followedStudios: i.followed, days: 7, now: now).prefix(12))
         let today = Int(now.timeIntervalSince1970 / 86400)
         for p in lib {
-            let st = careerStatus(p, activeFlag: i.feats[p.id]?["active"]?.str, now: now)
+            let st = careerStatus(p, activeFlag: i.feats[p.id]?["active"]?.str, endYear: i.feats[p.id]?["career_end_year"]?.num.map { Int($0) }, now: now)
             t.status[p.id] = st
             if case .returned(_, let back) = st, today - back <= 120, p.fav || p.rating >= 3 { t.returned.append((p, back)) }
             var n = 0

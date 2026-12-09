@@ -106,7 +106,7 @@ struct PerformerScreen: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(p.name).font(Theme.font(32, .bold)).foregroundStyle(.white).shadow(radius: 6)
                         if !p.aliases.isEmpty { Text(p.aliases).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
-                        Text([p.age.map { "\($0) سنة" } ?? "", p.country, officialData(p).flatMap { careerStatus($0) } ?? "", p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text([p.age.map { "\($0) سنة" } ?? "", p.country, statusLine(p), p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(Theme.font(13)).foregroundStyle(Theme.gold)
                     }
                     Spacer()
@@ -249,6 +249,13 @@ struct PerformerScreen: View {
 
     /// ملفها الموثّق كاملًا من المصادر (ذاكرة attr_cache).
     func officialData(_ p: Performer) -> JSONObject? { model.store.kv("attr_cache")?[p.id]?["d"]?.object }
+    /// سطر الحالة تحت الاسم: من تواريخ أعمالها الفعلية (+ سنة البداية الموثّقة)، لا من «بدأت» وحدها.
+    func statusLine(_ p: Performer) -> String {
+        let st = model.derived.today.status[p.id] ?? careerStatus(p, activeFlag: model.feats[p.id]?["active"]?.str, endYear: model.feats[p.id]?["career_end_year"]?.num.map { Int($0) })
+        let start = officialData(p).flatMap { $0["career_start_year"]?.int }
+        if st == .unknown { return start.map { "بدأت \($0)" } ?? "" }
+        return st.label + (start.map { " · بدأت \($0)" } ?? "")
+    }
 
     @ViewBuilder func officialCard(_ p: Performer) -> some View {
         let facts = officialData(p).map(officialFacts) ?? []

@@ -27,6 +27,18 @@ final class ContentTests: XCTestCase {
         guard case .returned(let gap, _) = careerStatus(back, now: now) else { return XCTFail("expected returned") }
         XCTAssertGreaterThan(gap, 2000)
         XCTAssertEqual(careerStatus(perf("5", works: []), now: now), .unknown)
+        // عمل واحد حديث بعد غياب طويل (إعادة نشر/تاريخ خاطئ) ⇒ ليست نشطة
+        let rerelease = perf("6", works: [w("old", "2016-01-01"), w("old2", "2017-03-01"), w("Reupload", "2026-09-01")])
+        XCTAssertEqual(careerStatus(rerelease, now: now).key, "stopped")
+        XCTAssertEqual(careerStatus(rerelease, activeFlag: "yes", now: now).key, "returned")
+        // نفس العنوان بتاريخين: يُحسب الأقدم
+        let same = perf("7", works: [w("Scene X", "2017-01-01"), w("Scene X", "2026-10-01"), w("Other", "2016-06-01")])
+        XCTAssertEqual(careerStatus(same, now: now).key, "stopped")
+        // التجميعات لا تُحسب
+        let comp = perf("8", works: [w("a", "2018-01-01"), w("Best of P8 Compilation", "2026-11-01")])
+        XCTAssertEqual(careerStatus(comp, now: now).key, "stopped")
+        // سنة نهاية المسيرة من المصدر
+        XCTAssertEqual(careerStatus(quiet, endYear: 2025, now: now).key, "stopped")
     }
 
     func testTimeline() {

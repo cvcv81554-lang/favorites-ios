@@ -27,10 +27,21 @@ struct ReelsCfg {
 
 /// مقطع للتشغيل: RedGIFs يتحقق من «User-Agent» ⇒ نفس هوية الطلب الذي جلب الرابط.
 func mediaAsset(_ u: URL) -> AVURLAsset {
+    if u.isFileURL { return AVURLAsset(url: u) }
     if u.host?.lowercased().contains("redgifs.com") == true {
         return AVURLAsset(url: u, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": SocialUA.value]])
     }
-    return AVURLAsset(url: u)
+    // كثير من مواقع الإعلانات ترفض الطلب بلا متصفح وصفحة مُحيلة (حماية الربط المباشر): نرسل ما يرسله Safari
+    let origin = "\(u.scheme ?? "https")://\(u.host ?? "")/"
+    return AVURLAsset(url: u, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": SocialUA.value, "Referer": origin]])
+}
+/// صيغ يشغّلها AVPlayer مباشرة. غير ذلك (webm، صفحة موقع…) يُفتح بمشغّل الويب.
+func avPlayable(_ url: String) -> Bool {
+    let path = (URL(string: url)?.path ?? url).lowercased()
+    if path.hasSuffix(".webm") || path.hasSuffix(".mkv") || path.hasSuffix(".flv") || path.hasSuffix(".html") || path.hasSuffix(".php") { return false }
+    if [".mp4", ".m4v", ".mov", ".m3u8", ".mp3"].contains(where: { path.hasSuffix($0) }) { return true }
+    // بلا امتداد: غالبًا ملف من خدمة بث (نجرّب AVPlayer ثم نرجع للويب إن فشل)
+    return !path.contains(".")
 }
 /// بث HLS (Bluesky): لا يُحفظ كملف ولا يُفحص بأبعاده (المسارات تظهر بعد التشغيل).
 func isHLS(_ url: String) -> Bool { url.lowercased().contains(".m3u8") }
@@ -375,6 +386,7 @@ struct ReelsView: View {
     @State private var newDone = false
     @State private var sleepAt: Date?
     @State private var healthSheet = false
+    @State private var showFilters = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -474,6 +486,10 @@ struct ReelsView: View {
                 }
                 .padding(3).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark)
                 Spacer(minLength: 0)
+                Button { withAnimation(.snappy) { showFilters.toggle() } } label: {
+                    glassLabel(showFilters ? "xmark" : "line.3.horizontal.decrease")
+                        .overlay(alignment: .topTrailing) { if mix != .all || (social && socialShow != "all") { Circle().fill(Theme.gold).frame(width: 9, height: 9) } }
+                }.accessibilityLabel("الفلاتر")
                 Menu {
                     Section {
                         Button { library = true } label: { Label("سجلّي / المحفوظة / أعجبتني", systemImage: "clock.arrow.circlepath") }
@@ -497,31 +513,35 @@ struct ReelsView: View {
                     }
                 } label: { glassLabel("ellipsis") }
             }
-            if focus == nil {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(ReelMix.allCases) { m in
-                            Button { mix = m; Task { await rebuild() } } label: {
-                                Label(m == .newOnly && newCount > 0 ? "\(m.rawValue) \(newCount)" : m.rawValue, systemImage: m.icon).font(Theme.font(12.5, mix == m ? .bold : .medium))
-                                    .padding(.horizontal, 11).padding(.vertical, 6)
-                                    .background(mix == m ? AnyShapeStyle(.white) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
-                                    .foregroundStyle(mix == m ? .black : .white)
-                            }.buttonStyle(.plain)
-                        }
-                    }.padding(.horizontal, 8)
-                }.environment(\.colorScheme, .dark)
+            // الفلاتر مطوية: زر واحد يفتحها، وما اخترته يظهر ككبسولة صغيرة — حتى لا تغطي المقطع
+            if focus == nil && (mix != .all || (social && socialShow != "all")) && !showFilters {
+                Button { withAnimation(.snappy) { showFilters = true } } label: {
+                    Label([mix != .all ? mix.rawValue : "", social && socialShow != "all" ? (SocialPlatform(rawValue: socialShow)?.name ?? "") : ""].filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "line.3.horizontal.decrease")
+                        .font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 5).background(.ultraThinMaterial, in: Capsule())
+                }.buttonStyle(.plain).environment(\.colorScheme, .dark)
             }
-            if social && focus == nil {
-                SocialPlatformChips(selected: socialShow) { v in
-                    socialShow = v
-                    var c = SocialCfg(model.store.kv("social_cfg")); c.show = v; try? model.store.setKV("social_cfg", c.json)
-                    Task { await rebuild() }
+            if showFilters && focus == nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    chipsRow {
+                        ForEach(ReelMix.allCases) { m in
+                            chip(m == .newOnly && newCount > 0 ? "\(m.rawValue) \(newCount)" : m.rawValue, m.icon, mix == m) { mix = m; Task { await rebuild() } }
+                        }
+                    }
+                    if social {
+                        chipsRow {
+                            chip("كل المنصات", "square.grid.2x2", socialShow == "all") { pickPlatform("all") }
+                            ForEach(SocialPlatform.allCases) { p in chip(p.name, "circle.fill", socialShow == p.rawValue) { pickPlatform(p.rawValue) } }
+                        }
+                    }
                 }
-                if !st.stories.isEmpty {
-                    SocialStoriesRow(stories: st.stories, who: st.storyWho) { s in
-                        focus = ("pf", s.whoId, s.title); Task { await rebuild() }
-                    }.padding(.top, 2)
-                }
+                .padding(.vertical, 8).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16)).environment(\.colorScheme, .dark)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            // القصص فقط على أول مقطع (بعدها تختفي فلا تغطي المحتوى)
+            if social && focus == nil && !showFilters && !st.stories.isEmpty && (cur == nil || cur == st.visible.first?.id) {
+                SocialStoriesRow(stories: st.stories, who: st.storyWho) { s in
+                    focus = ("pf", s.whoId, s.title); Task { await rebuild() }
+                }.fixedSize(horizontal: false, vertical: true).padding(.top, 2)
             }
             if let p = pill {
                 Text(p).font(Theme.font(13, .semibold)).foregroundStyle(.black)
@@ -531,8 +551,26 @@ struct ReelsView: View {
             if let f = focus { Button { focus = nil; Task { await rebuild() } } label: { Label(f.2, systemImage: "xmark.circle.fill").font(Theme.font(13)).padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule()) }.environment(\.colorScheme, .dark) }
             if !st.msg.isEmpty && !st.visible.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.5), in: Capsule()) }
         }.padding(.top, 48).padding(.horizontal, 10)
+        .fixedSize(horizontal: false, vertical: true)
     }
     func glassIcon(_ name: String, _ f: @escaping () -> Void) -> some View { Button(action: f) { glassLabel(name) } }
+    func chipsRow<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { c() }.padding(.horizontal, 10) }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+    func chip(_ t: String, _ icon: String, _ on: Bool, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
+            Label(t, systemImage: icon).font(Theme.font(12.5, on ? .bold : .medium)).labelStyle(.titleOnly)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(on ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.14)), in: Capsule())
+                .foregroundStyle(on ? .black : .white)
+        }.buttonStyle(.plain)
+    }
+    func pickPlatform(_ v: String) {
+        socialShow = v
+        var c = SocialCfg(model.store.kv("social_cfg")); c.show = v; try? model.store.setKV("social_cfg", c.json)
+        Task { await rebuild() }
+    }
     func glassLabel(_ name: String) -> some View {
         Image(systemName: name).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
             .frame(width: 38, height: 38).background(.ultraThinMaterial, in: Circle()).environment(\.colorScheme, .dark)
@@ -610,6 +648,8 @@ struct ReelPage: View {
     @State private var failed = ""
     @State private var prog: Double = 0
     @State private var expanded = false
+    /// نسبة عرض/ارتفاع الفيديو الفعلية (تُقرأ عند الجاهزية).
+    @State private var ratio: Double = 0
 
     var g: FavCore.WorkGroup { reel.g }
     var liked: Bool { model.reelSig.clips[g.key]?["l"] == 1 }
@@ -620,7 +660,7 @@ struct ReelPage: View {
             Color.black
             if !g.p.isEmpty { PhotoView(ref: g.p).blur(radius: 30).opacity(0.45) }
             if g.key.hasPrefix("emb:") { if active { EmbedWeb(url: reel.url).padding(.vertical, 90) } }
-            else if let player { PlayerLayerView(player: player, fill: false).allowsHitTesting(false) }
+            else if let player { PlayerLayerView(player: player, fill: fillScreen).allowsHitTesting(false) }
             else if failed.isEmpty {
                 ZStack {
                     if g.key.hasPrefix("soc:") && !g.p.isEmpty { PhotoView(ref: g.p, fit: true).allowsHitTesting(false) }   // الصورة فورًا بدل الانتظار
@@ -740,8 +780,15 @@ struct ReelPage: View {
             if active { activate() }
         }
     }
+    /// الفيديو الطولي (قريب من 9:16) يملأ الشاشة مثل تيك توك (قص بسيط من الجانبين) بدل أشرطة فوق وتحت؛ غير ذلك يُعرض كاملًا.
+    var fillScreen: Bool {
+        var r = ratio
+        if r == 0, let c = st.socialMeta[g.key], c.w > 0, c.h > 0 { r = Double(c.w) / Double(c.h) }
+        return r >= 0.45 && r <= 0.66
+    }
     func tick(_ t: CMTime, _ p: AVPlayer) {
         if p.currentItem?.status == .failed { fail(p.currentItem?.error?.localizedDescription ?? "") }
+        if ratio == 0, let sz = p.currentItem?.presentationSize, sz.width > 0, sz.height > 0 { ratio = sz.width / sz.height }
         let total = reel.len > 0 ? Double(reel.len) : (p.currentItem?.duration.seconds ?? 0)
         if total.isFinite && total > 0 { prog = (t.seconds - Double(reel.start)) / total }
         if reel.len > 0 && t.seconds >= Double(reel.start + reel.len) { loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
@@ -1006,12 +1053,27 @@ struct FullVideoView: View {
     @State private var controls = true
     @State private var fill = false
     @State private var hideTask: Task<Void, Never>?
+    /// المقطع لا يعمل في AVPlayer (صيغة webm أو صفحة أو رفض الخادم) ⇒ مشغّل الويب.
+    @State private var web = false
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let player { PlayerLayerView(player: player, fill: fill).ignoresSafeArea().allowsHitTesting(false) } else { ProgressView().tint(.white) }
-            Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.easeOut(duration: 0.2)) { controls.toggle() }; if controls { autoHide() } }
-            if controls { overlay.transition(.opacity) }
+            if web {
+                EmbedWeb(url: url).ignoresSafeArea(edges: .bottom).padding(.top, 56)
+                VStack {
+                    HStack {
+                        Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
+                        Text(title).font(Theme.font(14, .semibold)).lineLimit(1)
+                        Spacer()
+                        if let u = URL(string: url) { Link(destination: u) { Image(systemName: "safari").font(.system(size: 16)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) } }
+                    }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
+                    Spacer()
+                }
+            } else {
+                if let player { PlayerLayerView(player: player, fill: fill).ignoresSafeArea().allowsHitTesting(false) } else { ProgressView().tint(.white) }
+                Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.easeOut(duration: 0.2)) { controls.toggle() }; if controls { autoHide() } }
+                if controls { overlay.transition(.opacity) }
+            }
         }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
@@ -1061,7 +1123,23 @@ struct FullVideoView: View {
         if let c = ClipCache.cached(url) { u = c }
         if let s = stash, !s.direct, let h = await StashServer.hls(s.id) { u = URL(string: h) }
         guard let u else { return }
-        let p = AVPlayer(playerItem: AVPlayerItem(asset: mediaAsset(u)))
+        if !u.isFileURL && stash == nil && !avPlayable(u.absoluteString) { web = true; return }
+        let item = AVPlayerItem(asset: mediaAsset(u))
+        let p = AVPlayer(playerItem: item)
+        // حارس: فشل التحميل أو لا تقدّم خلال 12 ثانية ⇒ مشغّل الويب بدل شاشة سوداء
+        if stash == nil && !u.isFileURL {
+            Task { @MainActor in
+                for _ in 0..<24 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    if item.status == .failed { break }
+                    if item.status == .readyToPlay && p.currentTime().seconds > 0.3 { return }
+                }
+                if !web {
+                    DiagLog.shared.info("تشغيل فشل (\(u.host ?? "")): \(item.error?.localizedDescription ?? "لا تقدّم خلال 12 ثانية") — تحويل لمشغّل الويب")
+                    p.pause(); player = nil; web = true
+                }
+            }
+        }
         let saved = model.store.kv("resume_pos")?[url]?.number ?? 0
         let from = start > 0 ? start : Int(stash?.resume ?? saved)
         if from > 10 || start > 0 { await p.seek(to: CMTime(seconds: Double(from), preferredTimescale: 600)) }

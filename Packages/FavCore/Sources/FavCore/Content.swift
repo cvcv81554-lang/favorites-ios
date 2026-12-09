@@ -45,19 +45,48 @@ public enum CareerStatus: Equatable, Sendable {
     }
 }
 
-/// [activeFlag]: حقل «النشاط» من المصدر ("yes"/"no") إن وُجد. الأعمال القادمة تُحسب نشاطًا.
-public func careerStatus(_ p: Performer, activeFlag: String? = nil, now: Date = Date()) -> CareerStatus {
+private let compilationWords = ["compilation", "best of", "collection", "anthology", "greatest", "highlights", "top 10", "top ten", "behind the scenes", "bts", "bloopers", "remaster", "re-release", "rerelease"]
+
+/// تواريخ «حقيقية» لأعمالها: إعادة نشر نفس العنوان تأخذ أقدم تاريخ، والتجميعات (Best of / Compilation…) لا تُحسب.
+public func careerDays(_ p: Performer) -> [Int] {
+    var earliest: [String: Int] = [:]
+    for w in p.works {
+        let t = (w["t"]?.text ?? "").lowercased()
+        if compilationWords.contains(where: { t.contains($0) }) { continue }
+        guard let d = workDay(w) else { continue }
+        let k = norm(t).isEmpty ? "\(d)" : norm(t)
+        earliest[k] = min(earliest[k] ?? d, d)
+    }
+    return earliest.values.sorted()
+}
+
+/// [activeFlag]: حقل «النشاط» من المصدر ("yes"/"no")، و[endYear]: سنة نهاية المسيرة من StashDB إن وُجدت.
+/// عمل واحد حديث بعد غياب طويل لا يكفي وحده (غالبًا إعادة نشر أو تاريخ خاطئ): نحتاج عملين حديثين، أو تأكيد المصدر.
+public func careerStatus(_ p: Performer, activeFlag: String? = nil, endYear: Int? = nil, now: Date = Date()) -> CareerStatus {
     let t = today(now)
-    let days = p.works.compactMap(workDay).sorted()
-    guard let last = days.last else { return activeFlag == "no" ? .stopped(lastDay: nil) : .unknown }
-    let recent = last >= t - 365
-    if recent {
-        // أكبر فجوة قبل العودة: بين أول عمل حديث (آخر 18 شهرًا) والعمل الذي قبله
-        if let firstRecentIdx = days.firstIndex(where: { $0 >= t - 548 }), firstRecentIdx > 0 {
-            let gap = days[firstRecentIdx] - days[firstRecentIdx - 1]
-            if gap >= 730 { return .returned(gapDays: gap, backDay: days[firstRecentIdx]) }
+    let days = careerDays(p)
+    let cy = gregorian.component(.year, from: now)
+    guard let last = days.last else { return activeFlag == "no" || (endYear.map { $0 < cy } ?? false) ? .stopped(lastDay: nil) : .unknown }
+    let recent = days.filter { $0 >= t - 365 }
+    // المصدر يقول إن مسيرتها انتهت قبل هذه السنة ⇒ متوقفة، إلا إذا عندها عملان حديثان فعلًا
+    if let e = endYear, e < cy, recent.count < 2 {
+        let real = days.last { $0 <= (dayNum(String(format: "%04d-12-31", e)) ?? last) } ?? last
+        return .stopped(lastDay: real)
+    }
+    if !recent.isEmpty {
+        let firstRecentIdx = days.firstIndex { $0 >= t - 548 } ?? days.count - recent.count
+        let before = firstRecentIdx > 0 ? days[firstRecentIdx - 1] : nil
+        let gap = before.map { days[firstRecentIdx] - $0 } ?? 0
+        let recent18 = days.count - firstRecentIdx
+        if gap >= 730 {
+            // عودة بعد غياب: نصدقها بعملين حديثين أو بتأكيد المصدر؛ وإلا فالعمل الوحيد غالبًا إعادة نشر
+            if recent18 >= 2 || activeFlag == "yes" { return .returned(gapDays: gap, backDay: days[firstRecentIdx]) }
+            return before.map { $0 < t - 730 ? .stopped(lastDay: $0) : .quiet(lastDay: $0) } ?? .unknown
         }
-        return .active
+        // نشطة: عملان في آخر سنة، أو عمل حديث وقبله عمل خلال سنتين (مسيرة متصلة)
+        if recent.count >= 2 || before.map({ days[firstRecentIdx] - $0 < 730 }) == true || activeFlag == "yes" { return .active }
+        // عمل واحد حديث بلا أي عمل قبله: بداية مسيرة
+        return before == nil ? .active : .quiet(lastDay: last)
     }
     if activeFlag == "no" || last < t - 730 { return .stopped(lastDay: last) }
     return .quiet(lastDay: last)
