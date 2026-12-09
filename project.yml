@@ -11,6 +11,9 @@ packages:
   Nuke:
     url: https://github.com/kean/Nuke
     exactVersion: 12.8.0
+  VLCKit:
+    url: https://github.com/tylerjonesio/vlckit-spm
+    exactVersion: 3.6.0
 targets:
   Favorites:
     type: application
@@ -21,6 +24,8 @@ targets:
       - package: FavCore
       - package: Nuke
         product: Nuke
+      - package: VLCKit
+        product: VLCKitSPM
       - target: FavoritesWidget
         embed: true
     settings:

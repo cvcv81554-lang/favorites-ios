@@ -78,6 +78,7 @@ struct AppSection: Identifiable {
             .init("missing", "الأعمال الناقصة", "rectangle.badge.xmark", .library, keys: "ناقص مفقود", route: .missing(nil)),
             .init("journal", "يومياتي", "book", .library, keys: "مذكرات مشاهدة سجل", route: .journal),
             // المقاطع والمصادر
+            .init("watch", "المشاهدة (إضافات Nuvio)", "play.tv", .clips, keys: "مشاهدة نوفيو nuvio stremio ستريميو ريل ديبريد real debrid افلام تشغيل", route: .watch),
             .init("reels", "مقاطع", "play.rectangle.on.rectangle", .clips, keys: "ريلز فيديو مقاطع", route: .reels),
             .init("social", "حسابات X وانستقرام وRedGIFs وBluesky", "person.crop.square.badge.video", .clips, keys: "تويتر انستا حسابات سوشل تواصل", route: .social),
             .init("network", "الشبكة ومصادر المقاطع", "network", .clips, keys: "شبكة جودة مصادر", route: .network),

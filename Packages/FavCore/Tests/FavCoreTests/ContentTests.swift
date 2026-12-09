@@ -168,3 +168,46 @@ final class Content2Tests: XCTestCase {
         XCTAssertNotNil(r); XCTAssertEqual(r?.options.count, 4); XCTAssertTrue(r!.options.contains { $0.id == r!.answer.id })
     }
 }
+
+final class AddonTests: XCTestCase {
+    func testManifestAndURLs() throws {
+        let m = try XCTUnwrap(AddonManifest(JSONValue.parse("""
+        {"id":"org.x","name":"X","version":"1.0","types":["movie"],"idPrefixes":["tpb:"],
+         "resources":["catalog",{"name":"stream","types":["movie"],"idPrefixes":["tpb:","tt"]},"meta"],
+         "catalogs":[{"type":"movie","id":"top","name":"Top","extra":[{"name":"search"},{"name":"genre","options":["a","b"]}]},
+                     {"type":"movie","id":"find","extraSupported":["search"],"extraRequired":["search"]}]}
+        """).object!))
+        XCTAssertEqual(m.catalogs.count, 2)
+        XCTAssertTrue(m.catalogs[0].searchable); XCTAssertFalse(m.catalogs[0].searchRequired); XCTAssertEqual(m.catalogs[0].genres, ["a", "b"])
+        XCTAssertTrue(m.catalogs[1].searchRequired)
+        XCTAssertTrue(m.supports("stream", type: "movie", id: "tt123"))
+        XCTAssertFalse(m.supports("stream", type: "series", id: "tt123"))
+        XCTAssertTrue(m.supports("meta", type: "movie", id: "tpb:1"))
+        XCTAssertFalse(m.supports("meta", type: "movie", id: "tt1"))
+        let base = addonBase("https://a.b/eyJx/manifest.json")
+        XCTAssertEqual(base, "https://a.b/eyJx")
+        XCTAssertEqual(addonCatalogURL(base, m.catalogs[0], search: "jane doe"), "https://a.b/eyJx/catalog/movie/top/search=jane%20doe.json")
+        XCTAssertEqual(addonStreamURL(base, type: "movie", id: "tpb:1"), "https://a.b/eyJx/stream/movie/tpb:1.json")
+    }
+
+    func testStreamsRanking() throws {
+        let raw = try JSONValue.parse("""
+        {"streams":[
+          {"name":"RD 720p","title":"x 💾 1.2 GB","url":"https://rd/a.mp4"},
+          {"name":"[RD+] 1080p","title":"y 💾 3 GB","url":"https://rd/b.mkv","behaviorHints":{"notWebReady":true,"filename":"b.mkv"}},
+          {"name":"Torrent 2160p","infoHash":"abc"},
+          {"name":"4K","title":"z","url":"https://rd/c.mp4","behaviorHints":{"proxyHeaders":{"request":{"Referer":"https://r"}}}}
+        ]}
+        """)
+        let s = (raw["streams"]?.array ?? []).compactMap { AddonStream($0, addon: "A") }
+        XCTAssertEqual(s.count, 4)
+        let r = rankStreams(s)
+        XCTAssertEqual(r.count, 3)                       // التورنت الخام يُستبعد
+        XCTAssertEqual(r.first?.name, "[RD+] 1080p")     // الجاهز أولًا
+        XCTAssertFalse(r.first!.nativePlayable)          // MKV ⇒ VLC
+        XCTAssertEqual(s[3].headers["Referer"], "https://r")
+        XCTAssertEqual(s[0].bytes, Int64(1.2 * 1_073_741_824))
+        XCTAssertEqual(parseAddonImport(#"{"addons":[{"url":"https://a/manifest.json","on":false}]}"#).first?.on, false)
+        XCTAssertEqual(parseAddonImport("https://a/manifest.json\nhttps://b/manifest.json").count, 2)
+    }
+}

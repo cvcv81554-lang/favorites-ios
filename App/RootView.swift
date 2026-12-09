@@ -262,6 +262,7 @@ struct HomeView: View {
     var shortcuts: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
+                link("المشاهدة", "play.tv.fill", .watch)
                 link("مقاطع", "play.rectangle.fill", .reels)
                 link("الأخبار", "newspaper.fill", .news)
                 link("التقويم", "calendar", .calendar)

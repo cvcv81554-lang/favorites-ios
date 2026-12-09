@@ -1,0 +1,194 @@
+import Foundation
+
+// بروتوكول إضافات Stremio (نفس ما يستخدمه Nuvio): manifest → catalog → meta → stream.
+// https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/README.md
+
+public struct AddonCatalog: Sendable, Hashable {
+    public let type: String, id: String, name: String
+    public let searchable: Bool, searchRequired: Bool
+    public let genres: [String]
+    /// معرّف فريد داخل الإضافة (النوع + المعرّف).
+    public var key: String { type + "/" + id }
+}
+
+public struct AddonManifest: Sendable, Hashable {
+    public let id: String, name: String, version: String, logo: String, description: String
+    public let types: [String]
+    public let idPrefixes: [String]
+    /// المورد → (الأنواع، بادئات المعرّفات) — فارغ يعني «كل شيء».
+    public let resources: [String: (types: [String], prefixes: [String])]
+    public let catalogs: [AddonCatalog]
+    public static func == (a: AddonManifest, b: AddonManifest) -> Bool { a.id == b.id && a.version == b.version && a.name == b.name }
+    public func hash(into h: inout Hasher) { h.combine(id); h.combine(version) }
+
+    public init?(_ o: JSONObject) {
+        guard let id = o["id"]?.text, !id.isEmpty else { return nil }
+        self.id = id
+        name = o["name"]?.text ?? id
+        version = o["version"]?.text ?? ""
+        logo = o["logo"]?.text ?? ""
+        description = o["description"]?.text ?? ""
+        types = (o["types"]?.array ?? []).compactMap(\.string)
+        idPrefixes = (o["idPrefixes"]?.array ?? []).compactMap(\.string)
+        var res: [String: (types: [String], prefixes: [String])] = [:]
+        for r in o["resources"]?.array ?? [] {
+            if let s = r.string { res[s] = ([], []) }
+            else if let ro = r.object, let n = ro["name"]?.text {
+                res[n] = ((ro["types"]?.array ?? []).compactMap(\.string), (ro["idPrefixes"]?.array ?? []).compactMap(\.string))
+            }
+        }
+        resources = res
+        catalogs = (o["catalogs"]?.array ?? []).compactMap { c -> AddonCatalog? in
+            guard let co = c.object, let t = co["type"]?.text, let cid = co["id"]?.text else { return nil }
+            let extras = (co["extra"]?.array ?? []).compactMap { $0.object }
+            let search = extras.first { $0["name"]?.text == "search" }
+            let legacy = (co["extraSupported"]?.array ?? []).compactMap(\.string).contains("search")
+            let req = (co["extraRequired"]?.array ?? []).compactMap(\.string)
+            let genres = (extras.first { $0["name"]?.text == "genre" }?["options"]?.array ?? co["genres"]?.array ?? []).compactMap(\.string)
+            return AddonCatalog(type: t, id: cid, name: co["name"]?.text ?? cid,
+                                searchable: search != nil || legacy,
+                                searchRequired: search?["isRequired"]?.bool == true || req.contains("search"),
+                                genres: genres)
+        }
+    }
+
+    /// هل تدعم الإضافة هذا المورد لهذا النوع وهذا المعرّف؟
+    public func supports(_ resource: String, type: String, id: String) -> Bool {
+        guard let r = resources[resource] else { return false }
+        let ts = r.types.isEmpty ? types : r.types
+        let ps = r.prefixes.isEmpty ? idPrefixes : r.prefixes
+        if !ts.isEmpty && !ts.contains(type) { return false }
+        if !ps.isEmpty && !ps.contains(where: { id.hasPrefix($0) }) { return false }
+        return true
+    }
+}
+
+/// رابط أساس الإضافة: بلا /manifest.json في آخره.
+public func addonBase(_ manifestURL: String) -> String {
+    var s = manifestURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    if s.hasPrefix("stremio://") { s = "https://" + s.dropFirst("stremio://".count) }
+    if s.hasSuffix("/manifest.json") { s = String(s.dropLast("/manifest.json".count)) }
+    while s.hasSuffix("/") { s.removeLast() }
+    return s
+}
+private func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?&=#"))) ?? s }
+
+public func addonCatalogURL(_ base: String, _ c: AddonCatalog, search: String? = nil, skip: Int = 0, genre: String? = nil) -> String {
+    var extra: [String] = []
+    if let search, !search.isEmpty { extra.append("search=" + enc(search)) }
+    if let genre, !genre.isEmpty { extra.append("genre=" + enc(genre)) }
+    if skip > 0 { extra.append("skip=\(skip)") }
+    return "\(base)/catalog/\(enc(c.type))/\(enc(c.id))" + (extra.isEmpty ? "" : "/" + extra.joined(separator: "&")) + ".json"
+}
+public func addonMetaURL(_ base: String, type: String, id: String) -> String { "\(base)/meta/\(enc(type))/\(enc(id)).json" }
+public func addonStreamURL(_ base: String, type: String, id: String) -> String { "\(base)/stream/\(enc(type))/\(enc(id)).json" }
+
+public struct AddonMeta: Sendable, Hashable, Identifiable {
+    public let id: String, type: String, name: String
+    public var poster = "", background = "", logo = "", description = "", releaseInfo = "", posterShape = ""
+    public var cast: [String] = [], genres: [String] = []
+    public var runtime = ""
+    public init(id: String, type: String, name: String) { self.id = id; self.type = type; self.name = name }
+    public init?(_ v: JSONValue) {
+        guard let o = v.object, let id = o["id"]?.text, !id.isEmpty else { return nil }
+        self.id = id; type = o["type"]?.text ?? "movie"; name = (o["name"]?.text ?? id).trimmingCharacters(in: .whitespaces)
+        poster = o["poster"]?.text ?? ""; background = o["background"]?.text ?? ""; logo = o["logo"]?.text ?? ""
+        description = o["description"]?.text ?? ""; releaseInfo = o["releaseInfo"]?.text ?? o["released"]?.text.prefix(10).description ?? ""
+        posterShape = o["posterShape"]?.text ?? ""
+        cast = (o["cast"]?.array ?? []).compactMap(\.string)
+        genres = (o["genres"]?.array ?? o["genre"]?.array ?? []).compactMap(\.string)
+        runtime = o["runtime"]?.text ?? ""
+    }
+}
+
+public struct AddonStream: Sendable, Hashable, Identifiable {
+    public let addon: String
+    public let name: String, title: String
+    public let url: String
+    public let infoHash: String
+    public let externalUrl: String
+    public let notWebReady: Bool
+    public let headers: [String: String]
+    public let filename: String
+    public let size: Int64
+    public var id: String { addon + "|" + (url.isEmpty ? infoHash + externalUrl : url) + "|" + title }
+
+    public init?(_ v: JSONValue, addon: String) {
+        guard let o = v.object else { return nil }
+        self.addon = addon
+        name = (o["name"]?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        title = (o["title"]?.text ?? o["description"]?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        url = o["url"]?.text ?? ""
+        infoHash = o["infoHash"]?.text ?? ""
+        externalUrl = o["externalUrl"]?.text ?? ""
+        let bh = o["behaviorHints"]?.object ?? [:]
+        notWebReady = bh["notWebReady"]?.bool ?? false
+        var h: [String: String] = [:]
+        for (k, val) in bh["proxyHeaders"]?["request"]?.object ?? [:] { if let s = val.string { h[k] = s } }
+        headers = h
+        filename = bh["filename"]?.text ?? ""
+        size = Int64(bh["videoSize"]?.number ?? 0)
+        if url.isEmpty && externalUrl.isEmpty && infoHash.isEmpty { return nil }
+    }
+
+    /// قابل للتشغيل داخل التطبيق: رابط http(s) مباشر (التورنت الخام بلا ديبريد لا يُشغَّل).
+    public var playable: Bool { url.hasPrefix("http://") || url.hasPrefix("https://") }
+    /// الدقة من الاسم/الوصف.
+    public var resolution: Int {
+        let s = (name + " " + title + " " + filename).lowercased()
+        if s.contains("2160") || s.contains("4k") || s.contains("uhd") { return 2160 }
+        if s.contains("1440") { return 1440 }
+        if s.contains("1080") || s.contains("fhd") || s.contains("full hd") { return 1080 }
+        if s.contains("720") { return 720 }
+        if s.contains("480") || s.contains("sd") { return 480 }
+        return 0
+    }
+    /// الحجم بالبايت: من behaviorHints أو من نص مثل «💾 2.4 GB».
+    public var bytes: Int64 {
+        if size > 0 { return size }
+        let s = title + " " + name
+        guard let re = try? NSRegularExpression(pattern: #"(\d+(?:[.,]\d+)?)\s*(GB|MB|GiB|MiB)"#, options: .caseInsensitive),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+              let r1 = Range(m.range(at: 1), in: s), let r2 = Range(m.range(at: 2), in: s),
+              let n = Double(s[r1].replacingOccurrences(of: ",", with: ".")) else { return 0 }
+        let unit = s[r2].lowercased()
+        return Int64(n * (unit.hasPrefix("g") ? 1_073_741_824 : 1_048_576))
+    }
+    /// «جاهز» على الديبريد (نصوص الإضافات الشائعة: ⚡ / [RD+] / Instant / Cached).
+    public var cached: Bool {
+        let s = name + " " + title
+        return s.contains("⚡") || s.contains("RD+") || s.contains("[RD]") || s.lowercased().contains("instant") || s.lowercased().contains("cached") || s.contains("✅")
+    }
+    /// صيغة يشغّلها مشغّل iOS الأصلي مباشرة (وإلا: مشغّل VLC).
+    public var nativePlayable: Bool {
+        let p = (URL(string: url)?.path ?? url).lowercased(), f = filename.lowercased()
+        if notWebReady { return false }
+        for ext in [".mkv", ".avi", ".wmv", ".flv", ".webm", ".ts", ".mpg", ".mpeg", ".rmvb"] where p.hasSuffix(ext) || f.hasSuffix(ext) { return false }
+        return true
+    }
+}
+
+/// ترتيب الروابط: الجاهز أولًا، ثم الدقة الأعلى (حتى [maxRes])، ثم الحجم الأكبر.
+public func rankStreams(_ s: [AddonStream], maxRes: Int = 2160) -> [AddonStream] {
+    s.filter { $0.playable || !$0.externalUrl.isEmpty }.sorted { a, b in
+        if a.playable != b.playable { return a.playable }
+        if a.cached != b.cached { return a.cached }
+        let ra = a.resolution > maxRes ? 0 : a.resolution, rb = b.resolution > maxRes ? 0 : b.resolution
+        if ra != rb { return ra > rb }
+        return a.bytes > b.bytes
+    }
+}
+
+/// ملف استيراد الإضافات: {"format":"favorites-addons","addons":[{"url":…,"on":true}]} أو قائمة روابط (سطر لكل رابط).
+public func parseAddonImport(_ text: String) -> [(url: String, on: Bool)] {
+    if let v = try? JSONValue.parse(text) {
+        let arr = v["addons"]?.array ?? v.array ?? []
+        let out = arr.compactMap { a -> (url: String, on: Bool)? in
+            if let s = a.string { return (s, true) }
+            guard let u = a["url"]?.text ?? a["transportUrl"]?.text ?? a["manifestUrl"]?.text else { return nil }
+            return (u, a["on"]?.bool ?? true)
+        }
+        if !out.isEmpty { return out.filter { $0.url.contains("manifest.json") || $0.url.hasPrefix("http") } }
+    }
+    return text.components(separatedBy: .whitespacesAndNewlines).filter { $0.hasPrefix("http") && $0.contains("manifest.json") }.map { ($0, true) }
+}

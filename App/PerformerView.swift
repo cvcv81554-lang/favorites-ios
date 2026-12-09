@@ -29,6 +29,7 @@ struct PerformerScreen: View {
                     sectionBar(p)
                     switch section {
                     case 1:
+                        NavigationLink(value: Route.watchSearch(p.name)) { Label("شاهد أعمالها عبر إضافاتك", systemImage: "play.tv").font(Theme.font(14, .semibold)) }
                         worksSection(p)
                     case 2:
                         careerCard(p)
