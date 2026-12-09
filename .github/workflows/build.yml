@@ -86,11 +86,12 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b || true
       - name: Launch check (app + VLCKit starts and stays up)
-        timeout-minutes: 25
+        timeout-minutes: 50
         run: |
           mkdir -p logs
           UDID="${{ steps.sim.outputs.udid }}"
-          xcodebuild build -project Favorites.xcodeproj -scheme Favorites -configuration Release \
+          # بناء واحد للاختبار (يُعاد استخدامه في الجولة عبر test-without-building)
+          xcodebuild build-for-testing -project Favorites.xcodeproj -scheme Favorites -configuration Release \
             -destination "id=$UDID" -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -20
           APP=$(find build-sim/Build/Products -maxdepth 2 -name 'Favorites.app' -type d | head -1)
           echo "app=$APP"; ls "$APP/Frameworks" | tee logs/launch-check.log
@@ -105,7 +106,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p logs
-          xcodebuild test -project Favorites.xcodeproj -scheme Favorites -configuration Release \
+          xcodebuild test-without-building -project Favorites.xcodeproj -scheme Favorites -configuration Release \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build-sim -resultBundlePath ui.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee logs/uitest-full.log | grep -E "error:|Test Case|passed|failed|TEST (SUCCEEDED|FAILED)" | head -80
       - name: Export screenshots and timings
