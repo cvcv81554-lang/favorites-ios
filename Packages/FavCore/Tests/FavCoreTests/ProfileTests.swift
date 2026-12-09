@@ -14,7 +14,7 @@ final class ProfileTests: XCTestCase {
                              "tattoos": [["location": "Back", "description": "Wings"]], "piercings": [], "career_start_year": 2018]
         let f = Dictionary(uniqueKeysWithValues: officialFacts(d))
         XCTAssertEqual(f["القياسات"], "34C-24-35"); XCTAssertEqual(f["الوشوم"], "Back: Wings"); XCTAssertEqual(f["الثقوب"], "لا")
-        XCTAssertTrue(careerStatus(d, now: LegacyCompatTests.now)?.hasPrefix("نشطة منذ 2018") == true)
+        XCTAssertEqual(careerStatus(d, now: LegacyCompatTests.now), "بدأت 2018")
         XCTAssertEqual(careerStatus(["career_start_year": 2015, "career_end_year": 2022]), "معتزلة (2015–2022)")
         XCTAssertNil(careerStatus([:]))
     }
