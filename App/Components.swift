@@ -167,7 +167,7 @@ enum Route: Hashable {
     case performer(String), work(String), candidate(RecCand), studio(String), tag(String)
     case journal, stats, tools, find, reels, network, stash, missing(String?), faces, facesAlbum(String), intelligence, sources(String?), link(String)
     case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics, gallery
-    case careerStatus, missed, movies, directors, director(String), fresh, taste
+    case careerStatus, missed, movies, directors, director(String), fresh, taste, race, series
 }
 
 /// وجهات التنقل الموحدة.
@@ -218,6 +218,8 @@ struct RouteDestinations: ViewModifier {
             case .director(let n): DirectorView(name: n)
             case .fresh: FreshView()
             case .taste: TasteView()
+            case .race: RaceView()
+            case .series: SeriesListView()
             } }
             .themedScreen()
             .onAppear { DiagLog.screen(String(describing: r).components(separatedBy: "(").first ?? "") }

@@ -23,6 +23,8 @@ final class Derived {
     private(set) var upcomingCount = 0
     private(set) var upcomingFav: [FavCore.WorkGroup] = []
     private(set) var birthdays: [(Performer, Int, Int)] = []
+    /// «يومك» والمكتبة والأعمال: كل ما يحتاج حسابًا على المكتبة كاملة، مرة واحدة في الخلفية.
+    private(set) var today = TodayData()
     private(set) var ready = false
 
     @ObservationIgnored private var job: Task<Void, Never>?
@@ -32,11 +34,13 @@ final class Derived {
         let performers: [Performer]; let works: [FavCore.WorkGroup]; let feats: [String: Features]; let cooled: Set<String>
         let pool: [RecCand]; let candFeats: [String: Features]; let feedback: [String: Double]; let hidden: Set<String>
         let ignore: Set<String>; let answers: [String: String]; let newsLog: [JSONObject]; let myRank: [String]
+        var followed: Set<String> = []
     }
     struct Output: Sendable {
         let profile: TasteProfile; let scored: [Scored]; let cooled: Int; let insight: TraitEffect?; let samples: Int; let news: [NewsItem]
         let because: (anchor: Performer, items: [Scored])?
         let upcomingCount: Int; let upcomingFav: [FavCore.WorkGroup]; let birthdays: [(Performer, Int, Int)]
+        var today = TodayData()
     }
 
     /// مفتاح التغيير: يُعاد الحساب فقط حين يتغير ما يؤثر في النتيجة (لا عند زيارة ملف مثلًا).
@@ -58,7 +62,8 @@ final class Derived {
                         ignore: Set((m.store.kv("taste_ignore")?.array ?? []).compactMap { $0.string }),
                         answers: (m.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string },
                         newsLog: (m.store.kv("news_log")?.array ?? []).compactMap { $0.object },
-                        myRank: (m.store.kv("my_rank")?.array ?? []).compactMap { $0.string })
+                        myRank: (m.store.kv("my_rank")?.array ?? []).compactMap { $0.string },
+                        followed: Set((m.store.kv("my_studios")?.array ?? []).compactMap { $0.string.map(norm) }))
         job?.cancel()
         let delay: UInt64 = ready ? 200_000_000 : 0   // دمج التغييرات المتتالية
         job = Task { @MainActor [weak self] in
@@ -72,7 +77,7 @@ final class Derived {
 
     @MainActor private func apply(_ o: Output) {
         profile = o.profile; scored = o.scored; cooledCount = o.cooled; insight = o.insight; samplesCount = o.samples; topNews = o.news; because = o.because
-        upcomingCount = o.upcomingCount; upcomingFav = o.upcomingFav; birthdays = o.birthdays; ready = true
+        upcomingCount = o.upcomingCount; upcomingFav = o.upcomingFav; birthdays = o.birthdays; today = o.today; ready = true
     }
 
     static func compute(_ i: Input) -> Output {
@@ -100,8 +105,10 @@ final class Derived {
         let now = Date()
         let up = i.works.filter { $0.isUpcoming(now: now) }
         let upFav = Array(up.filter { $0.who.contains(where: \.fav) }.sorted { $0.date < $1.date }.prefix(8))
-        return Output(profile: profile, scored: scored, cooled: all.count - scored.count, insight: insight, samples: s.count, news: news, because: because,
-                      upcomingCount: up.count, upcomingFav: upFav, birthdays: Array(upcomingBirthdays(i.performers.filter { !$0.isMinor }).prefix(20)))
+        var o = Output(profile: profile, scored: scored, cooled: all.count - scored.count, insight: insight, samples: s.count, news: news, because: because,
+                       upcomingCount: up.count, upcomingFav: upFav, birthdays: Array(upcomingBirthdays(i.performers.filter { !$0.isMinor }).prefix(20)))
+        o.today = TodayData.compute(i, now: now)
+        return o
     }
 }
 
@@ -111,5 +118,62 @@ struct DerivedDriver: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .onChange(of: Derived.key(model), initial: true) { _, _ in model.derived.refresh(model) }
+    }
+}
+
+/// بيانات «يومك» وشارات المكتبة والأعمال.
+struct TodayData: Sendable {
+    var fresh: [FreshWork] = []
+    var returned: [(Performer, Int)] = []
+    var missed: [MissedWork] = []
+    var missedCount = 0
+    var memories: [Memory] = []
+    var mixes: [WorkMix] = []
+    var dreams: [DreamPair] = []
+    var dreamHits: [(DreamPair, FavCore.WorkGroup)] = []
+    var upcomingWeek: [FavCore.WorkGroup] = []
+    /// شارات: حالة كل ممثلة، وعدد أعمالها غير المشاهدة (الصادرة).
+    var status: [String: CareerStatus] = [:]
+    var unseen: [String: Int] = [:]
+    /// «جديد عليها» لكل عمل، والسلاسل.
+    var firstTime: [String: [(performer: String, tag: String)]] = [:]
+    var series: [WorkSeries] = []
+    var seriesOf: [String: String] = [:]
+
+    static func compute(_ i: Derived.Input, now: Date) -> TodayData {
+        var t = TodayData()
+        let lib = i.performers.filter { !$0.isMinor }
+        t.fresh = Array(freshInLibrary(i.works, followedStudios: i.followed, days: 7, now: now).prefix(12))
+        let today = Int(now.timeIntervalSince1970 / 86400)
+        for p in lib {
+            let st = careerStatus(p, activeFlag: i.feats[p.id]?["active"]?.str, now: now)
+            t.status[p.id] = st
+            if case .returned(_, let back) = st, today - back <= 120, p.fav || p.rating >= 3 { t.returned.append((p, back)) }
+            var n = 0
+            for w in p.works where w["w"]?.isOn != true { let d = w["d"]?.text ?? ""; if !d.isEmpty && d <= todayStr(now) { n += 1 } }
+            t.unseen[p.id] = n
+        }
+        t.returned.sort { $0.1 > $1.1 }
+        let missed = missedWorks(i.works, now: now)
+        t.missedCount = missed.count; t.missed = Array(missed.prefix(12))
+        t.memories = Array(memories(lib, days: 7, now: now).prefix(10))
+        t.mixes = weeklyMixes(i.works, seed: weekSeed(now), now: now)
+        t.dreams = dreamPairs(lib, groups: i.works, limit: 30, now: now)
+        // تحقّقت أمنية: عمل صدر خلال 60 يومًا يجمع ثنائيًا كان «متمنّى» (مفضلتان لم تجتمعا قبله)
+        let recent = i.works.filter { g in g.who.filter { $0.fav || $0.rating >= 4 }.count >= 2 && (g.date >= todayStr(now.addingTimeInterval(-60 * 86400))) && g.date <= todayStr(now) }
+        for g in recent {
+            let favs = g.who.filter { $0.fav || $0.rating >= 4 }
+            for a in 0..<favs.count { for b in (a + 1)..<favs.count {
+                let x = favs[a], y = favs[b]
+                let earlier = i.works.contains { o in o.key != g.key && o.date < g.date && o.who.contains { $0.id == x.id } && o.who.contains { $0.id == y.id } }
+                if !earlier { t.dreamHits.append((DreamPair(a: x, b: y, score: 0, why: ["أول عمل يجمعهما"]), g)) }
+            } }
+        }
+        let weekEnd = todayStr(now.addingTimeInterval(7 * 86400))
+        t.upcomingWeek = i.works.filter { $0.isUpcoming(now: now) && !$0.d.isEmpty && $0.d <= weekEnd && $0.who.contains { $0.fav || $0.rating >= 3.5 } }.sorted { $0.d < $1.d }
+        t.firstTime = firstTimeTags(i.works)
+        t.series = workSeries(i.works)
+        for s in t.series { for part in s.parts { t.seriesOf[part.g.key] = s.id } }
+        return t
     }
 }
