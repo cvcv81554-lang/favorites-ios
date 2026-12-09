@@ -70,10 +70,11 @@ jobs:
   uitest:
     needs: core
     runs-on: macos-26-intel   # arm64 عليها ضغط من GitHub (طوابير طويلة)؛ intel متاحة
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Generate the Xcode project
+        timeout-minutes: 12
         run: brew install xcodegen && xcodegen generate
       - name: Pick an iPhone simulator
         id: sim
@@ -81,6 +82,25 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; l=[x for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]; print(l[-1]['udid'] if l else '')")
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl list devices available | grep -E "iPhone" | head -5
+          # تشغيل المحاكي مسبقاً — أجهزة intel بطيئة، وإلا يتجاوز الإقلاع مهلة الـ 60 ثانية
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b || true
+      - name: Launch check (app + VLCKit starts and stays up)
+        timeout-minutes: 25
+        run: |
+          mkdir -p logs
+          UDID="${{ steps.sim.outputs.udid }}"
+          xcodebuild build -project Favorites.xcodeproj -scheme Favorites -configuration Release \
+            -destination "id=$UDID" -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -20
+          APP=$(find build-sim/Build/Products -maxdepth 2 -name 'Favorites.app' -type d | head -1)
+          echo "app=$APP"; ls "$APP/Frameworks" | tee logs/launch-check.log
+          xcrun simctl install "$UDID" "$APP"
+          OUT=$(xcrun simctl launch "$UDID" com.favlib.favoritesnative 2>&1); echo "$OUT" | tee -a logs/launch-check.log
+          PID=$(echo "$OUT" | awk -F': ' '{print $2}' | tr -d ' ')
+          sleep 25
+          if [ -n "$PID" ] && ps -p "$PID" > /dev/null; then echo "LAUNCH OK (pid $PID alive after 25s)" | tee -a logs/launch-check.log
+          else echo "LAUNCH FAILED" | tee -a logs/launch-check.log; xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "Favorites"' 2>/dev/null | tail -80 >> logs/launch-check.log; exit 1; fi
+          xcrun simctl terminate "$UDID" com.favlib.favoritesnative || true
       - name: UI tour on the simulator (demo data)
         run: |
           set -o pipefail
@@ -108,6 +128,7 @@ jobs:
           path: |
             logs/uitest-errors.log
             logs/uitest-tail.log
+            logs/launch-check.log
             logs/crash-*
             screens.zip
           if-no-files-found: ignore
