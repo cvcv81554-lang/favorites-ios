@@ -114,7 +114,7 @@ final class FavoritesUITests: XCTestCase {
         if tabs["الرئيسية"].exists {
             tabs["الرئيسية"].tap()
             for _ in 0..<4 { home.swipeDown(velocity: .fast) }
-            let news = app.buttons["آخر الأخبار"].firstMatch
+            let news = app.buttons["الأخبار"].firstMatch
             var tries = 0
             while !(news.exists && news.isHittable) && tries < 3 { home.swipeUp(); tries += 1 }
             if news.exists && news.isHittable { news.tap(); _ = app.collectionViews["news.list"].waitForExistence(timeout: 10); sleep(2); shot("10-news"); back() }

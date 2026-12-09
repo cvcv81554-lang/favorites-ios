@@ -266,6 +266,7 @@ struct HomeView: View {
                 link("الأخبار", "newspaper.fill", .news)
                 link("التقويم", "calendar", .calendar)
                 link("ملخص الشهر", "calendar.badge.clock", .recap)
+                link("رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", .journey)
                 NavigationLink { GuessGameView().themedScreen() } label: {
                     Label("خمّن مين", systemImage: "questionmark.circle.fill").font(Theme.font(13, .semibold)).padding(.horizontal, 14).padding(.vertical, 10)
                         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
