@@ -377,11 +377,13 @@ struct AddonsManagerView: View {
 
 @MainActor @Observable final class VLCController: NSObject {
     let player = VLCMediaPlayer()
-    var time: Double = 0, length: Double = 0
+    var time: Double = 0
+    var length: Double = 0
     var playing = false
     var buffering = true
     var failed = false
-    var audio: [(Int32, String)] = [], subs: [(Int32, String)] = []
+    var audio: [(Int32, String)] = []
+    var subs: [(Int32, String)] = []
     private var timer: Timer?
     func start(_ item: PlayItem, in view: UIView, from: Double) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
