@@ -101,6 +101,8 @@ struct AppSection: Identifiable {
             // أدوات وصيانة
             .init("find", "بحث في كل شي", "magnifyingglass", .tools, keys: "بحث شامل لغة طبيعية وصف", route: .find),
             .init("tools", "الأدوات", "wrench.and.screwdriver", .tools, keys: "ادوات تنظيف تكرار", route: .tools),
+            .init("health", "اكتمال مكتبتك", "chart.pie", .tools, keys: "ناقص بيانات تكميل اكتمال مخرج صور ميلاد", view: { AnyView(DataHealthView()) }),
+            .init("srchealth", "حالة مصادر المقاطع", "stethoscope", .clips, keys: "مصادر تويتر انستا جلب مشكلة جلسة", view: { AnyView(SourceHealthView()) }),
             .init("diag", "الأداء والأعطال", "stethoscope", .tools, keys: "اداء بطء تعليق اعطال كراش سجل", route: .diagnostics),
         ]
         if m.store.hasRollbackPoint {

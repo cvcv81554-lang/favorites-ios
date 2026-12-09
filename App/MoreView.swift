@@ -37,6 +37,17 @@ struct MoreView: View {
                             }
                         }
                     }.accessibilityIdentifier("more.gallery")
+                    NavigationLink { DataHealthView().themedScreen() } label: {
+                        let h = LibraryHealth.compute(model)
+                        HStack(spacing: 12) {
+                            Text("\(h.score)٪").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
+                                .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("اكتمال مكتبتك").font(Theme.font(15, .semibold))
+                                Text("البيانات الناقصة وتكميلها").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                            }
+                        }
+                    }
                     backupReminder
                 }
                 ForEach(SectionGroup.allCases) { g in
@@ -61,13 +72,13 @@ struct MoreView: View {
         .navigationTitle("المزيد")
         .searchable(text: $q, prompt: "ابحث عن قسم أو إعداد")
     }
-    /// الفئات المفتوحة تُحفظ (أول مرة: «تصفّح» و«بياناتك» مفتوحتان).
+    /// الفئات المفتوحة تُحفظ (أول مرة: «بياناتك» و«الإعدادات» مفتوحتان، وبقية الأقسام مطوية — أغلبها صار في مكانه الطبيعي).
     func binding(_ g: SectionGroup) -> Binding<Bool> {
         Binding(get: {
-            let set = openRaw.isEmpty ? [SectionGroup.browse.id, SectionGroup.data.id] : openRaw.components(separatedBy: "|")
+            let set = openRaw.isEmpty ? [SectionGroup.data.id, SectionGroup.settings.id] : openRaw.components(separatedBy: "|")
             return set.contains(g.id)
         }, set: { on in
-            var set = Set(openRaw.isEmpty ? [SectionGroup.browse.id, SectionGroup.data.id] : openRaw.components(separatedBy: "|"))
+            var set = Set(openRaw.isEmpty ? [SectionGroup.data.id, SectionGroup.settings.id] : openRaw.components(separatedBy: "|"))
             if on { set.insert(g.id) } else { set.remove(g.id) }
             openRaw = set.isEmpty ? "none" : set.sorted().joined(separator: "|")
         })

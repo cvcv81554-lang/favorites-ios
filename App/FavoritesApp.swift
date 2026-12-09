@@ -113,6 +113,7 @@ final class AppModel {
             try? await Task.sleep(nanoseconds: 5 * 60 * 1_000_000_000)
             guard UIApplication.shared.applicationState == .active else { continue }
             await AutoBackup.runIfDue(self)
+            await DataCompleter.runIfDue(self)
             let now = Date().timeIntervalSince1970
             guard now - (store.kv("social_hourly")?.number ?? 0) >= 3600 else { continue }
             try? store.setKV("social_hourly", .double(now))
