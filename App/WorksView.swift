@@ -242,7 +242,7 @@ struct WorkSheetView: View {
                 Section("الممثلات") { ForEach(g.who) { p in NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 36); Text(p.name) } } } }
                 if !g.s.isEmpty || !g.tg.isEmpty {
                     Section("استكشف") {
-                        if !g.s.isEmpty { NavigationLink(value: Route.studio(g.s)) { Label("أعمال \(g.s)", systemImage: "building.2") } }
+                        if !g.s.isEmpty { NavigationLink(value: Route.studio(g.s)) { Label("صفحة \(g.s)", systemImage: "building.2") } }
                         ForEach(g.tg.prefix(6), id: \.self) { t in NavigationLink(value: Route.tag(t)) { Text("#\(t)") } }
                     }
                 }
@@ -256,9 +256,18 @@ struct WorkSheetView: View {
 
     func infoSection(_ g: FavCore.WorkGroup) -> some View {
         Section {
-            PhotoView(ref: g.p, whole: true).frame(height: 200).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 14)).listRowInsets(EdgeInsets())
+            Group {
+                if !g.tr.isEmpty { InlineTrailer(url: g.tr, poster: g.p) { playing = true } }
+                else { PhotoView(ref: g.p, whole: true) }
+            }.frame(height: 200).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 14)).listRowInsets(EdgeInsets())
             Text(g.t).font(Theme.font(19, .bold))
             Text([g.s, g.date, g.du > 0 ? "\(g.du) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
+            if !g.dr.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "megaphone").foregroundStyle(Theme.muted)
+                    ForEach(directorNames(g.dr), id: \.self) { n in NavigationLink(value: Route.director(n)) { Text(n).font(Theme.font(13)) }.buttonStyle(.borderless).fixedSize() }
+                }
+            }
             if !g.ds.isEmpty { Text(g.ds).font(Theme.font(13)) }
             if !g.tr.isEmpty { Button { playing = true } label: { Label("تشغيل الإعلان", systemImage: "play.circle.fill") } }
             if g.u.hasPrefix("https://"), let u = URL(string: g.u) { Link(destination: u) { Label("صفحته في المصدر", systemImage: "safari") } }

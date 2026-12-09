@@ -44,7 +44,7 @@ public struct WorkRef: Hashable, Sendable { public let performerId: String; publ
 public struct WorkGroup: Identifiable, Sendable {
     public let key: String
     public var id: String { key }
-    public var t = "", s = "", d = "", y = "", p = "", u = "", n = "", ds = "", wd = "", tr = ""
+    public var t = "", s = "", d = "", y = "", p = "", u = "", n = "", ds = "", wd = "", tr = "", dr = ""
     public var r = 0, du = 0, a: Int64 = 0
     public var seen = false, q = false, upc = false, fav = false, rec = false
     public var tg: [String] = [], ls: [String] = []
@@ -70,6 +70,7 @@ public struct WorkGroup: Identifiable, Sendable {
         if y.isEmpty { y = s0("y") }
         if p.isEmpty { p = s0("p") }
         if tr.isEmpty { tr = s0("tr") }
+        if dr.isEmpty { dr = s0("dr") }
         if u.isEmpty { u = s0("u") }
         if n.isEmpty { n = s0("n") }
         if ds.isEmpty { ds = s0("ds") }

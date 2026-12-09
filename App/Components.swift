@@ -167,6 +167,7 @@ enum Route: Hashable {
     case performer(String), work(String), candidate(RecCand), studio(String), tag(String)
     case journal, stats, tools, find, reels, network, stash, missing(String?), faces, facesAlbum(String), intelligence, sources(String?), link(String)
     case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics, gallery
+    case careerStatus, missed, movies, directors, director(String), fresh, taste
 }
 
 /// وجهات التنقل الموحدة.
@@ -177,7 +178,7 @@ struct RouteDestinations: ViewModifier {
             case .performer(let id): PerformerScreen(id: id)
             case .work(let k): WorkSheetView(key: k)
             case .candidate(let c): CandidateScreen(c: c)
-            case .studio(let s): FilteredWorksView(title: s, filter: { norm($0.s) == norm(s) })
+            case .studio(let s): StudioPageView(name: s)
             case .tag(let t): FilteredWorksView(title: "#\(t)", filter: { $0.tg.contains { norm($0) == norm(t) } })
             case .journal: JournalView()
             case .news: NewsView()
@@ -210,6 +211,13 @@ struct RouteDestinations: ViewModifier {
             case .link(let pid): SourceSearchView(initial: "", linkTo: pid)
             case .diagnostics: DiagnosticsView()
             case .gallery: StudioView()
+            case .careerStatus: CareerStatusView()
+            case .missed: MissedWorksView()
+            case .movies: MoviesView()
+            case .directors: DirectorsView()
+            case .director(let n): DirectorView(name: n)
+            case .fresh: FreshView()
+            case .taste: TasteView()
             } }
             .themedScreen()
             .onAppear { DiagLog.screen(String(describing: r).components(separatedBy: "(").first ?? "") }

@@ -117,6 +117,7 @@ public enum StashDB {
     }
 
     static let sceneFieldSets: [(String, String)] = [
+        ("id title release_date duration details director studio{name} images{url width height} tags{name}", ",sort:DATE,direction:DESC"),
         ("id title release_date duration details studio{name} images{url width height} tags{name}", ",sort:DATE,direction:DESC"),
         ("id title date duration details studio{name} images{url width height}", ",sort:DATE,direction:DESC"),
         ("id title date studio{name}", ""),
@@ -138,6 +139,7 @@ public enum StashDB {
                 for (k, v) in ydOf((s["release_date"] ?? s["date"])?.text ?? "") { w[k] = .string(v) }
                 if let du = s["duration"]?.number { w["du"] = .int(Int64((du > 180 ? du / 60 : du).rounded())) }
                 if let ds = s["details"]?.text, !ds.isEmpty { w["ds"] = .string(cut(ds, 280)) }
+                if let dr = s["director"]?.text, !dr.trimmingCharacters(in: .whitespaces).isEmpty { w["dr"] = .string(cut(dr, 120)) }
                 let img = bestImage(s["images"], wide: true); if !img.isEmpty { w["p"] = .string(img); if imageIsWide(s["images"], img) { w["pw"] = .bool(true); w["pq"] = .int(2) } }
                 out.append(w)
             }
@@ -318,11 +320,39 @@ public enum TPDB {
                 if safeHttps(.string(img)) { w["p"] = .string(img); w["pq"] = .int(Int64(q)); if q > 0 { w["pw"] = .bool(true) } }
                 if let u = s["url"], safeHttps(u) { w["u"] = u }
                 let tr = trailerOf(s); if !tr.isEmpty { w["tr"] = .string(tr) }
+                let drs = (s["directors"]?.array ?? []).compactMap { $0["name"]?.text ?? $0.string }.filter { !$0.isEmpty }
+                if !drs.isEmpty { w["dr"] = .string(cut(drs.prefix(3).joined(separator: ", "), 120)) }
                 out.append(w)
             }
             if page >= (d["meta"]?["last_page"]?.int ?? 1) { break }
         }
         return out.filter { !($0["t"]?.text ?? "").isEmpty }
+    }
+
+    /// أفلامها الكاملة في ThePornDB. المسار المباشر أولًا، وإن لم يتوفر: بحث الأفلام باسمها ثم تصفية بمعرّفها/اسمها.
+    public static func movies(performerId: String, name: String, maxPages: Int = 3) async throws -> [MovieItem] {
+        var out: [MovieItem] = [], seen = Set<String>()
+        func absorb(_ d: JSONObject, filter: Bool) {
+            for m in (d["data"]?.array ?? []).compactMap({ $0.object }) {
+                guard let mv = MovieItem(tpdb: m) else { continue }
+                if filter && !(mv.performerIds.contains(performerId) || mv.performers.contains { norm($0) == norm(name) }) { continue }
+                if seen.insert(mv.id).inserted { out.append(mv) }
+            }
+        }
+        do {
+            for page in 1...max(1, maxPages) {
+                let d = try await get("/performers/\(enc(performerId))/movies?page=\(page)&per_page=50")
+                absorb(d, filter: false)
+                if page >= (d["meta"]?["last_page"]?.int ?? 1) { break }
+            }
+        } catch let e as SourceError where e.status == 404 || e.status == 405 {
+            for page in 1...max(1, maxPages) {
+                let d = try await get("/movies?q=\(enc(name))&page=\(page)&per_page=50")
+                absorb(d, filter: true)
+                if page >= (d["meta"]?["last_page"]?.int ?? 1) { break }
+            }
+        }
+        return out.sorted { $0.date > $1.date }
     }
 
     /// وجوه من أحدث الإصدارات في ThePornDB (مصدر ثانٍ للاكتشاف): الإناث فقط، بوابة +18 بتاريخ ميلادها إن ذُكر،

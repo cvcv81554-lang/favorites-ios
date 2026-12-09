@@ -59,9 +59,14 @@ struct AppSection: Identifiable {
             .init("cohorts", "الدفعات (سنة البداية)", "clock.arrow.circlepath", .browse, keys: "سنة بداية جيل", route: .cohorts),
             .init("tags", "تصفّح بالوسوم", "tag", .browse, keys: "تاغ وسم تصنيف", route: .tags),
             .init("studios", "استوديوهاتي", "building.2", .browse, keys: "شركات استديو", route: .myStudios),
+            .init("fresh", "الجديد في مكتبتك", "sparkles.rectangle.stack", .browse, keys: "جديد رائج اصدارات حديثة هذا الاسبوع", route: .fresh),
+            .init("career", "حالة المسيرة (رجعوا / متوقفات)", "arrow.uturn.backward.circle", .browse, keys: "اعتزلت رجعت نشطة متوقفة عودة مسيرة", route: .careerStatus),
+            .init("directors", "المخرجون", "megaphone", .browse, keys: "مخرج اخراج", route: .directors),
             .init("journey", "رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", .browse, keys: "رحلة اقتراح", route: .journey),
             // مكتبتي وترتيبي
             .init("gallery", "الاستديو (صورك)", "photo.on.rectangle.angled", .library, keys: "استديو صور البوم معرض", route: .gallery),
+            .init("missed", "أعمال فاتتك", "exclamationmark.circle", .library, keys: "فاتني ما شفتها لم اشاهد ناقص", route: .missed),
+            .init("movies", "الأفلام الكاملة", "film.stack", .library, keys: "افلام فيلم كامل dvd", route: .movies),
             .init("top", "ترتيبي", "list.number", .library, keys: "ترتيب افضل قائمة توب", route: .topList),
             .init("compare", "مقارنة", "rectangle.split.3x1", .library, keys: "قارن", route: .compare([])),
             .init("pairs", "الثنائيات", "person.2", .library, keys: "ثنائي مشترك", route: .pairings),
@@ -76,6 +81,7 @@ struct AppSection: Identifiable {
             .init("sources", "بحث في StashDB وThePornDB", "magnifyingglass.circle", .clips, keys: "مصادر بحث اونلاين اضافة ممثلة", route: .sources(nil)),
             .init("faces", "ابحث بصورة (الوجه)", "face.smiling", .clips, keys: "وجه صورة تعرف", route: .faces),
             // تحليلات وذكاء
+            .init("taste", "ملف ذوقك", "person.crop.circle.badge.checkmark", .insights, keys: "ذوقي تفضيلاتي ملف شكل عمر", route: .taste),
             .init("intel", "ذكاء المفضلة", "brain.head.profile", .insights, keys: "ذكاء اقتراحات توصيات", route: .intelligence),
             .init("stats", "الإحصائيات وملخص السنة", "chart.bar", .insights, keys: "احصائيات ارقام سنة", route: .stats),
             .init("recap", "ملخص الشهر", "calendar.badge.clock", .insights, keys: "شهر ملخص", route: .recap),

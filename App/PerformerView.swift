@@ -32,6 +32,7 @@ struct PerformerScreen: View {
                     ratingCards(p)
                     whyCard(p)
                     careerCard(p)
+                    PerformerExtraCards(p: p)
                     relatedCard(p)
                     accountsCard(p)
                     coStarsCard(p)
