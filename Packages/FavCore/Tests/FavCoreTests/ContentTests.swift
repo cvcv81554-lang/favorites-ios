@@ -277,3 +277,23 @@ final class WatchMatchTests: XCTestCase {
         XCTAssertEqual(watchDedupKey(title: "Some.Scene.1080p", date: "", performerIds: []), "some scene")
     }
 }
+
+final class SmartOrderTests: XCTestCase {
+    func s(_ name: String, _ url: String, size: Double = 0, addon: String = "a") -> AddonStream {
+        var o: [String: JSONValue] = ["name": .string(name), "title": .string(name), "url": .string(url)]
+        if size > 0 { o["behaviorHints"] = .object(["videoSize": .double(size)]) }
+        return AddonStream(.object(o), addon: addon)!
+    }
+    func testOrder() async {
+        let l = [s("[RD+] 2160p", "https://x/4k.mkv", size: 20e9), s("[RD+] 1080p", "https://x/hd.mkv", size: 3e9), s("720p", "https://x/sd.mp4", size: 1e9, addon: "b")]
+        XCTAssertEqual(smartOrder(l).first?.url, "https://x/4k.mkv")
+        XCTAssertEqual(smartOrder(l, maxRes: 1080).first?.url, "https://x/hd.mkv")
+        XCTAssertEqual(smartOrder(l, maxBytes: 5_000_000_000).first?.url, "https://x/hd.mkv")
+        XCTAssertEqual(smartOrder(l, maxRes: 720, cachedFirst: false).first?.url, "https://x/sd.mp4")
+        let u = [s("RD download 2160p", "https://x/wait.mkv"), s("1080p", "https://x/ok.mp4")]
+        XCTAssertTrue(u[0].notCached); XCTAssertFalse(u[1].notCached)
+        XCTAssertEqual(smartOrder(u).first?.url, "https://x/ok.mp4")
+        let r = await boundedMap(Array(1...20), limit: 3) { $0 * 2 }
+        XCTAssertEqual(r.sorted(), (1...20).map { $0 * 2 })
+    }
+}

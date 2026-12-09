@@ -45,6 +45,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         DiagLog.shared.start()   // سجل الأداء والأعطال (على الجهاز فقط)
         return true
     }
+    /// تحميلات «المشاهدة» تكمل في الخلفية؛ iOS يصحّي التطبيق لمن تخلص.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        WatchDownloads.backgroundDone = completionHandler
+        Task { @MainActor in _ = WatchDownloads.shared }
+    }
 }
 
 enum Orientation {

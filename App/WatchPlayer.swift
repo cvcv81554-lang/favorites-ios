@@ -1,0 +1,472 @@
+import SwiftUI
+import AVKit
+import VLCKitSPM
+import FavCore
+
+// مشغّل «المشاهدة» (VLC — كل الصيغ): تتبع التقدم، تبديل الرابط تلقائيًا لو ما اشتغل أو كان «يتجهز على الديبريد»،
+// إيماءات (ضغطتين للتقديم، سحب للصوت والإضاءة)، سرعة، تعبئة الشاشة، قفل، مؤقت نوم، تخطي المقدمة، لحظاتك،
+// وعند النهاية: «شاهدته» + تقييم + التالي.
+
+struct PlayItem: Identifiable {
+    let url: String
+    let title: String
+    var headers: [String: String] = [:]
+    var start: Double = 0
+    var watch: WatchItem? = nil
+    var native = false
+    var addon = ""
+    /// روابط بديلة (بالترتيب) لو هذا ما اشتغل.
+    var alts: [AddonStream] = []
+    var id: String { url }
+}
+
+func fmtTime(_ s: Double) -> String { let t = Int(max(0, s)); return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60) }
+func fmtLeft(_ s: Double) -> String { let m = Int(s / 60); return m >= 60 ? "باقي \(m / 60) س \(m % 60) د" : "باقي \(max(1, m)) د" }
+
+/// يبني عنصر تشغيل من أفضل رابط، والباقي بدائل.
+func playItem(_ item: WatchItem, _ streams: [AddonStream], from: Double) -> PlayItem? {
+    let ok = streams.filter(\.playable)
+    guard let first = ok.first else { return nil }
+    return PlayItem(url: first.url, title: item.title, headers: first.headers, start: from, watch: item, addon: first.addon, alts: Array(ok.dropFirst().prefix(8)))
+}
+
+// MARK: المتحكم
+
+@MainActor @Observable final class VLCController: NSObject {
+    let player = VLCMediaPlayer()
+    var time: Double = 0
+    var length: Double = 0
+    var playing = false
+    var buffering = true
+    var failed = false
+    var ended = false
+    var audio: [(Int32, String)] = []
+    var subs: [(Int32, String)] = []
+    var rate: Float = 1
+    var fill = false
+    var loadedAt = Date()
+    @ObservationIgnored weak var view: UIView?
+    @ObservationIgnored private var timer: Timer?
+
+    func attach(_ v: UIView) { view = v; player.drawable = v }
+
+    func load(_ item: PlayItem, from: Double) {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        time = 0; length = 0; failed = false; ended = false; buffering = true; audio = []; subs = []
+        loadedAt = Date()
+        guard let u = URL(string: item.url) else { failed = true; return }
+        let media = VLCMedia(url: u)
+        media.addOption(":network-caching=3000")
+        if let ua = item.headers["User-Agent"] ?? item.headers["user-agent"] { media.addOption(":http-user-agent=\(ua)") }
+        if let rf = item.headers["Referer"] ?? item.headers["referer"] { media.addOption(":http-referrer=\(rf)") }
+        if let v = view { player.drawable = v }
+        player.media = media
+        player.play()
+        if rate != 1 { player.rate = rate }
+        if from > 10 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.player.time = VLCTime(int: Int32(from * 1000)) } }
+        if timer == nil { timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } } }
+    }
+    func tick() {
+        time = Double(player.time.intValue) / 1000
+        length = Double(player.media?.length.intValue ?? 0) / 1000
+        playing = player.isPlaying
+        buffering = player.state == .buffering || player.state == .opening
+        if player.state == .error { failed = true }
+        if player.state == .ended || (player.state == .stopped && length > 60 && time > length - 8) { ended = true }
+        if audio.isEmpty, let names = player.audioTrackNames as? [String], let idx = player.audioTrackIndexes as? [NSNumber], names.count > 1 {
+            audio = zip(idx.map(\.int32Value), names).map { ($0, $1) }
+        }
+        if subs.isEmpty, let names = player.videoSubTitlesNames as? [String], let idx = player.videoSubTitlesIndexes as? [NSNumber], names.count > 1 {
+            subs = zip(idx.map(\.int32Value), names).map { ($0, $1) }
+        }
+        if fill { applyScale() }
+    }
+    /// فيديو قصير جدًا لعمل كامل = شاشة «Caching on your debrid» من الإضافة.
+    var looksLikePlaceholder: Bool { length > 0 && length < 90 && time > 0.5 }
+    var stalled: Bool { time < 0.5 && Date().timeIntervalSince(loadedAt) > 18 && !failed }
+
+    func toggle() { player.isPlaying ? player.pause() : player.play() }
+    func seek(_ s: Double) { player.time = VLCTime(int: Int32(max(0, min(s, length > 0 ? length - 1 : s)) * 1000)) }
+    func setRate(_ r: Float) { rate = r; player.rate = r }
+    func setFill(_ on: Bool) { fill = on; if !on { player.scaleFactor = 0 } else { applyScale() } }
+    private func applyScale() {
+        guard let v = view else { return }
+        let vs = player.videoSize
+        guard vs.width > 0, vs.height > 0, v.bounds.width > 0 else { return }
+        let sc = v.window?.screen.scale ?? 3
+        let f = Float(max(v.bounds.width * sc / vs.width, v.bounds.height * sc / vs.height))
+        if abs(player.scaleFactor - f) > 0.01 { player.scaleFactor = f }
+    }
+    var volume: Int32 {
+        get { player.audio?.volume ?? 100 }
+        set { player.audio?.volume = max(0, min(200, newValue)) }
+    }
+    func stop() { timer?.invalidate(); timer = nil; player.stop(); player.drawable = nil }
+}
+
+struct VLCSurface: UIViewRepresentable {
+    let c: VLCController
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(); v.backgroundColor = .black
+        Task { @MainActor in c.attach(v) }
+        return v
+    }
+    func updateUIView(_ v: UIView, context: Context) {}
+}
+
+// MARK: الشاشة
+
+struct VLCPlayerView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
+    let play: PlayItem
+    @State private var cur: PlayItem?
+    @State private var c = VLCController()
+    @State private var controls = true
+    @State private var scrub: Double?
+    @State private var hide: Task<Void, Never>?
+    @State private var finished = false
+    @State private var rating = false
+    @State private var stars = 0
+    @State private var tags: Set<String> = []
+    @State private var next: WatchItem?
+    @State private var countdown = 0
+    @State private var toast = ""
+    @State private var allFailed = false
+    @State private var caching = false
+    @State private var playedOK = false
+    @State private var locked = false
+    @State private var flash = ""
+    @State private var gestureStart: Double?
+    @State private var sleepAt: Date?
+    @State private var stopAtEnd = false
+    @State private var tried = 0
+    @State private var secsSince = 0.0
+    let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var item: PlayItem { cur ?? play }
+    var w: WatchItem? { item.watch }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VLCSurface(c: c).ignoresSafeArea()
+            if !locked && !rating { gestureLayer }
+            if (c.buffering || caching) && !c.failed && !rating && !allFailed {
+                VStack(spacing: 10) {
+                    ProgressView().tint(.white).scaleEffect(1.4)
+                    if caching { Text("الرابط يتجهز على الديبريد — أجرب غيره…").font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.8)) }
+                }.allowsHitTesting(false)
+            }
+            if allFailed && !rating { failCard }
+            if controls && !rating && !allFailed && !locked { overlay.transition(.opacity) }
+            if locked { lockOverlay }
+            if !flash.isEmpty { Text(flash).font(Theme.font(15, .bold)).padding(.horizontal, 16).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark).allowsHitTesting(false) }
+            if !toast.isEmpty { VStack { Text(toast).font(Theme.font(12.5, .semibold)).padding(.horizontal, 14).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark).padding(.top, 60); Spacer() }.allowsHitTesting(false) }
+            if rating { rateCard.transition(.scale(scale: 0.95).combined(with: .opacity)) }
+        }
+        .statusBarHidden(!controls)
+        .persistentSystemOverlays(.hidden)
+        .onAppear {
+            Orientation.allow(.allButUpsideDown); autoHide()
+            if let w, WatchHistory.shared.entry(w.key)?.done == true { WatchHistory.shared.markDone(w, false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { c.load(item, from: item.start) }
+        }
+        .onReceive(ticker) { _ in tick() }
+        .onChange(of: c.ended) { _, e in if e { ended() } }
+        .onDisappear {
+            save(); WatchStats.shared.flush(model); WatchHistory.shared.exportProgress(model)
+            c.stop(); Orientation.allow(.portrait)
+        }
+    }
+
+    // MARK: المنطق
+
+    func tick() {
+        if c.playing && !rating { secsSince += 1; if secsSince >= 5 { if let w { WatchStats.shared.tick(w, secs: secsSince, model) }; secsSince = 0; save() } }
+        if c.time > 3, !playedOK { playedOK = true; caching = false; AddonHealth.shared.play(item.addon, ok: true) }
+        if !playedOK, item.watch != nil, c.failed || c.stalled || c.looksLikePlaceholder { failover(placeholder: c.looksLikePlaceholder) }
+        checkFinish()
+        if let s = sleepAt, Date() >= s { sleepAt = nil; c.player.pause(); show("مؤقت النوم: وقّفت التشغيل") }
+        if rating, countdown > 0 { countdown -= 1; if countdown == 0, let next { Task { await playNext(next) } } }
+    }
+
+    func failover(placeholder: Bool) {
+        AddonHealth.shared.play(item.addon, ok: false)
+        if placeholder { caching = true }
+        var alts = item.alts
+        guard !alts.isEmpty else { c.player.stop(); allFailed = true; return }
+        let n = alts.removeFirst()
+        tried += 1
+        cur = PlayItem(url: n.url, title: item.title, headers: n.headers, start: item.start, watch: item.watch, addon: n.addon, alts: alts)
+        show(placeholder ? "مو جاهز على الديبريد — جرّبت رابط ثاني" : "الرابط ما اشتغل — جرّبت رابط ثاني")
+        c.load(cur!, from: item.start)
+    }
+
+    func retryLater() {
+        allFailed = false; caching = true; show("بعيد المحاولة بعد دقيقة…")
+        Task {
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard let w else { return }
+            let s = await WatchFeed.shared.streams(w, AddonStore.shared, force: true)
+            if let p = playItem(w, s, from: item.start) { cur = p; playedOK = false; c.load(p, from: p.start) } else { allFailed = true }
+        }
+    }
+
+    func save() {
+        guard let w, !finished, c.time > 5, playedOK, !c.looksLikePlaceholder else { return }
+        WatchHistory.shared.progress(w, pos: c.time, len: c.length, stream: item)
+    }
+
+    /// وصلت 90% (أو انتهى) ⇒ «شاهدته» في المكتبة مرة وحدة.
+    func checkFinish(force: Bool = false) {
+        guard let w, !finished, playedOK else { return }
+        if force || (c.length > 120 && c.time / c.length >= 0.9) {
+            finished = true
+            WatchHistory.shared.markDone(w)
+            WatchLink.markSeen(w, model)
+            WatchStats.shared.finished(w, model)
+            WatchQueue.shared.remove(w.key)
+            next = pickNext(after: w)
+        }
+    }
+    func ended() {
+        guard playedOK else { return }
+        checkFinish(force: true)
+        if w != nil { openRate() }
+    }
+    func openRate() {
+        c.player.pause()
+        stars = WatchLink.work(w!)?.r ?? 0
+        if next != nil, WatchPrefs.autoNext, !stopAtEnd { countdown = 12 }
+        withAnimation(.spring(duration: 0.35)) { rating = true }
+    }
+    func close() {
+        if finished && w != nil && !rating { openRate() } else { dismiss() }
+    }
+
+    func pickNext(after w: WatchItem) -> WatchItem? {
+        if let q = WatchQueue.shared.next(after: w.key), q.key != w.key { return q }
+        let pool = WatchFeed.shared.items + WatchScan.shared.fresh
+        let idx = WatchIndex.shared
+        return pool.first { it in
+            it.key != w.key && !Set(it.performerIds).isDisjoint(with: w.performerIds)
+                && idx.work(it.workKey)?.seen != true && WatchHistory.shared.entry(it.key)?.done != true
+        }
+    }
+
+    func playNext(_ n: WatchItem) async {
+        countdown = 0
+        show("أجهّز «\(n.title)»…")
+        let s = await WatchFeed.shared.streams(n, AddonStore.shared)
+        guard let p = playItem(n, s, from: WatchHistory.shared.entry(n.key).map { $0.done ? 0 : $0.pos } ?? 0) else { show("ما لقيت رابط للتالي"); return }
+        withAnimation { rating = false }
+        finished = false; playedOK = false; caching = false; allFailed = false; tags = []; stars = 0; next = nil
+        cur = p
+        c.load(p, from: p.start)
+    }
+
+    func show(_ t: String) {
+        withAnimation { toast = t }
+        Task { try? await Task.sleep(nanoseconds: 2_500_000_000); withAnimation { if toast == t { toast = "" } } }
+    }
+    func flashMsg(_ t: String) {
+        flash = t
+        Task { try? await Task.sleep(nanoseconds: 700_000_000); if flash == t { flash = "" } }
+    }
+
+    var skipKey: String { norm(w?.studio ?? "") }
+    var skipTo: Double { model.store.kv("watch_skip")?[skipKey]?.number ?? 45 }
+
+    // MARK: الإيماءات
+
+    var gestureLayer: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                zone(right: false, geo.size)
+                zone(right: true, geo.size)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .ignoresSafeArea()
+    }
+    func zone(right: Bool, _ size: CGSize) -> some View {
+        Color.clear.contentShape(Rectangle())
+            .gesture(TapGesture(count: 2).onEnded {
+                c.seek(c.time + (right ? 10 : -10)); flashMsg(right ? "+10 ث" : "−10 ث"); Haptic.soft()
+            }.exclusively(before: TapGesture().onEnded { withAnimation { controls.toggle() }; autoHide() }))
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { v in
+                guard abs(v.translation.height) > abs(v.translation.width) else { return }
+                let d = -v.translation.height / max(1, size.height)
+                if right {
+                    if gestureStart == nil { gestureStart = Double(c.volume) }
+                    let nv = Int32((gestureStart ?? 100) + d * 200)
+                    c.volume = nv; flash = "🔊 \(Int(max(0, min(200, nv)) / 2))%"
+                } else {
+                    if gestureStart == nil { gestureStart = Double(UIScreen.main.brightness) }
+                    let b = max(0, min(1, (gestureStart ?? 0.5) + d))
+                    UIScreen.main.brightness = CGFloat(b); flash = "☀︎ \(Int(b * 100))%"
+                }
+            }.onEnded { _ in gestureStart = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { flash = "" } })
+    }
+
+    // MARK: الواجهات
+
+    var overlay: some View {
+        VStack {
+            HStack(spacing: 10) {
+                circleBtn("xmark") { close() }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title).font(Theme.font(14, .semibold)).lineLimit(1)
+                    if tried > 0 { Text("رابط بديل \(tried)").font(Theme.font(10.5)).foregroundStyle(.white.opacity(0.6)) }
+                }
+                Spacer()
+                if let w { circleBtn("mappin.and.ellipse") { WatchMoments.add(w, c.time, model); Haptic.success(); show("حفظت لحظة عند \(fmtTime(c.time))") } }
+                circleBtn(c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { c.setFill(!c.fill); autoHide() }
+                circleBtn("lock") { withAnimation { locked = true; controls = false } }
+                Menu {
+                    Section("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }
+                    Section("مؤقت النوم") {
+                        ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
+                        Button("نهاية هذا العمل") { stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
+                        if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
+                    }
+                    if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.player.currentAudioTrackIndex = a.0 } } } }
+                    if !c.subs.isEmpty { Section("الترجمة") { ForEach(c.subs, id: \.0) { s in Button(s.1) { c.player.currentVideoSubTitleIndex = s.0 } } } }
+                } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
+            }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
+            Spacer()
+            HStack(spacing: 46) {
+                Button { c.seek(c.time - 10); autoHide() } label: { Image(systemName: "gobackward.10").font(.system(size: 26)) }
+                Button { c.toggle(); autoHide() } label: { Image(systemName: c.playing ? "pause.fill" : "play.fill").font(.system(size: 38)).frame(width: 74, height: 74).background(.ultraThinMaterial, in: Circle()) }
+                Button { c.seek(c.time + 10); autoHide() } label: { Image(systemName: "goforward.10").font(.system(size: 26)) }
+            }.foregroundStyle(.white).environment(\.layoutDirection, .leftToRight)
+            Spacer()
+            HStack {
+                if w != nil, c.time < skipTo - 3, c.time < 150, playedOK {
+                    Text("تخطي المقدمة").font(Theme.font(13, .semibold)).padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark)
+                        .onTapGesture { c.seek(skipTo); autoHide() }
+                        .onLongPressGesture {
+                            guard !skipKey.isEmpty else { return }
+                            var o = model.store.kv("watch_skip")?.object ?? [:]; o[skipKey] = .double(c.time.rounded())
+                            try? model.store.setKV("watch_skip", .object(o)); Haptic.success(); show("المقدمة لهذا الاستديو تنتهي عند \(fmtTime(c.time))")
+                        }
+                }
+                Spacer()
+            }.padding(.horizontal, 18).foregroundStyle(.white)
+            VStack(spacing: 4) {
+                Slider(value: Binding(get: { scrub ?? c.time }, set: { scrub = $0 }), in: 0...max(1, c.length)) { on in if !on, let s = scrub { c.seek(s); scrub = nil; autoHide() } }
+                    .tint(Theme.gold)
+                HStack { Text(fmtTime(scrub ?? c.time)); Spacer(); Text(c.length > 0 ? "-" + fmtTime(c.length - (scrub ?? c.time)) : "") }.font(Theme.font(11.5)).foregroundStyle(.white.opacity(0.8))
+            }.environment(\.layoutDirection, .leftToRight).padding(.horizontal, 18).padding(.bottom, 14)
+        }
+        .background(LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
+    }
+
+    func circleBtn(_ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
+    }
+
+    var lockOverlay: some View {
+        VStack {
+            Spacer()
+            Button { withAnimation { locked = false; controls = true }; autoHide() } label: {
+                Label("فك القفل", systemImage: "lock.open").font(Theme.font(13, .semibold)).padding(.horizontal, 16).padding(.vertical, 10).background(.ultraThinMaterial, in: Capsule())
+            }.foregroundStyle(.white).environment(\.colorScheme, .dark).padding(.bottom, 40)
+        }
+    }
+
+    var failCard: some View {
+        VStack(spacing: 12) {
+            Image(systemName: caching ? "hourglass" : "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(Theme.gold)
+            Text(caching ? "العمل يتجهز على الديبريد" : "تعذّر تشغيل الروابط").font(Theme.font(16, .bold))
+            Text(caching ? "الإضافة أرسلته للريل ديبريد عشان ينزّله. عادة ياخذ دقيقة لين كم دقيقة." : "جرّبت \(tried + 1) رابط وما اشتغل منها شي — جرّب بعد شوي أو اختر رابط ثاني.")
+                .font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+            HStack(spacing: 10) {
+                Button { retryLater() } label: { Label("جرّب بعد دقيقة", systemImage: "clock.arrow.circlepath") }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
+                Button("رجوع") { dismiss() }.buttonStyle(.bordered).tint(.white)
+            }
+        }
+        .foregroundStyle(.white).padding(24).frame(maxWidth: 340)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22)).environment(\.colorScheme, .dark)
+    }
+
+    static let tagChoices = ["أداء", "كيمياء", "تصوير", "إثارة", "قصة", "إضاءة"]
+    var rateCard: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.seal.fill").font(.system(size: 38)).foregroundStyle(Theme.ok)
+            Text("خلصته! انسجّل «شاهدته» في مكتبتك").font(Theme.font(15, .bold)).multilineTextAlignment(.center)
+            Text(item.title).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center)
+            RateStars(value: stars, set: { v in
+                stars = v; countdown = 0
+                if let w { WatchLink.rate(w, model, v) }
+                Haptic.success()
+            }, size: 32)
+            FlowChips(items: Self.tagChoices, selected: tags) { t in
+                countdown = 0
+                if tags.contains(t) { tags.remove(t) } else { tags.insert(t) }
+                if let w { WatchLink.tags(w, model, Array(tags)) }
+            }
+            if let next {
+                Divider().overlay(.white.opacity(0.2))
+                HStack(spacing: 10) {
+                    PhotoView(ref: next.poster, trusted: true).frame(width: 72, height: 44).clipShape(RoundedRectangle(cornerRadius: 8))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(countdown > 0 ? "التالي بعد \(countdown)" : "التالي").font(Theme.font(11)).foregroundStyle(Theme.gold)
+                        Text(next.title).font(Theme.font(12.5, .semibold)).lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 10) {
+                    Button { Task { await playNext(next) } } label: { Label("شغّل التالي", systemImage: "forward.end.fill") }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
+                    Button("إغلاق") { dismiss() }.buttonStyle(.bordered).tint(.white)
+                }
+            } else {
+                Button("تم") { dismiss() }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
+            }
+        }
+        .foregroundStyle(.white).padding(24).frame(maxWidth: 360)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+        .environment(\.colorScheme, .dark)
+    }
+
+    func autoHide() { hide?.cancel(); hide = Task { try? await Task.sleep(nanoseconds: 4_000_000_000); if !Task.isCancelled, c.playing { withAnimation { controls = false } } } }
+}
+
+/// شرائح اختيار متعددة تلتف على أكثر من سطر.
+struct FlowChips: View {
+    let items: [String]
+    let selected: Set<String>
+    let tap: (String) -> Void
+    var body: some View {
+        let rows = stride(from: 0, to: items.count, by: 3).map { Array(items[$0..<min($0 + 3, items.count)]) }
+        VStack(spacing: 8) {
+            ForEach(rows, id: \.self) { r in
+                HStack(spacing: 8) {
+                    ForEach(r, id: \.self) { t in
+                        let on = selected.contains(t)
+                        Text(t).font(Theme.font(12, .semibold)).padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(on ? Theme.gold : Color.white.opacity(0.12), in: Capsule())
+                            .foregroundStyle(on ? .black : .white)
+                            .onTapGesture { tap(t) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct RateStars: View {
+    let value: Int
+    let set: (Int) -> Void
+    var size: CGFloat = 22
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(1...5, id: \.self) { i in
+                Button { set(i) } label: { Image(systemName: i <= value ? "star.fill" : "star").font(.system(size: size)).foregroundStyle(Theme.gold) }.buttonStyle(.plain)
+            }
+        }.environment(\.layoutDirection, .leftToRight)
+    }
+}

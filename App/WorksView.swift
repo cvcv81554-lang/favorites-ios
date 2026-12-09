@@ -296,7 +296,11 @@ struct WorkSheetView: View {
             }.frame(height: 200).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 14)).listRowInsets(EdgeInsets())
             Text(g.t).font(Theme.font(19, .bold))
             Text([g.s, g.date, g.du > 0 ? "\(g.du) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
-            NavigationLink(value: Route.watchWork(g.key)) { Label("شاهد عبر إضافاتك", systemImage: "play.tv").font(Theme.font(14, .semibold)) }.buttonStyle(.borderless)
+            if let av = WatchAvail.shared.map[g.key] {
+                NavigationLink(value: Route.watchItem(av.item)) { Label("شغّل الحين" + (WatchAvail.shared.label(g.key).map { $0 == "متاح" ? "" : " · \($0)" } ?? ""), systemImage: "play.fill").font(Theme.font(14, .bold)) }.buttonStyle(.borderless).tint(Theme.ok)
+            } else {
+                NavigationLink(value: Route.watchWork(g.key)) { Label("شاهد عبر إضافاتك", systemImage: "play.tv").font(Theme.font(14, .semibold)) }.buttonStyle(.borderless)
+            }
             if !g.dr.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "megaphone").foregroundStyle(Theme.muted)

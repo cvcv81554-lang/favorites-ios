@@ -114,6 +114,7 @@ final class AppModel {
             guard UIApplication.shared.applicationState == .active else { continue }
             await AutoBackup.runIfDue(self)
             await DataCompleter.runIfDue(self)
+            await WatchScan.runIfDue(self)
             let now = Date().timeIntervalSince1970
             guard now - (store.kv("social_hourly")?.number ?? 0) >= 3600 else { continue }
             try? store.setKV("social_hourly", .double(now))

@@ -2,20 +2,101 @@ import SwiftUI
 import AVKit
 import FavCore
 
-// واجهات «المشاهدة» — مرتبة حول ممثلاتك ومكتبتك.
+// واجهات «المشاهدة» — مرتبة حول ممثلاتك ومكتبتك. كل الرفوف تُحسب في الخلفية، والبطاقات تقرأ قواميس جاهزة.
 
-func httpsRef(_ s: String) -> String { s.hasPrefix("http://") ? "https://" + s.dropFirst(7) : s }
-func fmtTime(_ s: Double) -> String { let t = Int(max(0, s)); return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60) }
-func fmtLeft(_ s: Double) -> String { let m = Int(s / 60); return m >= 60 ? "باقي \(m / 60) س \(m % 60) د" : "باقي \(max(1, m)) د" }
+// MARK: الرفوف (تُحسب في الخلفية)
 
-struct PlayItem: Identifiable {
-    let url: String
-    let title: String
-    var headers: [String: String] = [:]
-    var start: Double = 0
-    var watch: WatchItem? = nil
-    var native = false
-    var id: String { url }
+struct WatchPick: Sendable { let item: WatchItem; let reason: String }
+struct CollectionShelf: Sendable, Identifiable { let pid: String; let name: String; let seen: Int; let total: Int; let left: [WatchItem]; var id: String { pid } }
+struct StudioShelf: Sendable, Identifiable { let name: String; let items: [WatchItem]; var id: String { name } }
+
+struct WatchShelves: Sendable {
+    var tonight: WatchPick?
+    var complete: [CollectionShelf] = []
+    var firsts: [WatchItem] = []
+    var pairs: [WatchItem] = []
+    var studios: [StudioShelf] = []
+    var notInLib: [WatchItem] = []
+    var week: [WatchItem] = []
+    var topUnseen: [WatchItem] = []
+    var short: [WatchItem] = []
+    var fourK: [WatchItem] = []
+    var counts: [String: Int] = [:]
+}
+
+func daysAgo(_ d: String) -> Int? {
+    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+    guard d.count >= 10, let x = f.date(from: String(d.prefix(10))) else { return nil }
+    return Calendar.current.dateComponents([.day], from: x, to: Date()).day
+}
+
+func makeShelves(_ raw: [WatchItem], snap: WatchSnapshot, done: Set<String>, followed: [String], availQ: [String: Int]) -> WatchShelves {
+    var s = WatchShelves()
+    var keys = Set<String>()
+    let pool = raw.filter { keys.insert($0.key).inserted }
+    func isSeen(_ it: WatchItem) -> Bool { done.contains(it.key) || (it.workKey.flatMap { snap.works[$0]?.seen } ?? false) }
+    func rating(_ it: WatchItem) -> Double { it.performerIds.compactMap { snap.perf[$0]?.rating }.max() ?? 0 }
+    func fav(_ it: WatchItem) -> Bool { it.performerIds.contains { snap.perf[$0]?.fav == true } }
+    let unseen = pool.filter { !isSeen($0) }
+    for it in pool { for p in it.performerIds { s.counts[p, default: 0] += 1 } }
+
+    // شاشة الليلة: مفضلاتك + الجديد + قائمتك، مع تنويع يومي
+    let day = Int(Date().timeIntervalSince1970 / 86400)
+    var best: (Double, WatchItem)?
+    for it in unseen {
+        var sc = rating(it) * 2 + (fav(it) ? 1 : 0)
+        if let a = daysAgo(it.date) { sc += a <= 14 ? 1.5 : a <= 60 ? 0.7 : 0 }
+        if let wk = it.workKey, snap.works[wk]?.q == true { sc += 1.2 }
+        var h = Hasher(); h.combine(day); h.combine(it.key); sc += Double(abs(h.finalize() % 1000)) / 1000 * 0.9
+        if best == nil || sc > best!.0 { best = (sc, it) }
+    }
+    if let b = best?.1 {
+        var why: [String] = []
+        if let n = b.performerIds.compactMap({ snap.perf[$0] }).max(by: { $0.rating < $1.rating }) { why.append(n.fav ? "\(n.name) من مفضلاتك" : "لـ\(n.name)") }
+        if let a = daysAgo(b.date), a >= 0, a <= 30 { why.append(a == 0 ? "نزل اليوم" : "نزل قبل \(a) يوم") }
+        if let wk = b.workKey, snap.works[wk]?.q == true { why.append("في قائمتك للمشاهدة") }
+        if why.count < 2 { why.append("ما شفته") }
+        s.tonight = WatchPick(item: b, reason: why.joined(separator: " · "))
+    }
+
+    // تكمّل مجموعتها
+    var byP: [String: [WatchItem]] = [:]
+    for it in pool { for p in it.performerIds { byP[p, default: []].append(it) } }
+    let shelves: [CollectionShelf] = byP.compactMap { pid, l in
+        guard let p = snap.perf[pid] else { return nil }
+        let left = l.filter { !isSeen($0) }
+        let seen = l.count - left.count
+        guard seen >= 1, (1...8).contains(left.count) else { return nil }
+        return CollectionShelf(pid: pid, name: p.name, seen: seen, total: l.count, left: sortedByDate(left))
+    }
+    s.complete = Array(shelves.sorted { (snap.perf[$0.pid]?.rating ?? 0) > (snap.perf[$1.pid]?.rating ?? 0) }.prefix(4))
+
+    // بداياتهن: أقدم عمل متاح لكل ممثلة
+    let firsts: [WatchItem] = byP.compactMap { _, l in
+        let dated = l.filter { !$0.date.isEmpty }
+        guard dated.count >= 2, let first = dated.min(by: { $0.date < $1.date }), !isSeen(first) else { return nil }
+        return first
+    }
+    s.firsts = Array(firsts.sorted { rating($0) > rating($1) }.prefix(15))
+
+    s.pairs = Array(unseen.filter { $0.performerIds.count >= 2 }.prefix(20))
+    s.notInLib = Array(pool.filter { $0.workKey == nil && !isSeen($0) }.prefix(60))
+    s.week = unseen.filter { (daysAgo($0.date) ?? 999) <= 7 }
+    s.topUnseen = Array(unseen.sorted { (rating($0), $0.date) > (rating($1), $1.date) }.prefix(30))
+    s.short = unseen.filter { it in
+        let du = it.workKey.flatMap { snap.works[$0]?.du } ?? 0
+        return du > 0 && du <= 20
+    }
+    s.fourK = unseen.filter { it in (it.workKey.flatMap { availQ[$0] } ?? 0) >= 2160 }
+
+    for st in followed {
+        let n = norm(st).replacingOccurrences(of: " ", with: "")
+        guard n.count >= 3 else { continue }
+        let l = unseen.filter { norm($0.studio).replacingOccurrences(of: " ", with: "") == n || normTitle($0.title).replacingOccurrences(of: " ", with: "").hasPrefix(n) }
+        if l.count >= 2 { s.studios.append(StudioShelf(name: st, items: l)) }
+        if s.studios.count >= 3 { break }
+    }
+    return s
 }
 
 // MARK: الشاشة الرئيسية
@@ -24,33 +105,54 @@ struct WatchHomeView: View {
     @Environment(AppModel.self) private var model
     @State private var store = AddonStore.shared
     @State private var feed = WatchFeed.shared
+    @State private var index = WatchIndex.shared
     @State private var hist = WatchHistory.shared
+    @State private var scan = WatchScan.shared
+    @State private var queue = WatchQueue.shared
+    @State private var dls = WatchDownloads.shared
     @AppStorage("watch_all") private var showAll = false
-    @State private var items: [WatchItem] = []
+    @AppStorage("watch_incog") private var incognito = false
+    @State private var shelves = WatchShelves()
+    @State private var ready = false
     @State private var q = ""
     @State private var searchFor: String?
     @State private var manage = false
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: 26) {
                 if store.entries.isEmpty {
                     EmptyStateView(icon: "play.tv", title: "أضف إضافاتك", message: "استورد ملف إضافات Nuvio (VKTE-addons.json) أو الصق رابط إضافة Stremio — بعدها تشوف أعمال ممثلاتك هنا.")
                         .frame(height: 260)
                     Button { manage = true } label: { Label("إدارة الإضافات والاستيراد", systemImage: "puzzlepiece.extension") }
                         .buttonStyle(.borderedProminent).tint(Theme.gold).frame(maxWidth: .infinity)
                 } else {
+                    if incognito { Label("الوضع الخفي شغّال — ما يتسجل شي", systemImage: "eye.slash").font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
+                    if let t = shelves.tonight { TonightHero(pick: t).padding(.horizontal, 16) }
+                    else if !ready { SkeletonHero().padding(.horizontal, 16) }
+                    freshBanner
                     ContinueWatchingRow()
-                    performersRow
-                    newGrid
                     queueRow
+                    MoodChips(shelves: shelves)
+                    performersRow
+                    if !ready && feed.items.isEmpty { SkeletonRow() } else { newGrid }
+                    ForEach(shelves.complete) { c in
+                        WatchRow(title: "تكمّل أعمال \(c.name)", sub: "شفت \(c.seen) من \(c.total) — باقي لك \(c.left.count)", items: c.left)
+                    }
+                    if !shelves.firsts.isEmpty { WatchRow(title: "بداياتهن", sub: "أول عمل متاح لكل وحدة", items: shelves.firsts) }
+                    if !shelves.pairs.isEmpty { WatchRow(title: "ثنائيات من مكتبتك", sub: "أعمال تجمع أكثر من ممثلة عندك", items: shelves.pairs) }
+                    ForEach(shelves.studios) { s in WatchRow(title: s.name, sub: "من استوديوهاتك", items: s.items) }
+                    libraryQueueRow
+                    downloadsRow
+                    momentsRow
+                    revisitRow
+                    statsCard
                     recentRow
-                    if items.isEmpty {
-                        if feed.loading { HStack { ProgressView(); Text("أجمع أعمال ممثلاتك من إضافاتك…").font(Theme.font(13)).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity).padding(.top, 30) }
-                        else {
-                            EmptyStateView(icon: "person.2.wave.2", title: "ما لقيت أعمال لممثلاتك في الجديد",
-                                           message: "اضغط على ممثلة فوق أو ابحث باسمها — أبحث لك في كل إضافاتك.").frame(height: 200)
-                        }
+                    if !shelves.notInLib.isEmpty {
+                        NavigationLink { WatchGridView(title: "مو في مكتبتك", items: shelves.notInLib, note: "أعمال لممثلاتك ما سجلتها — اضغط مطوّل وأضفها لمكتبتك").themedScreen() } label: {
+                            HStack { Image(systemName: "tray.and.arrow.down"); Text("\(shelves.notInLib.count) عمل لممثلاتك مو في مكتبتك"); Spacer(); Image(systemName: "chevron.left") }
+                                .font(Theme.font(13.5, .semibold)).padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+                        }.buttonStyle(.plain).padding(.horizontal, 16)
                     }
                 }
             }
@@ -61,41 +163,76 @@ struct WatchHomeView: View {
         .searchable(text: $q, prompt: "ابحث باسم ممثلة أو عمل")
         .onSubmit(of: .search) { let t = q.trimmingCharacters(in: .whitespaces); if !t.isEmpty { searchFor = t } }
         .navigationDestination(item: $searchFor) { t in WatchResultsView(query: t).themedScreen() }
-        .refreshable { await feed.load(store, force: true); rebuild() }
+        .refreshable { await feed.load(store, force: true); await recompute() }
         .toolbar {
             Menu {
                 Toggle(isOn: $showAll) { Label("اعرض كل الأعمال (مو بس ممثلاتي)", systemImage: "line.3.horizontal.decrease.circle") }
-                Button { Task { await feed.load(store, force: true); rebuild() } } label: { Label("حدّث", systemImage: "arrow.clockwise") }
+                Toggle(isOn: $incognito) { Label("الوضع الخفي", systemImage: "eye.slash") }
+                Button { Task { await feed.load(store, force: true); await recompute() } } label: { Label("حدّث", systemImage: "arrow.clockwise") }
+                Button { Task { await scan.run(model, notify: false); await recompute() } } label: { Label("دوّر على جديد ممثلاتك الحين", systemImage: "sparkle.magnifyingglass") }
+                NavigationLink { WatchStatsView().themedScreen() } label: { Label("إحصائيات المشاهدة", systemImage: "chart.bar") }
                 Button { manage = true } label: { Label("إدارة الإضافات", systemImage: "puzzlepiece.extension") }
             } label: { Image(systemName: "slider.horizontal.3") }
         }
-        .sheet(isPresented: $manage, onDismiss: { Task { await feed.load(store, force: true); rebuild() } }) { NavigationStack { AddonsManagerView().themedScreen() } }
-        .task { rebuild(); await feed.load(store); rebuild() }
-        .onChange(of: showAll) { rebuild() }
-        .onChange(of: model.works.count) { rebuild() }
+        .sheet(isPresented: $manage, onDismiss: { Task { await feed.load(store, force: true); await recompute() } }) { NavigationStack { AddonsManagerView().themedScreen() } }
+        .watchSheets()
+        .task {
+            hist.importProgress(model)
+            await index.refresh(model)
+            if feed.items.isEmpty { await feed.rebuild() }
+            await recompute()
+            await feed.load(store)
+            await recompute()
+            ready = true
+        }
+        .onChange(of: showAll) { Task { await feed.rebuild(); await recompute() } }
+        .onChange(of: index.snap?.sig) { Task { await feed.rebuild(); await recompute() } }
     }
 
-    func rebuild() { items = sortedByDate(WatchBuilder(model).items(feed.metas, all: showAll)) }
+    func recompute() async {
+        guard let snap = index.snap else { return }
+        let raw = feed.items + scan.fresh + WatchAvail.shared.map.values.map(\.item)
+        let done = Set(hist.finished.map(\.item.key))
+        let followed = (model.store.kv("my_studios")?.array ?? []).compactMap(\.string)
+        let q = WatchAvail.shared.map.mapValues(\.q)
+        let s = await Task.detached(priority: .userInitiated) { makeShelves(raw, snap: snap, done: done, followed: followed, availQ: q) }.value
+        withAnimation(.easeOut(duration: 0.25)) { shelves = s }
+    }
 
-    // ممثلاتك: الموجودات في الجديد أولًا، ثم مفضلاتك
+    @ViewBuilder var freshBanner: some View {
+        if !scan.fresh.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    WatchHeader(title: "نزل جديد لممثلاتك", sub: "\(scan.fresh.count) عمل لقيته في الفحص اليومي")
+                    Spacer()
+                    Button { withAnimation { scan.dismissFresh() } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }.padding(.trailing, 16)
+                }
+                CardsScroller(items: scan.fresh)
+            }
+        }
+    }
+
+    // ممثلاتك: الموجودات أولًا، ثم مفضلاتك
     var performersRow: some View {
-        let counts = Dictionary(items.flatMap(\.performerIds).map { ($0, 1) }, uniquingKeysWith: +)
+        let counts = shelves.counts
         let present = model.performers.filter { counts[$0.id] != nil }.sorted { (counts[$0.id] ?? 0, $0.rating) > (counts[$1.id] ?? 0, $1.rating) }
-        let favs = model.performers.filter { counts[$0.id] == nil && ($0.fav || $0.rating >= 4) }.sorted { $0.rating > $1.rating }
-        let list = Array((present + favs).prefix(24))
+        let favs = model.performers.filter { counts[$0.id] == nil && ($0.fav || $0.rating >= 4) && !$0.isMinor }.sorted { $0.rating > $1.rating }
+        let list = Array((present + favs).prefix(30))
         return Group {
             if !list.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     WatchHeader(title: "ممثلاتك", sub: "اضغط على أي وحدة تشوف كل أعمالها المتاحة")
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 14) {
                             ForEach(list) { p in
                                 NavigationLink(value: Route.watchPerformer(p.id)) {
-                                    VStack(spacing: 6) {
-                                        Avatar(p: p, size: 62).overlay(alignment: .topTrailing) {
-                                            if let n = counts[p.id] { Text("\(n)").font(Theme.font(10, .bold)).padding(.horizontal, 5).padding(.vertical, 2).background(Theme.gold, in: Capsule()).foregroundStyle(.black) }
-                                        }
-                                        Text(p.name).font(Theme.font(11.5, .semibold)).lineLimit(1).frame(width: 74)
+                                    VStack(spacing: 7) {
+                                        Avatar(p: p, size: 66).clipShape(Circle())
+                                            .overlay(Circle().stroke(counts[p.id] != nil ? Theme.gold : Theme.line, lineWidth: 2))
+                                            .overlay(alignment: .bottomTrailing) {
+                                                if let n = counts[p.id] { Text("\(n)").font(Theme.font(10, .bold)).padding(.horizontal, 6).padding(.vertical, 2).background(Theme.gold, in: Capsule()).foregroundStyle(.black) }
+                                            }
+                                        Text(p.name).font(Theme.font(11.5, .semibold)).lineLimit(1).frame(width: 78)
                                     }
                                 }.buttonStyle(.plain)
                             }
@@ -107,63 +244,126 @@ struct WatchHomeView: View {
     }
 
     var newGrid: some View {
-        Group {
+        let items = feed.items
+        return Group {
             if !items.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .bottom) {
                         WatchHeader(title: showAll ? "الجديد في إضافاتك" : "جديد ممثلاتك", sub: "\(items.count) عمل · مدموج من كل الإضافات")
                         Spacer()
-                        if items.count > 10 { NavigationLink { WatchGridView(title: "جديد ممثلاتك", items: items).themedScreen() } label: { Text("الكل").font(Theme.font(13, .semibold)) }.padding(.trailing, 16) }
+                        NavigationLink { WatchGridView(title: "جديد ممثلاتك", items: items).themedScreen() } label: { Text("الكل").font(Theme.font(13, .semibold)) }.padding(.trailing, 16)
                     }
-                    WatchGrid(items: Array(items.prefix(10)))
+                    WatchGrid(items: Array(items.prefix(8)))
                 }
+            } else if ready {
+                EmptyStateView(icon: "person.2.wave.2", title: "ما لقيت أعمال لممثلاتك في الجديد", message: "اضغط على ممثلة فوق أو ابحث باسمها — أدوّر لك في كل إضافاتك.").frame(height: 190)
+            }
+        }
+    }
+
+    @ViewBuilder var queueRow: some View {
+        if let first = queue.items.first {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .bottom) {
+                    WatchHeader(title: "قائمة الليلة", sub: "\(queue.items.count) عمل — تشتغل ورا بعض")
+                    Spacer()
+                    NavigationLink { WatchItemView(item: first, autoplay: true).themedScreen() } label: {
+                        Label("شغّل القائمة", systemImage: "play.fill").font(Theme.font(12.5, .bold)).padding(.horizontal, 12).padding(.vertical, 6).background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+                    }.padding(.trailing, 16)
+                }
+                CardsScroller(items: queue.items)
             }
         }
     }
 
     // «للمشاهدة» من مكتبتك
-    var queueRow: some View {
-        let ws = model.works.filter { $0.q && !$0.seen && !$0.who.isEmpty }.prefix(15)
-        return Group {
-            if !ws.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    WatchHeader(title: "قائمتك «للمشاهدة»", sub: "من مكتبتك — اضغط وأدوّره لك في الإضافات")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: 12) {
-                            ForEach(Array(ws)) { g in
-                                NavigationLink(value: Route.watchWork(g.key)) {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        PhotoView(ref: g.p, whole: true).frame(width: 200, height: 112).clipShape(RoundedRectangle(cornerRadius: 12))
-                                        Text(g.t).font(Theme.font(12.5, .semibold)).lineLimit(2).frame(width: 200, alignment: .leading)
-                                        Text(g.who.prefix(2).map(\.name).joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1)
-                                    }
-                                }.buttonStyle(.plain)
-                            }
-                        }.padding(.horizontal, 16)
-                    }
+    @ViewBuilder var libraryQueueRow: some View {
+        let ws = Array(model.works.filter { $0.q && !$0.seen && !$0.who.isEmpty }.prefix(15))
+        if !ws.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                WatchHeader(title: "من قائمتك «للمشاهدة»", sub: "من مكتبتك — اضغط وأدوّره لك في الإضافات")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(ws) { g in
+                            NavigationLink(value: WatchAvail.shared.map[g.key].map { Route.watchItem($0.item) } ?? Route.watchWork(g.key)) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    PhotoView(ref: g.p).frame(width: 200, height: 114).clipShape(RoundedRectangle(cornerRadius: 12))
+                                        .overlay(alignment: .topLeading) { if let a = WatchAvail.shared.label(g.key) { AvailChip(text: a).padding(6) } }
+                                    Text(g.t).font(Theme.font(12.5, .semibold)).lineLimit(2).frame(width: 200, alignment: .leading)
+                                    Text(g.who.prefix(2).map(\.name).joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, 16)
                 }
             }
         }
     }
 
-    var recentRow: some View {
-        let l = hist.finished.prefix(12)
-        return Group {
-            if !l.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    WatchHeader(title: "شفتها مؤخرًا", sub: nil)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: 12) {
-                            ForEach(Array(l), id: \.item.key) { e in
-                                NavigationLink(value: Route.watchItem(e.item)) { WatchCard(item: e.item, width: 180) }.buttonStyle(.plain)
-                            }
-                        }.padding(.horizontal, 16)
-                    }
+    @ViewBuilder var downloadsRow: some View {
+        if !dls.list.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .bottom) {
+                    WatchHeader(title: "التحميلات", sub: "تشتغل بدون نت · \(ByteCountFormatter.string(fromByteCount: dls.usedBytes, countStyle: .file))")
+                    Spacer()
+                    NavigationLink { WatchDownloadsView().themedScreen() } label: { Text("إدارة").font(Theme.font(13, .semibold)) }.padding(.trailing, 16)
+                }
+                CardsScroller(items: dls.list.map(\.item))
+            }
+        }
+    }
+
+    @ViewBuilder var momentsRow: some View {
+        let ms = Array(WatchMoments.all(model).prefix(12))
+        if !ms.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                WatchHeader(title: "لحظاتك", sub: "اللحظات اللي حفظتها وأنت تتفرج")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(Array(ms.enumerated()), id: \.offset) { _, m in
+                            NavigationLink { WatchItemView(item: m.0, startAt: m.1).themedScreen() } label: {
+                                ZStack(alignment: .bottomLeading) {
+                                    PhotoView(ref: m.0.poster, trusted: true).frame(width: 170, height: 96)
+                                    LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
+                                    Label(fmtTime(m.1), systemImage: "mappin").font(Theme.font(12, .bold)).foregroundStyle(.white).padding(8)
+                                }.frame(width: 170, height: 96).clipShape(RoundedRectangle(cornerRadius: 12))
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, 16)
                 }
             }
         }
     }
+
+    @ViewBuilder var revisitRow: some View {
+        let now = Date().timeIntervalSince1970
+        let l = hist.finished.filter { e in now - e.updated > 60 * 86400 && (index.work(e.item.workKey)?.r ?? 0) >= 4 }.prefix(10).map(\.item)
+        if !l.isEmpty { WatchRow(title: "ترجع له؟", sub: "أعمال عطيتها 4★ وأكثر وشفتها من زمان", items: Array(l)) }
+    }
+
+    @ViewBuilder var statsCard: some View {
+        let st = WatchStatsData(model)
+        if st.weekSecs > 0 {
+            NavigationLink { WatchStatsView().themedScreen() } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "chart.bar.fill").font(.system(size: 22)).foregroundStyle(Theme.gold)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("هالأسبوع: \(st.hours(st.weekSecs)) · \(st.weekDone) عمل").font(Theme.font(14, .bold))
+                        Text("اضغط تشوف ملخصك وأكثر ممثلة شفت لها").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    }
+                    Spacer(); Image(systemName: "chevron.left").foregroundStyle(Theme.muted)
+                }.padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            }.buttonStyle(.plain).padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder var recentRow: some View {
+        let l = Array(hist.finished.prefix(12).map(\.item))
+        if !l.isEmpty { WatchRow(title: "شفتها مؤخرًا", sub: nil, items: l) }
+    }
 }
+
+// MARK: عناصر مشتركة
 
 struct WatchHeader: View {
     let title: String; let sub: String?
@@ -172,6 +372,112 @@ struct WatchHeader: View {
             Text(title).font(Theme.font(19, .bold))
             if let sub { Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
         }.padding(.horizontal, 16)
+    }
+}
+
+struct WatchRow: View {
+    let title: String; let sub: String?; let items: [WatchItem]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .bottom) {
+                WatchHeader(title: title, sub: sub)
+                Spacer()
+                if items.count > 6 { NavigationLink { WatchGridView(title: title, items: items).themedScreen() } label: { Text("الكل").font(Theme.font(13, .semibold)) }.padding(.trailing, 16) }
+            }
+            CardsScroller(items: items)
+        }
+    }
+}
+
+struct CardsScroller: View {
+    let items: [WatchItem]
+    var width: CGFloat = 200
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                ForEach(Array(items.prefix(20))) { it in WatchCardLink(item: it, width: width) }
+            }.padding(.horizontal, 16)
+        }
+    }
+}
+
+struct AvailChip: View {
+    let text: String
+    var body: some View {
+        Label(text, systemImage: "play.fill").font(Theme.font(9.5, .bold)).labelStyle(.titleAndIcon)
+            .padding(.horizontal, 6).padding(.vertical, 3).background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+    }
+}
+
+/// شاشة الليلة: اقتراح واحد كبير مع السبب.
+struct TonightHero: View {
+    @State private var queue = WatchQueue.shared
+    let pick: WatchPick
+    var body: some View {
+        NavigationLink(value: Route.watchItem(pick.item)) {
+            ZStack(alignment: .bottomLeading) {
+                PhotoView(ref: pick.item.poster, trusted: true).frame(height: 220).frame(maxWidth: .infinity)
+                LinearGradient(colors: [.clear, .black.opacity(0.35), .black.opacity(0.92)], startPoint: .top, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("الليلة جرّب").font(Theme.font(11.5, .bold)).padding(.horizontal, 8).padding(.vertical, 3).background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+                    Text(pick.item.title).font(Theme.font(19, .bold)).lineLimit(2).foregroundStyle(.white)
+                    Text(pick.reason).font(Theme.font(12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Label("شغّل", systemImage: "play.fill").font(Theme.font(13, .bold)).padding(.horizontal, 14).padding(.vertical, 7).background(.white, in: Capsule()).foregroundStyle(.black)
+                        Button { Haptic.tap(); queue.toggle(pick.item) } label: {
+                            Image(systemName: queue.contains(pick.item) ? "checkmark" : "plus").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 34).background(.ultraThinMaterial, in: Circle()).foregroundStyle(.white)
+                        }
+                    }.padding(.top, 2)
+                }.padding(16)
+            }
+            .frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Theme.line))
+        }.buttonStyle(.plain)
+    }
+}
+
+struct SkeletonHero: View {
+    @State private var on = false
+    var body: some View {
+        RoundedRectangle(cornerRadius: 20).fill(Theme.surface).frame(height: 220)
+            .opacity(on ? 0.55 : 1).animation(.easeInOut(duration: 0.9).repeatForever(), value: on).onAppear { on = true }
+    }
+}
+struct SkeletonRow: View {
+    @State private var on = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            RoundedRectangle(cornerRadius: 6).fill(Theme.surface).frame(width: 140, height: 18).padding(.horizontal, 16)
+            HStack(spacing: 12) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 12).fill(Theme.surface).frame(width: 200, height: 125) } }.padding(.horizontal, 16)
+        }.opacity(on ? 0.55 : 1).animation(.easeInOut(duration: 0.9).repeatForever(), value: on).onAppear { on = true }
+    }
+}
+
+/// أزرار المزاج: فلاتر سريعة.
+struct MoodChips: View {
+    let shelves: WatchShelves
+    struct Mood: Identifiable { let id: String; let icon: String; let items: [WatchItem] }
+    var body: some View {
+        let moods = [
+            Mood(id: "جديد هالأسبوع", icon: "sparkles", items: shelves.week),
+            Mood(id: "الأعلى عندي وما شفته", icon: "star.fill", items: shelves.topUnseen),
+            Mood(id: "قصير (أقل من 20 د)", icon: "timer", items: shelves.short),
+            Mood(id: "4K", icon: "4k.tv", items: shelves.fourK),
+            Mood(id: "ثنائيات", icon: "person.2.fill", items: shelves.pairs),
+        ].filter { !$0.items.isEmpty }
+        if !moods.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(moods) { m in
+                        NavigationLink { WatchGridView(title: m.id, items: m.items).themedScreen() } label: {
+                            Label("\(m.id) · \(m.items.count)", systemImage: m.icon).font(Theme.font(12.5, .semibold))
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.line))
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal, 16)
+            }
+        }
     }
 }
 
@@ -188,19 +494,20 @@ struct ContinueWatchingRow: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
                         ForEach(l, id: \.item.key) { e in
-                            NavigationLink(value: Route.watchItem(e.item)) {
+                            NavigationLink { WatchItemView(item: e.item, autoplay: true).themedScreen() } label: {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ZStack(alignment: .bottomLeading) {
-                                        PhotoView(ref: httpsRef(e.item.poster), whole: true, trusted: true).frame(width: 240, height: 135)
-                                        LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
-                                        Image(systemName: "play.circle.fill").font(.system(size: 38)).foregroundStyle(.white.opacity(0.92)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        PhotoView(ref: e.item.poster, trusted: true).frame(width: 250, height: 140)
+                                        LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
+                                        Image(systemName: "play.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(.black)
+                                            .frame(width: 46, height: 46).background(.white.opacity(0.9), in: Circle()).frame(maxWidth: .infinity, maxHeight: .infinity)
                                         VStack(alignment: .leading, spacing: 5) {
                                             Text(fmtLeft(e.remaining)).font(Theme.font(11, .semibold)).foregroundStyle(.white)
                                             ProgressView(value: e.fraction).tint(Theme.gold).environment(\.layoutDirection, .leftToRight)
                                         }.padding(10)
                                     }
-                                    .frame(width: 240, height: 135).clipShape(RoundedRectangle(cornerRadius: 14))
-                                    Text(e.item.title).font(Theme.font(12.5, .semibold)).lineLimit(1).frame(width: 240, alignment: .leading)
+                                    .frame(width: 250, height: 140).clipShape(RoundedRectangle(cornerRadius: 14))
+                                    Text(e.item.title).font(Theme.font(12.5, .semibold)).lineLimit(1).frame(width: 250, alignment: .leading)
                                 }
                             }
                             .buttonStyle(.plain)
@@ -216,24 +523,26 @@ struct ContinueWatchingRow: View {
     }
 }
 
-// MARK: البطاقات
+// MARK: البطاقة
 
 struct WatchCard: View {
-    @Environment(AppModel.self) private var model
+    @State private var index = WatchIndex.shared
     @State private var hist = WatchHistory.shared
     let item: WatchItem
     var width: CGFloat? = nil
     var body: some View {
-        let g = item.workKey.flatMap { k in model.works.first { $0.key == k } }
+        let g = index.work(item.workKey)
         let pr = hist.entry(item.key)
-        let names = item.performerIds.compactMap { id in model.performers.first { $0.id == id }?.name }
+        let names = item.performerIds.prefix(2).compactMap { index.perf($0)?.name }
+        let seen = g?.seen == true || pr?.done == true
         VStack(alignment: .leading, spacing: 5) {
-            PhotoView(ref: httpsRef(item.poster), whole: true, trusted: true)
+            Color.clear
                 .aspectRatio(16 / 10, contentMode: .fit)
                 .frame(width: width)
+                .overlay { PhotoView(ref: item.poster, trusted: true) }
                 .overlay(alignment: .topLeading) {
                     HStack(spacing: 4) {
-                        if g?.seen == true || pr?.done == true { badge("شفته", "checkmark", Theme.ok) }
+                        if seen { badge("شفته", "checkmark", Theme.ok) }
                         else if isNew { badge("جديد", "sparkle", Theme.gold) }
                         if item.metas.count > 1 { badge("\(item.metas.count)", "square.stack", .black) }
                     }.padding(6)
@@ -244,33 +553,205 @@ struct WatchCard: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                .opacity(seen ? 0.75 : 1)
             Text(item.title).font(Theme.font(12.5, .semibold)).lineLimit(2).frame(width: width, alignment: .leading)
-            Text([names.prefix(2).joined(separator: "، "), item.date].filter { !$0.isEmpty }.joined(separator: " · "))
+            Text([names.joined(separator: "، "), item.date].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(Theme.font(10.5)).foregroundStyle(Theme.muted).lineLimit(1).frame(width: width, alignment: .leading)
             if let r = g?.r, r > 0 { Stars(value: Double(r), size: 8) }
         }
     }
-    var isNew: Bool { guard let d = daysUntil(item.date) else { return false }; return d <= 0 && d >= -7 }
+    var isNew: Bool { guard let d = daysAgo(item.date) else { return false }; return d >= 0 && d <= 7 }
     func badge(_ t: String, _ icon: String, _ c: Color) -> some View {
         Label(t, systemImage: icon).font(Theme.font(9.5, .bold)).labelStyle(.titleAndIcon)
             .padding(.horizontal, 6).padding(.vertical, 3).background(c.opacity(0.85), in: Capsule()).foregroundStyle(c == Theme.gold ? .black : .white)
     }
 }
 
+/// بطاقة قابلة للضغط مع قائمة الإجراءات والمعاينة.
+struct WatchCardLink: View {
+    let item: WatchItem
+    var width: CGFloat? = nil
+    var body: some View {
+        NavigationLink(value: Route.watchItem(item)) { WatchCard(item: item, width: width) }
+            .buttonStyle(.plain)
+            .contextMenu { WatchItemActions(item: item) } preview: { WatchPreview(item: item) }
+    }
+}
+
+struct WatchItemActions: View {
+    @Environment(AppModel.self) private var model
+    let item: WatchItem
+    var body: some View {
+        let q = WatchQueue.shared
+        Button { q.toggle(item) } label: { Label(q.contains(item) ? "شيله من قائمة الليلة" : "أضف لقائمة الليلة", systemImage: "list.bullet.rectangle") }
+        Button { WatchHistory.shared.markDone(item); WatchLink.markSeen(item, model) } label: { Label("سجّله شاهدته", systemImage: "checkmark.circle") }
+        if item.workKey == nil {
+            Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { Label("أضفه لمكتبتي (للمشاهدة)", systemImage: "tray.and.arrow.down") }
+        }
+        Menu {
+            ForEach(item.performerIds, id: \.self) { pid in
+                Button("مو \(WatchIndex.shared.perf(pid)?.name ?? "هي")") { Task { for m in item.metas { await WatchIndex.shared.setFix(m.id, model) { $0.exclude.append(pid) } } } }
+            }
+            Button { WatchUI.shared.linking = item } label: { Label("اربطه بعمل في مكتبتي…", systemImage: "link") }
+            Button(role: .destructive) { Task { for m in item.metas { await WatchIndex.shared.setFix(m.id, model) { $0.hidden = true } } } } label: { Label("اخفه", systemImage: "eye.slash") }
+        } label: { Label("ربط غلط؟", systemImage: "wrench.adjustable") }
+    }
+}
+
+/// معاينة الضغط المطوّل: الصورة كبيرة + الإعلان (إن وُجد في مكتبتك) يشتغل صامت.
+struct WatchPreview: View {
+    let item: WatchItem
+    var body: some View {
+        let g = WatchIndex.shared.work(item.workKey)
+        let names = item.performerIds.compactMap { WatchIndex.shared.perf($0)?.name }.joined(separator: "، ")
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack {
+                PhotoView(ref: item.poster, trusted: true)
+                if let tr = g?.tr, !tr.isEmpty, let u = URL(string: tr) { LoopVideo(url: u) }
+            }.frame(width: 340, height: 200).clipped()
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title).font(Theme.font(15, .bold)).lineLimit(2)
+                Text([names, item.studio, item.date].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(Theme.font(11.5)).foregroundStyle(.secondary).lineLimit(2)
+            }.padding(.horizontal, 12).padding(.bottom, 12)
+        }.frame(width: 340).background(Theme.bg)
+    }
+}
+
+struct LoopVideo: UIViewRepresentable {
+    let url: URL
+    final class V: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var looper: AVPlayerLooper?
+    }
+    func makeUIView(context: Context) -> V {
+        let v = V()
+        let q = AVQueuePlayer(); q.isMuted = true
+        v.looper = AVPlayerLooper(player: q, templateItem: AVPlayerItem(url: url))
+        (v.layer as? AVPlayerLayer)?.player = q
+        (v.layer as? AVPlayerLayer)?.videoGravity = .resizeAspectFill
+        q.play()
+        return v
+    }
+    func updateUIView(_ v: V, context: Context) {}
+}
+
 struct WatchGrid: View {
     let items: [WatchItem]
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 16) {
-            ForEach(items) { it in NavigationLink(value: Route.watchItem(it)) { WatchCard(item: it) }.buttonStyle(.plain) }
+            ForEach(items) { it in WatchCardLink(item: it) }
         }.padding(.horizontal, 16)
     }
 }
 
+// MARK: ورقة الربط
+
+@MainActor @Observable final class WatchUI {
+    static let shared = WatchUI()
+    var linking: WatchItem?
+}
+
+extension View {
+    func watchSheets() -> some View { modifier(WatchSheets()) }
+}
+struct WatchSheets: ViewModifier {
+    @State private var ui = WatchUI.shared
+    func body(content: Content) -> some View {
+        content.sheet(item: $ui.linking) { it in NavigationStack { LinkWorkSheet(item: it).themedScreen() } }
+    }
+}
+
+struct LinkWorkSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let item: WatchItem
+    @State private var q = ""
+    var body: some View {
+        let ws = item.performerIds.flatMap { WatchIndex.shared.snap?.worksBy[$0] ?? [] }
+        let shown = q.isEmpty ? ws : ws.filter { normTitle($0.t).contains(normTitle(q)) }
+        List {
+            Section { Text(item.title).font(Theme.font(13, .semibold)) } header: { Text("هذا العمل من الإضافات") }
+            Section("اختر نفس العمل من مكتبتك") {
+                ForEach(Array(shown.prefix(200))) { g in
+                    Button {
+                        Task { for m in item.metas { await WatchIndex.shared.setFix(m.id, model) { $0.work = g.key } }; dismiss() }
+                    } label: { WorkRow(g: g) }.buttonStyle(.plain)
+                }
+            }
+        }
+        .searchable(text: $q, prompt: "ابحث بالعنوان")
+        .navigationTitle("اربط بعمل").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } } }
+    }
+}
+
+// MARK: الشبكة مع الفلاتر والترتيب
+
 struct WatchGridView: View {
     let title: String
     let items: [WatchItem]
+    var note: String? = nil
+    @State private var index = WatchIndex.shared
+    @State private var filter = 0
+    @State private var sort = 0
+    @State private var studio = ""
+    static let sorts = ["الأحدث", "الأقدم", "تقييم الممثلة", "الاسم"]
     var body: some View {
-        ScrollView { WatchGrid(items: items).padding(.vertical, 12) }.background(Theme.bg).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        let studios = Array(Set(items.map(\.studio).filter { !$0.isEmpty })).sorted()
+        let shown = apply(items)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let note { Text(note).font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        chip("الكل", filter == 0) { filter = 0 }
+                        chip("ما شفته", filter == 1) { filter = 1 }
+                        chip("شفته", filter == 2) { filter = 2 }
+                        chip("مو في مكتبتي", filter == 3) { filter = 3 }
+                        Menu {
+                            Picker("الترتيب", selection: $sort) { ForEach(0..<Self.sorts.count, id: \.self) { i in Text(Self.sorts[i]).tag(i) } }
+                        } label: { chipLabel(Self.sorts[sort], icon: "arrow.up.arrow.down", on: false) }
+                        if !studios.isEmpty {
+                            Menu {
+                                Button("كل الاستوديوهات") { studio = "" }
+                                ForEach(studios, id: \.self) { s in Button(s) { studio = s } }
+                            } label: { chipLabel(studio.isEmpty ? "الاستديو" : studio, icon: "building.2", on: !studio.isEmpty) }
+                        }
+                    }.padding(.horizontal, 16)
+                }
+                Text("\(shown.count) عمل").font(Theme.font(11.5)).foregroundStyle(Theme.muted).padding(.horizontal, 16)
+                WatchGrid(items: shown)
+            }.padding(.vertical, 12)
+        }
+        .background(Theme.bg).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .watchSheets()
+    }
+    func seen(_ it: WatchItem) -> Bool { WatchHistory.shared.entry(it.key)?.done == true || index.work(it.workKey)?.seen == true }
+    func apply(_ l: [WatchItem]) -> [WatchItem] {
+        var r = l
+        switch filter {
+        case 1: r = r.filter { !seen($0) }
+        case 2: r = r.filter { seen($0) }
+        case 3: r = r.filter { $0.workKey == nil }
+        default: break
+        }
+        if !studio.isEmpty { r = r.filter { $0.studio == studio } }
+        switch sort {
+        case 1: r = r.sorted { ($0.date.isEmpty ? "9" : $0.date) < ($1.date.isEmpty ? "9" : $1.date) }
+        case 2: r = r.sorted { rating($0) > rating($1) }
+        case 3: r = r.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+        default: break
+        }
+        return r
+    }
+    func rating(_ it: WatchItem) -> Double { it.performerIds.compactMap { index.perf($0)?.rating }.max() ?? 0 }
+    func chip(_ t: String, _ on: Bool, _ a: @escaping () -> Void) -> some View { Button(action: a) { chipLabel(t, icon: nil, on: on) }.buttonStyle(.plain) }
+    func chipLabel(_ t: String, icon: String?, on: Bool) -> some View {
+        HStack(spacing: 4) { if let icon { Image(systemName: icon) }; Text(t) }
+            .font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7)
+            .background(on ? Theme.gold : Theme.surface, in: Capsule()).foregroundStyle(on ? Color.black : Color.white)
+            .overlay(Capsule().stroke(Theme.line))
     }
 }
 
@@ -280,47 +761,44 @@ struct WatchResultsView: View {
     @Environment(AppModel.self) private var model
     @State private var store = AddonStore.shared
     @State private var feed = WatchFeed.shared
+    @State private var index = WatchIndex.shared
     var query: String? = nil
     var performerId: String? = nil
     var workKey: String? = nil
     @State private var items: [WatchItem]?
-    @State private var filter = 0
     @State private var all = false
 
     var performer: Performer? {
-        let id = performerId ?? workKey.flatMap { k in model.works.first { $0.key == k }?.who.first?.id }
-        return id.flatMap { i in model.performers.first { $0.id == i } }
+        guard let id = performerId ?? work?.who.first?.id else { return nil }
+        return index.perf(id) ?? model.performers.first { $0.id == id }
     }
-    var work: FavCore.WorkGroup? { workKey.flatMap { k in model.works.first { $0.key == k } } }
+    var work: FavCore.WorkGroup? { index.work(workKey) ?? workKey.flatMap { k in model.works.first { $0.key == k } } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                if store.entries.isEmpty { EmptyStateView(icon: "puzzlepiece.extension", title: "لا إضافات", message: "أضف إضافاتك من «المشاهدة» أولًا.") }
-                else if let items {
-                    let focus = work.flatMap { w in items.first { $0.workKey == w.key } }
-                    if let w = work {
-                        if let focus {
-                            VStack(alignment: .leading, spacing: 8) {
-                                WatchHeader(title: "لقيته ✓", sub: nil)
-                                NavigationLink(value: Route.watchItem(focus)) { WatchCard(item: focus) }.buttonStyle(.plain).padding(.horizontal, 16)
+        Group {
+            if store.entries.isEmpty { EmptyStateView(icon: "puzzlepiece.extension", title: "لا إضافات", message: "أضف إضافاتك من «المشاهدة» أولًا.") }
+            else if let items {
+                let focus = work.flatMap { w in items.first { $0.workKey == w.key } }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        header(items)
+                        if let w = work {
+                            if let focus {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    WatchHeader(title: "لقيته ✓", sub: nil)
+                                    WatchCardLink(item: focus).padding(.horizontal, 16)
+                                }
+                            } else {
+                                Text("ما لقيت «\(w.t)» بالاسم في إضافاتك — هذي أعمالها المتاحة، يمكن يكون بينها باسم ثاني (اضغط مطوّل ← «ربط غلط؟» ← اربطه).").font(Theme.font(12.5)).foregroundStyle(Theme.muted).padding(.horizontal, 16)
                             }
-                        } else {
-                            Text("ما لقيت «\(w.t)» بالاسم في إضافاتك — هذي أعمالها المتاحة، يمكن يكون بينها باسم ثاني.").font(Theme.font(12.5)).foregroundStyle(Theme.muted).padding(.horizontal, 16)
                         }
-                    }
-                    let shown = filtered(items.filter { $0.key != focus?.key })
-                    if performer != nil || query != nil {
-                        Picker("", selection: $filter) { Text("الكل (\(items.count))").tag(0); Text("ما شفته").tag(1); Text("شفته").tag(2) }
-                            .pickerStyle(.segmented).padding(.horizontal, 16)
-                    }
-                    if shown.isEmpty && focus == nil { Text("ما فيه نتائج").foregroundStyle(Theme.muted).padding(16) }
-                    WatchGrid(items: shown)
-                } else {
-                    HStack { ProgressView(); Text("أدوّر في كل إضافاتك…").font(Theme.font(13)).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity).padding(.top, 40)
+                        if items.isEmpty { Text("ما فيه نتائج").foregroundStyle(Theme.muted).padding(16) }
+                    }.padding(.top, 12)
+                    WatchGridInline(items: items.filter { $0.key != focus?.key })
                 }
-            }.padding(.vertical, 12)
+            } else {
+                ScrollView { VStack(spacing: 16) { HStack { ProgressView(); Text("أدوّر في كل إضافاتك…").font(Theme.font(13)).foregroundStyle(Theme.muted) }.padding(.top, 30); SkeletonRow(); SkeletonRow() } }
+            }
         }
         .background(Theme.bg)
         .navigationTitle(performer?.name ?? query ?? "المشاهدة").navigationBarTitleDisplayMode(.inline)
@@ -329,17 +807,21 @@ struct WatchResultsView: View {
                 Toggle(isOn: $all) { Image(systemName: all ? "person.2.slash" : "person.2") }
             }
         }
+        .watchSheets()
         .task { if items == nil { await load() } }
         .onChange(of: all) { items = nil; Task { await load() } }
+        .onChange(of: index.snap?.sig) { Task { await load() } }
     }
 
-    @ViewBuilder var header: some View {
+    @ViewBuilder func header(_ items: [WatchItem]) -> some View {
         if let p = performer, workKey == nil {
+            let seenN = items.filter { WatchHistory.shared.entry($0.key)?.done == true || index.work($0.workKey)?.seen == true }.count
             HStack(spacing: 12) {
-                Avatar(p: p, size: 56)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(p.name).font(Theme.font(18, .bold))
-                    if let items { Text("\(items.count) عمل متاح · شفت \(items.filter { seen($0) }.count)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                Avatar(p: p, size: 60).clipShape(Circle()).overlay(Circle().stroke(Theme.gold, lineWidth: 2))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(p.name).font(Theme.font(19, .bold))
+                    Text("\(items.count) عمل متاح · شفت \(seenN)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    if !items.isEmpty { ProgressView(value: Double(seenN), total: Double(max(1, items.count))).tint(Theme.gold).environment(\.layoutDirection, .leftToRight).frame(width: 160) }
                 }
                 Spacer()
                 NavigationLink(value: Route.performer(p.id)) { Image(systemName: "person.crop.circle").font(.system(size: 22)) }
@@ -347,29 +829,46 @@ struct WatchResultsView: View {
         }
     }
 
-    func seen(_ it: WatchItem) -> Bool {
-        if WatchHistory.shared.entry(it.key)?.done == true { return true }
-        return it.workKey.flatMap { k in model.works.first { $0.key == k }?.seen } ?? false
-    }
-    func filtered(_ l: [WatchItem]) -> [WatchItem] { filter == 1 ? l.filter { !seen($0) } : filter == 2 ? l.filter(seen) : l }
-
     func load() async {
+        await index.refresh(model)
         let q = query ?? performer?.name ?? ""
         guard !q.isEmpty else { items = []; return }
-        let found = await feed.search(q, store)
-        let builder = WatchBuilder(model)
-        var l = builder.items(found + feed.metas, all: all && performerId == nil && workKey == nil)
+        var found = await feed.search(q, store)
+        // الاسم الثاني للممثلة يوسّع البحث
+        if query == nil, let alt = performer?.aliases.split(separator: ",").first.map({ $0.trimmingCharacters(in: .whitespaces) }), alt.count >= 5 {
+            found += await feed.search(alt, store)
+        }
+        let everything = all && performerId == nil && workKey == nil
+        var l = await index.build(found + feed.metas, all: everything)
         if let id = performer?.id, query == nil { l = l.filter { $0.performerIds.contains(id) } }
-        else if query != nil && !all {
-            // بحث نصي: لازم فيه ممثلة من مكتبتك، والنص المكتوب موجود في العنوان أو اسم الممثلة
+        else if query != nil && !everything {
             let nq = normTitle(q)
             l = l.filter { it in
                 normTitle(it.title + " " + it.metas.map(\.name).joined(separator: " ")).contains(nq) ||
-                it.performerIds.contains { id in model.performers.first { $0.id == id }.map { normTitle($0.name).contains(nq) || nq.contains(normTitle($0.name)) } ?? false }
+                it.performerIds.contains { id in index.perf(id).map { normTitle($0.name).contains(nq) || nq.contains(normTitle($0.name)) } ?? false }
             }
         }
-        items = sortedByDate(l)
+        WatchAvail.shared.note(l)
+        items = l
     }
+}
+
+/// الشبكة مع الفلاتر داخل صفحة أخرى.
+struct WatchGridInline: View {
+    let items: [WatchItem]
+    @State private var index = WatchIndex.shared
+    @State private var filter = 0
+    var body: some View {
+        let shown = filter == 1 ? items.filter { !seen($0) } : filter == 2 ? items.filter { seen($0) } : items
+        VStack(alignment: .leading, spacing: 12) {
+            if !items.isEmpty {
+                Picker("", selection: $filter) { Text("الكل (\(items.count))").tag(0); Text("ما شفته").tag(1); Text("شفته").tag(2) }
+                    .pickerStyle(.segmented).padding(.horizontal, 16)
+            }
+            WatchGrid(items: shown)
+        }.padding(.vertical, 12)
+    }
+    func seen(_ it: WatchItem) -> Bool { WatchHistory.shared.entry(it.key)?.done == true || index.work(it.workKey)?.seen == true }
 }
 
 // MARK: صفحة العمل
@@ -378,32 +877,31 @@ struct WatchItemView: View {
     @Environment(AppModel.self) private var model
     @State private var store = AddonStore.shared
     @State private var hist = WatchHistory.shared
+    @State private var index = WatchIndex.shared
+    @State private var queue = WatchQueue.shared
+    @State private var dls = WatchDownloads.shared
     let item: WatchItem
+    var autoplay = false
+    var startAt: Double? = nil
     @State private var streams: [AddonStream]?
     @State private var addonNames: [String: String] = [:]
     @State private var playing: PlayItem?
     @State private var showStreams = false
     @State private var desc = ""
+    @State private var cast: [String] = []
+    @State private var didAuto = false
+    @State private var momentsTick = 0
 
     var body: some View {
-        let g = WatchLink.work(item, model)
+        let g = WatchLink.work(item)
         let pr = hist.entry(item.key)
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ZStack(alignment: .bottomLeading) {
-                    PhotoView(ref: httpsRef(item.poster), whole: true, trusted: true).frame(height: 230).frame(maxWidth: .infinity)
-                    LinearGradient(colors: [.clear, Theme.bg], startPoint: .center, endPoint: .bottom)
-                }.frame(height: 230).clipped()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(item.title).font(Theme.font(20, .bold))
-                    Text([item.date, item.metas.count > 1 ? "من \(item.metas.count) مصادر" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(Theme.font(12.5)).foregroundStyle(Theme.muted)
-                    performers
-                }.padding(.horizontal, 16)
-
+            VStack(alignment: .leading, spacing: 18) {
+                hero(g)
                 actions(g, pr).padding(.horizontal, 16)
                 libraryCard(g, pr).padding(.horizontal, 16)
+                moments
+                missingCast
                 if !desc.isEmpty { Text(desc).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(8).padding(.horizontal, 16) }
                 streamsSection.padding(.horizontal, 16)
             }.padding(.bottom, 30)
@@ -411,19 +909,49 @@ struct WatchItemView: View {
         .background(Theme.bg)
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Menu { WatchItemActions(item: item) } label: { Image(systemName: "ellipsis.circle") }
+        }
+        .watchSheets()
         .fullScreenCover(item: $playing) { p in
             if p.native { FullVideoView(url: p.url, title: p.title) } else { VLCPlayerView(play: p) }
         }
         .task { await load() }
     }
 
+    func hero(_ g: FavCore.WorkGroup?) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            PhotoView(ref: item.poster, trusted: true).frame(height: 320).frame(maxWidth: .infinity).blur(radius: 28).opacity(0.45)
+                .overlay(LinearGradient(colors: [.clear, Theme.bg], startPoint: .center, endPoint: .bottom))
+            VStack(alignment: .leading, spacing: 12) {
+                Color.clear.aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
+                    .overlay { PhotoView(ref: item.poster, whole: true, trusted: true) }
+                    .clipShape(RoundedRectangle(cornerRadius: 16)).shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+                Text(item.title).font(Theme.font(21, .bold)).lineLimit(3)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        if !item.date.isEmpty { metaChip(item.date, "calendar") }
+                        if !item.studio.isEmpty { metaChip(item.studio, "building.2") }
+                        if let d = g?.du, d > 0 { metaChip("\(d) د", "clock") }
+                        if let wk = item.workKey, let a = WatchAvail.shared.label(wk), a != "متاح" { metaChip(a, "sparkles.tv") }
+                        if item.metas.count > 1 { metaChip("\(item.metas.count) مصادر", "square.stack") }
+                    }
+                }
+                performers
+            }.padding(.horizontal, 16).padding(.top, 100)
+        }
+    }
+    func metaChip(_ t: String, _ icon: String) -> some View {
+        Label(t, systemImage: icon).font(Theme.font(11, .semibold)).padding(.horizontal, 8).padding(.vertical, 4).background(Theme.surface, in: Capsule()).foregroundStyle(Theme.muted)
+    }
+
     var performers: some View {
-        let ps = item.performerIds.compactMap { id in model.performers.first { $0.id == id } }
+        let ps = item.performerIds.compactMap { index.perf($0) }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(ps) { p in
-                    NavigationLink(value: Route.performer(p.id)) {
-                        HStack(spacing: 6) { Avatar(p: p, size: 28); Text(p.name).font(Theme.font(12.5, .semibold)) }
+                    NavigationLink(value: Route.watchPerformer(p.id)) {
+                        HStack(spacing: 6) { Avatar(p: p, size: 28).clipShape(Circle()); Text(p.name).font(Theme.font(12.5, .semibold)) }
                             .padding(.trailing, 10).padding(4).background(Theme.surface, in: Capsule())
                     }.buttonStyle(.plain)
                 }
@@ -434,9 +962,13 @@ struct WatchItemView: View {
     @ViewBuilder func actions(_ g: FavCore.WorkGroup?, _ pr: WatchProgress?) -> some View {
         let best = streams?.first(where: \.playable)
         let resumable = pr.map { !$0.done && $0.pos >= 20 } ?? false
+        let local = dls.entry(item.key).flatMap { $0.state == 1 ? $0 : nil }
         VStack(spacing: 10) {
+            if let local {
+                bigButton("شغّل من جوالك (بدون نت)", "arrow.down.circle.fill") { playing = PlayItem(url: local.url.absoluteString, title: item.title, start: resumable ? (pr?.pos ?? 0) : 0, watch: item) }
+            }
             if resumable, let pr {
-                Button { resume(pr, best) } label: {
+                Button { resume(pr) } label: {
                     VStack(spacing: 6) {
                         Label("أكمل من \(fmtTime(pr.pos))", systemImage: "play.fill").font(Theme.font(16, .bold))
                         ProgressView(value: pr.fraction).tint(.black.opacity(0.6)).environment(\.layoutDirection, .leftToRight)
@@ -444,28 +976,60 @@ struct WatchItemView: View {
                 }
                 .buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
                 .disabled(pr.streamURL.isEmpty && best == nil)
-                Button { if let best { play(best, from: 0) } } label: { Label("من البداية", systemImage: "backward.end.fill").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered).disabled(best == nil)
-            } else {
-                Button { if let best { play(best, from: 0) } } label: {
+            } else if local == nil {
+                Button { start(from: 0) } label: {
                     HStack {
                         if streams == nil { ProgressView().tint(.black) } else { Image(systemName: "play.fill") }
-                        Text(streams == nil ? "أجهّز الروابط…" : best == nil ? "ما فيه رابط يشتغل" : "شغّل · \(quality(best!))")
+                        Text(playLabel(best))
                     }.font(Theme.font(16, .bold)).frame(maxWidth: .infinity).padding(.vertical, 12)
                 }
                 .buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black).disabled(best == nil)
             }
+            HStack(spacing: 10) {
+                if resumable { smallButton("من البداية", "backward.end.fill") { start(from: 0) }.disabled(best == nil) }
+                smallButton(queue.contains(item) ? "في القائمة" : "قائمة الليلة", queue.contains(item) ? "checkmark" : "plus") { Haptic.tap(); queue.toggle(item) }
+                downloadButton(best)
+            }
         }
+    }
+    func playLabel(_ best: AddonStream?) -> String {
+        guard let streams else { return "أجهّز الروابط…" }
+        guard let best else { return streams.isEmpty ? "ما فيه روابط" : "ما فيه رابط يشتغل" }
+        return "شغّل · " + quality(best)
+    }
+    func bigButton(_ t: String, _ icon: String, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) { Label(t, systemImage: icon).font(Theme.font(15, .bold)).frame(maxWidth: .infinity).padding(.vertical, 12) }
+            .buttonStyle(.borderedProminent).tint(Theme.ok).foregroundStyle(.black)
+    }
+    func smallButton(_ t: String, _ icon: String, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) { Label(t, systemImage: icon).font(Theme.font(12.5, .semibold)).lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 6) }.buttonStyle(.bordered).tint(.white)
+    }
+    @ViewBuilder func downloadButton(_ best: AddonStream?) -> some View {
+        if let d = dls.entry(item.key) {
+            if d.state == 0 { smallButton("\(Int(d.progress * 100))%", "arrow.down.circle") {}.disabled(true) }
+            else if d.state == 1 { smallButton("محمّل", "checkmark.circle") {}.disabled(true) }
+            else { smallButton("أعد التحميل", "arrow.clockwise") { download(best) }.disabled(best == nil) }
+        } else {
+            smallButton("تحميل", "arrow.down.to.line") { download(best) }.disabled(best == nil)
+        }
+    }
+    func download(_ s: AddonStream?) {
+        guard let s, s.playable else { return }
+        let fe = (s.filename as NSString).pathExtension
+        let ext = fe.isEmpty ? (URL(string: s.url)?.pathExtension ?? "") : fe
+        dls.start(item, url: s.url, headers: s.headers, ext: (1...4).contains(ext.count) ? ext.lowercased() : "mp4")
+        Haptic.success()
     }
 
     @ViewBuilder func libraryCard(_ g: FavCore.WorkGroup?, _ pr: WatchProgress?) -> some View {
         let seen = g?.seen == true || pr?.done == true
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: g == nil ? "tray.and.arrow.down" : "books.vertical").foregroundStyle(Theme.gold)
-                Text(g == nil ? "مو في مكتبتك — بينضاف لأعمالها لما تخلصه" : "في مكتبتك").font(Theme.font(13, .semibold))
+                Image(systemName: g == nil ? "tray.and.arrow.down" : "books.vertical.fill").foregroundStyle(Theme.gold)
+                Text(g == nil ? "مو في مكتبتك" : "في مكتبتك").font(Theme.font(13.5, .semibold))
                 Spacer()
                 if let g { NavigationLink(value: Route.work(g.key)) { Text("صفحة العمل").font(Theme.font(12)) } }
+                else { Button("أضفه للمشاهدة") { Task { await WatchLink.addNew(item, model, seen: false) } }.font(Theme.font(12, .semibold)) }
             }
             HStack {
                 Button {
@@ -476,8 +1040,64 @@ struct WatchItemView: View {
                 Spacer()
                 RateStars(value: g?.r ?? 0) { v in Haptic.success(); hist.markDone(item); WatchLink.rate(item, model, v) }
             }
+            if let g {
+                let tags = workTags(g)
+                if !tags.isEmpty { Text(tags.map { "#\($0)" }.joined(separator: " ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold) }
+                if g.r > 0, let avg = herAverage(g) { Text(String(format: "تقييمك %d★ · متوسط تقييماتك لأعمالها %.1f★", g.r, avg)).font(Theme.font(11)).foregroundStyle(Theme.muted) }
+            } else {
+                Text("لمن تخلصه بينضاف لأعمالها لحاله — وأحاول أجيب بياناته الرسمية (العنوان والاستديو والصورة).").font(Theme.font(11)).foregroundStyle(Theme.muted)
+            }
         }
-        .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+    func workTags(_ g: FavCore.WorkGroup) -> [String] {
+        guard let r = g.refs.first, let p = model.performers.first(where: { $0.id == r.performerId }) else { return [] }
+        let ws = p.works
+        guard r.index < ws.count else { return [] }
+        return (ws[r.index]["wt"]?.array ?? []).compactMap(\.string)
+    }
+    func herAverage(_ g: FavCore.WorkGroup) -> Double? {
+        guard let pid = g.who.first?.id, let l = index.snap?.worksBy[pid] else { return nil }
+        let rs = l.filter { $0.r > 0 }.map { Double($0.r) }
+        return rs.count >= 3 ? rs.reduce(0, +) / Double(rs.count) : nil
+    }
+
+    @ViewBuilder var moments: some View {
+        let ms = momentsTick >= 0 ? WatchMoments.list(item.key, model) : []
+        if !ms.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("لحظاتك").font(Theme.font(15, .bold))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(ms, id: \.self) { t in
+                            Button { start(from: t) } label: { Label(fmtTime(t), systemImage: "mappin").font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule()) }
+                                .buttonStyle(.plain)
+                                .contextMenu { Button(role: .destructive) { WatchMoments.remove(item.key, t, model); momentsTick += 1 } label: { Label("احذف اللحظة", systemImage: "trash") } }
+                        }
+                    }
+                }
+            }.padding(.horizontal, 16)
+        }
+    }
+
+    // ممثلات في العمل مو في مكتبتك
+    @ViewBuilder var missingCast: some View {
+        let lib = Set(model.performers.map { normTitle($0.name) })
+        let miss = Array(cast.filter { !lib.contains(normTitle($0)) && normTitle($0).split(separator: " ").count >= 2 }.prefix(6))
+        if !miss.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("معها في العمل (مو في مكتبتك)").font(Theme.font(13.5, .semibold))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(miss, id: \.self) { n in
+                            NavigationLink(value: Route.sources(n)) {
+                                Label(n, systemImage: "person.badge.plus").font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }.padding(.horizontal, 16)
+        }
     }
 
     var streamsSection: some View {
@@ -487,7 +1107,7 @@ struct WatchItemView: View {
                     Text("اختر رابط" + (streams.map { " (\($0.count))" } ?? "")).font(Theme.font(15, .bold))
                     Spacer()
                     Image(systemName: showStreams ? "chevron.up" : "chevron.down")
-                }
+                }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             if showStreams, let streams {
                 if streams.isEmpty { Text("لا روابط من إضافاتك لهذا العمل").foregroundStyle(Theme.muted) }
@@ -495,59 +1115,54 @@ struct WatchItemView: View {
                     StreamRow(s: s, addon: addonNames[s.addon] ?? "") { play(s, from: 0) } native: { play(s, from: 0, native: true) }
                     Divider()
                 }
+                Button { Task { self.streams = nil; self.streams = await WatchFeed.shared.streams(item, store, force: true) } } label: { Label("حدّث الروابط", systemImage: "arrow.clockwise") }.font(Theme.font(12.5))
             }
         }
-        .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
     func quality(_ s: AddonStream) -> String {
-        [s.resolution >= 2160 ? "4K" : s.resolution > 0 ? "\(s.resolution)p" : "", s.bytes > 0 ? ByteCountFormatter.string(fromByteCount: s.bytes, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        [s.resolution >= 2160 ? "4K" : s.resolution > 0 ? "\(s.resolution)p" : "", s.bytes > 0 ? ByteCountFormatter.string(fromByteCount: s.bytes, countStyle: .file) : "", s.cached ? "⚡" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    func resume(_ pr: WatchProgress, _ best: AddonStream?) {
-        if !pr.streamURL.isEmpty { playing = PlayItem(url: pr.streamURL, title: item.title, headers: pr.headers, start: pr.pos, watch: item) }
-        else if let best { play(best, from: pr.pos) }
+    func resume(_ pr: WatchProgress) {
+        let alts = (streams ?? []).filter(\.playable)
+        if !pr.streamURL.isEmpty { playing = PlayItem(url: pr.streamURL, title: item.title, headers: pr.headers, start: pr.pos, watch: item, alts: alts) }
+        else { start(from: pr.pos) }
     }
-
+    func start(from: Double) {
+        guard let s = streams, let p = playItem(item, s, from: from) else { return }
+        playing = p
+    }
     func play(_ s: AddonStream, from: Double, native: Bool = false) {
         if !s.playable, let u = URL(string: s.externalUrl) { UIApplication.shared.open(u); return }
-        playing = PlayItem(url: s.url, title: item.title, headers: s.headers, start: from, watch: item, native: native)
+        let rest = (streams ?? []).filter { $0.playable && $0.url != s.url }
+        playing = PlayItem(url: s.url, title: item.title, headers: s.headers, start: from, watch: item, native: native, addon: s.addon, alts: Array(rest.prefix(8)))
     }
 
     func load() async {
-        await store.refresh()
+        await index.refresh(model)
         for e in store.enabled { addonNames[e.id] = store.name(e) }
         desc = item.metas.first { !$0.description.isEmpty }?.description ?? ""
-        var all: [AddonStream] = []
-        await withTaskGroup(of: [AddonStream].self) { g in
-            for m in item.metas {
-                for e in store.enabled where store.manifests[e.id]?.supports("stream", type: m.type, id: m.id) ?? false {
-                    g.addTask { ((try? await AddonClient.json(addonStreamURL(e.base, type: m.type, id: m.id)))?["streams"]?.array ?? []).compactMap { AddonStream($0, addon: e.id) } }
-                }
-            }
-            for await l in g { all += l; streams = dedupStreams(all) }
+        cast = Array(Set(item.metas.flatMap(\.cast)))
+        // استكمال فوري بالرابط المحفوظ (بدون انتظار)
+        if autoplay, !didAuto, let pr = hist.entry(item.key), !pr.done, pr.pos >= 20, !pr.streamURL.isEmpty {
+            didAuto = true
+            playing = PlayItem(url: pr.streamURL, title: item.title, headers: pr.headers, start: pr.pos, watch: item)
         }
-        streams = dedupStreams(all)
-        if desc.isEmpty, let m = item.metas.first,
+        let s = await WatchFeed.shared.streams(item, store)
+        streams = s
+        if !didAuto, autoplay || startAt != nil {
+            didAuto = true
+            let from = startAt ?? hist.entry(item.key).map { $0.done ? 0 : $0.pos } ?? 0
+            if let p = playItem(item, s, from: from) { playing = p }
+        }
+        if desc.isEmpty || cast.isEmpty, let m = item.metas.first,
            let e = store.enabled.first(where: { store.manifests[$0.id]?.supports("meta", type: m.type, id: m.id) == true }),
-           let d = try? await AddonClient.json(addonMetaURL(e.base, type: m.type, id: m.id)), let mm = d["meta"].flatMap(AddonMeta.init) { desc = mm.description }
-    }
-    func dedupStreams(_ l: [AddonStream]) -> [AddonStream] {
-        var seen = Set<String>()
-        return rankStreams(l).filter { seen.insert($0.url.isEmpty ? $0.id : $0.url).inserted }
-    }
-}
-
-struct RateStars: View {
-    let value: Int
-    let set: (Int) -> Void
-    var size: CGFloat = 22
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(1...5, id: \.self) { i in
-                Button { set(i) } label: { Image(systemName: i <= value ? "star.fill" : "star").font(.system(size: size)).foregroundStyle(Theme.gold) }.buttonStyle(.plain)
-            }
-        }.environment(\.layoutDirection, .leftToRight)
+           let d = try? await AddonClient.json(addonMetaURL(e.base, type: m.type, id: m.id)), let mm = d["meta"].flatMap(AddonMeta.init) {
+            if desc.isEmpty { desc = mm.description }
+            if cast.isEmpty { cast = mm.cast }
+        }
     }
 }
 
@@ -563,11 +1178,12 @@ struct StreamRow: View {
                     Text(s.resolution >= 2160 ? "4K" : s.resolution > 0 ? "\(s.resolution)p" : "—").font(Theme.font(12, .bold))
                         .padding(.horizontal, 7).padding(.vertical, 3).background((s.resolution >= 1080 ? Theme.gold : Theme.muted).opacity(0.2), in: Capsule())
                     if s.cached { Image(systemName: "bolt.fill").font(.system(size: 11)).foregroundStyle(Theme.ok) }
+                    else if s.notCached { Image(systemName: "hourglass").font(.system(size: 11)).foregroundStyle(Theme.copper) }
                 }.frame(width: 48)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(s.name.replacingOccurrences(of: "\n", with: " ")).font(Theme.font(13, .semibold)).lineLimit(2)
                     if !s.title.isEmpty { Text(s.title).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(3) }
-                    Text([addon, s.bytes > 0 ? ByteCountFormatter.string(fromByteCount: s.bytes, countStyle: .file) : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([addon, s.bytes > 0 ? ByteCountFormatter.string(fromByteCount: s.bytes, countStyle: .file) : "", s.notCached ? "يحتاج تنزيل على الديبريد" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(Theme.font(10.5)).foregroundStyle(Theme.muted.opacity(0.85))
                 }
                 Spacer(minLength: 0)
@@ -582,108 +1198,93 @@ struct StreamRow: View {
     }
 }
 
-// MARK: المشغّل (VLC — كل الصيغ) مع تتبع التقدم والتقييم عند النهاية
+// MARK: التحميلات
 
-struct VLCPlayerView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(AppModel.self) private var model
-    let play: PlayItem
-    @State private var c = VLCController()
-    @State private var controls = true
-    @State private var scrub: Double?
-    @State private var hide: Task<Void, Never>?
-    @State private var finished = false
-    @State private var rating = false
-    let ticker = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
-
+struct WatchDownloadsView: View {
+    @State private var dls = WatchDownloads.shared
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            VLCSurface(c: c, item: play, from: play.start).ignoresSafeArea()
-            Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation { controls.toggle() }; autoHide() }
-            if c.buffering && !c.failed && !rating { ProgressView().tint(.white).scaleEffect(1.4) }
-            if c.failed && !rating {
-                VStack(spacing: 10) {
-                    Text("تعذّر تشغيل الرابط").font(Theme.font(15, .bold)).foregroundStyle(.white)
-                    Text("يمكن الرابط انتهى أو مو جاهز على الديبريد — ارجع واختر رابط ثاني من «اختر رابط».").font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
-                    Button("رجوع") { dismiss() }.buttonStyle(.borderedProminent).tint(Theme.gold)
-                }.padding(30)
-            }
-            if controls && !c.failed && !rating { overlay.transition(.opacity) }
-            if rating { rateCard.transition(.opacity) }
-        }
-        .statusBarHidden(!controls)
-        .persistentSystemOverlays(.hidden)
-        .onAppear {
-            Orientation.allow(.allButUpsideDown); autoHide()
-            if let w = play.watch, WatchHistory.shared.entry(w.key)?.done == true { WatchHistory.shared.markDone(w, false) }
-        }
-        .onReceive(ticker) { _ in save(); checkFinish() }
-        .onChange(of: c.ended) { _, e in if e { checkFinish(force: true); if play.watch != nil { withAnimation { rating = true } } } }
-        .onDisappear { save(); c.stop(); Orientation.allow(.portrait) }
-    }
-
-    func save() {
-        guard let w = play.watch, !finished, c.time > 5 else { return }
-        WatchHistory.shared.progress(w, pos: c.time, len: c.length, stream: play)
-    }
-    /// وصلت 90% (أو انتهى) ⇒ تُسجَّل «شاهدته» في المكتبة مرة واحدة.
-    func checkFinish(force: Bool = false) {
-        guard let w = play.watch, !finished else { return }
-        if force || (c.length > 120 && c.time / c.length >= 0.9) {
-            finished = true
-            WatchHistory.shared.markDone(w)
-            WatchLink.markSeen(w, model)
-        }
-    }
-    func close() {
-        if finished && play.watch != nil && !rating { c.player.pause(); withAnimation { rating = true } } else { dismiss() }
-    }
-
-    var rateCard: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "checkmark.seal.fill").font(.system(size: 40)).foregroundStyle(Theme.ok)
-            Text("خلصته! سجّلته «شاهدته» في مكتبتك").font(Theme.font(15, .bold)).multilineTextAlignment(.center)
-            Text(play.title).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center)
-            Text("كم تعطيه؟").font(Theme.font(13, .semibold))
-            RateStars(value: 0, set: { v in
-                if let w = play.watch { WatchLink.rate(w, model, v) }
-                Haptic.success(); dismiss()
-            }, size: 34)
-            Button("بعدين") { dismiss() }.font(Theme.font(13)).foregroundStyle(.white.opacity(0.75))
-        }
-        .foregroundStyle(.white).padding(26).frame(maxWidth: 340)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
-        .environment(\.colorScheme, .dark)
-    }
-
-    var overlay: some View {
-        VStack {
-            HStack(spacing: 12) {
-                Button { close() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
-                Text(play.title).font(Theme.font(14, .semibold)).lineLimit(1)
-                Spacer()
-                if !c.audio.isEmpty || !c.subs.isEmpty {
-                    Menu {
-                        if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.player.currentAudioTrackIndex = a.0 } } } }
-                        if !c.subs.isEmpty { Section("الترجمة") { ForEach(c.subs, id: \.0) { s in Button(s.1) { c.player.currentVideoSubTitleIndex = s.0 } } } }
-                    } label: { Image(systemName: "captions.bubble").font(.system(size: 16)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
+        List {
+            Section { Text("المحمّل: \(ByteCountFormatter.string(fromByteCount: dls.usedBytes, countStyle: .file))").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+            ForEach(dls.list) { d in
+                NavigationLink { WatchItemView(item: d.item).themedScreen() } label: {
+                    HStack(spacing: 12) {
+                        PhotoView(ref: d.item.poster, trusted: true).frame(width: 96, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(d.item.title).font(Theme.font(13, .semibold)).lineLimit(2)
+                            if d.state == 0 { ProgressView(value: d.progress).tint(Theme.gold).environment(\.layoutDirection, .leftToRight) }
+                            else { Text(d.state == 1 ? ByteCountFormatter.string(fromByteCount: d.bytes, countStyle: .file) : "فشل التحميل").font(Theme.font(11)).foregroundStyle(d.state == 1 ? Theme.muted : Theme.rose) }
+                        }
+                    }
                 }
-            }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
-            Spacer()
-            HStack(spacing: 44) {
-                Button { c.seek(c.time - 10); autoHide() } label: { Image(systemName: "gobackward.10").font(.system(size: 26)) }
-                Button { c.toggle(); autoHide() } label: { Image(systemName: c.playing ? "pause.fill" : "play.fill").font(.system(size: 36)) }
-                Button { c.seek(c.time + 10); autoHide() } label: { Image(systemName: "goforward.10").font(.system(size: 26)) }
-            }.foregroundStyle(.white).environment(\.layoutDirection, .leftToRight)
-            Spacer()
-            VStack(spacing: 4) {
-                Slider(value: Binding(get: { scrub ?? c.time }, set: { scrub = $0 }), in: 0...max(1, c.length)) { on in if !on, let s = scrub { c.seek(s); scrub = nil; autoHide() } }
-                    .tint(Theme.gold)
-                HStack { Text(fmtTime(scrub ?? c.time)); Spacer(); Text(c.length > 0 ? "-" + fmtTime(c.length - (scrub ?? c.time)) : "") }.font(Theme.font(11.5)).foregroundStyle(.white.opacity(0.8))
-            }.environment(\.layoutDirection, .leftToRight).padding(.horizontal, 18).padding(.bottom, 14)
+                .swipeActions { Button("حذف", role: .destructive) { dls.delete(d.item.key) } }
+            }
         }
-        .background(LinearGradient(colors: [.black.opacity(0.6), .clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
+        .navigationTitle("التحميلات")
     }
-    func autoHide() { hide?.cancel(); hide = Task { try? await Task.sleep(nanoseconds: 4_000_000_000); if !Task.isCancelled, c.playing { withAnimation { controls = false } } } }
+}
+
+// MARK: الإحصائيات
+
+@MainActor struct WatchStatsData {
+    var days: [String: Double] = [:]
+    var perf: [String: Double] = [:]
+    var done: [String: Double] = [:]
+    init(_ m: AppModel) {
+        let o = m.store.kv("watch_stats")?.object ?? [:]
+        days = (o["d"]?.object ?? [:]).compactMapValues(\.number)
+        perf = (o["p"]?.object ?? [:]).compactMapValues(\.number)
+        done = (o["n"]?.object ?? [:]).compactMapValues(\.number)
+    }
+    func since(_ n: Int) -> String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f.string(from: Date().addingTimeInterval(-Double(n) * 86400)) }
+    var weekSecs: Double { let s = since(6); return days.filter { $0.key >= s }.values.reduce(0, +) }
+    var weekDone: Int { let s = since(6); return Int(done.filter { $0.key >= s }.values.reduce(0, +)) }
+    func month(_ prefix: String) -> (secs: Double, done: Int) { (days.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +), Int(done.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +))) }
+    func hours(_ s: Double) -> String { s >= 3600 ? String(format: "%.1f س", s / 3600) : "\(Int(s / 60)) د" }
+}
+
+struct WatchStatsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var hist = WatchHistory.shared
+    var body: some View {
+        let st = WatchStatsData(model)
+        let thisMonth = String(todayStr().prefix(7))
+        let m = st.month(thisMonth)
+        let top: [(Performer, Double)] = st.perf.sorted { $0.value > $1.value }.prefix(8).compactMap { kv in model.performers.first { $0.id == kv.key }.map { ($0, kv.value) } }
+        let last14 = (0..<14).reversed().map { st.since($0) }
+        let maxDay = max(1, last14.map { st.days[$0] ?? 0 }.max() ?? 1)
+        let monthStart = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: Date()))?.timeIntervalSince1970 ?? 0
+        let rated: [(WatchItem, Int)] = hist.finished.filter { $0.updated >= monthStart }.compactMap { e in WatchIndex.shared.work(e.item.workKey).map { (e.item, $0.r) } }.filter { $0.1 > 0 }
+        let bestThisMonth = rated.max { $0.1 < $1.1 }
+        List {
+            Section("ملخص هالشهر") {
+                HStack { stat(st.hours(m.secs), "وقت المشاهدة"); stat("\(m.done)", "عمل خلصته"); stat(st.hours(st.weekSecs), "هالأسبوع") }
+                if let p = top.first { Label("أكثر ممثلة شفت لها: \(p.0.name) (\(st.hours(p.1)))", systemImage: "crown.fill").font(Theme.font(13)) }
+                if let b = bestThisMonth { Label("أعلى تقييم: \(b.0.title) (\(b.1)★)", systemImage: "star.fill").font(Theme.font(13)).lineLimit(2) }
+            }
+            Section("آخر 14 يوم") {
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(last14, id: \.self) { d in
+                        VStack(spacing: 3) {
+                            RoundedRectangle(cornerRadius: 3).fill((st.days[d] ?? 0) > 0 ? Theme.gold : Theme.line)
+                                .frame(height: max(4, 90 * (st.days[d] ?? 0) / maxDay))
+                            Text(String(d.suffix(2))).font(Theme.font(9)).foregroundStyle(Theme.muted)
+                        }.frame(maxWidth: .infinity)
+                    }
+                }.frame(height: 110).environment(\.layoutDirection, .leftToRight)
+            }
+            if !top.isEmpty {
+                Section("أكثر ممثلات شفت لهن") {
+                    ForEach(top, id: \.0.id) { row in
+                        NavigationLink(value: Route.watchPerformer(row.0.id)) {
+                            HStack { Avatar(p: row.0, size: 34).clipShape(Circle()); Text(row.0.name); Spacer(); Text(st.hours(row.1)).foregroundStyle(Theme.muted) }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("إحصائيات المشاهدة")
+    }
+    func stat(_ v: String, _ l: String) -> some View {
+        VStack(spacing: 2) { Text(v).font(Theme.font(17, .bold)).foregroundStyle(Theme.gold); Text(l).font(Theme.font(10.5)).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity)
+    }
 }

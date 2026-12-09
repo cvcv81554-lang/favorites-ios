@@ -98,6 +98,10 @@ struct WorkRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(g.t).font(Theme.font(14.5, .semibold)).lineLimit(2)
                 Text(meta).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                if let a = WatchAvail.shared.label(g.key) {
+                    Label("متاح \(a == "متاح" ? "" : a)", systemImage: "play.fill").font(Theme.font(10, .bold)).padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Theme.ok.opacity(0.18), in: Capsule()).foregroundStyle(Theme.ok).lineLimit(1)
+                }
                 if let ft = model.derived.today.firstTime[g.key]?.first {
                     Text("جديد عليها · #\(ft.tag)").font(Theme.font(10.5, .semibold)).padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Theme.gold.opacity(0.18), in: Capsule()).foregroundStyle(Theme.gold).lineLimit(1)

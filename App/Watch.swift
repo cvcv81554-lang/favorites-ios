@@ -2,7 +2,6 @@ import SwiftUI
 import AVKit
 import CryptoKit
 import UniformTypeIdentifiers
-import VLCKitSPM
 import FavCore
 
 // قسم «المشاهدة»: نفس إضافات Stremio التي تستخدمها في Nuvio (ملفك VKTE)، داخل التطبيق.
@@ -81,6 +80,15 @@ enum AddonClient {
     static func metas(_ url: String) async -> [AddonMeta] {
         ((try? await json(url))?["metas"]?.array ?? []).compactMap(AddonMeta.init)
     }
+    struct Timed: Sendable { let addon: String; let ok: Bool; let ms: Double; let metas: [AddonMeta] }
+    /// نفس [metas] مع قياس الوقت والنجاح (لصحة الإضافات).
+    static func timedMetas(_ addon: String, _ url: String) async -> Timed {
+        let t0 = Date()
+        do {
+            let v = try await json(url)
+            return Timed(addon: addon, ok: true, ms: Date().timeIntervalSince(t0) * 1000, metas: (v["metas"]?.array ?? []).compactMap(AddonMeta.init))
+        } catch { return Timed(addon: addon, ok: false, ms: 0, metas: []) }
+    }
 }
 
 // MARK: إدارة الإضافات
@@ -91,6 +99,20 @@ struct AddonsManagerView: View {
     @State private var paste = ""
     @State private var importing = false
     @State private var msg = ""
+    @AppStorage("watch_maxres") private var maxRes = 0
+    @AppStorage("watch_maxgb") private var maxGB = 0
+    @AppStorage("watch_cached") private var cachedFirst = true
+    @AppStorage("watch_autonext") private var autoNext = true
+    @AppStorage("watch_incog") private var incognito = false
+    func healthLine(_ e: AddonEntry) -> String {
+        var parts = ["\(e.host) · \(store.manifests[e.id]?.catalogs.count ?? 0) كتالوج"]
+        if let h = AddonHealth.shared.h[e.id] {
+            if h.ms > 0 { parts.append(String(format: "%.1f ث", h.ms / 1000)) }
+            if h.playOK + h.playFail > 0 { parts.append("تشغيل \(h.playOK)/\(h.playOK + h.playFail)") }
+            if h.streak >= 5 { parts.append("ما ترد") }
+        }
+        return parts.joined(separator: " · ")
+    }
     var body: some View {
         List {
             Section {
@@ -104,11 +126,13 @@ struct AddonsManagerView: View {
             Section("إضافاتك (\(store.entries.count))") {
                 ForEach(store.entries) { e in
                     HStack(spacing: 10) {
-                        if let l = store.manifests[e.id]?.logo, !l.isEmpty { PhotoView(ref: l).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: 7)) }
+                        let hs = AddonHealth.shared.state(e.id)
+                        Circle().fill(hs == 2 ? Theme.rose : hs == 1 ? Theme.copper : Theme.ok).frame(width: 8, height: 8)
+                        if let l = store.manifests[e.id]?.logo, !l.isEmpty { PhotoView(ref: httpsRef(l), trusted: true).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: 7)) }
                         else { Image(systemName: "puzzlepiece.extension").frame(width: 30, height: 30) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.name(e)).font(Theme.font(14, .semibold)).lineLimit(1)
-                            Text(store.errors[e.id] ?? "\(e.host) · \(store.manifests[e.id]?.catalogs.count ?? 0) كتالوج").font(Theme.font(11)).foregroundStyle(store.errors[e.id] == nil ? Theme.muted : Theme.rose).lineLimit(1)
+                            Text(store.errors[e.id] ?? healthLine(e)).font(Theme.font(11)).foregroundStyle(store.errors[e.id] == nil ? Theme.muted : Theme.rose).lineLimit(1)
                         }
                         Spacer()
                         Toggle("", isOn: Binding(get: { e.on }, set: { _ in store.toggle(e) })).labelsHidden()
@@ -117,6 +141,13 @@ struct AddonsManagerView: View {
                 }.onMove { store.move($0, $1) }
             }
             Section { Button { Task { await store.refresh(force: true) } } label: { HStack { Label("حدّث الإضافات", systemImage: "arrow.clockwise"); if store.loading { Spacer(); ProgressView() } } } }
+            Section {
+                Picker("أعلى جودة", selection: $maxRes) { Text("تلقائي").tag(0); Text("4K").tag(2160); Text("1080p").tag(1080); Text("720p").tag(720) }
+                Picker("أقصى حجم", selection: $maxGB) { Text("بلا حد").tag(0); Text("2 GB").tag(2); Text("5 GB").tag(5); Text("10 GB").tag(10); Text("20 GB").tag(20) }
+                Toggle("الجاهز على الديبريد أولًا", isOn: $cachedFirst)
+                Toggle("شغّل التالي تلقائيًا", isOn: $autoNext)
+                Toggle("الوضع الخفي (ما يتسجل شي)", isOn: $incognito)
+            } header: { Text("التشغيل") } footer: { Text("الروابط تترتب حسب هذي الاختيارات، ولو رابط ما اشتغل يجرب اللي بعده لحاله. النقطة الخضراء/البرتقالية/الحمراء جنب الإضافة = صحتها.").font(Theme.font(11)) }
         }
         .navigationTitle("الإضافات")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("تم") { dismiss() } }; ToolbarItem(placement: .primaryAction) { EditButton() } }
@@ -129,60 +160,4 @@ struct AddonsManagerView: View {
             Task { await store.refresh() }
         }
     }
-}
-
-// MARK: مشغّل VLC (MKV وكل الصيغ)
-
-@MainActor @Observable final class VLCController: NSObject {
-    let player = VLCMediaPlayer()
-    var time: Double = 0
-    var length: Double = 0
-    var playing = false
-    var buffering = true
-    var failed = false
-    var ended = false
-    var audio: [(Int32, String)] = []
-    var subs: [(Int32, String)] = []
-    private var timer: Timer?
-    func start(_ item: PlayItem, in view: UIView, from: Double) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        guard let u = URL(string: item.url) else { failed = true; return }
-        let media = VLCMedia(url: u)
-        media.addOption(":network-caching=3000")
-        if let ua = item.headers["User-Agent"] ?? item.headers["user-agent"] { media.addOption(":http-user-agent=\(ua)") }
-        if let rf = item.headers["Referer"] ?? item.headers["referer"] { media.addOption(":http-referrer=\(rf)") }
-        player.drawable = view
-        player.media = media
-        player.play()
-        if from > 10 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.player.time = VLCTime(int: Int32(from * 1000)) } }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
-    }
-    func tick() {
-        time = Double(player.time.intValue) / 1000
-        length = Double(player.media?.length.intValue ?? 0) / 1000
-        playing = player.isPlaying
-        buffering = player.state == .buffering || player.state == .opening
-        if player.state == .error { failed = true }
-        if player.state == .ended || (player.state == .stopped && length > 60 && time > length - 8) { ended = true }
-        if audio.isEmpty, let names = player.audioTrackNames as? [String], let idx = player.audioTrackIndexes as? [NSNumber], names.count > 1 {
-            audio = zip(idx.map(\.int32Value), names).map { ($0, $1) }
-        }
-        if subs.isEmpty, let names = player.videoSubTitlesNames as? [String], let idx = player.videoSubTitlesIndexes as? [NSNumber], names.count > 1 {
-            subs = zip(idx.map(\.int32Value), names).map { ($0, $1) }
-        }
-    }
-    func toggle() { player.isPlaying ? player.pause() : player.play() }
-    func seek(_ s: Double) { player.time = VLCTime(int: Int32(max(0, s) * 1000)) }
-    func stop() { timer?.invalidate(); timer = nil; player.stop(); player.drawable = nil }
-}
-
-struct VLCSurface: UIViewRepresentable {
-    let c: VLCController; let item: PlayItem; let from: Double
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView(); v.backgroundColor = .black
-        Task { @MainActor in c.start(item, in: v, from: from) }
-        return v
-    }
-    func updateUIView(_ v: UIView, context: Context) {}
 }

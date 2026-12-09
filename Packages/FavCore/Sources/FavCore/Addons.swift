@@ -157,7 +157,16 @@ public struct AddonStream: Sendable, Hashable, Identifiable {
     /// «جاهز» على الديبريد (نصوص الإضافات الشائعة: ⚡ / [RD+] / Instant / Cached).
     public var cached: Bool {
         let s = name + " " + title
-        return s.contains("⚡") || s.contains("RD+") || s.contains("[RD]") || s.lowercased().contains("instant") || s.lowercased().contains("cached") || s.contains("✅")
+        let l = s.lowercased()
+        if l.contains("uncached") || l.contains("not cached") { return false }
+        return s.contains("⚡") || s.contains("RD+") || s.contains("[RD]") || l.contains("instant") || l.contains("cached") || s.contains("✅")
+    }
+    /// يحتاج تنزيل على الديبريد أولًا (الإضافة تعطي فيديو «Caching on your debrid» بدل العمل).
+    public var notCached: Bool {
+        if cached { return false }
+        let s = (name + " " + title).lowercased()
+        for k in ["download", "⬇", "⏬", "⏳", "uncached", "not cached", "[rd-]", "rd-dl"] where s.contains(k) { return true }
+        return false
     }
     /// صيغة يشغّلها مشغّل iOS الأصلي مباشرة (وإلا: مشغّل VLC).
     public var nativePlayable: Bool {
@@ -191,4 +200,37 @@ public func parseAddonImport(_ text: String) -> [(url: String, on: Bool)] {
         if !out.isEmpty { return out.filter { $0.url.contains("manifest.json") || $0.url.hasPrefix("http") } }
     }
     return text.components(separatedBy: .whitespacesAndNewlines).filter { $0.hasPrefix("http") && $0.contains("manifest.json") }.map { ($0, true) }
+}
+
+/// ترتيب الروابط حسب تفضيلاتك: أعلى جودة مسموحة، حجم أقل من الحد، الجاهز على الديبريد أولًا،
+/// ثم الإضافة الأنجح سابقًا ([addonScore] من 0 إلى 1)، ثم الترتيب العادي.
+public func smartOrder(_ s: [AddonStream], maxRes: Int = 0, maxBytes: Int64 = 0, cachedFirst: Bool = true, addonScore: [String: Double] = [:]) -> [AddonStream] {
+    let cap = maxRes > 0 ? maxRes : 100_000
+    func fits(_ x: AddonStream) -> Bool { (maxBytes <= 0 || x.bytes == 0 || x.bytes <= maxBytes) && x.resolution <= cap }
+    return rankStreams(s, maxRes: cap).enumerated().sorted { a, b in
+        let x = a.element, y = b.element
+        if x.playable != y.playable { return x.playable }
+        if fits(x) != fits(y) { return fits(x) }
+        if x.notCached != y.notCached { return !x.notCached }
+        if cachedFirst, x.cached != y.cached { return x.cached }
+        let rx = x.resolution > cap ? 0 : x.resolution, ry = y.resolution > cap ? 0 : y.resolution
+        if rx != ry { return rx > ry }
+        let sx = addonScore[x.addon] ?? 0.5, sy = addonScore[y.addon] ?? 0.5
+        if abs(sx - sy) > 0.15 { return sx > sy }
+        return a.offset < b.offset
+    }.map(\.element)
+}
+
+/// توزيع الطلبات على عدد محدود بنفس الوقت (حتى لا تعلق الواجهة ولا يُغرق الشبكة).
+public func boundedMap<T: Sendable, R: Sendable>(_ xs: [T], limit: Int, _ f: @escaping @Sendable (T) async -> R) async -> [R] {
+    await withTaskGroup(of: R.self) { g in
+        var it = xs.makeIterator()
+        var out: [R] = []
+        for _ in 0..<max(1, limit) { if let x = it.next() { g.addTask { await f(x) } } }
+        while let r = await g.next() {
+            out.append(r)
+            if let x = it.next() { g.addTask { await f(x) } }
+        }
+        return out
+    }
 }
