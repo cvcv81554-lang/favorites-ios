@@ -30,6 +30,39 @@ func playItem(_ item: WatchItem, _ streams: [AddonStream], from: Double) -> Play
     return PlayItem(url: first.url, title: item.title, headers: first.headers, start: from, watch: item, addon: first.addon, alts: Array(ok.dropFirst().prefix(8)))
 }
 
+/// يتأكد إن الرابط فيه العمل فعلًا قبل التشغيل: بعض الإضافات لمن يكون التورنت مو جاهز على الديبريد
+/// ترجع فيديو قصير «Caching on your debrid» بدل العمل — نعرفه من حجمه الصغير.
+enum StreamProbe {
+    enum Result { case ok(String), notReady, failed }
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 20; c.timeoutIntervalForResource = 25
+        return URLSession(configuration: c)
+    }()
+    static func check(_ url: String, headers: [String: String]) async -> Result {
+        guard !url.hasPrefix("file:"), let u = URL(string: url) else { return .ok(url) }
+        var r = URLRequest(url: u)
+        r.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        // نقرأ الرؤوس بس (لو السيرفر تجاهل Range ما ننزل الملف كامل)
+        guard let res = try? await session.bytes(for: r) else { return .failed }
+        res.0.task.cancel()
+        guard let h = res.1 as? HTTPURLResponse else { return .failed }
+        let final = h.url?.absoluteString ?? url
+        if h.statusCode >= 400 { return .failed }
+        let type = (h.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        if type.contains("text/html") || type.contains("json") { return .failed }
+        var total: Int64 = 0
+        if let cr = h.value(forHTTPHeaderField: "Content-Range"), let n = cr.split(separator: "/").last.flatMap({ Int64($0) }) { total = n }
+        else if h.statusCode == 200, h.expectedContentLength > 0 { total = h.expectedContentLength }
+        let low = final.lowercased()
+        if low.contains("caching") || low.contains("placeholder") || low.contains("not_cached") || low.contains("notcached") { return .notReady }
+        // عمل كامل أكبر بكثير من 40MB؛ الأصغر = شاشة الانتظار
+        if total > 0 && total < 40_000_000 { return .notReady }
+        return .ok(final)
+    }
+}
+
 // MARK: المتحكم
 
 @MainActor @Observable final class VLCController: NSObject {
@@ -143,6 +176,9 @@ struct VLCPlayerView: View {
     @State private var stopAtEnd = false
     @State private var tried = 0
     @State private var secsSince = 0.0
+    @State private var checking = false
+    @State private var retryIn = 0
+    @State private var retries = 0
     let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var item: PlayItem { cur ?? play }
@@ -153,10 +189,10 @@ struct VLCPlayerView: View {
             Color.black.ignoresSafeArea()
             VLCSurface(c: c).ignoresSafeArea()
             if !locked && !rating { gestureLayer }
-            if (c.buffering || caching) && !c.failed && !rating && !allFailed {
+            if (c.buffering || caching || checking) && !c.failed && !rating && !allFailed {
                 VStack(spacing: 10) {
                     ProgressView().tint(.white).scaleEffect(1.4)
-                    if caching { Text("الرابط يتجهز على الديبريد — أجرب غيره…").font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.8)) }
+                    if checking { Text(caching ? "الرابط مو جاهز على الديبريد — أجرب غيره (\(tried + 1))…" : "أتأكد إن الرابط جاهز…").font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.8)) }
                 }.allowsHitTesting(false)
             }
             if allFailed && !rating { failCard }
@@ -171,7 +207,7 @@ struct VLCPlayerView: View {
         .onAppear {
             Orientation.allow(.allButUpsideDown); autoHide()
             if let w, WatchHistory.shared.entry(w.key)?.done == true { WatchHistory.shared.markDone(w, false) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { c.load(item, from: item.start) }
+            Task { try? await Task.sleep(nanoseconds: 150_000_000); await begin(item) }
         }
         .onReceive(ticker) { _ in tick() }
         .onChange(of: c.ended) { _, e in if e { ended() } }
@@ -186,32 +222,65 @@ struct VLCPlayerView: View {
     func tick() {
         if c.playing && !rating { secsSince += 1; if secsSince >= 5 { if let w { WatchStats.shared.tick(w, secs: secsSince, model) }; secsSince = 0; save() } }
         if c.time > 3, !playedOK { playedOK = true; caching = false; AddonHealth.shared.play(item.addon, ok: true) }
-        if !playedOK, item.watch != nil, c.failed || c.stalled || c.looksLikePlaceholder { failover(placeholder: c.looksLikePlaceholder) }
+        if !playedOK, !checking, !allFailed, item.watch != nil, c.failed || c.stalled || c.looksLikePlaceholder { failover(placeholder: c.looksLikePlaceholder) }
+        if allFailed, retryIn > 0 { retryIn -= 1; if retryIn == 0 { Task { await refetch() } } }
         checkFinish()
         if let s = sleepAt, Date() >= s { sleepAt = nil; c.player.pause(); show("مؤقت النوم: وقّفت التشغيل") }
         if rating, countdown > 0 { countdown -= 1; if countdown == 0, let next { Task { await playNext(next) } } }
     }
 
+    /// يجرب الرابط ثم البدائل بالترتيب حتى يلقى رابط فيه العمل فعلًا.
+    func begin(_ start: PlayItem) async {
+        var p = start
+        checking = true; allFailed = false
+        defer { checking = false }
+        for _ in 0..<8 {
+            let r = await StreamProbe.check(p.url, headers: p.headers)
+            switch r {
+            case .ok(let final):
+                cur = p; playedOK = false
+                c.load(PlayItem(url: final, title: p.title, headers: p.headers, start: p.start, watch: p.watch, addon: p.addon, alts: p.alts), from: p.start)
+                return
+            case .notReady:
+                caching = true
+                AddonHealth.shared.play(p.addon, ok: false)
+            case .failed:
+                AddonHealth.shared.play(p.addon, ok: false)
+            }
+            guard !p.alts.isEmpty else { break }
+            var alts = p.alts
+            let n = alts.removeFirst()
+            tried += 1
+            p = PlayItem(url: n.url, title: p.title, headers: n.headers, start: p.start, watch: p.watch, addon: n.addon, alts: alts)
+        }
+        cur = p
+        c.player.stop()
+        allFailed = true
+        // الديبريد ينزّل الحين — نعيد المحاولة تلقائيًا كل دقيقة (حتى 5 مرات)
+        if caching, retries < 5 { retryIn = 60 }
+    }
+
+    /// فشل أثناء التشغيل (انقطع/علّق) ⇒ الرابط اللي بعده.
     func failover(placeholder: Bool) {
         AddonHealth.shared.play(item.addon, ok: false)
         if placeholder { caching = true }
         var alts = item.alts
-        guard !alts.isEmpty else { c.player.stop(); allFailed = true; return }
+        guard !alts.isEmpty else { c.player.stop(); allFailed = true; if caching, retries < 5 { retryIn = 60 }; return }
         let n = alts.removeFirst()
         tried += 1
-        cur = PlayItem(url: n.url, title: item.title, headers: n.headers, start: item.start, watch: item.watch, addon: n.addon, alts: alts)
         show(placeholder ? "مو جاهز على الديبريد — جرّبت رابط ثاني" : "الرابط ما اشتغل — جرّبت رابط ثاني")
-        c.load(cur!, from: item.start)
+        let p = PlayItem(url: n.url, title: item.title, headers: n.headers, start: item.start, watch: item.watch, addon: n.addon, alts: alts)
+        Task { await begin(p) }
     }
 
-    func retryLater() {
-        allFailed = false; caching = true; show("بعيد المحاولة بعد دقيقة…")
-        Task {
-            try? await Task.sleep(nanoseconds: 60_000_000_000)
-            guard let w else { return }
-            let s = await WatchFeed.shared.streams(w, AddonStore.shared, force: true)
-            if let p = playItem(w, s, from: item.start) { cur = p; playedOK = false; c.load(p, from: p.start) } else { allFailed = true }
-        }
+    func retryLater() { retryIn = 0; Task { await refetch() } }
+
+    /// يجيب الروابط من جديد (بعد ما يكون الديبريد نزّل) ويعيد المحاولة.
+    func refetch() async {
+        guard let w else { return }
+        retries += 1; allFailed = false; caching = false; tried = 0
+        let s = await WatchFeed.shared.streams(w, AddonStore.shared, force: true)
+        if let p = playItem(w, s, from: item.start) { await begin(p) } else { allFailed = true }
     }
 
     func save() {
@@ -263,8 +332,8 @@ struct VLCPlayerView: View {
         guard let p = playItem(n, s, from: WatchHistory.shared.entry(n.key).map { $0.done ? 0 : $0.pos } ?? 0) else { show("ما لقيت رابط للتالي"); return }
         withAnimation { rating = false }
         finished = false; playedOK = false; caching = false; allFailed = false; tags = []; stars = 0; next = nil
-        cur = p
-        c.load(p, from: p.start)
+        tried = 0; retries = 0
+        await begin(p)
     }
 
     func show(_ t: String) {
@@ -382,10 +451,11 @@ struct VLCPlayerView: View {
         VStack(spacing: 12) {
             Image(systemName: caching ? "hourglass" : "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(Theme.gold)
             Text(caching ? "العمل يتجهز على الديبريد" : "تعذّر تشغيل الروابط").font(Theme.font(16, .bold))
-            Text(caching ? "الإضافة أرسلته للريل ديبريد عشان ينزّله. عادة ياخذ دقيقة لين كم دقيقة." : "جرّبت \(tried + 1) رابط وما اشتغل منها شي — جرّب بعد شوي أو اختر رابط ثاني.")
+            Text(caching ? "جرّبت \(tried + 1) رابط وكلها مو جاهزة. الإضافة أرسلتها للريل ديبريد عشان ينزّلها — عادة ياخذ دقيقة لين كم دقيقة." : "جرّبت \(tried + 1) رابط وما اشتغل منها شي — جرّب بعد شوي أو اختر رابط ثاني.")
                 .font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+            if retryIn > 0 { Text("بعيد المحاولة تلقائيًا بعد \(retryIn) ث (محاولة \(retries + 1) من 5)").font(Theme.font(12, .semibold)).foregroundStyle(Theme.gold) }
             HStack(spacing: 10) {
-                Button { retryLater() } label: { Label("جرّب بعد دقيقة", systemImage: "clock.arrow.circlepath") }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
+                Button { retryLater() } label: { Label("جرّب الحين", systemImage: "arrow.clockwise") }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
                 Button("رجوع") { dismiss() }.buttonStyle(.bordered).tint(.white)
             }
         }
