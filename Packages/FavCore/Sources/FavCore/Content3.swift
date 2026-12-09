@@ -26,7 +26,7 @@ public func libraryRecords(_ lib: [Performer], groups: [WorkGroup], now: Date = 
         out.append(.init(id: "career", title: "أطول مسيرة", value: "\(y) سنة (\(dayString(r.days.first!).prefix(4))–\(dayString(r.days.last!).prefix(4)))", icon: "hourglass", p: r.p))
     }
     if let r = ps.max(by: { $0.works.count < $1.works.count }), r.works.count > 0 {
-        out.append(.init(id: "works", title: "أكثر أعمالًا", value: "\(r.works.count) عمل", icon: "film.stack", p: r.p))
+        out.append(.init(id: "works", title: "أكثر أعمالًا", value: "\(r.works.count) عمل", icon: "film.stack", p: r))
     }
     var bestYear: (Performer, Int, Int)?
     for d in ds {
