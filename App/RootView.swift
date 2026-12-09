@@ -100,6 +100,11 @@ struct HomeView: View {
     @ViewBuilder func block(_ b: HomeBlock, _ t: TodayData, _ ps: [Performer]) -> some View {
         switch b {
         case .memories: memoriesCard(t)
+        case .challenge: ChallengeCard()
+        case .studioMonth:
+            if let top = t.studioMonth.first {
+                workShelf("استوديو الشهر: \(top.name)", top.works.prefix(10).map { ($0, $0.who.prefix(2).map(\.name).joined(separator: "، ")) }, more: .studioMonth)
+            }
         case .news: newsCard
         case .fresh: workShelf("الجديد لمفضلاتك", t.fresh.map { ($0.g, $0.why) }, more: .fresh)
         case .returned:
@@ -273,6 +278,8 @@ struct HomeView: View {
                         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
                 }.buttonStyle(.plain)
                 link("سباق السنة", "flag.checkered", .race)
+                link("الأرقام القياسية", "trophy", .records)
+                link("خريطة مكتبتك", "map", .worldMap)
                 link("يومياتي", "book", .journal)
             }.padding(.horizontal, 16)
         }

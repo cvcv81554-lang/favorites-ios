@@ -139,6 +139,10 @@ struct TodayData: Sendable {
     var firstTime: [String: [(performer: String, tag: String)]] = [:]
     var series: [WorkSeries] = []
     var seriesOf: [String: String] = [:]
+    var titles: [String: [String]] = [:]
+    var challenges: [WeeklyChallenge] = []
+    var streak: (current: Int, best: Int) = (0, 0)
+    var studioMonth: [StudioMonth] = []
 
     static func compute(_ i: Derived.Input, now: Date) -> TodayData {
         var t = TodayData()
@@ -174,6 +178,10 @@ struct TodayData: Sendable {
         t.firstTime = FavCore.firstTimeTags(i.works)
         t.series = FavCore.workSeries(i.works)
         for s in t.series { for part in s.parts { t.seriesOf[part.g.key] = s.id } }
+        t.titles = FavCore.performerTitles(lib, groups: i.works, now: now)
+        t.challenges = FavCore.weeklyChallenges(lib, groups: i.works, now: now)
+        t.streak = FavCore.watchStreak(i.works, now: now)
+        t.studioMonth = Array(FavCore.studiosOfMonth(i.works, now: now).prefix(6))
         return t
     }
 }

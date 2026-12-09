@@ -4,11 +4,13 @@ import FavCore
 // «يومك»: كتل الرئيسية القابلة للترتيب والإخفاء، والشاشات الجديدة: الخلطات، الثنائيات المتمنّاة، سباق السنة، خمّن مين، السلاسل.
 
 enum HomeBlock: String, CaseIterable, Identifiable {
-    case memories, fresh, returned, upcoming, missed, mixes, dreams, news, suggestions, because, myTop, insight, recent, topRated, birthdays, toRate, added
+    case memories, challenge, fresh, returned, upcoming, missed, mixes, studioMonth, dreams, news, suggestions, because, myTop, insight, recent, topRated, birthdays, toRate, added
     var id: String { rawValue }
     var title: String {
         switch self {
         case .memories: return "ذكريات وأحداث"
+        case .challenge: return "تحدّي الأسبوع والسلسلة"
+        case .studioMonth: return "استوديو الشهر"
         case .fresh: return "الجديد لمفضلاتك"
         case .returned: return "رجعوا بعد غياب"
         case .upcoming: return "إصدارات قادمة"

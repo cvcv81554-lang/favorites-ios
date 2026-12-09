@@ -91,9 +91,12 @@ struct PerformerExtraCards: View {
         VStack(alignment: .leading, spacing: 14) {
             switch mode {
             case .overview:
+                PerformerPulseCard(p: p)
                 if let n = nums, n.total > 0 { numbersCard(n) }
                 if !picks.isEmpty { startHereCard }
-            case .career: if !events.isEmpty { timelineCard }
+            case .career:
+                ActivityHeatmap(p: p)
+                if !events.isEmpty { timelineCard }
             case .media: PerformerMoviesCard(p: p)
             }
         }
@@ -654,6 +657,7 @@ struct TasteView: View {
                     }
                 }
             }
+            ExceptionsSection()
             let recs = model.derived.scored.filter { $0.match < 0 || $0.match >= minTasteMatch }.prefix(8)
             if !recs.isEmpty {
                 Section("قريبات من ذوقك وما أضفتهن") {

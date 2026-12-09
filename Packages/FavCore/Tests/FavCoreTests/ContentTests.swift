@@ -211,3 +211,35 @@ final class AddonTests: XCTestCase {
         XCTAssertEqual(parseAddonImport("https://a/manifest.json\nhttps://b/manifest.json").count, 2)
     }
 }
+
+final class Content3Tests: XCTestCase {
+    let now = ISO8601DateFormatter().date(from: "2026-12-09T12:00:00Z")!
+    func perf(_ id: String, fav: Bool = true, birth: String = "1995-01-01", country: String = "US", works: [[String: JSONValue]]) -> Performer {
+        Performer(["id": .string(id), "name": .string("P\(id)"), "fav": .bool(fav), "rating": .double(5), "birth": .string(birth), "country": .string(country), "works": .array(works.map { .object($0) })])
+    }
+    func w(_ t: String, _ d: String, s: String = "S", wd: String = "") -> [String: JSONValue] {
+        var o: [String: JSONValue] = ["t": .string(t), "d": .string(d), "s": .string(s)]
+        if !wd.isEmpty { o["w"] = 1; o["wd"] = .string(wd) }
+        return o
+    }
+    func testRecordsGridNext() {
+        let a = perf("a", works: (1...8).map { w("a\($0)", String(format: "2026-%02d-01", $0), s: "Big", wd: $0 >= 7 ? "2026-12-0\($0)" : "") })
+        let b = perf("b", birth: "2000-01-01", country: "BR", works: [w("b1", "2019-03-01"), w("b2", "2023-03-01")])
+        let groups = groupWorks([a, b])
+        let rec = libraryRecords([a, b], groups: groups, now: now)
+        XCTAssertTrue(rec.contains { $0.id == "works" && $0.p?.id == "a" })
+        XCTAssertTrue(rec.contains { $0.id == "gap" && $0.p?.id == "b" })
+        let grid = activityGrid(a)
+        XCTAssertEqual(grid.first?.year, 2026); XCTAssertEqual(grid.first?.months.reduce(0, +), 8)
+        let nr = nextRelease(a, now: now)
+        XCTAssertNotNil(nr); XCTAssertTrue(nr!.overdue)
+        XCTAssertEqual(countryCounts([a, b]).count, 2)
+        XCTAssertEqual(debuts(groups, now: now).count, 2)
+        let titles = performerTitles([a, b], groups: groups, now: now)
+        XCTAssertTrue(titles["a"]?.contains { $0.contains("نجمة Big") } == true)
+        let st = watchStreak(groups, now: now)
+        XCTAssertEqual(st.best, 2)
+        XCTAssertEqual(weeklyChallenges([a, b], groups: groups, now: now).count, 3)
+        XCTAssertFalse(studiosOfMonth(groups, days: 400, now: now).isEmpty)
+    }
+}
