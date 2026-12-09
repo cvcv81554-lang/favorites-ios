@@ -4,10 +4,11 @@ import FavCore
 // «يومك»: كتل الرئيسية القابلة للترتيب والإخفاء، والشاشات الجديدة: الخلطات، الثنائيات المتمنّاة، سباق السنة، خمّن مين، السلاسل.
 
 enum HomeBlock: String, CaseIterable, Identifiable {
-    case memories, challenge, fresh, returned, upcoming, missed, mixes, studioMonth, dreams, news, suggestions, because, myTop, insight, recent, topRated, birthdays, toRate, added
+    case continueWatch, memories, challenge, fresh, returned, upcoming, missed, mixes, studioMonth, dreams, news, suggestions, because, myTop, insight, recent, topRated, birthdays, toRate, added
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .continueWatch: return "أكمل المشاهدة"
         case .memories: return "ذكريات وأحداث"
         case .challenge: return "تحدّي الأسبوع والسلسلة"
         case .studioMonth: return "استوديو الشهر"
@@ -32,7 +33,9 @@ enum HomeBlock: String, CaseIterable, Identifiable {
     /// الترتيب المحفوظ، وما أُضيف لاحقًا يلحق بآخره.
     static func ordered(_ raw: String) -> [HomeBlock] {
         let saved = raw.split(separator: ",").compactMap { HomeBlock(rawValue: String($0)) }
-        return saved + allCases.filter { !saved.contains($0) }
+        let rest = allCases.filter { !saved.contains($0) }
+        // «أكمل المشاهدة» الجديدة تظهر أول الرئيسية حتى لو عندك ترتيب محفوظ
+        return (rest.contains(.continueWatch) ? [.continueWatch] : []) + saved + rest.filter { $0 != .continueWatch }
     }
 }
 

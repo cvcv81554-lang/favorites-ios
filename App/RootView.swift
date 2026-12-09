@@ -99,6 +99,7 @@ struct HomeView: View {
 
     @ViewBuilder func block(_ b: HomeBlock, _ t: TodayData, _ ps: [Performer]) -> some View {
         switch b {
+        case .continueWatch: ContinueWatchingRow()
         case .memories: memoriesCard(t)
         case .challenge: ChallengeCard()
         case .studioMonth:

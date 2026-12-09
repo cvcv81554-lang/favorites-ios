@@ -85,6 +85,8 @@ struct PhotoView: View {
     var smart = false
     /// الصورة كاملة داخل الإطار (بلا قص) فوق خلفية ممّوهة منها — لصور الأعمال (لقطات المشاهد بنسب مختلفة).
     var whole = false
+    /// مصدر اخترته أنت (مثل أغلفة إضافات المشاهدة) — يُحمَّل تلقائيًا بلا زر.
+    var trusted = false
     @State private var allowedRef: String?
     @State private var img: UIImage?
     @State private var loadedKey = ""
@@ -104,7 +106,7 @@ struct PhotoView: View {
             Group {
                 if let img {
                     picture(img, size: geo.size)
-                } else if ref.hasPrefix("https://"), let u = URL(string: ref), !(Self.isTrusted(u) || allowedRef == ref) {
+                } else if ref.hasPrefix("https://"), let u = URL(string: ref), !(trusted || Self.isTrusted(u) || allowedRef == ref) {
                     ZStack {
                         placeholder
                         Button { allowedRef = ref } label: {
@@ -125,7 +127,7 @@ struct PhotoView: View {
         if key == loadedKey, img != nil { return }
         // ذاكرة فورية (بلا وميض)
         if let hit = ImageLoader.cached(ref, px: px, store: model.store) { img = hit; loadedKey = key; await detectFocus(hit); return }
-        if ref.hasPrefix("https://"), let u = URL(string: ref), !(Self.isTrusted(u) || allowedRef == ref) { return }
+        if ref.hasPrefix("https://"), let u = URL(string: ref), !(trusted || Self.isTrusted(u) || allowedRef == ref) { return }
         failed = false
         let got = await ImageLoader.load(ref, px: px, store: model.store)
         if Task.isCancelled { return }

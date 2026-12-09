@@ -243,3 +243,37 @@ final class Content3Tests: XCTestCase {
         XCTAssertFalse(studiosOfMonth(groups, days: 400, now: now).isEmpty)
     }
 }
+
+final class WatchMatchTests: XCTestCase {
+    func p(_ id: String, _ name: String, aliases: String = "", works: [[String: JSONValue]] = []) -> Performer {
+        Performer(["id": .string(id), "name": .string(name), "aliases": .string(aliases), "works": .array(works.map { .object($0) })])
+    }
+    func testMatcher() {
+        let m = PerformerMatcher([p("a", "Nikki Hareniks"), p("b", "Eva Elfie", aliases: "Eva Elf"), p("c", "Ann"), p("d", "Divinaa")])
+        XCTAssertEqual(m.match("WowGirls.26.11.26.Nikki.Hareniks.XXX.1080p"), ["a"])
+        XCTAssertEqual(m.match("WOWGIRLS, Eva Elfie Finds a Stunning"), ["b"])
+        XCTAssertEqual(m.match("EvaElfie and NikkiHareniks"), ["a", "b"])
+        XCTAssertEqual(m.match("Annie and friends"), [])        // اسم قصير من كلمة واحدة لا يُعتمد
+        XCTAssertEqual(m.match("Beautiful Divinaa today"), ["d"])
+        XCTAssertEqual(m.match("Evangeline Elfiesta"), [])
+    }
+    func testDateAndTitle() {
+        XCTAssertEqual(watchDate(title: "WowGirls.26.11.26.Nikki.Hareniks", releaseInfo: ""), "2026-11-26")
+        XCTAssertEqual(watchDate(title: "x", releaseInfo: "2026-12-03"), "2026-12-03")
+        XCTAssertEqual(watchDate(title: "Studio 2025.01.09 Name", releaseInfo: "2025"), "2025-01-09")
+        XCTAssertEqual(watchDate(title: "Scene 4K", releaseInfo: ""), "")
+        XCTAssertEqual(watchCleanTitle("WowGirls.26.11.26.Nikki.Hareniks.XXX.1080p.HEVC"), "WowGirls 26 11 26 Nikki Hareniks")
+        XCTAssertEqual(watchCleanTitle("Morning Wetness - 2160p"), "Morning Wetness")
+    }
+    func testLibraryMatchAndDedup() {
+        let a = p("a", "Nikki Hareniks", works: [["t": .string("Slow Burn"), "s": .string("WowGirls"), "d": .string("2026-11-26")],
+                                                ["t": .string("Morning Wetness Again"), "s": .string("Other"), "d": .string("2026-12-03")]])
+        let works = groupWorks([a])
+        XCTAssertEqual(matchLibraryWork(title: "WowGirls.26.11.26.Nikki.Hareniks.1080p", date: "2026-11-26", performerIds: ["a"], works: works)?.t, "Slow Burn")
+        XCTAssertEqual(matchLibraryWork(title: "Nikki Hareniks - Morning Wetness Again", date: "", performerIds: ["a"], works: works)?.t, "Morning Wetness Again")
+        XCTAssertNil(matchLibraryWork(title: "Nikki Hareniks other", date: "2020-01-01", performerIds: ["a"], works: works))
+        XCTAssertNil(matchLibraryWork(title: "Slow Burn", date: "", performerIds: [], works: works))
+        XCTAssertEqual(watchDedupKey(title: "A", date: "2026-11-26", performerIds: ["b", "a"]), "2026-11-26|a,b")
+        XCTAssertEqual(watchDedupKey(title: "Some.Scene.1080p", date: "", performerIds: []), "some scene")
+    }
+}
