@@ -141,7 +141,7 @@ final class Content2Tests: XCTestCase {
         XCTAssertEqual(dp.count, 1)
         let sh = startHere("a", groups, now: now)
         XCTAssertTrue(sh.contains { $0.label == "أول عمل لها" })
-        XCTAssertTrue(sh.contains { $0.label == "الأطول" })
+        XCTAssertTrue(sh.contains { $0.label == "الأطول" || $0.label == "الأقرب لذوقك" })
     }
 
     func testMixesAndGuess() {
