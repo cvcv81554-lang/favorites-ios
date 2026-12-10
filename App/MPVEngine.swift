@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import Metal
 import Libmpv
 
 // محرك التشغيل: mpv (نفس محرك Nuvio وIINA) بدل VLC — أثبت مع روابط الديبريد، ويشغّل MKV/HEVC/10-bit،
@@ -7,10 +8,40 @@ import Libmpv
 // كل استدعاءات mpv على طابور واحد خاص؛ الواجهة تستقبل الأحداث على الخيط الرئيسي.
 
 final class MPVMetalLayer: CAMetalLayer {
-    // MoltenVK يضبط أحيانًا مقاس 1x1 مؤقت؛ نتجاهله عشان ما يرمش الفيديو.
+    // MoltenVK يغيّر خصائص الطبقة من خيط الرسم؛ تغييرها خارج الخيط الرئيسي يسبب كراش — ننقلها للرئيسي (مثل Nuvio).
+    private func onMain(_ f: @escaping () -> Void) { if Thread.isMainThread { f() } else { DispatchQueue.main.async(execute: f) } }
+    // ونتجاهل مقاس 1x1 المؤقت عشان ما يرمش الفيديو.
     override var drawableSize: CGSize {
         get { super.drawableSize }
-        set { if newValue.width > 1 && newValue.height > 1 { super.drawableSize = newValue } }
+        set {
+            guard newValue.width > 1 && newValue.height > 1 else { return }
+            if !Thread.isMainThread && super.drawableSize == newValue { return }
+            onMain { super.drawableSize = newValue }
+        }
+    }
+    override var pixelFormat: MTLPixelFormat {
+        get { super.pixelFormat }
+        set { if !Thread.isMainThread && super.pixelFormat == newValue { return }; onMain { super.pixelFormat = newValue } }
+    }
+    override var colorspace: CGColorSpace? {
+        get { super.colorspace }
+        set { if !Thread.isMainThread && super.colorspace == newValue { return }; onMain { super.colorspace = newValue } }
+    }
+    override var framebufferOnly: Bool {
+        get { super.framebufferOnly }
+        set { if !Thread.isMainThread && super.framebufferOnly == newValue { return }; onMain { super.framebufferOnly = newValue } }
+    }
+    override var maximumDrawableCount: Int {
+        get { super.maximumDrawableCount }
+        set { if !Thread.isMainThread && super.maximumDrawableCount == newValue { return }; onMain { super.maximumDrawableCount = newValue } }
+    }
+    override var edrMetadata: CAEDRMetadata? {
+        get { super.edrMetadata }
+        set { onMain { super.edrMetadata = newValue } }
+    }
+    override var wantsExtendedDynamicRangeContent: Bool {
+        get { super.wantsExtendedDynamicRangeContent }
+        set { if !Thread.isMainThread && super.wantsExtendedDynamicRangeContent == newValue { return }; onMain { super.wantsExtendedDynamicRangeContent = newValue } }
     }
 }
 
