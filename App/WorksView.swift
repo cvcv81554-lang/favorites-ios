@@ -6,6 +6,7 @@ struct WorksView: View {
     @Environment(AppModel.self) private var model
     @State private var tab = Tab.forYou
     @State private var importingWorks = false
+    @State private var limit = 600
     @State private var query = ""
     @State private var selecting = false
     @State private var selected = Set<String>()
@@ -47,7 +48,23 @@ struct WorksView: View {
     var body: some View {
         let all = model.works
         VStack(spacing: 0) {
-            ChipRow { ForEach(Tab.allCases) { t in Chip(text: t.rawValue, on: tab == t) { tab = t } } }
+            ChipRow {
+                // 4 تبويبات أساسية ظاهرة، والباقي في «المزيد» بدل 13 شريحة أغلبها مخفي على الجنب
+                ForEach(Self.primary) { t in Chip(text: t.rawValue, on: tab == t) { tab = t } }
+                Menu {
+                    ForEach(Tab.allCases.filter { !Self.primary.contains($0) }) { t in
+                        Button { Haptic.select(); tab = t } label: { if tab == t { Label(t.rawValue, systemImage: "checkmark") } else { Text(t.rawValue) } }
+                    }
+                } label: {
+                    let secondary = !Self.primary.contains(tab)
+                    HStack(spacing: 4) { Text(secondary ? tab.rawValue : "المزيد"); Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
+                        .font(Theme.font(13, secondary ? .semibold : .regular))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(secondary ? Theme.gold.opacity(0.18) : Theme.surface, in: Capsule())
+                        .overlay(Capsule().stroke(secondary ? Theme.gold : Theme.line))
+                        .foregroundStyle(.primary)
+                }
+            }
             header(all)
             content(all)
         }
@@ -68,14 +85,21 @@ struct WorksView: View {
         .overlay { if all.isEmpty { EmptyStateView(icon: "film", title: "لا أعمال بعد", message: "تظهر هنا أعمال ممثلاتك بعد الاستيراد أو التحديث من المصدرين.", actionTitle: model.performers.isEmpty ? "استورد نسخة احتياطية" : nil) { importingWorks = true } } }
     }
 
+    static let primary: [Tab] = [.forYou, .fresh, .latest, .queue]
+
+    /// أرقام تفتح قائمتها، والأصفار ما تنعرض.
     func header(_ all: [FavCore.WorkGroup]) -> some View {
         let seen = all.filter(\.seen).count, released = all.filter { !$0.isUpcoming() }.count
-        let pct = released == 0 ? "—" : "\(Int((Double(seen) / Double(released) * 100).rounded()))٪"
+        let pct = released == 0 ? "—" : "\(safeInt((Double(seen) / Double(released) * 100).rounded()))٪"
+        let queued = all.filter { $0.q && !$0.seen }.count, upcoming = all.filter { $0.isUpcoming() }.count
+        func tile(_ v: String, _ l: String, _ t: Tab) -> some View {
+            Button { Haptic.select(); tab = t } label: { StatTile(value: v, label: l) }.buttonStyle(PressScale())
+        }
         return HStack(spacing: 8) {
-            StatTile(value: "\(all.count)", label: "عمل")
-            StatTile(value: pct, label: "شاهدت")
-            StatTile(value: "\(all.filter { $0.q && !$0.seen }.count)", label: "للمشاهدة")
-            StatTile(value: "\(all.filter { $0.isUpcoming() }.count)", label: "قادم")
+            tile("\(all.count)", "عمل", .latest)
+            if seen > 0 { tile(pct, "شاهدت", .seen) }
+            if queued > 0 { tile("\(queued)", "للمشاهدة", .queue) }
+            if upcoming > 0 { tile("\(upcoming)", "قادم", .upcoming) }
         }.padding(.horizontal, 16).padding(.vertical, 6)
     }
 
@@ -91,8 +115,15 @@ struct WorksView: View {
         case .diary: DiaryList(works: items(all))
         default:
             List {
-                ForEach(items(all).prefix(600)) { g in row(g) }
+                let l = items(all)
+                ForEach(l.prefix(limit)) { g in row(g) }
+                if l.count > limit {
+                    Button { limit += 600 } label: {
+                        Label("اعرض أقدم (\(l.count - limit) باقي)", systemImage: "arrow.down.circle").frame(maxWidth: .infinity)
+                    }.listRowBackground(Color.clear)
+                }
             }.scrollContentBackground(.hidden)
+            .onChange(of: tab) { _, _ in limit = 600 }
         }
     }
 

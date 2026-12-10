@@ -164,7 +164,7 @@ struct ChallengeCard: View {
         if !t.challenges.isEmpty || t.streak.current > 0 {
             Card {
                 HStack {
-                    Label("تحدّي الأسبوع", systemImage: "flag.checkered").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold)
+                    Label("تحدّي الأسبوع", systemImage: "flag.checkered").font(Theme.font(15, .bold))
                     Spacer()
                     if t.streak.current > 0 { Label("\(t.streak.current) يوم متتالي", systemImage: "flame.fill").font(Theme.font(12.5, .bold)).foregroundStyle(.orange) }
                 }

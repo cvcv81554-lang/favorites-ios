@@ -68,17 +68,13 @@ struct HomeView: View {
     @AppStorage("home_hidden") private var hiddenRaw = ""
 
     var body: some View {
-        let ps = model.performers, ws = model.works
+        let ps = model.performers
         let t = model.derived.today
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if let star = Self.starOfDay(ps, skip: skip) { hero(star) }
                 else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320) }
                 todayHeader(t)
-                HStack(spacing: 8) {
-                    StatTile(value: "\(ps.count)", label: "ممثلة"); StatTile(value: "\(ps.filter(\.fav).count)", label: "مفضلة")
-                    StatTile(value: "\(ws.count)", label: "عمل"); StatTile(value: "\(model.derived.upcomingCount)", label: "قادم")
-                }.padding(.horizontal, 16)
                 shortcuts
                 ForEach(HomeBlock.ordered(orderRaw).filter { !hidden.contains($0) }) { blk in block(blk, t, ps) }
                 Button { editing = true } label: { Label("رتّب الرئيسية", systemImage: "slider.horizontal.3").font(Theme.font(13, .semibold)) }
@@ -95,6 +91,7 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }   // العنوان ما ينرسم فوق صورة نجمة اليوم
             NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }.accessibilityIdentifier("home.search")
             NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }.accessibilityIdentifier("home.reels")
         }
@@ -106,7 +103,7 @@ struct HomeView: View {
     /// سطر «يومك»: ملخص ما تغيّر اليوم بأرقام تفتح أقسامها.
     @ViewBuilder func todayHeader(_ t: TodayData) -> some View {
         let chips: [(String, String, Route)] = [
-            t.fresh.isEmpty ? nil : ("\(t.fresh.count) جديد", "sparkles", Route.fresh),
+            t.fresh.isEmpty ? nil : ("\(t.fresh.count) جديد", "calendar.badge.plus", Route.fresh),
             t.returned.isEmpty ? nil : ("\(t.returned.count) رجعوا", "arrow.uturn.backward", Route.careerStatus),
             t.upcomingWeek.isEmpty ? nil : ("\(t.upcomingWeek.count) هالأسبوع", "calendar", Route.calendar),
             t.missedCount == 0 ? nil : ("\(t.missedCount) فاتتك", "exclamationmark.circle", Route.missed),
@@ -181,7 +178,7 @@ struct HomeView: View {
         let hits = t.dreamHits
         if !t.memories.isEmpty || !hits.isEmpty {
             Card {
-                Label("ذكريات وأحداث", systemImage: "sparkles").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold)
+                Label("ذكريات وأحداث", systemImage: "clock.arrow.circlepath").font(Theme.font(15, .bold))
                 ForEach(hits.prefix(3), id: \.1.key) { h in
                     NavigationLink(value: Route.work(h.1.key)) {
                         HStack(spacing: 10) {
@@ -220,7 +217,7 @@ struct HomeView: View {
         if let d = t.dreams.first {
             NavigationLink { DreamPairsView().themedScreen() } label: {
                 Card {
-                    HStack { Label("ثنائي تتمناه", systemImage: "person.2.wave.2").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold); Spacer(); Image(systemName: "chevron.left").font(.system(size: 12)).foregroundStyle(Theme.muted) }
+                    HStack { Label("ثنائي تتمناه", systemImage: "person.2.wave.2").font(Theme.font(15, .bold)); Spacer(); Image(systemName: "chevron.forward").font(.system(size: 12)).foregroundStyle(Theme.muted) }
                     HStack(spacing: 12) {
                         Avatar(p: d.a, size: 52); Image(systemName: "plus").foregroundStyle(Theme.muted); Avatar(p: d.b, size: 52)
                         VStack(alignment: .leading, spacing: 2) { Text("\(d.a.name) و\(d.b.name)").font(Theme.font(14, .bold)).lineLimit(2); Text(d.why.first ?? "").font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2) }
@@ -238,7 +235,7 @@ struct HomeView: View {
         if !items.isEmpty {
             NavigationLink(value: Route.news) {
                 Card {
-                    HStack { Label("آخر الأخبار", systemImage: "newspaper.fill").font(Theme.font(16, .bold)); Spacer(); Image(systemName: "chevron.left").font(.system(size: 12)).foregroundStyle(Theme.muted) }
+                    HStack { Label("آخر الأخبار", systemImage: "newspaper.fill").font(Theme.font(16, .bold)); Spacer(); Image(systemName: "chevron.forward").font(.system(size: 12)).foregroundStyle(Theme.muted) }
                     ForEach(items) { n in
                         HStack(spacing: 10) {
                             PhotoView(ref: n.image).frame(width: 34, height: 34).clipShape(Circle())
@@ -295,43 +292,48 @@ struct HomeView: View {
                 }.padding(.top, 6)
             }.padding(.horizontal, 20).padding(.bottom, 18)
         }
-        .frame(height: 560)
+        .containerRelativeFrame(.vertical) { h, _ in min(560, max(380, h * 0.58)) }
         .frame(maxWidth: .infinity)
         .zoomSource(star.id)
     }
 
+    /// اختصارات: الأقسام اللي ثبّتها في «المزيد»، وإلا أهم 5.
     var shortcuts: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let pins = SectionMemory.list(SectionMemory.pinsKey)
+        let cat = Dictionary(AppSection.catalog(model).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let pinned = pins.compactMap { cat[$0] }.prefix(6)
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                link("المشاهدة", "play.tv.fill", .watch)
-                link("مقاطع", "play.rectangle.fill", .reels)
-                link("الأخبار", "newspaper.fill", .news)
-                link("التقويم", "calendar", .calendar)
-                link("ملخص الشهر", "calendar.badge.clock", .recap)
-                link("رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", .journey)
-                NavigationLink { GuessGameView().themedScreen() } label: {
-                    Label("خمّن مين", systemImage: "questionmark.circle.fill").font(Theme.font(13, .semibold)).padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
-                }.buttonStyle(.plain)
-                link("سباق السنة", "flag.checkered", .race)
-                link("الأرقام القياسية", "trophy", .records)
-                link("خريطة مكتبتك", "map", .worldMap)
-                link("يومياتي", "book", .journal)
+                if pinned.isEmpty {
+                    link("المشاهدة", "play.tv.fill", .watch)
+                    link("الأخبار", "newspaper.fill", .news)
+                    link("التقويم", "calendar", .calendar)
+                    link("ملخص الشهر", "calendar.badge.clock", .recap)
+                    link("رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", .journey)
+                } else {
+                    ForEach(Array(pinned)) { sec in
+                        if let r = sec.route { link(TabsConfig.short(sec.title), sec.icon, r) }
+                        else if let v = sec.view {
+                            NavigationLink { v().themedScreen() } label: { chip(TabsConfig.short(sec.title), sec.icon) }.buttonStyle(PressScale())
+                        }
+                    }
+                }
             }.padding(.horizontal, 16)
         }
     }
+    func chip(_ t: String, _ i: String) -> some View {
+        Label(t, systemImage: i).font(Theme.font(13, .semibold)).padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+    }
     func link(_ t: String, _ i: String, _ r: Route) -> some View {
-        NavigationLink(value: r) {
-            Label(t, systemImage: i).font(Theme.font(13, .semibold)).padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
-        }.buttonStyle(.plain)
+        NavigationLink(value: r) { chip(t, i) }.buttonStyle(PressScale())
     }
 
     @ViewBuilder var insightCard: some View {
         if let top = model.derived.insight {
             NavigationLink(value: Route.intelligence) {
                 Card {
-                    Label("من ذكاء المفضلة", systemImage: "brain.head.profile").font(Theme.font(13, .semibold)).foregroundStyle(Theme.gold)
+                    Label("من ذكاء المفضلة", systemImage: "brain.head.profile").font(Theme.font(13, .semibold)).foregroundStyle(.secondary)
                     Text("أقوى ما يرفع تقييمك: \(top.label)").font(Theme.font(15, .semibold))
                     Text("\(top.n) ممثلة · متوسطك لها \(String(format: "%.1f", top.mean))").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }

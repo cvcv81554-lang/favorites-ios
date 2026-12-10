@@ -28,7 +28,7 @@ enum ReelMix: String, CaseIterable, Identifiable {
     case all = "الكل", newOnly = "الجديد", favs = "مفضلاتي فقط", returned = "رجعوا", firstTime = "جديد عليها", studios = "استوديوهاتي"
     var id: String { rawValue }
     var icon: String {
-        switch self { case .all: return "square.stack"; case .newOnly: return "sparkles"; case .favs: return "heart"; case .returned: return "arrow.uturn.backward"; case .firstTime: return "sparkle"; case .studios: return "building.2" }
+        switch self { case .all: return "square.stack"; case .newOnly: return "calendar.badge.plus"; case .favs: return "heart"; case .returned: return "arrow.uturn.backward"; case .firstTime: return "sparkle"; case .studios: return "building.2" }
     }
     @MainActor func accepts(_ r: Reel, _ m: AppModel, meta: SocialClip?, lastVisit: Double) -> Bool {
         let t = m.derived.today

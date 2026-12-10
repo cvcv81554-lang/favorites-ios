@@ -353,7 +353,7 @@ struct MissedWorksView: View {
         List {
             Section { Text("أعمال صدرت لمفضلاتك ومن تقيّمها عاليًا، ما شاهدتها ولا حطيتها في «للمشاهدة» أو قائمة — الأهم لك أولًا.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             if let items {
-                if items.isEmpty { Text("ما فاتك شي 👌").foregroundStyle(Theme.muted) }
+                if items.isEmpty { Text("ما فاتك شي — كل أعمال مفضلاتك شفتها").foregroundStyle(Theme.muted) }
                 ForEach(items) { m in
                     NavigationLink(value: Route.work(m.g.key)) {
                         VStack(alignment: .leading, spacing: 4) {

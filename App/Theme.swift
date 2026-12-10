@@ -33,7 +33,9 @@ enum Theme {
         case .medium: name = "IBMPlexSansArabic-Medium"
         default: name = "IBMPlexSansArabic-Regular"
         }
-        return .custom(name, size: px)
+        // يكبر ويصغر مع حجم الخط في إعدادات الآيفون (نفس الحجم بالضبط على الإعداد الافتراضي)
+        let style: Font.TextStyle = px >= 28 ? .largeTitle : px >= 22 ? .title2 : px >= 19 ? .title3 : px >= 16 ? .headline : px >= 14 ? .subheadline : px >= 12.5 ? .footnote : .caption
+        return .custom(name, size: px, relativeTo: style)
     }
 
     static func registerFonts() {
@@ -247,7 +249,7 @@ struct EmptyStateView: View {
         VStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 44)).foregroundStyle(Theme.gold)
             Text(title).font(Theme.font(19, .bold)).multilineTextAlignment(.center)
-            if !message.isEmpty { Text(message).font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center) }
+            if !message.isEmpty { Text(message).font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineSpacing(4) }
             if let actionTitle, let action {
                 Button { Haptic.tap(); action() } label: {
                     Text(actionTitle).font(Theme.font(15, .semibold)).foregroundStyle(.black)

@@ -161,7 +161,7 @@ struct WatchHomeView: View {
                     recentRow
                     if !shelves.notInLib.isEmpty {
                         NavigationLink { WatchGridView(title: "مو في مكتبتك", items: shelves.notInLib, note: "أعمال لممثلاتك ما سجلتها — اضغط مطوّل وأضفها لمكتبتك").themedScreen() } label: {
-                            HStack { Image(systemName: "tray.and.arrow.down"); Text("\(shelves.notInLib.count) عمل لممثلاتك مو في مكتبتك"); Spacer(); Image(systemName: "chevron.left") }
+                            HStack { Image(systemName: "tray.and.arrow.down"); Text("\(shelves.notInLib.count) عمل لممثلاتك مو في مكتبتك"); Spacer(); Image(systemName: "chevron.forward") }
                                 .font(Theme.font(13.5, .semibold)).padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
                         }.buttonStyle(.plain).padding(.horizontal, 16)
                     }
@@ -365,7 +365,7 @@ struct WatchHomeView: View {
                         Text("هالأسبوع: \(st.hours(st.weekSecs)) · \(st.weekDone) عمل").font(Theme.font(14, .bold))
                         Text("اضغط تشوف ملخصك وأكثر ممثلة شفت لها").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                     }
-                    Spacer(); Image(systemName: "chevron.left").foregroundStyle(Theme.muted)
+                    Spacer(); Image(systemName: "chevron.forward").foregroundStyle(Theme.muted)
                 }.padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
             }.buttonStyle(.plain).padding(.horizontal, 16)
         }
@@ -473,7 +473,7 @@ struct MoodChips: View {
     struct Mood: Identifiable { let id: String; let icon: String; let items: [WatchItem] }
     var body: some View {
         let moods = [
-            Mood(id: "جديد هالأسبوع", icon: "sparkles", items: shelves.week),
+            Mood(id: "جديد هالأسبوع", icon: "calendar.badge.plus", items: shelves.week),
             Mood(id: "الأعلى عندي وما شفته", icon: "star.fill", items: shelves.topUnseen),
             Mood(id: "قصير (أقل من 20 د)", icon: "timer", items: shelves.short),
             Mood(id: "4K", icon: "4k.tv", items: shelves.fourK),
@@ -1195,7 +1195,7 @@ struct StreamRow: View {
     let native: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-        if let why { Label(why, systemImage: "sparkles").font(Theme.font(11, .semibold)).foregroundStyle(Theme.gold) }
+        if let why { Label(why, systemImage: "checkmark.seal").font(Theme.font(11, .semibold)).foregroundStyle(Theme.gold) }
         Button(action: play) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(spacing: 4) {

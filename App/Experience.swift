@@ -180,7 +180,7 @@ struct TabChoice: Identifiable, Hashable {
         .init(id: "home", title: "الرئيسية", icon: "house.fill"),
         .init(id: "library", title: "المكتبة", icon: "person.2.fill"),
         .init(id: "works", title: "الأعمال", icon: "film.stack"),
-        .init(id: "discover", title: "اكتشف", icon: "sparkles"),
+        .init(id: "discover", title: "اكتشف", icon: "binoculars.fill"),
     ]
     /// أقسام لا تصلح كتبويب (شاشة كاملة أو تحتاج معطى).
     static let excluded: Set<String> = ["reels", "compare", "missing", "find", "rollback", "import", "export"]
@@ -286,7 +286,7 @@ enum SectionMemory {
             UIApplicationShortcutItem(type: "route.watch", localizedTitle: "أكمل المشاهدة", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "play.tv"), userInfo: nil),
             UIApplicationShortcutItem(type: "route.find", localizedTitle: "بحث في كل شي", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "magnifyingglass"), userInfo: nil),
             UIApplicationShortcutItem(type: "route.reels", localizedTitle: "مقاطع", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "play.rectangle.on.rectangle"), userInfo: nil),
-            UIApplicationShortcutItem(type: "tab.discover", localizedTitle: "اكتشف", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "sparkles"), userInfo: nil),
+            UIApplicationShortcutItem(type: "tab.discover", localizedTitle: "اكتشف", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "binoculars"), userInfo: nil),
         ]
     }
     static func route(_ type: String) -> Route? {

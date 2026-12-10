@@ -77,8 +77,8 @@ struct PosterCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
         .performerMenu(p)
-        .overlay(alignment: .topTrailing) {
-            if p.fav { Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Theme.rose).padding(6).background(.black.opacity(0.45), in: Circle()).padding(7) }
+        .overlay(alignment: .topLeading) {   // القلب في الزاوية الثانية — ما يغطي حالة المسيرة والعدد
+            if p.fav { Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Theme.rose).padding(6).background(.black.opacity(0.45), in: Circle()).padding(7).accessibilityLabel("مفضلة") }
         }
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
         .zoomSource(p.id)

@@ -66,13 +66,36 @@ struct MiniPerformer: View {
     }
 }
 
+/// صفحة كل عناصر الرف (بدل ما الرف يكتب العدد ويخفي الباقي).
+struct PerformerGridPage: View {
+    let title: String; let items: [Performer]; var caption: (Performer) -> String? = { _ in nil }
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) {
+                ForEach(items.uniqued) { p in
+                    NavigationLink(value: Route.performer(p.id)) { PosterCard(p: p, width: nil, height: 220, caption: caption(p)) }.buttonStyle(PressScale())
+                }
+            }.padding(16)
+        }
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 /// رف أفقي من الممثلات.
 struct PerformerShelf: View {
     let title: String; let items: [Performer]; var caption: (Performer) -> String? = { _ in nil }
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                HStack { Text(title).font(Theme.font(19, .bold)); Spacer(); if items.count > 14 { Text("\(items.count)").font(Theme.font(12)).foregroundStyle(Theme.muted) } }.padding(.horizontal, 16)
+                HStack {
+                    Text(title).font(Theme.font(19, .bold)); Spacer()
+                    if items.count > 20 {
+                        NavigationLink { PerformerGridPage(title: title, items: items, caption: caption).themedScreen() } label: {
+                            HStack(spacing: 3) { Text("الكل (\(items.count))"); Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold)) }
+                                .font(Theme.font(13, .medium)).foregroundStyle(Theme.gold)
+                        }
+                    }
+                }.padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) { ForEach(items.prefix(20)) { p in NavigationLink(value: Route.performer(p.id)) { MiniPerformer(p: p, caption: caption(p)) }.buttonStyle(.plain).simultaneousGesture(TapGesture().onEnded { PerfProbe.shared.start("open") }).accessibilityIdentifier("shelf.performer") } }
                         .padding(.horizontal, 16).padding(.vertical, 6)
@@ -154,7 +177,7 @@ struct StatTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             // رقم كبير (مثل 10071) يصغر قليلًا بدل أن ينكسر على سطرين
-            Text(value).font(Theme.font(24, .bold)).foregroundStyle(Theme.gold).lineLimit(1).minimumScaleFactor(0.5)
+            Text(value).font(Theme.font(24, .bold)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.5)
             Text(label).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
             if let sub { Text(sub).font(Theme.font(11)).foregroundStyle(subColor) }
         }

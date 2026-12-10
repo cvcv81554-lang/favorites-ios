@@ -64,7 +64,7 @@ struct AppSection: Identifiable {
             // تصفّح واكتشف
             .init("news", "آخر الأخبار", "newspaper", .browse, keys: "اخبار جديد تحديثات صحافة", route: .news),
             .init("calendar", "التقويم", "calendar", .browse, keys: "اصدارات قادمة مواعيد اعياد ميلاد", route: .calendar),
-            .init("young", "18–21", "sparkles", .browse, keys: "صغيرات جدد شابات", route: .young),
+            .init("young", "18–21", "person.crop.circle.badge.plus", .browse, keys: "صغيرات جدد شابات", route: .young),
             .init("countries", "البلدان", "globe", .browse, keys: "دول جنسية", route: .countries),
             .init("cohorts", "الدفعات (سنة البداية)", "clock.arrow.circlepath", .browse, keys: "سنة بداية جيل", route: .cohorts),
             .init("tags", "تصفّح بالوسوم", "tag", .browse, keys: "تاغ وسم تصنيف", route: .tags),

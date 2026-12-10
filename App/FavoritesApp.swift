@@ -22,6 +22,7 @@ struct FavoritesApp: App {
                 .environment(\.locale, Locale(identifier: "ar"))
                 .font(Theme.font(16))
                 .preferredColorScheme(.dark)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // يكبر مع إعدادات الخط لحد يبقى فيه التصميم سليم
                 .tint(Theme.gold)
                 .task { DiagLog.markLaunch(); await model.startup() }
         }

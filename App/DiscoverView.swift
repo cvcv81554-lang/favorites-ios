@@ -196,7 +196,7 @@ struct DiscoverView: View {
                     Card {
                         Text("ابدأ الاكتشاف").font(Theme.font(16, .bold))
                         Text("يجمع مرشحات من StashDB (من عملن مع مفضلاتك، الوجوه الجديدة، ومن بلدانك) ومن ThePornDB، ويرتبها بذوقك.").font(Theme.font(13)).foregroundStyle(Theme.muted)
-                        Button { Task { await st.refresh(model) } } label: { Label("جمع المرشحات", systemImage: "sparkles") }.buttonStyle(.borderedProminent)
+                        Button { Task { await st.refresh(model) } } label: { Label("جمع المرشحات", systemImage: "person.2.badge.plus") }.buttonStyle(.borderedProminent)
                     }
                 }
                 statusCard(total: all.count, shown: scored.count, pending: pending, strong: strong)
@@ -302,7 +302,7 @@ struct DiscoverView: View {
     @ViewBuilder func youngLane(_ l: [Scored]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             NavigationLink(value: Route.young) {
-                HStack { Text("18–21 الآن").font(Theme.font(17, .bold)); Text("(تاريخ كامل موثّق)").font(Theme.font(11)).foregroundStyle(Theme.muted); Spacer(); Text("الكل").font(Theme.font(13)); Image(systemName: "chevron.left").font(.system(size: 12)) }
+                HStack { Text("18–21 الآن").font(Theme.font(17, .bold)); Text("(تاريخ كامل موثّق)").font(Theme.font(11)).foregroundStyle(Theme.muted); Spacer(); Text("الكل").font(Theme.font(13)); Image(systemName: "chevron.forward").font(.system(size: 12)) }
             }.buttonStyle(.plain).padding(.horizontal, 16)
             if l.isEmpty { Text("لا مطابقات 70٪+ بين 18 و21 حاليًا — تتجدد تلقائيًا.").font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
             else {

@@ -195,6 +195,8 @@ struct PerformerCard: View {
                     if let s = status, let c = StatusDot.color(s) { Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().stroke(.black.opacity(0.5), lineWidth: 1)) }
                 }.padding(8).accessibilityHidden(true)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel([p.name, status?.label ?? "", unseen > 0 ? "\(unseen) جديد" : "", p.fav ? "مفضلة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
     }
 }
 
