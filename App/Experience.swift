@@ -25,22 +25,40 @@ extension Haptic {
 // MARK: - تعديل سريع مع «تراجع»
 
 @MainActor enum QuickEdit {
-    /// يعدّل عملًا (في كل سجلات ممثلاته) ويعرض شريط «تراجع» يرجع السجلات كما كانت.
+    /// يعدّل عملًا (في كل سجلات ممثلاته) ويعرض «تراجع» يرجع الحقول اللي تغيّرت بس
+    /// (مو السجل كامل — عشان ما يمسح تحديث صار بنفس اللحظة).
     static func work(_ m: AppModel, _ g: FavCore.WorkGroup, _ msg: String, _ fn: (inout JSONObject) -> Void) {
         let cur = m.works.first { $0.key == g.key } ?? g
-        let before = cur.who.compactMap { m.performer($0.id) }
         let lib = Dictionary(m.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var olds: [String: [Int: [String: JSONValue?]]] = [:]   // ممثلة → رقم العمل → القيم القديمة للحقول المتغيرة
+        for r in cur.refs {
+            guard let p = lib[r.performerId], r.index < p.works.count else { continue }
+            let old = p.works[r.index]
+            var probe = old; fn(&probe)
+            let keys = Set(old.keys).union(probe.keys).filter { old[$0] != probe[$0] }
+            olds[r.performerId, default: [:]][r.index] = Dictionary(uniqueKeysWithValues: keys.map { ($0, old[$0]) })
+        }
         m.save(applyToGroup(cur, in: lib, fn))
         Haptic.tap()
-        m.flash(msg) { m.save(before) }
+        m.flash(msg) {
+            var out: [Performer] = []
+            for (pid, byIdx) in olds {
+                guard let p = m.performer(pid) else { continue }
+                var ws = p.works
+                for (i, vals) in byIdx where i < ws.count { for (k, v) in vals { ws[i][k] = v } }
+                out.append(p.with(["works": .array(ws.map { .object($0) })]))
+            }
+            m.save(out)
+        }
     }
 
-    /// يعدّل ممثلة (حقول مباشرة) مع «تراجع».
+    /// يعدّل ممثلة (حقول مباشرة) مع «تراجع» للحقول نفسها.
     static func performer(_ m: AppModel, _ p: Performer, _ msg: String, _ changes: JSONObject) {
         let before = m.performer(p.id) ?? p
+        let old: JSONObject = Dictionary(uniqueKeysWithValues: changes.keys.map { ($0, before.raw[$0] ?? .null) })
         m.save(before.with(changes))
         Haptic.tap()
-        m.flash(msg) { m.save(before) }
+        m.flash(msg) { if let now = m.performer(p.id) { m.save(now.with(old)) } }
     }
 
     static func toggleSeen(_ m: AppModel, _ g: FavCore.WorkGroup) {
@@ -64,8 +82,11 @@ extension Haptic {
 extension AppModel {
     /// رسالة قصيرة أسفل الشاشة، ومعها «تراجع» إذا أُعطي.
     @MainActor func flash(_ t: String, undo: (() -> Void)? = nil) {
-        undoAction = undo; undoFor = undo == nil ? nil : t
-        toast = t
+        undoAction = undo
+        // نفس النص مرتين ورا بعض: نخليه مميز عشان كل رسالة لها مؤقتها و«تراجع» حقها
+        let text = toast == t ? t + "\u{200B}" : t
+        undoFor = undo == nil ? nil : text
+        toast = text
     }
 }
 
@@ -321,12 +342,3 @@ struct LoadingRows: View {
     }
 }
 
-/// شبكة بطاقات باهتة.
-struct LoadingGrid: View {
-    var count = 6
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 14) {
-            ForEach(0..<count, id: \.self) { _ in RoundedRectangle(cornerRadius: 16).fill(Theme.surface).frame(height: 220) }
-        }.padding(16).shimmer().accessibilityLabel("جاري التحميل")
-    }
-}

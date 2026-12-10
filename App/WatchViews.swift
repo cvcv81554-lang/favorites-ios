@@ -933,7 +933,7 @@ struct WatchItemView: View {
         }
         .watchSheets()
         .fullScreenCover(item: $playing) { p in
-            if p.native { FullVideoView(url: p.url, title: p.title) } else { VLCPlayerView(play: p) }
+            if p.native { FullVideoView(url: p.url, title: p.title) } else { PlayerView(play: p) }
         }
         .task { await load() }
     }

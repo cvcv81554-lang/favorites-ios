@@ -27,7 +27,7 @@ struct FavoritesApp: App {
         }
         .onChange(of: phase) { _, p in
             model.privacy.onPhase(p)
-            if p == .background { model.flushReelSig(); Background.schedule(); WidgetBridge.publish(model) }
+            if p == .background { model.flushReelSig(); Background.schedule(); WidgetBridge.publish(model); WatchFiles.flushAll() }
             if p == .active { model.store.clearCache(); Task { await model.autoUpdate() } }
         }
     }

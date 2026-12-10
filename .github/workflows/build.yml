@@ -39,7 +39,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Generate the Xcode project
-        run: brew install xcodegen && xcodegen generate
+        run: |
+          for i in 1 2 3; do curl -fsSL -o xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip && break; sleep 5; done
+          unzip -q -o xg.zip -d xg && ./xg/xcodegen/bin/xcodegen generate
       - uses: actions/cache@v4
         with:
           path: spm
@@ -86,7 +88,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Generate the Xcode project
         timeout-minutes: 12
-        run: brew install xcodegen && xcodegen generate
+        run: |
+          for i in 1 2 3; do curl -fsSL -o xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip && break; sleep 5; done
+          unzip -q -o xg.zip -d xg && ./xg/xcodegen/bin/xcodegen generate
       - name: Pick an iPhone simulator
         id: sim
         run: |

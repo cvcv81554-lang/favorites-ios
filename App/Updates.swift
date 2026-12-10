@@ -345,12 +345,3 @@ struct YoungView: View {
     }
 }
 
-extension AppModel {
-    /// ملف ذوقك الحالي (المفضلات وتقييم 4+ ذات البيانات الموثّقة).
-    func tasteProfile() -> TasteProfile {
-        let favs = performers.filter { $0.fav || $0.rating >= 4 }
-        let withF = favs.filter { feats[$0.id] != nil }
-        let ignore = Set((store.kv("taste_ignore")?.array ?? []).compactMap { $0.string })
-        return buildProfile(withF.compactMap { feats[$0.id] }, total: favs.count, weights: withF.map { tasteWeight(fav: $0.fav, rating: $0.rating) }, ignore: ignore)
-    }
-}

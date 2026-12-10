@@ -81,11 +81,27 @@ struct WatchDownload: Codable, Identifiable, Hashable {
     @ObservationIgnored private var session: URLSession?
 
     init() {
-        list = WatchFiles.read("downloads.json", [WatchDownload].self) ?? []
+        list = (WatchFiles.read("downloads.json", [WatchDownload].self) ?? []).map { var d = $0; d.item = d.item.migrated; return d }
         // ما كان جاري قبل إغلاق التطبيق: الجلسة الخلفية تكمله وتبلغنا
         let c = URLSessionConfiguration.background(withIdentifier: "com.favlib.favoritesnative.watchdl")
         c.isDiscretionary = false; c.sessionSendsLaunchEvents = true
         session = URLSession(configuration: c, delegate: WatchDLDelegate.shared, delegateQueue: nil)
+        // تحميلات علقت «جارية» بدون مهمة فعلية (من خلل قديم): الملف موجود → جاهز، وإلا → فشل تقدر تعيده.
+        session?.getAllTasks { tasks in
+            let live = Set(tasks.compactMap { $0.taskDescription.map { WatchDownloads.split($0).key } })
+            Task { @MainActor in WatchDownloads.shared.reconcile(live: live) }
+        }
+    }
+    /// مفتاح المهمة قد يكون بالصيغة القديمة (قبل إضافة الاستديو).
+    private func same(_ key: String, _ it: WatchItem) -> Bool { key == it.key || WatchItem.stableKey(key, studio: it.studio) == it.key }
+    func reconcile(live: Set<String>) {
+        var changed = false
+        for i in list.indices where list[i].state == 0 && !live.contains(where: { same($0, list[i].item) }) {
+            let size = Int64((try? list[i].url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            if size > 0 { list[i].state = 1; list[i].bytes = size; list[i].progress = 1 } else { list[i].state = 2 }
+            changed = true
+        }
+        if changed { save() }
     }
     private func save() { WatchFiles.write("downloads.json", list) }
     func entry(_ key: String) -> WatchDownload? { list.first { $0.item.key == key } }
@@ -108,23 +124,29 @@ struct WatchDownload: Codable, Identifiable, Hashable {
         list.removeAll { $0.item.key == key }; save()
     }
     func progress(_ key: String, _ p: Double) {
-        if let i = list.firstIndex(where: { $0.item.key == key }), list[i].state == 0 { list[i].progress = p }
+        if let i = list.firstIndex(where: { same(key, $0.item) }), list[i].state == 0 { list[i].progress = p }
     }
     func finished(_ key: String, ok: Bool, bytes: Int64) {
-        guard let i = list.firstIndex(where: { $0.item.key == key }) else { return }
+        guard let i = list.firstIndex(where: { same(key, $0.item) }) else { return }
         list[i].state = ok ? 1 : 2; list[i].bytes = bytes; if ok { list[i].progress = 1 }
         save()
     }
 
     /// ينقل الملف المكتمل لمكانه (لازم قبل ما ترجع دالة الجلسة).
+    /// «مفتاح|ملف» — المفتاح نفسه ممكن فيه «|» (تاريخ|ممثلات|استديو)، فنقسم على آخر واحد.
+    nonisolated static func split(_ desc: String) -> (key: String, file: String) {
+        guard let r = desc.range(of: "|", options: .backwards) else { return (desc, "") }
+        return (String(desc[..<r.lowerBound]), String(desc[r.upperBound...]))
+    }
+
     nonisolated static func place(_ desc: String, tmp: URL) -> (String, Bool, Int64) {
-        let parts = desc.split(separator: "|").map(String.init)
-        guard parts.count == 2 else { return ("", false, 0) }
-        let dest = folder.appendingPathComponent(parts[1])
+        let parts = split(desc)
+        guard !parts.key.isEmpty, !parts.file.isEmpty, !parts.file.contains("/") else { return (parts.key, false, 0) }
+        let dest = folder.appendingPathComponent(parts.file)
         try? FileManager.default.removeItem(at: dest)
         let ok = (try? FileManager.default.moveItem(at: tmp, to: dest)) != nil
         let bytes = Int64((try? dest.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        return (parts[0], ok, bytes)
+        return (parts.key, ok, bytes)
     }
 }
 
@@ -133,20 +155,20 @@ final class WatchDLDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Se
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         let desc = downloadTask.taskDescription ?? ""
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 200
-        let key = String(desc.split(separator: "|").first ?? "")
+        let key = WatchDownloads.split(desc).key
         if status >= 400 { Task { @MainActor in WatchDownloads.shared.finished(key, ok: false, bytes: 0) }; return }
         let r = WatchDownloads.place(desc, tmp: location)
         Task { @MainActor in WatchDownloads.shared.finished(r.0, ok: r.1, bytes: r.2) }
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard totalBytesExpectedToWrite > 0 else { return }
-        let key = String((downloadTask.taskDescription ?? "").split(separator: "|").first ?? "")
+        let key = WatchDownloads.split(downloadTask.taskDescription ?? "").key
         let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
         Task { @MainActor in WatchDownloads.shared.progress(key, p) }
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error, (error as NSError).code != NSURLErrorCancelled else { return }
-        let key = String((task.taskDescription ?? "").split(separator: "|").first ?? "")
+        let key = WatchDownloads.split(task.taskDescription ?? "").key
         Task { @MainActor in WatchDownloads.shared.finished(key, ok: false, bytes: 0) }
     }
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

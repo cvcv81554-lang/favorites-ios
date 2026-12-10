@@ -97,7 +97,7 @@ enum StreamProbe {
 
 // MARK: الشاشة
 
-struct VLCPlayerView: View {
+struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     let play: PlayItem
@@ -170,6 +170,9 @@ struct VLCPlayerView: View {
         }
         .onReceive(ticker) { _ in tick() }
         .onChange(of: c.ended) { _, e in if e { ended() } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            save(); WatchHistory.shared.flush(); WatchFiles.flushAll()
+        }
         .onDisappear {
             save(); WatchHistory.shared.flush(); WatchStats.shared.flush(model); WatchHistory.shared.exportProgress(model)
             c.stop(); Orientation.allow(.portrait)
@@ -377,7 +380,7 @@ struct VLCPlayerView: View {
         guard let p = playItem(n, s, from: WatchHistory.shared.entry(n.key).map { $0.done ? 0 : $0.pos } ?? 0) else { show("ما لقيت رابط للتالي"); return }
         withAnimation { rating = false }
         finished = false; playedOK = false; caching = false; allFailed = false; tags = []; stars = 0; next = nil
-        tried = 0; retries = 0
+        tried = 0; retries = 0; lastResort = false; rdWait = nil; blocked = 0; playingHash = ""
         await begin(p)
     }
 

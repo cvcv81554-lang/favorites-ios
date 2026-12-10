@@ -47,13 +47,15 @@ final class MPVMetalLayer: CAMetalLayer {
 
 final class MPVCore: @unchecked Sendable {
     enum Event {
+        case startFile
         case fileLoaded
         case restart
-        case ended(eof: Bool, error: Bool)
+        case ended(eof: Bool, error: Bool, stopped: Bool)
         case double(String, Double?)
         case flag(String, Bool)
         case tracks(String)
     }
+    static let defaultUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
     let layer = MPVMetalLayer()
     private var mpv: OpaquePointer?
     private let queue = DispatchQueue(label: "favorites.mpv", qos: .userInitiated)
@@ -77,7 +79,7 @@ final class MPVCore: @unchecked Sendable {
                        ("demuxer-max-bytes", lowMem ? "48MiB" : "96MiB"), ("demuxer-max-back-bytes", lowMem ? "16MiB" : "32MiB"),
                        ("demuxer-readahead-secs", "20"),
                        ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"),
-                       ("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148")] {
+                       ("user-agent", MPVCore.defaultUA)] {
             mpv_set_option_string(m, k, v)
         }
         mpv_request_log_messages(m, "no")
@@ -103,25 +105,18 @@ final class MPVCore: @unchecked Sendable {
     func set(_ name: String, _ value: String) {
         queue.async { [self] in if let mpv { mpv_set_property_string(mpv, name, value) } }
     }
-    /// قراءة متزامنة (خفيفة) — من الطابور الخاص.
-    func string(_ name: String) -> String? {
-        queue.sync {
-            guard let mpv, let c = mpv_get_property_string(mpv, name) else { return nil }
-            defer { mpv_free(c) }
-            return String(cString: c)
-        }
-    }
-
     private func readEvents() {
         queue.async { [weak self] in
             while let self, let mpv = self.mpv, let e = mpv_wait_event(mpv, 0)?.pointee, e.event_id != MPV_EVENT_NONE {
                 var out: Event?
                 switch e.event_id {
+                case MPV_EVENT_START_FILE: out = .startFile
                 case MPV_EVENT_FILE_LOADED: out = .fileLoaded
                 case MPV_EVENT_PLAYBACK_RESTART: out = .restart
                 case MPV_EVENT_END_FILE:
                     let end = e.data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
-                    out = .ended(eof: end.reason == MPV_END_FILE_REASON_EOF, error: end.reason == MPV_END_FILE_REASON_ERROR)
+                    out = .ended(eof: end.reason == MPV_END_FILE_REASON_EOF, error: end.reason == MPV_END_FILE_REASON_ERROR,
+                                 stopped: end.reason == MPV_END_FILE_REASON_STOP || end.reason == MPV_END_FILE_REASON_QUIT || end.reason == MPV_END_FILE_REASON_REDIRECT)
                 case MPV_EVENT_PROPERTY_CHANGE:
                     let p = e.data.assumingMemoryBound(to: mpv_event_property.self).pointee
                     let name = String(cString: p.name)
@@ -184,6 +179,7 @@ final class MPVCore: @unchecked Sendable {
     private var paused = false
     private var cacheWait = false
     private var seeking = false
+    @ObservationIgnored private var awaitingStart = false
     private var vol: Int32 = 100
     @ObservationIgnored private var _core: MPVCore?
     @ObservationIgnored private var closed = false
@@ -223,22 +219,31 @@ final class MPVCore: @unchecked Sendable {
         let hs = item.headers.filter { $0.key.lowercased() != "user-agent" }
             .map { "\($0.key): \($0.value.replacingOccurrences(of: ",", with: "\\,"))" }.joined(separator: ",")
         core.set("http-header-fields", hs)
-        if let ua = item.headers.first(where: { $0.key.lowercased() == "user-agent" })?.value { core.set("user-agent", ua) }
+        core.set("user-agent", item.headers.first(where: { $0.key.lowercased() == "user-agent" })?.value ?? MPVCore.defaultUA)
         core.set("start", from > 1 ? String(format: "%.1f", from) : "none")
         core.set("pause", "no")
         if rate != 1 { core.set("speed", String(format: "%.2f", rate)) }
+        awaitingStart = true
         core.command(["loadfile", item.url, "replace"])
     }
 
     private func handle(_ e: MPVCore.Event) {
+        // بعد loadfile: أحداث الملف القديم (نهايته STOP وموضعه) توصل متأخرة — نتجاهلها لين يبدأ الجديد.
+        // كانت تخلي الرابط الجديد يُحسب فاشل فينقفز للبديل ولو كان شغّال.
+        if awaitingStart {
+            if case .startFile = e { awaitingStart = false }
+            return
+        }
         switch e {
+        case .startFile:
+            break
         case .fileLoaded:
             loaded = true; _core?.set("start", "none")
         case .restart:
             started = true; seeking = false
-        case .ended(let eof, let error):
+        case .ended(let eof, let error, let stopped):
             if eof { ended = true }
-            if error || (!loaded && !eof) { failed = true }
+            if error || (!loaded && !eof && !stopped) { failed = true }
         case .double("time-pos", let t?):
             guard t.isFinite else { break }
             if abs(t - time) >= 0.25 || t < time { time = t }   // أقل إعادة رسم
@@ -251,8 +256,8 @@ final class MPVCore: @unchecked Sendable {
             cacheWait = w
         case .flag("seeking", let k):
             seeking = k
-        case .flag("eof-reached", true):
-            ended = true
+        case .flag("eof-reached", let e):
+            ended = e
         case .tracks(let json):
             parseTracks(json)
         default: break

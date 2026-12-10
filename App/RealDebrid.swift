@@ -31,8 +31,13 @@ struct RDJob: Codable, Hashable, Identifiable {
     private(set) var jobs: [String: RDJob] = [:]       // بالهاش
     private(set) var keyState = 0                       // 0 غير معروف، 1 شغال، 2 غير صالح
     /// المفتاح في الذاكرة (كان يُقرأ من Keychain مئات المرات في كل رسم للشاشة).
-    private(set) var key: String = Keychain.get("rd_key")
-    private func storeKey(_ k: String) { Keychain.set("rd_key", k); key = k }
+    @ObservationIgnored private var cachedKey = Keychain.get("rd_key")
+    /// يُقرأ مرة (ويعاد لو كان فاضي — مثلًا قراءة قبل أول فتح للجوال بعد إعادة التشغيل).
+    var key: String {
+        if cachedKey.isEmpty { cachedKey = Keychain.get("rd_key") }
+        return cachedKey
+    }
+    private func storeKey(_ k: String) { Keychain.set("rd_key", k); cachedKey = k }
     var enabled: Bool { !key.isEmpty }
 
     init() { jobs = WatchFiles.read("rd_jobs.json", [String: RDJob].self) ?? [:] }
@@ -175,13 +180,13 @@ struct RDJob: Codable, Hashable, Identifiable {
         if sent > 0 { DiagLog.shared.info("RD: precached \(sent)") }
     }
 
-    /// يحذف من حسابك اللي أضافه التطبيق تلقائيًا وما شفته بعد 3 أيام (أو أي شي أضافه التطبيق وشفته من أسبوع).
+    /// يحذف من حسابك اللي أضافه التطبيق وما شفته بعد 3 أيام (أو اللي شفته من أسبوع).
     func cleanup() async {
         guard enabled else { return }
         let now = Date().timeIntervalSince1970
         for j in jobs.values {
             let age = now - j.added
-            if (j.auto && !j.played && age > 3 * 86400) || (j.played && age > 7 * 86400) || (!j.auto && !j.played && age > 2 * 86400) {
+            if (!j.played && age > 3 * 86400) || (j.played && age > 7 * 86400) {
                 await delete(j.hash)
             }
         }
@@ -193,9 +198,9 @@ struct RDJob: Codable, Hashable, Identifiable {
         for j in jobs.values where !j.done {
             guard let st = try? await info(j.id) else { continue }
             if st.code == 404 { jobs[j.hash] = nil; continue }
-            var x = j
+            guard var x = jobs[j.hash] else { continue }   // ممكن تغيّر (شفته) أثناء الانتظار
             x.progress = st.progress / 100
-            if st.status == "downloaded" { x.done = true; if !j.played { await Background.notify("المشاهدة", "«\(j.title.prefix(40))» صار جاهز على الديبريد") } }
+            if st.status == "downloaded" { x.done = true; if !x.played { await Background.notify("المشاهدة", "«\(j.title.prefix(40))» صار جاهز على الديبريد") } }
             jobs[j.hash] = x
         }
         save()

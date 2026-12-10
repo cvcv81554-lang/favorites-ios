@@ -34,6 +34,17 @@ struct WatchItem: Codable, Hashable, Identifiable, Sendable {
     var id: String { key }
 }
 
+extension WatchItem {
+    /// مفتاح ثابت: «تاريخ|ممثلات» + الاستديو إذا معروف — ما يعتمد على ترتيب النتائج.
+    static func stableKey(_ base: String, studio: String) -> String {
+        guard !base.hasPrefix("w:"), base.split(separator: "|").count == 2 else { return base }
+        let st = norm(studio)
+        return st.isEmpty ? base : base + "|" + st
+    }
+    /// ترحيل المفاتيح القديمة (قبل إضافة الاستديو للمفتاح).
+    var migrated: WatchItem { var x = self; x.key = Self.stableKey(key, studio: studio); return x }
+}
+
 struct WatchProgress: Codable, Hashable {
     var item: WatchItem
     var pos: Double = 0
@@ -61,17 +72,29 @@ enum WatchFiles {
         return try? JSONDecoder().decode(T.self, from: d)
     }
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var gen: [String: Int] = [:]
-    private static func bump(_ name: String) -> Int { lock.lock(); defer { lock.unlock() }; let g = (gen[name] ?? 0) &+ 1; gen[name] = g; return g }
-    private static func current(_ name: String, _ g: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return gen[name] == g }
+    /// طابور واحد للكتابة: الأقدم ما يقدر يكتب فوق الأحدث.
+    private static let io = DispatchQueue(label: "favorites.watch.io", qos: .utility)
+    nonisolated(unsafe) private static var pending: [String: (gen: Int, run: () -> Void)] = [:]
+    nonisolated(unsafe) private static var gen = 0
     /// الترميز والكتابة في الخلفية (كان الترميز على الخيط الرئيسي ويعلّق التصفح)، مع دمج الكتابات المتتالية.
     static func write<T: Encodable>(_ name: String, _ v: T, delay: Double = 0.6) {
         let u = dir.appendingPathComponent(name)
-        let g = bump(name)
-        Task.detached(priority: .utility) {
-            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
-            guard current(name, g), let d = try? JSONEncoder().encode(v) else { return }
-            try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let job: () -> Void = { if let d = try? JSONEncoder().encode(v) { try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) } }
+        lock.lock(); gen &+= 1; let g = gen; pending[name] = (g, job); lock.unlock()
+        io.asyncAfter(deadline: .now() + max(0, delay)) { runIfCurrent(name, g) }
+    }
+    private static func runIfCurrent(_ name: String, _ g: Int) {
+        lock.lock()
+        guard let p = pending[name], p.gen == g else { lock.unlock(); return }
+        pending[name] = nil
+        lock.unlock()
+        p.run()
+    }
+    /// يكتب كل المؤجّل فورًا (عند الذهاب للخلفية — ما يضيع شي لو انقفل التطبيق).
+    static func flushAll() {
+        io.sync {
+            lock.lock(); let all = pending; pending = [:]; lock.unlock()
+            for (_, p) in all { p.run() }
         }
     }
 }
@@ -133,9 +156,8 @@ struct WatchSnapshot: Sendable {
                 for id in ids { for x in worksBy[id] ?? [] where seen.insert(x.key).inserted { cands.append(x) } }
                 g = matchLibraryWork(title: m.name, date: date, performerIds: ids, works: cands, studio: guessed)
             }
-            var key = g.map { "w:" + $0.key } ?? watchDedupKey(title: m.name, date: date, performerIds: ids)
-            // نفس اليوم ونفس الممثلات لكن استديو مختلف = عمل مختلف
-            if g == nil, let cur = byKey[key], !cur.studio.isEmpty, !guessed.isEmpty, norm(cur.studio) != norm(guessed) { key += "|" + norm(guessed) }
+            // نفس اليوم ونفس الممثلات لكن استديو مختلف = عمل مختلف (المفتاح يشمل الاستديو دائمًا إذا معروف)
+            let key = g.map { "w:" + $0.key } ?? WatchItem.stableKey(watchDedupKey(title: m.name, date: date, performerIds: ids), studio: guessed)
             let poster = httpsRef(m.poster.isEmpty ? m.background : m.poster)
             if var cur = byKey[key] {
                 if !cur.metas.contains(where: { $0.id == m.id }) { cur.metas.append(WMeta(m)) }
@@ -242,7 +264,14 @@ struct WatchFix: Codable, Hashable, Sendable {
     private(set) var rev = 0
     var entries: [String: WatchProgress] { _ = rev; return store }
 
-    init() { store = WatchFiles.read("history.json", [String: WatchProgress].self) ?? [:] }
+    init() {
+        let raw = WatchFiles.read("history.json", [String: WatchProgress].self) ?? [:]
+        for (_, e) in raw {
+            var x = e; x.item = e.item.migrated
+            if let cur = store[x.item.key], cur.updated >= x.updated { continue }
+            store[x.item.key] = x
+        }
+    }
 
     private func persist(visible: Bool = true, now: Bool = false) {
         if store.count > 250 { for k in store.values.sorted(by: { $0.updated < $1.updated }).prefix(store.count - 250).map(\.item.key) { store[k] = nil } }
@@ -289,10 +318,11 @@ struct WatchFix: Codable, Hashable, Sendable {
     }
     func importProgress(_ m: AppModel) {
         var changed = false
-        for (k, v) in m.store.kv("watch_prog")?.object ?? [:] {
+        for (_, v) in m.store.kv("watch_prog")?.object ?? [:] {
             let u = v["u"]?.number ?? 0
-            guard u > (store[k]?.updated ?? 0) + 1, let iv = v["i"],
-                  let item = fromJSON(iv, WatchItem.self) else { continue }
+            guard let iv = v["i"], let item0 = fromJSON(iv, WatchItem.self) else { continue }
+            let item = item0.migrated, k = item.key
+            guard u > (store[k]?.updated ?? 0) + 1 else { continue }
             var e = store[k] ?? WatchProgress(item: item)
             e.item = item; e.pos = v["p"]?.number ?? 0; e.len = v["l"]?.number ?? 0; e.updated = u; e.done = v["d"]?.bool ?? false
             store[k] = e; changed = true
@@ -319,7 +349,6 @@ struct WatchFix: Codable, Hashable, Sendable {
         memo[mk] = .some(found?.key)
         return found
     }
-    static func forget() { memo = [:] }
 
     private static func apply(_ g: FavCore.WorkGroup, _ m: AppModel, _ fn: (inout JSONObject) -> Void) {
         let lib = Dictionary(m.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -473,7 +502,7 @@ struct WatchFix: Codable, Hashable, Sendable {
             }
             g.cancelAll()
         }
-        streamCache[item.key] = (Date(), all)
+        if !all.isEmpty { streamCache[item.key] = (Date(), all) }   // «ما فيه روابط» من نت طايح ما ينحفظ
         let best = all.filter(\.playable).map(\.resolution).max() ?? 0
         if let wk = item.workKey { WatchAvail.shared.setQuality(wk, item, best, any: all.contains(where: \.playable)) }
         return order(all)
@@ -518,7 +547,7 @@ struct WatchFix: Codable, Hashable, Sendable {
 @MainActor @Observable final class WatchQueue {
     static let shared = WatchQueue()
     private(set) var items: [WatchItem] = []
-    init() { items = WatchFiles.read("queue.json", [WatchItem].self) ?? [] }
+    init() { items = (WatchFiles.read("queue.json", [WatchItem].self) ?? []).map(\.migrated).uniq { $0.key } }
     func contains(_ it: WatchItem) -> Bool { items.contains { $0.key == it.key } }
     func toggle(_ it: WatchItem) {
         if contains(it) { items.removeAll { $0.key == it.key } }

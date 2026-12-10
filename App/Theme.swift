@@ -21,7 +21,6 @@ enum Theme {
         Accent(id: "sky", name: "سماوي", color: Color(red: 0.50, green: 0.70, blue: 0.90)),
     ]
     static let copper = Color(red: 0.78, green: 0.52, blue: 0.36)
-    static let burgundy = Color(red: 0.45, green: 0.12, blue: 0.20)
     static let rose = Color(red: 0.88, green: 0.36, blue: 0.48)
     static let muted = Color.white.opacity(0.55)
     static let ok = Color(red: 0.45, green: 0.78, blue: 0.55)

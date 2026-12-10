@@ -69,34 +69,6 @@ func agoText(_ ts: Double, now: Double = Date().timeIntervalSince1970) -> String
     }
 }
 
-/// شريط المنصات أعلى تبويب «الحسابات» — تبديل سريع بدل الذهاب للإعدادات.
-struct SocialPlatformChips: View {
-    let selected: String
-    let onPick: (String) -> Void
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                chip("all", nil, "الكل")
-                ForEach(SocialPlatform.allCases) { p in chip(p.rawValue, p, p.name) }
-            }.padding(.horizontal, 12)
-        }
-        .environment(\.layoutDirection, .rightToLeft)
-    }
-    func chip(_ id: String, _ p: SocialPlatform?, _ title: String) -> some View {
-        let on = selected == id
-        return Button { Haptic.tap(); onPick(id) } label: {
-            HStack(spacing: 6) {
-                if let p { PlatformBadge(p: p, size: 18) }
-                Text(title).font(Theme.font(13, on ? .bold : .medium))
-            }
-            .padding(.leading, p == nil ? 12 : 5).padding(.trailing, 12).padding(.vertical, 5)
-            .foregroundStyle(on ? .black : .white)
-            .background { if on { Capsule().fill(.white) } else { Capsule().fill(.ultraThinMaterial) } }
-            .overlay(Capsule().stroke(.white.opacity(on ? 0 : 0.15)))
-        }.buttonStyle(.plain)
-    }
-}
-
 /// حالة فارغة لتبويب «الحسابات»: حالة كل منصة + جلب الآن + الإعدادات.
 struct SocialEmptyState: View {
     let msg: String

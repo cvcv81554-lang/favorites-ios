@@ -1,5 +1,4 @@
 import Foundation
-import Network
 import FavCore
 
 // «بصمة الملف» (OSHASH ← StashDB) + المطابقة بالمدة + وسيط محلي للروابط اللي تحتاج بيانات خاصة.
@@ -120,94 +119,5 @@ struct SceneMatch: Codable {
         for p in item.performerIds { for g in snap.worksBy[p] ?? [] where g.du > 0 && abs(Double(g.du) - mins) <= 1 && !cands.contains(where: { $0.key == g.key }) { cands.append(g) } }
         if !item.date.isEmpty { cands = cands.filter { $0.d.isEmpty || $0.d.prefix(7) == item.date.prefix(7) } }
         return cands.count == 1 ? cands[0] : nil
-    }
-}
-
-// MARK: الوسيط المحلي (لروابط تحتاج بيانات خاصة ما يقدر VLC يرسلها)
-
-final class LocalProxy: @unchecked Sendable {
-    static let shared = LocalProxy()
-    private var listener: NWListener?
-    private var port: UInt16 = 0
-    private var routes: [String: (URL, [String: String])] = [:]
-    private let q = DispatchQueue(label: "favorites.proxy")
-    private let lock = NSLock()
-
-    /// يحتاج وسيط؟ (VLC يرسل User-Agent وReferer بنفسه، غيرها لا)
-    static func needed(_ headers: [String: String]) -> Bool {
-        headers.keys.contains { !["user-agent", "referer"].contains($0.lowercased()) }
-    }
-
-    func url(for target: String, headers: [String: String]) -> String? {
-        guard let t = URL(string: target), start() else { return nil }
-        let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-        lock.lock(); routes[token] = (t, headers); lock.unlock()
-        return "http://127.0.0.1:\(port)/\(token)/\(t.lastPathComponent.isEmpty ? "video" : t.lastPathComponent)"
-    }
-
-    private func start() -> Bool {
-        if listener != nil, port != 0 { return true }
-        let params = NWParameters.tcp
-        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
-        guard let l = try? NWListener(using: params) else { return false }
-        let ready = DispatchSemaphore(value: 0)
-        l.stateUpdateHandler = { [weak self] st in
-            if case .ready = st { self?.port = l.port?.rawValue ?? 0; ready.signal() }
-            if case .failed = st { ready.signal() }
-        }
-        l.newConnectionHandler = { [weak self] c in self?.serve(c) }
-        l.start(queue: q)
-        _ = ready.wait(timeout: .now() + 2)
-        listener = l
-        return port != 0
-    }
-
-    private func serve(_ c: NWConnection) {
-        c.start(queue: q)
-        c.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, _, _ in
-            guard let self, let data, let req = String(data: data, encoding: .utf8) else { c.cancel(); return }
-            let lines = req.components(separatedBy: "\r\n")
-            let parts = lines.first?.split(separator: " ") ?? []
-            guard parts.count >= 2 else { c.cancel(); return }
-            let token = parts[1].split(separator: "/").first.map(String.init) ?? ""
-            self.lock.lock(); let route = self.routes[token]; self.lock.unlock()
-            guard let route else { c.send(content: Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".utf8), completion: .contentProcessed { _ in c.cancel() }); return }
-            let (target, headers) = route
-            var r = URLRequest(url: target)
-            for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-            for l in lines.dropFirst() where l.lowercased().hasPrefix("range:") { r.setValue(String(l.dropFirst(6)).trimmingCharacters(in: .whitespaces), forHTTPHeaderField: "Range") }
-            ProxyRelay(conn: c, request: r).start()
-        }
-    }
-}
-
-/// ينقل الرد من السيرفر لـVLC قطعة قطعة.
-private final class ProxyRelay: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    let conn: NWConnection
-    let request: URLRequest
-    private var session: URLSession?
-    init(conn: NWConnection, request: URLRequest) { self.conn = conn; self.request = request }
-    func start() {
-        let s = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
-        session = s
-        s.dataTask(with: request).resume()
-        conn.stateUpdateHandler = { [weak self] st in if case .cancelled = st { self?.session?.invalidateAndCancel() }; if case .failed = st { self?.session?.invalidateAndCancel() } }
-    }
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        let h = response as? HTTPURLResponse
-        var head = "HTTP/1.1 \(h?.statusCode ?? 200) OK\r\n"
-        for k in ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"] { if let v = h?.value(forHTTPHeaderField: k) { head += "\(k): \(v)\r\n" } }
-        head += "Connection: close\r\n\r\n"
-        conn.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
-        completionHandler(.allow)
-    }
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let sem = DispatchSemaphore(value: 0)
-        conn.send(content: data, completion: .contentProcessed { _ in sem.signal() })
-        _ = sem.wait(timeout: .now() + 30)
-    }
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        conn.send(content: nil, isComplete: true, completion: .contentProcessed { [weak self] _ in self?.conn.cancel() })
-        session.finishTasksAndInvalidate()
     }
 }
