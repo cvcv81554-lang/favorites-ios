@@ -50,30 +50,44 @@ func fmtLeft(_ s: Double) -> String { let m = Int(s / 60); return m >= 60 ? "ب�
 /// يتأكد إن الرابط فيه العمل فعلًا قبل التشغيل: بعض الإضافات لمن يكون التورنت مو جاهز على الديبريد
 /// ترجع فيديو قصير «Caching on your debrid» بدل العمل — نعرفه من حجمه الصغير.
 enum StreamProbe {
-    enum Result { case ok(String), notReady, failed }
+    enum Result { case ok(String), notReady, http(Int), unknown }
     static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 9; c.timeoutIntervalForResource = 12
+        c.timeoutIntervalForRequest = 30; c.timeoutIntervalForResource = 40
+        c.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"]
         return URLSession(configuration: c)
     }()
+    /// [unknown] = ما قدرنا نتأكد (مهلة/شبكة) — نخلي VLC يجربه بنفسه بدل ما نرفضه.
     static func check(_ url: String, headers: [String: String]) async -> Result {
         guard !url.hasPrefix("file:"), let u = URL(string: url) else { return .ok(url) }
+        let t0 = Date()
+        let r: Result = await withTaskGroup(of: Result?.self) { g in
+            g.addTask { await run(u, url, headers) }
+            g.addTask { try? await Task.sleep(nanoseconds: 12_000_000_000); return nil }
+            let first = await g.next() ?? nil
+            g.cancelAll()
+            return first ?? .unknown
+        }
+        DiagLog.shared.info("Watch probe \(u.host ?? "?") → \(r) \(Int(Date().timeIntervalSince(t0) * 1000))ms")
+        return r
+    }
+    private static func run(_ u: URL, _ url: String, _ headers: [String: String]) async -> Result {
         var r = URLRequest(url: u)
         r.setValue("bytes=0-1", forHTTPHeaderField: "Range")
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
         // نقرأ الرؤوس بس (لو السيرفر تجاهل Range ما ننزل الملف كامل)
-        guard let res = try? await session.bytes(for: r) else { return .failed }
+        guard let res = try? await session.bytes(for: r) else { return .unknown }
         res.0.task.cancel()
-        guard let h = res.1 as? HTTPURLResponse else { return .failed }
+        guard let h = res.1 as? HTTPURLResponse else { return .unknown }
         let final = h.url?.absoluteString ?? url
-        if h.statusCode >= 400 { return .failed }
-        let type = (h.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
-        if type.contains("text/html") || type.contains("json") { return .failed }
+        if h.statusCode >= 400 { return .http(h.statusCode) }
         var total: Int64 = 0
         if let cr = h.value(forHTTPHeaderField: "Content-Range"), let n = cr.split(separator: "/").last.flatMap({ Int64($0) }) { total = n }
         else if h.statusCode == 200, h.expectedContentLength > 0 { total = h.expectedContentLength }
         let low = final.lowercased()
         if low.contains("caching") || low.contains("placeholder") || low.contains("not_cached") || low.contains("notcached") { return .notReady }
+        let type = (h.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        if type.contains("text/html") || type.contains("json") { return total > 0 && total < 2_000_000 ? .http(415) : .unknown }
         // عمل كامل أكبر بكثير من 40MB؛ الأصغر = شاشة الانتظار
         if total > 0 && total < 40_000_000 { return .notReady }
         return .ok(final)
@@ -135,7 +149,9 @@ enum StreamProbe {
     }
     /// فيديو قصير جدًا لعمل كامل = شاشة «Caching on your debrid» من الإضافة.
     var looksLikePlaceholder: Bool { length > 0 && length < 90 && time > 0.5 }
-    var stalled: Bool { time < 0.5 && Date().timeIntervalSince(loadedAt) > 15 && !failed }
+    /// كم ثانية ننتظر قبل ما نعتبر الرابط معلّق (الروابط اللي ما تأكدنا منها تاخذ وقت أطول).
+    var patience: Double = 20
+    var stalled: Bool { time < 0.5 && Date().timeIntervalSince(loadedAt) > patience && !failed }
 
     func toggle() { player.isPlaying ? player.pause() : player.play() }
     func seek(_ s: Double) { player.time = VLCTime(int: Int32(max(0, min(s, length > 0 ? length - 1 : s)) * 1000)) }
@@ -208,6 +224,8 @@ struct VLCPlayerView: View {
     @State private var rdSpeed: Int64 = 0
     @State private var rdPoll = 0
     @State private var blocked = 0
+    @State private var reasons: [String: Int] = [:]
+    @State private var lastResort = false
     @State private var playingHash = ""
     @State private var identified = false
     @State private var zoom: CGFloat = 1
@@ -274,9 +292,10 @@ struct VLCPlayerView: View {
     /// الجاهز يشتغل فورًا من الديبريد، واللي ينزّل نخليه ينزل ونعرض النسبة.
     func begin(_ start: PlayItem) async {
         var p = start
-        checking = true; allFailed = false; rdWait = nil; blocked = 0
+        checking = true; allFailed = false; rdWait = nil; blocked = 0; reasons = [:]
         defer { checking = false }
         var waiting: PlayItem?
+        var firstUntested: PlayItem?
         for _ in 0..<10 {
             var tryAddon = !p.url.isEmpty
             if RealDebrid.shared.enabled, !p.url.hasPrefix("file:"), !p.hash.isEmpty {
@@ -292,17 +311,22 @@ struct VLCPlayerView: View {
                     caching = true; tryAddon = false
                     if waiting == nil { waiting = p; rdProgress = prog; rdSpeed = speed }
                 case .blocked:
-                    blocked += 1; tryAddon = false
-                case .failed:
-                    break   // نجرب رابط الإضافة نفسه
+                    blocked += 1; tryAddon = false; reasons["محجوب من الريل ديبريد", default: 0] += 1
+                case .failed(let why):
+                    DiagLog.shared.info("Watch RD: \(why)")   // نجرب رابط الإضافة نفسه
                 }
             }
             if tryAddon {
                 let r = await StreamProbe.check(p.url, headers: p.headers)
                 switch r {
                 case .ok(let final): playingHash = ""; launch(p, url: final); return
-                case .notReady: caching = true; AddonHealth.shared.play(p.addon, ok: false)
-                case .failed: AddonHealth.shared.play(p.addon, ok: false)
+                case .unknown:
+                    // ما قدرنا نتأكد — نخلي VLC يفتحه بنفسه ونصبر عليه أكثر
+                    playingHash = ""; launch(p, url: p.url, patience: 60); return
+                case .notReady: caching = true; AddonHealth.shared.play(p.addon, ok: false); reasons["مو جاهز على الديبريد", default: 0] += 1
+                case .http(let code):
+                    AddonHealth.shared.play(p.addon, ok: false); reasons["خطأ \(code)", default: 0] += 1
+                    if firstUntested == nil { firstUntested = p }
                 }
             }
             guard !p.alts.isEmpty else { break }
@@ -318,13 +342,22 @@ struct VLCPlayerView: View {
             rdWait = waiting; rdPoll = 0
             return
         }
+        // آخر محاولة: نخلي VLC يفتح أول رابط مباشرة (يمكن الفحص غلط)
+        if let ft = firstUntested, !lastResort {
+            lastResort = true
+            show("آخر محاولة: أفتح الرابط مباشرة")
+            launch(ft, url: ft.url, patience: 45)
+            return
+        }
         allFailed = true
         if caching, retries < 5 { retryIn = 60 }
     }
 
     /// يشغّل الرابط (مع الوسيط المحلي لو الرابط يحتاج بيانات خاصة).
-    func launch(_ p: PlayItem, url: String) {
+    func launch(_ p: PlayItem, url: String, patience: Double = 20) {
         cur = p; playedOK = false; identified = false
+        c.patience = patience
+        DiagLog.shared.info("Watch play \(URL(string: url)?.host ?? "?") patience=\(Int(patience))")
         var u = url
         if LocalProxy.needed(p.headers), let px = LocalProxy.shared.url(for: url, headers: p.headers) { u = px }
         c.load(PlayItem(url: u, title: p.title, headers: p.headers, start: p.start, watch: p.watch, addon: p.addon, alts: p.alts, hash: p.hash, filename: p.filename), from: p.start)
@@ -581,6 +614,7 @@ struct VLCPlayerView: View {
             Text(caching ? "العمل يتجهز على الديبريد" : blocked > 0 ? "الريل ديبريد حاجب الملف" : "تعذّر تشغيل الروابط").font(Theme.font(16, .bold))
             Text(caching ? "جرّبت \(tried + 1) رابط وكلها مو جاهزة. الإضافة أرسلتها للريل ديبريد عشان ينزّلها — عادة ياخذ دقيقة لين كم دقيقة." : "جرّبت \(tried + 1) رابط وما اشتغل منها شي — جرّب بعد شوي أو اختر رابط ثاني.")
                 .font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
+            if !reasons.isEmpty { Text(reasons.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }.joined(separator: " · ")).font(Theme.font(11.5, .semibold)).foregroundStyle(Theme.copper).multilineTextAlignment(.center) }
             if retryIn > 0 { Text("بعيد المحاولة تلقائيًا بعد \(retryIn) ث (محاولة \(retries + 1) من 5)").font(Theme.font(12, .semibold)).foregroundStyle(Theme.gold) }
             HStack(spacing: 10) {
                 Button { retryLater() } label: { Label("جرّب الحين", systemImage: "arrow.clockwise") }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
