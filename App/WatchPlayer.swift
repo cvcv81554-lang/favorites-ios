@@ -111,7 +111,7 @@ enum StreamProbe {
         time = 0; length = 0; failed = false; ended = false; buffering = true; audio = []; subs = []
         loadedAt = Date()
         guard let u = URL(string: item.url) else { failed = true; return }
-        let media = VLCMedia(url: u)
+        guard let media = VLCMedia(url: u) else { failed = true; return }
         media.addOption(":network-caching=3000")
         if let ua = item.headers["User-Agent"] ?? item.headers["user-agent"] { media.addOption(":http-user-agent=\(ua)") }
         if let rf = item.headers["Referer"] ?? item.headers["referer"] { media.addOption(":http-referrer=\(rf)") }
