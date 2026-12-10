@@ -474,9 +474,10 @@ struct StarPicker: View {
         HStack(spacing: 2) {
             ForEach(0..<5, id: \.self) { i in
                 Image(systemName: value - Double(i) >= 1 ? "star.fill" : value - Double(i) >= 0.5 ? "star.leadinghalf.filled" : "star").font(.system(size: 20)).foregroundStyle(Theme.gold)
+                    .contentTransition(.symbolEffect(.replace)).animation(.snappy, value: value)
                     .overlay(HStack(spacing: 0) {
-                        Color.clear.contentShape(Rectangle()).onTapGesture { onChange(Double(i) + 0.5) }
-                        Color.clear.contentShape(Rectangle()).onTapGesture { onChange(Double(i) + 1) }
+                        Color.clear.contentShape(Rectangle()).onTapGesture { Haptic.select(); onChange(Double(i) + 0.5) }
+                        Color.clear.contentShape(Rectangle()).onTapGesture { Haptic.select(); onChange(Double(i) + 1) }
                     })
             }
         }.environment(\.layoutDirection, .leftToRight)

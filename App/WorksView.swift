@@ -5,6 +5,7 @@ import FavCore
 struct WorksView: View {
     @Environment(AppModel.self) private var model
     @State private var tab = Tab.forYou
+    @State private var importingWorks = false
     @State private var query = ""
     @State private var selecting = false
     @State private var selected = Set<String>()
@@ -63,7 +64,8 @@ struct WorksView: View {
         }
         .sheet(isPresented: $evening) { NavigationStack { EveningView() } }
         .safeAreaInset(edge: .bottom) { if selecting && !selected.isEmpty { bulkBar } }
-        .overlay { if all.isEmpty { EmptyStateView(icon: "film", title: "لا أعمال بعد", message: "تظهر هنا أعمال ممثلاتك بعد الاستيراد أو التحديث من المصدرين.") } }
+        .sheet(isPresented: $importingWorks) { NavigationStack { ImportView().themedScreen() } }
+        .overlay { if all.isEmpty { EmptyStateView(icon: "film", title: "لا أعمال بعد", message: "تظهر هنا أعمال ممثلاتك بعد الاستيراد أو التحديث من المصدرين.", actionTitle: model.performers.isEmpty ? "استورد نسخة احتياطية" : nil) { importingWorks = true } } }
     }
 
     func header(_ all: [FavCore.WorkGroup]) -> some View {
@@ -100,7 +102,7 @@ struct WorksView: View {
                 HStack { Image(systemName: selected.contains(g.key) ? "checkmark.circle.fill" : "circle").foregroundStyle(Theme.gold); WorkRow(g: g) }
             }.buttonStyle(.plain).listRowBackground(Theme.surface)
         } else {
-            NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface)
+            NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface).workSwipes(g, model)
         }
     }
 
@@ -117,7 +119,7 @@ struct WorksView: View {
 
     /// تعديل جماعي: كل نسخ العمل عند كل ممثلاته، بحفظ واحد.
     func bulk(_ fn: @escaping (inout JSONObject) -> Void) {
-        var lib = Dictionary(uniqueKeysWithValues: model.performers.map { ($0.id, $0) })
+        var lib = Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var changed = Set<String>()
         for g in model.works where selected.contains(g.key) {
             for p in applyToGroup(g, in: lib, fn) { lib[p.id] = p; changed.insert(p.id) }
@@ -218,7 +220,7 @@ struct FilteredWorksView: View {
     let title: String; let filter: (FavCore.WorkGroup) -> Bool
     var body: some View {
         let l = model.works.filter(filter).sorted { $0.date > $1.date }
-        List { Section("\(l.count) عمل · شاهدت \(l.filter(\.seen).count)") { ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface) } } }
+        List { Section("\(l.count) عمل · شاهدت \(l.filter(\.seen).count)") { ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface).workSwipes(g, model) } } }
             .scrollContentBackground(.hidden).background(Theme.bg).navigationTitle(title)
     }
 }
@@ -356,7 +358,7 @@ struct WorkSheetView: View {
     /// يطبّق التعديل على كل نسخ العمل عند كل ممثلاته.
     func apply(_ fn: @escaping (inout JSONObject) -> Void) {
         guard let g else { return }
-        model.save(applyToGroup(g, in: Dictionary(uniqueKeysWithValues: model.performers.map { ($0.id, $0) }), fn))
+        model.save(applyToGroup(g, in: Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), fn))
     }
 }
 

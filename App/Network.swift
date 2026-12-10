@@ -45,6 +45,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         DiagLog.shared.start()   // سجل الأداء والأعطال (على الجهاز فقط)
         return true
     }
+    /// اختصارات أيقونة التطبيق: عند التشغيل من اختصار، وعند الضغط والتطبيق شغّال (QuickSceneDelegate).
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let t = options.shortcutItem?.type { Task { @MainActor in QuickLaunch.shared.pending = t } }
+        let c = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        c.delegateClass = QuickSceneDelegate.self
+        return c
+    }
     /// تحميلات «المشاهدة» تكمل في الخلفية؛ iOS يصحّي التطبيق لمن تخلص.
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
         WatchDownloads.backgroundDone = completionHandler

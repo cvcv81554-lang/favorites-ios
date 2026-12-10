@@ -133,7 +133,7 @@ struct WatchHomeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
                 if store.entries.isEmpty {
-                    EmptyStateView(icon: "play.tv", title: "أضف إضافاتك", message: "استورد ملف إضافات Nuvio (VKTE-addons.json) أو الصق رابط إضافة Stremio — بعدها تشوف أعمال ممثلاتك هنا.")
+                    EmptyStateView(icon: "play.tv", title: "أضف إضافاتك", message: "استورد ملف إضافات Nuvio (VKTE-addons.json) أو الصق رابط إضافة Stremio — بعدها تشوف أعمال ممثلاتك هنا.", actionTitle: "إدارة الإضافات") { manage = true }
                         .frame(height: 260)
                     Button { manage = true } label: { Label("إدارة الإضافات والاستيراد", systemImage: "puzzlepiece.extension") }
                         .buttonStyle(.borderedProminent).tint(Theme.gold).frame(maxWidth: .infinity)
@@ -270,7 +270,7 @@ struct WatchHomeView: View {
                     WatchGrid(items: Array(items.prefix(8)))
                 }
             } else if ready {
-                EmptyStateView(icon: "person.2.wave.2", title: "ما لقيت أعمال لممثلاتك في الجديد", message: "اضغط على ممثلة فوق أو ابحث باسمها — أدوّر لك في كل إضافاتك.").frame(height: 190)
+                EmptyStateView(icon: "person.2.wave.2", title: "ما لقيت أعمال لممثلاتك في الجديد", message: "اضغط على ممثلة فوق أو ابحث باسمها — أدوّر لك في كل إضافاتك.", actionTitle: showAll ? nil : "اعرض كل الأعمال الجديدة") { showAll = true }.frame(height: 240)
             }
         }
     }

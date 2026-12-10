@@ -473,7 +473,7 @@ struct TasteMapView: View {
         let years = tasteOverTime(model.performers, model.works, model.feats)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if ps.count < 3 { EmptyStateView(icon: "map", title: "لا تكفي البيانات", message: "تحتاج 3 مفضلات لها بيانات وصفية.").frame(height: 300) }
+                if ps.count < 3 { EmptyStateView(icon: "map", title: "لا تكفي البيانات", message: "تحتاج 3 مفضلات لها بيانات وصفية (عندك \(ps.count)). أجيبها لك من المصادر؟", actionTitle: "حدّث بيانات مفضلاتك") { Task { let n = await model.refreshAttributes(); model.flash("حُدّثت بيانات \(n) ممثلة") } }.frame(height: 340) }
                 else {
                     GeometryReader { geo in
                         ZStack {

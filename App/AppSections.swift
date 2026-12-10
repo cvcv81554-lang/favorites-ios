@@ -45,8 +45,18 @@ struct AppSection: Identifiable {
     func matches(_ nq: String) -> Bool { !nq.isEmpty && (norm(title).contains(nq) || norm(keys).contains(nq) || norm(group.rawValue).contains(nq)) }
 
     @ViewBuilder var link: some View {
-        if let route { NavigationLink(value: route) { Label(title, systemImage: icon) } }
-        else if let view { NavigationLink { view().themedScreen() } label: { Label(title, systemImage: icon) } }
+        Group {
+            if let route { NavigationLink(value: route) { Label(title, systemImage: icon) } }
+            else if let view { NavigationLink { view().themedScreen().onAppear { SectionMemory.noteOpened(id) } } label: { Label(title, systemImage: icon) } }
+        }
+        .swipeActions(edge: .leading) {
+            let pinned = SectionMemory.list(SectionMemory.pinsKey).contains(id)
+            Button { SectionMemory.togglePin(id) } label: { Label(pinned ? "إلغاء التثبيت" : "ثبّت", systemImage: pinned ? "pin.slash" : "pin") }.tint(Theme.gold)
+        }
+        .contextMenu {
+            let pinned = SectionMemory.list(SectionMemory.pinsKey).contains(id)
+            Button { SectionMemory.togglePin(id) } label: { Label(pinned ? "إلغاء التثبيت" : "ثبّت فوق", systemImage: pinned ? "pin.slash" : "pin") }
+        }
     }
 
     @MainActor static func catalog(_ m: AppModel) -> [AppSection] {
@@ -110,6 +120,7 @@ struct AppSection: Identifiable {
             .init("srchealth", "حالة مصادر المقاطع", "stethoscope", .clips, keys: "مصادر تويتر انستا جلب مشكلة جلسة", view: { AnyView(SourceHealthView()) }),
             .init("diag", "الأداء والأعطال", "stethoscope", .tools, keys: "اداء بطء تعليق اعطال كراش سجل", route: .diagnostics),
         ]
+        for x in a { if let r = x.route { SectionMemory.routeIndex[r] = x.id } }
         if m.store.hasRollbackPoint {
             a.append(.init("rollback", "التراجع عن آخر استيراد", "arrow.uturn.backward", .data, keys: "تراجع استرجاع", view: { AnyView(RollbackView()) }))
         }

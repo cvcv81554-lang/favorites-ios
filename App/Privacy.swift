@@ -97,8 +97,7 @@ struct LockGate<Content: View>: View {
             if pv.locked { lock(pv).transition(.opacity) }
             else if pv.showCover { ZStack { Theme.bg.ignoresSafeArea(); Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Theme.gold) } }
             if let t = model.toast {
-                VStack { Spacer(); Text(t).font(Theme.font(14)).padding(12).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 90) }
-                    .task(id: t) { try? await Task.sleep(nanoseconds: 2_600_000_000); if model.toast == t { model.toast = nil } }
+                VStack { Spacer(); ToastBar(text: t).padding(.bottom, 90).padding(.horizontal, 20) }.id(t)
             }
             if let b = model.busy {
                 VStack { HStack(spacing: 10) { ProgressView(); Text(b).font(Theme.font(13)).lineLimit(1) }.padding(10).background(.ultraThinMaterial, in: Capsule()); Spacer() }.padding(.top, 8)

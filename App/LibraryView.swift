@@ -92,7 +92,7 @@ struct LibraryView: View {
             VStack(spacing: 10) {
                 filterBar(items.count)
                 if model.performers.isEmpty {
-                    EmptyStateView(icon: "person.2", title: "لا ممثلات بعد", message: "أضف ممثلة (+) أو استورد نسختك الاحتياطية من «المزيد».").frame(height: 380)
+                    EmptyStateView(icon: "person.2", title: "لا ممثلات بعد", message: "أضف ممثلة من المصادر، أو استورد نسختك الاحتياطية من «المزيد».", actionTitle: "أضف ممثلة") { adding = true }.frame(height: 380)
                 } else if grid {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols == 3 ? 8 : 12), count: cols), spacing: cols == 3 ? 10 : 14) {
                         ForEach(items) { p in cell(p) { PerformerCard(p: p, compact: cols == 3, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } }
@@ -134,7 +134,7 @@ struct LibraryView: View {
             Button { if selected.contains(p.id) { selected.remove(p.id) } else { selected.insert(p.id) } } label: {
                 c().overlay(alignment: .topLeading) { Image(systemName: selected.contains(p.id) ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).foregroundStyle(Theme.gold).padding(8) }
             }.buttonStyle(.plain)
-        } else { NavigationLink(value: Route.performer(p.id)) { c() }.buttonStyle(.plain) }
+        } else { NavigationLink(value: Route.performer(p.id)) { c() }.buttonStyle(PressScale()) }
     }
 
     func filterBar(_ n: Int) -> some View {
@@ -218,6 +218,8 @@ struct PerformerRow: View {
             }
             Spacer(); if p.rating > 0 { Stars(value: p.rating, size: 10) }
         }.padding(10).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14))
+        .performerMenu(p)
     }
 }
 

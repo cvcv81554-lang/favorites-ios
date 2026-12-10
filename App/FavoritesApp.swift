@@ -63,6 +63,9 @@ final class AppModel {
     private(set) var feats: [String: Features] = [:]
     var reelSig = ReelSignals()
     var toast: String?
+    /// «تراجع» للرسالة الحالية (إن وُجد).
+    var undoAction: (() -> Void)?
+    var undoFor: String?
     var busy: String?
     let privacy = Privacy()
     var revision = 0

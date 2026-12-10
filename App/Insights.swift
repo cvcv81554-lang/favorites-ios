@@ -27,7 +27,7 @@ struct RecordsView: View {
                     }
                     if let p = r.p { NavigationLink(value: Route.performer(p.id)) { row } } else { row }
                 }
-            } else { ProgressView() }
+            } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .navigationTitle("الأرقام القياسية")
         .task { let lib = model.performers, ws = model.works; recs = await Task.detached { libraryRecords(lib, groups: ws) }.value }
@@ -117,7 +117,7 @@ struct StudioMonthView: View {
                         ForEach(s.works.prefix(3), id: \.key) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
                     }
                 }
-            } else { ProgressView() }
+            } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .navigationTitle("استوديو الشهر")
         .task { let ws = model.works; items = await Task.detached { studiosOfMonth(ws) }.value }
@@ -147,7 +147,7 @@ struct DebutsView: View {
                         }.buttonStyle(.plain)
                     }
                 }.padding(16)
-            } else { ProgressView().padding(40) }
+            } else { LoadingRows(count: 4) }
         }
         .background(Theme.bg)
         .navigationTitle("البدايات")

@@ -27,7 +27,7 @@ struct CareerStatusView: View {
                 }.listRowInsets(EdgeInsets())
                 Text(explain).font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
-            if loading { ProgressView() }
+            if loading { LoadingRows(count: 4).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
             else if shown.isEmpty { Text("لا أحد هنا الآن").foregroundStyle(Theme.muted) }
             ForEach(shown, id: \.0.id) { r in
                 NavigationLink(value: Route.performer(r.0.id)) {
@@ -365,7 +365,7 @@ struct MissedWorksView: View {
                         Button { setQueue(m.g) } label: { Label("للمشاهدة", systemImage: "text.badge.plus") }.tint(Theme.gold)
                     }
                 }
-            } else { ProgressView() }
+            } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .scrollContentBackground(.hidden)
         .navigationTitle(embedded ? "الأعمال" : "أعمال فاتتك")
@@ -405,7 +405,7 @@ struct DirectorsView: View {
                         }
                     }
                 }
-            } else { ProgressView() }
+            } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .navigationTitle("المخرجون")
         .task(id: model.works.count) { let ws = model.works; stats = await Task.detached { directorStats(ws) }.value }
@@ -484,7 +484,7 @@ struct FreshView: View {
                         VStack(alignment: .leading, spacing: 3) { WorkRow(g: f.g); if !f.why.isEmpty { Text(f.why).font(Theme.font(11.5)).foregroundStyle(Theme.gold) } }
                     }
                 }
-            } else { ProgressView() }
+            } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .scrollContentBackground(.hidden)
         .navigationTitle(embedded ? "الأعمال" : "الجديد في مكتبتك")
@@ -560,7 +560,7 @@ struct StudioPageView: View {
                     ForEach(allWorks ? st.works : Array(st.works.prefix(15))) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
                     if st.works.count > 15 && !allWorks { Button("كل الأعمال (\(st.works.count))") { allWorks = true } }
                 }
-            } else { ProgressView() }
+            } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .navigationTitle(name)
         .task(id: model.works.count) {

@@ -669,17 +669,21 @@ struct ReelPage: View {
             }
             if !failed.isEmpty { Text("تعذّر تشغيل هذا المقطع — ننتقل للتالي").font(Theme.font(13)).foregroundStyle(.white.opacity(0.7)).padding().multilineTextAlignment(.center) }
             if paused { Image(systemName: "play.fill").font(.system(size: 60)).foregroundStyle(.white.opacity(0.7)) }
-            ForEach(hearts) { h in Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(Theme.rose).position(h.at).transition(.scale.combined(with: .opacity)) }
+            ForEach(hearts) { h in Image(systemName: "heart.fill").font(.system(size: 96)).foregroundStyle(Theme.rose).position(h.at).transition(.scale.combined(with: .opacity)).allowsHitTesting(false) }
+            // طبقة اللمس للمقطع نفسه (نقرة/نقرتين/ضغط مطوّل/سحب) — تحت الأزرار مو فوقها.
+            // كانت على الصفحة كلها، فتسرق اللمسات من أزرار الجنب (خصوصًا في iOS 18+).
+            if !g.key.hasPrefix("emb:") {
+                Color.clear.contentShape(Rectangle())
+                    .gesture(SpatialTapGesture(count: 2).onEnded { v in like(at: v.location) }.exclusively(before: TapGesture().onEnded { togglePause() }))
+                    .onLongPressGesture { onMenu() }
+                    .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in if v.translation.width < -80 && abs(v.translation.height) < 60 { openProfile() } })
+            }
             if !clean { if let c = st.socialMeta[g.key] { socialOverlay(c) } else { overlay } }
             if player != nil && !g.key.hasPrefix("emb:") {   // شريط التقدم
                 VStack { Spacer(); GeometryReader { geo in Capsule().fill(.white.opacity(0.85)).frame(width: geo.size.width * min(1, max(0, prog)), height: 2.5) }
                     .frame(height: 2.5).background(.white.opacity(0.15)).padding(.bottom, 34) }.allowsHitTesting(false)
             }
         }
-        .contentShape(Rectangle())
-        .gesture(SpatialTapGesture(count: 2).onEnded { v in like(at: v.location) }.exclusively(before: TapGesture().onEnded { togglePause() }))
-        .onLongPressGesture { onMenu() }
-        .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in if v.translation.width < -80 && abs(v.translation.height) < 60 { openProfile() } })
         .onChange(of: active) { _, a in a ? activate() : deactivate() }
         .onAppear { prepare(); if active { activate() } }
         .onDisappear { deactivate(); teardown() }
@@ -722,13 +726,15 @@ struct ReelPage: View {
             }
         }
     }
-    func side(_ icon: String, _ c: Color, _ t: String, _ f: @escaping () -> Void) -> some View { Button(action: f) { sideLabel(icon, c, t) } }
+    func side(_ icon: String, _ c: Color, _ t: String, _ f: @escaping () -> Void) -> some View {
+        Button { Haptic.tap(); f() } label: { sideLabel(icon, c, t) }.buttonStyle(PressScale())
+    }
     func sideLabel(_ icon: String, _ c: Color, _ t: String) -> some View {
         VStack(spacing: 3) {
             Image(systemName: icon).font(.system(size: 21, weight: .semibold)).foregroundStyle(c)
                 .frame(width: 46, height: 46).background(.ultraThinMaterial, in: Circle()).environment(\.colorScheme, .dark)
             if !t.isEmpty { Text(t).font(Theme.font(10.5, .medium)).foregroundStyle(.white).lineLimit(1) }
-        }.shadow(color: .black.opacity(0.35), radius: 4)
+        }.frame(minWidth: 56).contentShape(Rectangle()).shadow(color: .black.opacity(0.35), radius: 4)
     }
     /// أزرار مشتركة: «للمشاهدة» للأعمال، «مو مهتم»، و«نافذة صغيرة».
     @ViewBuilder var extraSide: some View {

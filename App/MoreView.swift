@@ -7,6 +7,8 @@ struct MoreView: View {
     @Environment(AppModel.self) private var model
     @State private var q = ""
     @AppStorage("more_open") private var openRaw = ""
+    @AppStorage(SectionMemory.pinsKey) private var pinsRaw = ""
+    @AppStorage(SectionMemory.recentKey) private var recentRaw = ""
     var body: some View {
         let all = AppSection.catalog(model)
         let nq = norm(q)
@@ -49,6 +51,20 @@ struct MoreView: View {
                         }
                     }
                     backupReminder
+                }
+                let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                let pins = pinsRaw.split(separator: "|").map(String.init).compactMap { byId[$0] }
+                let recent = recentRaw.split(separator: "|").map(String.init).filter { !pinsRaw.split(separator: "|").map(String.init).contains($0) }.compactMap { byId[$0] }.prefix(4)
+                if !pins.isEmpty {
+                    Section { ForEach(pins) { $0.link } } header: { Label("المثبّتة", systemImage: "pin.fill") }
+                }
+                if !recent.isEmpty {
+                    Section { ForEach(Array(recent)) { $0.link } } header: { Label("آخر ما فتحت", systemImage: "clock") } footer: {
+                        if pins.isEmpty { Text("اسحب أي قسم لليمين أو اضغط عليه مطوّل لتثبيته فوق.").font(Theme.font(11.5)) }
+                    }
+                }
+                Section {
+                    NavigationLink { TabsEditorView().themedScreen() } label: { Label("خصّص الشريط السفلي", systemImage: "dock.rectangle") }
                 }
                 ForEach(SectionGroup.allCases) { g in
                     let items = all.filter { $0.group == g }

@@ -81,6 +81,8 @@ struct WorkCard: View {
                 .font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
             if !caption.isEmpty { Text(caption).font(Theme.font(11)).foregroundStyle(Theme.gold).lineLimit(1) }
         }.frame(width: 232, alignment: .leading)
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .workMenu(g)
     }
 }
 

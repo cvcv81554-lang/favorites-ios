@@ -52,7 +52,7 @@ struct GlassButton: View {
             Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(tint)
                 .frame(width: 42, height: 42).background(.ultraThinMaterial, in: Circle())
                 .overlay(Circle().stroke(.white.opacity(0.15)))
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressScale())
     }
 }
 
@@ -75,6 +75,8 @@ struct PosterCard: View {
         .frame(width: width, height: height)
         .frame(maxWidth: width == nil ? .infinity : nil)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .performerMenu(p)
         .overlay(alignment: .topTrailing) {
             if p.fav { Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Theme.rose).padding(6).background(.black.opacity(0.45), in: Circle()).padding(7) }
         }

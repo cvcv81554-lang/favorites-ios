@@ -17,12 +17,13 @@ struct SectionHeader: View {
 struct Chip: View {
     let text: String; var on = false; var icon: String? = nil; let action: () -> Void
     var body: some View {
-        Button(action: action) {
+        Button { Haptic.select(); action() } label: {
             HStack(spacing: 4) { if let icon { Image(systemName: icon).font(.system(size: 11)) }; Text(text).font(Theme.font(13, on ? .semibold : .regular)) }
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(on ? Theme.gold.opacity(0.22) : Theme.surface, in: Capsule())
                 .overlay(Capsule().stroke(on ? Theme.gold : Theme.line))
-        }.buttonStyle(.plain)
+                .animation(.snappy(duration: 0.2), value: on)
+        }.buttonStyle(PressScale())
     }
 }
 
@@ -115,15 +116,7 @@ struct WorkRow: View {
             }
         }
         .padding(.vertical, 3)
-        .contextMenu {
-            Button { apply { w in if g.seen { w["w"] = nil; w["wd"] = nil } else { w["w"] = 1; w["wd"] = .string(todayStr()); w["q"] = nil } } } label: { Label(g.seen ? "إلغاء المشاهدة" : "شاهدته اليوم", systemImage: g.seen ? "eye.slash" : "checkmark.circle") }
-            if !g.seen { Button { apply { w in w["q"] = g.q ? nil : .int(1) } } label: { Label(g.q ? "إزالة من «للمشاهدة»" : "أضف إلى «للمشاهدة»", systemImage: "bookmark") } }
-            Menu { ForEach([5, 4, 3, 2, 1], id: \.self) { v in Button(String(repeating: "★", count: v)) { apply { w in w["r"] = .int(Int64(v)) } } }; Button("بلا تقييم") { apply { w in w["r"] = nil } } } label: { Label("قيّم العمل", systemImage: "star") }
-        }
-    }
-    func apply(_ fn: (inout JSONObject) -> Void) {
-        Haptic.tap()
-        model.save(applyToGroup(g, in: Dictionary(uniqueKeysWithValues: model.performers.map { ($0.id, $0) }), fn))
+        .contextMenu { WorkQuickMenu(g: g) }
     }
 }
 
@@ -182,7 +175,22 @@ enum Route: Hashable {
 struct RouteDestinations: ViewModifier {
     func body(content: Content) -> some View {
         content.navigationDestination(for: Route.self) { r in
-            Group { switch r {
+            RouteView(r: r)
+            .themedScreen()
+            .onAppear {
+                DiagLog.screen(String(describing: r).components(separatedBy: "(").first ?? "")
+                if let id = SectionMemory.routeIndex[r] { SectionMemory.noteOpened(id) }
+            }
+        }
+    }
+}
+extension View { func routes() -> some View { modifier(RouteDestinations()) } }
+
+/// شاشة وجهة واحدة (تُستخدم في التنقل وفي التبويبات المخصّصة).
+struct RouteView: View {
+    let r: Route
+    var body: some View {
+        switch r {
             case .performer(let id): PerformerScreen(id: id)
             case .work(let k): WorkSheetView(key: k)
             case .candidate(let c): CandidateScreen(c: c)
@@ -237,13 +245,9 @@ struct RouteDestinations: ViewModifier {
             case .watchPerformer(let id): WatchResultsView(performerId: id)
             case .watchWork(let k): WatchResultsView(workKey: k)
             case .watchItem(let it): WatchItemView(item: it)
-            } }
-            .themedScreen()
-            .onAppear { DiagLog.screen(String(describing: r).components(separatedBy: "(").first ?? "") }
         }
     }
 }
-extension View { func routes() -> some View { modifier(RouteDestinations()) } }
 
 extension View {
     /// خلفية موحّدة لكل الشاشات: القوائم بلا خلفية النظام الرمادية، ولون التطبيق خلفها — فلا تختلف شاشة عن أخرى.

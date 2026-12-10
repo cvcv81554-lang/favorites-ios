@@ -1,18 +1,51 @@
 import SwiftUI
 import FavCore
 
-/// التنقل الرئيسي: الرئيسية | المكتبة | الأعمال | اكتشف | الاستديو | المزيد.
+/// التنقل الرئيسي: تبويباتك (حتى 4 تختارها من «المزيد» ← «الشريط السفلي») + المزيد.
 struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(TabsConfig.key) private var tabsRaw = ""
+    @State private var tab = "home"
+    @State private var paths: [String: NavigationPath] = [:]
+    @State private var quick = QuickLaunch.shared
+
     var body: some View {
-        TabView {
-            ZoomRoot { NavigationStack { HomeView().routes() } }.tabItem { Label("الرئيسية", systemImage: "house.fill") }
-            ZoomRoot { NavigationStack { LibraryView().routes() } }.tabItem { Label("المكتبة", systemImage: "person.2.fill") }
-            ZoomRoot { NavigationStack { WorksView().routes() } }.tabItem { Label("الأعمال", systemImage: "film.stack") }
-            ZoomRoot { NavigationStack { DiscoverView().routes() } }.tabItem { Label("اكتشف", systemImage: "sparkles") }
-            ZoomRoot { NavigationStack { MoreView().routes() } }.tabItem { Label("المزيد", systemImage: "ellipsis.circle") }
+        let ids = TabsConfig.ids(tabsRaw)
+        let byId = Dictionary(TabsConfig.choices(model).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        TabView(selection: $tab) {
+            ForEach(ids, id: \.self) { id in
+                let c = byId[id] ?? TabsConfig.builtIns[0]
+                TabContent(id: id, path: path(id)).tabItem { Label(c.title, systemImage: c.icon) }.tag(id)
+            }
+            ZoomRoot { NavigationStack(path: path("more")) { MoreView().routes() } }
+                .tabItem { Label("المزيد", systemImage: "ellipsis.circle") }.tag("more")
         }
+        .sensoryFeedback(.selection, trigger: tab)
         .overlay(alignment: .bottom) { if DemoData.enabled { PerfOverlay().padding(.bottom, 92).padding(.horizontal, 60) } }
         .background(DerivedDriver())
+        .onAppear { if !ids.contains(tab) && tab != "more" { tab = ids.first ?? "home" }; QuickLaunch.install(); handleQuick() }
+        .onChange(of: tabsRaw) { _, _ in if !TabsConfig.ids(tabsRaw).contains(tab) && tab != "more" { tab = TabsConfig.ids(tabsRaw).first ?? "home" } }
+        .onChange(of: quick.pending) { _, _ in handleQuick() }
+    }
+
+    func path(_ id: String) -> Binding<NavigationPath> {
+        Binding(get: { paths[id] ?? NavigationPath() }, set: { paths[id] = $0 })
+    }
+
+    /// اختصار من أيقونة التطبيق: يفتح التبويب أو الشاشة مباشرة.
+    func handleQuick() {
+        guard let t = quick.pending else { return }
+        quick.pending = nil
+        if t.hasPrefix("tab.") {
+            let id = String(t.dropFirst(4))
+            tab = TabsConfig.ids(tabsRaw).contains(id) ? id : (TabsConfig.ids(tabsRaw).first ?? "home")
+            return
+        }
+        guard let r = QuickLaunch.route(t) else { return }
+        let target = TabsConfig.ids(tabsRaw).first ?? "home"
+        tab = target
+        var p = NavigationPath(); p.append(r)
+        paths[target] = p
     }
 }
 
@@ -30,6 +63,7 @@ struct HomeView: View {
     @State private var skip = 0
 
     @State private var editing = false
+    @State private var importing = false
     @AppStorage("home_order") private var orderRaw = ""
     @AppStorage("home_hidden") private var hiddenRaw = ""
 
@@ -39,7 +73,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if let star = Self.starOfDay(ps, skip: skip) { hero(star) }
-                else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية من «المزيد» ← «استيراد نسخة احتياطية»، أو أضف ممثلة من «المكتبة».").frame(height: 300) }
+                else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320) }
                 todayHeader(t)
                 HStack(spacing: 8) {
                     StatTile(value: "\(ps.count)", label: "ممثلة"); StatTile(value: "\(ps.filter(\.fav).count)", label: "مفضلة")
@@ -53,6 +87,7 @@ struct HomeView: View {
             .padding(.bottom, 24)
         }
         .accessibilityIdentifier("home.scroll")
+        .sheet(isPresented: $importing) { NavigationStack { ImportView().themedScreen() } }
         .noTopEdgeEffect()
         .ignoresSafeArea(edges: .top)
         .background(Theme.bg)

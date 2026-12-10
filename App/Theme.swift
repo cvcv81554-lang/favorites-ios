@@ -241,11 +241,20 @@ enum FaceFocus {
 /// حالة فارغة واضحة.
 struct EmptyStateView: View {
     let icon: String, title: String, message: String
+    /// زر يحل المشكلة مباشرة بدل ما تبقى الشاشة فاضية.
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 44)).foregroundStyle(Theme.gold)
-            Text(title).font(Theme.font(19, .bold))
-            Text(message).font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+            Text(title).font(Theme.font(19, .bold)).multilineTextAlignment(.center)
+            if !message.isEmpty { Text(message).font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center) }
+            if let actionTitle, let action {
+                Button { Haptic.tap(); action() } label: {
+                    Text(actionTitle).font(Theme.font(15, .semibold)).foregroundStyle(.black)
+                        .padding(.horizontal, 22).padding(.vertical, 11).background(Theme.gold, in: Capsule())
+                }.buttonStyle(PressScale()).padding(.top, 4)
+            }
         }
         .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
     }

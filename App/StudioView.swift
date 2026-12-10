@@ -135,7 +135,7 @@ struct StudioView: View {
         .fullScreenCover(item: $viewing) { v in StudioViewer(st: st, items: v.items, start: v.start) { x in addToPerformer(x) } }
         .fullScreenCover(isPresented: $sorting) { SwipeSorter(st: st, items: all.filter { !$0.seen }) }
         .onAppear { if st.imgs.isEmpty { st.load(model.store) } }
-        .overlay { if st.imgs.isEmpty && !st.running { EmptyStateView(icon: "photo.stack", title: "الاستديو فارغ", message: "اضغط ⋯ ← «البحث عن صور جديدة» لجلب صور مفضلاتك الرسمية من المصادر.") } }
+        .overlay { if st.imgs.isEmpty && !st.running { EmptyStateView(icon: "photo.stack", title: "الاستديو فارغ", message: "أجيب لك صور مفضلاتك الرسمية من المصادر.", actionTitle: "ابحث عن صور جديدة") { Task { await st.discover(model) } } } }
     }
 
     @ViewBuilder func cell(_ x: StudioImg, in l: [StudioImg]) -> some View {
