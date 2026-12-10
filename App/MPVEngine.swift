@@ -17,6 +17,7 @@ final class MPVMetalLayer: CAMetalLayer {
 final class MPVCore: @unchecked Sendable {
     enum Event {
         case fileLoaded
+        case restart
         case ended(eof: Bool, error: Bool)
         case double(String, Double?)
         case flag(String, Bool)
@@ -86,6 +87,7 @@ final class MPVCore: @unchecked Sendable {
                 var out: Event?
                 switch e.event_id {
                 case MPV_EVENT_FILE_LOADED: out = .fileLoaded
+                case MPV_EVENT_PLAYBACK_RESTART: out = .restart
                 case MPV_EVENT_END_FILE:
                     let end = e.data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
                     out = .ended(eof: end.reason == MPV_END_FILE_REASON_EOF, error: end.reason == MPV_END_FILE_REASON_ERROR)
@@ -109,6 +111,7 @@ final class MPVCore: @unchecked Sendable {
     }
 
     /// يوقف ويحرر المشغّل في الخلفية (ينتظر mpv يخلص بدون ما يعلّق الواجهة).
+    /// الطبقة تبقى حية لين يخلص (self ممسوك داخل الإغلاق) — تحريرها قبل كان سبب كراش VLC.
     func destroy() {
         onEvent = nil
         queue.async { [self] in
@@ -116,7 +119,16 @@ final class MPVCore: @unchecked Sendable {
             mpv_set_wakeup_callback(m, nil, nil)
             mpv = nil
             mpv_terminate_destroy(m)
+            withExtendedLifetime(layer) {}
         }
+    }
+
+    deinit {
+        // أمان: لو انحذف بدون destroy، لا نخلي mpv يرسل أحداث لكائن محذوف.
+        guard let m = mpv else { return }
+        mpv_set_wakeup_callback(m, nil, nil)
+        let l = layer
+        DispatchQueue.global(qos: .utility).async { mpv_terminate_destroy(m); withExtendedLifetime(l) {} }
     }
 }
 
@@ -136,24 +148,34 @@ final class MPVCore: @unchecked Sendable {
     var patience: Double = 20
     var currentURL = ""
     private var loaded = false
+    private var started = false
+    private var firstT = -1.0
     private var paused = false
     private var cacheWait = false
+    private var seeking = false
     private var vol: Int32 = 100
-    @ObservationIgnored private(set) var core: MPVCore?
+    @ObservationIgnored private var _core: MPVCore?
+    @ObservationIgnored private var closed = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    init() {
-        core = MPVCore()
-        core?.onEvent = { [weak self] e in self?.handle(e) }
+    /// خفيف: SwiftUI ينشئ نسخ مؤقتة من @State مع كل رسم للشاشة الأم — mpv يُنشأ فقط عند أول استخدام فعلي.
+    init() {}
+
+    var core: MPVCore? {
+        if let c = _core { return c }
+        guard !closed, let c = MPVCore() else { return nil }
+        _core = c
+        c.onEvent = { [weak self] e in self?.handle(e) }
         let nc = NotificationCenter.default
         observers = [
             nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.core?.set("pause", "yes"); self?.core?.set("vid", "no") }
+                MainActor.assumeIsolated { self?._core?.set("pause", "yes"); self?._core?.set("vid", "no") }
             },
             nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.core?.set("vid", "auto") }
+                MainActor.assumeIsolated { self?._core?.set("vid", "auto") }
             },
         ]
+        return c
     }
 
     var looksLikePlaceholder: Bool { loaded && length > 0 && length < 90 && time > 0.5 }
@@ -162,8 +184,9 @@ final class MPVCore: @unchecked Sendable {
     func load(_ item: PlayItem, from: Double) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
+        guard !closed else { return }
         guard let core else { failed = true; return }
-        time = 0; length = 0; failed = false; ended = false; buffering = true; loaded = false; audio = []; subs = []
+        time = 0; length = 0; failed = false; ended = false; buffering = true; loaded = false; started = false; firstT = -1; seeking = false; cacheWait = false; audio = []; subs = []
         loadedAt = Date(); currentURL = item.url
         // كل البيانات الخاصة اللي تطلبها الإضافة (mpv يرسلها كلها — ما نحتاج وسيط)
         let hs = item.headers.filter { $0.key.lowercased() != "user-agent" }
@@ -179,26 +202,35 @@ final class MPVCore: @unchecked Sendable {
     private func handle(_ e: MPVCore.Event) {
         switch e {
         case .fileLoaded:
-            loaded = true; core?.set("start", "none")
+            loaded = true; _core?.set("start", "none")
+        case .restart:
+            started = true; seeking = false
         case .ended(let eof, let error):
             if eof { ended = true }
             if error || (!loaded && !eof) { failed = true }
         case .double("time-pos", let t?):
-            time = t
+            guard t.isFinite else { break }
+            if abs(t - time) >= 0.25 || t < time { time = t }   // أقل إعادة رسم
+            if firstT < 0 { firstT = t } else if loaded && abs(t - firstT) > 0.3 { started = true }   // الوقت يتقدم فعلًا
         case .double("duration", let d?):
-            if d > 0 { length = d }
+            if d.isFinite, d > 0, d != length { length = d }
         case .flag("pause", let p):
             paused = p
         case .flag("paused-for-cache", let w):
             cacheWait = w
+        case .flag("seeking", let k):
+            seeking = k
         case .flag("eof-reached", true):
             ended = true
         case .tracks(let json):
             parseTracks(json)
         default: break
         }
-        playing = loaded && !paused && !cacheWait && !ended
-        buffering = !failed && !ended && (!loaded || cacheWait)
+        // الدائرة فقط قبل أول صورة، أو إذا mpv فعلًا ينتظر التحميل/التقديم — مو مع كل حالة.
+        let pl = loaded && !paused && !cacheWait && !ended
+        let b = !failed && !ended && (!started || cacheWait || seeking)
+        if playing != pl { playing = pl }
+        if buffering != b { buffering = b }
     }
 
     private func parseTracks(_ json: String) {
@@ -212,30 +244,32 @@ final class MPVCore: @unchecked Sendable {
         subs = s.enumerated().map { (Int32($0.element["id"] as? Int ?? $0.offset + 1), label($0.element, $0.offset + 1)) }
     }
 
-    func play() { core?.set("pause", "no") }
-    func pause() { core?.set("pause", "yes") }
-    func toggle() { core?.set("pause", paused ? "no" : "yes"); paused.toggle(); playing = loaded && !paused && !cacheWait }
+    func play() { _core?.set("pause", "no") }
+    func pause() { _core?.set("pause", "yes") }
+    func toggle() { _core?.set("pause", paused ? "no" : "yes"); paused.toggle(); playing = loaded && !paused && !cacheWait }
     func seek(_ s: Double) {
+        guard s.isFinite else { return }
         let t = max(0, length > 0 ? min(s, length - 1) : s)
         time = t
-        core?.command(["seek", String(format: "%.2f", t), "absolute"])
+        _core?.command(["seek", String(format: "%.2f", t), "absolute"])
     }
-    func setRate(_ r: Float) { rate = r; core?.set("speed", String(format: "%.2f", r)) }
-    func setFill(_ on: Bool) { fill = on; core?.set("panscan", on ? "1.0" : "0.0") }
-    func selectAudio(_ id: Int32) { core?.set("aid", "\(id)") }
-    func selectSub(_ id: Int32?) { core?.set("sid", id.map { "\($0)" } ?? "no") }
+    func setRate(_ r: Float) { rate = r; _core?.set("speed", String(format: "%.2f", r)) }
+    func setFill(_ on: Bool) { fill = on; _core?.set("panscan", on ? "1.0" : "0.0") }
+    func selectAudio(_ id: Int32) { _core?.set("aid", "\(id)") }
+    func selectSub(_ id: Int32?) { _core?.set("sid", id.map { "\($0)" } ?? "no") }
     var volume: Int32 {
         get { vol }
-        set { vol = max(0, min(200, newValue)); core?.set("volume", "\(vol)") }
+        set { vol = max(0, min(200, newValue)); _core?.set("volume", "\(vol)") }
     }
     /// إيقاف الملف الحالي (المشغّل يبقى جاهز لملف ثاني).
-    func halt() { core?.command(["stop"]) }
-    /// إغلاق نهائي (في الخلفية — فوري للواجهة).
+    func halt() { _core?.command(["stop"]) }
+    /// إغلاق نهائي (في الخلفية — فوري للواجهة). بعده ما يقبل تشغيل جديد.
     func stop() {
+        closed = true
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
-        core?.destroy()
-        core = nil
+        _core?.destroy()
+        _core = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
@@ -259,5 +293,5 @@ struct MPVSurface: UIViewRepresentable {
         v.video = c.core?.layer
         return v
     }
-    func updateUIView(_ v: Surface, context: Context) { if let l = c.core?.layer, v.video !== l { v.video = l } }
+    func updateUIView(_ v: Surface, context: Context) { if v.video == nil, let l = c.core?.layer { v.video = l } }
 }

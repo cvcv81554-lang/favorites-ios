@@ -30,7 +30,9 @@ struct RDJob: Codable, Hashable, Identifiable {
     private static let base = "https://api.real-debrid.com/rest/1.0"
     private(set) var jobs: [String: RDJob] = [:]       // بالهاش
     private(set) var keyState = 0                       // 0 غير معروف، 1 شغال، 2 غير صالح
-    var key: String { Keychain.get("rd_key") }
+    /// المفتاح في الذاكرة (كان يُقرأ من Keychain مئات المرات في كل رسم للشاشة).
+    private(set) var key: String = Keychain.get("rd_key")
+    private func storeKey(_ k: String) { Keychain.set("rd_key", k); key = k }
     var enabled: Bool { !key.isEmpty }
 
     init() { jobs = WatchFiles.read("rd_jobs.json", [String: RDJob].self) ?? [:] }
@@ -42,7 +44,7 @@ struct RDJob: Codable, Hashable, Identifiable {
         var cands: [String] = []
         for e in store.entries { for k in rdKeyCandidates(fromAddonURL: e.url) where !cands.contains(k) { cands.append(k) } }
         for k in cands.prefix(4) where await validate(k) {
-            Keychain.set("rd_key", k); keyState = 1
+            storeKey(k); keyState = 1
             DiagLog.shared.info("RD: key discovered from add-ons")
             return
         }
@@ -50,9 +52,9 @@ struct RDJob: Codable, Hashable, Identifiable {
     func setKey(_ k: String) async -> Bool {
         let t = k.trimmingCharacters(in: .whitespacesAndNewlines)
         guard await validate(t) else { return false }
-        Keychain.set("rd_key", t); keyState = 1; return true
+        storeKey(t); keyState = 1; return true
     }
-    func clearKey() { Keychain.set("rd_key", ""); keyState = 0 }
+    func clearKey() { storeKey(""); keyState = 0 }
 
     private func validate(_ k: String) async -> Bool {
         (try? await call("GET", "/user", key: k).1) == 200

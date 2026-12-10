@@ -101,7 +101,7 @@ struct SceneMatch: Codable {
         if !s.studio.isEmpty { it.studio = s.studio }
         if s.image.hasPrefix("https://") { it.poster = s.image }
         let g = libraryWork(sceneId: s.sceneId, m)
-            ?? matchLibraryWork(title: s.title, date: s.date, performerIds: it.performerIds, works: it.performerIds.flatMap { WatchIndex.shared.snap?.worksBy[$0] ?? [] })
+            ?? matchLibraryWork(title: s.title, date: s.date, performerIds: it.performerIds, works: it.performerIds.flatMap { WatchIndex.shared.snap?.worksBy[$0] ?? [] }, studio: s.studio)
         if let g { it.workKey = g.key }
         for meta in it.metas {
             await WatchIndex.shared.setFix(meta.id, m) { f in

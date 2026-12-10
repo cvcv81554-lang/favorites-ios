@@ -36,8 +36,10 @@ struct PlayItem: Identifiable {
     s.playable || (RealDebrid.shared.enabled && torrentHash(infoHash: s.infoHash, url: s.url) != nil)
 }
 
-func fmtTime(_ s: Double) -> String { let t = Int(max(0, s)); return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60) }
-func fmtLeft(_ s: Double) -> String { let m = Int(s / 60); return m >= 60 ? "باقي \(m / 60) س \(m % 60) د" : "باقي \(max(1, m)) د" }
+/// تحويل آمن: Int(NaN/∞) يوقف التطبيق (SIGTRAP).
+func safeInt(_ d: Double) -> Int { d.isFinite ? Int(max(-1e12, min(1e12, d))) : 0 }
+func fmtTime(_ s: Double) -> String { let t = safeInt(max(0, s)); return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60) }
+func fmtLeft(_ s: Double) -> String { let m = safeInt(s / 60); return m >= 60 ? "باقي \(m / 60) س \(m % 60) د" : "باقي \(max(1, m)) د" }
 
 /// يبني عنصر تشغيل من أفضل رابط، والباقي بدائل.
 @MainActor func playItem(_ item: WatchItem, _ streams: [AddonStream], from: Double) -> PlayItem? {
@@ -169,7 +171,7 @@ struct VLCPlayerView: View {
         .onReceive(ticker) { _ in tick() }
         .onChange(of: c.ended) { _, e in if e { ended() } }
         .onDisappear {
-            save(); WatchStats.shared.flush(model); WatchHistory.shared.exportProgress(model)
+            save(); WatchHistory.shared.flush(); WatchStats.shared.flush(model); WatchHistory.shared.exportProgress(model)
             c.stop(); Orientation.allow(.portrait)
         }
     }
@@ -177,7 +179,7 @@ struct VLCPlayerView: View {
     // MARK: المنطق
 
     func tick() {
-        if c.playing && !rating { secsSince += 1; if secsSince >= 5 { if let w { WatchStats.shared.tick(w, secs: secsSince, model) }; secsSince = 0; save() } }
+        if c.playing && !rating { secsSince += 1; if secsSince >= 10 { if let w { WatchStats.shared.tick(w, secs: secsSince, model) }; secsSince = 0; save() } }
         if c.time > 3, !playedOK {
             playedOK = true; caching = false; rdWait = nil
             AddonHealth.shared.play(item.addon, ok: true)
@@ -499,7 +501,7 @@ struct VLCPlayerView: View {
             Image(systemName: "icloud.and.arrow.down").font(.system(size: 34)).foregroundStyle(Theme.gold)
             Text("الديبريد ينزّل العمل الحين").font(Theme.font(16, .bold))
             ProgressView(value: rdProgress / 100).tint(Theme.gold).environment(\.layoutDirection, .leftToRight).frame(width: 220)
-            Text("\(Int(rdProgress))%" + (rdSpeed > 0 ? " · \(ByteCountFormatter.string(fromByteCount: rdSpeed, countStyle: .file))/ث" : "")).font(Theme.font(13, .semibold)).foregroundStyle(.white.opacity(0.85))
+            Text("\(safeInt(rdProgress))%" + (rdSpeed > 0 ? " · \(ByteCountFormatter.string(fromByteCount: rdSpeed, countStyle: .file))/ث" : "")).font(Theme.font(13, .semibold)).foregroundStyle(.white.opacity(0.85))
             Text("ما لقيت رابط جاهز، فأرسلته للريل ديبريد. أول ما يخلص يشتغل هنا لحاله — ولو طلعت أنبهك لمن يجهز.").font(Theme.font(12)).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
             if blocked > 0 { Text("\(blocked) رابط محجوب من الريل ديبريد (فلتر الأسماء)").font(Theme.font(11)).foregroundStyle(Theme.copper) }
             HStack(spacing: 10) {

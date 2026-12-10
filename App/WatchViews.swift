@@ -24,9 +24,18 @@ struct WatchShelves: Sendable {
     var counts: [String: Int] = [:]
 }
 
+/// قائمة بلا تكرار: SwiftUI يوقف التطبيق (SIGTRAP) إذا تكرر نفس المعرّف داخل Lazy stack/grid.
+extension Array {
+    func uniq<K: Hashable>(_ k: (Element) -> K) -> [Element] { var s = Set<K>(); return filter { s.insert(k($0)).inserted } }
+}
+extension Array where Element: Identifiable { var uniqued: [Element] { uniq { $0.id } } }
+extension Array where Element: Hashable { var distinct: [Element] { uniq { $0 } } }
+
+/// أيام منذ تاريخ yyyy-mm-dd (بدون DateFormatter: كان يُنشأ لكل كرت).
 func daysAgo(_ d: String) -> Int? {
-    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-    guard d.count >= 10, let x = f.date(from: String(d.prefix(10))) else { return nil }
+    let p = d.prefix(10).split(separator: "-")
+    guard p.count == 3, let y = Int(p[0]), let m = Int(p[1]), let dd = Int(p[2]),
+          let x = Calendar.current.date(from: DateComponents(year: y, month: m, day: dd)) else { return nil }
     return Calendar.current.dateComponents([.day], from: x, to: Date()).day
 }
 
@@ -77,7 +86,7 @@ func makeShelves(_ raw: [WatchItem], snap: WatchSnapshot, done: Set<String>, fol
         guard dated.count >= 2, let first = dated.min(by: { $0.date < $1.date }), !isSeen(first) else { return nil }
         return first
     }
-    s.firsts = Array(firsts.sorted { rating($0) > rating($1) }.prefix(15))
+    s.firsts = Array(firsts.uniq { $0.key }.sorted { rating($0) > rating($1) }.prefix(15))
 
     s.pairs = Array(unseen.filter { $0.performerIds.count >= 2 }.prefix(20))
     s.notInLib = Array(pool.filter { $0.workKey == nil && !isSeen($0) }.prefix(60))
@@ -89,9 +98,10 @@ func makeShelves(_ raw: [WatchItem], snap: WatchSnapshot, done: Set<String>, fol
     }
     s.fourK = unseen.filter { it in (it.workKey.flatMap { availQ[$0] } ?? 0) >= 2160 }
 
+    var seenStudios = Set<String>()
     for st in followed {
         let n = norm(st).replacingOccurrences(of: " ", with: "")
-        guard n.count >= 3 else { continue }
+        guard n.count >= 3, seenStudios.insert(n).inserted else { continue }
         let l = unseen.filter { norm($0.studio).replacingOccurrences(of: " ", with: "") == n || normTitle($0.title).replacingOccurrences(of: " ", with: "").hasPrefix(n) }
         if l.count >= 2 { s.studios.append(StudioShelf(name: st, items: l)) }
         if s.studios.count >= 3 { break }
@@ -108,6 +118,7 @@ struct WatchHomeView: View {
     @State private var index = WatchIndex.shared
     @State private var hist = WatchHistory.shared
     @State private var scan = WatchScan.shared
+    @State private var recGen = 0
     @State private var queue = WatchQueue.shared
     @State private var dls = WatchDownloads.shared
     @AppStorage("watch_all") private var showAll = false
@@ -136,12 +147,12 @@ struct WatchHomeView: View {
                     MoodChips(shelves: shelves)
                     performersRow
                     if !ready && feed.items.isEmpty { SkeletonRow() } else { newGrid }
-                    ForEach(shelves.complete) { c in
+                    ForEach(shelves.complete.uniqued) { c in
                         WatchRow(title: "تكمّل أعمال \(c.name)", sub: "شفت \(c.seen) من \(c.total) — باقي لك \(c.left.count)", items: c.left)
                     }
                     if !shelves.firsts.isEmpty { WatchRow(title: "بداياتهن", sub: "أول عمل متاح لكل وحدة", items: shelves.firsts) }
                     if !shelves.pairs.isEmpty { WatchRow(title: "ثنائيات من مكتبتك", sub: "أعمال تجمع أكثر من ممثلة عندك", items: shelves.pairs) }
-                    ForEach(shelves.studios) { s in WatchRow(title: s.name, sub: "من استوديوهاتك", items: s.items) }
+                    ForEach(shelves.studios.uniqued) { s in WatchRow(title: s.name, sub: "من استوديوهاتك", items: s.items) }
                     libraryQueueRow
                     downloadsRow
                     momentsRow
@@ -192,12 +203,14 @@ struct WatchHomeView: View {
 
     func recompute() async {
         guard let snap = index.snap else { return }
+        recGen &+= 1; let gen = recGen
         let raw = feed.items + scan.fresh + WatchAvail.shared.map.values.map(\.item)
         let done = Set(hist.finished.map(\.item.key))
         let followed = (model.store.kv("my_studios")?.array ?? []).compactMap(\.string)
         let q = WatchAvail.shared.map.mapValues(\.q)
         let s = await Task.detached(priority: .userInitiated) { makeShelves(raw, snap: snap, done: done, followed: followed, availQ: q) }.value
-        withAnimation(.easeOut(duration: 0.25)) { shelves = s }
+        guard gen == recGen else { return }     // نتيجة قديمة — فيه حساب أحدث
+        if shelves.counts.isEmpty && shelves.complete.isEmpty { withAnimation(.easeOut(duration: 0.2)) { shelves = s } } else { shelves = s }
     }
 
     @ViewBuilder var freshBanner: some View {
@@ -225,7 +238,7 @@ struct WatchHomeView: View {
                     WatchHeader(title: "ممثلاتك", sub: "اضغط على أي وحدة تشوف كل أعمالها المتاحة")
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 14) {
-                            ForEach(list) { p in
+                            ForEach(list.uniqued) { p in
                                 NavigationLink(value: Route.watchPerformer(p.id)) {
                                     VStack(spacing: 7) {
                                         Avatar(p: p, size: 66).clipShape(Circle())
@@ -285,7 +298,7 @@ struct WatchHomeView: View {
                 WatchHeader(title: "من قائمتك «للمشاهدة»", sub: "من مكتبتك — اضغط وأدوّره لك في الإضافات")
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(ws) { g in
+                        ForEach(ws.uniqued) { g in
                             NavigationLink(value: WatchAvail.shared.map[g.key].map { Route.watchItem($0.item) } ?? Route.watchWork(g.key)) {
                                 VStack(alignment: .leading, spacing: 5) {
                                     PhotoView(ref: g.p).frame(width: 200, height: 114).clipShape(RoundedRectangle(cornerRadius: 12))
@@ -396,7 +409,7 @@ struct CardsScroller: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
-                ForEach(Array(items.prefix(20))) { it in WatchCardLink(item: it, width: width) }
+                ForEach(Array(items.uniqued.prefix(20))) { it in WatchCardLink(item: it, width: width) }
             }.padding(.horizontal, 16)
         }
     }
@@ -494,7 +507,7 @@ struct ContinueWatchingRow: View {
                 WatchHeader(title: title, sub: "تكمل من نفس المكان اللي وقفت فيه")
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
-                        ForEach(l, id: \.item.key) { e in
+                        ForEach(l.uniq { $0.item.key }, id: \.item.key) { e in
                             NavigationLink { WatchItemView(item: e.item, autoplay: true).themedScreen() } label: {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ZStack(alignment: .bottomLeading) {
@@ -590,7 +603,7 @@ struct WatchItemActions: View {
             Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { Label("أضفه لمكتبتي (للمشاهدة)", systemImage: "tray.and.arrow.down") }
         }
         Menu {
-            ForEach(item.performerIds, id: \.self) { pid in
+            ForEach(item.performerIds.distinct, id: \.self) { pid in
                 Button("مو \(WatchIndex.shared.perf(pid)?.name ?? "هي")") { Task { for m in item.metas { await WatchIndex.shared.setFix(m.id, model) { $0.exclude.append(pid) } } } }
             }
             Button { WatchUI.shared.linking = item } label: { Label("اربطه بعمل في مكتبتي…", systemImage: "link") }
@@ -641,7 +654,7 @@ struct WatchGrid: View {
     let items: [WatchItem]
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 16) {
-            ForEach(items) { it in WatchCardLink(item: it) }
+            ForEach(items.uniqued) { it in WatchCardLink(item: it) }
         }.padding(.horizontal, 16)
     }
 }
@@ -674,7 +687,7 @@ struct LinkWorkSheet: View {
         List {
             Section { Text(item.title).font(Theme.font(13, .semibold)) } header: { Text("هذا العمل من الإضافات") }
             Section("اختر نفس العمل من مكتبتك") {
-                ForEach(Array(shown.prefix(200))) { g in
+                ForEach(Array(shown.uniqued.prefix(200))) { g in
                     Button {
                         Task { for m in item.metas { await WatchIndex.shared.setFix(m.id, model) { $0.work = g.key } }; dismiss() }
                     } label: { WorkRow(g: g) }.buttonStyle(.plain)
@@ -955,7 +968,7 @@ struct WatchItemView: View {
         let ps = item.performerIds.compactMap { index.perf($0) }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                ForEach(ps) { p in
+                ForEach(ps.uniqued) { p in
                     NavigationLink(value: Route.watchPerformer(p.id)) {
                         HStack(spacing: 6) { Avatar(p: p, size: 28).clipShape(Circle()); Text(p.name).font(Theme.font(12.5, .semibold)) }
                             .padding(.trailing, 10).padding(4).background(Theme.surface, in: Capsule())
@@ -1012,7 +1025,7 @@ struct WatchItemView: View {
     }
     @ViewBuilder func downloadButton(_ best: AddonStream?) -> some View {
         if let d = dls.entry(item.key) {
-            if d.state == 0 { smallButton("\(Int(d.progress * 100))%", "arrow.down.circle") {}.disabled(true) }
+            if d.state == 0 { smallButton("\(safeInt(d.progress * 100))%", "arrow.down.circle") {}.disabled(true) }
             else if d.state == 1 { smallButton("محمّل", "checkmark.circle") {}.disabled(true) }
             else { smallButton("أعد التحميل", "arrow.clockwise") { download(best) }.disabled(best == nil) }
         } else {
@@ -1075,7 +1088,7 @@ struct WatchItemView: View {
                 Text("لحظاتك").font(Theme.font(15, .bold))
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(ms, id: \.self) { t in
+                        ForEach(ms.distinct, id: \.self) { t in
                             Button { start(from: t) } label: { Label(fmtTime(t), systemImage: "mappin").font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule()) }
                                 .buttonStyle(.plain)
                                 .contextMenu { Button(role: .destructive) { WatchMoments.remove(item.key, t, model); momentsTick += 1 } label: { Label("احذف اللحظة", systemImage: "trash") } }
@@ -1088,14 +1101,14 @@ struct WatchItemView: View {
 
     // ممثلات في العمل مو في مكتبتك
     @ViewBuilder var missingCast: some View {
-        let lib = Set(model.performers.map { normTitle($0.name) })
-        let miss = Array(cast.filter { !lib.contains(normTitle($0)) && normTitle($0).split(separator: " ").count >= 2 }.prefix(6))
+        let lib = WatchIndex.shared.snap?.nameSet ?? []
+        let miss = lib.isEmpty ? [] : Array(cast.filter { !lib.contains(normTitle($0)) && normTitle($0).split(separator: " ").count >= 2 }.prefix(6))
         if !miss.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("معها في العمل (مو في مكتبتك)").font(Theme.font(13.5, .semibold))
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(miss, id: \.self) { n in
+                        ForEach(miss.distinct, id: \.self) { n in
                             NavigationLink(value: Route.sources(n)) {
                                 Label(n, systemImage: "person.badge.plus").font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule())
                             }.buttonStyle(.plain)
@@ -1117,7 +1130,7 @@ struct WatchItemView: View {
             }.buttonStyle(.plain)
             if showStreams, let streams {
                 if streams.isEmpty { Text("لا روابط من إضافاتك لهذا العمل").foregroundStyle(Theme.muted) }
-                ForEach(streams) { s in
+                ForEach(streams.uniqued) { s in
                     StreamRow(s: s, addon: addonNames[s.addon] ?? "", why: s.id == streams.first?.id ? streamWhy(s) : nil) { play(s, from: 0) } native: { play(s, from: 0, native: true) }
                     Divider()
                 }
@@ -1149,7 +1162,7 @@ struct WatchItemView: View {
     }
 
     func load() async {
-        await index.refresh(model)
+        if index.snap == nil { await index.refresh(model) }
         for e in store.enabled { addonNames[e.id] = store.name(e) }
         desc = item.metas.first { !$0.description.isEmpty }?.description ?? ""
         cast = Array(Set(item.metas.flatMap(\.cast)))
@@ -1228,7 +1241,7 @@ struct WatchDownloadsView: View {
     var body: some View {
         List {
             Section { Text("المحمّل: \(ByteCountFormatter.string(fromByteCount: dls.usedBytes, countStyle: .file))").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
-            ForEach(dls.list) { d in
+            ForEach(dls.list.uniqued) { d in
                 NavigationLink { WatchItemView(item: d.item).themedScreen() } label: {
                     HStack(spacing: 12) {
                         PhotoView(ref: d.item.poster, trusted: true).frame(width: 96, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
@@ -1258,11 +1271,12 @@ struct WatchDownloadsView: View {
         perf = (o["p"]?.object ?? [:]).compactMapValues(\.number)
         done = (o["n"]?.object ?? [:]).compactMapValues(\.number)
     }
-    func since(_ n: Int) -> String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f.string(from: Date().addingTimeInterval(-Double(n) * 86400)) }
+    func since(_ n: Int) -> String { Self.dayFmt.string(from: Date().addingTimeInterval(-Double(n) * 86400)) }
+    static let dayFmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f }()
     var weekSecs: Double { let s = since(6); return days.filter { $0.key >= s }.values.reduce(0, +) }
-    var weekDone: Int { let s = since(6); return Int(done.filter { $0.key >= s }.values.reduce(0, +)) }
-    func month(_ prefix: String) -> (secs: Double, done: Int) { (days.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +), Int(done.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +))) }
-    func hours(_ s: Double) -> String { s >= 3600 ? String(format: "%.1f س", s / 3600) : "\(Int(s / 60)) د" }
+    var weekDone: Int { let s = since(6); return safeInt(Double(done.filter { $0.key >= s }.values.reduce(0, +))) }
+    func month(_ prefix: String) -> (secs: Double, done: Int) { (days.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +), safeInt(Double(done.filter { $0.key.hasPrefix(prefix) }.values.reduce(0, +)))) }
+    func hours(_ s: Double) -> String { s >= 3600 ? String(format: "%.1f س", s / 3600) : "\(safeInt(s / 60)) د" }
 }
 
 struct WatchStatsView: View {
@@ -1286,7 +1300,7 @@ struct WatchStatsView: View {
             }
             Section("آخر 14 يوم") {
                 HStack(alignment: .bottom, spacing: 4) {
-                    ForEach(last14, id: \.self) { d in
+                    ForEach(last14.distinct, id: \.self) { d in
                         VStack(spacing: 3) {
                             RoundedRectangle(cornerRadius: 3).fill((st.days[d] ?? 0) > 0 ? Theme.gold : Theme.line)
                                 .frame(height: max(4, 90 * (st.days[d] ?? 0) / maxDay))
@@ -1297,7 +1311,7 @@ struct WatchStatsView: View {
             }
             if !top.isEmpty {
                 Section("أكثر ممثلات شفت لهن") {
-                    ForEach(top, id: \.0.id) { row in
+                    ForEach(top.uniq { $0.0.id }, id: \.0.id) { row in
                         NavigationLink(value: Route.watchPerformer(row.0.id)) {
                             HStack { Avatar(p: row.0, size: 34).clipShape(Circle()); Text(row.0.name); Spacer(); Text(st.hours(row.1)).foregroundStyle(Theme.muted) }
                         }

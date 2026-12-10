@@ -60,10 +60,19 @@ enum WatchFiles {
         guard let d = try? Data(contentsOf: dir.appendingPathComponent(name)) else { return nil }
         return try? JSONDecoder().decode(T.self, from: d)
     }
-    static func write<T: Encodable>(_ name: String, _ v: T) {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var gen: [String: Int] = [:]
+    private static func bump(_ name: String) -> Int { lock.lock(); defer { lock.unlock() }; let g = (gen[name] ?? 0) &+ 1; gen[name] = g; return g }
+    private static func current(_ name: String, _ g: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return gen[name] == g }
+    /// الترميز والكتابة في الخلفية (كان الترميز على الخيط الرئيسي ويعلّق التصفح)، مع دمج الكتابات المتتالية.
+    static func write<T: Encodable>(_ name: String, _ v: T, delay: Double = 0.6) {
         let u = dir.appendingPathComponent(name)
-        guard let d = try? JSONEncoder().encode(v) else { return }
-        Task.detached(priority: .utility) { try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        let g = bump(name)
+        Task.detached(priority: .utility) {
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            guard current(name, g), let d = try? JSONEncoder().encode(v) else { return }
+            try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
     }
 }
 
@@ -89,6 +98,8 @@ struct WatchSnapshot: Sendable {
     let worksBy: [String: [FavCore.WorkGroup]]
     let perf: [String: Performer]
     let matcher: PerformerMatcher
+    /// أسماء ممثلات المكتبة مطبّعة (تُبنى مرة في الخلفية بدل كل رسم).
+    let nameSet: Set<String>
     let fixes: [String: WatchFix]
     let sig: Int
 
@@ -98,6 +109,7 @@ struct WatchSnapshot: Sendable {
         works = w; worksBy = by
         perf = Dictionary(ps.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         matcher = PerformerMatcher(ps.filter { !$0.isMinor })
+        nameSet = Set(ps.map { normTitle($0.name) })
         self.fixes = fixes; self.sig = sig
     }
 
@@ -108,19 +120,22 @@ struct WatchSnapshot: Sendable {
         for m in metas {
             let fix = fixes[m.id]
             if fix?.hidden == true { continue }
-            var ids = matcher.match(m.name + " " + m.cast.joined(separator: " "))
+            var ids = matcher.match(title: m.name, cast: m.cast)
             if let fix { ids.removeAll { fix.exclude.contains($0) }; for a in fix.add where !ids.contains(a) { ids.append(a) } }
             if ids.isEmpty && !all { continue }
             let date = watchDate(title: m.name, releaseInfo: m.releaseInfo)
+            let guessed = guessStudio(m.name)
             var g: FavCore.WorkGroup?
             if let wk = fix?.work { g = works[wk] }
             if g == nil {
                 var cands: [FavCore.WorkGroup] = []
                 var seen = Set<String>()
                 for id in ids { for x in worksBy[id] ?? [] where seen.insert(x.key).inserted { cands.append(x) } }
-                g = matchLibraryWork(title: m.name, date: date, performerIds: ids, works: cands)
+                g = matchLibraryWork(title: m.name, date: date, performerIds: ids, works: cands, studio: guessed)
             }
-            let key = g.map { "w:" + $0.key } ?? watchDedupKey(title: m.name, date: date, performerIds: ids)
+            var key = g.map { "w:" + $0.key } ?? watchDedupKey(title: m.name, date: date, performerIds: ids)
+            // نفس اليوم ونفس الممثلات لكن استديو مختلف = عمل مختلف
+            if g == nil, let cur = byKey[key], !cur.studio.isEmpty, !guessed.isEmpty, norm(cur.studio) != norm(guessed) { key += "|" + norm(guessed) }
             let poster = httpsRef(m.poster.isEmpty ? m.background : m.poster)
             if var cur = byKey[key] {
                 if !cur.metas.contains(where: { $0.id == m.id }) { cur.metas.append(WMeta(m)) }
@@ -132,7 +147,7 @@ struct WatchSnapshot: Sendable {
                 let lp = g.map(\.p) ?? ""
                 byKey[key] = WatchItem(key: key, title: g?.t ?? watchCleanTitle(m.name), date: date.isEmpty ? (g?.d ?? "") : date,
                                        poster: lp.hasPrefix("https://") ? lp : poster, performerIds: ids, metas: [WMeta(m)], workKey: g?.key,
-                                       studio: g?.s ?? guessStudio(m.name))
+                                       studio: g?.s ?? guessed)
                 order.append(key)
             }
         }
@@ -221,36 +236,46 @@ struct WatchFix: Codable, Hashable, Sendable {
 
 @MainActor @Observable final class WatchHistory {
     static let shared = WatchHistory()
-    private(set) var entries: [String: WatchProgress] = [:]
+    /// غير مراقَب مباشرة: تحديث الموضع كل بضع ثواني كان يعيد رسم كل الكروت والشاشة اللي ورا المشغّل.
+    /// الواجهات تتبع `rev` اللي يتغير فقط إذا تغيّر شي ظاهر (عنصر جديد/منتهي/تقدم بفرق ملحوظ).
+    @ObservationIgnored private var store: [String: WatchProgress] = [:]
+    private(set) var rev = 0
+    var entries: [String: WatchProgress] { _ = rev; return store }
 
-    init() { entries = WatchFiles.read("history.json", [String: WatchProgress].self) ?? [:] }
+    init() { store = WatchFiles.read("history.json", [String: WatchProgress].self) ?? [:] }
 
-    private func persist() {
-        if entries.count > 250 { for k in entries.values.sorted(by: { $0.updated < $1.updated }).prefix(entries.count - 250).map(\.item.key) { entries[k] = nil } }
-        WatchFiles.write("history.json", entries)
+    private func persist(visible: Bool = true, now: Bool = false) {
+        if store.count > 250 { for k in store.values.sorted(by: { $0.updated < $1.updated }).prefix(store.count - 250).map(\.item.key) { store[k] = nil } }
+        if visible { rev &+= 1 }
+        WatchFiles.write("history.json", store, delay: now ? 0 : 1.5)
     }
-    func entry(_ key: String) -> WatchProgress? { entries[key] }
+    /// كتابة فورية (عند إغلاق المشغّل) وتحديث الواجهات.
+    func flush() { persist(visible: true, now: true) }
+    func entry(_ key: String) -> WatchProgress? { _ = rev; return store[key] }
     var inProgress: [WatchProgress] { entries.values.filter { !$0.done && $0.pos >= 20 && $0.remaining > 60 }.sorted { $0.updated > $1.updated } }
     var finished: [WatchProgress] { entries.values.filter(\.done).sorted { $0.updated > $1.updated } }
 
     func progress(_ item: WatchItem, pos: Double, len: Double, stream: PlayItem?) {
         guard !WatchPrefs.incognito else { return }
-        var e = entries[item.key] ?? WatchProgress(item: item)
+        let old = store[item.key]
+        var e = old ?? WatchProgress(item: item)
         e.item = item; e.pos = pos; if len > 0 { e.len = len }
         e.updated = Date().timeIntervalSince1970
         if let stream, !stream.url.hasPrefix("file:") { e.streamURL = stream.url; e.headers = stream.headers }
-        entries[item.key] = e
-        persist()
+        store[item.key] = e
+        let frac = { (x: WatchProgress) -> Double in x.len > 0 ? x.pos / x.len : 0 }
+        let visible = old == nil || old!.done != e.done || abs(frac(old!) - frac(e)) >= 0.05 || (old!.pos < 20) != (e.pos < 20)
+        persist(visible: visible)
     }
     func markDone(_ item: WatchItem, _ done: Bool = true) {
         guard !WatchPrefs.incognito else { return }
-        var e = entries[item.key] ?? WatchProgress(item: item)
+        var e = store[item.key] ?? WatchProgress(item: item)
         e.done = done; e.updated = Date().timeIntervalSince1970
         if done { e.pos = 0 }
-        entries[item.key] = e; persist()
+        store[item.key] = e; persist()
     }
-    func remove(_ key: String) { entries[key] = nil; persist() }
-    func clear() { entries = [:]; persist() }
+    func remove(_ key: String) { store[key] = nil; persist() }
+    func clear() { store = [:]; persist() }
 
     /// مزامنة بين أجهزتك: التقدم (بدون الروابط) يُحفظ في بيانات التطبيق اللي تنتقل مع النسخة الاحتياطية.
     func exportProgress(_ m: AppModel) {
@@ -266,11 +291,11 @@ struct WatchFix: Codable, Hashable, Sendable {
         var changed = false
         for (k, v) in m.store.kv("watch_prog")?.object ?? [:] {
             let u = v["u"]?.number ?? 0
-            guard u > (entries[k]?.updated ?? 0) + 1, let iv = v["i"],
+            guard u > (store[k]?.updated ?? 0) + 1, let iv = v["i"],
                   let item = fromJSON(iv, WatchItem.self) else { continue }
-            var e = entries[k] ?? WatchProgress(item: item)
+            var e = store[k] ?? WatchProgress(item: item)
             e.item = item; e.pos = v["p"]?.number ?? 0; e.len = v["l"]?.number ?? 0; e.updated = u; e.done = v["d"]?.bool ?? false
-            entries[k] = e; changed = true
+            store[k] = e; changed = true
         }
         if changed { persist() }
     }
@@ -279,14 +304,22 @@ struct WatchFix: Codable, Hashable, Sendable {
 // MARK: الربط بالمكتبة
 
 @MainActor enum WatchLink {
+    private static var memo: [String: String?] = [:]
+    private static var memoSig = 0
     static func work(_ item: WatchItem) -> FavCore.WorkGroup? {
         if let g = WatchIndex.shared.work(item.workKey) { return g }
         guard let s = WatchIndex.shared.snap else { return nil }
+        if memoSig != s.sig { memo = [:]; memoSig = s.sig }
+        let mk = item.key + "|" + item.performerIds.joined(separator: ",")
+        if let hit = memo[mk] { return hit.flatMap { s.works[$0] } }
         var cands: [FavCore.WorkGroup] = []
         for id in item.performerIds { cands += s.worksBy[id] ?? [] }
-        for m in item.metas { if let g = matchLibraryWork(title: m.name, date: item.date, performerIds: item.performerIds, works: cands) { return g } }
-        return nil
+        var found: FavCore.WorkGroup?
+        for m in item.metas { if let g = matchLibraryWork(title: m.name, date: item.date, performerIds: item.performerIds, works: cands, studio: item.studio) { found = g; break } }
+        memo[mk] = .some(found?.key)
+        return found
     }
+    static func forget() { memo = [:] }
 
     private static func apply(_ g: FavCore.WorkGroup, _ m: AppModel, _ fn: (inout JSONObject) -> Void) {
         let lib = Dictionary(m.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -296,6 +329,7 @@ struct WatchFix: Codable, Hashable, Sendable {
 
     /// «شاهدته اليوم» على العمل في المكتبة؛ وإن لم يوجد يُضاف — ويحاول أولًا جلب نسخته الرسمية (StashDB/TPDB) بنفس التاريخ.
     static func markSeen(_ item: WatchItem, _ m: AppModel, rating: Int? = nil) {
+        memo = [:]
         guard !WatchPrefs.incognito else { return }
         let today = todayStr()
         if let g = work(item) {
@@ -310,6 +344,7 @@ struct WatchFix: Codable, Hashable, Sendable {
 
     /// يضيف العمل لأعمال الممثلة (مع محاولة جلب بياناته الرسمية).
     static func addNew(_ item: WatchItem, _ m: AppModel, seen: Bool, rating: Int? = nil) async {
+        defer { memo = [:] }
         let today = todayStr()
         var raw: JSONObject = ["t": .string(item.title), "src": .string("watch")]
         if !item.date.isEmpty { raw["d"] = .string(item.date) }
@@ -345,6 +380,7 @@ struct WatchFix: Codable, Hashable, Sendable {
     }
 
     static func unmark(_ item: WatchItem, _ m: AppModel) {
+        memo = [:]
         guard let g = work(item) else { return }
         apply(g, m) { w in w["w"] = nil; w["wd"] = nil }
     }

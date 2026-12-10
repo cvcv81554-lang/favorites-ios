@@ -252,10 +252,44 @@ final class WatchMatchTests: XCTestCase {
         let m = PerformerMatcher([p("a", "Nikki Hareniks"), p("b", "Eva Elfie", aliases: "Eva Elf"), p("c", "Ann"), p("d", "Divinaa")])
         XCTAssertEqual(m.match("WowGirls.26.11.26.Nikki.Hareniks.XXX.1080p"), ["a"])
         XCTAssertEqual(m.match("WOWGIRLS, Eva Elfie Finds a Stunning"), ["b"])
-        XCTAssertEqual(m.match("EvaElfie and NikkiHareniks"), ["a", "b"])
-        XCTAssertEqual(m.match("Annie and friends"), [])        // اسم قصير من كلمة واحدة لا يُعتمد
+        XCTAssertEqual(m.match("EvaElfie and NikkiHareniks"), ["b", "a"])
+        XCTAssertEqual(m.match("evaelfienikkihareniks"), ["b", "a"])
+        XCTAssertEqual(m.match("Annie and friends"), [])
         XCTAssertEqual(m.match("Beautiful Divinaa today"), ["d"])
+        XCTAssertEqual(m.match("Divinaas"), [])
         XCTAssertEqual(m.match("Evangeline Elfiesta"), [])
+    }
+    func testNoCrossWordGlue() {
+        let m = PerformerMatcher([p("a", "Anna Belle")])
+        XCTAssertEqual(m.match("Joanna Belle Night"), [])
+        XCTAssertEqual(m.match("Anna Belle Night"), ["a"])
+    }
+    func testCommonWordsAndAliases() {
+        let m = PerformerMatcher([p("a", "Ariana"), p("b", "Jia Lissa", aliases: "Sunshine, Kristina, Pretty Girl"), p("e", "Mila", aliases: "=Milana")])
+        XCTAssertEqual(m.match("Ariana Marie hotel"), [])
+        XCTAssertEqual(m.match("Morning Sunshine with Kristina"), [])
+        XCTAssertEqual(m.match("Pretty Girl Morning"), [])
+        XCTAssertEqual(m.match("Milana solo"), ["e"])
+        XCTAssertEqual(m.match("Jia Lissa"), ["b"])
+        // اسم شائع يُقبل إذا جا حرفيًا في قائمة الممثلين
+        XCTAssertEqual(m.match(title: "Hotel Morning", cast: ["Ariana"]), ["a"])
+        XCTAssertEqual(m.match(title: "Hotel Morning", cast: ["Ariana Marie"]), [])
+    }
+    func testLongestWinsAndAmbiguity() {
+        let m = PerformerMatcher([p("x", "Eva Elf"), p("b", "Eva Elfie"), p("l", "Lily Rose"), p("k", "Lily Rose Kelly"),
+                                  p("n", "Kira Noir"), p("kb", "Kira Black", aliases: "Kira Noir"), p("c", "Lena X", aliases: "Lena Love"), p("d", "Tia Y", aliases: "Lena Love")])
+        XCTAssertEqual(m.match("Eva Elfie solo"), ["b"])
+        XCTAssertEqual(m.match("Eva Elf solo"), ["x"])
+        XCTAssertEqual(m.match("Lily Rose Kelly at home"), ["k"])
+        XCTAssertEqual(m.match("Kira Noir scene"), ["n"])
+        XCTAssertEqual(m.match("Lena Love scene"), [])
+    }
+    func testCast() {
+        let m = PerformerMatcher([p("l", "Lily Rose"), p("b", "Eva Elfie"), p("a", "Anna Bell")])
+        XCTAssertEqual(m.match(title: "Hot Night", cast: ["Lily", "Rose Kelly"]), [])
+        XCTAssertEqual(m.match(title: "Morning", cast: ["Eva Elfie"]), ["b"])
+        XCTAssertEqual(m.match(title: "Anna Bell Peaks - Big Day", cast: ["Anna Bell Peaks"]), [])
+        XCTAssertEqual(m.match(title: "Anna Bell Pool Day", cast: []), ["a"])
     }
     func testDateAndTitle() {
         XCTAssertEqual(watchDate(title: "WowGirls.26.11.26.Nikki.Hareniks", releaseInfo: ""), "2026-11-26")
@@ -273,6 +307,10 @@ final class WatchMatchTests: XCTestCase {
         XCTAssertEqual(matchLibraryWork(title: "Nikki Hareniks - Morning Wetness Again", date: "", performerIds: ["a"], works: works)?.t, "Morning Wetness Again")
         XCTAssertNil(matchLibraryWork(title: "Nikki Hareniks other", date: "2020-01-01", performerIds: ["a"], works: works))
         XCTAssertNil(matchLibraryWork(title: "Slow Burn", date: "", performerIds: [], works: works))
+        // تاريخ نفسه لكن استديو ثاني → مو نفس العمل
+        XCTAssertNil(matchLibraryWork(title: "Vixen.26.11.26.Nikki.Hareniks", date: "2026-11-26", performerIds: ["a"], works: works, studio: "Vixen"))
+        // عنوان أطول يحتوي الكلمات بس مو كلمات كاملة
+        XCTAssertNil(matchLibraryWork(title: "Nikki Hareniks Morning Wetness Againx", date: "", performerIds: ["a"], works: works))
         XCTAssertEqual(watchDedupKey(title: "A", date: "2026-11-26", performerIds: ["b", "a"]), "2026-11-26|a,b")
         XCTAssertEqual(watchDedupKey(title: "Some.Scene.1080p", date: "", performerIds: []), "some scene")
     }
