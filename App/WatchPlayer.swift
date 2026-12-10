@@ -1,6 +1,5 @@
 import SwiftUI
 import AVKit
-import VLCKitSPM
 import FavCore
 
 // مشغّل «المشاهدة» (VLC — كل الصيغ): تتبع التقدم، تبديل الرابط تلقائيًا لو ما اشتغل أو كان «يتجهز على الديبريد»،
@@ -94,99 +93,6 @@ enum StreamProbe {
     }
 }
 
-// MARK: المتحكم
-
-@MainActor @Observable final class VLCController: NSObject {
-    let player = VLCMediaPlayer()
-    var time: Double = 0
-    var length: Double = 0
-    var playing = false
-    var buffering = true
-    var failed = false
-    var ended = false
-    var audio: [(Int32, String)] = []
-    var subs: [(Int32, String)] = []
-    var rate: Float = 1
-    var fill = false
-    var loadedAt = Date()
-    @ObservationIgnored weak var view: UIView?
-    @ObservationIgnored private var timer: Timer?
-
-    func attach(_ v: UIView) { view = v; player.drawable = v }
-
-    func load(_ item: PlayItem, from: Double) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        time = 0; length = 0; failed = false; ended = false; buffering = true; audio = []; subs = []
-        loadedAt = Date()
-        guard let u = URL(string: item.url) else { failed = true; return }
-        let media = VLCMedia(url: u)
-        media.addOption(":network-caching=3000")
-        if let ua = item.headers["User-Agent"] ?? item.headers["user-agent"] { media.addOption(":http-user-agent=\(ua)") }
-        if let rf = item.headers["Referer"] ?? item.headers["referer"] { media.addOption(":http-referrer=\(rf)") }
-        if let v = view { player.drawable = v }
-        player.media = media
-        player.play()
-        if rate != 1 { player.rate = rate }
-        if from > 10 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.player.time = VLCTime(int: Int32(from * 1000)) } }
-        if timer == nil { timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } } }
-    }
-    func tick() {
-        time = Double(player.time.intValue) / 1000
-        length = Double(player.media?.length.intValue ?? 0) / 1000
-        playing = player.isPlaying
-        buffering = player.state == .buffering || player.state == .opening
-        if player.state == .error { failed = true }
-        if player.state == .ended || (player.state == .stopped && length > 60 && time > length - 8) { ended = true }
-        if audio.isEmpty, let names = player.audioTrackNames as? [String], let idx = player.audioTrackIndexes as? [NSNumber], names.count > 1 {
-            audio = zip(idx.map(\.int32Value), names).map { ($0, $1) }
-        }
-        if subs.isEmpty, let names = player.videoSubTitlesNames as? [String], let idx = player.videoSubTitlesIndexes as? [NSNumber], names.count > 1 {
-            subs = zip(idx.map(\.int32Value), names).map { ($0, $1) }
-        }
-        if fill { applyScale() }
-    }
-    /// فيديو قصير جدًا لعمل كامل = شاشة «Caching on your debrid» من الإضافة.
-    var looksLikePlaceholder: Bool { length > 0 && length < 90 && time > 0.5 }
-    /// كم ثانية ننتظر قبل ما نعتبر الرابط معلّق (الروابط اللي ما تأكدنا منها تاخذ وقت أطول).
-    var patience: Double = 20
-    var stalled: Bool { time < 0.5 && Date().timeIntervalSince(loadedAt) > patience && !failed }
-
-    func toggle() { player.isPlaying ? player.pause() : player.play() }
-    func seek(_ s: Double) { player.time = VLCTime(int: Int32(max(0, min(s, length > 0 ? length - 1 : s)) * 1000)) }
-    func setRate(_ r: Float) { rate = r; player.rate = r }
-    func setFill(_ on: Bool) { fill = on; if !on { player.scaleFactor = 0 } else { applyScale() } }
-    private func applyScale() {
-        guard let v = view else { return }
-        let vs = player.videoSize
-        guard vs.width > 0, vs.height > 0, v.bounds.width > 0 else { return }
-        let sc = v.window?.screen.scale ?? 3
-        let f = Float(max(v.bounds.width * sc / vs.width, v.bounds.height * sc / vs.height))
-        if abs(player.scaleFactor - f) > 0.01 { player.scaleFactor = f }
-    }
-    var volume: Int32 {
-        get { player.audio?.volume ?? 100 }
-        set { player.audio?.volume = max(0, min(200, newValue)) }
-    }
-    /// إغلاق فوري: إيقاف VLC قد يأخذ ثواني، فنسويه في الخلفية.
-    func stop() {
-        timer?.invalidate(); timer = nil
-        let p = player
-        p.drawable = nil
-        DispatchQueue.global(qos: .userInitiated).async { p.stop() }
-    }
-}
-
-struct VLCSurface: UIViewRepresentable {
-    let c: VLCController
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView(); v.backgroundColor = .black
-        Task { @MainActor in c.attach(v) }
-        return v
-    }
-    func updateUIView(_ v: UIView, context: Context) {}
-}
-
 // MARK: الشاشة
 
 struct VLCPlayerView: View {
@@ -194,7 +100,7 @@ struct VLCPlayerView: View {
     @Environment(AppModel.self) private var model
     let play: PlayItem
     @State private var cur: PlayItem?
-    @State private var c = VLCController()
+    @State private var c = PlayerEngine()
     @State private var controls = true
     @State private var scrub: Double?
     @State private var hide: Task<Void, Never>?
@@ -237,7 +143,7 @@ struct VLCPlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VLCSurface(c: c).ignoresSafeArea().scaleEffect(zoom).clipped()
+            MPVSurface(c: c).ignoresSafeArea().scaleEffect(zoom).clipped()
             if !locked && !rating { gestureLayer }
             if (c.buffering || caching || checking) && !c.failed && !rating && !allFailed && rdWait == nil {
                 VStack(spacing: 10) {
@@ -282,7 +188,7 @@ struct VLCPlayerView: View {
         if !playedOK, !checking, !allFailed, item.watch != nil, c.failed || c.stalled || c.looksLikePlaceholder { failover(placeholder: c.looksLikePlaceholder) }
         if allFailed, retryIn > 0 { retryIn -= 1; if retryIn == 0 { Task { await refetch() } } }
         checkFinish()
-        if let s = sleepAt, Date() >= s { sleepAt = nil; c.player.pause(); show("مؤقت النوم: وقّفت التشغيل") }
+        if let s = sleepAt, Date() >= s { sleepAt = nil; c.pause(); show("مؤقت النوم: وقّفت التشغيل") }
         if rating, countdown > 0 { countdown -= 1; if countdown == 0, let next { Task { await playNext(next) } } }
     }
 
@@ -335,7 +241,7 @@ struct VLCPlayerView: View {
             p = PlayItem(n, title: p.title, start: p.start, watch: p.watch, alts: alts)
         }
         cur = p
-        c.player.stop()
+        c.halt()
         if let waiting {
             // ما فيه رابط جاهز — العمل ينزل على الديبريد الحين، ويشتغل لحاله لمن يخلص
             rdWait = waiting; rdPoll = 0
@@ -357,9 +263,8 @@ struct VLCPlayerView: View {
         cur = p; playedOK = false; identified = false
         c.patience = patience
         DiagLog.shared.info("Watch play \(URL(string: url)?.host ?? "?") patience=\(Int(patience))")
-        var u = url
-        if LocalProxy.needed(p.headers), let px = LocalProxy.shared.url(for: url, headers: p.headers) { u = px }
-        c.load(PlayItem(url: u, title: p.title, headers: p.headers, start: p.start, watch: p.watch, addon: p.addon, alts: p.alts, hash: p.hash, filename: p.filename), from: p.start)
+        // mpv يرسل كل البيانات الخاصة بنفسه — ما نحتاج الوسيط المحلي
+        c.load(PlayItem(url: url, title: p.title, headers: p.headers, start: p.start, watch: p.watch, addon: p.addon, alts: p.alts, hash: p.hash, filename: p.filename), from: p.start)
     }
 
     /// يتابع تنزيل الديبريد؛ أول ما يجهز يشتغل.
@@ -381,7 +286,7 @@ struct VLCPlayerView: View {
     func identify() {
         guard !identified, let w = item.watch else { return }
         identified = true
-        let url = c.player.media?.url?.absoluteString ?? item.url
+        let url = c.currentURL.isEmpty ? item.url : c.currentURL
         let headers = item.headers
         Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -403,7 +308,7 @@ struct VLCPlayerView: View {
         AddonHealth.shared.play(item.addon, ok: false)
         if placeholder { caching = true }
         var alts = item.alts
-        guard !alts.isEmpty else { c.player.stop(); allFailed = true; if caching, retries < 5 { retryIn = 60 }; return }
+        guard !alts.isEmpty else { c.halt(); allFailed = true; if caching, retries < 5 { retryIn = 60 }; return }
         let n = alts.removeFirst()
         tried += 1
         show(placeholder ? "مو جاهز على الديبريد — جرّبت رابط ثاني" : "الرابط ما اشتغل — جرّبت رابط ثاني")
@@ -444,7 +349,7 @@ struct VLCPlayerView: View {
         if w != nil { openRate() }
     }
     func openRate() {
-        c.player.pause()
+        c.pause()
         stars = WatchLink.work(w!)?.r ?? 0
         if next != nil, WatchPrefs.autoNext, !stopAtEnd { countdown = 12 }
         withAnimation(.spring(duration: 0.35)) { rating = true }
@@ -543,8 +448,8 @@ struct VLCPlayerView: View {
                         Button("نهاية هذا العمل") { stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
                         if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
                     }
-                    if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.player.currentAudioTrackIndex = a.0 } } } }
-                    if !c.subs.isEmpty { Section("الترجمة") { ForEach(c.subs, id: \.0) { s in Button(s.1) { c.player.currentVideoSubTitleIndex = s.0 } } } }
+                    if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } }
+                    if !c.subs.isEmpty { Section("الترجمة") { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } }
                 } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
             }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
             Spacer()
