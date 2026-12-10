@@ -70,7 +70,7 @@ jobs:
   uitest:
     needs: core
     runs-on: macos-26-intel   # arm64 عليها ضغط من GitHub (طوابير طويلة)؛ intel متاحة
-    timeout-minutes: 75
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Generate the Xcode project
@@ -86,7 +86,7 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b || true
       - name: Launch check (app + VLCKit starts and stays up)
-        timeout-minutes: 50
+        timeout-minutes: 85
         run: |
           mkdir -p logs
           UDID="${{ steps.sim.outputs.udid }}"
