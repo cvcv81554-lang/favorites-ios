@@ -40,12 +40,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Generate the Xcode project
         run: brew install xcodegen && xcodegen generate
+      - uses: actions/cache@v4
+        with:
+          path: spm
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
+      - name: Resolve packages (retries — MPVKit binaries are large)
+        timeout-minutes: 30
+        run: |
+          for i in 1 2 3 4 5; do
+            xcodebuild -resolvePackageDependencies -project Favorites.xcodeproj -scheme Favorites -clonedSourcePackagesDirPath spm && break
+            echo "resolve failed (attempt $i), retrying"; sleep 20
+          done
       - name: Build for the iPhone (no code signing)
         run: |
           set -o pipefail
           mkdir -p logs
           xcodebuild -project Favorites.xcodeproj -scheme Favorites -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath build \
+            -destination 'generic/platform=iOS' -derivedDataPath build -clonedSourcePackagesDirPath spm \
             MARKETING_VERSION="3.0.$BUILD_NUMBER" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee logs/ios-full.log | grep -E "error:|warning: .*(deprecated|never)|BUILD (SUCCEEDED|FAILED)" | head -80
       - name: Errors only
@@ -85,14 +96,25 @@ jobs:
           # تشغيل المحاكي مسبقاً — أجهزة intel بطيئة، وإلا يتجاوز الإقلاع مهلة الـ 60 ثانية
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b || true
-      - name: Launch check (app + VLCKit starts and stays up)
+      - uses: actions/cache@v4
+        with:
+          path: spm
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
+      - name: Resolve packages (retries — MPVKit binaries are large)
+        timeout-minutes: 30
+        run: |
+          for i in 1 2 3 4 5; do
+            xcodebuild -resolvePackageDependencies -project Favorites.xcodeproj -scheme Favorites -clonedSourcePackagesDirPath spm && break
+            echo "resolve failed (attempt $i), retrying"; sleep 20
+          done
+      - name: Launch check (app + player engine starts and stays up)
         timeout-minutes: 50
         run: |
           mkdir -p logs
           UDID="${{ steps.sim.outputs.udid }}"
           # بناء واحد للاختبار (يُعاد استخدامه في الجولة عبر test-without-building)
           xcodebuild build-for-testing -project Favorites.xcodeproj -scheme Favorites -configuration Release \
-            -destination "id=$UDID" -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -20
+            -destination "id=$UDID" -derivedDataPath build-sim -clonedSourcePackagesDirPath spm CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -20
           APP=$(find build-sim/Build/Products -maxdepth 2 -name 'Favorites.app' -type d | head -1)
           echo "app=$APP"; ls "$APP/Frameworks" | tee logs/launch-check.log
           xcrun simctl install "$UDID" "$APP"
@@ -106,7 +128,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p logs
-          xcodebuild test-without-building -project Favorites.xcodeproj -scheme Favorites -configuration Release \
+          xcodebuild test-without-building -project Favorites.xcodeproj -scheme Favorites -configuration Release -clonedSourcePackagesDirPath spm \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build-sim -resultBundlePath ui.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee logs/uitest-full.log | grep -E "error:|Test Case|passed|failed|TEST (SUCCEEDED|FAILED)" | head -80
       - name: Export screenshots and timings
