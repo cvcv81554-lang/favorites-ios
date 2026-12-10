@@ -31,13 +31,19 @@ struct RDJob: Codable, Hashable, Identifiable {
     private(set) var jobs: [String: RDJob] = [:]       // بالهاش
     private(set) var keyState = 0                       // 0 غير معروف، 1 شغال، 2 غير صالح
     /// المفتاح في الذاكرة (كان يُقرأ من Keychain مئات المرات في كل رسم للشاشة).
-    @ObservationIgnored private var cachedKey = Keychain.get("rd_key")
-    /// يُقرأ مرة (ويعاد لو كان فاضي — مثلًا قراءة قبل أول فتح للجوال بعد إعادة التشغيل).
+    @ObservationIgnored private var cachedKey = ""
+    @ObservationIgnored private var keyLoaded = false
+    private(set) var keyRev = 0
+    /// يُقرأ من Keychain مرة وحدة (ويعاد فقط لو الجوال كان مقفول وقت القراءة).
     var key: String {
-        if cachedKey.isEmpty { cachedKey = Keychain.get("rd_key") }
+        _ = keyRev
+        if !keyLoaded {
+            cachedKey = Keychain.get("rd_key")
+            if !cachedKey.isEmpty || UIApplication.shared.isProtectedDataAvailable { keyLoaded = true }
+        }
         return cachedKey
     }
-    private func storeKey(_ k: String) { Keychain.set("rd_key", k); cachedKey = k }
+    private func storeKey(_ k: String) { Keychain.set("rd_key", k); cachedKey = k; keyLoaded = true; keyRev &+= 1 }
     var enabled: Bool { !key.isEmpty }
 
     init() { jobs = WatchFiles.read("rd_jobs.json", [String: RDJob].self) ?? [:] }

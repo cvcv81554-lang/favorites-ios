@@ -65,6 +65,7 @@ struct HomeView: View {
     @State private var editing = false
     @State private var importing = false
     @AppStorage("home_order") private var orderRaw = ""
+    @AppStorage(SectionMemory.pinsKey) private var pinsRaw = ""
     @AppStorage("home_hidden") private var hiddenRaw = ""
 
     var body: some View {
@@ -92,8 +93,10 @@ struct HomeView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }   // العنوان ما ينرسم فوق صورة نجمة اليوم
-            NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }.accessibilityIdentifier("home.search")
-            NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }.accessibilityIdentifier("home.reels")
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }.accessibilityIdentifier("home.search")
+                NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }.accessibilityIdentifier("home.reels")
+            }
         }
         .sheet(isPresented: $editing) { HomeLayoutEditor(orderRaw: $orderRaw, hiddenRaw: $hiddenRaw).presentationDetents([.large]) }
     }
@@ -299,7 +302,7 @@ struct HomeView: View {
 
     /// اختصارات: الأقسام اللي ثبّتها في «المزيد»، وإلا أهم 5.
     var shortcuts: some View {
-        let pins = SectionMemory.list(SectionMemory.pinsKey)
+        let pins = pinsRaw.split(separator: "|").map(String.init)
         let cat = Dictionary(AppSection.catalog(model).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let pinned = pins.compactMap { cat[$0] }.prefix(6)
         return ScrollView(.horizontal, showsIndicators: false) {

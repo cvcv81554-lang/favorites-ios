@@ -81,7 +81,8 @@ struct WatchDownload: Codable, Identifiable, Hashable {
     @ObservationIgnored private var session: URLSession?
 
     init() {
-        list = (WatchFiles.read("downloads.json", [WatchDownload].self) ?? []).map { var d = $0; d.item = d.item.migrated; return d }
+        list = WatchFiles.read("downloads.json", [WatchDownload].self) ?? []
+        let pendingKeys = Set(list.filter { $0.state == 0 }.map(\.item.key))   // اللي كانت جارية قبل هالتشغيل بس
         // ما كان جاري قبل إغلاق التطبيق: الجلسة الخلفية تكمله وتبلغنا
         let c = URLSessionConfiguration.background(withIdentifier: "com.favlib.favoritesnative.watchdl")
         c.isDiscretionary = false; c.sessionSendsLaunchEvents = true
@@ -89,14 +90,12 @@ struct WatchDownload: Codable, Identifiable, Hashable {
         // تحميلات علقت «جارية» بدون مهمة فعلية (من خلل قديم): الملف موجود → جاهز، وإلا → فشل تقدر تعيده.
         session?.getAllTasks { tasks in
             let live = Set(tasks.compactMap { $0.taskDescription.map { WatchDownloads.split($0).key } })
-            Task { @MainActor in WatchDownloads.shared.reconcile(live: live) }
+            Task { @MainActor in WatchDownloads.shared.reconcile(live: live, only: pendingKeys) }
         }
     }
-    /// مفتاح المهمة قد يكون بالصيغة القديمة (قبل إضافة الاستديو).
-    private func same(_ key: String, _ it: WatchItem) -> Bool { key == it.key || WatchItem.stableKey(key, studio: it.studio) == it.key }
-    func reconcile(live: Set<String>) {
+    func reconcile(live: Set<String>, only: Set<String>) {
         var changed = false
-        for i in list.indices where list[i].state == 0 && !live.contains(where: { same($0, list[i].item) }) {
+        for i in list.indices where list[i].state == 0 && only.contains(list[i].item.key) && !live.contains(list[i].item.key) {
             let size = Int64((try? list[i].url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
             if size > 0 { list[i].state = 1; list[i].bytes = size; list[i].progress = 1 } else { list[i].state = 2 }
             changed = true
@@ -120,14 +119,14 @@ struct WatchDownload: Codable, Identifiable, Hashable {
     }
     func delete(_ key: String) {
         if let d = entry(key) { try? FileManager.default.removeItem(at: d.url) }
-        session?.getAllTasks { l in for t in l where (t.taskDescription ?? "").hasPrefix(key + "|") { t.cancel() } }
+        session?.getAllTasks { l in for t in l where WatchDownloads.split(t.taskDescription ?? "").key == key { t.cancel() } }
         list.removeAll { $0.item.key == key }; save()
     }
     func progress(_ key: String, _ p: Double) {
-        if let i = list.firstIndex(where: { same(key, $0.item) }), list[i].state == 0 { list[i].progress = p }
+        if let i = list.firstIndex(where: { $0.item.key == key }), list[i].state == 0 { list[i].progress = p }
     }
     func finished(_ key: String, ok: Bool, bytes: Int64) {
-        guard let i = list.firstIndex(where: { same(key, $0.item) }) else { return }
+        guard let i = list.firstIndex(where: { $0.item.key == key }) else { return }
         list[i].state = ok ? 1 : 2; list[i].bytes = bytes; if ok { list[i].progress = 1 }
         save()
     }

@@ -213,7 +213,7 @@ final class MPVCore: @unchecked Sendable {
         try? AVAudioSession.sharedInstance().setActive(true)
         guard !closed else { return }
         guard let core else { failed = true; return }
-        time = 0; length = 0; failed = false; ended = false; buffering = true; loaded = false; started = false; firstT = -1; seeking = false; cacheWait = false; audio = []; subs = []
+        time = 0; length = 0; failed = false; ended = false; paused = false; buffering = true; loaded = false; started = false; firstT = -1; seeking = false; cacheWait = false; audio = []; subs = []
         loadedAt = Date(); currentURL = item.url
         // كل البيانات الخاصة اللي تطلبها الإضافة (mpv يرسلها كلها — ما نحتاج وسيط)
         let hs = item.headers.filter { $0.key.lowercased() != "user-agent" }

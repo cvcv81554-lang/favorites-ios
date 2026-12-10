@@ -34,17 +34,6 @@ struct WatchItem: Codable, Hashable, Identifiable, Sendable {
     var id: String { key }
 }
 
-extension WatchItem {
-    /// مفتاح ثابت: «تاريخ|ممثلات» + الاستديو إذا معروف — ما يعتمد على ترتيب النتائج.
-    static func stableKey(_ base: String, studio: String) -> String {
-        guard !base.hasPrefix("w:"), base.split(separator: "|").count == 2 else { return base }
-        let st = norm(studio)
-        return st.isEmpty ? base : base + "|" + st
-    }
-    /// ترحيل المفاتيح القديمة (قبل إضافة الاستديو للمفتاح).
-    var migrated: WatchItem { var x = self; x.key = Self.stableKey(key, studio: studio); return x }
-}
-
 struct WatchProgress: Codable, Hashable {
     var item: WatchItem
     var pos: Double = 0
@@ -138,8 +127,10 @@ struct WatchSnapshot: Sendable {
 
     /// يحول نتائج الإضافات إلى أعمال: فقط ما فيه ممثلة من مكتبتك (إلا إذا [all])، مع دمج المكرر.
     func items(_ metas: [AddonMeta], all: Bool = false) -> [WatchItem] {
-        var order: [String] = []
-        var byKey: [String: WatchItem] = [:]
+        struct Row { let m: AddonMeta; let ids: [String]; let date: String; let studio: String; let g: FavCore.WorkGroup?; let base: String }
+        // المرور الأول: الممثلات والتاريخ والاستديو والربط بالمكتبة لكل نتيجة
+        var rows: [Row] = []
+        var studiosByBase: [String: Set<String>] = [:]
         for m in metas {
             let fix = fixes[m.id]
             if fix?.hidden == true { continue }
@@ -147,7 +138,10 @@ struct WatchSnapshot: Sendable {
             if let fix { ids.removeAll { fix.exclude.contains($0) }; for a in fix.add where !ids.contains(a) { ids.append(a) } }
             if ids.isEmpty && !all { continue }
             let date = watchDate(title: m.name, releaseInfo: m.releaseInfo)
-            let guessed = guessStudio(m.name)
+            var guessed = guessStudio(m.name)
+            // «Eva - …»: اسم الممثلة الأول مو استديو
+            let firstNames = Set(ids.compactMap { perf[$0].map { normTitle($0.name).split(separator: " ").first.map(String.init) ?? "" } })
+            if firstNames.contains(normTitle(guessed)) { guessed = "" }
             var g: FavCore.WorkGroup?
             if let wk = fix?.work { g = works[wk] }
             if g == nil {
@@ -156,13 +150,23 @@ struct WatchSnapshot: Sendable {
                 for id in ids { for x in worksBy[id] ?? [] where seen.insert(x.key).inserted { cands.append(x) } }
                 g = matchLibraryWork(title: m.name, date: date, performerIds: ids, works: cands, studio: guessed)
             }
-            // نفس اليوم ونفس الممثلات لكن استديو مختلف = عمل مختلف (المفتاح يشمل الاستديو دائمًا إذا معروف)
-            let key = g.map { "w:" + $0.key } ?? WatchItem.stableKey(watchDedupKey(title: m.name, date: date, performerIds: ids), studio: guessed)
+            let base = watchDedupKey(title: m.name, date: date, performerIds: ids)
+            if g == nil, !guessed.isEmpty { studiosByBase[base, default: []].insert(norm(guessed)) }
+            rows.append(Row(m: m, ids: ids, date: date, studio: guessed, g: g, base: base))
+        }
+        // المرور الثاني: المفتاح ما يعتمد على ترتيب النتائج — الاستديو يُضاف فقط إذا فعلًا فيه استديوهين لنفس اليوم والممثلات
+        var order: [String] = []
+        var byKey: [String: WatchItem] = [:]
+        for r in rows {
+            let m = r.m, ids = r.ids, date = r.date, g = r.g, guessed = r.studio
+            let conflict = (studiosByBase[r.base]?.count ?? 0) > 1
+            let key = g.map { "w:" + $0.key } ?? (conflict && !guessed.isEmpty ? r.base + "|" + norm(guessed) : r.base)
             let poster = httpsRef(m.poster.isEmpty ? m.background : m.poster)
             if var cur = byKey[key] {
                 if !cur.metas.contains(where: { $0.id == m.id }) { cur.metas.append(WMeta(m)) }
                 if cur.poster.isEmpty { cur.poster = poster }
                 if cur.date.isEmpty { cur.date = date }
+                if cur.studio.isEmpty { cur.studio = guessed }
                 if g == nil, !cur.title.contains(" "), m.name.contains(" ") { cur.title = watchCleanTitle(m.name) }
                 byKey[key] = cur
             } else {
@@ -264,14 +268,7 @@ struct WatchFix: Codable, Hashable, Sendable {
     private(set) var rev = 0
     var entries: [String: WatchProgress] { _ = rev; return store }
 
-    init() {
-        let raw = WatchFiles.read("history.json", [String: WatchProgress].self) ?? [:]
-        for (_, e) in raw {
-            var x = e; x.item = e.item.migrated
-            if let cur = store[x.item.key], cur.updated >= x.updated { continue }
-            store[x.item.key] = x
-        }
-    }
+    init() { store = WatchFiles.read("history.json", [String: WatchProgress].self) ?? [:] }
 
     private func persist(visible: Bool = true, now: Bool = false) {
         if store.count > 250 { for k in store.values.sorted(by: { $0.updated < $1.updated }).prefix(store.count - 250).map(\.item.key) { store[k] = nil } }
@@ -320,8 +317,8 @@ struct WatchFix: Codable, Hashable, Sendable {
         var changed = false
         for (_, v) in m.store.kv("watch_prog")?.object ?? [:] {
             let u = v["u"]?.number ?? 0
-            guard let iv = v["i"], let item0 = fromJSON(iv, WatchItem.self) else { continue }
-            let item = item0.migrated, k = item.key
+            guard let iv = v["i"], let item = fromJSON(iv, WatchItem.self) else { continue }
+            let k = item.key
             guard u > (store[k]?.updated ?? 0) + 1 else { continue }
             var e = store[k] ?? WatchProgress(item: item)
             e.item = item; e.pos = v["p"]?.number ?? 0; e.len = v["l"]?.number ?? 0; e.updated = u; e.done = v["d"]?.bool ?? false
@@ -547,7 +544,7 @@ struct WatchFix: Codable, Hashable, Sendable {
 @MainActor @Observable final class WatchQueue {
     static let shared = WatchQueue()
     private(set) var items: [WatchItem] = []
-    init() { items = (WatchFiles.read("queue.json", [WatchItem].self) ?? []).map(\.migrated).uniq { $0.key } }
+    init() { items = (WatchFiles.read("queue.json", [WatchItem].self) ?? []).uniq { $0.key } }
     func contains(_ it: WatchItem) -> Bool { items.contains { $0.key == it.key } }
     func toggle(_ it: WatchItem) {
         if contains(it) { items.removeAll { $0.key == it.key } }

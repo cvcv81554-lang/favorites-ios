@@ -30,13 +30,13 @@ extension Haptic {
     static func work(_ m: AppModel, _ g: FavCore.WorkGroup, _ msg: String, _ fn: (inout JSONObject) -> Void) {
         let cur = m.works.first { $0.key == g.key } ?? g
         let lib = Dictionary(m.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var olds: [String: [Int: [String: JSONValue?]]] = [:]   // ممثلة → رقم العمل → القيم القديمة للحقول المتغيرة
+        var olds: [String: [Int: (id: String, vals: [String: JSONValue?])]] = [:]   // ممثلة → رقم العمل → (هويته، القيم القديمة)
         for r in cur.refs {
             guard let p = lib[r.performerId], r.index < p.works.count else { continue }
             let old = p.works[r.index]
             var probe = old; fn(&probe)
             let keys = Set(old.keys).union(probe.keys).filter { old[$0] != probe[$0] }
-            olds[r.performerId, default: [:]][r.index] = Dictionary(uniqueKeysWithValues: keys.map { ($0, old[$0]) })
+            olds[r.performerId, default: [:]][r.index] = (wKeyOf(old), Dictionary(uniqueKeysWithValues: keys.map { ($0, old[$0]) }))
         }
         m.save(applyToGroup(cur, in: lib, fn))
         Haptic.tap()
@@ -45,7 +45,12 @@ extension Haptic {
             for (pid, byIdx) in olds {
                 guard let p = m.performer(pid) else { continue }
                 var ws = p.works
-                for (i, vals) in byIdx where i < ws.count { for (k, v) in vals { ws[i][k] = v } }
+                for (i0, x) in byIdx {
+                    // لو ترتيب الأعمال تغيّر خلال ثواني التراجع، نلقى العمل بهويته
+                    let i = (i0 < ws.count && wKeyOf(ws[i0]) == x.id) ? i0 : (ws.firstIndex { wKeyOf($0) == x.id } ?? -1)
+                    guard i >= 0 else { continue }
+                    for (k, v) in x.vals { ws[i][k] = v }
+                }
                 out.append(p.with(["works": .array(ws.map { .object($0) })]))
             }
             m.save(out)

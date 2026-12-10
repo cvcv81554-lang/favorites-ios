@@ -70,6 +70,8 @@ struct WorksView: View {
         }
         .background(Theme.bg)
         .navigationTitle("الأعمال")
+        .onChange(of: tab) { _, _ in limit = 600 }
+        .onChange(of: query) { _, _ in limit = 600 }
         .searchable(text: $query, prompt: "عنوان، استوديو، ممثلة، وسم…")
         .refreshable { model.toast = await model.refreshAllWorks(link: true) }
         .toolbar {
@@ -123,7 +125,6 @@ struct WorksView: View {
                     }.listRowBackground(Color.clear)
                 }
             }.scrollContentBackground(.hidden)
-            .onChange(of: tab) { _, _ in limit = 600 }
         }
     }
 
