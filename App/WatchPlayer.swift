@@ -17,17 +17,34 @@ struct PlayItem: Identifiable {
     var addon = ""
     /// روابط بديلة (بالترتيب) لو هذا ما اشتغل.
     var alts: [AddonStream] = []
-    var id: String { url }
+    /// هاش التورنت (للتشغيل المباشر عن طريق الريل ديبريد) واسم الملف.
+    var hash = ""
+    var filename = ""
+    var id: String { url.isEmpty ? hash : url }
+
+    init(url: String, title: String, headers: [String: String] = [:], start: Double = 0, watch: WatchItem? = nil, native: Bool = false, addon: String = "", alts: [AddonStream] = [], hash: String = "", filename: String = "") {
+        self.url = url; self.title = title; self.headers = headers; self.start = start; self.watch = watch; self.native = native
+        self.addon = addon; self.alts = alts; self.hash = hash; self.filename = filename
+    }
+    init(_ s: AddonStream, title: String, start: Double, watch: WatchItem?, alts: [AddonStream]) {
+        self.init(url: s.url, title: title, headers: s.headers, start: start, watch: watch, addon: s.addon, alts: alts,
+                  hash: torrentHash(infoHash: s.infoHash, url: s.url) ?? "", filename: s.filename)
+    }
+}
+
+/// يقدر يشتغل؟ رابط مباشر، أو تورنت والريل ديبريد متصل.
+@MainActor func canPlay(_ s: AddonStream) -> Bool {
+    s.playable || (RealDebrid.shared.enabled && torrentHash(infoHash: s.infoHash, url: s.url) != nil)
 }
 
 func fmtTime(_ s: Double) -> String { let t = Int(max(0, s)); return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60) }
 func fmtLeft(_ s: Double) -> String { let m = Int(s / 60); return m >= 60 ? "باقي \(m / 60) س \(m % 60) د" : "باقي \(max(1, m)) د" }
 
 /// يبني عنصر تشغيل من أفضل رابط، والباقي بدائل.
-func playItem(_ item: WatchItem, _ streams: [AddonStream], from: Double) -> PlayItem? {
-    let ok = streams.filter(\.playable)
+@MainActor func playItem(_ item: WatchItem, _ streams: [AddonStream], from: Double) -> PlayItem? {
+    let ok = streams.filter(canPlay)
     guard let first = ok.first else { return nil }
-    return PlayItem(url: first.url, title: item.title, headers: first.headers, start: from, watch: item, addon: first.addon, alts: Array(ok.dropFirst().prefix(8)))
+    return PlayItem(first, title: item.title, start: from, watch: item, alts: Array(ok.dropFirst().prefix(10)))
 }
 
 /// يتأكد إن الرابط فيه العمل فعلًا قبل التشغيل: بعض الإضافات لمن يكون التورنت مو جاهز على الديبريد
@@ -36,7 +53,7 @@ enum StreamProbe {
     enum Result { case ok(String), notReady, failed }
     static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 20; c.timeoutIntervalForResource = 25
+        c.timeoutIntervalForRequest = 9; c.timeoutIntervalForResource = 12
         return URLSession(configuration: c)
     }()
     static func check(_ url: String, headers: [String: String]) async -> Result {
@@ -117,7 +134,7 @@ enum StreamProbe {
     }
     /// فيديو قصير جدًا لعمل كامل = شاشة «Caching on your debrid» من الإضافة.
     var looksLikePlaceholder: Bool { length > 0 && length < 90 && time > 0.5 }
-    var stalled: Bool { time < 0.5 && Date().timeIntervalSince(loadedAt) > 18 && !failed }
+    var stalled: Bool { time < 0.5 && Date().timeIntervalSince(loadedAt) > 15 && !failed }
 
     func toggle() { player.isPlaying ? player.pause() : player.play() }
     func seek(_ s: Double) { player.time = VLCTime(int: Int32(max(0, min(s, length > 0 ? length - 1 : s)) * 1000)) }
@@ -135,7 +152,13 @@ enum StreamProbe {
         get { player.audio?.volume ?? 100 }
         set { player.audio?.volume = max(0, min(200, newValue)) }
     }
-    func stop() { timer?.invalidate(); timer = nil; player.stop(); player.drawable = nil }
+    /// إغلاق فوري: إيقاف VLC قد يأخذ ثواني، فنسويه في الخلفية.
+    func stop() {
+        timer?.invalidate(); timer = nil
+        let p = player
+        p.drawable = nil
+        DispatchQueue.global(qos: .userInitiated).async { p.stop() }
+    }
 }
 
 struct VLCSurface: UIViewRepresentable {
@@ -179,6 +202,15 @@ struct VLCPlayerView: View {
     @State private var checking = false
     @State private var retryIn = 0
     @State private var retries = 0
+    @State private var rdWait: PlayItem?
+    @State private var rdProgress = 0.0
+    @State private var rdSpeed: Int64 = 0
+    @State private var rdPoll = 0
+    @State private var blocked = 0
+    @State private var playingHash = ""
+    @State private var identified = false
+    @State private var zoom: CGFloat = 1
+    @State private var zoomBase: CGFloat = 1
     let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var item: PlayItem { cur ?? play }
@@ -187,15 +219,16 @@ struct VLCPlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VLCSurface(c: c).ignoresSafeArea()
+            VLCSurface(c: c).ignoresSafeArea().scaleEffect(zoom).clipped()
             if !locked && !rating { gestureLayer }
-            if (c.buffering || caching || checking) && !c.failed && !rating && !allFailed {
+            if (c.buffering || caching || checking) && !c.failed && !rating && !allFailed && rdWait == nil {
                 VStack(spacing: 10) {
                     ProgressView().tint(.white).scaleEffect(1.4)
                     if checking { Text(caching ? "الرابط مو جاهز على الديبريد — أجرب غيره (\(tried + 1))…" : "أتأكد إن الرابط جاهز…").font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.8)) }
                 }.allowsHitTesting(false)
             }
-            if allFailed && !rating { failCard }
+            if allFailed && !rating && rdWait == nil { failCard }
+            if rdWait != nil && !rating && !playedOK { rdCard }
             if controls && !rating && !allFailed && !locked { overlay.transition(.opacity) }
             if locked { lockOverlay }
             if !flash.isEmpty { Text(flash).font(Theme.font(15, .bold)).padding(.horizontal, 16).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark).allowsHitTesting(false) }
@@ -221,7 +254,13 @@ struct VLCPlayerView: View {
 
     func tick() {
         if c.playing && !rating { secsSince += 1; if secsSince >= 5 { if let w { WatchStats.shared.tick(w, secs: secsSince, model) }; secsSince = 0; save() } }
-        if c.time > 3, !playedOK { playedOK = true; caching = false; AddonHealth.shared.play(item.addon, ok: true) }
+        if c.time > 3, !playedOK {
+            playedOK = true; caching = false; rdWait = nil
+            AddonHealth.shared.play(item.addon, ok: true)
+            if !playingHash.isEmpty { RealDebrid.shared.markPlayed(playingHash) }
+            identify()
+        }
+        if let wait = rdWait, !playedOK { rdPoll += 1; if rdPoll % 5 == 0 { Task { await pollRD(wait) } } }
         if !playedOK, !checking, !allFailed, item.watch != nil, c.failed || c.stalled || c.looksLikePlaceholder { failover(placeholder: c.looksLikePlaceholder) }
         if allFailed, retryIn > 0 { retryIn -= 1; if retryIn == 0 { Task { await refetch() } } }
         checkFinish()
@@ -230,34 +269,100 @@ struct VLCPlayerView: View {
     }
 
     /// يجرب الرابط ثم البدائل بالترتيب حتى يلقى رابط فيه العمل فعلًا.
+    /// مثل Nuvio: لو الريل ديبريد متصل والرابط تورنت، نسأل الريل ديبريد مباشرة —
+    /// الجاهز يشتغل فورًا من الديبريد، واللي ينزّل نخليه ينزل ونعرض النسبة.
     func begin(_ start: PlayItem) async {
         var p = start
-        checking = true; allFailed = false
+        checking = true; allFailed = false; rdWait = nil; blocked = 0
         defer { checking = false }
-        for _ in 0..<8 {
-            let r = await StreamProbe.check(p.url, headers: p.headers)
-            switch r {
-            case .ok(let final):
-                cur = p; playedOK = false
-                c.load(PlayItem(url: final, title: p.title, headers: p.headers, start: p.start, watch: p.watch, addon: p.addon, alts: p.alts), from: p.start)
-                return
-            case .notReady:
-                caching = true
-                AddonHealth.shared.play(p.addon, ok: false)
-            case .failed:
-                AddonHealth.shared.play(p.addon, ok: false)
+        var waiting: PlayItem?
+        for _ in 0..<10 {
+            var tryAddon = !p.url.isEmpty
+            if RealDebrid.shared.enabled, !p.url.hasPrefix("file:"), !p.hash.isEmpty {
+                let r = await RealDebrid.shared.resolve(hash: p.hash, filenameHint: p.filename, item: p.watch, keepIfDownloading: waiting == nil)
+                switch r {
+                case .ready(let u, _, _):
+                    playingHash = p.hash
+                    // لو فيه تورنت ثاني كان ينتظر وما احتجناه، نشيله
+                    if let wt = waiting, wt.hash != p.hash { Task { await RealDebrid.shared.delete(wt.hash) } }
+                    launch(p, url: u)
+                    return
+                case .downloading(_, let prog, let speed, _):
+                    caching = true; tryAddon = false
+                    if waiting == nil { waiting = p; rdProgress = prog; rdSpeed = speed }
+                case .blocked:
+                    blocked += 1; tryAddon = false
+                case .failed:
+                    break   // نجرب رابط الإضافة نفسه
+                }
+            }
+            if tryAddon {
+                let r = await StreamProbe.check(p.url, headers: p.headers)
+                switch r {
+                case .ok(let final): playingHash = ""; launch(p, url: final); return
+                case .notReady: caching = true; AddonHealth.shared.play(p.addon, ok: false)
+                case .failed: AddonHealth.shared.play(p.addon, ok: false)
+                }
             }
             guard !p.alts.isEmpty else { break }
             var alts = p.alts
             let n = alts.removeFirst()
             tried += 1
-            p = PlayItem(url: n.url, title: p.title, headers: n.headers, start: p.start, watch: p.watch, addon: n.addon, alts: alts)
+            p = PlayItem(n, title: p.title, start: p.start, watch: p.watch, alts: alts)
         }
         cur = p
         c.player.stop()
+        if let waiting {
+            // ما فيه رابط جاهز — العمل ينزل على الديبريد الحين، ويشتغل لحاله لمن يخلص
+            rdWait = waiting; rdPoll = 0
+            return
+        }
         allFailed = true
-        // الديبريد ينزّل الحين — نعيد المحاولة تلقائيًا كل دقيقة (حتى 5 مرات)
         if caching, retries < 5 { retryIn = 60 }
+    }
+
+    /// يشغّل الرابط (مع الوسيط المحلي لو الرابط يحتاج بيانات خاصة).
+    func launch(_ p: PlayItem, url: String) {
+        cur = p; playedOK = false; identified = false
+        var u = url
+        if LocalProxy.needed(p.headers), let px = LocalProxy.shared.url(for: url, headers: p.headers) { u = px }
+        c.load(PlayItem(url: u, title: p.title, headers: p.headers, start: p.start, watch: p.watch, addon: p.addon, alts: p.alts, hash: p.hash, filename: p.filename), from: p.start)
+    }
+
+    /// يتابع تنزيل الديبريد؛ أول ما يجهز يشتغل.
+    func pollRD(_ wait: PlayItem) async {
+        let r = await RealDebrid.shared.resolve(hash: wait.hash, filenameHint: wait.filename, item: wait.watch)
+        switch r {
+        case .ready(let u, _, _):
+            playingHash = wait.hash; rdWait = nil; caching = false
+            show("جهز على الديبريد ✓")
+            launch(wait, url: u)
+        case .downloading(_, let prog, let speed, _):
+            rdProgress = prog; rdSpeed = speed
+        case .blocked, .failed:
+            rdWait = nil; allFailed = true
+        }
+    }
+
+    /// بعد ما يشتغل: بصمة الملف ← StashDB، أو المطابقة بالمدة — عشان يرتبط بمكتبتك بدقة.
+    func identify() {
+        guard !identified, let w = item.watch else { return }
+        identified = true
+        let url = c.player.media?.url?.absoluteString ?? item.url
+        let headers = item.headers
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if let m = await Fingerprint.identify(w, url: url, headers: headers, model) {
+                let enriched = await Fingerprint.enrich(w, m, model)
+                if var p = cur { p.watch = enriched; cur = p }
+                if !m.unknown.isEmpty { show("فيه \(m.unknown.count) ممثلة بالعمل مو في مكتبتك") }
+                return
+            }
+            if let g = Fingerprint.byDuration(w, seconds: c.length) {
+                for meta in w.metas { await WatchIndex.shared.setFix(meta.id, model) { $0.work = g.key } }
+                if var p = cur, var pw = p.watch { pw.workKey = g.key; pw.title = g.t; p.watch = pw; cur = p }
+            }
+        }
     }
 
     /// فشل أثناء التشغيل (انقطع/علّق) ⇒ الرابط اللي بعده.
@@ -269,7 +374,7 @@ struct VLCPlayerView: View {
         let n = alts.removeFirst()
         tried += 1
         show(placeholder ? "مو جاهز على الديبريد — جرّبت رابط ثاني" : "الرابط ما اشتغل — جرّبت رابط ثاني")
-        let p = PlayItem(url: n.url, title: item.title, headers: n.headers, start: item.start, watch: item.watch, addon: n.addon, alts: alts)
+        let p = PlayItem(n, title: item.title, start: item.start, watch: item.watch, alts: alts)
         Task { await begin(p) }
     }
 
@@ -359,6 +464,9 @@ struct VLCPlayerView: View {
         }
         .environment(\.layoutDirection, .leftToRight)
         .ignoresSafeArea()
+        .simultaneousGesture(MagnificationGesture()
+            .onChanged { v in zoom = max(1, min(3, zoomBase * v)) }
+            .onEnded { _ in if zoom < 1.05 { withAnimation { zoom = 1 } }; zoomBase = zoom; if zoom > 1 { flashMsg("تكبير \(String(format: "%.1f", zoom))×") } })
     }
     func zone(right: Bool, _ size: CGSize) -> some View {
         Color.clear.contentShape(Rectangle())
@@ -393,6 +501,7 @@ struct VLCPlayerView: View {
                 Spacer()
                 if let w { circleBtn("mappin.and.ellipse") { WatchMoments.add(w, c.time, model); Haptic.success(); show("حفظت لحظة عند \(fmtTime(c.time))") } }
                 circleBtn(c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { c.setFill(!c.fill); autoHide() }
+                AirPlayButton().frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())
                 circleBtn("lock") { withAnimation { locked = true; controls = false } }
                 Menu {
                     Section("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }
@@ -447,10 +556,27 @@ struct VLCPlayerView: View {
         }
     }
 
+    var rdCard: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "icloud.and.arrow.down").font(.system(size: 34)).foregroundStyle(Theme.gold)
+            Text("الديبريد ينزّل العمل الحين").font(Theme.font(16, .bold))
+            ProgressView(value: rdProgress / 100).tint(Theme.gold).environment(\.layoutDirection, .leftToRight).frame(width: 220)
+            Text("\(Int(rdProgress))%" + (rdSpeed > 0 ? " · \(ByteCountFormatter.string(fromByteCount: rdSpeed, countStyle: .file))/ث" : "")).font(Theme.font(13, .semibold)).foregroundStyle(.white.opacity(0.85))
+            Text("ما لقيت رابط جاهز، فأرسلته للريل ديبريد. أول ما يخلص يشتغل هنا لحاله — ولو طلعت أنبهك لمن يجهز.").font(Theme.font(12)).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
+            if blocked > 0 { Text("\(blocked) رابط محجوب من الريل ديبريد (فلتر الأسماء)").font(Theme.font(11)).foregroundStyle(Theme.copper) }
+            HStack(spacing: 10) {
+                Button("رجوع (يكمل التنزيل)") { dismiss() }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
+                Button("روابط ثانية") { rdWait = nil; retryLater() }.buttonStyle(.bordered).tint(.white)
+            }
+        }
+        .foregroundStyle(.white).padding(24).frame(maxWidth: 340)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22)).environment(\.colorScheme, .dark)
+    }
+
     var failCard: some View {
         VStack(spacing: 12) {
             Image(systemName: caching ? "hourglass" : "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(Theme.gold)
-            Text(caching ? "العمل يتجهز على الديبريد" : "تعذّر تشغيل الروابط").font(Theme.font(16, .bold))
+            Text(caching ? "العمل يتجهز على الديبريد" : blocked > 0 ? "الريل ديبريد حاجب الملف" : "تعذّر تشغيل الروابط").font(Theme.font(16, .bold))
             Text(caching ? "جرّبت \(tried + 1) رابط وكلها مو جاهزة. الإضافة أرسلتها للريل ديبريد عشان ينزّلها — عادة ياخذ دقيقة لين كم دقيقة." : "جرّبت \(tried + 1) رابط وما اشتغل منها شي — جرّب بعد شوي أو اختر رابط ثاني.")
                 .font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
             if retryIn > 0 { Text("بعيد المحاولة تلقائيًا بعد \(retryIn) ث (محاولة \(retries + 1) من 5)").font(Theme.font(12, .semibold)).foregroundStyle(Theme.gold) }
@@ -539,4 +665,16 @@ struct RateStars: View {
             }
         }.environment(\.layoutDirection, .leftToRight)
     }
+}
+
+
+/// زر AirPlay (لعرض الشاشة على التلفزيون).
+struct AirPlayButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let v = AVRoutePickerView()
+        v.tintColor = .white; v.activeTintColor = UIColor(Theme.gold)
+        v.prioritizesVideoDevices = true
+        return v
+    }
+    func updateUIView(_ v: AVRoutePickerView, context: Context) {}
 }

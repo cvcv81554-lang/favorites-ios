@@ -115,6 +115,7 @@ final class AppModel {
             await AutoBackup.runIfDue(self)
             await DataCompleter.runIfDue(self)
             await WatchScan.runIfDue(self)
+            await RealDebrid.runIfDue(self)
             let now = Date().timeIntervalSince1970
             guard now - (store.kv("social_hourly")?.number ?? 0) >= 3600 else { continue }
             try? store.setKV("social_hourly", .double(now))

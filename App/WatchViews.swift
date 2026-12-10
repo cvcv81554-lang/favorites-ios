@@ -178,6 +178,7 @@ struct WatchHomeView: View {
         .watchSheets()
         .task {
             hist.importProgress(model)
+            await RealDebrid.shared.discoverKey(store)
             await index.refresh(model)
             if feed.items.isEmpty { await feed.rebuild() }
             await recompute()
@@ -834,6 +835,11 @@ struct WatchResultsView: View {
         let q = query ?? performer?.name ?? ""
         guard !q.isEmpty else { items = []; return }
         var found = await feed.search(q, store)
+        // عمل من مكتبتك: نبحث كمان بالعنوان، وبالاستديو مع العنوان (مثل Stremio-StashDB)
+        if let w = work, query == nil {
+            found += await feed.search(w.t, store)
+            if !w.s.isEmpty { found += await feed.search("\(w.s) \(w.t)", store) }
+        }
         // الاسم الثاني للممثلة يوسّع البحث
         if query == nil, let alt = performer?.aliases.split(separator: ",").first.map({ $0.trimmingCharacters(in: .whitespaces) }), alt.count >= 5 {
             found += await feed.search(alt, store)
@@ -960,7 +966,7 @@ struct WatchItemView: View {
     }
 
     @ViewBuilder func actions(_ g: FavCore.WorkGroup?, _ pr: WatchProgress?) -> some View {
-        let best = streams?.first(where: \.playable)
+        let best = streams?.first(where: canPlay)
         let resumable = pr.map { !$0.done && $0.pos >= 20 } ?? false
         let local = dls.entry(item.key).flatMap { $0.state == 1 ? $0 : nil }
         VStack(spacing: 10) {
@@ -1112,7 +1118,7 @@ struct WatchItemView: View {
             if showStreams, let streams {
                 if streams.isEmpty { Text("لا روابط من إضافاتك لهذا العمل").foregroundStyle(Theme.muted) }
                 ForEach(streams) { s in
-                    StreamRow(s: s, addon: addonNames[s.addon] ?? "") { play(s, from: 0) } native: { play(s, from: 0, native: true) }
+                    StreamRow(s: s, addon: addonNames[s.addon] ?? "", why: s.id == streams.first?.id ? streamWhy(s) : nil) { play(s, from: 0) } native: { play(s, from: 0, native: true) }
                     Divider()
                 }
                 Button { Task { self.streams = nil; self.streams = await WatchFeed.shared.streams(item, store, force: true) } } label: { Label("حدّث الروابط", systemImage: "arrow.clockwise") }.font(Theme.font(12.5))
@@ -1126,7 +1132,7 @@ struct WatchItemView: View {
     }
 
     func resume(_ pr: WatchProgress) {
-        let alts = (streams ?? []).filter(\.playable)
+        let alts = (streams ?? []).filter(canPlay)
         if !pr.streamURL.isEmpty { playing = PlayItem(url: pr.streamURL, title: item.title, headers: pr.headers, start: pr.pos, watch: item, alts: alts) }
         else { start(from: pr.pos) }
     }
@@ -1135,9 +1141,11 @@ struct WatchItemView: View {
         playing = p
     }
     func play(_ s: AddonStream, from: Double, native: Bool = false) {
-        if !s.playable, let u = URL(string: s.externalUrl) { UIApplication.shared.open(u); return }
-        let rest = (streams ?? []).filter { $0.playable && $0.url != s.url }
-        playing = PlayItem(url: s.url, title: item.title, headers: s.headers, start: from, watch: item, native: native, addon: s.addon, alts: Array(rest.prefix(8)))
+        if !canPlay(s), let u = URL(string: s.externalUrl) { UIApplication.shared.open(u); return }
+        let rest = (streams ?? []).filter { canPlay($0) && $0.id != s.id }
+        var p = PlayItem(s, title: item.title, start: from, watch: item, alts: Array(rest.prefix(10)))
+        p.native = native && s.playable
+        playing = p
     }
 
     func load() async {
@@ -1150,7 +1158,7 @@ struct WatchItemView: View {
             didAuto = true
             playing = PlayItem(url: pr.streamURL, title: item.title, headers: pr.headers, start: pr.pos, watch: item)
         }
-        let s = await WatchFeed.shared.streams(item, store)
+        let s = await WatchFeed.shared.streams(item, store) { partial in if !partial.isEmpty { streams = partial } }
         streams = s
         if !didAuto, autoplay || startAt != nil {
             didAuto = true
@@ -1169,9 +1177,12 @@ struct WatchItemView: View {
 struct StreamRow: View {
     let s: AddonStream
     let addon: String
+    var why: String? = nil
     let play: () -> Void
     let native: () -> Void
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+        if let why { Label(why, systemImage: "sparkles").font(Theme.font(11, .semibold)).foregroundStyle(Theme.gold) }
         Button(action: play) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(spacing: 4) {
@@ -1187,7 +1198,7 @@ struct StreamRow: View {
                         .font(Theme.font(10.5)).foregroundStyle(Theme.muted.opacity(0.85))
                 }
                 Spacer(minLength: 0)
-                Image(systemName: s.playable ? "play.circle.fill" : "arrow.up.forward.app").font(.system(size: 24)).foregroundStyle(Theme.gold)
+                Image(systemName: canPlay(s) ? "play.circle.fill" : "arrow.up.forward.app").font(.system(size: 24)).foregroundStyle(Theme.gold)
             }
         }
         .buttonStyle(.plain)
@@ -1195,7 +1206,19 @@ struct StreamRow: View {
             if s.playable && s.nativePlayable && s.headers.isEmpty { Button { native() } label: { Label("شغّل بمشغّل الآيفون", systemImage: "play.rectangle") } }
             if s.playable { Button { UIPasteboard.general.string = s.url } label: { Label("انسخ الرابط", systemImage: "doc.on.doc") } }
         }
+        }
     }
+}
+
+/// ليش هذا الرابط أول؟ (شرح الترتيب)
+@MainActor func streamWhy(_ s: AddonStream) -> String {
+    var r: [String] = []
+    if s.cached { r.append("جاهز على الديبريد") }
+    else if RealDebrid.shared.enabled && torrentHash(infoHash: s.infoHash, url: s.url) != nil { r.append("يشتغل مباشرة من حسابك بالريل ديبريد") }
+    if s.resolution > 0 { r.append(s.resolution >= 2160 ? "4K" : "\(s.resolution)p") }
+    if WatchPrefs.maxGB > 0, s.bytes > 0 { r.append("حجم ضمن حدّك") }
+    if let sc = AddonHealth.shared.playScores[s.addon], sc >= 0.7 { r.append("إضافة روابطها تشتغل") }
+    return "ليش أول: " + (r.isEmpty ? "أعلى ترتيب" : r.joined(separator: " · "))
 }
 
 // MARK: التحميلات

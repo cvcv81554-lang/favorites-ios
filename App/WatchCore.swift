@@ -409,7 +409,8 @@ struct WatchFix: Codable, Hashable, Sendable {
     }
 
     /// روابط عمل من كل مصادره (ذاكرة 20 دقيقة)، مرتبة حسب تفضيلاتك.
-    func streams(_ item: WatchItem, _ store: AddonStore, force: Bool = false) async -> [AddonStream] {
+    /// مثل Nuvio: تظهر أول بأول ([partial])، وما ننتظر إضافة بطيئة أكثر من 12 ثانية.
+    func streams(_ item: WatchItem, _ store: AddonStore, force: Bool = false, partial: (([AddonStream]) -> Void)? = nil) async -> [AddonStream] {
         if !force, let hit = streamCache[item.key], Date().timeIntervalSince(hit.0) < 1200 { return order(hit.1) }
         await store.refresh()
         var jobs: [(String, String)] = []
@@ -418,15 +419,31 @@ struct WatchFix: Codable, Hashable, Sendable {
                 jobs.append((e.id, addonStreamURL(e.base, type: m.type, id: m.id)))
             }
         }
-        let res = await boundedMap(jobs, limit: 6) { j -> [AddonStream] in
-            ((try? await AddonClient.json(j.1))?["streams"]?.array ?? []).compactMap { AddonStream($0, addon: j.0) }
-        }
+        var all: [AddonStream] = []
         var seen = Set<String>()
-        let all = res.flatMap { $0 }.filter { seen.insert($0.url.isEmpty ? $0.id : $0.url).inserted }
+        await withTaskGroup(of: [AddonStream]?.self) { g in
+            var it = jobs.makeIterator()
+            var pending = 0
+            for _ in 0..<6 { if let j = it.next() { pending += 1; g.addTask { await Self.fetchStreams(j.0, j.1) } } }
+            guard pending > 0 else { return }
+            g.addTask { try? await Task.sleep(nanoseconds: 12_000_000_000); return nil }   // مهلة عامة
+            while let r = await g.next() {
+                guard let r else { break }
+                pending -= 1
+                for s in r where seen.insert(s.url.isEmpty ? s.id : s.url).inserted { all.append(s) }
+                if !r.isEmpty { partial?(order(all)) }
+                if let j = it.next() { pending += 1; g.addTask { await Self.fetchStreams(j.0, j.1) } }
+                if pending == 0 { break }
+            }
+            g.cancelAll()
+        }
         streamCache[item.key] = (Date(), all)
         let best = all.filter(\.playable).map(\.resolution).max() ?? 0
         if let wk = item.workKey { WatchAvail.shared.setQuality(wk, item, best, any: all.contains(where: \.playable)) }
         return order(all)
+    }
+    nonisolated static func fetchStreams(_ addon: String, _ url: String) async -> [AddonStream] {
+        ((try? await AddonClient.json(url))?["streams"]?.array ?? []).compactMap { AddonStream($0, addon: addon) }
     }
     func order(_ l: [AddonStream]) -> [AddonStream] {
         smartOrder(l, maxRes: WatchPrefs.maxRes, maxBytes: Int64(WatchPrefs.maxGB) * 1_073_741_824, cachedFirst: WatchPrefs.cachedFirst, addonScore: AddonHealth.shared.playScores)
@@ -467,7 +484,15 @@ struct WatchFix: Codable, Hashable, Sendable {
     private(set) var items: [WatchItem] = []
     init() { items = WatchFiles.read("queue.json", [WatchItem].self) ?? [] }
     func contains(_ it: WatchItem) -> Bool { items.contains { $0.key == it.key } }
-    func toggle(_ it: WatchItem) { if contains(it) { items.removeAll { $0.key == it.key } } else { items.append(it) }; save() }
+    func toggle(_ it: WatchItem) {
+        if contains(it) { items.removeAll { $0.key == it.key } }
+        else {
+            items.append(it)
+            // وكيل التجهيز: يرسله للديبريد من الحين عشان يكون جاهز
+            Task { await RealDebrid.shared.precache([it]) }
+        }
+        save()
+    }
     func remove(_ key: String) { items.removeAll { $0.key == key }; save() }
     func move(_ from: IndexSet, _ to: Int) { items.move(fromOffsets: from, toOffset: to); save() }
     func clear() { items = []; save() }

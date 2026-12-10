@@ -141,6 +141,7 @@ struct AddonsManagerView: View {
                 }.onMove { store.move($0, $1) }
             }
             Section { Button { Task { await store.refresh(force: true) } } label: { HStack { Label("حدّث الإضافات", systemImage: "arrow.clockwise"); if store.loading { Spacer(); ProgressView() } } } }
+            RealDebridSettings()
             Section {
                 Picker("أعلى جودة", selection: $maxRes) { Text("تلقائي").tag(0); Text("4K").tag(2160); Text("1080p").tag(1080); Text("720p").tag(720) }
                 Picker("أقصى حجم", selection: $maxGB) { Text("بلا حد").tag(0); Text("2 GB").tag(2); Text("5 GB").tag(5); Text("10 GB").tag(10); Text("20 GB").tag(20) }

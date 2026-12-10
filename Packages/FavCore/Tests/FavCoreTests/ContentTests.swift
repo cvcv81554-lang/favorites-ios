@@ -297,3 +297,29 @@ final class SmartOrderTests: XCTestCase {
         XCTAssertEqual(r.sorted(), (1...20).map { $0 * 2 })
     }
 }
+
+final class DebridTests: XCTestCase {
+    let key = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOP"
+    func testKeyDiscovery() {
+        let b64 = "eyJyZEtleSI6ICJBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWjAxMjM0NTY3ODlBQkNERUZHSElKS0xNTk9QIiwgInRwZGJLZXkiOiAieCJ9"
+        XCTAssertEqual(rdKeyCandidates(fromAddonURL: "https://tpb-adult-addon.click/\(b64)/manifest.json"), [key])
+        XCTAssertEqual(rdKeyCandidates(fromAddonURL: "https://torrentio.strem.fun/sort=qualitysize|realdebrid=\(key)/manifest.json"), [key])
+        XCTAssertEqual(rdKeyCandidates(fromAddonURL: "https://x.y/manifest.json"), [])
+    }
+    func testHashAndFile() {
+        let h = "0123456789abcdef0123456789abcdef01234567"
+        XCTAssertEqual(torrentHash(infoHash: "", url: "https://a.b/resolve/realdebrid/KEY/\(h.uppercased())/2"), h)
+        XCTAssertEqual(torrentHash(infoHash: h, url: ""), h)
+        XCTAssertNil(torrentHash(infoHash: "", url: "https://a.b/play/123"))
+        let files = [DebridFile(id: 1, path: "/a/sample.mp4", bytes: 9_000_000_000), DebridFile(id: 2, path: "/a/Scene.One.mp4", bytes: 2_000_000_000),
+                     DebridFile(id: 3, path: "/a/Scene.Two.mkv", bytes: 3_000_000_000), DebridFile(id: 4, path: "/a/cover.jpg", bytes: 1)]
+        XCTAssertEqual(pickVideoFile(files)?.id, 3)
+        XCTAssertEqual(pickVideoFile(files, hint: "Scene.One.mp4")?.id, 2)
+    }
+    func testOSHash() {
+        let head = Data((0..<65536).map { UInt8($0 % 256) })
+        let tail = Data((0..<65536).map { UInt8(($0 * 7) % 256) })
+        XCTAssertEqual(oshash(size: 200000, head: head, tail: tail), "2020202020220d40")
+        XCTAssertNil(oshash(size: 1000, head: head, tail: tail))
+    }
+}
