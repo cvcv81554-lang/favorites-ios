@@ -98,6 +98,11 @@ enum StreamProbe {
     @ObservationIgnored weak var view: UIView?
     @ObservationIgnored private var timer: Timer?
 
+    /// نافذة صغيرة (PiP) — VLCKit 4.
+    var pip: (any VLCPictureInPictureWindowControlling)?
+    var pipActive = false
+    @ObservationIgnored lazy var pipMedia = PiPMedia(self)
+
     func attach(_ v: UIView) { view = v; player.drawable = v }
 
     func load(_ item: PlayItem, from: Double) {
@@ -121,15 +126,11 @@ enum StreamProbe {
         time = Double(player.time.intValue) / 1000
         length = Double(player.media?.length.intValue ?? 0) / 1000
         playing = player.isPlaying
-        buffering = player.state == .buffering || player.state == .opening
+        buffering = player.state == .opening
         if player.state == .error { failed = true }
-        if player.state == .ended || (player.state == .stopped && length > 60 && time > length - 8) { ended = true }
-        if audio.isEmpty, let names = player.audioTrackNames as? [String], let idx = player.audioTrackIndexes as? [NSNumber], names.count > 1 {
-            audio = zip(idx.map(\.int32Value), names).map { ($0, $1) }
-        }
-        if subs.isEmpty, let names = player.videoSubTitlesNames as? [String], let idx = player.videoSubTitlesIndexes as? [NSNumber], names.count > 1 {
-            subs = zip(idx.map(\.int32Value), names).map { ($0, $1) }
-        }
+        if player.state == .stopped && length > 60 && time > length - 8 { ended = true }
+        if audio.isEmpty { let t = player.audioTracks; if t.count > 1 { audio = t.enumerated().map { (Int32($0.offset), $0.element.trackName) } } }
+        if subs.isEmpty { let t = player.textTracks; if !t.isEmpty { subs = t.enumerated().map { (Int32($0.offset), $0.element.trackName) } } }
         if fill { applyScale() }
     }
     /// فيديو قصير جدًا لعمل كامل = شاشة «Caching on your debrid» من الإضافة.
@@ -164,7 +165,7 @@ enum StreamProbe {
 struct VLCSurface: UIViewRepresentable {
     let c: VLCController
     func makeUIView(context: Context) -> UIView {
-        let v = UIView(); v.backgroundColor = .black
+        let v = PiPDrawableView(); v.backgroundColor = .black; v.owner = c
         Task { @MainActor in c.attach(v) }
         return v
     }
@@ -501,6 +502,7 @@ struct VLCPlayerView: View {
                 Spacer()
                 if let w { circleBtn("mappin.and.ellipse") { WatchMoments.add(w, c.time, model); Haptic.success(); show("حفظت لحظة عند \(fmtTime(c.time))") } }
                 circleBtn(c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { c.setFill(!c.fill); autoHide() }
+                if let pip = c.pip { circleBtn("pip.enter") { pip.startPictureInPicture() } }
                 AirPlayButton().frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())
                 circleBtn("lock") { withAnimation { locked = true; controls = false } }
                 Menu {
@@ -510,8 +512,8 @@ struct VLCPlayerView: View {
                         Button("نهاية هذا العمل") { stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
                         if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
                     }
-                    if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.player.currentAudioTrackIndex = a.0 } } } }
-                    if !c.subs.isEmpty { Section("الترجمة") { ForEach(c.subs, id: \.0) { s in Button(s.1) { c.player.currentVideoSubTitleIndex = s.0 } } } }
+                    if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { let t = c.player.audioTracks; if Int(a.0) < t.count { t[Int(a.0)].isSelectedExclusively = true } } } } }
+                    if !c.subs.isEmpty { Section("الترجمة") { Button("بدون ترجمة") { c.player.deselectAllTextTracks() }; ForEach(c.subs, id: \.0) { s in Button(s.1) { let t = c.player.textTracks; if Int(s.0) < t.count { t[Int(s.0)].isSelectedExclusively = true } } } } }
                 } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
             }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
             Spacer()
@@ -677,4 +679,40 @@ struct AirPlayButton: UIViewRepresentable {
         return v
     }
     func updateUIView(_ v: AVRoutePickerView, context: Context) {}
+}
+
+
+// MARK: النافذة الصغيرة (VLCKit 4)
+
+final class PiPDrawableView: UIView, VLCPictureInPictureDrawable {
+    weak var owner: VLCController?
+    func mediaController() -> (any VLCPictureInPictureMediaControlling)! {
+        MainActor.assumeIsolated { owner?.pipMedia }
+    }
+    func pictureInPictureReady() -> (((any VLCPictureInPictureWindowControlling)?) -> Void)! {
+        { [weak self] ctrl in
+            DispatchQueue.main.async {
+                guard let o = self?.owner else { return }
+                o.pip = ctrl
+                ctrl?.stateChangeEventHandler = { started in DispatchQueue.main.async { o.pipActive = started } }
+            }
+        }
+    }
+}
+
+final class PiPMedia: NSObject, VLCPictureInPictureMediaControlling {
+    private weak var c: VLCController?
+    private let player: VLCMediaPlayer
+    @MainActor init(_ c: VLCController) { self.c = c; self.player = c.player }
+    func play() { player.play() }
+    func pause() { player.pause() }
+    func seek(by offset: Int64, completion: (() -> Void)!) {
+        let t = Int64(player.time.intValue) + offset
+        player.time = VLCTime(int: Int32(max(0, t)))
+        completion?()
+    }
+    func mediaLength() -> Int64 { Int64(player.media?.length.intValue ?? 0) }
+    func mediaTime() -> Int64 { Int64(player.time.intValue) }
+    func isMediaSeekable() -> Bool { true }
+    func isMediaPlaying() -> Bool { player.isPlaying }
 }
