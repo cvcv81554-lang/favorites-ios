@@ -48,7 +48,9 @@ fun rememberSnapshot(): State<LibrarySnapshot> = Graph.library.snapshot.collectA
  * The previous value stays visible while a new snapshot is processed (no flicker).
  */
 @Composable
-fun <T> rememberDerived(snap: LibrarySnapshot, vararg keys: Any?, compute: (LibIndex) -> T): State<T?> =
-    produceState<T?>(null, *(arrayOf<Any?>(snap) + keys)) {
+fun <T> rememberDerived(snap: LibrarySnapshot, vararg keys: Any?, compute: (LibIndex) -> T): State<T?> {
+    val all: Array<Any?> = Array(keys.size + 1) { i -> if (i == 0) snap else keys[i - 1] }
+    return produceState<T?>(null, *all) {
         value = withContext(Dispatchers.Default) { compute(LibCache.of(snap)) }
     }
+}
