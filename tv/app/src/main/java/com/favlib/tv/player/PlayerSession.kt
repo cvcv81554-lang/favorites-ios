@@ -1,0 +1,744 @@
+package com.favlib.tv.player
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import com.favlib.tv.data.Graph
+import com.favlib.tv.data.WatchItem
+import com.favlib.tv.data.WatchProgress
+import com.favlib.tv.watch.AddonClient
+import com.favlib.tv.watch.AddonHealth
+import com.favlib.tv.watch.AddonStream
+import com.favlib.tv.watch.Addons
+import com.favlib.tv.watch.RDResult
+import com.favlib.tv.watch.RealDebrid
+import com.favlib.tv.watch.WatchCache
+import com.favlib.tv.watch.WatchFeed
+import com.favlib.tv.watch.canPlay
+import com.favlib.tv.watch.qualityLabel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/** Builds the ExoPlayer and per-stream media sources (OkHttp with the stream's own headers). */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal object PlayerFactory {
+    // no call timeout: a video is a long download
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    fun build(ctx: Context): ExoPlayer {
+        // hardware decoders first (MediaCodec default order), fall back to the next decoder on init failure
+        val renderers = DefaultRenderersFactory(ctx)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+        // modest buffer for a ~2 GB TV
+        val load = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 40_000, 2_000, 4_000)
+            .setTargetBufferBytes(64 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+        return ExoPlayer.Builder(ctx, renderers)
+            .setLoadControl(load)
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(30_000)
+            .build()
+    }
+
+    fun source(url: String, headers: Map<String, String>): MediaSource {
+        val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: AddonClient.UA
+        val props = headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+        val ds = OkHttpDataSource.Factory(http).setUserAgent(ua).setDefaultRequestProperties(props)
+        val b = MediaItem.Builder().setUri(url)
+        val path = url.substringBefore('?').lowercase()
+        if (path.endsWith(".m3u8") || path.endsWith(".m3u")) b.setMimeType(MimeTypes.APPLICATION_M3U8)
+        return DefaultMediaSourceFactory(ds).createMediaSource(b.build())
+    }
+}
+
+internal enum class Phase { Preparing, Playing, RdWaiting, Failed, Rating, Missing }
+
+/** One playable candidate (an add-on stream, or the last link saved in history). */
+internal data class Cand(
+    val key: String,
+    val url: String,
+    val headers: Map<String, String>,
+    val hash: String,
+    val filename: String,
+    val addon: String,
+    val label: String,
+)
+
+internal class TrackOpt(val group: TrackGroup, val index: Int, val label: String, val selected: Boolean)
+
+/**
+ * Playback logic (port of iOS PlayerView): Real-Debrid first for torrents, probe, automatic failover on error/stall,
+ * last resort, RD waiting card with polling, resume, progress saving, mark done at 90 %, rate card and auto-next.
+ * All on the main thread; network calls suspend.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, private val request: PlayRequest) : Player.Listener {
+    val player: ExoPlayer = PlayerFactory.build(ctx)
+
+    var item by mutableStateOf(WatchCache.get(request.itemKey))
+        private set
+    var phase by mutableStateOf(Phase.Preparing)
+        private set
+    var status by mutableStateOf("أجيب الروابط من إضافاتك…")
+        private set
+    var buffering by mutableStateOf(false)
+        private set
+    var isPlaying by mutableStateOf(false)
+        private set
+    var positionMs by mutableLongStateOf(0L)
+        private set
+    var durationMs by mutableLongStateOf(0L)
+        private set
+    val cands = mutableStateListOf<Cand>()
+    var index by mutableIntStateOf(-1)
+        private set
+    var tried by mutableIntStateOf(0)
+        private set
+    var rdProgress by mutableDoubleStateOf(0.0)
+        private set
+    var rdSpeed by mutableLongStateOf(0L)
+        private set
+    var blocked by mutableIntStateOf(0)
+        private set
+    var reasons by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+    var caching by mutableStateOf(false)
+        private set
+    var retryIn by mutableIntStateOf(0)
+        private set
+    var toast by mutableStateOf("")
+        private set
+    var next by mutableStateOf<WatchItem?>(null)
+        private set
+    var countdown by mutableIntStateOf(0)
+        private set
+    var stars by mutableIntStateOf(0)
+        private set
+    var audio by mutableStateOf<List<TrackOpt>>(emptyList())
+        private set
+    var subs by mutableStateOf<List<TrackOpt>>(emptyList())
+        private set
+    var subsOff by mutableStateOf(true)
+        private set
+    var finished = false
+        private set
+
+    private var retries = 0
+    private var playedOK = false
+    private var playingTicks = 0
+    private var streamsDone = false
+    private var streamGen = 0
+    private var firstPartialAt = 0L
+    private var begun = false
+    private var savedCand: Cand? = null
+    private var preferId: String? = null
+    private var streamsJob: Job? = null
+    private var flowJob: Job? = null
+    private var ticker: Job? = null
+    private var startMs = 0L
+    private var patienceMs = 20_000L
+    private var loadedAt = 0L
+    private var lastPos = -1L
+    private var lastMoveAt = 0L
+    private var lastResort = false
+    private var inLastResort = false
+    private var nextIdx = 0
+    private var waitIdx = -1
+    private var pollTick = 0
+    private var polling = false
+    private var playUrl = ""
+    private var playHeaders: Map<String, String> = emptyMap()
+    private var playAddon = ""
+    private var playingHash = ""
+    private var secsSinceSave = 0
+    private var released = false
+
+    private fun now() = SystemClock.elapsedRealtime()
+
+    // ---------- lifecycle ----------
+
+    fun start() {
+        player.addListener(this)
+        val w = item
+        if (w == null) { phase = Phase.Missing; return }
+        WatchCache.put(w)
+        prepareFor(w, request.startAt, request.streamId)
+        ticker = scope.launch {
+            while (isActive) {
+                delay(1000)
+                tick()
+            }
+        }
+    }
+
+    /** App went to background: save and pause. */
+    fun onBackground() {
+        if (released) return
+        save()
+        player.pause()
+    }
+
+    fun close() {
+        if (released) return
+        save()
+        released = true
+        ticker?.cancel()
+        streamsJob?.cancel()
+        flowJob?.cancel()
+        player.removeListener(this)
+        player.release()
+    }
+
+    fun clearToast() { toast = "" }
+
+    // ---------- streams ----------
+
+    private fun prepareFor(w: WatchItem, startAt: Double, streamId: String?) {
+        val hist = Graph.watch.history.value[w.key]
+        val resumable = hist != null && !hist.done && hist.pos >= 20 && (hist.len <= 0 || hist.remaining > 30)
+        startMs = when {
+            startAt >= 0 -> (startAt * 1000).toLong()
+            resumable && hist != null -> (hist.pos * 1000).toLong()
+            else -> 0L
+        }
+        cands.clear()
+        index = -1
+        nextIdx = 0
+        begun = false
+        preferId = streamId
+        savedCand = if (streamId == null && startAt < 0 && resumable && hist != null && hist.streamURL.startsWith("http")) {
+            Cand("saved", hist.streamURL, hist.headers, "", "", "", "آخر رابط شغّلته")
+        } else null
+        savedCand?.let { cands.add(it) }
+        phase = Phase.Preparing
+        status = "أجيب الروابط من إضافاتك…"
+        loadStreams(w, force = false)
+        flowJob?.cancel()
+        flowJob = scope.launch {
+            if (savedCand == null) awaitStreams()
+            if (cands.isEmpty()) fail(noLinks = true) else begin(0)
+        }
+    }
+
+    private fun loadStreams(w: WatchItem, force: Boolean) {
+        val gen = ++streamGen
+        streamsDone = false
+        firstPartialAt = 0L
+        streamsJob?.cancel()
+        streamsJob = scope.launch {
+            try {
+                WatchFeed.streams(w, force).collect { list -> if (gen == streamGen) merge(list) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            } finally {
+                if (gen == streamGen) streamsDone = true
+            }
+        }
+    }
+
+    private fun toCand(s: AddonStream): Cand {
+        val q = qualityLabel(s)
+        val first = s.name.lineSequence().firstOrNull()?.trim() ?: ""
+        val label = listOf(q.ifEmpty { first }, Addons.name(s.addon)).filter { it.isNotEmpty() }.joinToString(" — ")
+        return Cand(s.id, s.url, s.headers, s.hash ?: "", s.filename, s.addon, label)
+    }
+
+    private fun merge(list: List<AddonStream>) {
+        val ok = list.filter { canPlay(it) }
+        if (ok.isNotEmpty() && firstPartialAt == 0L) firstPartialAt = now()
+        if (!begun) {
+            val head = ArrayList<Cand>()
+            savedCand?.let { head.add(it) }
+            val pref = preferId?.let { id -> ok.firstOrNull { it.id == id } }
+            if (pref != null) head.add(toCand(pref))
+            for (s in ok) if (head.none { it.key == s.id }) head.add(toCand(s))
+            cands.clear()
+            cands.addAll(head)
+        } else {
+            for (s in ok) if (cands.none { it.key == s.id }) cands.add(toCand(s))
+        }
+    }
+
+    /** Waits for the stream list: done, or 3 s after the first results (or the chosen stream arrived). */
+    private suspend fun awaitStreams() {
+        while (!streamsDone) {
+            val p = preferId
+            if (p != null && cands.any { it.key == p }) return
+            if (p == null && firstPartialAt > 0 && now() - firstPartialAt > 3_000) return
+            delay(150)
+        }
+    }
+
+    private fun addReason(r: String) {
+        if (r.isEmpty()) return
+        val m = HashMap(reasons)
+        m[r] = (m[r] ?: 0) + 1
+        reasons = m
+    }
+
+    private fun runBegin(from: Int) {
+        flowJob?.cancel()
+        flowJob = scope.launch { begin(from) }
+    }
+
+    /** Tries candidates in order until one really holds the work (max 10 per round). */
+    private suspend fun begin(from: Int) {
+        begun = true
+        phase = Phase.Preparing
+        player.stop()
+        caching = false
+        retryIn = 0
+        var i = from
+        var steps = 0
+        var waiting = -1
+        var firstUntested = -1
+        while (steps < 10) {
+            if (i >= cands.size) {
+                while (!streamsDone && i >= cands.size) delay(200)
+                if (i >= cands.size) break
+            }
+            val c = cands[i]
+            steps++
+            var tryAddon = c.url.isNotEmpty()
+            if (RealDebrid.enabled && c.hash.isNotEmpty()) {
+                status = "أسأل الريل ديبريد…"
+                when (val r = RealDebrid.resolve(c.hash, c.filename, keepIfDownloading = waiting < 0)) {
+                    is RDResult.Ready -> {
+                        // another torrent we left downloading is not needed any more
+                        if (waiting >= 0) {
+                            val wh = cands.getOrNull(waiting)?.hash ?: ""
+                            if (wh.isNotEmpty() && wh != c.hash) scope.launch { RealDebrid.delete(wh) }
+                        }
+                        playingHash = c.hash
+                        startPlayback(i, r.url, 20_000L)
+                        return
+                    }
+                    is RDResult.Downloading -> {
+                        caching = true
+                        tryAddon = false
+                        if (waiting < 0) { waiting = i; rdProgress = r.progress; rdSpeed = r.speed }
+                    }
+                    is RDResult.Blocked -> { blocked += 1; tryAddon = false; addReason("محجوب من الريل ديبريد") }
+                    is RDResult.Failed -> { /* try the add-on link itself */ }
+                }
+            }
+            if (tryAddon) {
+                status = if (tried == 0) "أتأكد إن الرابط جاهز…" else "أجرب رابط ثاني (${tried + 1})…"
+                when (val r = StreamProbe.check(c.url, c.headers)) {
+                    is StreamProbe.Result.Ok -> { playingHash = ""; startPlayback(i, r.url, 20_000L); return }
+                    is StreamProbe.Result.Unknown -> { playingHash = ""; startPlayback(i, c.url, 60_000L); return }
+                    is StreamProbe.Result.NotReady -> { caching = true; AddonHealth.play(c.addon, false); addReason("مو جاهز على الديبريد") }
+                    is StreamProbe.Result.Http -> {
+                        AddonHealth.play(c.addon, false)
+                        addReason("خطأ ${r.code}")
+                        if (firstUntested < 0) firstUntested = i
+                    }
+                }
+            }
+            i++
+            tried++
+        }
+        nextIdx = i
+        if (waiting >= 0) {
+            // nothing ready: the work downloads on RD now and starts by itself when done
+            waitIdx = waiting
+            pollTick = 0
+            phase = Phase.RdWaiting
+            return
+        }
+        // last resort: let the player open the first link directly (the probe may be wrong)
+        if (firstUntested >= 0 && !lastResort) {
+            lastResort = true
+            toast = "آخر محاولة: أفتح الرابط مباشرة"
+            startPlayback(firstUntested, cands[firstUntested].url, 45_000L, last = true)
+            return
+        }
+        fail()
+    }
+
+    private fun startPlayback(idx: Int, url: String, patience: Long, last: Boolean = false) {
+        val c = cands.getOrNull(idx) ?: run { fail(); return }
+        index = idx
+        nextIdx = idx + 1
+        inLastResort = last
+        playUrl = url
+        playHeaders = c.headers
+        playAddon = c.addon
+        playedOK = false
+        playingTicks = 0
+        patienceMs = patience
+        loadedAt = now()
+        lastPos = -1L
+        lastMoveAt = now()
+        durationMs = 0L
+        positionMs = startMs
+        try {
+            player.setMediaSource(PlayerFactory.source(url, c.headers), startMs)
+            player.prepare()
+            player.playWhenReady = true
+            phase = Phase.Playing
+        } catch (e: Exception) {
+            phase = Phase.Playing
+            failover(false, "رابط غير صالح")
+        }
+    }
+
+    private fun fail(noLinks: Boolean = false) {
+        player.stop()
+        if (noLinks) addReason("ما لقيت روابط تشتغل")
+        phase = Phase.Failed
+        if (caching && retries < 5) retryIn = 60
+    }
+
+    /** Error / stall while playing ⇒ the next link. */
+    private fun failover(placeholder: Boolean, why: String) {
+        if (phase != Phase.Playing) return
+        AddonHealth.play(playAddon, false)
+        if (placeholder) { caching = true; addReason("مو جاهز على الديبريد") } else addReason(why)
+        if (playedOK) startMs = player.currentPosition.coerceAtLeast(0L)
+        player.stop()
+        tried += 1
+        if (inLastResort || (nextIdx >= cands.size && streamsDone)) { fail(); return }
+        toast = if (placeholder) "مو جاهز على الديبريد — أجرب رابط ثاني" else "الرابط ما اشتغل — أجرب رابط ثاني"
+        runBegin(nextIdx)
+    }
+
+    private fun pollRD() {
+        if (polling) return
+        val c = cands.getOrNull(waitIdx) ?: return
+        polling = true
+        scope.launch {
+            try {
+                when (val r = RealDebrid.resolve(c.hash, c.filename, true)) {
+                    is RDResult.Ready -> if (phase == Phase.RdWaiting) {
+                        toast = "جهز على الديبريد ✓"
+                        playingHash = c.hash
+                        startPlayback(waitIdx, r.url, 20_000L)
+                    }
+                    is RDResult.Downloading -> { rdProgress = r.progress; rdSpeed = r.speed }
+                    else -> if (phase == Phase.RdWaiting) fail()
+                }
+            } finally {
+                polling = false
+            }
+        }
+    }
+
+    // ---------- user actions ----------
+
+    /** «جرّب الرابط التالي». */
+    fun nextLink() {
+        val from = when (phase) {
+            Phase.RdWaiting -> waitIdx + 1
+            Phase.Playing -> index + 1
+            else -> nextIdx
+        }
+        if (phase == Phase.Playing && playedOK) startMs = player.currentPosition.coerceAtLeast(0L)
+        lastResort = false
+        inLastResort = false
+        retryIn = 0
+        if (from >= cands.size && streamsDone) { refetch(); return }
+        tried += 1
+        runBegin(from)
+    }
+
+    /** Picks a specific candidate from the panel. */
+    fun switchTo(idx: Int) {
+        if (idx == index && phase == Phase.Playing) return
+        if (playedOK) startMs = player.currentPosition.coerceAtLeast(0L)
+        lastResort = false
+        inLastResort = false
+        runBegin(idx)
+    }
+
+    /** Fetches the links again (after RD finished downloading) and retries. */
+    fun refetch() {
+        val w = item ?: return
+        retries += 1
+        tried = 0
+        caching = false
+        retryIn = 0
+        lastResort = false
+        inLastResort = false
+        blocked = 0
+        reasons = emptyMap()
+        player.stop()
+        cands.clear()
+        index = -1
+        begun = false
+        savedCand = null
+        preferId = null
+        phase = Phase.Preparing
+        status = "أجيب الروابط من جديد…"
+        loadStreams(w, force = true)
+        flowJob?.cancel()
+        flowJob = scope.launch {
+            awaitStreams()
+            if (cands.isEmpty()) fail(noLinks = true) else begin(0)
+        }
+    }
+
+    fun togglePlay() {
+        if (phase != Phase.Playing) return
+        if (player.playWhenReady) player.pause() else player.play()
+    }
+
+    fun seekBy(deltaMs: Long) {
+        if (phase != Phase.Playing) return
+        val d = player.duration
+        var t = player.currentPosition + deltaMs
+        if (d > 0) t = minOf(t, d - 1_000)
+        t = maxOf(0L, t)
+        player.seekTo(t)
+        positionMs = t
+        lastMoveAt = now()
+    }
+
+    fun selectTrack(o: TrackOpt, type: Int) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(type, false)
+            .setOverrideForType(TrackSelectionOverride(o.group, o.index))
+            .build()
+    }
+
+    fun subtitlesOff() {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+    }
+
+    fun rate(v: Int) {
+        stars = v
+        countdown = 0
+        val wk = item?.workKey ?: return
+        try { Graph.library.rateWork(wk, v) } catch (e: Exception) { }
+    }
+
+    fun cancelCountdown() { countdown = 0 }
+
+    /** Shows «finished» with stars and the next item (auto-next countdown when enabled). */
+    fun openRate() {
+        player.pause()
+        val w = item
+        stars = w?.workKey?.let { k -> try { Graph.library.work(k)?.r } catch (e: Exception) { null } } ?: 0
+        phase = Phase.Rating
+        if (w != null) scope.launch {
+            val n = next ?: WatchFeed.pickNext(w)
+            next = n
+            if (n != null && phase == Phase.Rating && Graph.watch.prefs.value.autonext && countdown == 0 && stars == 0) countdown = 12
+        }
+    }
+
+    fun playNext(n: WatchItem) {
+        countdown = 0
+        item = n
+        WatchCache.put(n)
+        finished = false
+        playedOK = false
+        caching = false
+        next = null
+        stars = 0
+        tried = 0
+        retries = 0
+        lastResort = false
+        inLastResort = false
+        blocked = 0
+        reasons = emptyMap()
+        retryIn = 0
+        waitIdx = -1
+        player.stop()
+        prepareFor(n, -1.0, null)
+        status = "أجهّز «${n.title}»…"
+    }
+
+    // ---------- player events ----------
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        buffering = playbackState == Player.STATE_BUFFERING
+        if (phase != Phase.Playing) return
+        if (playbackState == Player.STATE_READY) {
+            val d = player.duration
+            if (d > 0) durationMs = d
+            // a short clip instead of the work = «caching on your debrid» placeholder
+            if (!playedOK && d in 1L..90_000L) { failover(true, ""); return }
+        }
+        if (playbackState == Player.STATE_ENDED) ended()
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        this.isPlaying = isPlaying
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        if (phase == Phase.Playing) failover(false, "خطأ تشغيل")
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+        readTracks(tracks)
+    }
+
+    private fun ended() {
+        if (!playedOK) { failover(true, ""); return }
+        checkFinish(force = true)
+        openRate()
+    }
+
+    private fun tick() {
+        if (released) return
+        when (phase) {
+            Phase.Playing -> tickPlaying()
+            Phase.RdWaiting -> { pollTick += 1; if (pollTick % 5 == 0) pollRD() }
+            Phase.Failed -> if (retryIn > 0) { retryIn -= 1; if (retryIn == 0) refetch() }
+            Phase.Rating -> if (countdown > 0) {
+                countdown -= 1
+                if (countdown == 0) next?.let { playNext(it) }
+            }
+            else -> { }
+        }
+    }
+
+    private fun tickPlaying() {
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        positionMs = pos
+        val d = player.duration
+        if (d > 0) durationMs = d
+        val t = now()
+        if (pos != lastPos || !player.playWhenReady) { lastPos = pos; lastMoveAt = t }
+        if (player.isPlaying) playingTicks += 1
+        if (!playedOK && playingTicks >= 3) onPlayedOK()
+        if (!playedOK) {
+            if (t - loadedAt > patienceMs) { failover(false, "ما بدأ"); return }
+        } else if (player.playWhenReady && player.playbackState != Player.STATE_ENDED && t - lastMoveAt > 20_000) {
+            // no progress for 20 s
+            failover(false, "علّق")
+            return
+        }
+        if (playedOK && player.isPlaying) {
+            secsSinceSave += 1
+            if (secsSinceSave >= 10) { secsSinceSave = 0; save() }
+        }
+        checkFinish(force = false)
+    }
+
+    private fun onPlayedOK() {
+        playedOK = true
+        caching = false
+        AddonHealth.play(playAddon, true)
+        if (playingHash.isNotEmpty()) RealDebrid.markPlayed(playingHash)
+        save()
+    }
+
+    /** Saves the position (every 10 s, on exit, on background). */
+    fun save() {
+        val w = item ?: return
+        if (finished || !playedOK || released) return
+        val pos = player.currentPosition / 1000.0
+        if (pos <= 5) return
+        val d = player.duration
+        val len = if (d > 0) d / 1000.0 else durationMs / 1000.0
+        val keepUrl = playUrl.startsWith("http")
+        try {
+            Graph.watch.saveProgress(
+                WatchProgress(
+                    item = w,
+                    pos = pos,
+                    len = len,
+                    updated = System.currentTimeMillis() / 1000.0,
+                    done = false,
+                    streamURL = if (keepUrl) playUrl else "",
+                    headers = if (keepUrl) playHeaders else emptyMap(),
+                ),
+            )
+        } catch (e: Exception) { }
+    }
+
+    /** Reached 90 % (or the end) ⇒ «seen» once. */
+    private fun checkFinish(force: Boolean) {
+        val w = item ?: return
+        if (finished || !playedOK) return
+        val d = durationMs
+        if (force || (d > 120_000 && positionMs.toDouble() / d >= 0.9)) {
+            finished = true
+            try {
+                Graph.watch.markDone(w, true)
+                w.workKey?.let { k -> Graph.library.setWorkSeen(k, true) }
+                if (Graph.watch.queue.value.items.any { q -> q.key == w.key }) Graph.watch.toggleQueue(w)
+            } catch (e: Exception) { }
+            scope.launch { if (next == null) next = WatchFeed.pickNext(w) }
+        }
+    }
+
+    private fun readTracks(t: Tracks) {
+        val a = ArrayList<TrackOpt>()
+        val s = ArrayList<TrackOpt>()
+        var anyText = false
+        for (g in t.groups) {
+            val type = g.type
+            if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT) continue
+            for (i in 0 until g.length) {
+                if (!g.isTrackSupported(i)) continue
+                val f = g.getTrackFormat(i)
+                val parts = ArrayList<String>()
+                val lbl = f.label
+                if (!lbl.isNullOrBlank()) parts.add(lbl)
+                val lang = f.language
+                if (!lang.isNullOrBlank() && lang != "und") {
+                    val n = langName(lang)
+                    if (n.isNotEmpty() && n !in parts) parts.add(n)
+                }
+                if (type == C.TRACK_TYPE_AUDIO && f.channelCount > 0) {
+                    parts.add(if (f.channelCount >= 6) "5.1" else if (f.channelCount == 2) "ستيريو" else "${f.channelCount}ch")
+                }
+                val list = if (type == C.TRACK_TYPE_AUDIO) a else s
+                val label = parts.joinToString(" · ").ifEmpty { (if (type == C.TRACK_TYPE_AUDIO) "صوت " else "ترجمة ") + (list.size + 1) }
+                val sel = g.isTrackSelected(i)
+                if (type == C.TRACK_TYPE_TEXT && sel) anyText = true
+                list.add(TrackOpt(g.mediaTrackGroup, i, label, sel))
+            }
+        }
+        audio = a
+        subs = s
+        subsOff = !anyText
+    }
+
+    private fun langName(code: String): String = try {
+        val n = Locale.forLanguageTag(code).getDisplayLanguage(Locale.forLanguageTag("ar"))
+        if (n.isNullOrBlank()) code else n
+    } catch (e: Exception) { code }
+}

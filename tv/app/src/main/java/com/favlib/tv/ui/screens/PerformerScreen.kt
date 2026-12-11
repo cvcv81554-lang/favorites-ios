@@ -1,0 +1,242 @@
+@file:OptIn(ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class)
+
+package com.favlib.tv.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PersonOff
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.favlib.tv.data.Graph
+import com.favlib.tv.data.Work
+import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.components.CardShape
+import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.EmptyState
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.Fmt
+import com.favlib.tv.ui.components.InfoChip
+import com.favlib.tv.ui.components.InitialFocus
+import com.favlib.tv.ui.components.SectionHeader
+import com.favlib.tv.ui.components.Shelf
+import com.favlib.tv.ui.components.StarPickerDialog
+import com.favlib.tv.ui.components.Stars
+import com.favlib.tv.ui.components.WorkCard
+import com.favlib.tv.ui.components.bringIntoViewOnFocus
+import com.favlib.tv.ui.components.focusKey
+import com.favlib.tv.ui.components.initials
+import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.rememberDerived
+import com.favlib.tv.ui.rememberSnapshot
+import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.watch.PerformerWatchRow
+
+private class PerfWorks(
+    val today: String,
+    val total: Int,
+    val seenCount: Int,
+    val newest: List<Work>,
+    val unseen: List<Work>,
+    val seen: List<Work>,
+    val upcoming: List<Work>,
+)
+
+@Composable
+fun PerformerScreen(id: String, nav: AppNav) {
+    val snap by rememberSnapshot()
+    val p = remember(snap, id) { Graph.library.performer(id) }
+    val works by rememberDerived(snap, id) { x ->
+        val all = x.worksOf(id)
+        val released = all.filter { x.released(it) }
+        PerfWorks(
+            today = x.today,
+            total = all.size,
+            seenCount = all.count { it.seen },
+            newest = released.sortedByDescending { it.date }.take(30),
+            unseen = released.filter { !it.seen }.sortedByDescending { it.date },
+            seen = all.filter { it.seen }.sortedByDescending { it.wd.ifEmpty { it.date } },
+            upcoming = all.filter { x.upcoming(it) }.sortedBy { it.date.ifEmpty { "9999" } },
+        )
+    }
+    val mem = rememberFocusMemory()
+    val favFocus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+    var rating by remember { mutableStateOf(false) }
+
+    if (p == null) {
+        InitialFocus(null, backFocus)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState(
+                Icons.Filled.PersonOff, "ما لقيتها في المكتبة", "يمكن انحذفت من جوالك في آخر مزامنة.",
+                actionLabel = "رجوع", onAction = { nav.back() }, actionFocus = backFocus,
+            )
+        }
+        return
+    }
+    InitialFocus(mem, favFocus)
+    var photoIndex by rememberSaveable(id) { mutableIntStateOf(0) }
+    val photo = p.photos.getOrNull(photoIndex) ?: p.cover
+    val w = works
+    val workSize = Dims.workW to Dims.workW * 0.5625f
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+        item(key = "header") {
+            Row(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 28.dp)) {
+                FavImage(photo, 200.dp, 300.dp, Modifier.size(200.dp, 300.dp).clip(CardShape), placeholder = initials(p.name))
+                Spacer(Modifier.width(28.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, style = MaterialTheme.typography.displaySmall, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (p.aliases.isNotBlank()) {
+                        Text(p.aliases, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (p.rating > 0) {
+                            Stars(p.rating, 20.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(Fmt.one(p.rating), style = MaterialTheme.typography.titleMedium, color = Fav.text)
+                        } else {
+                            Text("بدون تقييم", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                        }
+                        if (w != null) {
+                            Text(
+                                "  ·  ${w.total} عمل · شفت ${w.seenCount}",
+                                style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Fmt.age(p.birth)?.let { InfoChip("$it سنة", icon = Icons.Filled.Cake) }
+                        if (p.country.isNotBlank()) InfoChip(Fmt.country(p.country), icon = Icons.Filled.Public)
+                        p.height?.let { if (it > 0) InfoChip("${it.toInt()} سم", icon = Icons.Filled.Straighten) }
+                        if (p.statusLabel.isNotBlank()) InfoChip(p.statusLabel)
+                        for (t in p.tags.take(6)) InfoChip(t)
+                    }
+                    if (p.notes.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(p.notes, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FavButton(
+                            if (p.fav) "مفضلة" else "أضف للمفضلة",
+                            { Graph.library.setFav(p.id, !p.fav) },
+                            Modifier.focusRequester(favFocus).focusKey(mem, "fav"),
+                            icon = if (p.fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            iconTint = if (p.fav) Fav.rose else null,
+                        )
+                        FavButton(
+                            if (p.rating > 0) "غيّر التقييم" else "قيّمها",
+                            { rating = true },
+                            Modifier.focusKey(mem, "rate"),
+                            icon = Icons.Filled.Star,
+                        )
+                    }
+                }
+            }
+        }
+        if (p.photos.size > 1) item(key = "photos") {
+            Column(Modifier.bringIntoViewOnFocus().padding(top = 18.dp)) {
+                SectionHeader("الصور", subtitle = "اختار صورة تطلع فوق")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(p.photos, key = { i, ref -> "$i:$ref" }) { i, ref ->
+                        PhotoThumb(ref, i == photoIndex, Modifier.focusKey(mem, "photo:$i")) { photoIndex = i }
+                    }
+                }
+            }
+        }
+        if (w != null) {
+            if (w.newest.isNotEmpty()) item(key = "new") {
+                Shelf("أعمالها الجديدة", w.newest, { it.key }, allSize = workSize) { x ->
+                    WorkCard(x, { nav.work(x.key) }, Modifier.focusKey(mem, "new:${x.key}"), today = w.today)
+                }
+            }
+            if (w.unseen.isNotEmpty()) item(key = "unseen") {
+                Shelf("ما شفتها", w.unseen, { it.key }, subtitle = "${w.unseen.size}") { x ->
+                    WorkCard(x, { nav.work(x.key) }, Modifier.focusKey(mem, "un:${x.key}"), today = w.today)
+                }
+            }
+            if (w.upcoming.isNotEmpty()) item(key = "upcoming") {
+                Shelf("القادمة", w.upcoming, { it.key }) { x ->
+                    WorkCard(x, { nav.work(x.key) }, Modifier.focusKey(mem, "up:${x.key}"), today = w.today)
+                }
+            }
+            if (w.seen.isNotEmpty()) item(key = "seen") {
+                Shelf("شاهدتها", w.seen, { it.key }, subtitle = "${w.seen.size}") { x ->
+                    WorkCard(x, { nav.work(x.key) }, Modifier.focusKey(mem, "seen:${x.key}"), today = w.today)
+                }
+            }
+        }
+        item(key = "watch") { PerformerWatchRow(p.id, nav) }
+    }
+
+    if (rating) {
+        StarPickerDialog(
+            title = "تقييمك لـ ${p.name}",
+            initial = p.rating,
+            onDismiss = { rating = false },
+            onSave = { v -> Graph.library.ratePerformer(p.id, v); rating = false },
+        )
+    }
+}
+
+@Composable
+private fun PhotoThumb(ref: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.size(80.dp, 120.dp),
+        shape = CardDefaults.shape(CardShape),
+        scale = CardDefaults.scale(focusedScale = 1.06f),
+        border = CardDefaults.border(
+            border = if (selected) Border(BorderStroke(2.dp, Fav.text.copy(alpha = 0.7f)), shape = CardShape) else Border.None,
+            focusedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = CardShape),
+        ),
+    ) {
+        FavImage(ref, 80.dp, 120.dp, Modifier.size(80.dp, 120.dp))
+    }
+}

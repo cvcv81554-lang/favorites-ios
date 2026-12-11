@@ -1,0 +1,450 @@
+package com.favlib.tv.watch
+
+import android.content.Context
+import com.favlib.tv.data.Graph
+import com.favlib.tv.data.LibrarySnapshot
+import com.favlib.tv.data.Performer
+import com.favlib.tv.data.WMeta
+import com.favlib.tv.data.WatchFix
+import com.favlib.tv.data.WatchItem
+import com.favlib.tv.data.Work
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.lastOrNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.ListSerializer
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
+
+// «المشاهدة» data layer (port of App/WatchCore.swift WatchSnapshot + WatchFeed). Heavy work runs on Dispatchers.Default.
+
+/** Library snapshot prepared for matching add-on results (built off the main thread). */
+class WatchSnapshot(val lib: LibrarySnapshot, val fixes: Map<String, WatchFix>) {
+    val works: Map<String, Work>
+    val worksBy: Map<String, List<Work>>
+    val perf: Map<String, Performer>
+    val matcher: PerformerMatcher
+
+    init {
+        val w = HashMap<String, Work>()
+        val by = HashMap<String, MutableList<Work>>()
+        for (g in lib.works) {
+            w[g.key] = g
+            for (pid in g.who) by.getOrPut(pid) { ArrayList() }.add(g)
+        }
+        works = w
+        worksBy = by
+        val p = HashMap<String, Performer>()
+        for (x in lib.performers) if (!p.containsKey(x.id)) p[x.id] = x
+        perf = p
+        // 18+ gate: performers whose birth date says minor (or is invalid) never match
+        matcher = PerformerMatcher(lib.performers.filter { !isMinorBirth(it.birth) })
+    }
+
+    private class Row(val m: AddonMeta, val ids: List<String>, val date: String, val studio: String, val g: Work?, val base: String)
+
+    /** Turns add-on results into works: only those with one of your performers (unless [all]), duplicates merged. */
+    fun items(metas: List<AddonMeta>, all: Boolean = false): List<WatchItem> {
+        // pass 1: performers, date, studio and library link per result
+        val rows = ArrayList<Row>()
+        val studiosByBase = HashMap<String, MutableSet<String>>()
+        for (m in metas) {
+            // an empty fix (cleared on the phone or TV) means "no fix"
+            val fix = fixes[m.id]?.takeUnless { it.add.isEmpty() && it.exclude.isEmpty() && it.work == null && !it.hidden }
+            if (fix?.hidden == true) continue
+            val ids = matcher.match(m.name, m.cast).toMutableList()
+            if (fix != null) {
+                ids.removeAll { it in fix.exclude }
+                for (a in fix.add) if (a !in ids) ids.add(a)
+            }
+            if (ids.isEmpty() && !all) continue
+            val date = watchDate(m.name, m.releaseInfo)
+            var guessed = guessStudio(m.name)
+            // «Eva - …»: the performer's first name is not a studio
+            val firstNames = ids.mapNotNull { id -> perf[id]?.let { normTitle(it.name).split(' ').firstOrNull() ?: "" } }.toSet()
+            if (normTitle(guessed) in firstNames) guessed = ""
+            var g: Work? = fix?.work?.let { works[it] }
+            if (g == null) {
+                val cands = ArrayList<Work>()
+                val seen = HashSet<String>()
+                for (id in ids) for (x in worksBy[id].orEmpty()) if (seen.add(x.key)) cands.add(x)
+                g = matchLibraryWork(m.name, date, ids, cands, guessed)
+            }
+            val base = watchDedupKey(m.name, date, ids)
+            if (g == null && guessed.isNotEmpty()) studiosByBase.getOrPut(base) { HashSet() }.add(norm(guessed))
+            rows.add(Row(m, ids, date, guessed, g, base))
+        }
+        // pass 2: the key does not depend on result order — the studio is added only when two studios share day + performers
+        val order = ArrayList<String>()
+        val byKey = HashMap<String, WatchItem>()
+        for (r in rows) {
+            val g = r.g
+            val conflict = (studiosByBase[r.base]?.size ?: 0) > 1
+            val key = if (g != null) "w:" + g.key else if (conflict && r.studio.isNotEmpty()) r.base + "|" + norm(r.studio) else r.base
+            val poster = httpsRef(r.m.poster.ifEmpty { r.m.background })
+            val cur = byKey[key]
+            if (cur != null) {
+                val metasNow = if (cur.metas.none { it.id == r.m.id }) cur.metas + r.m.toWMeta() else cur.metas
+                val title = if (g == null && !cur.title.contains(' ') && r.m.name.contains(' ')) watchCleanTitle(r.m.name) else cur.title
+                byKey[key] = cur.copy(
+                    metas = metasNow,
+                    poster = cur.poster.ifEmpty { poster },
+                    date = cur.date.ifEmpty { r.date },
+                    studio = cur.studio.ifEmpty { r.studio },
+                    title = title,
+                )
+            } else {
+                val lp = g?.p ?: ""
+                byKey[key] = WatchItem(
+                    key = key,
+                    title = g?.t?.takeIf { it.isNotEmpty() } ?: watchCleanTitle(r.m.name),
+                    date = r.date.ifEmpty { g?.d ?: "" },
+                    poster = if (lp.startsWith("https://")) lp else poster,
+                    performerIds = r.ids,
+                    metas = listOf(r.m.toWMeta()),
+                    workKey = g?.key,
+                    studio = g?.s ?: r.studio,
+                )
+                order.add(key)
+            }
+        }
+        return sortedByDate(order.mapNotNull { byKey[it] })
+    }
+}
+
+/** Newest first; items without a date keep their order after them. */
+fun sortedByDate(l: List<WatchItem>): List<WatchItem> =
+    l.withIndex().sortedWith(Comparator { a, b ->
+        val da = a.value.date
+        val db = b.value.date
+        if (da != db) db.compareTo(da) else a.index.compareTo(b.index)
+    }).map { it.value }
+
+object WatchFeed {
+    private const val FEED_TTL = 20 * 60_000L
+    private const val SEARCH_TTL = 30 * 60_000L
+    private const val STREAM_TTL = 20 * 60_000L
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val _items = MutableStateFlow<List<WatchItem>>(emptyList())
+    /** Feed of add-on catalogs matched to your library (newest first). */
+    val items: StateFlow<List<WatchItem>> = _items.asStateFlow()
+
+    private val _loading = MutableStateFlow(false)
+    val loading: StateFlow<Boolean> = _loading.asStateFlow()
+
+    private val _message = MutableStateFlow("")
+    /** Short Arabic status after a failed load ("" when fine). */
+    val message: StateFlow<String> = _message.asStateFlow()
+
+    @Volatile private var metas: List<AddonMeta> = emptyList()
+    @Volatile private var loadedAt = 0L
+    @Volatile private var snap: WatchSnapshot? = null
+    @Volatile private var dir: File? = null
+
+    private val loadMutex = Mutex()
+    private val searchGate = Semaphore(2)
+    private val started = AtomicBoolean(false)
+    private val searches = ConcurrentHashMap<String, Pair<Long, List<AddonMeta>>>()
+    private val perfMetas = ConcurrentHashMap<String, Pair<Long, List<AddonMeta>>>()
+    private val streamCache = ConcurrentHashMap<String, Pair<Long, List<AddonStream>>>()
+
+    private fun now() = System.currentTimeMillis()
+
+    /** Call once with any context: enables the small disk cache of the feed (fast start on a weak TV). */
+    fun attach(ctx: Context) {
+        if (dir != null) { start(); return }
+        val d = File(ctx.applicationContext.filesDir, "watch")
+        val first = synchronized(this) {
+            if (dir == null) { dir = d; true } else false
+        }
+        start()
+        if (first) scope.launch(Dispatchers.IO) { restore() }
+    }
+
+    private fun start() {
+        if (!started.compareAndSet(false, true)) return
+        // rebuild when the library or your link fixes change
+        scope.launch {
+            combine(Graph.library.snapshot, Graph.watch.fixes) { a, b -> Pair(a, b) }.collectLatest { rebuildNow() }
+        }
+    }
+
+    private fun restore() {
+        if (metas.isNotEmpty()) return
+        val d = dir ?: return
+        val f = File(d, "feed.json")
+        if (!f.exists()) return
+        val l = try {
+            AddonClient.jsonFmt.decodeFromString(ListSerializer(WMeta.serializer()), f.readText())
+        } catch (e: Exception) { return }
+        if (metas.isEmpty() && l.isNotEmpty()) {
+            metas = l.map { AddonMeta.from(it) }
+            rebuildNow()
+        }
+    }
+
+    private fun persist(all: List<AddonMeta>) {
+        val d = dir ?: return
+        scope.launch(Dispatchers.IO) {
+            try {
+                d.mkdirs()
+                val tmp = File(d, "feed.json.tmp")
+                tmp.writeText(AddonClient.jsonFmt.encodeToString(ListSerializer(WMeta.serializer()), all.take(1500).map { it.toWMeta() }))
+                tmp.renameTo(File(d, "feed.json"))
+            } catch (e: Exception) { }
+        }
+    }
+
+    /** Current snapshot (rebuilt only when the library or fixes object changed). Call off the main thread. */
+    fun snapshot(): WatchSnapshot {
+        val lib = Graph.library.snapshot.value
+        val fx = Graph.watch.fixes.value
+        val s = snap
+        if (s != null && s.lib === lib && s.fixes === fx) return s
+        return WatchSnapshot(lib, fx).also { snap = it }
+    }
+
+    private fun rebuildNow() {
+        val l = snapshot().items(metas)
+        _items.value = l
+        WatchCache.putAll(l)
+    }
+
+    /** Loads browse catalogs of every enabled add-on (first 3 each, 6 at a time). Cached 20 min unless [force]. */
+    suspend fun load(force: Boolean = false) {
+        start()
+        withContext(Dispatchers.Default) {
+            if (!loadMutex.tryLock()) return@withContext
+            try {
+                if (_items.value.isEmpty() && metas.isNotEmpty()) rebuildNow()
+                if (!force && metas.isNotEmpty() && now() - loadedAt < FEED_TTL) return@withContext
+                val enabled = Addons.enabled()
+                if (enabled.isEmpty()) { _message.value = ""; return@withContext }
+                _loading.value = true
+                Addons.refresh(enabled)
+                val jobs = ArrayList<Pair<String, String>>()
+                for (e in enabled) {
+                    val m = Addons.manifest(e.url) ?: continue
+                    for (c in m.catalogs.filter { !it.searchRequired }.take(3)) jobs.add(Pair(e.url, addonCatalogURL(addonBase(e.url), c)))
+                }
+                val res = boundedMap(jobs.take(48), 6) { AddonClient.timedMetas(it.first, it.second) }
+                for (r in res) AddonHealth.record(r.addon, r.ok, r.ms)
+                val all = res.flatMap { it.metas }
+                if (all.isEmpty()) {
+                    _message.value = if (res.none { it.ok }) "إضافاتك ما ردت — تأكد من النت وجرّب «حدّث»" else ""
+                    return@withContext
+                }
+                metas = all
+                loadedAt = now()
+                _message.value = ""
+                persist(all)
+                rebuildNow()
+            } finally {
+                _loading.value = false
+                loadMutex.unlock()
+            }
+        }
+    }
+
+    /** Raw search in every add-on catalog that supports search (cached 30 min). */
+    suspend fun searchMetas(q: String): List<AddonMeta> = withContext(Dispatchers.Default) {
+        val k = norm(q)
+        if (k.isEmpty()) return@withContext emptyList()
+        searches[k]?.let { if (now() - it.first < SEARCH_TTL) return@withContext it.second }
+        val enabled = Addons.enabled()
+        if (enabled.isEmpty()) return@withContext emptyList()
+        Addons.refresh(enabled)
+        val jobs = ArrayList<Pair<String, String>>()
+        for (e in enabled) {
+            val m = Addons.manifest(e.url) ?: continue
+            for (c in m.catalogs) if (c.searchable) jobs.add(Pair(e.url, addonCatalogURL(addonBase(e.url), c, search = q.trim())))
+        }
+        val res = boundedMap(jobs.take(40), 6) { AddonClient.timedMetas(it.first, it.second) }
+        for (r in res) AddonHealth.record(r.addon, r.ok, r.ms)
+        val all = res.flatMap { it.metas }
+        if (res.any { it.ok }) {
+            if (searches.size > 200) searches.clear()
+            searches[k] = Pair(now(), all)
+        }
+        all
+    }
+
+    class SearchResult(
+        /** Results with one of your performers that match the query. */
+        val mine: List<WatchItem>,
+        /** Everything the add-ons returned. */
+        val all: List<WatchItem>,
+    )
+
+    /** Text search across add-ons. */
+    suspend fun search(q: String): SearchResult = withContext(Dispatchers.Default) {
+        val found = searchMetas(q)
+        val s = snapshot()
+        val everything = s.items(found, all = true)
+        val nq = normTitle(q)
+        val mine = if (nq.isEmpty()) emptyList() else s.items(found + metas, all = false).filter { x ->
+            normTitle(x.title + " " + x.metas.joinToString(" ") { m -> m.name }).contains(nq) ||
+                x.performerIds.any { id ->
+                    val pn = s.perf[id]?.let { p -> normTitle(p.name) } ?: ""
+                    pn.isNotEmpty() && (pn.contains(nq) || nq.contains(pn))
+                }
+        }
+        WatchCache.putAll(everything)
+        WatchCache.putAll(mine)
+        SearchResult(mine, everything)
+    }
+
+    /** Add-on results for one performer (newest first). Searches her name (and first alias). */
+    suspend fun forPerformer(performerId: String): List<WatchItem> = withContext(Dispatchers.Default) {
+        start()
+        val p = Graph.library.performer(performerId) ?: return@withContext emptyList()
+        if (isMinorBirth(p.birth)) return@withContext emptyList()
+        if (Addons.enabled().isEmpty()) return@withContext emptyList()
+        val hit = perfMetas[performerId]
+        val found: List<AddonMeta> = if (hit != null && now() - hit.first < FEED_TTL) hit.second else {
+            val l = searchGate.withPermit {
+                val acc = ArrayList(searchMetas(p.name))
+                val alt = p.aliases.split(',').firstOrNull()?.trim()?.removePrefix("=")?.trim() ?: ""
+                if (alt.length >= 5) acc.addAll(searchMetas(alt))
+                acc
+            }
+            if (l.isNotEmpty()) {
+                if (perfMetas.size > 300) perfMetas.clear()
+                perfMetas[performerId] = Pair(now(), l)
+            }
+            l
+        }
+        val items = snapshot().items(found + metas).filter { performerId in it.performerIds }
+        WatchCache.putAll(items)
+        items
+    }
+
+    /** A playable add-on result for a library work, or null. */
+    suspend fun findForWork(work: Work): WatchItem? = withContext(Dispatchers.Default) {
+        start()
+        if (work.who.isEmpty() || Addons.enabled().isEmpty()) return@withContext null
+        snapshot().items(metas).firstOrNull { it.workKey == work.key }?.let { return@withContext it }
+        for (pid in work.who.take(2)) {
+            forPerformer(pid).firstOrNull { it.workKey == work.key }?.let { return@withContext it }
+        }
+        if (normTitle(work.t).length >= 4) {
+            val found = ArrayList(searchMetas(work.t))
+            if (work.s.isNotEmpty()) found.addAll(searchMetas(work.s + " " + work.t))
+            snapshot().items(found).firstOrNull { it.workKey == work.key }?.let { WatchCache.put(it); return@withContext it }
+        }
+        null
+    }
+
+    /** Streams cached for this item (ordered), or null. */
+    fun cachedStreams(key: String): List<AddonStream>? {
+        val hit = streamCache[key] ?: return null
+        if (now() - hit.first >= STREAM_TTL) return null
+        return orderStreams(hit.second)
+    }
+
+    /**
+     * Links for an item from all its sources, ordered by your prefs. Emits progressively (like Nuvio) and
+     * completes after all add-ons answered or ~12 s. Cached 20 min unless [force].
+     */
+    fun streams(item: WatchItem, force: Boolean = false): Flow<List<AddonStream>> = channelFlow {
+        val hit = streamCache[item.key]
+        if (!force && hit != null && now() - hit.first < STREAM_TTL) {
+            send(orderStreams(hit.second))
+            return@channelFlow
+        }
+        val enabled = Addons.enabled()
+        Addons.refresh(enabled)
+        val jobs = LinkedHashSet<Pair<String, String>>()
+        for (m in item.metas) for (e in enabled) {
+            if (Addons.manifest(e.url)?.supports("stream", m.type, m.id) == true) jobs.add(Pair(e.url, addonStreamURL(addonBase(e.url), m.type, m.id)))
+        }
+        val all = ArrayList<AddonStream>()
+        val seen = HashSet<String>()
+        val lock = Mutex()
+        if (jobs.isNotEmpty()) {
+            val sem = Semaphore(6)
+            withTimeoutOrNull(12_000L) {
+                coroutineScope {
+                    for (j in jobs) launch {
+                        val r = sem.withPermit { AddonClient.streams(j.first, j.second) }
+                        AddonHealth.record(j.first, r.isNotEmpty(), 0.0)
+                        if (r.isNotEmpty()) lock.withLock {
+                            for (s in r) if (seen.add(s.url.ifEmpty { s.id })) all.add(s)
+                            val partial = ArrayList(all)
+                            // partial lists stay valid ~90 s (the player opens right after the item screen closes)
+                            streamCache[item.key] = Pair(now() - STREAM_TTL + 90_000L, partial)
+                            send(orderStreams(partial))
+                        }
+                    }
+                }
+            }
+        }
+        val final = lock.withLock { ArrayList(all) }
+        // «no links» from a dead network is not cached
+        if (final.isNotEmpty()) {
+            if (streamCache.size > 300) streamCache.clear()
+            streamCache[item.key] = Pair(now(), final)
+        }
+        send(orderStreams(final))
+    }.flowOn(Dispatchers.Default)
+
+    /** All streams at once (waits for the progressive load to finish). */
+    suspend fun streamsOnce(item: WatchItem, force: Boolean = false): List<AddonStream> =
+        streams(item, force).lastOrNull() ?: emptyList()
+
+    /** Full meta (description, cast) from the first add-on that serves it. */
+    suspend fun details(item: WatchItem): AddonMeta? = withContext(Dispatchers.Default) {
+        val m = item.metas.firstOrNull() ?: return@withContext null
+        val enabled = Addons.enabled()
+        Addons.refresh(enabled)
+        val e = enabled.firstOrNull { Addons.manifest(it.url)?.supports("meta", m.type, m.id) == true } ?: return@withContext null
+        try {
+            AddonMeta.parse(AddonClient.json(addonMetaURL(addonBase(e.url), m.type, m.id)).obj()?.get("meta"))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (ex: Exception) {
+            null
+        }
+    }
+
+    /** What to play after [after]: next in your queue, else another unseen work with the same performer. */
+    suspend fun pickNext(after: WatchItem): WatchItem? = withContext(Dispatchers.Default) {
+        val q = Graph.watch.queue.value.items
+        val i = q.indexOfFirst { it.key == after.key }
+        val fromQueue = if (i >= 0) q.getOrNull(i + 1) else q.firstOrNull()
+        if (fromQueue != null && fromQueue.key != after.key) return@withContext fromQueue
+        val hist = Graph.watch.history.value
+        val s = snapshot()
+        val pool = ArrayList(_items.value)
+        for (pid in after.performerIds) {
+            val pm = perfMetas[pid]?.second ?: continue
+            pool.addAll(s.items(pm).filter { pid in it.performerIds })
+        }
+        pool.firstOrNull { x ->
+            x.key != after.key &&
+                x.performerIds.any { p -> p in after.performerIds } &&
+                hist[x.key]?.done != true &&
+                (x.workKey?.let { k -> s.works[k]?.seen } != true)
+        }
+    }
+}

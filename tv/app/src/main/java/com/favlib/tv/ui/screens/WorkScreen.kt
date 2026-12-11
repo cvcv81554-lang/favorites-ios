@@ -1,0 +1,237 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
+package com.favlib.tv.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.MovieFilter
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.favlib.tv.data.Graph
+import com.favlib.tv.data.WatchItem
+import com.favlib.tv.data.Work
+import com.favlib.tv.player.PlayRequest
+import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.EmptyState
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.Fmt
+import com.favlib.tv.ui.components.InfoChip
+import com.favlib.tv.ui.components.InitialFocus
+import com.favlib.tv.ui.components.PerformerCard
+import com.favlib.tv.ui.components.Shelf
+import com.favlib.tv.ui.components.StarPickerDialog
+import com.favlib.tv.ui.components.Stars
+import com.favlib.tv.ui.components.bringIntoViewOnFocus
+import com.favlib.tv.ui.components.focusKey
+import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.rememberSnapshot
+import com.favlib.tv.watch.WatchApi
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private sealed interface PlayState {
+    data object Idle : PlayState
+    data object Searching : PlayState
+    data class Found(val item: WatchItem) : PlayState
+    data object NotFound : PlayState
+}
+
+@Composable
+fun WorkScreen(key: String, nav: AppNav) {
+    val snap by rememberSnapshot()
+    val w = remember(snap, key) { Graph.library.work(key) }
+    val backFocus = remember { FocusRequester() }
+    if (w == null) {
+        InitialFocus(null, backFocus)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState(
+                Icons.Filled.MovieFilter, "ما لقيت هالعمل", "يمكن انحذف أو اندمج مع عمل ثاني في جوالك.",
+                actionLabel = "رجوع", onAction = { nav.back() }, actionFocus = backFocus,
+            )
+        }
+        return
+    }
+    val cast = remember(snap, key) { w.who.mapNotNull { Graph.library.performer(it) } }
+    val today = remember { Fmt.today() }
+    val upcoming = w.upc || (w.date.isNotEmpty() && w.date > today)
+    val mem = rememberFocusMemory()
+    val firstFocus = remember { FocusRequester() }
+    var play by remember { mutableStateOf<PlayState>(PlayState.Idle) }
+    var rating by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    InitialFocus(mem, firstFocus)
+
+    fun startPlay(work: Work) {
+        when (val s = play) {
+            is PlayState.Found -> nav.play(PlayRequest(s.item.key))
+            PlayState.Searching -> Unit
+            else -> {
+                play = PlayState.Searching
+                scope.launch {
+                    val item = runCatching { WatchApi.findForWork(work) }.getOrNull()
+                    play = if (item != null) PlayState.Found(item) else PlayState.NotFound
+                    if (item != null) nav.play(PlayRequest(item.key))
+                }
+            }
+        }
+    }
+
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Box(Modifier.fillMaxSize()) {
+        // Backdrop at the end side, blended into the background.
+        if (w.p.isNotEmpty()) {
+            Box(Modifier.align(Alignment.TopEnd).width(520.dp).height(300.dp)) {
+                FavImage(w.p, 520.dp, 300.dp, Modifier.fillMaxSize(), alignment = Alignment.Center)
+                val edge = if (rtl) listOf(Color.Transparent, Fav.bg.copy(alpha = 0.6f), Fav.bg) else listOf(Fav.bg, Fav.bg.copy(alpha = 0.6f), Color.Transparent)
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(edge)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Fav.bg))))
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+            item(key = "header") {
+                Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 36.dp).width(560.dp)) {
+                    if (w.s.isNotEmpty()) Text(w.s, style = MaterialTheme.typography.titleSmall, color = Fav.muted)
+                    Text(
+                        w.t.ifEmpty { "بدون عنوان" }, style = MaterialTheme.typography.headlineLarge, color = Fav.text,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (upcoming) InfoChip(if (w.d.isNotEmpty()) "ينزل ${Fmt.date(w.d)}" else "قادم", icon = Icons.Filled.Event)
+                        else if (Fmt.workDate(w).isNotEmpty()) InfoChip(Fmt.workDate(w))
+                        if (w.du > 0) InfoChip(Fmt.duration(w.du))
+                        if (w.seen) InfoChip(if (w.wd.isNotEmpty()) "شفته ${Fmt.date(w.wd)}" else "شفته", icon = Icons.Filled.CheckCircle)
+                        for (t in w.tg.take(5)) InfoChip(t)
+                    }
+                    if (w.r > 0) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("تقييمك", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                            Spacer(Modifier.width(8.dp))
+                            Stars(w.r.toDouble(), 18.dp)
+                        }
+                    }
+                    if (w.ds.isNotBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(w.ds, style = MaterialTheme.typography.bodyMedium, color = Fav.text.copy(alpha = 0.85f), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!upcoming) {
+                            FavButton(
+                                if (play == PlayState.Searching) "يدوّر…" else "شغّل",
+                                { startPlay(w) },
+                                Modifier.focusRequester(firstFocus).focusKey(mem, "play"),
+                                icon = Icons.Filled.PlayArrow, primary = true,
+                            )
+                        }
+                        FavButton(
+                            if (w.seen) "شفته" else "علّم إنك شفته",
+                            { Graph.library.setWorkSeen(w.key, !w.seen) },
+                            (if (upcoming) Modifier.focusRequester(firstFocus) else Modifier).focusKey(mem, "seen"),
+                            icon = if (w.seen) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                            iconTint = if (w.seen) Fav.ok else null,
+                        )
+                        FavButton(
+                            if (w.q) "بقائمة المشاهدة" else "للمشاهدة",
+                            { Graph.library.setWorkQueued(w.key, !w.q) },
+                            Modifier.focusKey(mem, "queue"),
+                            icon = if (w.q) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                        )
+                        FavButton(
+                            if (w.r > 0) "تقييمك ${w.r}" else "قيّمه",
+                            { rating = true },
+                            Modifier.focusKey(mem, "rate"),
+                            icon = Icons.Filled.Star,
+                        )
+                    }
+                    when (val s = play) {
+                        is PlayState.Found -> {
+                            Spacer(Modifier.height(12.dp))
+                            FavButton("المصادر والجودة", { nav.watchItem(s.item.key) }, Modifier.focusKey(mem, "sources"), icon = Icons.Filled.VideoLibrary)
+                        }
+                        PlayState.NotFound -> {
+                            Spacer(Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("ما لقيت مصدر لهالعمل في إضافاتك.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                                Spacer(Modifier.width(12.dp))
+                                FavButton("ابحث بالعنوان", { nav.watchSearch(w.t.ifEmpty { w.s }) }, Modifier.focusKey(mem, "search"), icon = Icons.Filled.Search)
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+            if (cast.isNotEmpty()) item(key = "cast") {
+                Shelf("الممثلات", cast, { it.id }) { p ->
+                    PerformerCard(
+                        p, { nav.performer(p.id) }, Modifier.focusKey(mem, "p:${p.id}"),
+                        subtitle = ageAt(p.birth, w.d)?.let { "عمرها فيه $it" },
+                    )
+                }
+            }
+            item(key = "space") { Spacer(Modifier.fillMaxWidth().size(1.dp)) }
+        }
+    }
+
+    if (rating) {
+        StarPickerDialog(
+            title = "تقييمك للعمل",
+            initial = w.r.toDouble(),
+            step = 1.0,
+            onDismiss = { rating = false },
+            onSave = { v -> Graph.library.rateWork(w.key, v.roundToInt()); rating = false },
+        )
+    }
+}
+
+/** Her age on the work's release date. */
+private fun ageAt(birth: String, workDate: String): Int? {
+    val b = Fmt.parse(birth) ?: return null
+    val d = Fmt.parse(workDate) ?: return null
+    val y = java.time.Period.between(b, d).years
+    return if (y in 18..80) y else null
+}

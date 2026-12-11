@@ -34,7 +34,7 @@ interface WatchStateRepo {
 }
 
 interface PairingRepo {
-    /** QR payload (JSON string of PairInfo) for the current server address; null until the server is up. */
+    /** Pairing data for the current server address; null until the server is up. Build the QR text with `Qr.payload(info)`. */
     val pairInfo: StateFlow<PairInfo?>
     val paired: StateFlow<Boolean>        // true after the first successful sync
     val status: StateFlow<SyncStatus>
@@ -48,6 +48,8 @@ interface PhotoRepo {
      * or null when not available (yet).
      */
     fun model(ref: String): Any?
+    /** Increases whenever synced photos are added/removed — screens re-resolve `model(ref)` when it changes. */
+    val revision: StateFlow<Int>
 }
 
 /** Very small service locator, filled in App.onCreate. */

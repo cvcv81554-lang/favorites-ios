@@ -1,0 +1,189 @@
+package com.favlib.tv.ui.screens
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.dp
+import com.favlib.tv.data.Performer
+import com.favlib.tv.data.Work
+import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.LibIndex
+import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.EmptyState
+import com.favlib.tv.ui.components.Fmt
+import com.favlib.tv.ui.components.InitialFocus
+import com.favlib.tv.ui.components.PerformerCard
+import com.favlib.tv.ui.components.ScreenTitle
+import com.favlib.tv.ui.components.Shelf
+import com.favlib.tv.ui.components.SkeletonShelf
+import com.favlib.tv.ui.components.WorkCard
+import com.favlib.tv.ui.components.focusKey
+import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.rememberDerived
+import com.favlib.tv.ui.rememberSnapshot
+
+private class LongAgo(val p: Performer, val label: String)
+private class CountryGroup(val country: String, val favCount: Int, val people: List<Performer>)
+
+private class DiscoverData(
+    val today: String,
+    val longAgo: List<LongAgo>,
+    val favUnseen: List<Work>,
+    val studios: List<Work>,
+    val studioCount: Int,
+    val countries: List<CountryGroup>,
+    val unrated: List<Performer>,
+) {
+    val isEmpty get() = longAgo.isEmpty() && favUnseen.isEmpty() && studios.isEmpty() && countries.isEmpty() && unrated.isEmpty()
+}
+
+/** Everything here comes from the library itself: no network, no guesses. */
+private fun computeDiscover(x: LibIndex): DiscoverData {
+    val s = x.snap
+    val cutoff = Fmt.daysAgo(60)
+
+    // Liked performers (fav or 3.5+) with something unseen, whom he hasn't watched for a while.
+    val longAgo = s.performers.asSequence()
+        .filter { it.fav || it.rating >= 3.5 }
+        .mapNotNull { p ->
+            val ws = x.worksOf(p.id)
+            if (ws.none { !it.seen && x.released(it) }) return@mapNotNull null
+            val last = ws.filter { it.seen }.maxOfOrNull { it.wd } ?: ""
+            if (last.isNotEmpty() && last > cutoff) return@mapNotNull null
+            p to last
+        }
+        .sortedWith(compareBy<Pair<Performer, String>> { it.second }.thenByDescending { it.first.rating })
+        .take(24)
+        .map { (p, last) ->
+            val months = if (last.isEmpty()) null else Fmt.monthsSince(last)
+            LongAgo(
+                p,
+                when {
+                    months == null -> "ما شفت لها شي"
+                    months < 1 -> "آخر مرة قبل أسابيع"
+                    else -> "آخر مرة قبل " + Fmt.count(months, "شهر", "شهرين", "شهور", "شهر")
+                },
+            )
+        }
+        .toList()
+
+    val favIds = s.performers.filter { it.fav }.mapTo(HashSet()) { it.id }
+    val favUnseen = s.works
+        .filter { !it.seen && x.released(it) && it.who.any { id -> id in favIds } }
+        .sortedWith(compareByDescending<Work> { x.bestRating(it) }.thenByDescending { it.date })
+        .take(30)
+
+    val followed = s.studios.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toHashSet()
+    val studios = if (followed.isEmpty()) emptyList() else s.works
+        .filter { x.released(it) && it.s.trim().lowercase() in followed }
+        .sortedWith(compareBy<Work> { it.seen }.thenByDescending { it.date })
+        .take(30)
+
+    // Countries most common among favourites -> other performers from there, best rated first.
+    val favs = s.performers.filter { it.fav && it.country.isNotBlank() }
+    val countries = favs.groupingBy { it.country.trim().uppercase() }.eachCount()
+        .entries.sortedByDescending { it.value }.take(3)
+        .mapNotNull { (code, n) ->
+            val people = s.performers
+                .filter { !it.fav && it.country.trim().uppercase() == code }
+                .sortedWith(compareByDescending<Performer> { it.rating }.thenByDescending { it.added })
+                .take(20)
+            if (people.isEmpty()) null else CountryGroup(Fmt.country(code), n, people)
+        }
+
+    val unrated = s.performers.filter { it.rating <= 0.0 }.sortedByDescending { it.added }.take(24)
+
+    return DiscoverData(x.today, longAgo, favUnseen, studios, followed.size, countries, unrated)
+}
+
+@Composable
+fun DiscoverScreen(nav: AppNav) {
+    val snap by rememberSnapshot()
+    val data by rememberDerived(snap) { computeDiscover(it) }
+    val mem = rememberFocusMemory()
+    val none = remember { FocusRequester() }
+    val first = remember { FocusRequester() }
+    val d = data
+    // First card of the first shelf gets the initial focus.
+    val firstKey = d?.let {
+        when {
+            it.longAgo.isNotEmpty() -> "la:${it.longAgo[0].p.id}"
+            it.favUnseen.isNotEmpty() -> "fu:${it.favUnseen[0].key}"
+            it.studios.isNotEmpty() -> "st:${it.studios[0].key}"
+            it.countries.isNotEmpty() -> "c:${it.countries[0].country}:${it.countries[0].people[0].id}"
+            it.unrated.isNotEmpty() -> "ur:${it.unrated[0].id}"
+            else -> null
+        }
+    }
+    InitialFocus(mem, if (d != null && d.isEmpty) none else first, ready = d != null)
+    val perfMod = { key: String ->
+        Modifier.focusKey(mem, key).then(if (key == firstKey) Modifier.focusRequester(first) else Modifier)
+    }
+
+    if (d != null && d.isEmpty) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState(
+                Icons.Filled.Explore, "ما فيه شي نقترحه للحين",
+                "علّم مفضلاتك وقيّم ممثلاتك من جوالك أو من ملفاتهن هنا، والاقتراحات تطلع من مكتبتك.",
+                actionLabel = "افتح المكتبة", onAction = { nav.library() }, actionFocus = none,
+            )
+        }
+        return
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+        item(key = "title") { ScreenTitle("اكتشف", subtitle = "من مكتبتك") }
+        if (d == null) {
+            item(key = "sk") { SkeletonShelf(Dims.perfW, Dims.perfW * 1.5f) }
+        } else {
+            discoverShelves(d, nav, perfMod)
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.discoverShelves(
+    d: DiscoverData,
+    nav: AppNav,
+    perfMod: (String) -> Modifier,
+) {
+    if (d.longAgo.isNotEmpty()) item(key = "longAgo") {
+        Shelf("ممثلات ما شفت لهن من زمان", d.longAgo, { it.p.id }, subtitle = "عندهن أعمال ما شفتها") { a ->
+            PerformerCard(a.p, { nav.performer(a.p.id) }, perfMod("la:${a.p.id}"), subtitle = a.label)
+        }
+    }
+    if (d.favUnseen.isNotEmpty()) item(key = "favUnseen") {
+        Shelf("أعمال عالية لمفضلاتك ما شفتها", d.favUnseen, { it.key }) { w ->
+            WorkCard(w, { nav.work(w.key) }, perfMod("fu:${w.key}"), today = d.today)
+        }
+    }
+    if (d.studios.isNotEmpty()) item(key = "studios") {
+        Shelf("من استديوهات تتابعها", d.studios, { it.key }, subtitle = "${d.studioCount} استديو") { w ->
+            WorkCard(w, { nav.work(w.key) }, perfMod("st:${w.key}"), today = d.today)
+        }
+    }
+    for (g in d.countries) {
+        item(key = "c:${g.country}") {
+            Shelf(
+                "من ${g.country}", g.people, { it.id },
+                subtitle = "نفس بلد " + Fmt.count(g.favCount.toLong(), "مفضلة وحدة", "مفضلتين", "من مفضلاتك", "من مفضلاتك"),
+            ) { p ->
+                PerformerCard(p, { nav.performer(p.id) }, perfMod("c:${g.country}:${p.id}"))
+            }
+        }
+    }
+    if (d.unrated.isNotEmpty()) item(key = "unrated") {
+        Shelf("ما قيّمتها للحين", d.unrated, { it.id }, subtitle = "الأحدث إضافة") { p ->
+            PerformerCard(p, { nav.performer(p.id) }, perfMod("ur:${p.id}"), subtitle = Fmt.country(p.country).ifEmpty { null })
+        }
+    }
+}

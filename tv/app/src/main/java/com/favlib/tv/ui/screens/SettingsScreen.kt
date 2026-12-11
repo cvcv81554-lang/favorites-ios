@@ -1,0 +1,308 @@
+@file:OptIn(ExperimentalTvMaterial3Api::class)
+
+package com.favlib.tv.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import com.favlib.tv.BuildConfig
+import com.favlib.tv.data.Graph
+import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.Fmt
+import com.favlib.tv.ui.components.InitialFocus
+import com.favlib.tv.ui.components.QrCode
+import com.favlib.tv.ui.components.ScreenTitle
+import com.favlib.tv.ui.components.bringIntoViewOnFocus
+import com.favlib.tv.ui.components.focusKey
+import com.favlib.tv.ui.components.pairPayload
+import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.tryFocus
+import com.favlib.tv.ui.lock.PinSetupDialog
+import com.favlib.tv.ui.lock.PinStore
+import com.favlib.tv.ui.lock.PinVerifyDialog
+import com.favlib.tv.ui.rememberSnapshot
+import com.favlib.tv.ui.settings.UpdateState
+import com.favlib.tv.ui.settings.Updater
+import com.favlib.tv.ui.theme.Fav
+import kotlinx.coroutines.launch
+
+private enum class PinFlow { None, Set, Change, Clear }
+
+@Composable
+fun SettingsScreen(nav: AppNav) {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val info by Graph.pairing.pairInfo.collectAsState()
+    val paired by Graph.pairing.paired.collectAsState()
+    val status by Graph.pairing.status.collectAsState()
+    val prefs by Graph.watch.prefs.collectAsState()
+    val addons by Graph.watch.addons.collectAsState()
+    val rdKey by Graph.watch.rdKey.collectAsState()
+    val snap by rememberSnapshot()
+    val update by Updater.state.collectAsState()
+    val pins = remember { PinStore(app) }
+    var pinSet by remember { mutableStateOf(pins.isSet()) }
+    var pinFlow by remember { mutableStateOf(PinFlow.None) }
+    var confirmUnpair by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val mem = rememberFocusMemory()
+    val first = remember { FocusRequester() }
+    InitialFocus(mem, first)
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+        item(key = "title") { ScreenTitle("الإعدادات") }
+
+        item(key = "pair") {
+            Section("الربط بالجوال") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val i = info
+                    if (i != null) QrCode(pairPayload(i), 168.dp)
+                    else Box(Modifier.size(168.dp).background(Fav.surface2, RoundedCornerShape(14.dp)))
+                    Spacer(Modifier.width(22.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (paired) "مربوط${if (status.phoneName.isNotEmpty()) " بـ ${status.phoneName}" else ""}" else "مو مربوط",
+                            style = MaterialTheme.typography.titleLarge, color = Fav.text,
+                        )
+                        Text("آخر مزامنة: ${Fmt.ago(status.lastSync)}", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                        if (i != null) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text("${i.n} · ${i.h}:${i.p}", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        SyncLine(status)
+                        Spacer(Modifier.height(8.dp))
+                        Text("للربط من جوال ثاني: المزيد ← ربط التلفزيون ← صوّر الرمز.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                        Spacer(Modifier.height(12.dp))
+                        FavButton(
+                            "إلغاء الربط", { confirmUnpair = true },
+                            Modifier.focusRequester(first).focusKey(mem, "unpair"),
+                            icon = Icons.Filled.LinkOff,
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "library") {
+            Section("المكتبة") {
+                Fact("الممثلات", "${snap.performers.size}")
+                Fact("الأعمال", "${snap.works.size}")
+                Fact("استديوهات تتابعها", "${snap.studios.size}")
+                Fact("نسخة المكتبة", if (snap.generatedAt > 0) Fmt.ago(snap.generatedAt) else "ما وصلت")
+                Fact("صور باقية", if (status.photosPending > 0) "${status.photosPending}" else "ولا وحدة")
+                Spacer(Modifier.height(6.dp))
+                Text("التعديلات هنا (مفضلة، تقييم، شفته) توصل للجوال في المزامنة الجاية.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+            }
+        }
+
+        item(key = "watch") {
+            Section("المشاهدة", note = "تتغير من الجوال", focusable = true, modifier = Modifier.focusKey(mem, "watch")) {
+                Fact("أعلى جودة", when { prefs.maxres >= 2160 -> "4K"; prefs.maxres > 0 -> "${prefs.maxres}p"; else -> "بلا حد" })
+                Fact("أقصى حجم", if (prefs.maxgb > 0) "${prefs.maxgb} GB" else "بلا حد")
+                Fact("المخزّن فقط", if (prefs.cached) "نعم" else "لا")
+                Fact("التالي تلقائيًا", if (prefs.autonext) "نعم" else "لا")
+                Fact("الإضافات", "${addons.count { it.on }} مفعّلة من ${addons.size}")
+                Fact("Real-Debrid", if (rdKey.isNotEmpty()) "مضبوط" else "مو مضبوط")
+            }
+        }
+
+        item(key = "lock") {
+            Section("قفل التطبيق") {
+                Text(
+                    if (pinSet) "مقفل برمز من 4 أرقام. يطلبه كل ما فتحت التطبيق." else "بدون قفل. تقدر تحط رمز يطلبه كل ما فتحت التطبيق.",
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (pinSet) {
+                        FavButton("غيّر الرمز", { pinFlow = PinFlow.Change }, Modifier.focusKey(mem, "pinChange"), icon = Icons.Filled.Lock)
+                        FavButton("شيل القفل", { pinFlow = PinFlow.Clear }, Modifier.focusKey(mem, "pinClear"), icon = Icons.Filled.LockOpen)
+                    } else {
+                        FavButton("حط رمز", { pinFlow = PinFlow.Set }, Modifier.focusKey(mem, "pinSet"), icon = Icons.Filled.Lock)
+                    }
+                }
+            }
+        }
+
+        item(key = "app") {
+            Section("التطبيق") {
+                Fact("الإصدار", BuildConfig.VERSION_NAME)
+                Spacer(Modifier.height(8.dp))
+                UpdateRow(update, Modifier.focusKey(mem, "update"),
+                    onCheck = { scope.launch { Updater.check() } },
+                    onDownload = { v, url -> scope.launch { Updater.download(app, v, url) } },
+                    onInstall = { f -> Updater.install(context, f) },
+                )
+            }
+        }
+    }
+
+    if (confirmUnpair) {
+        ConfirmDialog(
+            title = "إلغاء الربط؟",
+            body = "الجوال الحالي يوقف يزامن، ولازم تصوّر الرمز الجديد من جديد. مكتبتك على التلفزيون تبقى.",
+            confirm = "ألغِ الربط",
+            onConfirm = { Graph.pairing.unpair(); confirmUnpair = false },
+            onDismiss = { confirmUnpair = false },
+        )
+    }
+    when (pinFlow) {
+        PinFlow.Set -> PinSetupDialog(onDismiss = { pinFlow = PinFlow.None }) { pin -> pins.set(pin); pinSet = true; pinFlow = PinFlow.None }
+        PinFlow.Change -> PinVerifyDialog(pins, "دخّل الرمز الحالي", onDismiss = { pinFlow = PinFlow.None }) { pinFlow = PinFlow.Set }
+        PinFlow.Clear -> PinVerifyDialog(pins, "دخّل الرمز عشان تشيل القفل", onDismiss = { pinFlow = PinFlow.None }) {
+            pins.clear(); pinSet = false; pinFlow = PinFlow.None
+        }
+        PinFlow.None -> Unit
+    }
+}
+
+@Composable
+private fun UpdateRow(
+    state: UpdateState,
+    modifier: Modifier,
+    onCheck: () -> Unit,
+    onDownload: (Int, String) -> Unit,
+    onInstall: (java.io.File) -> Unit,
+) {
+    val (line, color) = when (state) {
+        UpdateState.Idle -> "" to Fav.muted
+        UpdateState.Checking -> "يتحقق…" to Fav.muted
+        UpdateState.UpToDate -> "عندك آخر إصدار" to Fav.ok
+        is UpdateState.Available -> "فيه إصدار جديد 1.0.${state.version}" + (if (state.size > 0) " · ${state.size / (1024 * 1024)} MB" else "") to Fav.text
+        is UpdateState.Downloading -> "يحمّل… ${(state.progress * 100).toInt()}%" to Fav.text
+        is UpdateState.Ready -> "جاهز للتثبيت: 1.0.${state.version}" to Fav.text
+        is UpdateState.Error -> state.message to Fav.rose
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        when (state) {
+            is UpdateState.Available -> FavButton("حمّل وثبّت", { onDownload(state.version, state.url) }, modifier, icon = Icons.Filled.SystemUpdate, primary = true)
+            is UpdateState.Ready -> FavButton("ثبّت", { onInstall(state.file) }, modifier, icon = Icons.Filled.SystemUpdate, primary = true)
+            is UpdateState.Downloading, UpdateState.Checking -> FavButton("تحقق من تحديث", {}, modifier, icon = Icons.Filled.SystemUpdate, enabled = false)
+            else -> FavButton("تحقق من تحديث", onCheck, modifier, icon = Icons.Filled.SystemUpdate)
+        }
+        if (line.isNotEmpty()) {
+            Spacer(Modifier.width(14.dp))
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = color)
+        }
+    }
+    if (state is UpdateState.Downloading) {
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.width(320.dp).height(6.dp).background(Fav.surface2, RoundedCornerShape(3.dp))) {
+            Box(Modifier.fillMaxWidth(state.progress.coerceIn(0.02f, 1f)).height(6.dp).background(Fav.text.copy(alpha = 0.8f), RoundedCornerShape(3.dp)))
+        }
+    }
+}
+
+/** A titled settings block. When [focusable], the whole block takes focus (read-only info that must still scroll). */
+@Composable
+private fun Section(
+    title: String,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+    focusable: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 18.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = Fav.text)
+            if (note != null) {
+                Spacer(Modifier.width(10.dp))
+                Text(note, style = MaterialTheme.typography.bodySmall, color = Fav.muted, modifier = Modifier.padding(bottom = 3.dp))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        val shape = RoundedCornerShape(12.dp)
+        if (focusable) {
+            Surface(
+                onClick = {},
+                modifier = modifier.fillMaxWidth(),
+                shape = ClickableSurfaceDefaults.shape(shape),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = Fav.surface, contentColor = Fav.text,
+                    focusedContainerColor = Fav.surface, focusedContentColor = Fav.text,
+                    pressedContainerColor = Fav.surface, pressedContentColor = Fav.text,
+                ),
+                border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Fav.gold), shape = shape)),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+            ) { Column(Modifier.padding(16.dp), content = content) }
+        } else {
+            Column(modifier.fillMaxWidth().background(Fav.surface, shape).padding(16.dp), content = content)
+        }
+    }
+}
+
+@Composable
+private fun Fact(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.width(180.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = Fav.text)
+    }
+}
+
+@Composable
+private fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val back = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.width(440.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = Fav.text)
+            Spacer(Modifier.height(8.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Safe choice gets focus first.
+                FavButton("رجوع", onDismiss, Modifier.focusRequester(back))
+                FavButton(confirm, onConfirm)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { withFrameNanos { }; back.tryFocus() }
+}
