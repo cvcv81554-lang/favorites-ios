@@ -11,11 +11,11 @@ object DemoData {
     private val studios = listOf("Studio North", "Velvet Films", "Atelier X", "Blue Room", "Lumen")
     /** Public sample videos (Google's test bucket) — neutral trailers for screenshots. */
     private val samples = listOf(
-        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
-        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
-        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
+        "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+        "https://www.w3schools.com/html/mov_bbb.mp4",
+        "https://samplelib.com/lib/preview/mp4/sample-5s.mp4",
+        "https://samplelib.com/lib/preview/mp4/sample-10s.mp4",
+        "https://www.w3schools.com/html/movie.mp4",
     )
 
     fun snapshot(nowMs: Long = System.currentTimeMillis()): LibrarySnapshot {
