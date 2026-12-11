@@ -47,6 +47,11 @@ jobs:
           gradle --no-daemon assembleRelease 2>&1 | tee ../tv-build.log
           cp app/build/outputs/apk/release/app-release.apk ../FavoritesTV.apk
       - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tv-apk
+          path: FavoritesTV.apk
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: tv-${{ github.run_number }}
@@ -64,3 +69,43 @@ jobs:
           gh release view tv-latest >/dev/null 2>&1 || gh release create tv-latest --title "Favorites TV" --notes "APK لشاشات أندرويد TV" --latest=false
           gh release upload tv-latest FavoritesTV.apk --clobber
           gh release edit tv-latest --title "Favorites TV 1.0.${TV_BUILD_NUMBER}" --notes "المفضلة TV — النسخة 1.0.${TV_BUILD_NUMBER}" --latest=false
+
+  # لقطات شاشة من محاكي أندرويد TV ببيانات تجريبية محايدة — للمراجعة (تُنشر في Release تجريبي «tv-ci»).
+  shots:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: tv-apk }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Screenshots on Android TV emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r FavoritesTV.apk
+            mkdir -p shots
+            adb shell am start -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity ; sleep 12 ; adb exec-out screencap -p > shots/00-welcome.png
+            adb shell am force-stop com.favlib.favoritestv
+            for r in home library works watch discover news stats settings performer/demo-p0 work/demo-w1 ; do n=$(echo $r | tr '/' '-'); adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "$r" ; sleep 14 ; adb exec-out screencap -p > shots/$n.png ; done
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true ; sleep 10 ; adb shell input keyevent 22 ; sleep 1 ; adb shell input keyevent 20 ; sleep 2 ; adb exec-out screencap -p > shots/focus-move.png
+            adb shell input keyevent 21 ; adb shell input keyevent 21 ; adb shell input keyevent 21 ; sleep 2 ; adb exec-out screencap -p > shots/rail.png
+            adb logcat -d -s AndroidRuntime:E FavSync:* > shots/logcat.txt || true
+      - name: Publish screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd shots 2>/dev/null || exit 0
+          zip -q ../tv-shots.zip * && cd ..
+          gh release view tv-ci -R ${{ github.repository }} >/dev/null 2>&1 || gh release create tv-ci -R ${{ github.repository }} --prerelease --title "TV CI" --notes "لقطات محاكي التلفزيون (بيانات تجريبية)"
+          gh release upload tv-ci tv-shots.zip -R ${{ github.repository }} --clobber

@@ -68,6 +68,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.R
+import com.favlib.tv.data.DemoLaunch
 import com.favlib.tv.data.Graph
 import com.favlib.tv.player.PlayRequest
 import com.favlib.tv.player.PlayerScreen
@@ -182,7 +183,7 @@ private fun Gate() {
     val snapState = rememberSnapshot()
     val hasLibrary = snapState.value.performers.isNotEmpty()
     var browseAnyway by rememberSaveable { mutableStateOf(false) }
-    if ((paired && hasLibrary) || (browseAnyway && hasLibrary)) {
+    if ((paired && hasLibrary) || ((browseAnyway || DemoLaunch.active) && hasLibrary)) {
         MainShell()
     } else {
         WelcomeScreen(hasLibrary = hasLibrary, onBrowse = { browseAnyway = true })
@@ -224,7 +225,11 @@ private fun MainShell() {
             popEnterTransition = { fadeIn(fast) },
             popExitTransition = { fadeOut(fast) },
         ) {
-            composable(Routes.HOME) { HomeScreen(nav) }
+            composable(Routes.HOME) {
+                HomeScreen(nav)
+                // CI screenshots: jump to the requested screen once.
+                LaunchedEffect(Unit) { DemoLaunch.route?.let { r -> DemoLaunch.route = null; runCatching { nc.navigate(r) } } }
+            }
             composable(
                 "${Routes.LIBRARY}?filter={filter}",
                 arguments = listOf(navArgument("filter") { type = NavType.IntType; defaultValue = -1 }),
