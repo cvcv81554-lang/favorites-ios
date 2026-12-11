@@ -179,6 +179,9 @@ object RealDebrid {
         }
     }
 
+    /** True when this session already has an RD torrent for [hash] (resolve will not add a new one). */
+    fun hasJob(hash: String): Boolean = jobs.containsKey(hash)
+
     /** Removes a torrent this app added. */
     suspend fun delete(hash: String) {
         val id = jobs.remove(hash) ?: return

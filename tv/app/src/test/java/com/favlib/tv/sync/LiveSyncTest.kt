@@ -35,6 +35,37 @@ class LiveSyncTest {
     }
 
     @Test
+    fun onlyNewerOrMissingMarksGoBack() {
+        val sent = mapOf(
+            "same" to ClipMark(like = true, updated = 10),
+            "older" to ClipMark(like = true, updated = 10),
+            "newerOnPhone" to ClipMark(save = true, updated = 50),
+        )
+        val tv = mapOf(
+            "older" to ClipMark(like = false, updated = 20),
+            "tvOnly" to ClipMark(seen = 7, updated = 5),
+        )
+        val merged = Merge.clipMarks(tv, sent)
+        val back = com.favlib.tv.clips.ClipMarks.newerThan(merged, sent)
+        assertEquals(setOf("older", "tvOnly"), back.keys)
+        assertFalse(back.getValue("older").like)
+    }
+
+    @Test
+    fun marksCapMatchesThePhone() {
+        assertEquals(1500, com.favlib.tv.clips.ClipMarks.MAX)
+    }
+
+    @Test
+    fun changeCounterStartsAtProcessTime() {
+        // a restarted TV never lands on a `since` the phone kept from the previous process
+        assertTrue(com.favlib.tv.data.RemoteBus.changed.value > 1_600_000_000_000L)
+        val before = com.favlib.tv.data.RemoteBus.changed.value
+        com.favlib.tv.data.RemoteBus.touch()
+        assertTrue(com.favlib.tv.data.RemoteBus.changed.value > before)
+    }
+
+    @Test
     fun clipMarksTieKeepsLocal() {
         val m = Merge.clipMarks(mapOf("a" to ClipMark(like = true, updated = 5)), mapOf("a" to ClipMark(like = false, updated = 5)))
         assertTrue(m.getValue("a").like)

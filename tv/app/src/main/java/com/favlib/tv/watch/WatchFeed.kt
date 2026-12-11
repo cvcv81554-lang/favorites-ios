@@ -196,7 +196,6 @@ object WatchFeed {
         LinkMemory.attach(ctx)
         Prefetch.attach(ctx)
         WatchLocalPrefs.attach(ctx)
-        runCatching { com.favlib.tv.tvhome.WatchNextPublisher.start(ctx) }
         if (dir != null) { start(); return }
         val d = File(ctx.applicationContext.filesDir, "watch")
         val first = synchronized(this) {

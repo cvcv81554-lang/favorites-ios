@@ -20,8 +20,9 @@ object LiveWait {
     const val MAX_WAITERS = 2
 
     /**
-     * Something new for the phone? The counter moved past `since`, or `since` is ahead of the counter
-     * (the TV process restarted and the counter began again at 0) — then the phone should resync too.
+     * Something new for the phone? The counter moved past `since`, or differs from it in any other way
+     * (the TV process restarted: the counter began again at that process's start time in ms) — then the
+     * phone should resync too.
      */
     fun pending(since: Long, change: Long): Boolean = change != since
 

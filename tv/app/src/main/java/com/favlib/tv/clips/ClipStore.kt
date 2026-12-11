@@ -18,7 +18,10 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import java.io.File
 
-/** clips.json: what the phone sent last (newest first) and its `rev` hash (returned as `clipsRev` in /v1/hello). */
+/**
+ * clips.json: what the phone sent last (newest first). `rev` is kept only so older files still read; the
+ * one source of truth for the phone's clips rev (`clipsRev` in /v1/hello) is SyncHandler's clips_rev.txt.
+ */
 @Serializable
 data class PhoneClipsFile(val rev: String = "", val clips: List<Clip> = emptyList())
 
@@ -38,28 +41,18 @@ class ClipStore(context: Context) : ClipRepo {
     private val stored: PhoneClipsFile = clipsFile.read() ?: PhoneClipsFile()
     private val _phone = MutableStateFlow(sanitize(stored.clips))
     private val _marks = MutableStateFlow(marksFile.read() ?: emptyMap())
-    @Volatile private var _rev: String = stored.rev
 
     override val phoneClips: StateFlow<List<Clip>> = _phone.asStateFlow()
     override val marks: StateFlow<Map<String, ClipMark>> = _marks.asStateFlow()
 
-    /** The phone's hash of the last clip list received ("" = none yet). */
-    val rev: String get() = _rev
-
     private val clipsSaver = DebouncedSaver(scope, 500, "clips.json") {
-        clipsFile.write(PhoneClipsFile(_rev, _phone.value))
+        clipsFile.write(PhoneClipsFile(clips = _phone.value))
     }
     private val marksSaver = DebouncedSaver(scope, 800, "clipmarks.json") { marksFile.write(_marks.value) }
 
-    override fun replaceFromPhone(clips: List<Clip>) = replaceFromPhone(clips, _rev)
-
-    /** Same as [replaceFromPhone], also remembering the phone's `rev` hash. */
-    fun replaceFromPhone(clips: List<Clip>, rev: String) {
+    override fun replaceFromPhone(clips: List<Clip>) {
         val clean = sanitize(clips)
-        synchronized(lock) {
-            _rev = rev
-            _phone.value = clean
-        }
+        synchronized(lock) { _phone.value = clean }
         clipsSaver.schedule()
     }
 

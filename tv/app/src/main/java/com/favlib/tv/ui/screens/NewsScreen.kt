@@ -42,6 +42,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -193,7 +197,7 @@ private fun NewsRow(item: NewsItem, hits: List<Performer>, modifier: Modifier, o
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.title, style = newsStyle(MaterialTheme.typography.titleMedium), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(sourceLine(item), style = MaterialTheme.typography.bodySmall, color = Fav.muted)
@@ -208,6 +212,17 @@ private fun NewsRow(item: NewsItem, hits: List<Performer>, modifier: Modifier, o
     }
 }
 
+/**
+ * News comes in English or Arabic. The paragraph direction follows the text itself (an English summary is laid
+ * out LTR, so a sentence never ends with ".word" at the line start), while every line keeps the screen's
+ * start edge (right in the RTL app) so the column stays aligned.
+ */
+@Composable
+private fun newsStyle(base: TextStyle): TextStyle {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return base.copy(textDirection = TextDirection.Content, textAlign = if (rtl) TextAlign.Right else TextAlign.Left)
+}
+
 /** End-side panel: the focused story with a QR so he can open it on the phone. */
 @Composable
 private fun NewsDetail(item: NewsItem, hits: List<Performer>, nav: AppNav) {
@@ -217,10 +232,10 @@ private fun NewsDetail(item: NewsItem, hits: List<Performer>, nav: AppNav) {
     ) {
         Text(sourceLine(item), style = MaterialTheme.typography.labelMedium, color = Fav.muted)
         Spacer(Modifier.height(4.dp))
-        Text(item.title, style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(item.title, style = newsStyle(MaterialTheme.typography.titleMedium), color = Fav.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (item.summary.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
-            Text(item.summary, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Text(item.summary, style = newsStyle(MaterialTheme.typography.bodySmall), color = Fav.muted, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -247,11 +262,11 @@ private fun NewsReader(item: NewsItem, hits: List<Performer>, onPerformer: (Stri
             Column(Modifier.weight(1f)) {
                 Text(sourceLine(item), style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
                 Spacer(Modifier.height(6.dp))
-                Text(item.title, style = MaterialTheme.typography.headlineSmall, color = Fav.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(item.title, style = newsStyle(MaterialTheme.typography.headlineSmall), color = Fav.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (item.summary.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     // The feed keeps up to 500 chars: about 8 lines here; the cap only guards the 540 dp height.
-                    Text(item.summary, style = MaterialTheme.typography.bodyMedium, color = Fav.text.copy(alpha = 0.88f), maxLines = 9, overflow = TextOverflow.Ellipsis)
+                    Text(item.summary, style = newsStyle(MaterialTheme.typography.bodyMedium), color = Fav.text.copy(alpha = 0.88f), maxLines = 9, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

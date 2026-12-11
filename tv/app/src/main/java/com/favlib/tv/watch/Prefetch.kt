@@ -2,6 +2,7 @@ package com.favlib.tv.watch
 
 import android.content.Context
 import android.net.ConnectivityManager
+import com.favlib.tv.data.RemoteBus
 import com.favlib.tv.data.WatchItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,9 +21,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Instant start: when a card or item page stays focused ~600 ms, the best stream is resolved in the background
+ * Instant start: when an item page stays open ~600 ms, the best stream is resolved in the background
  * (add-on streams, then Real-Debrid unrestrict of the top cached torrent) and the ready URL is kept ~10 min.
+ * Item page only (never from row cards: scrolling would add a torrent per card to the RD account).
  * One prefetch at a time; a new focus cancels the previous one. Never runs without Real-Debrid or on a metered network.
+ * A ready link that expires (or is evicted) without being played has its torrent removed from RD again,
+ * when the prefetch was what added it.
  * Nothing here is logged (RD links and add-on URLs are secrets).
  */
 object Prefetch {
@@ -37,7 +41,13 @@ object Prefetch {
         val bytes: Long,
         val sig: LinkSig,
         val at: Long,
-    )
+        /** Torrent hash, and whether this prefetch added it to the RD account (then it is removed if unused). */
+        val hash: String = "",
+        val added: Boolean = false,
+    ) {
+        /** Handed to the player at least once: its torrent is never removed here. */
+        @Volatile var used: Boolean = false
+    }
 
     private const val DWELL_MS = 600L
     private const val TTL_MS = 10 * 60_000L
@@ -103,6 +113,7 @@ object Prefetch {
         val hash = top.hash ?: return@withPermit
         // only links the add-on marks as ready on the debrid: an uncached one would start a download
         if (!top.cached) return@withPermit
+        val added = !RealDebrid.hasJob(hash)
         // not cancelled half-way: a magnet added to the account is always followed through (or removed by RD.resolve)
         val r = withContext(NonCancellable) {
             withTimeoutOrNull(15_000L) { RealDebrid.resolve(hash, top.filename, keepIfDownloading = false) }
@@ -114,20 +125,33 @@ object Prefetch {
             ready[item.key] = Ready(
                 itemKey = item.key, streamId = top.id, url = r.url, headers = top.headers, addon = top.addon,
                 label = label, filename = r.filename.ifEmpty { top.filename }, bytes = if (r.size > 0) r.size else top.bytes,
-                sig = LinkSig.of(top), at = System.currentTimeMillis(),
+                sig = LinkSig.of(top), at = System.currentTimeMillis(), hash = hash, added = added,
             )
             publish()
+            // expire on time even if nothing asks for it again (frees the RD torrent when unused)
+            scope.launch { delay(TTL_MS + 1_000L); fresh(item.key) }
         }
+    }
+
+    /** An entry left the cache: remove its torrent when this prefetch added it and it was never played. */
+    private fun dropped(r: Ready) {
+        if (!r.added || r.used || r.hash.isEmpty()) return
+        // the player may have resolved the same torrent itself (play pressed before the prefetch finished)
+        if (RemoteBus.nowPlaying.value?.item?.key == r.itemKey) return
+        scope.launch { withContext(NonCancellable) { RealDebrid.delete(r.hash) } }
     }
 
     private fun fresh(key: String): Ready? {
         val r = ready[key] ?: return null
-        if (System.currentTimeMillis() - r.at >= TTL_MS) { ready.remove(key); publish(); return null }
+        if (System.currentTimeMillis() - r.at >= TTL_MS) {
+            if (ready.remove(key, r)) { publish(); dropped(r) }
+            return null
+        }
         return r
     }
 
     /** The ready link for an item (kept for its 10 minutes, so a replay starts fast too). */
-    fun take(itemKey: String): Ready? = fresh(itemKey)
+    fun take(itemKey: String): Ready? = fresh(itemKey)?.also { it.used = true }
 
     /** The ready link did not play: forget it. */
     fun invalidate(itemKey: String) {
@@ -136,10 +160,12 @@ object Prefetch {
 
     private fun prune() {
         val t = System.currentTimeMillis()
-        ready.entries.removeAll { t - it.value.at >= TTL_MS }
+        for ((k, r) in ready.entries.toList()) {
+            if (t - r.at >= TTL_MS && ready.remove(k, r)) dropped(r)
+        }
         while (ready.size >= MAX) {
-            val oldest = ready.entries.minByOrNull { it.value.at }?.key ?: break
-            ready.remove(oldest)
+            val oldest = ready.entries.minByOrNull { it.value.at } ?: break
+            if (ready.remove(oldest.key, oldest.value)) dropped(oldest.value)
         }
     }
 

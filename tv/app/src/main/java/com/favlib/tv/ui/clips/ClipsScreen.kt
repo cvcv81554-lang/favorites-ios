@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.clips
 
+import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -48,9 +50,12 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.runtime.Composable
@@ -63,6 +68,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,7 +90,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -114,16 +120,17 @@ import com.favlib.tv.data.Performer
 import com.favlib.tv.data.Work
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.EmptyState
+import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.LocalPhotoEpoch
 import com.favlib.tv.ui.components.enterAt
-import com.favlib.tv.ui.components.initials
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -187,12 +194,6 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-    }
-
-    val hostView = LocalView.current
-    DisposableEffect(Unit) {
-        hostView.keepScreenOn = true
-        onDispose { hostView.keepScreenOn = false }
     }
 
     // Build the feed: on open and on tab change; a later sync only fills an empty feed (no reshuffle under the viewer).
@@ -263,20 +264,27 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
     var tabsHas by remember { mutableStateOf(false) }
     val overlay = panelHas || tabsHas
     val overlayNow by rememberUpdatedState(overlay)
-    var infoVisible by remember { mutableStateOf(true) }
-    var inputTick by remember { mutableIntStateOf(0) }
     var panelAsk by remember { mutableIntStateOf(0) }
+    var moreOpen by remember { mutableStateOf(false) }
+    val moreFocus = remember { FocusRequester() }
+    var retrying by remember { mutableStateOf(false) }
+    val showHints = remember { ClipHints.thisRun(ctx) }
+    var hintOn by remember { mutableStateOf(showHints) }
     var heartTick by remember { mutableIntStateOf(0) }
     var seekFlash by remember { mutableStateOf("") }
     var seekTick by remember { mutableIntStateOf(0) }
     var okDown by remember { mutableStateOf(false) }
     var okLong by remember { mutableStateOf(false) }
 
-    fun poke() { infoVisible = true; inputTick++ }
-
-    LaunchedEffect(inputTick) {
-        delay(3_000)
-        infoVisible = false
+    // the key hints: only in the first sessions, for a few seconds once the first clip plays
+    LaunchedEffect(Unit) {
+        if (!hintOn) return@LaunchedEffect
+        snapshotFlow { controller.feed.isNotEmpty() && !controller.allFailed && controller.firstFrame }.first { it }
+        delay(6_000)
+        hintOn = false
+    }
+    LaunchedEffect(retrying) {
+        if (retrying) { delay(1_500); retrying = false }
     }
     LaunchedEffect(seekTick) {
         if (seekFlash.isNotEmpty()) { delay(900); seekFlash = "" }
@@ -296,7 +304,9 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
             if (!overlayNow) rootFocus.tryFocus()
         }
     }
-    val panelVisible = hasFeed && (infoVisible || controller.userPaused || overlay)
+    // While playing only the clip info and its progress show; the side panel and the tabs come with a pause.
+    val panelVisible = hasFeed && (controller.userPaused || overlay)
+    LaunchedEffect(panelVisible, controller.current?.id) { if (!panelVisible) moreOpen = false }
 
     fun like() {
         if (controller.toggleLike()) heartTick++ else controller.toast = "شلت الإعجاب"
@@ -308,13 +318,17 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
     }
 
     fun backToVideo() {
+        moreOpen = false
         rootFocus.tryFocus()
         controller.resume()
-        poke()
     }
 
     BackHandler {
-        if (overlay && hasFeed) backToVideo() else nav.back()
+        when {
+            moreOpen -> { moreOpen = false; moreFocus.tryFocus() }
+            overlay && hasFeed -> backToVideo()
+            else -> nav.back()
+        }
     }
 
     val onKey: (KeyEvent) -> Boolean = handler@{ ev ->
@@ -332,33 +346,29 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                     if (okDown && !okLong) togglePause()
                     okDown = false
                 }
-                poke()
                 true
             }
             AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                if (down && ne.repeatCount == 0) { controller.go(-1); poke() }
+                if (down && ne.repeatCount == 0) { controller.go(-1) }
                 true
             }
             AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> {
-                if (down && ne.repeatCount == 0) { controller.go(1); poke() }
+                if (down && ne.repeatCount == 0) { controller.go(1) }
                 true
             }
             AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
-                if (down) { controller.seekBy(-5_000); seekFlash = "−5 ث"; seekTick++; poke() }
+                if (down) { controller.seekBy(-5_000); seekFlash = "−5 ث"; seekTick++ }
                 true
             }
             AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                if (down) { controller.seekBy(5_000); seekFlash = "+5 ث"; seekTick++; poke() }
+                if (down) { controller.seekBy(5_000); seekFlash = "+5 ث"; seekTick++ }
                 true
             }
             AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                if (down) { controller.togglePause(); poke() }
+                if (down) togglePause()
                 true
             }
-            else -> {
-                if (down) poke()
-                false
-            }
+            else -> false
         }
     }
 
@@ -367,7 +377,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(if (hasFeed) Color.Black else Fav.bg)
             .onPreviewKeyEvent(onKey)
             .focusRequester(rootFocus)
             .focusable(),
@@ -402,6 +412,8 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                         TextureView(c).apply {
                             isFocusable = false
                             isFocusableInTouchMode = false
+                            // the screen stays on while this video view is shown (no shared window flag)
+                            keepScreenOn = true
                             controller.attach(this)
                         }
                     },
@@ -445,7 +457,10 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                     mark = mark,
                     work = work,
                     people = people,
-                    labels = overlay,
+                    labels = panelHas && !moreOpen,
+                    moreOpen = moreOpen,
+                    onMore = { moreOpen = !moreOpen },
+                    moreFocus = moreFocus,
                     playFocus = playFocus,
                     onPlay = {
                         controller.togglePause()
@@ -469,8 +484,8 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
             }
         }
 
-        // Tabs: with the panel, and always when a tab is empty.
-        if ((panelVisible || (ready && !hasFeed && !(tab == ClipTab.ALL && controller.feed.isEmpty()))) && !controller.allFailed) {
+        // Tabs: with the panel, and always when a tab is empty or every clip failed (never a dead end).
+        if (panelVisible || (ready && !hasFeed && !(tab == ClipTab.ALL && controller.feed.isEmpty()))) {
             Row(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -484,9 +499,9 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                         text = label,
                         selected = i == tab,
                         onClick = {
+                            // on an empty / failed screen, OK on the current tab keeps focus on the page
+                            if (i != tab || hasFeed) rootFocus.tryFocus()
                             if (i != tab) { tab = i; builtTab = -2 }
-                            rootFocus.tryFocus()
-                            poke()
                         },
                         modifier = if (i == tab) Modifier.focusRequester(tabFocus) else Modifier,
                     )
@@ -494,15 +509,22 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
             }
         }
 
-        if (ready && !hasFeed) EmptyClips(tab, controller, nav, onAll = { tab = ClipTab.ALL; builtTab = -2 }, Modifier.align(Alignment.Center))
-        if (!ready) Box(Modifier.align(Alignment.Center)) { ClipSpinner() }
+        if (ready && !hasFeed && !retrying) {
+            EmptyClips(
+                tab, controller, nav,
+                onAll = { tab = ClipTab.ALL; builtTab = -2 },
+                onRetry = { retrying = true; controller.retryAll() },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        if (!ready || (retrying && !hasFeed)) Box(Modifier.align(Alignment.Center)) { ClipSpinner() }
 
-        if (panelVisible && !overlay) {
+        if (hintOn && hasFeed && !overlay && !controller.userPaused) {
             Text(
                 "▲▼ مقطع ثاني  ·  ◀▶ 5 ثواني  ·  OK إيقاف  ·  ضغطة طويلة = إعجاب",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 27.dp)
                     .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50))
                     .padding(horizontal = 14.dp, vertical = 4.dp),
             )
@@ -546,10 +568,10 @@ private fun ClipPage(c: Clip, aspect: Float) {
 
 /**
  * A blur that also works on Android 11 (Modifier.blur needs 12+): the thumbnail is decoded tiny and scaled up
- * with bilinear filtering, then darkened.
+ * with bilinear filtering, then darkened by [dim]. Also used behind the watch home header.
  */
 @Composable
-private fun BlurredBackdrop(ref: String) {
+internal fun BlurredBackdrop(ref: String, dim: Float = 0.62f) {
     if (ref.isEmpty()) return
     val revision = LocalPhotoEpoch.current
     val model: Any? = remember(ref, revision) { runCatching { Graph.photos.model(ref) }.getOrNull() }
@@ -558,7 +580,7 @@ private fun BlurredBackdrop(ref: String) {
         val req = remember(model) { ImageRequest.Builder(ctx).data(model).size(40, 24).build() }
         AsyncImage(model = req, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)))
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
 }
 
 @Composable
@@ -610,6 +632,10 @@ private fun ClipInfo(c: Clip, controller: ClipsController, performers: List<Perf
     }
 }
 
+/**
+ * Four big buttons (play / pause, like, save, «افتح العمل») and «المزيد»; the rest (watch list, performers,
+ * sound, autoplay) sits in the «المزيد» menu that opens beside the column.
+ */
 @Composable
 private fun SidePanel(
     controller: ClipsController,
@@ -617,6 +643,9 @@ private fun SidePanel(
     work: Work?,
     people: List<Performer>,
     labels: Boolean,
+    moreOpen: Boolean,
+    onMore: () -> Unit,
+    moreFocus: FocusRequester,
     playFocus: FocusRequester,
     onPlay: () -> Unit,
     onLike: () -> Unit,
@@ -626,50 +655,78 @@ private fun SidePanel(
     onPerformer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Row(
         modifier.padding(end = 34.dp, start = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.End,
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        PanelButton(
-            if (controller.userPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-            if (controller.userPaused) "كمّل" else "وقّف", onPlay, labels, Modifier.focusRequester(playFocus),
-        )
-        val liked = mark?.like == true
-        PanelButton(
-            if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            if (liked) "عجبك" else "أعجبني", onLike, labels, tint = if (liked) Fav.rose else null,
-        )
-        val saved = mark?.save == true
-        PanelButton(
-            if (saved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-            if (saved) "محفوظ" else "احفظ", onSave, labels, tint = if (saved) Fav.gold else null,
-        )
-        if (work != null) {
+        if (moreOpen) MoreMenu(controller, work, people, onQueue, onPerformer)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
             PanelButton(
-                if (work.q) Icons.AutoMirrored.Filled.PlaylistAddCheck else Icons.AutoMirrored.Filled.PlaylistAdd,
-                if (work.q) "في قائمتك" else "للمشاهدة", { onQueue(work) }, labels,
+                if (controller.userPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                if (controller.userPaused) "كمّل" else "وقّف", onPlay, labels, Modifier.focusRequester(playFocus),
             )
-            PanelButton(Icons.Filled.Movie, "افتح العمل", { onWork(work.key) }, labels)
+            val liked = mark?.like == true
+            PanelButton(
+                if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                if (liked) "عجبك" else "أعجبني", onLike, labels, tint = if (liked) Fav.rose else null,
+            )
+            val saved = mark?.save == true
+            PanelButton(
+                if (saved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                if (saved) "محفوظ" else "احفظ", onSave, labels, tint = if (saved) Fav.gold else null,
+            )
+            if (work != null) PanelButton(Icons.Filled.Movie, "افتح العمل", { onWork(work.key) }, labels)
+            PanelButton(Icons.Filled.MoreHoriz, "المزيد", onMore, labels, Modifier.focusRequester(moreFocus))
         }
-        for (p in people) {
-            PanelButton(Icons.Filled.Movie, p.name.ifEmpty { "ملفها" }, { onPerformer(p.id) }, labels) {
-                FavImage(p.cover, 42.dp, 42.dp, Modifier.fillMaxSize().clip(CircleShape), placeholder = initials(p.name))
-            }
-        }
-        PanelButton(
-            if (controller.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-            if (controller.muted) "الصوت مكتوم" else "اكتم الصوت", { controller.toggleMute() }, labels,
-        )
-        PanelButton(
-            if (controller.autoplay) Icons.AutoMirrored.Filled.PlaylistPlay else Icons.Filled.RepeatOne,
-            if (controller.autoplay) "تشغيل متواصل: شغّال" else "تشغيل متواصل: طافي (يعيد المقطع)",
-            { controller.toggleAutoplay() }, labels,
-        )
     }
 }
 
-/** Round icon button; its label shows toward the centre of the screen while the panel has focus. */
+/** «المزيد»: labelled rows; the first takes focus when it opens, Back closes it. */
+@Composable
+private fun MoreMenu(
+    controller: ClipsController,
+    work: Work?,
+    people: List<Performer>,
+    onQueue: (Work) -> Unit,
+    onPerformer: (String) -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { withFrameNanos { }; first.tryFocus() }
+    Column(
+        Modifier
+            .width(280.dp)
+            .background(Color(0xF21B1317), RoundedCornerShape(16.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val wide = Modifier.fillMaxWidth()
+        FavButton(
+            if (controller.muted) "شغّل الصوت" else "اكتم الصوت", { controller.toggleMute() },
+            wide.focusRequester(first),
+            icon = if (controller.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+        )
+        FavButton(
+            "تشغيل متواصل", { controller.toggleAutoplay() }, wide,
+            icon = if (controller.autoplay) Icons.AutoMirrored.Filled.PlaylistPlay else Icons.Filled.RepeatOne,
+            sub = if (controller.autoplay) "شغّال" else "طافي — يعيد المقطع",
+        )
+        if (work != null) {
+            FavButton(
+                if (work.q) "في قائمة المشاهدة" else "أضف للمشاهدة", { onQueue(work) }, wide,
+                icon = if (work.q) Icons.AutoMirrored.Filled.PlaylistAddCheck else Icons.AutoMirrored.Filled.PlaylistAdd,
+            )
+        }
+        for (p in people) {
+            FavButton(p.name.ifEmpty { "ملفها" }, { onPerformer(p.id) }, wide, icon = Icons.Filled.Person)
+        }
+    }
+}
+
+/** Round 56 dp button; its label shows toward the centre of the screen while the panel has focus. */
 @Composable
 private fun PanelButton(
     icon: ImageVector,
@@ -678,49 +735,80 @@ private fun PanelButton(
     showLabel: Boolean,
     modifier: Modifier = Modifier,
     tint: Color? = null,
-    content: (@Composable () -> Unit)? = null,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (showLabel) {
             Text(
-                label, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1,
-                modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                label, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1,
+                modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
         }
         Surface(
             onClick = onClick,
-            modifier = modifier.size(42.dp),
+            modifier = modifier.size(56.dp),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.Black.copy(alpha = 0.45f),
+                containerColor = Color.Black.copy(alpha = 0.5f),
                 contentColor = Color.White,
                 focusedContainerColor = Fav.gold,
                 focusedContentColor = Color.Black,
                 pressedContainerColor = Fav.gold,
                 pressedContentColor = Color.Black,
             ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (content != null) content()
-                else Icon(icon, contentDescription = label, tint = tint ?: LocalContentColor.current, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = label, tint = tint ?: LocalContentColor.current, modifier = Modifier.size(28.dp))
             }
         }
     }
 }
 
+/** Shows the key hints only in the first two app runs that open «المقاطع» (counter in prefs). */
+private object ClipHints {
+    private var decided: Boolean? = null
+
+    fun thisRun(ctx: Context): Boolean {
+        decided?.let { return it }
+        val sp = ctx.applicationContext.getSharedPreferences("clips_ui", Context.MODE_PRIVATE)
+        val n = sp.getInt("hint_sessions", 0)
+        val show = n < 2
+        if (show) sp.edit().putInt("hint_sessions", n + 1).apply()
+        decided = show
+        return show
+    }
+}
+
 @Composable
-private fun EmptyClips(tab: Int, controller: ClipsController, nav: AppNav, onAll: () -> Unit, modifier: Modifier) {
+private fun EmptyClips(
+    tab: Int,
+    controller: ClipsController,
+    nav: AppNav,
+    onAll: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier,
+) {
     val action = remember { FocusRequester() }
     LaunchedEffect(tab, controller.allFailed, controller.feed.isEmpty()) { withFrameNanos { }; action.tryFocus() }
     when {
-        controller.allFailed -> EmptyState(
-            Icons.Filled.ErrorOutline, "ما اشتغل ولا مقطع",
-            "يمكن الشبكة فيها شي أو المصادر ما ترد الحين. جرّب مرة ثانية بعد شوي.",
-            modifier, actionLabel = "جرّب مرة ثانية", onAction = { controller.retryAll() }, actionFocus = action,
-        )
+        controller.allFailed -> Column(modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(44.dp))
+            Spacer(Modifier.height(12.dp))
+            Text("ما اشتغل ولا مقطع", style = MaterialTheme.typography.titleLarge, color = Fav.text, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "يمكن الشبكة فيها شي أو المصادر ما ترد الحين.",
+                style = MaterialTheme.typography.bodyMedium, color = Fav.muted, textAlign = TextAlign.Center,
+                modifier = Modifier.width(420.dp),
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                FavButton("جرّب مرة ثانية", onRetry, Modifier.focusRequester(action), icon = Icons.Filled.Refresh, primary = true)
+                FavButton("ارجع", { nav.back() }, icon = Icons.AutoMirrored.Filled.ArrowBack)
+            }
+        }
         tab == ClipTab.ALL -> EmptyState(
             Icons.Filled.Slideshow, "ما فيه مقاطع للحين",
             "المقاطع تجي من إعلانات الأعمال اللي لها معاينة في مكتبتك، ومن حساباتك اللي في الجوال بعد المزامنة. " +

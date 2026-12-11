@@ -35,6 +35,15 @@ class MergeTest {
     }
 
     @Test
+    fun historyKeepsOwnStreamLinkWhenPhoneSendsNone() {
+        val local = mapOf("a" to prog("a", 100.0).copy(streamURL = "https://tv.example/a.mkv", headers = mapOf("Referer" to "x")))
+        val m = Merge.history(local, listOf(prog("a", 200.0, pos = 5.0)))
+        assertEquals(5.0, m.getValue("a").pos, 0.0)
+        assertEquals("https://tv.example/a.mkv", m.getValue("a").streamURL)
+        assertEquals(mapOf("Referer" to "x"), m.getValue("a").headers)
+    }
+
+    @Test
     fun historyTieKeepsLocal() {
         val local = mapOf("a" to prog("a", 100.0, pos = 1.0))
         val m = Merge.history(local, listOf(prog("a", 100.0, pos = 9.0)))

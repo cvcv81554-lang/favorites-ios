@@ -499,6 +499,10 @@ private enum TVBuild {
     /// جولة حيّة: بلا رسائل «يدوّر…» في الواجهة، وتبدأ بآخر عنوان معروف.
     @ObservationIgnored private var quiet = false
     @ObservationIgnored private var liveBase: Int?
+    /// بصمة علامات المقاطع (إعجاب/حفظ/مشاهدة) آخر مرة ختمناها في الفحص الدوري.
+    @ObservationIgnored private var markStampBase: Int?
+    /// تلفزيونات ردّت 401 على /v1/wait: ما نعيد الانتظار الطويل معها لين تنربط من جديد أو تنجح جولة.
+    @ObservationIgnored private var waitRefused: Set<String> = []
     @ObservationIgnored private var clipsCache: (at: Date, built: TVClipsBuilt)?
     @ObservationIgnored private var changeObserver: NSObjectProtocol?
 
@@ -511,10 +515,12 @@ private enum TVBuild {
         }
     }
 
-    /// فيه تلفزيون مربوط ردّ خلال آخر دقيقتين (أو متصل الحين).
+    /// فيه تلفزيون مربوط يدعم v2 ردّ خلال آخر دقيقتين (أو متصل الحين). تلفزيون v1 ما يعرف /v1/play.
     var canPlayOnTV: Bool {
         let now = Date()
-        return pairs.contains { p in reachable.contains(p.id) || (lastHeard[p.id].map { now.timeIntervalSince($0) < 120 } ?? false) }
+        return pairs.contains { p in
+            v2[p.id] == true && (reachable.contains(p.id) || (lastHeard[p.id].map { now.timeIntervalSince($0) < 120 } ?? false))
+        }
     }
 
     /// اللي يشتغل على التلفزيون الحين — nil إذا ما فيه شي أو المعلومة أقدم من 10 دقايق.
@@ -565,6 +571,7 @@ private enum TVBuild {
         if let old = pairs.first(where: { $0.id == qr.id }), old.key != qr.k { setLocal(qr.id, TVLocal()) }
         update(p)
         if !qr.h.isEmpty, qr.p > 0 { endpoints[p.id] = TVWire.Endpoint(host: qr.h, port: qr.p) }
+        waitRefused.remove(p.id)
         lastSig = nil
         await syncNow()
         // أول ربط: سؤال «الشبكة المحلية» ممكن يفشّل أول اتصال — نعيد مرة وحدة بعد ثانيتين
@@ -580,7 +587,7 @@ private enum TVBuild {
         pairs.removeAll { $0.id == id }
         savePairs()
         locals[id] = nil; endpoints[id] = nil; reachable.remove(id)
-        v2[id] = nil; since[id] = nil; lastHeard[id] = nil
+        v2[id] = nil; since[id] = nil; lastHeard[id] = nil; waitRefused.remove(id)
         try? FileManager.default.removeItem(at: WatchFiles.dir.appendingPathComponent("tvsync_\(id).json"))
         if pairs.isEmpty { stopAuto(); status = Status() }
     }
@@ -638,10 +645,13 @@ private enum TVBuild {
         guard !pairs.isEmpty, !DemoData.enabled, let m = AppModel.shared else { return }
         running = true
         quiet = q
+        // البصمات من بداية الجولة: تغيير في الجوال أثناءها يبان فرق بعدها ويسوي جولة ثانية بدل ما يضيع.
+        // (اللي يدمجه الرد نفسه يسوي جولة إضافية وحدة رخيصة.)
+        let startLive = liveSig(m), startSig = localSig(m)
         defer {
             running = false; quiet = false
             if !Task.isCancelled { lastRoundAt = Date() }
-            liveBase = liveSig(m)
+            liveBase = startLive
             if again {
                 again = false
                 if !Task.isCancelled, UIApplication.shared.applicationState == .active {
@@ -661,10 +671,11 @@ private enum TVBuild {
             } catch {
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled { break }
                 reachable.remove(p.id)
+                if let t = error as? TVSyncError, case .unauthorized = t { waitRefused.insert(p.id) }
                 lastError = error
             }
         }
-        if !Task.isCancelled { lastSig = localSig(m) }
+        if !Task.isCancelled { lastSig = startSig }
         lastRunError = okCount > 0 ? nil : lastError
         if okCount > 0 {
             let t = Date().formatted(date: .omitted, time: .shortened)
@@ -741,6 +752,7 @@ private enum TVBuild {
         let isV2 = h.clipsRev != nil
         v2[p.id] = isV2
         heard(p.id)
+        waitRefused.remove(p.id)
         if !quiet { status.message = "يزامن مع \(p.name)…" }
 
         // 1) المكتبة (إذا تغيّرت) ثم الصور الناقصة
@@ -883,7 +895,10 @@ private enum TVBuild {
         TVStateOut(addons: AddonStore.shared.entries,
                    rdKey: RealDebrid.shared.key,
                    watchPrefs: Self.prefsNow(),
-                   history: WatchHistory.shared.entries.values.sorted { $0.updated > $1.updated },
+                   // الروابط ما تطلع من الجوال (فيها مفتاح Stash وروابط الديبريد الشخصية) — tv/SYNC.md: "" و {}
+                   history: WatchHistory.shared.entries.values.sorted { $0.updated > $1.updated }.map { e -> WatchProgress in
+                       var x = e; x.streamURL = ""; x.headers = [:]; return x
+                   },
                    queue: TVQueueOut(updated: WatchQueue.shared.updated, items: WatchQueue.shared.items),
                    fixes: fixesNow(m),
                    appliedEdits: acks)
@@ -916,8 +931,8 @@ private enum TVBuild {
     }
 
     /// التلفزيون اللي نسوي معه الانتظار الطويل / التشغيل: الأقرب ردًّا.
-    private func livePair(v2Only: Bool) -> TVPair? {
-        pairs.filter { !v2Only || v2[$0.id] == true }
+    private func livePair(v2Only: Bool, excluding: Set<String> = []) -> TVPair? {
+        pairs.filter { (!v2Only || v2[$0.id] == true) && !excluding.contains($0.id) }
             .max { (lastHeard[$0.id] ?? .distantPast, $0.lastSync) < (lastHeard[$1.id] ?? .distantPast, $1.lastSync) }
     }
 
@@ -941,12 +956,27 @@ private enum TVBuild {
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
                     guard !Task.isCancelled, let self else { return }
+                    // «يشتغل على التلفزيون» القديم يختفي من الواجهة حتى لو ما وصل رد جديد
+                    if self.nowPlayingRaw != nil, self.tvNowPlaying == nil { self.nowPlayingRaw = nil }
                     guard UIApplication.shared.applicationState == .active, let m = AppModel.shared, !self.running else { continue }
+                    self.stampLocal(m)
                     let sig = self.liveSig(m)
                     if let base = self.liveBase, base != sig { self.liveBase = sig; self.noteLocalChange() }
                     else if self.liveBase == nil { self.liveBase = sig }
                 }
             }
+        }
+    }
+
+    /// يختم الإعدادات والإضافات وعلامات المقاطع وقت ما تتغيّر (سواء التلفزيون موجود أو لا)،
+    /// عشان وقتها يكون وقت تعديلك أنت مو وقت الجولة الجاية — وإلا يغلب تعديل أحدث سويته في التلفزيون.
+    private func stampLocal(_ m: AppModel) {
+        _ = TVLive.stamp("prefs", Self.sortedJSON(Self.prefsNow()))
+        _ = TVLive.stamp("addons", Self.sortedJSON(AddonStore.shared.entries))
+        let ms = TVLive.markStampSig(m)
+        if ms != markStampBase {
+            markStampBase = ms
+            _ = TVLive.phoneMarks(m)
         }
     }
 
@@ -968,7 +998,7 @@ private enum TVBuild {
         var fails = 0
         while !Task.isCancelled {
             var target: (TVPair, TVWire.Endpoint)?
-            if UIApplication.shared.applicationState == .active, !DemoData.enabled, let p = livePair(v2Only: true) {
+            if UIApplication.shared.applicationState == .active, !DemoData.enabled, let p = livePair(v2Only: true, excluding: waitRefused) {
                 if let e = endpoints[p.id] { target = (p, e) } else if !p.host.isEmpty, p.port > 0 { target = (p, TVWire.Endpoint(host: p.host, port: p.port)) }
             }
             guard let t = target else {
@@ -981,23 +1011,42 @@ private enum TVBuild {
                 let body = try JSONEncoder().encode(TVWaitOut(since: since[p.id] ?? 0))
                 let d = try await TVWire.post(p, ep, "/v1/wait", body, timeout: 35)
                 let r = try JSONDecoder().decode(TVWaitIn.self, from: d)
-                fails = 0
                 heard(p.id)
-                since[p.id] = r.change
                 if r.pending {
+                    // `since` يتغيّر بس من رد /v1/state: لو فشلت الجولة يبقى القديم والانتظار الجاي يصحّينا من جديد
+                    let before = since[p.id]
                     await run(auto: true, quiet: true)
-                } else if Date().timeIntervalSince(started) < 3 {
-                    try? await Task.sleep(nanoseconds: 5_000_000_000)   // التلفزيون رد فورًا (انتظارات كثيرة مفتوحة)
+                    if since[p.id] == before {
+                        if running {
+                            // اندمج في جولة شغّالة: ننتظر شوي بدل ما ندور بسرعة
+                            try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        } else {
+                            fails += 1
+                            try? await Task.sleep(nanoseconds: Self.backoff(fails) * 1_000_000_000)
+                        }
+                    } else {
+                        fails = 0
+                    }
+                } else {
+                    fails = 0
+                    since[p.id] = r.change
+                    if Date().timeIntervalSince(started) < 3 {
+                        try? await Task.sleep(nanoseconds: 5_000_000_000)   // التلفزيون رد فورًا (انتظارات كثيرة مفتوحة)
+                    }
                 }
             } catch {
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled { break }
                 if let t = error as? TVSyncError, case .http(404) = t { v2[p.id] = false; continue }   // تلفزيون v1
+                // مفتاح ما يطابق: نوقف الانتظار مع هذا التلفزيون لين ينربط من جديد (كل محاولة تطلّع تنبيه في التلفزيون)
+                if let t = error as? TVSyncError, case .unauthorized = t { waitRefused.insert(p.id); continue }
                 fails += 1
-                let wait: UInt64 = fails == 1 ? 2 : fails == 2 ? 5 : fails == 3 ? 15 : 60
-                try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: Self.backoff(fails) * 1_000_000_000)
             }
         }
     }
+
+    /// انتظار بعد الفشل: 2 ث ثم 5 ثم 15، وبعدها كل 60.
+    private static func backoff(_ fails: Int) -> UInt64 { fails <= 1 ? 2 : fails == 2 ? 5 : fails == 3 ? 15 : 60 }
 
     // MARK: v2 — «شغّل على التلفزيون»
 
@@ -1032,7 +1081,7 @@ private enum TVBuild {
 
     private func sendPlay(_ out: TVPlayOut) async -> Bool {
         lastPlayError = ""
-        guard !DemoData.enabled, let p = livePair(v2Only: false), let body = try? JSONEncoder().encode(out) else {
+        guard !DemoData.enabled, let p = livePair(v2Only: true), let body = try? JSONEncoder().encode(out) else {
             lastPlayError = Self.openTVMessage
             return false
         }
@@ -1069,6 +1118,7 @@ private enum TVBuild {
         if r.ok { return true }
         switch r.reason {
         case "background": lastPlayError = Self.openTVMessage
+        case "locked": lastPlayError = "افتح القفل على التلفزيون"
         case "bad": lastPlayError = "التلفزيون ما قدر يشغّل هذا"
         default: lastPlayError = "التلفزيون مشغول — جرّب بعد شوي"
         }

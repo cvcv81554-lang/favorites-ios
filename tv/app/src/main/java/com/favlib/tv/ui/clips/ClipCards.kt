@@ -69,7 +69,7 @@ fun ClipsHomeRow(nav: AppNav, mem: FocusMemory? = null) {
     }
     if (list.isEmpty()) return
     val byId = remember(snap) { snap.performers.associateBy { it.id } }
-    val w = Dims.workW * 0.82f
+    val w = Dims.card16x9
     Shelf(
         "مقاطع لك", list, { it.id },
         subtitle = "إعلانات ومقاطع قصيرة على ذوقك",
@@ -81,7 +81,7 @@ fun ClipsHomeRow(nav: AppNav, mem: FocusMemory? = null) {
 }
 
 @Composable
-fun ClipCard(c: Clip, byId: Map<String, Performer>, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = Dims.workW) {
+fun ClipCard(c: Clip, byId: Map<String, Performer>, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = Dims.card16x9) {
     val h = width * 0.5625f
     Card(
         onClick = onClick,

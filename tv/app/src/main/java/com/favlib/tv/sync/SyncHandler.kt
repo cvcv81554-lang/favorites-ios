@@ -1,5 +1,6 @@
 package com.favlib.tv.sync
 
+import com.favlib.tv.clips.ClipMarks
 import com.favlib.tv.data.ClipMark
 import com.favlib.tv.data.ClipRepo
 import com.favlib.tv.data.DataJson
@@ -74,11 +75,12 @@ class SyncHandler(
             val json = block(plain) ?: return Reply(404)
             Reply(200, Crypto.pack(key, json.toByteArray(Charsets.UTF_8)))
         } catch (e: SerializationException) {
-            FavLog.w("sync $path: bad JSON", e)
+            // Class name only: the message quotes the JSON input (rdKey, add-on tokens, Stash apikey…).
+            FavLog.w("sync $path: bad JSON (${e.javaClass.simpleName})")
             Reply(400)
         } catch (e: IllegalArgumentException) {
-            // kotlinx.serialization reports some decoding errors as IllegalArgumentException
-            FavLog.w("sync $path: bad request", e)
+            // kotlinx.serialization reports some decoding errors as IllegalArgumentException (same rule: no message)
+            FavLog.w("sync $path: bad request (${e.javaClass.simpleName})")
             Reply(400)
         } catch (t: Throwable) {
             FavLog.e("sync $path failed", t)
@@ -154,6 +156,9 @@ class SyncHandler(
     }
 
     private fun state(plain: ByteArray): String {
+        // Read first: a TV change made while this round merges then stays ahead of the phone's `since`,
+        // so its next /v1/wait wakes at once instead of missing it.
+        val change = RemoteBus.changed.value
         val req = decode(StateRequest.serializer(), plain)
         library.acknowledge(req.appliedEdits)
         val merged = watch.mergeFromPhone(
@@ -166,9 +171,11 @@ class SyncHandler(
             prefsUpdated = req.prefsUpdated,
             addonsUpdated = req.addonsUpdated,
         )
-        // v2 marks: only for a phone that sent them (a v1 phone gets the v1 reply).
+        // v2 marks: only for a phone that sent them (a v1 phone gets the v1 reply). Only what the phone
+        // lacks or holds an older copy of goes back (not the whole merged map).
         val phoneMarks = req.clipMarks
-        val marks: Map<String, ClipMark>? = if (phoneMarks == null) null else clipsOrNull()?.mergeMarks(phoneMarks)
+        val marks: Map<String, ClipMark>? =
+            if (phoneMarks == null) null else clipsOrNull()?.mergeMarks(phoneMarks)?.let { ClipMarks.newerThan(it, phoneMarks) }
         val resp = StateResponse(
             history = merged.history,
             queue = merged.queue,
@@ -180,8 +187,7 @@ class SyncHandler(
             addons = merged.addons,
             addonsUpdated = merged.addonsUpdated,
             nowPlaying = RemoteBus.nowPlaying.value,
-            // read last: includes any bump caused by this round's own merges, so the phone does not re-sync for them
-            change = RemoteBus.changed.value,
+            change = change,
         )
         pairing.onStateDone()
         return encode(StateResponse.serializer(), resp)
@@ -229,6 +235,7 @@ class SyncHandler(
         val reply = when {
             !valid -> PlayResponse(ok = false, reason = "bad")
             !isForeground() || RemoteBus.play.subscriptionCount.value == 0 -> PlayResponse(ok = false, reason = "background")
+            RemoteBus.locked.value -> PlayResponse(ok = false, reason = "locked")
             RemoteBus.play.tryEmit(req) -> PlayResponse(ok = true)
             else -> PlayResponse(ok = false, reason = "busy")
         }

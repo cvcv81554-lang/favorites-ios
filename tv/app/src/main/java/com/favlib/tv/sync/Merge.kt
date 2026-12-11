@@ -16,7 +16,10 @@ object Merge {
             val key = r.item.key
             if (key.isEmpty()) continue
             val l = out[key]
-            if (l == null || r.updated > l.updated) out[key] = r
+            if (l == null || r.updated > l.updated) {
+                // The phone never sends its stream links (""): keep our own last link for «كمّل» on the TV.
+                out[key] = if (l != null && r.streamURL.isEmpty()) r.copy(streamURL = l.streamURL, headers = l.headers) else r
+            }
         }
         return out
     }

@@ -1,6 +1,7 @@
 package com.favlib.tv.data
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 // Interfaces every layer codes against. Implementations live in data/ and sync/ (data agent);
 // the UI and watch layers only use these, obtained from `Graph`.
@@ -69,14 +70,18 @@ interface ClipRepo {
  * In-process events between layers (v2).
  * - `changed`: bump (`RemoteBus.touch()`) whenever local TV state that the phone should receive changes
  *   (edits, history, queue, fixes, clip marks, addons, prefs) — wakes the phone's long-poll.
+ *   Starts at the process start time in ms, so after a TV restart it never equals a `since` the phone
+ *   kept from the previous process.
  * - `play`: a RemotePlay from the phone; the UI shell navigates to the player.
  * - `nowPlaying`: set by the players while something plays (null when stopped).
+ * - `locked`: true while the PIN lock screen is up (`/v1/play` then answers "locked").
  */
 object RemoteBus {
-    val changed = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val changed = kotlinx.coroutines.flow.MutableStateFlow(System.currentTimeMillis())
     val play = kotlinx.coroutines.flow.MutableSharedFlow<RemotePlay>(extraBufferCapacity = 4)
     val nowPlaying = kotlinx.coroutines.flow.MutableStateFlow<NowPlaying?>(null)
-    fun touch() { changed.value = changed.value + 1 }
+    val locked = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun touch() { changed.update { it + 1 } }
 }
 
 /** Very small service locator, filled in App.onCreate. */

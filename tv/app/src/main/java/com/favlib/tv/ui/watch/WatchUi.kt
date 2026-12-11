@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,10 +23,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -62,7 +64,6 @@ import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.theme.Fav
-import com.favlib.tv.watch.Prefetch
 import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.httpsRef
 import java.util.Locale
@@ -148,7 +149,7 @@ fun WatchCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    width: Dp = 260.dp,
+    width: Dp = Dims.card16x9,
     progress: WatchProgress? = null,
     seen: Boolean = false,
     focusRequester: FocusRequester? = null,
@@ -158,23 +159,28 @@ fun WatchCard(
     // Latin names are isolated so the date next to them is not split by the bidi algorithm
     val names = remember(item.key) { isolate(performerNames(item)) }
     val sub = listOf(names, item.date).filter { it.isNotEmpty() }.joinToString(" · ")
-    val base = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
-    // instant start: resting on a card prepares its best link in the background
-    val m = base.onFocusChanged { if (it.isFocused) Prefetch.focus(item) else Prefetch.blur(item) }
+    val hero = LocalHero.current
+    val withFocus = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
+    val base = if (hero != null) withFocus.onFocusChanged { if (it.isFocused) hero.show(Hero.of(item)) } else withFocus
+    // no prefetch from cards (scrolling a row would add torrents to the Real-Debrid account): item page only
     Card(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = m.width(width),
+        modifier = base.width(width),
         shape = CardDefaults.shape(shape = shape),
         colors = CardDefaults.colors(containerColor = Fav.surface, contentColor = Fav.text, focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text),
         scale = CardDefaults.scale(focusedScale = 1.05f),
         border = CardDefaults.border(focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = shape)),
     ) {
-        Box(Modifier.fillMaxWidth().height(imgH)) {
-            FavImage(httpsRef(item.poster), 240.dp, 135.dp, Modifier.fillMaxSize())
-            Row(Modifier.align(Alignment.TopStart).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (seen) Pill("شفته", bg = Fav.ok, fg = Color.Black, icon = Icons.Filled.CheckCircle)
-                if (item.metas.size > 1) Pill("${item.metas.size} مصادر", bg = Color(0xB3000000))
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            FavImage(httpsRef(item.poster), width, imgH, Modifier.fillMaxSize())
+            if (seen) {
+                // seen: poster a little dimmer and a small gold check (no loud pill)
+                Box(Modifier.fillMaxSize().background(Color(0x59000000)))
+                SeenBadge(Modifier.align(Alignment.TopEnd).padding(8.dp))
+            }
+            if (item.metas.size > 1) {
+                Pill("${item.metas.size} مصادر", bg = Color(0xB3000000), modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
             }
             if (progress != null && !progress.done && progress.len > 0) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -190,6 +196,15 @@ fun WatchCard(
     }
 }
 
+/** Small gold check in a dark circle: «شفته» without a label. */
+@Composable
+fun SeenBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(26.dp).background(Color(0xCC000000), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Filled.Check, contentDescription = "شفته", tint = Fav.gold, modifier = Modifier.size(18.dp)) }
+}
+
 /** A titled horizontal row of watch cards. Opens the item screen on OK. */
 @Composable
 fun ItemRow(
@@ -201,6 +216,8 @@ fun ItemRow(
     /** Focus memory of the screen; cards are tagged «[rowKey]|item key» (unique per screen). */
     mem: FocusMemory? = null,
     rowKey: String = title,
+    /** Given to the first card (first focus of the screen). */
+    first: FocusRequester? = null,
 ) {
     val list = remember(items) { items.distinctBy { it.key } }
     if (list.isEmpty()) return
@@ -210,13 +227,14 @@ fun ItemRow(
             contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            items(list, key = { it.key }) { item ->
+            itemsIndexed(list, key = { _, it -> it.key }) { i, item ->
                 WatchCard(
                     item = item,
                     modifier = Modifier.focusKey(mem, rowKey + "|" + item.key),
                     onClick = { WatchCache.put(item); nav.watchItem(item.key) },
                     seen = isSeen(item, history),
                     progress = history[item.key],
+                    focusRequester = if (i == 0) first else null,
                 )
             }
         }

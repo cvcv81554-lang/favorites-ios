@@ -113,6 +113,9 @@ The phone applies edits in `ts` order to every record of the work group (same as
 `WMeta`: `{ "id","type","name","poster","background","releaseInfo","posterShape","description","cast":[…] }` (all strings except cast)
 `WatchItem`: `{ "key","title","date","poster","performerIds":[…],"metas":[WMeta…],"workKey": string|null,"studio" }`
 `WatchProgress`: `{ "item": WatchItem, "pos": Double, "len": Double, "updated": Double(seconds since 1970), "done": Bool, "streamURL": "", "headers": {} }`
+The phone always sends `streamURL: ""` and `headers: {}` (its links carry the Stash API key / personal Real-Debrid
+links). When a phone entry with an empty `streamURL` wins the merge, the TV keeps its own last link and headers for
+that key (the phone does the same with the TV's entries).
 Note: iOS encodes `Double` timestamps in **seconds**; edits/rev use **milliseconds** Int64.
 
 ## One sync round (phone)
@@ -129,14 +132,20 @@ All v2 endpoints use the same envelope/crypto. Older peers ignore unknown fields
 endpoints and the phone falls back to v1 behaviour.
 
 ### `POST /v1/wait`  (phone → TV long-poll; makes sync feel instant)
-Request `{"since": <long>}` — the `change` counter from the last `/v1/state` or `/v1/wait` reply (0 at first).
-The TV replies as soon as its `RemoteBus.changed` counter differs from `since` (normally: is larger; smaller means
-the TV process restarted and its counter began again at 0 — the phone resyncs too), or after 25 s:
-`{"change": <long>, "pending": true|false}`. When `pending` is true the phone runs a sync round at once
-(hello → library/photos/clips only if their revs differ → state), then waits again with the new `change`.
+Request `{"since": <long>}` — the `change` counter from the last `/v1/state` reply or non-pending `/v1/wait` reply
+(0 at first).
+The TV replies as soon as its `RemoteBus.changed` counter differs from `since`, or after 25 s:
+`{"change": <long>, "pending": true|false}`. The counter starts at the TV process's start time in ms and only goes up
+(`changed.update { it + 1 }`), so after a TV restart it never equals a `since` the phone kept from before (the phone
+resyncs). When `pending` is true the phone runs a sync round at once (hello → library/photos/clips only if their revs
+differ → state) and does **not** take `since` from the wait reply: only the round's `/v1/state` reply sets it. If the
+round fails (or was folded into a round already running) `since` stays as it was, so the next wait wakes again; the
+phone then backs off (2 s, 5 s, 15 s, 60 s; ~2 s when folded into a running round) instead of looping.
 - TV: the wait parks only its own NanoHTTPD thread (never the handler lock), at most **2 waits at once**; a third
   is answered immediately with the current counter. The phone sleeps 5 s before waiting again when a non-pending
   reply came back in < 3 s.
+- `401` on `/v1/wait` (key mismatch): the phone stops the long-poll for that TV until it is paired again (or a full
+  round with it succeeds), so the TV does not show «المفتاح ما يطابق» again every minute.
 - TV bumps the counter (`RemoteBus.touch()`) for TV-local changes only: library edits queued, history
   (`saveProgress` at most every 20 s per item while that item plays, at once when not playing / on done / remove,
   plus a trailing bump 20 s after the last throttled save), queue, fixes, prefs, add-ons, clip marks, and
@@ -147,7 +156,11 @@ the TV process restarted and its counter began again at 0 — the phone resyncs 
 - The phone also runs a round ~1.5 s (debounced) after any local change the TV should receive: history
   (at most every 20 s per item while playing; at once on pause/close/done/remove), queue and fixes post a
   notification; library, likes/saves, add-ons, prefs and rdKey are caught by a cheap signature check every 5 s.
-  Rounds requested while one runs are coalesced into one more round.
+  Rounds requested while one runs are coalesced into one more round. The signatures a round compares against are
+  taken at the **start** of the round, so a phone change made while it runs triggers another round (a round that
+  merged TV changes into the phone costs one extra, cheap round).
+- The same 5 s check also **stamps** prefs, add-ons and clip marks (whether or not a TV is reachable), so their
+  `updated` is the time of the user's change, not the time of the next round.
 
 ### `POST /v1/clips`  (phone → TV, social + Stash clips the phone already fetched)
 `{"rev": "<hash>", "clips": [Clip…]}` — at most 400, newest first; sent when `rev` differs from the TV's
@@ -155,6 +168,7 @@ the TV process restarted and its counter began again at 0 — the phone resyncs 
 (`id,url,thumb,title,src,who,workKey,w,h,dur,date,headers,handle`). Trailers are NOT sent here — the TV builds
 them from `Work.tr` in the library snapshot. Only https URLs; the phone excludes anything its 18+ gate hides.
 Response `{"ok": true, "stored": n}`.
+- The TV keeps the received rev in one place (`clips_rev.txt`, SyncHandler); `clips.json` holds only the clips.
 - `/v1/hello` **always** carries `clipsRev` on a v2 TV (`""` while it holds no phone clips) — its presence is how
   the phone knows the TV speaks v2. The phone's rev for an empty list is `""`, so neither side resends nothing.
 - Ids: social clips use the phone's clip key (`soc:x:…`, `soc:ig:…`, `soc:rg:…`, `soc:bsky:…`), Stash scenes
@@ -164,6 +178,8 @@ Response `{"ok": true, "stored": n}`.
 - 18+ gate on the phone: clips of a performer with `isMinor` (owner account, handle or face match), hidden clips /
   accounts, muted words, disabled platforms and blocked hosts are never sent. Stash: only https stream URLs,
   refreshed at most every 6 h.
+- 18+ gate on the TV (clips feed): a clip is hidden when any of its performers is under 18 today or at the clip's
+  date, and — like the library gate (`isMinorBirth`) — when a non-empty birth date cannot be read.
 
 ### `/v1/state` additions
 Request (phone → TV) adds:
@@ -171,22 +187,34 @@ Request (phone → TV) adds:
 - `prefsUpdated` (ms) and `addonsUpdated` (ms): watch prefs and the add-on list now merge both ways —
   the side with the larger stamp wins, ties keep the TV's (was: phone always wins). A stamp of 0 / missing = a v1
   phone, which still always wins. rdKey still comes only from the phone.
-  The phone stamps a value when its SHA-256 fingerprint changes; a value never stamped before gets 1 (wins over a
+  The phone stamps a value when its SHA-256 fingerprint changes (checked every 5 s and at each round); a value never stamped before gets 1 (wins over a
   TV that never edited it, loses to any TV edit). The TV stamps on its own edits (`Graph.watch.setWatchPrefs`,
   `setAddons`, `setAddonOn`, `removeAddon`) and stores stamps in `watch_stamps.json`.
 - `clipMarks` ids: `tr:<workKey>` for trailers, the clip id otherwise. The phone maps them to its reel signals
   (like `l`, save `s`, seen `v` in seconds ×1000) and keeps a local mirror to know when a mark changed;
-  only liked/saved marks plus the newest ~600 seen are sent. A v1 phone (no `clipMarks`) gets no `clipMarks`.
+  only liked/saved marks plus the newest ~600 seen enter it. A v1 phone (no `clipMarks`) gets no `clipMarks`.
+  Both sides cap marks at **1500** with the same rule (liked/saved always kept, then the most recently updated),
+  so neither keeps re-sending what the other prunes.
+  When the phone's mirror file is missing (first run, or after restoring a backup — the mirror is not in backups)
+  while `reels_sig` has marks, those marks are stamped `1`, not "now", so restored phone data never overrides a
+  newer TV unlike.
 Response (TV → phone) adds:
-- `clipMarks` (merged), `prefs` + `prefsUpdated`, `addons` + `addonsUpdated` (when the TV's stamp is newer),
+- `clipMarks`: only the merged marks the phone lacks — ids it did not send, or where the TV's copy has a larger
+  `updated` than the one it sent (not the whole merged map); `prefs` + `prefsUpdated`, `addons` + `addonsUpdated`
+  (when the TV's stamp is newer),
 - `nowPlaying`: `NowPlaying` or null — what the TV is playing (phone shows «كمّل على الجوال» while it is
-  fresh: `updated` < 10 min old and received < 10 min ago),
-- `change`: the TV's current change counter (for `/v1/wait`).
+  fresh: `updated` < 10 min old and received < 10 min ago; the phone re-checks this every 5 s so the banner goes
+  away without a new reply). `playing` is the player's `playWhenReady` (a rebuffer is not a pause).
+- `change`: the TV's change counter, read when the TV **starts** handling the request (a TV change made while it
+  merges then stays ahead of the phone's `since` and wakes its next `/v1/wait`).
 
 ### `POST /v1/play`  (phone → TV: «شغّل على التلفزيون»)
 Body `RemotePlay` (`kind` = `item` | `work` | `clip`, with `item` / `workKey` / `clip`, `startAt` seconds or -1).
 The TV brings itself to the player (if the app is in the foreground; otherwise it posts nothing and answers
 `{"ok": false, "reason": "background"}`) and replies `{"ok": true}`. The 18+ / PIN lock still applies on the TV.
-Other reasons: `"bad"` (missing item/workKey, or a clip without an https url), `"busy"` (event buffer full).
-With no UI collecting `RemoteBus.play` the TV also answers `"background"`. Phone timeout 8 s; on a network error
-it browses DNS-SD once and retries. The phone refuses works/clips linked to a minor before sending.
+Other reasons: `"bad"` (missing item/workKey, or a clip without an https url), `"busy"` (event buffer full),
+`"locked"` (the PIN lock screen is up — nothing is queued; the phone shows «افتح القفل على التلفزيون»).
+With no UI collecting `RemoteBus.play` the TV also answers `"background"`. A queued phone request that the shell
+reaches more than ~2 min later is dropped. Phone timeout 8 s; on a network error it browses DNS-SD once and retries.
+The phone refuses works/clips linked to a minor before sending, and only offers / sends `/v1/play` to TVs that
+answered hello as v2 (a v1 TV has no `/v1/play`).

@@ -8,12 +8,17 @@ import android.net.Uri
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
 import com.favlib.tv.data.Graph
+import com.favlib.tv.data.RemoteBus
 import com.favlib.tv.data.WatchProgress
+import com.favlib.tv.ui.lock.PinStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -21,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Android TV home «Play Next» (Watch Next row): the newest 10 in-progress items (1 %–95 %) from the watch history.
  * Re-synced 4 s after the history settles, off the main thread; every provider call is guarded because some
  * TVs ship without the TV provider. Entries the user removed from the launcher stay away until watched again.
+ * With the app PIN set the row is emptied (it would bypass the lock); paused while something plays.
  */
 object WatchNextPublisher {
     private const val MAX = 10
@@ -42,7 +48,11 @@ object WatchNextPublisher {
         val app = ctx.applicationContext
         scope.launch {
             try {
-                Graph.watch.history.collectLatest { h ->
+                // Re-sync when the history settles, when the PIN is set / removed, and when playback stops.
+                // Nothing is touched while something plays (the history changes every few seconds then).
+                val playing = RemoteBus.nowPlaying.map { it?.playing == true }.distinctUntilChanged()
+                combine(Graph.watch.history, PinStore.changes, playing) { h, _, p -> h to p }.collectLatest { (h, p) ->
+                    if (p) return@collectLatest
                     delay(DEBOUNCE_MS)
                     runCatching { sync(app, h) }
                 }
@@ -66,9 +76,22 @@ object WatchNextPublisher {
     private fun sync(ctx: Context, h: Map<String, WatchProgress>) {
         val pm = ctx.packageManager
         if (!pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) && !pm.hasSystemFeature("android.software.live_tv")) return
+        val cr = ctx.contentResolver
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // App lock on: nothing on the TV home may show or open what is behind the PIN. Remove every row we
+        // published and forget them (so they come back as fresh rows, not «removed by the user», once unlocked).
+        if (PinStore(ctx).isSet()) {
+            cr.query(TvContractCompat.WatchNextPrograms.CONTENT_URI, null, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val p = runCatching { WatchNextProgram.fromCursor(c) }.getOrNull() ?: continue
+                    runCatching { cr.delete(TvContractCompat.buildWatchNextProgramUri(p.id), null, null) }
+                }
+            }
+            sp.edit().remove(K_PUBLISHED).apply()
+            return
+        }
         val want = LinkedHashMap<String, WatchProgress>()
         for (p in desired(h)) want[p.item.key] = p
-        val cr = ctx.contentResolver
         val existing = HashMap<String, WatchNextProgram>()
         cr.query(TvContractCompat.WatchNextPrograms.CONTENT_URI, null, null, null, null)?.use { c ->
             while (c.moveToNext()) {
@@ -79,7 +102,6 @@ object WatchNextPublisher {
                 else existing[k] = p
             }
         }
-        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val published = HashMap<String, Long>()
         for (line in sp.getStringSet(K_PUBLISHED, emptySet()).orEmpty()) {
             val i = line.lastIndexOf('\t')

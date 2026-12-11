@@ -99,7 +99,7 @@ jobs:
             for r in home library works watch clips discover news stats settings performer/demo-p0 work/demo-w1 ; do n=$(echo $r | tr '/' '-'); adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "$r" ; sleep 14 ; adb exec-out screencap -p > shots/$n.png ; done
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true ; sleep 10 ; adb shell input keyevent 22 ; sleep 1 ; adb shell input keyevent 20 ; sleep 2 ; adb exec-out screencap -p > shots/focus-move.png
             adb shell input keyevent 21 ; adb shell input keyevent 21 ; adb shell input keyevent 21 ; sleep 2 ; adb exec-out screencap -p > shots/rail.png
-            adb logcat -d -s AndroidRuntime:E FavSync:* > shots/logcat.txt || true
+            adb logcat -d -s AndroidRuntime:E FavSync:* FavClips:* ExoPlayerImpl:E MediaCodec:E > shots/logcat.txt || true
       - name: Publish screenshots
         if: always()
         env:

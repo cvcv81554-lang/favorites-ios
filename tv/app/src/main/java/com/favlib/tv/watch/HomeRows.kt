@@ -308,7 +308,10 @@ object HomeRows {
     /** How much you like a performer, for ranking pairs. */
     private fun like(p: Performer): Double = 0.5 + p.rating + (if (p.fav) 2.0 else 0.0)
 
-    /** Pairs that appear together in ≥ 2 works, ranked by how much you like both (and how often they pair). */
+    /**
+     * Pairs that appear together in ≥ 2 works, ranked by how much you like both (and how often they pair).
+     * A 2-work pair is kept on purpose: the duo section (WatchRows.DuoSection) shows a pair's works from 2.
+     */
     fun duos(
         works: List<Work>,
         perf: Map<String, Performer>,

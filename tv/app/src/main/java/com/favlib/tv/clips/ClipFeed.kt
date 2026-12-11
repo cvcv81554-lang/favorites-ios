@@ -4,6 +4,7 @@ import com.favlib.tv.data.Clip
 import com.favlib.tv.data.ClipMark
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.Work
+import com.favlib.tv.watch.isMinorBirth
 import java.time.LocalDate
 import java.time.Period
 import java.time.temporal.ChronoUnit
@@ -107,8 +108,14 @@ object ClipFeed {
         return Period.between(b, on).years
     }
 
+    /**
+     * Under 18 on [on]. Same rule as the library gate (`isMinorBirth`, as strict or stricter): no birth date
+     * = not a minor, but a date that cannot be read (or lies after [on]) blocks.
+     */
     fun isMinorOn(p: Performer, on: LocalDate): Boolean {
-        val a = ageOn(p.birth, on) ?: return false
+        if (p.birth.isBlank()) return false
+        if (isMinorBirth(p.birth, on)) return true
+        val a = ageOn(p.birth, on) ?: return true
         return a < 18
     }
 

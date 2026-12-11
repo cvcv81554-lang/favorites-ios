@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +56,12 @@ import kotlinx.coroutines.delay
 // Up on the remote: audio, subtitles (incl. off), speed, sleep timer, links («الرابط التالي») and info.
 
 private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+
+/**
+ * Minutes of the last timed sleep choice. The session only keeps the end time, so the panel remembers which
+ * chip set it; it is marked while that timer runs (sleepMode 1).
+ */
+private object SleepChoice { var minutes by mutableIntStateOf(0) }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -195,9 +202,9 @@ internal fun BoxScope.PlayerPanel(s: PlayerSession, onClose: () -> Unit) {
                         val sel = when {
                             min == 0 -> s.sleepMode == 0
                             min < 0 -> s.sleepMode == 2
-                            else -> false
+                            else -> s.sleepMode == 1 && SleepChoice.minutes == min
                         }
-                        FavChip(label, selected = sel, onClick = { s.setSleep(min) })
+                        FavChip(label, selected = sel, onClick = { if (min > 0) SleepChoice.minutes = min; s.setSleep(min) })
                     }
                 }
                 if (s.sleepMode == 1) {

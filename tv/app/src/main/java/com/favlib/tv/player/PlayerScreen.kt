@@ -1,12 +1,8 @@
 package com.favlib.tv.player
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.ViewGroup
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,7 +58,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -92,15 +87,6 @@ import kotlinx.coroutines.delay
 // OK = pause/play + info · Left/Right = −10/+10 s on a scrub bar (hold = 30 s, then 60 s steps) ·
 // Up = panel (audio, subtitles, speed, sleep timer, links, info) · Down = info · Back = hide, then exit (saved).
 
-private fun Context.findActivity(): Activity? {
-    var c: Context? = this
-    while (c is ContextWrapper) {
-        if (c is Activity) return c
-        c = c.baseContext
-    }
-    return null
-}
-
 private fun nowMs() = SystemClock.uptimeMillis()
 
 /** Scrub step for a held key: 10 s, then 30 s, then 60 s. */
@@ -122,23 +108,9 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         onDispose { session.close() }
     }
 
-    // keep the screen on while the player is open (not after the sleep timer stopped it)
-    val hostView = LocalView.current
+    // The screen stays on through the video view's own keepScreenOn (see the PlayerView below), so it never
+    // fights the clips screen over a shared window flag; off once the sleep timer stopped playback.
     val slept = session.slept
-    DisposableEffect(slept) {
-        val act = ctx.findActivity()
-        if (!slept) {
-            act?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            hostView.keepScreenOn = true
-        } else {
-            act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            hostView.keepScreenOn = false
-        }
-        onDispose {
-            act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            hostView.keepScreenOn = false
-        }
-    }
 
     // pause + save when the app leaves the screen; nothing plays, polls or retries until it is back
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -213,7 +185,8 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
 
     BackHandler {
         when {
-            session.slept -> session.wake()
+            // the sleep card says «رجوع للخروج»: Back leaves right away (any other key wakes)
+            session.slept -> exit()
             upNext -> session.dismissUpNext()
             scrubTarget >= 0 -> { scrubTarget = -1L; controls = false }
             panel -> panel = false
@@ -303,10 +276,11 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
                     isFocusable = false
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    keepScreenOn = true
+                    keepScreenOn = !slept
                     player = session.player
                 }
             },
+            update = { v -> v.keepScreenOn = !slept },
             onRelease = { v -> v.player = null },
             modifier = Modifier.fillMaxSize(),
         )

@@ -3,6 +3,7 @@
 package com.favlib.tv.ui
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -197,6 +198,22 @@ fun AppNav.openClips(start: String? = null) { if (this is FavNav) openClips(star
  */
 object PendingPlay {
     val req = MutableStateFlow<RemotePlay?>(null)
+
+    /** A phone request older than this when the shell gets to it is dropped (nobody is waiting for it). */
+    const val MAX_AGE_MS = 120_000L
+
+    /** The last phone request and when it arrived (elapsedRealtime); deep links are not stamped. */
+    @Volatile private var fromPhoneAt: Pair<RemotePlay, Long>? = null
+
+    fun fromPhone(r: RemotePlay) {
+        fromPhoneAt = r to SystemClock.elapsedRealtime()
+        req.value = r
+    }
+
+    fun isStale(r: RemotePlay): Boolean {
+        val p = fromPhoneAt ?: return false
+        return p.first === r && SystemClock.elapsedRealtime() - p.second > MAX_AGE_MS
+    }
 }
 
 /** Survives recomposition and config changes; a new process (app start) locks again. */
@@ -211,8 +228,10 @@ fun FavTvApp() {
     // Photo revision from the data layer: images waiting for a synced file re-resolve when it changes.
     val photoRevision by Graph.photos.revision.collectAsState()
 
-    // «شغّل على التلفزيون» from the phone: always collected (also while locked) and kept until the shell runs it.
-    LaunchedEffect(Unit) { RemoteBus.play.collect { PendingPlay.req.value = it } }
+    // While the PIN lock is up /v1/play answers "locked" (the phone asks to unlock first).
+    LaunchedEffect(unlocked) { RemoteBus.locked.value = !unlocked }
+    // «شغّل على التلفزيون» from the phone: kept until the shell runs it (dropped after PendingPlay.MAX_AGE_MS).
+    LaunchedEffect(Unit) { RemoteBus.play.collect { PendingPlay.fromPhone(it) } }
 
     Box(Modifier.fillMaxSize().background(Fav.bg)) {
         CompositionLocalProvider(LocalPhotoEpoch provides photoRevision) {
@@ -313,8 +332,17 @@ private fun MainShell() {
             }
             composable("player/{req}", arguments = listOf(navArgument("req") { type = NavType.StringType })) { e ->
                 val raw = e.arguments?.getString("req").orEmpty()
-                val req = remember(raw) { runCatching { navJson.decodeFromString(PlayRequest.serializer(), raw) }.getOrNull() }
-                if (req != null) PlayerScreen(req, nav)
+                // The route keeps its original startAt / streamId. Once used, a rebuilt route (config change,
+                // coming back to this entry, process restore) resumes from history instead of seeking back there.
+                var used by rememberSaveable { mutableStateOf(false) }
+                val req = remember(raw) {
+                    runCatching { navJson.decodeFromString(PlayRequest.serializer(), raw) }.getOrNull()
+                        ?.let { r -> if (used) r.copy(startAt = -1.0, streamId = null) else r }
+                }
+                if (req != null) {
+                    LaunchedEffect(req) { used = true }
+                    PlayerScreen(req, nav)
+                }
                 else LaunchedEffect(Unit) {
                     // back() ignores unsettled entries: wait for the enter fade to finish.
                     e.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
@@ -367,10 +395,13 @@ private fun MainShell() {
     LaunchedEffect(pending) {
         val r = pending ?: return@LaunchedEffect
         PendingPlay.req.value = null
+        if (PendingPlay.isStale(r)) return@LaunchedEffect
         when (r.kind) {
             "clip" -> {
                 val c = r.clip ?: r.workKey?.let { k -> Graph.library.work(k)?.let { w -> ClipFeed.trailers(listOf(w)).firstOrNull() } }
                 if (c != null) {
+                    // like «item» / «work»: never leave the work player running under the clips
+                    nav.popPlayer()
                     if (nav.inClips()) ClipSession.jump.value = c
                     else { ClipSession.putExtra(c); nav.openClips(c.id) }
                 }

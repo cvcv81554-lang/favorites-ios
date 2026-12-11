@@ -292,11 +292,17 @@ struct TVClipsBuilt {
 
     private static let mirrorFile = "tvlive_marks.json"
     private static var mirrorCache: [String: TVClipMark]?
+    /// ملف المرآة ما كان موجود (أول تشغيل أو بعد استرجاع نسخة احتياطية — المجلد خارج النسخ) لين يخلص أول ختم.
+    private static var mirrorMissing = false
+    /// الحد الأعلى للمرآة — نفس حد التلفزيون (ClipMarks.MAX) ونفس القاعدة، عشان ما يرجع كل طرف يرسل اللي قصّه الثاني.
+    static let maxMarks = 1500
     /// آخر حالة معروفة لكل مقطع (على الجهاز) — منها نعرف متى تغيّرت العلامة عندنا فنعطيها وقتًا جديدًا.
     private static var mirror: [String: TVClipMark] {
         get {
             if let m = mirrorCache { return m }
-            let m = WatchFiles.read(mirrorFile, [String: TVClipMark].self) ?? [:]
+            let read = WatchFiles.read(mirrorFile, [String: TVClipMark].self)
+            if read == nil { mirrorMissing = true }
+            let m = read ?? [:]
             mirrorCache = m
             return m
         }
@@ -313,7 +319,8 @@ struct TVClipsBuilt {
     }
     private static func sigKey(_ id: String) -> String { id.hasPrefix("tr:") ? String(id.dropFirst(3)) : id }
 
-    /// علامات الجوال الحالية (مع وقت تغيّرها) — كلها تُرسل في /v1/state.
+    /// علامات الجوال الحالية (مع وقت تغيّرها) — كلها تُرسل في /v1/state (حتى [maxMarks]).
+    /// تُختم أيضًا من الفحص الدوري كل 5 ث، فوقتها وقت التغيير نفسه مو وقت الجولة.
     static func phoneMarks(_ m: AppModel) -> [String: TVClipMark] {
         let works = Set(m.works.map(\.key))
         var cur: [String: TVClipMark] = [:]
@@ -327,6 +334,10 @@ struct TVClipsBuilt {
         for (id, v) in seenOnly.sorted(by: { $0.1 > $1.1 }).prefix(600) { cur[id] = TVClipMark(seen: v) }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         var mir = mirror
+        // بلا مرآة (استرجاع): علامات reels_sig القديمة تاخذ 1 مو «الحين» — تغلب تلفزيون ما تعدّل،
+        // وتخسر قدام أي تعديل فيه (مثل إلغاء إعجاب سويته في التلفزيون).
+        let restored = mirrorMissing
+        mirrorMissing = false
         var changed = false
         for id in Set(cur.keys).union(mir.keys) {
             let old = mir[id]
@@ -334,12 +345,12 @@ struct TVClipsBuilt {
             var n = TVClipMark(like: c?.like ?? false, save: c?.save ?? false, seen: max(c?.seen ?? 0, old?.seen ?? 0))
             if let old, old.like == n.like, old.save == n.save, old.seen == n.seen { continue }
             if old == nil && !n.like && !n.save && n.seen == 0 { continue }
-            n.updated = max(now, (old?.updated ?? 0) + 1)
+            n.updated = (old == nil && restored) ? 1 : max(now, (old?.updated ?? 0) + 1)
             mir[id] = n; changed = true
         }
-        if mir.count > 1500 {
+        if mir.count > maxMarks {
             let keep = mir.filter { $0.value.like || $0.value.save }
-            let rest = mir.filter { !$0.value.like && !$0.value.save }.sorted { $0.value.updated > $1.value.updated }.prefix(max(0, 1500 - keep.count))
+            let rest = mir.filter { !$0.value.like && !$0.value.save }.sorted { $0.value.updated > $1.value.updated }.prefix(max(0, maxMarks - keep.count))
             mir = keep.merging(rest.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
             changed = true
         }
@@ -395,6 +406,18 @@ struct TVClipsBuilt {
         return m.performers.first { p in socialHandles(p).contains { $0.0 == c.platform && $0.1.lowercased() == h } }?.id
     }
 
+    /// بصمة كل العلامات مع المشاهدة — للختم في الفحص الدوري (ما تسوي جولة بنفسها).
+    static func markStampSig(_ m: AppModel) -> Int {
+        // مجموع بصمات كل مقطع: ما يعتمد على ترتيب القاموس
+        var acc = m.reelSig.clips.count
+        for (k, c) in m.reelSig.clips {
+            var h = Hasher()
+            h.combine(k); h.combine(c["l"] ?? 0); h.combine(c["s"] ?? 0); h.combine(c["v"] ?? 0)
+            acc &+= h.finalize()
+        }
+        return acc
+    }
+
     /// بصمة رخيصة للإعجابات والمحفوظات (للفحص كل 5 ث).
     static func markSig(_ m: AppModel) -> Int {
         var h = Hasher()
@@ -417,7 +440,8 @@ struct TVClipsBuilt {
         let sig = digest(data)
         var t = Int64(d.double(forKey: tk))
         if let old = d.string(forKey: sk) {
-            if old != sig { t = max(Int64(Date().timeIntervalSince1970 * 1000), t + 1) }
+            if old == sig { return t }   // ما تغيّر (يُنادى كل 5 ث) — بلا كتابة
+            t = max(Int64(Date().timeIntervalSince1970 * 1000), t + 1)
         } else {
             t = max(t, 1)
         }

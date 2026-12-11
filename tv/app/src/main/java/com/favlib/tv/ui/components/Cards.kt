@@ -69,6 +69,8 @@ object Dims {
     val railW = 94.dp
     val perfW = 124.dp
     val workW = 236.dp
+    /** One width for every 16:9 card row of the watch section and the clips rows. */
+    val card16x9 = 280.dp
 }
 
 val CardShape = RoundedCornerShape(10.dp)

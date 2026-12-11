@@ -1,7 +1,9 @@
 package com.favlib.tv.ui.clips
 
 import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import android.view.TextureView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -15,6 +17,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -43,9 +46,12 @@ internal object ClipSources {
             .build()
     }
 
+    /** Headers the HTTP stack sets itself: a copy from the phone would break ranges / gzip / the host. */
+    private val NOT_FORWARDED = setOf("user-agent", "host", "range", "content-length", "accept-encoding", "connection", "transfer-encoding")
+
     fun source(c: Clip): MediaSource {
-        val ua = c.headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: UA
-        val props = c.headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+        val ua = c.headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value?.takeIf { it.isNotBlank() } ?: UA
+        val props = c.headers.filterKeys { it.isNotBlank() && it.lowercase() !in NOT_FORWARDED }
         val ds = OkHttpDataSource.Factory(http).setUserAgent(ua).setDefaultRequestProperties(props)
         val b = MediaItem.Builder().setUri(c.url.trim()).setMediaId(c.id)
         val path = c.url.substringBefore('?').lowercase()
@@ -67,9 +73,33 @@ internal object ClipSources {
     }
 }
 
+/** Failure lines for logcat (CI): the error code name and the host only — never the URL path / query or headers. */
+internal object ClipLog {
+    private const val TAG = "FavClips"
+
+    fun host(url: String): String = runCatching { Uri.parse(url.trim()).host }.getOrNull().orEmpty().ifEmpty { "?" }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    fun error(what: String, c: Clip?, e: PlaybackException) {
+        val http = (e.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        val cause = e.cause?.javaClass?.simpleName.orEmpty()
+        runCatching {
+            Log.w(TAG, "$what ${e.errorCodeName} host=${host(c?.url.orEmpty())}" + (if (http != null) " http=$http" else "") + (if (cause.isNotEmpty()) " cause=$cause" else ""))
+        }
+    }
+
+    fun timeout(c: Clip?, ms: Long, buffering: Boolean) {
+        runCatching { Log.w(TAG, "no first frame after ${ms / 1000}s host=${host(c?.url.orEmpty())} buffering=$buffering") }
+    }
+
+    fun note(msg: String) { runCatching { Log.w(TAG, msg) } }
+}
+
 /**
  * Plays the clips feed with at most two ExoPlayers: the current one and one preloading the next clip.
  * Moving forward swaps them, so the next clip usually starts at once. Everything runs on the main thread.
+ * Any decoder error drops to a single player for the rest of the visit (weak TVs and emulators often can
+ * not run two video decoders at once).
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class ClipsController(context: Context, private val repo: ClipRepo, private val prefs: ClipPrefs) {
@@ -122,6 +152,8 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     private var currentSince = 0L
     private var seenDone = HashSet<String>()
     private var savedPos = 0L
+    /** A frame was shown in this visit; until then the network may be cold (longer first-frame timeout). */
+    private var anyFrame = false
 
     // ---------- feed ----------
 
@@ -268,6 +300,9 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         texture?.let { old -> players[cur]?.clearVideoTextureView(old) }
         texture = tv
         players[cur]?.setVideoTextureView(tv)
+        // The first clip is usually prepared before the view exists (no surface yet): its first-frame
+        // timeout counts from when it can actually show a frame.
+        if (!firstFrame) currentSince = SystemClock.elapsedRealtime()
     }
 
     fun detach(tv: TextureView) {
@@ -346,7 +381,7 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         return on
     }
 
-    /** Called every 500 ms by the screen: position, seen marking (70 % or 15 s) and the 8 s failure rule. */
+    /** Called every 500 ms by the screen: position, seen marking (70 % or 15 s) and the first-frame timeout (15 s for the first clip, then 8 s). */
     fun tick() {
         val p = players[cur] ?: return
         val c = current ?: return
@@ -360,7 +395,9 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
                 repo.markSeen(c.id)
             }
         }
-        if (!firstFrame && !userPaused && !background && SystemClock.elapsedRealtime() - currentSince > 8_000) {
+        val limit = if (anyFrame) FIRST_FRAME_MS else COLD_FIRST_FRAME_MS
+        if (!firstFrame && !userPaused && !background && SystemClock.elapsedRealtime() - currentSince > limit) {
+            ClipLog.timeout(c, limit, buffering)
             failCurrent()
         }
     }
@@ -402,15 +439,18 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         }
 
         override fun onRenderedFirstFrame() {
-            if (slot == cur) firstFrame = true
+            if (slot == cur) { firstFrame = true; anyFrame = true }
         }
 
         override fun onPlayerError(error: PlaybackException) {
             val id = slotClip[slot]
-            val decoderTrouble = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+            ClipLog.error(if (slot == cur) "clip failed" else "preload failed", feed.firstOrNull { it.id == id }, error)
+            // Any decoder (4xxx) or audio-track init error: two players at once may be too much for this device.
+            val decoderTrouble = error.errorCode in 4000..4999 ||
+                error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
             if (decoderTrouble && preloadOn) {
                 // Weak TVs may not open two video decoders: stop preloading for this visit and retry plainly.
+                ClipLog.note("decoder trouble: single player from now on")
                 preloadOn = false
                 val other = 1 - cur
                 players[other]?.let { p -> listeners[other]?.let { p.removeListener(it) }; p.release() }
@@ -452,5 +492,11 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         closed = true
         releaseAll()
         texture = null
+    }
+
+    private companion object {
+        const val FIRST_FRAME_MS = 8_000L
+        /** The first clip of a visit: DNS / TLS / a cold CDN on a weak TV or emulator. */
+        const val COLD_FIRST_FRAME_MS = 15_000L
     }
 }

@@ -55,6 +55,8 @@ import androidx.tv.material3.Text
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -73,9 +75,13 @@ class PinStore(context: Context) {
         val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val salt = bytes.joinToString("") { "%02x".format(it) }
         prefs.edit().putString(KEY_SALT, salt).putString(KEY_HASH, hash(salt, pin)).apply()
+        changed.value = changed.value + 1
     }
 
-    fun clear() { prefs.edit().remove(KEY_SALT).remove(KEY_HASH).apply() }
+    fun clear() {
+        prefs.edit().remove(KEY_SALT).remove(KEY_HASH).apply()
+        changed.value = changed.value + 1
+    }
 
     private fun hash(salt: String, pin: String): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -84,9 +90,13 @@ class PinStore(context: Context) {
         return h.joinToString("") { "%02x".format(it) }
     }
 
-    private companion object {
-        const val KEY_HASH = "pin_hash"
-        const val KEY_SALT = "pin_salt"
+    companion object {
+        private const val KEY_HASH = "pin_hash"
+        private const val KEY_SALT = "pin_salt"
+        private val changed = MutableStateFlow(0)
+
+        /** Bumped whenever the PIN is set or removed (the TV home «Play Next» row re-syncs on it). */
+        val changes: StateFlow<Int> get() = changed
     }
 }
 

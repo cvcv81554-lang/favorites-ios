@@ -125,7 +125,6 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     init {
         // never two video players at once (the item page trailer)
         HeroPlayback.releaseAll()
-        runCatching { com.favlib.tv.tvhome.WatchNextPublisher.start(ctx) }
     }
 
     val player: ExoPlayer = PlayerFactory.build(ctx)
@@ -787,7 +786,8 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
             item = w,
             pos = player.currentPosition.coerceAtLeast(0L) / 1000.0,
             len = (if (d > 0) d else durationMs) / 1000.0,
-            playing = player.isPlaying,
+            // playWhenReady, not isPlaying: isPlaying flips off while rebuffering, which is not a pause
+            playing = player.playWhenReady,
             updated = System.currentTimeMillis(),
         )
     }

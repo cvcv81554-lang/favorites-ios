@@ -4,8 +4,11 @@ import com.favlib.tv.data.ClipMark
 
 /** Pure helpers for per-clip marks (like / save / seen). Merge rule: the larger `updated` (ms) wins. */
 object ClipMarks {
-    /** Upper bound of stored marks; the oldest plain "seen" marks go first. */
-    const val MAX = 5000
+    /**
+     * Upper bound of stored marks; the oldest plain "seen" marks go first. Same cap and rule as the phone's
+     * mirror (TVLive.phoneMarks), so neither side keeps sending marks the other one prunes again.
+     */
+    const val MAX = 1500
 
     /**
      * Merges [remote] into [local]: per id the mark with the larger `updated` wins; on a tie the local one stays
@@ -22,6 +25,16 @@ object ClipMarks {
         }
         return prune(out)
     }
+
+    /**
+     * The part of [merged] the phone should get back: ids it did not send, and ids where our copy is
+     * strictly newer than the one it sent (the rest it already has).
+     */
+    fun newerThan(merged: Map<String, ClipMark>, sent: Map<String, ClipMark>): Map<String, ClipMark> =
+        merged.filter { (id, m) ->
+            val s = sent[id]
+            s == null || m.updated > s.updated
+        }
 
     /** Applies [change] to [old] (or an empty mark) and stamps it strictly newer than before. */
     fun bump(old: ClipMark?, now: Long, change: (ClipMark) -> ClipMark): ClipMark {

@@ -72,6 +72,14 @@ class ClipFeedTest {
     }
 
     @Test
+    fun unreadableBirthBlocksLikeTheLibraryGate() {
+        assertTrue(ClipFeed.isMinorOn(Performer(id = "x", name = "X", birth = "unknown"), today))
+        assertTrue(ClipFeed.isMinorOn(Performer(id = "y", name = "Y", birth = "1990-13-40"), today))
+        assertFalse(ClipFeed.isMinorOn(Performer(id = "z", name = "Z", birth = ""), today))
+        assertFalse(ClipFeed.isMinorOn(Performer(id = "w", name = "W", birth = "1990"), today))
+    }
+
+    @Test
     fun minorsAreHiddenTodayAndAtTheClipDate() {
         assertTrue(ClipFeed.isMinorOn(performers[3], today))
         val feed = build(
