@@ -73,18 +73,28 @@ object Fmt {
     fun studios(n: Int): String = count(n.toLong(), "استديو واحد", "استديوهين", "استديوهات", "استديو")
 
     /**
-     * Wraps a Latin (or any foreign-direction) part in FSI…PDI so it is laid out as its own island
-     * and does not drag the neighbouring Arabic (e.g. «26 نوفمبر») out of order.
+     * Keeps a Latin (or Arabic) part as its own block inside an Arabic line, so it does not drag
+     * neighbouring numbers (e.g. «26 نوفمبر») out of order. Uses embeddings + RLM instead of
+     * FSI/PDI isolates, which rendered dates wrongly on the Android 11 TV emulator ("112026 ديسمبر").
      */
-    fun iso(s: String): String = if (s.isEmpty()) s else "\u2068$s\u2069"
+    fun iso(s: String): String {
+        if (s.isEmpty()) return s
+        var ltr = false
+        for (ch in s) {
+            val d = Character.getDirectionality(ch)
+            if (d == Character.DIRECTIONALITY_LEFT_TO_RIGHT) { ltr = true; break }
+            if (d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) break
+        }
+        return (if (ltr) "\u202A" else "\u202B") + s + "\u202C\u200F"
+    }
 
     /**
-     * Joins non-empty parts with « · », isolating each so mixed Latin/Arabic keeps its order.
-     * Starts with an RLM so the line is an RTL paragraph even when its first part is Latin.
+     * Joins non-empty parts with « · » as one right-to-left line; each part keeps its own order and
+     * the RLMs around the dot stop digits from joining the Latin part before them.
      */
     fun meta(vararg parts: String): String {
         val kept = parts.filter { it.isNotEmpty() }
-        return if (kept.isEmpty()) "" else "\u200F" + kept.joinToString(" · ") { iso(it) }
+        return if (kept.isEmpty()) "" else "\u200F" + kept.joinToString(" \u200F·\u200F ") { iso(it) }
     }
 
     /** "قبل 5 دقايق" style relative time for a ms timestamp. */

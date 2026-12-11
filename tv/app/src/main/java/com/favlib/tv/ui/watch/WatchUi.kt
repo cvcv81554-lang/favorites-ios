@@ -68,7 +68,7 @@ import java.util.Locale
 // Small building blocks of the watch screens: 10-foot sizes, gold focus border + slight scale, RTL-friendly.
 
 /** Keeps a Latin run (names, studio) in one piece inside Arabic text: Unicode first-strong isolate … pop. */
-fun isolate(s: String): String = if (s.isEmpty()) s else "\u2068$s\u2069"
+fun isolate(s: String): String = com.favlib.tv.ui.components.Fmt.iso(s)
 
 @Composable
 fun Pill(text: String, bg: Color = Fav.surface2, fg: Color = Fav.text, modifier: Modifier = Modifier, icon: ImageVector? = null) {
