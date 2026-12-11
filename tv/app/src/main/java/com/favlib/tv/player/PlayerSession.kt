@@ -25,6 +25,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import com.favlib.tv.data.Graph
+import com.favlib.tv.data.NowPlaying
+import com.favlib.tv.data.RemoteBus
 import com.favlib.tv.data.WatchItem
 import com.favlib.tv.data.WatchProgress
 import com.favlib.tv.watch.AddonClient
@@ -35,8 +37,14 @@ import com.favlib.tv.watch.RDResult
 import com.favlib.tv.watch.RealDebrid
 import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.WatchFeed
+import com.favlib.tv.watch.LinkMemory
+import com.favlib.tv.watch.LinkSig
+import com.favlib.tv.watch.Prefetch
 import com.favlib.tv.watch.canPlay
+import com.favlib.tv.watch.fmtBytes
 import com.favlib.tv.watch.qualityLabel
+import com.favlib.tv.watch.resLabel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -98,6 +106,11 @@ internal data class Cand(
     val filename: String,
     val addon: String,
     val label: String,
+    /** Link memory signature (null for the saved history link). */
+    val sig: LinkSig? = null,
+    val bytes: Long = 0L,
+    /** Already resolved in the background (instant start): played without RD / probe. */
+    val ready: Boolean = false,
 )
 
 internal class TrackOpt(val group: TrackGroup, val index: Int, val label: String, val selected: Boolean)
@@ -109,6 +122,12 @@ internal class TrackOpt(val group: TrackGroup, val index: Int, val label: String
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, private val request: PlayRequest) : Player.Listener {
+    init {
+        // never two video players at once (the item page trailer)
+        HeroPlayback.releaseAll()
+        runCatching { com.favlib.tv.tvhome.WatchNextPublisher.start(ctx) }
+    }
+
     val player: ExoPlayer = PlayerFactory.build(ctx)
 
     var item by mutableStateOf(WatchCache.get(request.itemKey))
@@ -159,6 +178,26 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     var finished = false
         private set
 
+    /** > 0: ask «كمّل من …» / «من البداية» (seconds of the saved position) before starting. */
+    var askResume by mutableDoubleStateOf(0.0)
+        private set
+    /** «التالي» card near the end, with its countdown (seconds). */
+    var upNext by mutableStateOf(false)
+        private set
+    var upNextLeft by mutableIntStateOf(0)
+        private set
+    var speed by mutableStateOf(1f)
+        private set
+    /** 0 = off, 1 = at [sleepAtMs], 2 = at the end of this video. */
+    var sleepMode by mutableIntStateOf(0)
+        private set
+    /** Minutes left on the sleep timer (mode 1), for the panel / overlay. */
+    var sleepLeftMin by mutableIntStateOf(0)
+        private set
+    /** The sleep timer stopped playback (the screen may turn off). */
+    var slept by mutableStateOf(false)
+        private set
+
     private var retries = 0
     private var playedOK = false
     private var playingTicks = 0
@@ -167,6 +206,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     private var firstPartialAt = 0L
     private var begun = false
     private var savedCand: Cand? = null
+    private var headCands: List<Cand> = emptyList()
     private var preferId: String? = null
     private var streamsJob: Job? = null
     private var flowJob: Job? = null
@@ -191,6 +231,15 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     private var bg = false
     /** Consecutive RD polls that failed without a final answer (network / account). */
     private var rdFails = 0
+    private var resumeGate: CompletableDeferred<Boolean>? = null
+    private var upNextDismissed = false
+    private var nextAsked = false
+    private var sleepAtMs = 0L
+    /** Real playback of the current link, for link memory (≥ 2 min = it works). */
+    private var linkPlayedMs = 0L
+    private var linkRecorded = false
+    private var viaRd = false
+    private var nowTicks = 0
 
     private fun now() = SystemClock.elapsedRealtime()
 
@@ -199,9 +248,27 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     fun start() {
         player.addListener(this)
         val w = item
-        if (w == null) { phase = Phase.Missing; return }
-        WatchCache.put(w)
-        prepareFor(w, request.startAt, request.streamId)
+        if (w != null && w.metas.isNotEmpty()) {
+            WatchCache.put(w)
+            prepareFor(w, request.startAt, request.streamId)
+        } else {
+            // a bare key (Android TV «Play Next» at app start): wait a moment for the history to load
+            scope.launch {
+                var full: WatchItem? = null
+                var n = 0
+                while (full == null && n < 30) {
+                    full = Graph.watch.history.value[request.itemKey]?.item?.takeIf { it.metas.isNotEmpty() }
+                        ?: WatchCache.get(request.itemKey)?.takeIf { it.metas.isNotEmpty() }
+                    if (full == null) { delay(200); n++ }
+                }
+                val use = full ?: w
+                if (released) return@launch
+                if (use == null) { phase = Phase.Missing; return@launch }
+                item = use
+                WatchCache.put(use)
+                prepareFor(use, request.startAt, request.streamId)
+            }
+        }
         ticker = scope.launch {
             while (isActive) {
                 delay(1000)
@@ -216,6 +283,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         bg = true
         save()
         player.pause()
+        publishNow()
     }
 
     /** Back on screen (ON_START). A link that was still starting goes on starting; a running work stays paused. */
@@ -233,6 +301,8 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         if (released) return
         save()
         released = true
+        RemoteBus.nowPlaying.value = null
+        resumeGate?.cancel()
         ticker?.cancel()
         streamsJob?.cancel()
         flowJob?.cancel()
@@ -246,7 +316,10 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
 
     private fun prepareFor(w: WatchItem, startAt: Double, streamId: String?) {
         val hist = Graph.watch.history.value[w.key]
-        val resumable = hist != null && !hist.done && hist.pos >= 20 && (hist.len <= 0 || hist.remaining > 30)
+        val frac = if (hist != null && hist.len > 0) hist.pos / hist.len else 0.0
+        val resumable = hist != null && !hist.done && hist.pos >= 20 && (hist.len <= 0 || (hist.remaining > 30 && frac < 0.95))
+        // opened without a choice (continue row, launcher, phone): ask when there is a real position to come back to
+        val ask = startAt < 0 && resumable && hist != null && hist.pos > 60
         startMs = when {
             startAt >= 0 -> (startAt * 1000).toLong()
             resumable && hist != null -> (hist.pos * 1000).toLong()
@@ -257,18 +330,44 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         nextIdx = 0
         begun = false
         preferId = streamId
-        savedCand = if (streamId == null && startAt < 0 && resumable && hist != null && hist.streamURL.startsWith("http")) {
+        // the last link of this work: when resuming (explicitly or not) from its saved position
+        val resumingSaved = resumable && hist != null && (startAt < 0 || kotlin.math.abs(startAt - hist.pos) < 1.0)
+        savedCand = if (streamId == null && resumingSaved && hist != null && hist.streamURL.startsWith("http")) {
             Cand("saved", hist.streamURL, hist.headers, "", "", "", "آخر رابط شغّلته")
         } else null
-        savedCand?.let { cands.add(it) }
+        // instant start: a link resolved in the background while the card was focused
+        val pre = Prefetch.take(w.key)?.takeIf { streamId == null || it.streamId == streamId }
+        val preCand = pre?.let {
+            Cand(it.streamId, it.url, it.headers, "", it.filename, it.addon, it.label, it.sig, it.bytes, ready = true)
+        }
+        headCands = listOfNotNull(preCand, savedCand)
+        cands.addAll(headCands)
         phase = Phase.Preparing
         status = "أجيب الروابط من إضافاتك…"
+        askResume = if (ask && hist != null) hist.pos else 0.0
+        val gate = if (ask) CompletableDeferred<Boolean>() else null
+        resumeGate = gate
         loadStreams(w, force = false)
         flowJob?.cancel()
         flowJob = scope.launch {
-            if (savedCand == null) awaitStreams()
+            if (gate != null) {
+                val resume = gate.await()
+                askResume = 0.0
+                if (!resume) {
+                    startMs = 0L
+                    // the saved link is still a good link, from the start
+                }
+            }
+            if (headCands.isEmpty()) awaitStreams()
             if (cands.isEmpty()) fail(noLinks = true) else begin(0)
         }
+    }
+
+    /** Answer to «كمّل من …» (true) / «من البداية» (false). */
+    fun chooseResume(resume: Boolean) {
+        val g = resumeGate ?: return
+        resumeGate = null
+        g.complete(resume)
     }
 
     private fun loadStreams(w: WatchItem, force: Boolean) {
@@ -291,17 +390,16 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         val q = qualityLabel(s)
         val first = s.name.lineSequence().firstOrNull()?.trim() ?: ""
         val label = listOf(q.ifEmpty { first }, Addons.name(s.addon)).filter { it.isNotEmpty() }.joinToString(" — ")
-        return Cand(s.id, s.url, s.headers, s.hash ?: "", s.filename, s.addon, label)
+        return Cand(s.id, s.url, s.headers, s.hash ?: "", s.filename, s.addon, label, LinkSig.of(s), s.bytes)
     }
 
     private fun merge(list: List<AddonStream>) {
         val ok = list.filter { canPlay(it) }
         if (ok.isNotEmpty() && firstPartialAt == 0L) firstPartialAt = now()
         if (!begun) {
-            val head = ArrayList<Cand>()
-            savedCand?.let { head.add(it) }
+            val head = ArrayList<Cand>(headCands)
             val pref = preferId?.let { id -> ok.firstOrNull { it.id == id } }
-            if (pref != null) head.add(toCand(pref))
+            if (pref != null && head.none { it.key == pref.id }) head.add(toCand(pref))
             for (s in ok) if (head.none { it.key == s.id }) head.add(toCand(s))
             cands.clear()
             cands.addAll(head)
@@ -350,6 +448,11 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
             }
             val c = cands[i]
             steps++
+            if (c.ready) {
+                viaRd = true
+                startPlayback(i, c.url, 20_000L)
+                return
+            }
             var tryAddon = c.url.isNotEmpty()
             if (RealDebrid.enabled && c.hash.isNotEmpty()) {
                 status = "أسأل الريل ديبريد…"
@@ -360,6 +463,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
                             val wh = cands.getOrNull(waiting)?.hash ?: ""
                             if (wh.isNotEmpty() && wh != c.hash) scope.launch { RealDebrid.delete(wh) }
                         }
+                        viaRd = true
                         startPlayback(i, r.url, 20_000L)
                         return
                     }
@@ -375,11 +479,12 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
             if (tryAddon) {
                 status = if (tried == 0) "أتأكد إن الرابط جاهز…" else "أجرب رابط ثاني (${tried + 1})…"
                 when (val r = StreamProbe.check(c.url, c.headers)) {
-                    is StreamProbe.Result.Ok -> { startPlayback(i, r.url, 20_000L); return }
-                    is StreamProbe.Result.Unknown -> { startPlayback(i, c.url, 60_000L); return }
+                    is StreamProbe.Result.Ok -> { viaRd = false; startPlayback(i, r.url, 20_000L); return }
+                    is StreamProbe.Result.Unknown -> { viaRd = false; startPlayback(i, c.url, 60_000L); return }
                     is StreamProbe.Result.NotReady -> { caching = true; AddonHealth.play(c.addon, false); addReason("مو جاهز على الديبريد") }
                     is StreamProbe.Result.Http -> {
                         AddonHealth.play(c.addon, false)
+                        LinkMemory.fail(c.sig)
                         addReason("خطأ ${r.code}")
                         if (firstUntested < 0) firstUntested = i
                     }
@@ -417,6 +522,8 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         playAddon = c.addon
         playedOK = false
         playingTicks = 0
+        linkPlayedMs = 0L
+        linkRecorded = false
         patienceMs = patience
         loadedAt = now()
         lastPos = -1L
@@ -445,6 +552,9 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     private fun failover(placeholder: Boolean, why: String) {
         if (phase != Phase.Playing) return
         AddonHealth.play(playAddon, false)
+        val cur = cands.getOrNull(index)
+        if (!placeholder && !linkRecorded) LinkMemory.fail(cur?.sig)
+        if (cur?.ready == true) item?.let { Prefetch.invalidate(it.key) }
         if (placeholder) { caching = true; addReason("مو جاهز على الديبريد") } else addReason(why)
         if (playedOK) startMs = player.currentPosition.coerceAtLeast(0L)
         player.stop()
@@ -537,6 +647,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         index = -1
         begun = false
         savedCand = null
+        headCands = emptyList()
         preferId = null
         phase = Phase.Preparing
         status = "أجيب الروابط من جديد…"
@@ -551,6 +662,134 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     fun togglePlay() {
         if (phase != Phase.Playing) return
         if (player.playWhenReady) player.pause() else player.play()
+        publishNow()
+    }
+
+    /** Absolute seek (the scrub bar commits here). */
+    fun seekTo(ms: Long) {
+        if (phase != Phase.Playing) return
+        val d = player.duration
+        var t = ms
+        if (d > 0) t = minOf(t, d - 1_000)
+        t = maxOf(0L, t)
+        player.seekTo(t)
+        positionMs = t
+        lastMoveAt = now()
+        // seeking back before the end card: it may come again
+        if (upNext) { upNext = false; upNextLeft = 0 }
+    }
+
+    fun changeSpeed(v: Float) {
+        speed = v
+        try { player.setPlaybackSpeed(v) } catch (e: Exception) { }
+    }
+
+    /** [minutes] > 0: stop after that long; -1: at the end of this video; 0: off. */
+    fun setSleep(minutes: Int) {
+        when {
+            minutes > 0 -> { sleepMode = 1; sleepAtMs = now() + minutes * 60_000L; sleepLeftMin = minutes; toast = "مؤقت النوم: بعد $minutes دقيقة" }
+            minutes < 0 -> { sleepMode = 2; sleepAtMs = 0L; sleepLeftMin = 0; toast = "مؤقت النوم: مع نهاية الفيديو" }
+            else -> { sleepMode = 0; sleepAtMs = 0L; sleepLeftMin = 0; toast = "انلغى مؤقت النوم" }
+        }
+    }
+
+    private fun sleepNow() {
+        sleepMode = 0
+        sleepAtMs = 0L
+        sleepLeftMin = 0
+        upNext = false
+        save()
+        player.pause()
+        slept = true
+        publishNow()
+    }
+
+    /** Any key after the sleep timer stopped playback. */
+    fun wake() { slept = false }
+
+    /** «التالي» card: OK = play it now. */
+    fun upNextNow() {
+        val n = next ?: return
+        upNext = false
+        playNext(n)
+    }
+
+    /** «التالي» card: Back = not this time. */
+    fun dismissUpNext() {
+        upNext = false
+        upNextLeft = 0
+        upNextDismissed = true
+    }
+
+    /** What is playing, for the info panel: (label, value). */
+    fun info(): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        val v = player.videoFormat
+        if (v != null && v.width > 0 && v.height > 0) {
+            val rl = resLabel(
+                when {
+                    v.width >= 3000 -> 2160
+                    v.width >= 1900 -> 1080
+                    v.width >= 1200 -> 720
+                    else -> v.height
+                },
+            )
+            out.add(Pair("الدقة", "${v.width}×${v.height}" + if (rl.isNotEmpty()) " ($rl)" else ""))
+        }
+        val vc = codecName(v?.sampleMimeType, v?.codecs)
+        if (vc.isNotEmpty()) out.add(Pair("ترميز الفيديو", vc))
+        val a = player.audioFormat
+        val ac = codecName(a?.sampleMimeType, a?.codecs)
+        if (ac.isNotEmpty()) {
+            val ch = a?.channelCount ?: 0
+            out.add(Pair("الصوت", ac + if (ch >= 6) " · 5.1" else if (ch == 2) " · ستيريو" else ""))
+        }
+        val c = cands.getOrNull(index)
+        val bytes = c?.bytes ?: 0L
+        if (bytes > 0) out.add(Pair("الحجم", fmtBytes(bytes)))
+        val src = when {
+            c == null -> ""
+            c.key == "saved" -> "آخر رابط شغّلته"
+            else -> Addons.name(c.addon)
+        }
+        if (src.isNotEmpty()) out.add(Pair("المصدر", src + if (viaRd) " · الريل ديبريد" else ""))
+        val br = v?.bitrate ?: 0
+        if (br > 0) out.add(Pair("معدل البت", String.format(Locale.US, "%.1f Mbps", br / 1_000_000.0)))
+        return out
+    }
+
+    private fun codecName(mime: String?, codecs: String?): String {
+        val m = (mime ?: "").lowercase()
+        val n = when {
+            m.contains("hevc") || m.contains("h265") -> "HEVC (H.265)"
+            m.contains("avc") || m.contains("h264") -> "H.264"
+            m.contains("av01") || m.endsWith("/av1") -> "AV1"
+            m.contains("vp9") -> "VP9"
+            m.contains("eac3") -> "E-AC-3"
+            m.contains("ac3") -> "AC-3"
+            m.contains("mp4a") || m.contains("aac") -> "AAC"
+            m.contains("opus") -> "Opus"
+            m.contains("dts") -> "DTS"
+            m.contains("truehd") -> "TrueHD"
+            m.contains("flac") -> "FLAC"
+            else -> mime?.substringAfter('/')?.uppercase(Locale.US) ?: ""
+        }
+        return if (n.isEmpty() && !codecs.isNullOrBlank()) codecs else n
+    }
+
+    /** RemoteBus «now playing» for the phone (every ~5 s and on pause/stop). */
+    private fun publishNow() {
+        val w = item ?: return
+        if (released) { RemoteBus.nowPlaying.value = null; return }
+        if (phase != Phase.Playing || !playedOK) return
+        val d = player.duration
+        RemoteBus.nowPlaying.value = NowPlaying(
+            item = w,
+            pos = player.currentPosition.coerceAtLeast(0L) / 1000.0,
+            len = (if (d > 0) d else durationMs) / 1000.0,
+            playing = player.isPlaying,
+            updated = System.currentTimeMillis(),
+        )
     }
 
     fun seekBy(deltaMs: Long) {
@@ -589,13 +828,15 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     /** Shows «finished» with stars and the next item (auto-next countdown when enabled). */
     fun openRate() {
         player.pause()
+        upNext = false
+        publishNow()
         val w = item
         stars = w?.workKey?.let { k -> try { Graph.library.work(k)?.r } catch (e: Exception) { null } } ?: 0
         phase = Phase.Rating
         if (w != null) scope.launch {
             val n = next ?: WatchFeed.pickNext(w)
             next = n
-            if (n != null && phase == Phase.Rating && Graph.watch.prefs.value.autonext && countdown == 0 && stars == 0) countdown = 12
+            if (n != null && phase == Phase.Rating && Graph.watch.prefs.value.autonext && !upNextDismissed && countdown == 0 && stars == 0) countdown = 10
         }
     }
 
@@ -616,8 +857,15 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         reasons = emptyMap()
         retryIn = 0
         waitIdx = -1
+        upNext = false
+        upNextLeft = 0
+        upNextDismissed = false
+        nextAsked = false
         player.stop()
-        prepareFor(n, -1.0, null)
+        // the next work starts from its saved place without asking (you are in a flow)
+        val h = Graph.watch.history.value[n.key]
+        val start = if (h != null && !h.done && h.len > 0 && h.pos > 60 && h.pos / h.len < 0.95) h.pos else 0.0
+        prepareFor(n, start, null)
         status = "أجهّز «${n.title}»…"
     }
 
@@ -637,6 +885,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         this.isPlaying = isPlaying
+        publishNow()
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -650,11 +899,19 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     private fun ended() {
         if (!playedOK) { failover(true, ""); return }
         checkFinish(force = true)
+        if (sleepMode == 2) { upNextDismissed = true; sleepNow(); openRate(); return }
+        val n = next
+        if (upNext && n != null) { upNext = false; playNext(n); return }
         openRate()
     }
 
     private fun tick() {
         if (released || bg) return
+        if (sleepMode == 1) {
+            val left = sleepAtMs - now()
+            sleepLeftMin = ((left + 59_999) / 60_000).toInt().coerceAtLeast(0)
+            if (left <= 0) sleepNow()
+        }
         when (phase) {
             Phase.Playing -> tickPlaying()
             Phase.RdWaiting -> { pollTick += 1; if (pollTick % 5 == 0) pollRD() }
@@ -688,8 +945,44 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         if (playedOK && player.isPlaying) {
             secsSinceSave += 1
             if (secsSinceSave >= 10) { secsSinceSave = 0; save() }
+            nowTicks += 1
+            if (nowTicks >= 5) { nowTicks = 0; publishNow() }
+            // link memory: this link really plays
+            linkPlayedMs += 1000L
+            if (!linkRecorded && linkPlayedMs >= LinkMemory.PLAYED_MS) {
+                linkRecorded = true
+                LinkMemory.ok(cands.getOrNull(index)?.sig)
+            }
         }
         checkFinish(force = false)
+        tickUpNext(pos)
+    }
+
+    /** Near the end (last 25 s, 40 s on long videos for the credits): «التالي» with a 10 s countdown. */
+    private fun tickUpNext(pos: Long) {
+        val w = item ?: return
+        val d = durationMs
+        if (!playedOK || d <= 120_000) return
+        val left = d - pos
+        val autonext = try { Graph.watch.prefs.value.autonext } catch (e: Exception) { true }
+        if (!autonext || upNextDismissed || sleepMode == 2) {
+            if (upNext) { upNext = false; upNextLeft = 0 }
+            return
+        }
+        if (left <= 120_000 && next == null && !nextAsked) {
+            nextAsked = true
+            scope.launch { if (next == null) next = WatchFeed.pickNext(w) }
+        }
+        val credits = if (d >= 40 * 60_000L) 40_000L else 25_000L
+        if (!upNext && left in 1..credits && next != null) {
+            upNext = true
+            upNextLeft = 10
+            return
+        }
+        if (upNext && player.isPlaying) {
+            upNextLeft -= 1
+            if (upNextLeft <= 0) upNextNow()
+        }
     }
 
     private fun onPlayedOK() {

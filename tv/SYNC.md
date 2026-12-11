@@ -57,7 +57,8 @@ The phone also sends a *bare* hello every 60 s while open (to ask about pending 
       "t": "title", "s": "studio", "d": "2026-11-26", "y": "2026",
       "p": "poster ref (https or file:)", "u": "scene url", "ds": "description", "du": 1860,
       "r": 0, "seen": false, "wd": "", "q": false, "upc": false, "fav": false,
-      "tg": ["tag"], "who": ["performerId", "…"]
+      "tg": ["tag"], "who": ["performerId", "…"],
+      "tr": "https://… trailer"   // v2: trailer / preview URL (https only, "" = none) — the TV builds its trailer clips from it
   } ],
   "studios": ["followed studio", "…"],
   "lists": [ { "id": "…", "name": "…" } ]
@@ -120,3 +121,72 @@ The round runs at app foreground, after pairing, from «زامن الحين», a
 
 ## Versioning
 Every body has implicit v1. Unknown fields must be ignored on both sides. A breaking change bumps the path to `/v2/…`.
+
+
+## v2 — live sync, clips, remote play
+
+All v2 endpoints use the same envelope/crypto. Older peers ignore unknown fields; a v1 TV answers 404 to the new
+endpoints and the phone falls back to v1 behaviour.
+
+### `POST /v1/wait`  (phone → TV long-poll; makes sync feel instant)
+Request `{"since": <long>}` — the `change` counter from the last `/v1/state` or `/v1/wait` reply (0 at first).
+The TV replies as soon as its `RemoteBus.changed` counter differs from `since` (normally: is larger; smaller means
+the TV process restarted and its counter began again at 0 — the phone resyncs too), or after 25 s:
+`{"change": <long>, "pending": true|false}`. When `pending` is true the phone runs a sync round at once
+(hello → library/photos/clips only if their revs differ → state), then waits again with the new `change`.
+- TV: the wait parks only its own NanoHTTPD thread (never the handler lock), at most **2 waits at once**; a third
+  is answered immediately with the current counter. The phone sleeps 5 s before waiting again when a non-pending
+  reply came back in < 3 s.
+- TV bumps the counter (`RemoteBus.touch()`) for TV-local changes only: library edits queued, history
+  (`saveProgress` at most every 20 s per item while that item plays, at once when not playing / on done / remove,
+  plus a trailing bump 20 s after the last throttled save), queue, fixes, prefs, add-ons, clip marks, and
+  playback start / pause / stop / item switch (`nowPlaying`). Changes merged from the phone do **not** bump it.
+- Phone: one long-poll while the app is in the foreground (to the most recently heard v2 TV, at its last known
+  address); on error it backs off 2 s, 5 s, 15 s, then retries every 60 s (the 60 s tick keeps running).
+  404 = v1 TV: no long-poll. HTTP read timeout on the phone: 35 s.
+- The phone also runs a round ~1.5 s (debounced) after any local change the TV should receive: history
+  (at most every 20 s per item while playing; at once on pause/close/done/remove), queue and fixes post a
+  notification; library, likes/saves, add-ons, prefs and rdKey are caught by a cheap signature check every 5 s.
+  Rounds requested while one runs are coalesced into one more round.
+
+### `POST /v1/clips`  (phone → TV, social + Stash clips the phone already fetched)
+`{"rev": "<hash>", "clips": [Clip…]}` — at most 400, newest first; sent when `rev` differs from the TV's
+`clipsRev` (returned in `/v1/hello` as `"clipsRev"`). Clip JSON = `Clip` in Models.kt
+(`id,url,thumb,title,src,who,workKey,w,h,dur,date,headers,handle`). Trailers are NOT sent here — the TV builds
+them from `Work.tr` in the library snapshot. Only https URLs; the phone excludes anything its 18+ gate hides.
+Response `{"ok": true, "stored": n}`.
+- `/v1/hello` **always** carries `clipsRev` on a v2 TV (`""` while it holds no phone clips) — its presence is how
+  the phone knows the TV speaks v2. The phone's rev for an empty list is `""`, so neither side resends nothing.
+- Ids: social clips use the phone's clip key (`soc:x:…`, `soc:ig:…`, `soc:rg:…`, `soc:bsky:…`), Stash scenes
+  `stash:<id>`; trailers are `tr:<workKey>`. `src`: `x|instagram|redgifs|bluesky|stash|trailer`.
+- Headers: what the phone's player sends — RedGIFs `User-Agent` only; other hosts `User-Agent` + `Referer`
+  (`<scheme>://<host>/`). Stash URLs carry the Stash key as `?apikey=` (Stash's own scheme) and no headers.
+- 18+ gate on the phone: clips of a performer with `isMinor` (owner account, handle or face match), hidden clips /
+  accounts, muted words, disabled platforms and blocked hosts are never sent. Stash: only https stream URLs,
+  refreshed at most every 6 h.
+
+### `/v1/state` additions
+Request (phone → TV) adds:
+- `clipMarks`: `{ "<clipId>": ClipMark }` — like/save/seen, merged by larger `updated` (ms) on both sides.
+- `prefsUpdated` (ms) and `addonsUpdated` (ms): watch prefs and the add-on list now merge both ways —
+  the side with the larger stamp wins, ties keep the TV's (was: phone always wins). A stamp of 0 / missing = a v1
+  phone, which still always wins. rdKey still comes only from the phone.
+  The phone stamps a value when its SHA-256 fingerprint changes; a value never stamped before gets 1 (wins over a
+  TV that never edited it, loses to any TV edit). The TV stamps on its own edits (`Graph.watch.setWatchPrefs`,
+  `setAddons`, `setAddonOn`, `removeAddon`) and stores stamps in `watch_stamps.json`.
+- `clipMarks` ids: `tr:<workKey>` for trailers, the clip id otherwise. The phone maps them to its reel signals
+  (like `l`, save `s`, seen `v` in seconds ×1000) and keeps a local mirror to know when a mark changed;
+  only liked/saved marks plus the newest ~600 seen are sent. A v1 phone (no `clipMarks`) gets no `clipMarks`.
+Response (TV → phone) adds:
+- `clipMarks` (merged), `prefs` + `prefsUpdated`, `addons` + `addonsUpdated` (when the TV's stamp is newer),
+- `nowPlaying`: `NowPlaying` or null — what the TV is playing (phone shows «كمّل على الجوال» while it is
+  fresh: `updated` < 10 min old and received < 10 min ago),
+- `change`: the TV's current change counter (for `/v1/wait`).
+
+### `POST /v1/play`  (phone → TV: «شغّل على التلفزيون»)
+Body `RemotePlay` (`kind` = `item` | `work` | `clip`, with `item` / `workKey` / `clip`, `startAt` seconds or -1).
+The TV brings itself to the player (if the app is in the foreground; otherwise it posts nothing and answers
+`{"ok": false, "reason": "background"}`) and replies `{"ok": true}`. The 18+ / PIN lock still applies on the TV.
+Other reasons: `"bad"` (missing item/workKey, or a clip without an https url), `"busy"` (event buffer full).
+With no UI collecting `RemoteBus.play` the TV also answers `"background"`. Phone timeout 8 s; on a network error
+it browses DNS-SD once and retries. The phone refuses works/clips linked to a minor before sending.

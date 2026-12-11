@@ -18,19 +18,26 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +51,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.os.SystemClock
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,7 +79,10 @@ import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.watch.AddonMeta
 import com.favlib.tv.watch.AddonStream
 import com.favlib.tv.watch.Addons
+import com.favlib.tv.watch.LinkMemory
+import com.favlib.tv.watch.Prefetch
 import com.favlib.tv.watch.WatchCache
+import com.favlib.tv.watch.WatchLocalPrefs
 import com.favlib.tv.watch.WatchFeed
 import com.favlib.tv.watch.canPlay
 import com.favlib.tv.watch.fmtBytes
@@ -101,6 +116,13 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
         streamsDone = true
     }
     LaunchedEffect(itemKey) { details = WatchFeed.details(item) }
+    // instant start: the page itself counts as focus on this item
+    DisposableEffect(itemKey) {
+        Prefetch.focus(item)
+        onDispose { Prefetch.blur(item) }
+    }
+    val readyKeys by Prefetch.readyKeys.collectAsState()
+    val instant = item.key in readyKeys
 
     val pr = history[item.key]
     val resumable = pr != null && !pr.done && pr.pos >= 20
@@ -119,18 +141,47 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
         playFocus.tryFocus()
     }
 
+    // trailer behind the hero: after ~1.5 s without keys, while the top of the page is on screen
+    val trailerOn by WatchLocalPrefs.trailerHero.collectAsState()
+    val trailer = work?.tr?.takeIf { it.startsWith("https://") } ?: ""
+    val listState = rememberLazyListState()
+    val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex <= 2 } }
+    var lastKey by remember { mutableLongStateOf(0L) }
+    var heroOn by remember(itemKey) { mutableStateOf(false) }
+    LaunchedEffect(trailer, trailerOn, atTop, lastKey) {
+        if (trailer.isEmpty() || !trailerOn || !atTop) { heroOn = false; return@LaunchedEffect }
+        if (!heroOn) { delay(1_500); heroOn = true }
+    }
+    // the app went to the background: no trailer until it is back (and idle again)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_STOP) heroOn = false
+            if (e == Lifecycle.Event.ON_START) lastKey = SystemClock.uptimeMillis()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
     fun play(startAt: Double, streamId: String? = null) {
         WatchCache.put(item)
         nav.play(PlayRequest(itemKey = item.key, startAt = startAt, streamId = streamId))
     }
 
-    Box(Modifier.fillMaxSize().background(Fav.bg)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Fav.bg)
+            .onPreviewKeyEvent { lastKey = SystemClock.uptimeMillis(); false },
+    ) {
         FavImage(httpsRef(backdrop), 640.dp, 360.dp, Modifier.fillMaxWidth().height(470.dp))
+        if (heroOn && trailer.isNotEmpty()) TrailerHero(trailer, Modifier.fillMaxWidth().height(470.dp))
         Box(Modifier.fillMaxWidth().height(470.dp).background(Brush.verticalGradient(listOf(Color(0x550E0A0C), Fav.bg))))
         // darker on the text side (right in Arabic)
         Box(Modifier.fillMaxWidth().height(470.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xCC0E0A0C)))))
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 110.dp, bottom = 56.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -160,19 +211,20 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         val canStart = best != null || !streamsDone || (resumable && pr?.streamURL?.isNotEmpty() == true)
                         val label = when {
-                            best != null || resumable -> "شغّل أفضل رابط"
+                            resumable && pr != null -> "كمّل من ${fmtTime(pr.pos)}"
+                            best != null -> "شغّل أفضل رابط"
                             !streamsDone -> "أجهّز الروابط…"
                             else -> "ما فيه رابط يشتغل"
                         }
-                        val sub = when {
-                            resumable && pr != null -> "يكمل من ${fmtTime(pr.pos)}"
-                            best != null -> qualityLabel(best).ifEmpty { null }
-                            else -> null
-                        }
+                        val sub = listOfNotNull(
+                            if (instant) "يبدأ فورًا" else null,
+                            best?.let { qualityLabel(it).ifEmpty { null } },
+                        ).joinToString(" · ").ifEmpty { null }
                         FavButton(
-                            label, { play(-1.0) },
+                            label, { play(if (resumable && pr != null) pr.pos else -1.0) },
                             modifier = Modifier.focusRequester(playFocus),
-                            icon = Icons.Filled.PlayArrow, primary = true, enabled = canStart, sub = sub,
+                            icon = if (instant) Icons.Filled.Bolt else Icons.Filled.PlayArrow,
+                            primary = true, enabled = canStart || instant, sub = sub,
                         )
                         if (resumable) FavButton("من البداية", { play(0.0) }, icon = Icons.Filled.Replay, enabled = canStart)
                         FavButton(
@@ -185,6 +237,13 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                             { toggleSeen(item, seen) },
                             icon = if (seen) Icons.Filled.CheckCircle else Icons.Filled.Visibility,
                         )
+                        if (trailer.isNotEmpty()) {
+                            FavButton(
+                                if (trailerOn) "بدون معاينة" else "المعاينة",
+                                { WatchLocalPrefs.setTrailerHero(!trailerOn) },
+                                icon = if (trailerOn) Icons.Filled.VideocamOff else Icons.Filled.Movie,
+                            )
+                        }
                     }
                     if (resumable && pr != null && pr.len > 0) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -210,7 +269,7 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                 }
             }
             items(playable, key = { "s:" + it.id }) { s ->
-                StreamRow(s, onClick = { play(-1.0, s.id) })
+                StreamRow(s, onClick = { play(if (resumable && pr != null) pr.pos else -1.0, s.id) })
             }
             if (streamsDone) {
                 item(key = "refresh") {
@@ -234,6 +293,7 @@ private fun toggleSeen(item: WatchItem, seen: Boolean) {
 @Composable
 private fun StreamRow(s: AddonStream, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
+    val worked = remember(s.id) { LinkMemory.workedBefore(s) }
     Surface(
         onClick = onClick,
         modifier = Modifier.padding(horizontal = Dims.padH).fillMaxWidth(),
@@ -250,7 +310,7 @@ private fun StreamRow(s: AddonStream, onClick: () -> Unit) {
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = shape)),
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val hi = s.resolution >= 1080
                 Pill(resLabel(s.resolution).ifEmpty { "—" }, bg = if (hi) Fav.gold else Fav.surface2, fg = if (hi) Color.Black else Fav.text)
                 if (s.cached) IconLabel(Icons.Filled.Bolt, "جاهز", Fav.ok)
@@ -267,7 +327,13 @@ private fun StreamRow(s: AddonStream, onClick: () -> Unit) {
                     fmtBytes(s.bytes),
                     if (s.notCached) "يحتاج تنزيل على الديبريد" else "",
                 ).filter { it.isNotEmpty() }.joinToString(" · ")
-                Text(info, style = MaterialTheme.typography.labelMedium, color = Fav.muted, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (worked) {
+                        Pill("اشتغل معك قبل", bg = Fav.ok.copy(alpha = 0.22f), fg = Fav.ok, icon = Icons.Filled.History)
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text(info, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1)
+                }
             }
             Spacer(Modifier.width(12.dp))
             Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(32.dp))
@@ -280,7 +346,7 @@ private fun IconLabel(icon: ImageVector, text: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = color)
     }
 }
 

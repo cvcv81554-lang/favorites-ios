@@ -14,6 +14,10 @@ import com.favlib.tv.sync.SyncServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -43,6 +47,9 @@ object DataModule {
     @Volatile private var ready = false
     @Volatile private var foreground = false
 
+    /** True between MainActivity.onStart and onStop (used by `/v1/play`). */
+    val isForeground: Boolean get() = foreground
+
     private lateinit var app: Application
     private lateinit var library: LibraryStore
     private lateinit var watch: WatchStore
@@ -69,6 +76,17 @@ object DataModule {
         Graph.watch = watch
         Graph.pairing = pairing
         Graph.photos = photos
+        Graph.clips = com.favlib.tv.clips.ClipStore(app)
+
+        // v2 live sync: tell the phone when playback starts / pauses / stops or switches item
+        // (progress itself is throttled in WatchStore).
+        scope.launch {
+            RemoteBus.nowPlaying
+                .map { np -> if (np == null) null else np.item.key + (if (np.playing) "|1" else "|0") }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { RemoteBus.touch() }
+        }
 
         post("boot") { boot() }
     }
@@ -93,7 +111,13 @@ object DataModule {
         step("watch") { watch.load() }
         step("photos") { photos.loadIndex() }
         step("pairing") { pairing.load() }
-        server = SyncServer(SyncHandler(library, watch, photos, pairing, BuildConfig.VERSION_NAME))
+        server = SyncServer(
+            SyncHandler(
+                library, watch, photos, pairing, BuildConfig.VERSION_NAME,
+                isForeground = { foreground },
+                dir = app.filesDir,
+            ),
+        )
         nsd = NsdAdvertiser(app)
         ready = true
         registerNetworkCallback()

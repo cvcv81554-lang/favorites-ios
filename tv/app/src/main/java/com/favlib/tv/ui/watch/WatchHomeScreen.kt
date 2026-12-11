@@ -26,7 +26,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -46,18 +48,33 @@ import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FocusMemory
+import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.ScreenTitle
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.watch.HomeCat
+import com.favlib.tv.watch.HomeInput
+import com.favlib.tv.watch.HomeRowSpec
+import com.favlib.tv.watch.HomeRows
 import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.WatchFeed
 import com.favlib.tv.watch.isMinorBirth
 import com.favlib.tv.watch.sortedByDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
-/** «المشاهدة» home: continue watching, my list, new for your performers, then one row per favourite performer. */
+/** Process-wide visit counter: each visit of the watch home rotates the performer rows. */
+private object HomeVisits { var n = 0 }
+
+/**
+ * «المشاهدة» home: a compact category bar, continue watching, my list, then rows ordered by relevance
+ * (new for your performers, because you watched…, suggestions, add-on news, performer / studio / duo rows,
+ * top rated). At most ~14 rows; rows with fewer than 3 items are skipped. Planned off the main thread and cached.
+ */
 @Composable
 fun WatchHomeScreen(nav: AppNav) {
     val ctx = LocalContext.current
@@ -71,6 +88,9 @@ fun WatchHomeScreen(nav: AppNav) {
     val queue by Graph.watch.queue.collectAsState()
     val enabledCount = addons.count { it.on }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var cat by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedCat = cat?.let { c -> HomeCat.values().firstOrNull { it.name == c } }
+    val visit = rememberSaveable { HomeVisits.n++ }
 
     LaunchedEffect(enabledCount, refreshTick) {
         WatchFeed.attach(ctx)
@@ -83,9 +103,23 @@ fun WatchHomeScreen(nav: AppNav) {
     RestoreFocus(mem, if (enabledCount > 0) searchFocus else setupFocus)
 
     val fresh = remember(items, history) { items.filter { !isSeen(it, history) }.take(40) }
-    val favs = remember(lib) {
-        lib.performers.filter { it.fav && !isMinorBirth(it.birth) }.sortedByDescending { it.rating }.take(20)
+    val continueCount = remember(history) { history.values.count { !it.done && it.pos >= 20 && it.remaining > 60 } }
+    // row plan: computed on a background thread, cached per (library, history, day, visit)
+    val today = remember { LocalDate.now() }
+    val input = remember(lib, history, visit) { HomeInput(lib, history, today, visit) }
+    val plan by produceState(initialValue = HomeRows.cached(input) ?: emptyList(), input) {
+        value = withContext(Dispatchers.Default) { HomeRows.planCached(input) }
     }
+    val hidden = remember(continueCount, queue, fresh, loading, message, selectedCat) {
+        buildSet {
+            // «أكمل المشاهدة» shows even one item (it is where you left off); browse rows need 3
+            if (continueCount == 0) add("continue")
+            if (queue.items.isEmpty() || (queue.items.size < 3 && selectedCat != HomeCat.Watchlist)) add("queue")
+            if (fresh.size < 3 && !loading && message.isEmpty()) add("feed")
+        }
+    }
+    val rows = remember(plan, selectedCat, hidden) { HomeRows.visible(plan, selectedCat, hidden) }
+    val opener = rememberWorkOpener(nav)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Fav.bg),
@@ -117,19 +151,41 @@ fun WatchHomeScreen(nav: AppNav) {
             item(key = "empty") { NoAddons(nav, setupFocus) }
             return@LazyColumn
         }
-        item(key = "continue") { ContinueWatchingRow(nav, mem) }
-        if (queue.items.isNotEmpty()) {
-            item(key = "queue") { ItemRow("قائمتي", queue.items, nav, sub = "اللي حطيته للمشاهدة", history = history, mem = mem, rowKey = "queue") }
+        item(key = "cats") { CategoryBar(selectedCat, { c -> cat = c?.name }, mem) }
+        if (plan.isEmpty()) {
+            item(key = "planning") { ContinueWatchingRow(nav, mem) }
         }
-        item(key = "fresh") {
-            when {
-                fresh.isNotEmpty() -> ItemRow("جديد لممثلاتك", fresh, nav, sub = "من كتالوجات إضافاتك", history = history, mem = mem, rowKey = "fresh")
-                loading -> InfoLine("أجيب الجديد من إضافاتك…")
-                message.isNotEmpty() -> InfoLine(message)
-                else -> InfoLine("ما لقيت جديد لممثلاتك في كتالوجات إضافاتك — جرّب «ابحث».")
+        for (spec in rows) {
+            when (spec) {
+                is HomeRowSpec.Fixed -> when (spec.id) {
+                    "continue" -> item(key = "continue") { ContinueWatchingRow(nav, mem) }
+                    "queue" -> item(key = "queue") {
+                        ItemRow("قائمتي", queue.items, nav, sub = "اللي حطيته للمشاهدة", history = history, mem = mem, rowKey = "queue")
+                    }
+                    "feed" -> item(key = "feed") {
+                        when {
+                            fresh.size >= 3 -> ItemRow("الجديد في إضافاتك", fresh, nav, sub = "لممثلاتك من كتالوجات إضافاتك", history = history, mem = mem, rowKey = "fresh")
+                            loading -> InfoLine("أجيب الجديد من إضافاتك…")
+                            message.isNotEmpty() -> InfoLine(message)
+                        }
+                    }
+                }
+                is HomeRowSpec.Works -> item(key = spec.id) {
+                    WorksRow(spec.title, spec.sub, spec.works, opener, mem, spec.id)
+                }
+                is HomeRowSpec.PerformerRow -> item(key = spec.id) { PerformerWatchRow(spec.performerId, nav, mem) }
+                is HomeRowSpec.Duos -> item(key = spec.id) { DuoSection(spec.duos, opener, mem) }
             }
         }
-        items(favs, key = { "p:" + it.id }) { p -> PerformerWatchRow(p.id, nav, mem) }
+        if (rows.isEmpty() && plan.isNotEmpty()) {
+            item(key = "none") {
+                Text(
+                    "ما فيه شي هنا للحين — اختر «الكل».",
+                    style = MaterialTheme.typography.bodyLarge, color = Fav.muted,
+                    modifier = Modifier.padding(horizontal = Dims.padH),
+                )
+            }
+        }
     }
 }
 
@@ -154,7 +210,7 @@ private fun RestoreFocus(mem: FocusMemory, initial: FocusRequester) {
 @Composable
 private fun InfoLine(t: String) {
     Column(Modifier.padding(horizontal = Dims.padH)) {
-        Text("جديد لممثلاتك", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
+        Text("الجديد في إضافاتك", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
         Text(t, style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
     }
 }
@@ -233,7 +289,7 @@ fun PerformerWatchRow(performerId: String, nav: AppNav, mem: FocusMemory? = null
     val list = remember(feed, found, performerId) {
         sortedByDate((found.orEmpty() + feed.filter { performerId in it.performerIds }).distinctBy { it.key })
     }
-    if (list.isEmpty()) {
+    if (list.size < 3) {
         if (found == null) {
             Text(
                 "أدوّر على أعمال ${p.name}…",
@@ -244,5 +300,5 @@ fun PerformerWatchRow(performerId: String, nav: AppNav, mem: FocusMemory? = null
         }
         return
     }
-    ItemRow(isolate(p.name), list, nav, sub = "${list.size} عمل من إضافاتك", history = history, mem = mem, rowKey = "p:$performerId")
+    ItemRow("من " + isolate(p.name), list, nav, sub = Fmt.works(list.size) + " من إضافاتك", history = history, mem = mem, rowKey = "p:$performerId")
 }

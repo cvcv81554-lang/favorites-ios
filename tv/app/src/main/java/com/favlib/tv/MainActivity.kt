@@ -1,5 +1,7 @@
 package com.favlib.tv
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,6 +13,11 @@ import com.favlib.tv.data.DemoData
 import com.favlib.tv.data.DemoLaunch
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.LibraryStore
+import com.favlib.tv.data.RemotePlay
+import com.favlib.tv.data.WatchItem
+import com.favlib.tv.clips.Clips
+import com.favlib.tv.ui.PendingPlay
+import com.favlib.tv.watch.WatchApi
 import com.favlib.tv.ui.FavTvApp
 import com.favlib.tv.ui.theme.FavTheme
 
@@ -23,12 +30,34 @@ class MainActivity : ComponentActivity() {
             if (lib.snapshot.value.performers.isEmpty() && lib is LibraryStore) lib.replaceSnapshot(DemoData.snapshot())
             DemoLaunch.active = true
             DemoLaunch.route = intent?.getStringExtra("route")
+            runCatching {
+                val clips = Clips.repo(this)
+                if (clips.phoneClips.value.isEmpty()) clips.replaceFromPhone(DemoData.clips())
+            }
         }
+        // «Play Next» on the Android TV home screen; not again when the activity is only recreated.
+        if (savedInstanceState == null) handleDeepLink(intent)
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 FavTheme { FavTvApp() }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    /** favtv://watch/<url-encoded item key> → continue that watch item (after the PIN lock, if any). */
+    private fun handleDeepLink(i: Intent?) {
+        val uri = i?.data ?: return
+        if (!"favtv".equals(uri.scheme, ignoreCase = true) || !"watch".equals(uri.host, ignoreCase = true)) return
+        val key = uri.encodedPath?.trim('/')?.let { Uri.decode(it) }.orEmpty()
+        if (key.isEmpty()) return
+        val item = runCatching { WatchApi.item(key) }.getOrNull() ?: WatchItem(key = key)
+        PendingPlay.req.value = RemotePlay(kind = "item", item = item, startAt = -1.0)
     }
 
     override fun onStart() { super.onStart(); DataModule.onForeground(this) }

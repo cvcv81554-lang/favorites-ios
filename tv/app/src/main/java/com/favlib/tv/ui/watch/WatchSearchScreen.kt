@@ -1,5 +1,12 @@
 package com.favlib.tv.ui.watch
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +28,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardVoice
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +47,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -111,6 +123,34 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         keyboard?.hide()
     }
 
+    // voice search: the system recognizer (ar-SA, English when Arabic gives nothing); no recognizer = no button
+    val canVoice = remember { hasRecognizer(ctx) }
+    var voiceRetryEn by remember { mutableStateOf(false) }
+    var voiceLang by remember { mutableStateOf(VOICE_AR) }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val heard = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull { it.isNotBlank() }?.trim()
+        when {
+            res.resultCode == Activity.RESULT_OK && heard != null -> {
+                text = heard
+                submitted = heard
+                showAll = false
+            }
+            res.resultCode != Activity.RESULT_CANCELED && voiceLang == VOICE_AR -> voiceRetryEn = true
+            else -> { }
+        }
+    }
+    fun listen(lang: String) {
+        voiceLang = lang
+        keyboard?.hide()
+        runCatching { voice.launch(voiceIntent(lang)) }
+    }
+    LaunchedEffect(voiceRetryEn) {
+        if (voiceRetryEn) {
+            voiceRetryEn = false
+            listen(VOICE_EN)
+        }
+    }
+
     val r = result
     val shown = remember(r, showAll) {
         when {
@@ -129,7 +169,19 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         else -> "${shown.size} نتيجة"
     }
 
-    Column(Modifier.fillMaxSize().background(Fav.bg).padding(top = 32.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Fav.bg)
+            .padding(top = 32.dp)
+            .onPreviewKeyEvent { ev ->
+                // the remote's search / voice key starts listening here
+                val code = ev.nativeKeyEvent.keyCode
+                if (canVoice && ev.type == KeyEventType.KeyDown &&
+                    (code == AndroidKeyEvent.KEYCODE_SEARCH || code == AndroidKeyEvent.KEYCODE_VOICE_ASSIST)
+                ) { listen(VOICE_AR); true } else false
+            },
+    ) {
         Row(Modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.CenterVertically) {
             SearchField(
                 value = text,
@@ -139,6 +191,12 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             )
             Spacer(Modifier.width(14.dp))
             FavButton("ابحث", { submit() }, Modifier.focusKey(mem, "go"), icon = Icons.Filled.Search, primary = true)
+            if (canVoice) {
+                Spacer(Modifier.width(10.dp))
+                FavButton("تكلّم", { listen(VOICE_AR) }, Modifier.focusKey(mem, "mic"), icon = Icons.Filled.Mic)
+                Spacer(Modifier.width(10.dp))
+                FavButton("English", { listen(VOICE_EN) }, Modifier.focusKey(mem, "micEn"), icon = Icons.Filled.KeyboardVoice)
+            }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -167,6 +225,23 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         }
     }
 }
+
+private const val VOICE_AR = "ar-SA"
+private const val VOICE_EN = "en-US"
+
+private fun voiceIntent(lang: String): Intent =
+    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
+        .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        .putExtra(RecognizerIntent.EXTRA_PROMPT, if (lang == VOICE_AR) "قل اسم ممثلة أو عمل" else "Say a name or a title")
+
+/** A speech recognizer activity exists (some TVs have none). Needs the <queries> entry in the manifest. */
+@Suppress("DEPRECATION")
+private fun hasRecognizer(ctx: Context): Boolean = try {
+    ctx.packageManager.queryIntentActivities(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0).isNotEmpty()
+} catch (e: Exception) { false }
 
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {

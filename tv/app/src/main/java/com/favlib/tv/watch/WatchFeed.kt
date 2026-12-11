@@ -193,6 +193,10 @@ object WatchFeed {
 
     /** Call once with any context: enables the small disk cache of the feed (fast start on a weak TV). */
     fun attach(ctx: Context) {
+        LinkMemory.attach(ctx)
+        Prefetch.attach(ctx)
+        WatchLocalPrefs.attach(ctx)
+        runCatching { com.favlib.tv.tvhome.WatchNextPublisher.start(ctx) }
         if (dir != null) { start(); return }
         val d = File(ctx.applicationContext.filesDir, "watch")
         val first = synchronized(this) {
@@ -456,21 +460,17 @@ object WatchFeed {
     /** What to play after [after]: next in your queue, else another unseen work with the same performer. */
     suspend fun pickNext(after: WatchItem): WatchItem? = withContext(cpu) {
         val q = Graph.watch.queue.value.items
-        val i = q.indexOfFirst { it.key == after.key }
-        val fromQueue = if (i >= 0) q.getOrNull(i + 1) else q.firstOrNull()
-        if (fromQueue != null && fromQueue.key != after.key) return@withContext fromQueue
         val hist = Graph.watch.history.value
         val s = snapshot()
         val pool = ArrayList(_items.value)
         for (pid in after.performerIds) {
             val pm = perfMetas[pid]?.second ?: continue
-            pool.addAll(s.items(pm).filter { pid in it.performerIds })
+            pool.addAll(s.items(pm + metas).filter { pid in it.performerIds })
         }
-        pool.firstOrNull { x ->
-            x.key != after.key &&
-                x.performerIds.any { p -> p in after.performerIds } &&
-                hist[x.key]?.done != true &&
-                (x.workKey?.let { k -> s.works[k]?.seen } != true)
+        val next = chooseNext(after, q, sortedByDate(pool.distinctBy { it.key })) { x ->
+            hist[x.key]?.done == true || (x.workKey?.let { k -> s.works[k]?.seen } == true)
         }
+        if (next != null) WatchCache.put(next)
+        next
     }
 }

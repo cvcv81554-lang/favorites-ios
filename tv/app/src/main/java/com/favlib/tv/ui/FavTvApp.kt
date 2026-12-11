@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RecentActors
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,6 +40,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +71,15 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.R
+import com.favlib.tv.clips.ClipFeed
+import com.favlib.tv.clips.ClipSession
+import com.favlib.tv.data.RemoteBus
+import com.favlib.tv.data.RemotePlay
+import com.favlib.tv.ui.clips.ClipsScreen
+import com.favlib.tv.watch.WatchApi
+import com.favlib.tv.watch.WatchCache
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import com.favlib.tv.data.DemoLaunch
 import com.favlib.tv.data.Graph
 import com.favlib.tv.player.PlayRequest
@@ -105,6 +116,9 @@ object Routes {
     const val NEWS = "news"
     const val STATS = "stats"
     const val SETTINGS = "settings"
+    /** Full-screen clips player (no rail): "clips" or "clips?start=<clip id>". */
+    const val CLIPS = "clips"
+    const val PLAYER = "player"
     val top = setOf(HOME, LIBRARY, WORKS, WATCH, DISCOVER, NEWS, STATS, SETTINGS)
 
     /** "works?tab={tab}" -> "works", "performer/{id}" -> "performer" */
@@ -155,6 +169,18 @@ class FavNav(private val nc: NavHostController) : AppNav {
     override fun play(req: PlayRequest) =
         nc.navigate("player/${Uri.encode(navJson.encodeToString(PlayRequest.serializer(), req))}")
 
+    /** Opens the clips player (at [start] when given); an open clips screen is replaced. */
+    fun openClips(start: String?) {
+        val route = if (start.isNullOrEmpty()) Routes.CLIPS else "${Routes.CLIPS}?start=${Uri.encode(start)}"
+        if (Routes.base(nc.currentDestination?.route) == Routes.CLIPS) nc.popBackStack()
+        nc.navigate(route)
+    }
+
+    /** True when the full-screen work player is open. */
+    fun inPlayer(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.PLAYER
+    fun inClips(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.CLIPS
+    fun popPlayer() { if (inPlayer()) nc.popBackStack() }
+
     fun worksTab(tab: Int) = top("${Routes.WORKS}?tab=$tab", restore = false)
     fun libraryFilter(filter: Int) = top("${Routes.LIBRARY}?filter=$filter", restore = false)
 }
@@ -162,6 +188,16 @@ class FavNav(private val nc: NavHostController) : AppNav {
 /** Opens a works tab when the nav supports it, else plain works. */
 fun AppNav.worksTab(tab: Int) { if (this is FavNav) worksTab(tab) else works() }
 fun AppNav.libraryFilter(filter: Int) { if (this is FavNav) libraryFilter(filter) else library() }
+/** Opens the clips section, optionally at one clip. */
+fun AppNav.openClips(start: String? = null) { if (this is FavNav) openClips(start) }
+
+/**
+ * A play request waiting for the shell: from the phone (RemoteBus.play) or a «Play Next» deep link
+ * (MainActivity). Kept while the PIN lock or the pairing screen is up and run once the main shell shows.
+ */
+object PendingPlay {
+    val req = MutableStateFlow<RemotePlay?>(null)
+}
 
 /** Survives recomposition and config changes; a new process (app start) locks again. */
 private object Session { var unlocked = false }
@@ -174,6 +210,9 @@ fun FavTvApp() {
 
     // Photo revision from the data layer: images waiting for a synced file re-resolve when it changes.
     val photoRevision by Graph.photos.revision.collectAsState()
+
+    // «شغّل على التلفزيون» from the phone: always collected (also while locked) and kept until the shell runs it.
+    LaunchedEffect(Unit) { RemoteBus.play.collect { PendingPlay.req.value = it } }
 
     Box(Modifier.fillMaxSize().background(Fav.bg)) {
         CompositionLocalProvider(LocalPhotoEpoch provides photoRevision) {
@@ -207,6 +246,7 @@ private val railItems = listOf(
     RailItem(Routes.LIBRARY, "المكتبة", Icons.Filled.RecentActors),
     RailItem(Routes.WORKS, "الأعمال", Icons.Filled.VideoLibrary),
     RailItem(Routes.WATCH, "المشاهدة", Icons.Filled.PlayCircle),
+    RailItem(Routes.CLIPS, "المقاطع", Icons.Filled.Slideshow),
     RailItem(Routes.DISCOVER, "اكتشف", Icons.Filled.Explore),
     RailItem(Routes.NEWS, "الأخبار", Icons.AutoMirrored.Filled.Article),
     RailItem(Routes.STATS, "الإحصائيات", Icons.Filled.BarChart),
@@ -224,6 +264,8 @@ private fun MainShell() {
     val showRail = base in Routes.top
     val railFocus = remember { FocusRequester() }
     var railHasFocus by remember { mutableStateOf(false) }
+    var remoteMsg by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize()) {
         NavHost(
@@ -249,6 +291,10 @@ private fun MainShell() {
                 arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = -1 }),
             ) { e -> WorksScreen(nav, e.arguments?.getInt("tab") ?: -1) }
             composable(Routes.WATCH) { WatchHomeScreen(nav) }
+            composable(
+                "${Routes.CLIPS}?start={start}",
+                arguments = listOf(navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            ) { e -> ClipsScreen(e.arguments?.getString("start")?.ifEmpty { null }, nav) }
             composable(Routes.DISCOVER) { DiscoverScreen(nav) }
             composable(Routes.NEWS) { NewsScreen(nav) }
             composable(Routes.STATS) { StatsScreen(nav) }
@@ -291,6 +337,7 @@ private fun MainShell() {
                         Routes.LIBRARY -> nav.library()
                         Routes.WORKS -> nav.works()
                         Routes.WATCH -> nav.watchHome()
+                        Routes.CLIPS -> nav.openClips(null)
                         Routes.DISCOVER -> nav.discover()
                         Routes.NEWS -> nav.news()
                         Routes.STATS -> nav.stats()
@@ -299,6 +346,62 @@ private fun MainShell() {
                 },
                 modifier = Modifier.align(Alignment.CenterStart),
             )
+        }
+
+        if (remoteMsg.isNotEmpty()) {
+            Text(
+                remoteMsg,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 36.dp)
+                    .background(Color(0xCC1B1317), RoundedCornerShape(50))
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+            )
+        }
+    }
+
+    // Requests from the phone / the Android TV home row, run once the shell is up (after the PIN lock).
+    val pending by PendingPlay.req.collectAsState()
+    LaunchedEffect(pending) {
+        val r = pending ?: return@LaunchedEffect
+        PendingPlay.req.value = null
+        when (r.kind) {
+            "clip" -> {
+                val c = r.clip ?: r.workKey?.let { k -> Graph.library.work(k)?.let { w -> ClipFeed.trailers(listOf(w)).firstOrNull() } }
+                if (c != null) {
+                    if (nav.inClips()) ClipSession.jump.value = c
+                    else { ClipSession.putExtra(c); nav.openClips(c.id) }
+                }
+            }
+            "item" -> {
+                val item = r.item
+                if (item != null && item.key.isNotEmpty()) {
+                    // Keep a richer cached copy (history / feed) over a bare key from a deep link.
+                    if (item.metas.isNotEmpty() || WatchApi.item(item.key) == null) WatchCache.put(item)
+                    nav.popPlayer()
+                    nav.play(PlayRequest(itemKey = item.key, startAt = r.startAt))
+                }
+            }
+            "work" -> {
+                val w = r.workKey?.let { Graph.library.work(it) }
+                if (w != null) {
+                    // Same path as the work page's play button: find a playable result, else open the work.
+                    scope.launch {
+                        remoteMsg = "أدوّر على رابط لـ«${w.t.ifEmpty { "العمل" }}»…"
+                        val found = runCatching { WatchApi.findForWork(w) }.getOrNull()
+                        remoteMsg = ""
+                        if (found != null) {
+                            WatchCache.put(found)
+                            nav.popPlayer()
+                            nav.play(PlayRequest(itemKey = found.key, startAt = r.startAt))
+                        } else {
+                            nav.work(w.key)
+                        }
+                    }
+                }
+            }
         }
     }
 

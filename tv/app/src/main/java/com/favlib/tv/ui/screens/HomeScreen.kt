@@ -39,6 +39,7 @@ import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.LibFilter
 import com.favlib.tv.ui.LibIndex
 import com.favlib.tv.ui.WorksTab
+import com.favlib.tv.ui.clips.ClipsHomeRow
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavImage
@@ -118,6 +119,7 @@ fun HomeScreen(nav: AppNav) {
             else Hero(d, nav, heroFocus, mem)
         }
         item(key = "continue") { ContinueWatchingRow(nav) }
+        item(key = "clips") { ClipsHomeRow(nav, mem) }
         if (d == null) {
             item(key = "skeleton") { SkeletonShelf(Dims.workW, Dims.workW * 0.5625f) }
         } else {

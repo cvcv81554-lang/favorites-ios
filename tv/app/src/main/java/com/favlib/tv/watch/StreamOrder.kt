@@ -34,10 +34,15 @@ fun smartOrder(
     cachedFirst: Boolean = true,
     addonScore: Map<String, Double> = emptyMap(),
     rd: Boolean = RealDebrid.enabled,
+    /** Link memory score per stream (see [LinkBook.score]); 0 = nothing known. */
+    memory: (AddonStream) -> Int = { 0 },
 ): List<AddonStream> {
     val cap = if (maxRes > 0) maxRes else 100_000
     fun fits(x: AddonStream) = (maxBytes <= 0 || x.bytes == 0L || x.bytes <= maxBytes) && x.resolution <= cap
     val ranked = rankStreams(s, cap, rd).withIndex().toList()
+    // computed once per stream (the comparator runs many times)
+    val mem = HashMap<String, Int>()
+    for (x in ranked) if (!mem.containsKey(x.value.id)) mem[x.value.id] = try { memory(x.value) } catch (e: Exception) { 0 }
     // iOS compares scores with a 0.15 threshold; that is not transitive (TimSort may throw), so use 0.15-wide buckets.
     fun bucket(x: AddonStream): Int = ((addonScore[x.addon] ?: 0.5) / 0.15).toInt()
     return try {
@@ -50,13 +55,20 @@ fun smartOrder(
             val ry = if (y.resolution > cap) 0 else y.resolution
             val bx = bucket(x)
             val by = bucket(y)
+            val mx = mem[x.id] ?: 0
+            val my = mem[y.id] ?: 0
+            val tx = LinkBook.tier(mx)
+            val ty = LinkBook.tier(my)
             when {
                 x.playable != y.playable -> if (x.playable) -1 else 1
                 fx != fy -> if (fx) -1 else 1
                 x.notCached != y.notCached -> if (!x.notCached) -1 else 1
+                // links that really played before come first, links that failed go last (within the tier above)
+                tx != ty -> ty.compareTo(tx)
                 cachedFirst && x.cached != y.cached -> if (x.cached) -1 else 1
                 rx != ry -> ry.compareTo(rx)
                 bx != by -> by.compareTo(bx)
+                mx != my -> my.compareTo(mx)
                 else -> a.index.compareTo(b.index)
             }
         }).map { it.value }
@@ -73,6 +85,7 @@ fun orderStreams(l: List<AddonStream>, prefs: WatchPrefs = Graph.watch.prefs.val
         maxBytes = prefs.maxgb.toLong() * 1_073_741_824L,
         cachedFirst = prefs.cached,
         addonScore = AddonHealth.playScores(),
+        memory = { LinkMemory.score(it) },
     )
 
 /** Can play inside the app: a direct link, or a torrent while Real-Debrid is connected. */
@@ -101,6 +114,7 @@ fun streamWhy(s: AddonStream): String {
     else if (RealDebrid.enabled && s.hash != null) r.add("يشتغل من حسابك بالريل ديبريد")
     if (s.resolution > 0) r.add(resLabel(s.resolution))
     if (Graph.watch.prefs.value.maxgb > 0 && s.bytes > 0) r.add("حجم ضمن حدّك")
+    if (LinkMemory.workedBefore(s)) r.add("اشتغل معك قبل")
     val sc = AddonHealth.playScores()[s.addon]
     if (sc != null && sc >= 0.7) r.add("إضافة روابطها تشتغل")
     return "ليش أول: " + (if (r.isEmpty()) "أعلى ترتيب" else r.joinToString(" · "))

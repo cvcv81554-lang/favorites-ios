@@ -1,5 +1,6 @@
 package com.favlib.tv.sync
 
+import com.favlib.tv.data.ClipMark
 import com.favlib.tv.data.LibrarySnapshot
 import com.favlib.tv.data.WatchFix
 import com.favlib.tv.data.WatchProgress
@@ -47,6 +48,26 @@ object Merge {
         }
         return out
     }
+
+    /** Clip marks (v2): union by clip id; the larger `updated` wins, ties keep the local mark. */
+    fun clipMarks(local: Map<String, ClipMark>, remote: Map<String, ClipMark>): Map<String, ClipMark> {
+        val out = LinkedHashMap(local)
+        for ((id, r) in remote) {
+            if (id.isEmpty()) continue
+            val l = out[id]
+            if (l == null || r.updated > l.updated) out[id] = r
+        }
+        return out
+    }
+
+    /**
+     * Prefs / add-ons (v2): does the phone's value replace ours?
+     * A stamp of 0 means a v1 phone, which always wins (v1 rule); otherwise the larger stamp wins, ties keep ours.
+     */
+    fun phoneWins(phoneStamp: Long, tvStamp: Long): Boolean = phoneStamp <= 0L || phoneStamp > tvStamp
+
+    /** Should the TV send its own value back (only to a v2 phone, only when the TV's stamp is newer)? */
+    fun tvNewer(phoneStamp: Long, tvStamp: Long): Boolean = phoneStamp > 0L && tvStamp > phoneStamp
 
     /**
      * Every "file:" photo ref of a snapshot in upload priority order (de-duplicated):

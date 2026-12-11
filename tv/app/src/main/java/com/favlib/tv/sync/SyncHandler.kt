@@ -1,18 +1,26 @@
 package com.favlib.tv.sync
 
+import com.favlib.tv.data.ClipMark
+import com.favlib.tv.data.ClipRepo
 import com.favlib.tv.data.DataJson
 import com.favlib.tv.data.FavLog
+import com.favlib.tv.data.Graph
+import com.favlib.tv.data.JsonFile
 import com.favlib.tv.data.LibrarySnapshot
 import com.favlib.tv.data.LibraryStore
 import com.favlib.tv.data.PhotoStore
+import com.favlib.tv.data.RemoteBus
+import com.favlib.tv.data.RemotePlay
 import com.favlib.tv.data.WatchStore
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
+import java.io.File
 import java.util.Base64
 
 /**
  * The protocol of tv/SYNC.md, independent of the HTTP library: sealed bytes in, sealed bytes out.
- * Requests are handled one at a time (the phone runs one round at a time anyway).
+ * Requests are handled one at a time (the phone runs one round at a time anyway), except `/v1/wait`,
+ * which blocks only its own server thread (at most [LiveWait.MAX_WAITERS] at once) and never the lock.
  */
 class SyncHandler(
     private val library: LibraryStore,
@@ -20,19 +28,32 @@ class SyncHandler(
     private val photos: PhotoStore,
     private val pairing: PairingStore,
     private val tvVersion: String,
+    /** True while the TV app is in the foreground (`/v1/play` only works then). */
+    private val isForeground: () -> Boolean = { true },
+    /** App-private dir for the clips rev; null = keep it in memory only. */
+    dir: File? = null,
 ) {
     class Reply(val status: Int, val body: ByteArray = ByteArray(0))
 
     private val lock = Any()
+    private val waits = WaitGate(LiveWait.MAX_WAITERS)
+
+    private val clipsRevFile: File? = dir?.let { File(it, "clips_rev.txt") }
+    @Volatile private var clipsRevLoaded = false
+    @Volatile private var clipsRev: String = ""
 
     /** file: refs the last snapshot needs that we do not have yet (for status.photosPending). */
     private var missing: LinkedHashSet<String> = LinkedHashSet()
 
-    fun handle(path: String, tvHeader: String?, body: ByteArray): Reply =
-        synchronized(lock) { handleLocked(path, tvHeader, body) }
-
-    private fun handleLocked(path: String, tvHeader: String?, body: ByteArray): Reply {
+    fun handle(path: String, tvHeader: String?, body: ByteArray): Reply {
         if (path !in PATHS) return Reply(404)
+        // The long-poll must not hold the lock: other requests (the state round it triggers) run meanwhile.
+        if (path == PATH_WAIT) return process(path, tvHeader, body) { waitIn(it) }
+        return synchronized(lock) { process(path, tvHeader, body) { handleLocked(path, it) } }
+    }
+
+    /** Checks the key / header, opens the body, runs [block] and seals its JSON; maps errors to status codes. */
+    private inline fun process(path: String, tvHeader: String?, body: ByteArray, block: (ByteArray) -> String?): Reply {
         val key = pairing.keyBytes()
         if (key.size != Crypto.KEY_SIZE) return Reply(503)
         // Requests meant for another TV are rejected; a missing header is tolerated (GCM still authenticates).
@@ -50,13 +71,7 @@ class SyncHandler(
         }
 
         return try {
-            val json = when (path) {
-                "/v1/hello" -> hello(plain)
-                "/v1/library" -> libraryIn(plain)
-                "/v1/photos" -> photosIn(plain)
-                "/v1/state" -> state(plain)
-                else -> return Reply(404)
-            }
+            val json = block(plain) ?: return Reply(404)
             Reply(200, Crypto.pack(key, json.toByteArray(Charsets.UTF_8)))
         } catch (e: SerializationException) {
             FavLog.w("sync $path: bad JSON", e)
@@ -70,6 +85,17 @@ class SyncHandler(
             pairing.onError("صار خطأ أثناء المزامنة")
             Reply(500)
         }
+    }
+
+    /** null = unknown path (404). */
+    private fun handleLocked(path: String, plain: ByteArray): String? = when (path) {
+        "/v1/hello" -> hello(plain)
+        "/v1/library" -> libraryIn(plain)
+        "/v1/photos" -> photosIn(plain)
+        "/v1/state" -> state(plain)
+        PATH_CLIPS -> clipsIn(plain)
+        PATH_PLAY -> play(plain)
+        else -> null
     }
 
     private fun <T> decode(ser: KSerializer<T>, plain: ByteArray): T =
@@ -90,6 +116,7 @@ class SyncHandler(
                 libraryRev = library.rev,
                 photos = photos.count(),
                 pendingEdits = library.pendingCount(),
+                clipsRev = currentClipsRev(),
             ),
         )
     }
@@ -136,18 +163,120 @@ class SyncHandler(
             history = req.history,
             queue = req.queue,
             fixes = req.fixes,
+            prefsUpdated = req.prefsUpdated,
+            addonsUpdated = req.addonsUpdated,
         )
+        // v2 marks: only for a phone that sent them (a v1 phone gets the v1 reply).
+        val phoneMarks = req.clipMarks
+        val marks: Map<String, ClipMark>? = if (phoneMarks == null) null else clipsOrNull()?.mergeMarks(phoneMarks)
         val resp = StateResponse(
             history = merged.history,
             queue = merged.queue,
             fixes = merged.fixes,
             edits = library.pendingEdits(),
+            clipMarks = marks,
+            prefs = merged.prefs,
+            prefsUpdated = merged.prefsUpdated,
+            addons = merged.addons,
+            addonsUpdated = merged.addonsUpdated,
+            nowPlaying = RemoteBus.nowPlaying.value,
+            // read last: includes any bump caused by this round's own merges, so the phone does not re-sync for them
+            change = RemoteBus.changed.value,
         )
         pairing.onStateDone()
         return encode(StateResponse.serializer(), resp)
     }
 
+    // ---- v2 ----
+
+    /** Long-poll: returns when RemoteBus.changed moves past `since`, or after 25 s. Runs outside [lock]. */
+    private fun waitIn(plain: ByteArray): String {
+        val req = decode(WaitRequest.serializer(), plain)
+        val change = if (waits.tryEnter()) {
+            try {
+                LiveWait.await(RemoteBus.changed, req.since, LiveWait.MAX_WAIT_MS)
+            } finally {
+                waits.exit()
+            }
+        } else {
+            RemoteBus.changed.value   // too many open waits: answer at once (the phone backs off)
+        }
+        return encode(WaitResponse.serializer(), WaitResponse(change = change, pending = LiveWait.pending(req.since, change)))
+    }
+
+    private fun clipsIn(plain: ByteArray): String {
+        val req = decode(ClipsRequest.serializer(), plain)
+        val clips = req.clips
+            .filter { it.id.isNotBlank() && it.url.startsWith("https://") }
+            .distinctBy { it.id }
+            .take(MAX_CLIPS)
+        val repo = clipsOrNull() ?: return encode(ClipsResponse.serializer(), ClipsResponse(ok = false, stored = 0))
+        repo.replaceFromPhone(clips)
+        setClipsRev(req.rev.take(128))
+        FavLog.i("clips from phone: ${clips.size}")
+        return encode(ClipsResponse.serializer(), ClipsResponse(ok = true, stored = clips.size))
+    }
+
+    /** «شغّل على التلفزيون»: handed to the UI shell through RemoteBus.play, only while the app is on screen. */
+    private fun play(plain: ByteArray): String {
+        val req = decode(RemotePlay.serializer(), plain)
+        val valid = when (req.kind) {
+            "item" -> req.item?.key?.isNotEmpty() == true
+            "work" -> req.workKey?.isNotEmpty() == true
+            "clip" -> req.clip?.url?.startsWith("https://") == true
+            else -> false
+        }
+        val reply = when {
+            !valid -> PlayResponse(ok = false, reason = "bad")
+            !isForeground() || RemoteBus.play.subscriptionCount.value == 0 -> PlayResponse(ok = false, reason = "background")
+            RemoteBus.play.tryEmit(req) -> PlayResponse(ok = true)
+            else -> PlayResponse(ok = false, reason = "busy")
+        }
+        FavLog.i("play request kind=${req.kind} ok=${reply.ok} ${reply.reason}")
+        return encode(PlayResponse.serializer(), reply)
+    }
+
+    private fun clipsOrNull(): ClipRepo? = try {
+        Graph.clips
+    } catch (e: UninitializedPropertyAccessException) {
+        null
+    }
+
+    /** The stored rev, or "" while we hold no phone clips (so the phone sends them again). */
+    private fun currentClipsRev(): String {
+        loadClipsRev()
+        val repo = clipsOrNull() ?: return ""
+        return if (repo.phoneClips.value.isEmpty()) "" else clipsRev
+    }
+
+    private fun loadClipsRev() {
+        if (clipsRevLoaded) return
+        clipsRevLoaded = true
+        val f = clipsRevFile ?: return
+        clipsRev = try {
+            if (f.exists()) f.readText(Charsets.UTF_8).trim() else ""
+        } catch (t: Throwable) {
+            FavLog.w("clips rev unreadable", t)
+            ""
+        }
+    }
+
+    private fun setClipsRev(rev: String) {
+        clipsRevLoaded = true
+        clipsRev = rev
+        val f = clipsRevFile ?: return
+        try {
+            JsonFile.writeAtomic(f, rev.toByteArray(Charsets.UTF_8))
+        } catch (t: Throwable) {
+            FavLog.w("clips rev not saved", t)
+        }
+    }
+
     companion object {
-        val PATHS = setOf("/v1/hello", "/v1/library", "/v1/photos", "/v1/state")
+        const val PATH_WAIT = "/v1/wait"
+        const val PATH_CLIPS = "/v1/clips"
+        const val PATH_PLAY = "/v1/play"
+        val PATHS = setOf("/v1/hello", "/v1/library", "/v1/photos", "/v1/state", PATH_WAIT, PATH_CLIPS, PATH_PLAY)
+        private const val MAX_CLIPS = 400
     }
 }

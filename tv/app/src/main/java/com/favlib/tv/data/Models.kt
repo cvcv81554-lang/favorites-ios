@@ -47,6 +47,8 @@ data class Work(
     val fav: Boolean = false,
     val tg: List<String> = emptyList(),
     val who: List<String> = emptyList(),
+    /** Trailer / preview clip URL (https), "" when none. Feeds the clips section and the work page preview. */
+    val tr: String = "",
 ) {
     /** yyyy-mm-dd or yyyy-01-01 or "" */
     val date: String get() = if (d.isNotEmpty()) d else if (y.isNotEmpty()) "$y-01-01" else ""
@@ -158,4 +160,56 @@ data class SyncStatus(
     val phoneName: String = "",
     val message: String = "",
     val photosPending: Int = 0,
+)
+
+// ── v2: clips, live sync, remote play (tv/SYNC.md «v2») ──────────────────────────────
+
+/**
+ * A short clip the TV can play. Trailers are built on the TV from Work.tr; social / Stash clips
+ * arrive from the phone (POST /v1/clips) because the phone holds the logins.
+ */
+@Serializable
+data class Clip(
+    val id: String,                 // stable: "tr:<workKey>" for trailers, phone id otherwise
+    val url: String,                // https media URL (mp4 / m3u8)
+    val thumb: String = "",
+    val title: String = "",
+    val src: String = "",           // "trailer" | "stash" | "x" | "instagram" | "redgifs" | "bluesky" | …
+    val who: List<String> = emptyList(),   // performer ids
+    val workKey: String? = null,
+    val w: Int = 0,                 // pixel size when known (vertical when h > w)
+    val h: Int = 0,
+    val dur: Double = 0.0,          // seconds, 0 = unknown
+    val date: String = "",          // yyyy-mm-dd
+    val headers: Map<String, String> = emptyMap(),   // e.g. User-Agent / Referer the host requires
+    val handle: String = "",        // account handle for social clips
+)
+
+/** Per-clip user state; merged by larger `updated` (ms). */
+@Serializable
+data class ClipMark(
+    val like: Boolean = false,
+    val save: Boolean = false,
+    val seen: Long = 0,             // ms of last full view, 0 = never
+    val updated: Long = 0,
+)
+
+/** "Play this on the TV" command from the phone (POST /v1/play). */
+@Serializable
+data class RemotePlay(
+    val kind: String,               // "item" (watch item) | "work" (library work) | "clip"
+    val item: WatchItem? = null,
+    val workKey: String? = null,
+    val clip: Clip? = null,
+    val startAt: Double = -1.0,     // seconds, -1 = resume / start
+)
+
+/** What the TV is playing now; sent back in /v1/state so the phone can offer «كمّل على الجوال». */
+@Serializable
+data class NowPlaying(
+    val item: WatchItem,
+    val pos: Double = 0.0,
+    val len: Double = 0.0,
+    val playing: Boolean = false,
+    val updated: Long = 0,          // ms
 )

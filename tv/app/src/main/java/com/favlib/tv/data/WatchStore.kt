@@ -5,10 +5,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import java.io.File
+
+/** When prefs / add-ons last changed (ms), for the v2 two-way merge (tv/SYNC.md «v2»). 0 = never on this TV. */
+@Serializable
+data class WatchStamps(val prefs: Long = 0, val addons: Long = 0)
 
 /**
  * WatchStateRepo backed by history.json, queue.json, fixes.json, addons.json, prefs.json;
@@ -42,12 +47,22 @@ class WatchStore(
     private val fixesFile = JsonFile(File(dir, "fixes.json"), MapSerializer(String.serializer(), WatchFix.serializer()))
     private val addonsFile = JsonFile(File(dir, "addons.json"), ListSerializer(AddonEntry.serializer()))
     private val prefsFile = JsonFile(File(dir, "prefs.json"), WatchPrefs.serializer())
+    private val stampsFile = JsonFile(File(dir, "watch_stamps.json"), WatchStamps.serializer())
+
+    /** Guarded by [lock]. */
+    private var stamps = WatchStamps()
 
     private val historySaver = DebouncedSaver(scope, 1000, "history.json") { historyFile.write(_history.value.values.toList()) }
     private val queueSaver = DebouncedSaver(scope, 300, "queue.json") { queueFile.write(_queue.value) }
     private val fixesSaver = DebouncedSaver(scope, 300, "fixes.json") { fixesFile.write(_fixes.value) }
     private val addonsSaver = DebouncedSaver(scope, 300, "addons.json") { addonsFile.write(_addons.value) }
     private val prefsSaver = DebouncedSaver(scope, 300, "prefs.json") { prefsFile.write(_prefs.value) }
+    private val stampsSaver = DebouncedSaver(scope, 300, "watch_stamps.json") { stampsFile.write(synchronized(lock) { stamps }) }
+
+    // Live sync: progress saves wake the phone at most every 20 s per item while playing; the trailing
+    // touch reports the last save of a burst (e.g. the one written when the player closes).
+    private val progressThrottle = TouchThrottle(20_000L)
+    private val trailingTouch = DebouncedSaver(scope, 20_000, "touch") { RemoteBus.touch() }
 
     private fun nowSeconds(): Double = System.currentTimeMillis() / 1000.0
 
@@ -59,6 +74,15 @@ class WatchStore(
             _history.value = _history.value + (p.item.key to p.copy(updated = nowSeconds()))
         }
         historySaver.schedule()
+        val key = p.item.key
+        if (!TouchThrottle.isWhilePlaying(RemoteBus.nowPlaying.value, key)) {
+            progressThrottle.reset(key)
+            RemoteBus.touch()
+        } else if (progressThrottle.shouldTouch(key, System.currentTimeMillis())) {
+            RemoteBus.touch()
+        } else {
+            trailingTouch.schedule()
+        }
     }
 
     override fun markDone(item: WatchItem, done: Boolean) {
@@ -70,6 +94,8 @@ class WatchStore(
             _history.value = _history.value + (item.key to next)
         }
         historySaver.schedule()
+        progressThrottle.reset(item.key)
+        RemoteBus.touch()
     }
 
     // Not deleted: history merges as a union, so a deletion would come back from the phone.
@@ -80,6 +106,8 @@ class WatchStore(
             _history.value = _history.value + (key to cur.copy(pos = 0.0, updated = System.currentTimeMillis() / 1000.0))
         }
         historySaver.schedule()
+        progressThrottle.reset(key)
+        RemoteBus.touch()
     }
 
     override fun toggleQueue(item: WatchItem) {
@@ -93,6 +121,7 @@ class WatchStore(
             _queue.value = WatchQueue(updated = System.currentTimeMillis(), items = items)
         }
         queueSaver.schedule()
+        RemoteBus.touch()
     }
 
     /** null clears the fix (stored as an empty fix with a new `updated` so the clear wins the merge). */
@@ -104,16 +133,57 @@ class WatchStore(
             _fixes.value = _fixes.value + (metaId to f)
         }
         fixesSaver.schedule()
+        RemoteBus.touch()
     }
+
+    // ---- TV-side prefs / add-on edits (v2: they now sync back to the phone) ----
+    // The UI reaches these through `Graph.watch.setWatchPrefs(…)` / `Graph.watch.setAddons(…)` (WatchEdits.kt).
+
+    fun updatePrefs(p: WatchPrefs) {
+        synchronized(lock) {
+            if (p == _prefs.value) return
+            _prefs.value = p
+            stamps = stamps.copy(prefs = nextStamp(stamps.prefs))
+        }
+        prefsSaver.schedule()
+        stampsSaver.schedule()
+        RemoteBus.touch()
+    }
+
+    fun updateAddons(list: List<AddonEntry>) {
+        val clean = list.filter { it.url.isNotBlank() }.distinctBy { it.url }
+        synchronized(lock) {
+            if (clean == _addons.value) return
+            _addons.value = clean
+            stamps = stamps.copy(addons = nextStamp(stamps.addons))
+        }
+        addonsSaver.schedule()
+        stampsSaver.schedule()
+        RemoteBus.touch()
+    }
+
+    /** Now (ms), but always after [old] so a quick second edit still wins the merge. */
+    private fun nextStamp(old: Long): Long = maxOf(System.currentTimeMillis(), old + 1)
 
     // ---- used by the sync layer ----
 
     /** Result of merging the phone's state into ours (already stored). */
-    class Merged(val history: List<WatchProgress>, val queue: WatchQueue, val fixes: Map<String, WatchFix>)
+    class Merged(
+        val history: List<WatchProgress>,
+        val queue: WatchQueue,
+        val fixes: Map<String, WatchFix>,
+        /** v2: our prefs / add-ons when our stamp is newer than the phone's (else null), with our stamps. */
+        val prefs: WatchPrefs? = null,
+        val prefsUpdated: Long = 0,
+        val addons: List<AddonEntry>? = null,
+        val addonsUpdated: Long = 0,
+    )
 
     /**
-     * Applies a phone `/v1/state` request: phone-wins fields are replaced (null = not sent, keep),
-     * history/queue/fixes are merged. Runs on a server thread.
+     * Applies a phone `/v1/state` request (null = not sent, keep): rdKey from the phone; prefs and add-ons
+     * by the larger stamp (a v1 phone, stamp 0, always wins); history/queue/fixes are merged.
+     * Changes that came from the phone do not touch [RemoteBus] (the phone already has them).
+     * Runs on a server thread.
      */
     fun mergeFromPhone(
         addons: List<AddonEntry>?,
@@ -122,16 +192,30 @@ class WatchStore(
         history: List<WatchProgress>,
         queue: WatchQueue?,
         fixes: Map<String, WatchFix>,
+        prefsUpdated: Long = 0,
+        addonsUpdated: Long = 0,
     ): Merged {
         var rdChanged = false
         val merged = synchronized(lock) {
-            if (addons != null && addons != _addons.value) {
-                _addons.value = addons
-                addonsSaver.schedule()
+            if (addons != null && Merge.phoneWins(addonsUpdated, stamps.addons)) {
+                if (addons != _addons.value) {
+                    _addons.value = addons
+                    addonsSaver.schedule()
+                }
+                if (addonsUpdated > 0 && addonsUpdated != stamps.addons) {
+                    stamps = stamps.copy(addons = addonsUpdated)
+                    stampsSaver.schedule()
+                }
             }
-            if (prefs != null && prefs != _prefs.value) {
-                _prefs.value = prefs
-                prefsSaver.schedule()
+            if (prefs != null && Merge.phoneWins(prefsUpdated, stamps.prefs)) {
+                if (prefs != _prefs.value) {
+                    _prefs.value = prefs
+                    prefsSaver.schedule()
+                }
+                if (prefsUpdated > 0 && prefsUpdated != stamps.prefs) {
+                    stamps = stamps.copy(prefs = prefsUpdated)
+                    stampsSaver.schedule()
+                }
             }
             if (rdKey != null && rdKey != _rdKey.value) {
                 _rdKey.value = rdKey
@@ -153,10 +237,16 @@ class WatchStore(
                 _fixes.value = f
                 fixesSaver.schedule()
             }
+            val sendPrefs = Merge.tvNewer(prefsUpdated, stamps.prefs)
+            val sendAddons = Merge.tvNewer(addonsUpdated, stamps.addons)
             Merged(
                 history = h.values.sortedByDescending { it.updated },
                 queue = q,
                 fixes = f,
+                prefs = if (sendPrefs) _prefs.value else null,
+                prefsUpdated = stamps.prefs,
+                addons = if (sendAddons) _addons.value else null,
+                addonsUpdated = stamps.addons,
             )
         }
         if (rdChanged) secrets.put(SecretStore.RD_KEY, _rdKey.value.ifEmpty { null })
@@ -170,6 +260,7 @@ class WatchStore(
         val f = fixesFile.read() ?: emptyMap()
         val a = addonsFile.read()
         val p = prefsFile.read()
+        val st = stampsFile.read()
         val rd = secrets.get(SecretStore.RD_KEY) ?: ""
         synchronized(lock) {
             _history.value = Merge.capHistory(Merge.history(_history.value, h))
@@ -178,6 +269,7 @@ class WatchStore(
             if (a != null && _addons.value.isEmpty()) _addons.value = a
             if (p != null) _prefs.value = p
             if (_rdKey.value.isEmpty()) _rdKey.value = rd
+            if (st != null) stamps = WatchStamps(maxOf(st.prefs, stamps.prefs), maxOf(st.addons, stamps.addons))
         }
         FavLog.i("watch state loaded: history=${_history.value.size} queue=${_queue.value.items.size}")
     }
@@ -188,5 +280,6 @@ class WatchStore(
         fixesSaver.flush()
         addonsSaver.flush()
         prefsSaver.flush()
+        stampsSaver.flush()
     }
 }

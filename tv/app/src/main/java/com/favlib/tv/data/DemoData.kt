@@ -9,6 +9,14 @@ object DemoData {
     private val last = listOf("Vale", "Storm", "Rowe", "Lane", "Frost", "Wilde", "Hart", "Moon")
     private val countries = listOf("CZ", "UA", "RU", "US", "HU", "FR")
     private val studios = listOf("Studio North", "Velvet Films", "Atelier X", "Blue Room", "Lumen")
+    /** Public sample videos (Google's test bucket) — neutral trailers for screenshots. */
+    private val samples = listOf(
+        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
+        "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
+    )
 
     fun snapshot(nowMs: Long = System.currentTimeMillis()): LibrarySnapshot {
         val performers = (0 until 48).map { i ->
@@ -43,9 +51,23 @@ object DemoData {
                 q = i % 7 == 0,
                 upc = offset < 0,
                 who = listOf("demo-p${i % 48}", "demo-p${(i * 5 + 3) % 48}").distinct(),
+                tr = if (i % 8 == 0) samples[(i / 8) % samples.size] else "",
             )
         }
         return LibrarySnapshot(rev = 1, generatedAt = nowMs, performers = performers, works = works, studios = studios.take(2))
+    }
+
+    /** A few neutral «accounts» clips (as the phone would send) for the clips screen in CI. */
+    fun clips(): List<Clip> = (0 until 6).map { i ->
+        Clip(
+            id = "demo-c$i",
+            url = samples[i % samples.size],
+            thumb = "https://picsum.photos/seed/favtvc$i/450/800",
+            title = listOf("Behind the scenes", "Studio day", "Golden hour", "On set", "Morning", "Q&A")[i],
+            src = listOf("x", "instagram", "bluesky")[i % 3],
+            who = listOf("demo-p${i * 3}"),
+            handle = "demo_account$i",
+        )
     }
 }
 

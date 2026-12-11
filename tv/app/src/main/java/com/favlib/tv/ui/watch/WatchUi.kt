@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -61,6 +62,7 @@ import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.watch.Prefetch
 import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.httpsRef
 import java.util.Locale
@@ -77,10 +79,10 @@ fun Pill(text: String, bg: Color = Fav.surface2, fg: Color = Fav.text, modifier:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
     }
 }
 
@@ -156,7 +158,9 @@ fun WatchCard(
     // Latin names are isolated so the date next to them is not split by the bidi algorithm
     val names = remember(item.key) { isolate(performerNames(item)) }
     val sub = listOf(names, item.date).filter { it.isNotEmpty() }.joinToString(" · ")
-    val m = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
+    val base = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
+    // instant start: resting on a card prepares its best link in the background
+    val m = base.onFocusChanged { if (it.isFocused) Prefetch.focus(item) else Prefetch.blur(item) }
     Card(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -174,14 +178,14 @@ fun WatchCard(
             }
             if (progress != null && !progress.done && progress.len > 0) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text(fmtLeft(progress.remaining), style = MaterialTheme.typography.labelMedium, color = Color.White)
+                    Text(fmtLeft(progress.remaining), style = MaterialTheme.typography.labelLarge, color = Color.White)
                     ProgressLine(progress.fraction.toFloat(), Modifier.padding(top = 4.dp))
                 }
             }
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelMedium, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

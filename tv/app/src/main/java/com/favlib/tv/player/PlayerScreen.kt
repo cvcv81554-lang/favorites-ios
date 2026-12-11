@@ -9,42 +9,34 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Forward30
-import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -63,6 +55,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -78,32 +71,26 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
-import com.favlib.tv.ui.watch.ProgressLine
 import com.favlib.tv.ui.watch.Spinner
 import com.favlib.tv.ui.watch.fmtTime
 import com.favlib.tv.watch.httpsRef
-import com.favlib.tv.watch.fmtBytes
 import kotlinx.coroutines.delay
 
 // The TV player: Media3 ExoPlayer under a remote-first overlay.
-// OK = play/pause + controls · Left/Right = −10 s / +30 s (controls hidden) · Up = links/audio/subtitles panel ·
-// Down = controls · Back = hide, then exit (progress saved).
+// OK = pause/play + info · Left/Right = −10/+10 s on a scrub bar (hold = 30 s, then 60 s steps) ·
+// Up = panel (audio, subtitles, speed, sleep timer, links, info) · Down = info · Back = hide, then exit (saved).
 
 private fun Context.findActivity(): Activity? {
     var c: Context? = this
@@ -115,6 +102,13 @@ private fun Context.findActivity(): Activity? {
 }
 
 private fun nowMs() = SystemClock.uptimeMillis()
+
+/** Scrub step for a held key: 10 s, then 30 s, then 60 s. */
+private fun scrubStep(repeat: Int): Long = when {
+    repeat < 6 -> 10_000L
+    repeat < 16 -> 30_000L
+    else -> 60_000L
+}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -128,12 +122,18 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         onDispose { session.close() }
     }
 
-    // keep the screen on while the player is open
+    // keep the screen on while the player is open (not after the sleep timer stopped it)
     val hostView = LocalView.current
-    DisposableEffect(Unit) {
+    val slept = session.slept
+    DisposableEffect(slept) {
         val act = ctx.findActivity()
-        act?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hostView.keepScreenOn = true
+        if (!slept) {
+            act?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            hostView.keepScreenOn = true
+        } else {
+            act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            hostView.keepScreenOn = false
+        }
         onDispose {
             act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             hostView.keepScreenOn = false
@@ -157,26 +157,38 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     var controls by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(false) }
     var lastInput by remember { mutableLongStateOf(0L) }
-    var seekFlash by remember { mutableStateOf("") }
+    /** Pending scrub target (ms), -1 = none. Committed 700 ms after the last press, or on OK. */
+    var scrubTarget by remember { mutableLongStateOf(-1L) }
+    var scrubTick by remember { mutableIntStateOf(0) }
     var swallowUp by remember { mutableIntStateOf(-1) }
     val rootFocus = remember { FocusRequester() }
     val phase = session.phase
+    val upNext = session.upNext && phase == Phase.Playing
 
     fun exit() {
         session.save()
         nav.back()
     }
 
-    LaunchedEffect(controls, panel, lastInput, session.isPlaying) {
-        if (controls && !panel && session.isPlaying) {
-            delay(5_000)
+    fun commitScrub() {
+        val t = scrubTarget
+        if (t >= 0) {
+            session.seekTo(t)
+            scrubTarget = -1L
+        }
+    }
+
+    // controls hide after 4 s while playing (they stay while paused or scrubbing)
+    LaunchedEffect(controls, panel, lastInput, session.isPlaying, scrubTarget) {
+        if (controls && !panel && session.isPlaying && scrubTarget < 0) {
+            delay(4_000)
             controls = false
         }
     }
-    LaunchedEffect(seekFlash, lastInput) {
-        if (seekFlash.isNotEmpty()) {
-            delay(1_500)
-            seekFlash = ""
+    LaunchedEffect(scrubTarget, scrubTick) {
+        if (scrubTarget >= 0) {
+            delay(700)
+            commitScrub()
         }
     }
     LaunchedEffect(session.toast) {
@@ -186,11 +198,14 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         }
     }
     LaunchedEffect(phase) {
-        if (phase != Phase.Playing) { controls = false; panel = false }
+        if (phase != Phase.Playing) { controls = false; panel = false; scrubTarget = -1L }
+    }
+    LaunchedEffect(upNext) {
+        if (upNext) { controls = false; panel = false }
     }
     // the root holds focus whenever no button should (so the remote keys reach it)
-    LaunchedEffect(controls, panel, phase) {
-        if (!controls && !panel && (phase == Phase.Playing || phase == Phase.Preparing)) {
+    LaunchedEffect(controls, panel, phase, upNext, session.askResume) {
+        if (!panel && !upNext && session.askResume <= 0.0 && (phase == Phase.Playing || phase == Phase.Preparing)) {
             delay(40)
             rootFocus.tryFocus()
         }
@@ -198,6 +213,9 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
 
     BackHandler {
         when {
+            session.slept -> session.wake()
+            upNext -> session.dismissUpNext()
+            scrubTarget >= 0 -> { scrubTarget = -1L; controls = false }
             panel -> panel = false
             controls && phase == Phase.Playing -> controls = false
             phase == Phase.Playing && session.finished -> session.openRate()
@@ -205,44 +223,63 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         }
     }
 
-    fun handleDown(code: Int): Boolean {
+    fun handleDown(ev: KeyEvent): Boolean {
+        val code = ev.nativeKeyEvent.keyCode
         lastInput = nowMs()
+        if (session.slept) {
+            if (code == AndroidKeyEvent.KEYCODE_BACK) return false
+            session.wake()
+            controls = true
+            swallowUp = code
+            return true
+        }
         when (code) {
             AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
                 if (phase == Phase.Playing) { session.togglePlay(); controls = true }
                 return true
             }
-            AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                if (phase == Phase.Playing) { session.seekBy(30_000); seekFlash = "+30 ث" }
-                return true
-            }
-            AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
-                if (phase == Phase.Playing) { session.seekBy(-10_000); seekFlash = "−10 ث" }
-                return true
-            }
-        }
-        if (phase != Phase.Playing || panel) return false
-        if (!controls) {
-            return when (code) {
-                AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    session.togglePlay(); controls = true; swallowUp = code; true
+            AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
+                if (phase == Phase.Playing && !upNext) {
+                    val sign = if (code == AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD) 1 else -1
+                    val from = if (scrubTarget >= 0) scrubTarget else session.positionMs
+                    scrubTarget = clampScrub(from + sign * 30_000L, session.durationMs)
+                    scrubTick += 1
+                    controls = true
                 }
-                AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { session.seekBy(-10_000); seekFlash = "−10 ث"; true }
-                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { session.seekBy(30_000); seekFlash = "+30 ث"; true }
-                AndroidKeyEvent.KEYCODE_DPAD_UP -> { panel = true; swallowUp = code; true }
-                AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { controls = true; swallowUp = code; true }
-                else -> false
+                return true
+            }
+            AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> {
+                if (upNext) { session.upNextNow(); return true }
             }
         }
-        if (code == AndroidKeyEvent.KEYCODE_DPAD_UP) { panel = true; swallowUp = code; return true }
-        return false
+        if (phase != Phase.Playing || panel || upNext) return false
+        return when (code) {
+            AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val sign = if (code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+                val step = scrubStep(ev.nativeKeyEvent.repeatCount)
+                val from = if (scrubTarget >= 0) scrubTarget else session.positionMs
+                scrubTarget = clampScrub(from + sign * step, session.durationMs)
+                scrubTick += 1
+                controls = true
+                true
+            }
+            AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (scrubTarget >= 0) commitScrub() else session.togglePlay()
+                controls = true
+                swallowUp = code
+                true
+            }
+            AndroidKeyEvent.KEYCODE_DPAD_UP -> { panel = true; swallowUp = code; true }
+            AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { controls = !controls; swallowUp = code; true }
+            else -> false
+        }
     }
 
     val onKey: (KeyEvent) -> Boolean = { ev ->
         val code = ev.nativeKeyEvent.keyCode
         when (ev.type) {
             KeyEventType.KeyUp -> if (swallowUp == code) { swallowUp = -1; true } else false
-            KeyEventType.KeyDown -> handleDown(code)
+            KeyEventType.KeyDown -> handleDown(ev)
             else -> false
         }
     }
@@ -275,25 +312,24 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         )
 
         // spinner ONLY while ExoPlayer is really buffering
-        if (phase == Phase.Playing && session.buffering) {
+        if (phase == Phase.Playing && session.buffering && scrubTarget < 0) {
             Box(Modifier.align(Alignment.Center)) { Spinner(64.dp) }
         }
 
         when (phase) {
-            Phase.Preparing -> PreparingCard(session)
+            Phase.Preparing -> if (session.askResume > 0.0) ResumeCard(session, onBack = { exit() }) else PreparingCard(session)
             Phase.Playing -> {
-                if (controls && !panel) {
-                    Controls(session, onPanel = { panel = true }, onAction = { lastInput = nowMs() })
-                } else if (seekFlash.isNotEmpty() && !panel) {
-                    SeekFlash(session, seekFlash)
-                }
-                if (panel) SidePanel(session, onClose = { panel = false })
+                if ((controls || scrubTarget >= 0) && !panel && !upNext) Controls(session, scrubTarget)
+                if (panel) PlayerPanel(session, onClose = { panel = false })
+                if (upNext) UpNextCard(session)
             }
             Phase.RdWaiting -> RdCard(session, onBack = { exit() })
             Phase.Failed -> FailCard(session, onBack = { exit() })
             Phase.Rating -> RateCard(session, onClose = { exit() })
             Phase.Missing -> MissingCard(onBack = { exit() })
         }
+
+        if (session.slept) SleptCard()
 
         if (session.toast.isNotEmpty()) {
             Text(
@@ -311,48 +347,92 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     }
 }
 
+private fun clampScrub(t: Long, len: Long): Long {
+    var x = maxOf(0L, t)
+    if (len > 0) x = minOf(x, maxOf(0L, len - 1_000))
+    return x
+}
+
 // ---------- overlays ----------
 
+/** Big LTR scrub bar: played part in gold, a pending target as a white marker with a time bubble above it. */
 @Composable
-private fun TimeBar(s: PlayerSession) {
-    val len = s.durationMs
-    val pos = s.positionMs.coerceAtMost(if (len > 0) len else Long.MAX_VALUE)
+private fun ScrubBar(pos: Long, len: Long, target: Long) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(fmtTime(pos / 1000.0), style = MaterialTheme.typography.titleSmall, color = Color.White)
-            Spacer(Modifier.width(16.dp))
-            Box(Modifier.weight(1f)) {
-                ProgressLine(if (len > 0) pos.toFloat() / len.toFloat() else 0f, height = 6.dp)
+        Column(Modifier.fillMaxWidth()) {
+            BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp)) {
+                val w = maxWidth
+                val frac = if (len > 0) (pos.toFloat() / len).coerceIn(0f, 1f) else 0f
+                if (target >= 0 && len > 0) {
+                    val tf = (target.toFloat() / len).coerceIn(0f, 1f)
+                    val delta = (target - pos) / 1000
+                    val sign = if (delta >= 0) "+" else "−"
+                    val label = fmtTime(target / 1000.0) + "  (" + sign + fmtTime(kotlin.math.abs(delta).toDouble()) + ")"
+                    val bubbleW = 220.dp
+                    val x = (w * tf - bubbleW / 2).coerceIn(0.dp, w - bubbleW)
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.Black,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .offset(x = x)
+                            .width(bubbleW)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Fav.gold)
+                            .padding(vertical = 6.dp),
+                    )
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0x40FFFFFF)),
+                ) {
+                    if (target >= 0 && len > 0) {
+                        val tf = (target.toFloat() / len).coerceIn(0f, 1f)
+                        Box(Modifier.fillMaxWidth(maxOf(tf, frac)).fillMaxHeight().background(Color(0x66FFFFFF)))
+                    }
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Fav.gold))
+                }
+                if (target >= 0 && len > 0) {
+                    val tf = (target.toFloat() / len).coerceIn(0f, 1f)
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(x = (w * tf - 9.dp).coerceIn(0.dp, w - 18.dp), y = 5.dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(2.dp, Fav.gold, CircleShape),
+                    )
+                }
             }
-            Spacer(Modifier.width(16.dp))
-            Text(if (len > 0) "-" + fmtTime((len - pos) / 1000.0) else "", style = MaterialTheme.typography.titleSmall, color = Color.White)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(fmtTime(pos / 1000.0), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Spacer(Modifier.weight(1f))
+                Text(if (len > 0) "-" + fmtTime((len - pos).coerceAtLeast(0L) / 1000.0) else "", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            }
         }
     }
 }
 
 @Composable
-private fun BoxScope.SeekFlash(s: PlayerSession, text: String) {
-    Column(
-        Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-            .padding(horizontal = 48.dp, vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(text, style = MaterialTheme.typography.headlineMedium, color = Color.White)
-        Spacer(Modifier.height(12.dp))
-        TimeBar(s)
+private fun Hint(icon: ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Fav.text)
     }
 }
 
+/** Info overlay (no buttons: the remote keys act directly). */
 @Composable
-private fun BoxScope.Controls(s: PlayerSession, onPanel: () -> Unit, onAction: () -> Unit) {
-    val playFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(30)
-        playFocus.tryFocus()
-    }
+private fun BoxScope.Controls(s: PlayerSession, scrubTarget: Long) {
     Column(
         Modifier
             .align(Alignment.TopCenter)
@@ -360,10 +440,18 @@ private fun BoxScope.Controls(s: PlayerSession, onPanel: () -> Unit, onAction: (
             .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
             .padding(horizontal = 48.dp, vertical = 28.dp),
     ) {
-        Text(s.item?.title ?: "", style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(s.item?.title ?: "", style = MaterialTheme.typography.headlineMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val cur = s.cands.getOrNull(s.index)
         val sub = listOfNotNull(cur?.label, if (s.tried > 0) "رابط بديل ${s.tried}" else null).joinToString(" · ")
-        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
+        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyLarge, color = Fav.muted, maxLines = 1)
+    }
+    if (!s.isPlaying && !s.buffering && scrubTarget < 0) {
+        Box(
+            Modifier.align(Alignment.Center).size(96.dp).clip(CircleShape).background(Color(0x99000000)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.Pause, contentDescription = "موقّف", tint = Color.White, modifier = Modifier.size(56.dp))
+        }
     }
     Column(
         Modifier
@@ -372,257 +460,82 @@ private fun BoxScope.Controls(s: PlayerSession, onPanel: () -> Unit, onAction: (
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
             .padding(horizontal = 48.dp, vertical = 28.dp),
     ) {
-        TimeBar(s)
-        Spacer(Modifier.height(18.dp))
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                FavButton("−10 ث", { s.seekBy(-10_000); onAction() }, icon = Icons.Filled.Replay10)
-                FavButton(
-                    if (s.isPlaying) "إيقاف" else "تشغيل",
-                    { s.togglePlay(); onAction() },
-                    modifier = Modifier.focusRequester(playFocus),
-                    icon = if (s.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    primary = true,
-                )
-                FavButton("+30 ث", { s.seekBy(30_000); onAction() }, icon = Icons.Filled.Forward30)
-                Spacer(Modifier.width(24.dp))
-                FavButton("الروابط والصوت", onPanel, icon = Icons.Filled.Tune)
-                FavButton("الرابط التالي", { s.nextLink() }, icon = Icons.Filled.SkipNext)
-            }
+        ScrubBar(s.positionMs.coerceAtMost(if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE), s.durationMs, scrubTarget)
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Hint(if (s.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (s.isPlaying) "OK: إيقاف" else "OK: تشغيل")
+            Hint(Icons.Filled.FastForward, "يمين ويسار: 10 ث — اضغط مطوّل أسرع")
+            Hint(Icons.Filled.KeyboardArrowUp, "فوق: الصوت والترجمة والمزيد")
+            if (s.speed != 1f) Hint(Icons.Filled.Speed, speedLabel(s.speed))
+            if (s.sleepMode == 1) Hint(Icons.Filled.Bedtime, "نوم بعد ${s.sleepLeftMin} د")
+            if (s.sleepMode == 2) Hint(Icons.Filled.Bedtime, "نوم مع النهاية")
         }
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun PanelRow(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null) {
-    val shape = RoundedCornerShape(12.dp)
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(shape = shape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Fav.surface2 else Color.Transparent,
-            contentColor = Fav.text,
-            focusedContainerColor = Fav.text,
-            focusedContentColor = Color.Black,
-            pressedContainerColor = Fav.gold,
-            pressedContentColor = Color.Black,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(border = BorderStroke(2.dp, Fav.gold), shape = shape)),
-    ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(30.dp)) {
-                if (selected) Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(22.dp))
-            }
-            Column {
-                Text(text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
-        }
-    }
-}
+internal fun speedLabel(v: Float): String =
+    if (v == 1f) "عادي" else (if (v % 1f == 0f) v.toInt().toString() else v.toString()) + "×"
 
+/** «التالي» in the corner near the end: OK = play now, Back = cancel. */
 @Composable
-private fun PanelHeader(t: String) {
-    Text(t, style = MaterialTheme.typography.titleLarge, color = Fav.gold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 8.dp))
-}
-
-@Composable
-private fun BoxScope.SidePanel(s: PlayerSession, onClose: () -> Unit) {
-    val first = remember { FocusRequester() }
-    val startIdx = s.index.coerceAtLeast(0)
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = startIdx)
-    LaunchedEffect(Unit) {
-        delay(40)
-        first.tryFocus()
-    }
-    Box(Modifier.fillMaxSize().background(Color(0x66000000)))
-    LazyColumn(
-        state = state,
-        modifier = Modifier
-            .align(Alignment.CenterStart)
-            .fillMaxHeight()
-            .width(480.dp)
-            .background(Color(0xF21B1317)),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        item(key = "h-links") { PanelHeader("الروابط (${s.cands.size})") }
-        itemsIndexed(s.cands, key = { i, _ -> "c$i" }) { i, c ->
-            PanelRow(
-                text = c.label.ifEmpty { "رابط ${i + 1}" },
-                selected = i == s.index,
-                onClick = { s.switchTo(i); onClose() },
-                modifier = if (i == startIdx) Modifier.focusRequester(first) else Modifier,
-            )
-        }
-        if (s.audio.isNotEmpty()) {
-            item(key = "h-audio") { PanelHeader("الصوت") }
-            itemsIndexed(s.audio, key = { i, _ -> "a$i" }) { _, a ->
-                PanelRow(a.label, a.selected, onClick = { s.selectTrack(a, C.TRACK_TYPE_AUDIO) })
-            }
-        }
-        if (s.subs.isNotEmpty()) {
-            item(key = "h-subs") { PanelHeader("الترجمة") }
-            item(key = "s-off") { PanelRow("بدون ترجمة", s.subsOff, onClick = { s.subtitlesOff() }) }
-            itemsIndexed(s.subs, key = { i, _ -> "s$i" }) { _, t ->
-                PanelRow(t.label, t.selected && !s.subsOff, onClick = { s.selectTrack(t, C.TRACK_TYPE_TEXT) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.CenterCard(content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color(0x99000000)))
+private fun BoxScope.UpNextCard(s: PlayerSession) {
+    val n = s.next ?: return
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(n.key) { delay(40); fr.tryFocus() }
     Column(
         Modifier
-            .align(Alignment.Center)
-            .width(680.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Fav.surface)
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        content = content,
-    )
-}
-
-@Composable
-private fun BoxScope.PreparingCard(s: PlayerSession) {
-    Column(Modifier.align(Alignment.Center).padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(s.item?.title ?: "", style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 2, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(14.dp))
-        Text(s.status, style = MaterialTheme.typography.titleMedium, color = Fav.gold, textAlign = TextAlign.Center)
-        if (s.reasons.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(reasonLine(s.reasons), style = MaterialTheme.typography.bodyMedium, color = Fav.muted, textAlign = TextAlign.Center)
+            .align(Alignment.BottomEnd)
+            .padding(end = 48.dp, bottom = 40.dp)
+            .width(460.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xF21B1317))
+            .border(2.dp, Fav.gold.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            FavImage(httpsRef(n.poster), 144.dp, 81.dp, Modifier.width(144.dp).height(81.dp).clip(RoundedCornerShape(10.dp)))
+            Column(Modifier.weight(1f)) {
+                Text("التالي بعد ${s.upNextLeft.coerceAtLeast(0)} ث", style = MaterialTheme.typography.titleMedium, color = Fav.gold)
+                Text(n.title, style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FavButton("شغّل الحين", { s.upNextNow() }, modifier = Modifier.focusRequester(fr), icon = Icons.Filled.SkipNext, primary = true)
+            FavButton("إلغاء", { s.dismissUpNext() })
         }
     }
 }
 
-private fun reasonLine(r: Map<String, Int>): String =
-    r.entries.sortedByDescending { it.value }.joinToString(" · ") { "${it.value} ${it.key}" }
-
+/** «كمّل من 12:30» (focused) / «من البداية» — the links keep loading meanwhile. */
 @Composable
-private fun BoxScope.RdCard(s: PlayerSession, onBack: () -> Unit) {
+private fun BoxScope.ResumeCard(s: PlayerSession, onBack: () -> Unit) {
     val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(40); fr.tryFocus() }
+    LaunchedEffect(Unit) { delay(60); fr.tryFocus() }
     CenterCard {
-        Icon(Icons.Filled.CloudDownload, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(48.dp))
-        Text("الديبريد ينزّل العمل الحين", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
-        ProgressLine((s.rdProgress / 100.0).toFloat(), Modifier.width(360.dp), height = 8.dp)
-        val speed = if (s.rdSpeed > 0) " · " + fmtBytes(s.rdSpeed) + "/ث" else ""
-        Text("${s.rdProgress.toInt()}%$speed", style = MaterialTheme.typography.titleMedium, color = Fav.text)
-        Text(
-            "ما لقيت رابط جاهز، فأرسلته للريل ديبريد. أول ما يخلص يشتغل هنا لحاله.",
-            style = MaterialTheme.typography.bodyLarge, color = Fav.muted, textAlign = TextAlign.Center,
-        )
-        if (s.blocked > 0) Text("${s.blocked} رابط محجوب من الريل ديبريد", style = MaterialTheme.typography.bodyMedium, color = Fav.rose)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            FavButton("جرّب الرابط التالي", { s.nextLink() }, modifier = Modifier.focusRequester(fr), icon = Icons.Filled.SkipNext, primary = true)
-            FavButton("رجوع (يكمل التنزيل)", onBack)
+        val w = s.item
+        if (w != null && w.poster.isNotEmpty()) {
+            FavImage(httpsRef(w.poster), 320.dp, 180.dp, Modifier.width(320.dp).height(180.dp).clip(RoundedCornerShape(14.dp)))
         }
-    }
-}
-
-@Composable
-private fun BoxScope.FailCard(s: PlayerSession, onBack: () -> Unit) {
-    val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(40); fr.tryFocus() }
-    CenterCard {
-        Icon(if (s.caching) Icons.Filled.HourglassTop else Icons.Filled.ErrorOutline, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(48.dp))
-        val title = when {
-            s.caching -> "العمل يتجهز على الديبريد"
-            s.blocked > 0 -> "الريل ديبريد حاجب الملف"
-            else -> "ما اشتغل الرابط"
-        }
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = Fav.text)
-        val n = s.tried.coerceAtLeast(1)
-        Text(
-            if (s.caching) "جرّبت $n رابط وكلها مو جاهزة. الديبريد ينزّلها الحين — عادة دقيقة لين كم دقيقة."
-            else "جرّبت $n رابط وما اشتغل منها شي. جرّب الرابط التالي أو ارجع بعد شوي.",
-            style = MaterialTheme.typography.bodyLarge, color = Fav.muted, textAlign = TextAlign.Center,
-        )
-        if (s.reasons.isNotEmpty()) Text(reasonLine(s.reasons), style = MaterialTheme.typography.bodyMedium, color = Fav.gold, textAlign = TextAlign.Center)
-        if (s.retryIn > 0) Text("بعيد المحاولة لحالي بعد ${s.retryIn} ث", style = MaterialTheme.typography.titleSmall, color = Fav.gold)
+        Text(w?.title ?: "", style = MaterialTheme.typography.headlineSmall, color = Fav.text, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        Text("وقفت عند ${fmtTime(s.askResume)}", style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            FavButton("جرّب الرابط التالي", { s.nextLink() }, modifier = Modifier.focusRequester(fr), icon = Icons.Filled.SkipNext, primary = true)
-            FavButton("جرّب الحين", { s.refetch() }, icon = Icons.Filled.Refresh)
+            FavButton(
+                "كمّل من ${fmtTime(s.askResume)}", { s.chooseResume(true) },
+                modifier = Modifier.focusRequester(fr), icon = Icons.Filled.PlayArrow, primary = true,
+            )
+            FavButton("من البداية", { s.chooseResume(false) }, icon = Icons.Filled.Replay)
             FavButton("رجوع", onBack)
         }
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun StarButton(on: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(50)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = Fav.gold,
-            focusedContainerColor = Fav.surface2,
-            focusedContentColor = Fav.gold,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.2f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(border = BorderStroke(2.dp, Fav.gold), shape = RoundedCornerShape(50))),
-    ) {
-        Icon(if (on) Icons.Filled.Star else Icons.Filled.StarBorder, contentDescription = null, modifier = Modifier.padding(8.dp).size(40.dp))
-    }
-}
-
-@Composable
-private fun BoxScope.RateCard(s: PlayerSession, onClose: () -> Unit) {
-    val fr = remember { FocusRequester() }
-    val next = s.next
-    LaunchedEffect(next != null) { delay(40); fr.tryFocus() }
-    val w = s.item
-    CenterCard {
-        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Fav.ok, modifier = Modifier.size(52.dp))
-        Text(
-            if (w?.workKey != null) "خلصته! انسجّل «شاهدته» في مكتبتك" else "خلصته!",
-            style = MaterialTheme.typography.headlineSmall, color = Fav.text, textAlign = TextAlign.Center,
-        )
-        Text(w?.title ?: "", style = MaterialTheme.typography.bodyLarge, color = Fav.muted, maxLines = 2, textAlign = TextAlign.Center)
-        if (w?.workKey != null) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (i in 1..5) StarButton(on = i <= s.stars) { s.rate(i) }
-                }
-            }
-        }
-        if (next != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                FavImage(httpsRef(next.poster), 128.dp, 72.dp, Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(10.dp)))
-                Column(Modifier.width(380.dp)) {
-                    Text(if (s.countdown > 0) "التالي بعد ${s.countdown}" else "التالي", style = MaterialTheme.typography.labelLarge, color = Fav.gold)
-                    Text(next.title, style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (next != null) {
-                FavButton("شغّل التالي", { s.playNext(next) }, modifier = Modifier.focusRequester(fr), icon = Icons.Filled.SkipNext, primary = true)
-                FavButton("إغلاق", { s.cancelCountdown(); onClose() })
-            } else {
-                FavButton("تم", onClose, modifier = Modifier.focusRequester(fr), primary = true)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.MissingCard(onBack: () -> Unit) {
-    val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(40); fr.tryFocus() }
-    CenterCard {
-        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(48.dp))
-        Text("ما لقيت هذا العمل", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
-        Text("ارجع وافتحه من صفحة المشاهدة مرة ثانية.", style = MaterialTheme.typography.bodyLarge, color = Fav.muted, textAlign = TextAlign.Center)
-        FavButton("رجوع", onBack, modifier = Modifier.focusRequester(fr), primary = true)
+private fun BoxScope.SleptCard() {
+    Box(Modifier.fillMaxSize().background(Color(0xCC000000)))
+    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.Filled.Bedtime, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(56.dp))
+        Text("وقّفته لك — مؤقت النوم", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
+        Text("اضغط أي زر وتكمل، أو رجوع للخروج.", style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
     }
 }

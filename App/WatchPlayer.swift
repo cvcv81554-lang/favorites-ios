@@ -444,6 +444,10 @@ struct PlayerView: View {
                 Spacer()
                 if let w { circleBtn("mappin.and.ellipse") { WatchMoments.add(w, c.time, model); Haptic.success(); show("حفظت لحظة عند \(fmtTime(c.time))") } }
                 circleBtn(c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { c.setFill(!c.fill); autoHide() }
+                if let w {   // «كمّل على التلفزيون»: يرسل المكان الحالي ويوقف الجوال (يظهر بس لمن فيه تلفزيون موصول)
+                    TVPlayButton(title: "كمّل على التلفزيون", style: .glass, send: { await TVSync.shared.playItemOnTV(w, at: c.time) },
+                                 onSent: { save(); c.pause(); dismiss() }, onFail: { show($0) })
+                }
                 AirPlayButton().frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())
                 circleBtn("lock") { withAnimation { locked = true; controls = false } }
                 Menu {

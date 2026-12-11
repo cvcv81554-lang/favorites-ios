@@ -76,6 +76,7 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
         }
         editsSaver.schedule()
         libSaver.schedule()
+        RemoteBus.touch()   // v2: wakes the phone's /v1/wait so it fetches the edit at once
     }
 
     // ---- used by the sync layer ----

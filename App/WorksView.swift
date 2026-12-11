@@ -335,6 +335,9 @@ struct WorkSheetView: View {
             } else {
                 NavigationLink(value: Route.watchWork(g.key)) { Label("شاهد عبر إضافاتك", systemImage: "play.tv").font(Theme.font(14, .semibold)) }.buttonStyle(.borderless)
             }
+            if TVSync.shared.canPlayOnTV {   // التلفزيون يدوّر الرابط بنفسه
+                TVPlayButton(style: .row, send: { await TVSync.shared.playWorkOnTV(key: g.key) })
+            }
             if !g.dr.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "megaphone").foregroundStyle(Theme.muted)

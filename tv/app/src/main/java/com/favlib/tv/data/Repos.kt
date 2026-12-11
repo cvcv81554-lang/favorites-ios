@@ -52,10 +52,38 @@ interface PhotoRepo {
     val revision: StateFlow<Int>
 }
 
+/** Clips shown in the clips section (v2). Implemented in clips/ClipStore.kt. */
+interface ClipRepo {
+    /** Clips received from the phone (social / Stash), newest first. Trailers are not stored here. */
+    val phoneClips: StateFlow<List<Clip>>
+    val marks: StateFlow<Map<String, ClipMark>>
+    fun replaceFromPhone(clips: List<Clip>)
+    /** Merges phone marks (larger `updated` wins); returns the merged map to send back. */
+    fun mergeMarks(remote: Map<String, ClipMark>): Map<String, ClipMark>
+    fun setLike(id: String, like: Boolean)
+    fun setSave(id: String, save: Boolean)
+    fun markSeen(id: String)
+}
+
+/**
+ * In-process events between layers (v2).
+ * - `changed`: bump (`RemoteBus.touch()`) whenever local TV state that the phone should receive changes
+ *   (edits, history, queue, fixes, clip marks, addons, prefs) — wakes the phone's long-poll.
+ * - `play`: a RemotePlay from the phone; the UI shell navigates to the player.
+ * - `nowPlaying`: set by the players while something plays (null when stopped).
+ */
+object RemoteBus {
+    val changed = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val play = kotlinx.coroutines.flow.MutableSharedFlow<RemotePlay>(extraBufferCapacity = 4)
+    val nowPlaying = kotlinx.coroutines.flow.MutableStateFlow<NowPlaying?>(null)
+    fun touch() { changed.value = changed.value + 1 }
+}
+
 /** Very small service locator, filled in App.onCreate. */
 object Graph {
     lateinit var library: LibraryRepo
     lateinit var watch: WatchStateRepo
     lateinit var pairing: PairingRepo
     lateinit var photos: PhotoRepo
+    lateinit var clips: ClipRepo
 }

@@ -502,6 +502,7 @@ struct ContinueWatchingRow: View {
     var title = "أكمل المشاهدة"
     var body: some View {
         let l = hist.inProgress
+        TVNowPlayingBanner()   // «كمّل على الجوال» — يظهر بس لمن فيه شي شغّال على التلفزيون
         if !l.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 WatchHeader(title: title, sub: "تكمل من نفس المكان اللي وقفت فيه")
@@ -599,6 +600,11 @@ struct WatchItemActions: View {
         let q = WatchQueue.shared
         Button { q.toggle(item) } label: { Label(q.contains(item) ? "شيله من قائمة الليلة" : "أضف لقائمة الليلة", systemImage: "list.bullet.rectangle") }
         Button { WatchHistory.shared.markDone(item); WatchLink.markSeen(item, model) } label: { Label("سجّله شاهدته", systemImage: "checkmark.circle") }
+        if TVSync.shared.canPlayOnTV {
+            Button {
+                Task { let ok = await TVSync.shared.playItemOnTV(item, at: TVPlay.resumePos(item)); TVPlay.report(ok, model) }
+            } label: { Label("شغّل على التلفزيون", systemImage: "tv") }
+        }
         if item.workKey == nil {
             Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { Label("أضفه لمكتبتي (للمشاهدة)", systemImage: "tray.and.arrow.down") }
         }
@@ -1009,6 +1015,8 @@ struct WatchItemView: View {
                 smallButton(queue.contains(item) ? "في القائمة" : "قائمة الليلة", queue.contains(item) ? "checkmark" : "plus") { Haptic.tap(); queue.toggle(item) }
                 downloadButton(best)
             }
+            // يظهر بس لمن فيه تلفزيون مربوط وموصول؛ يكمل من نفس المكان لو فيه تقدّم محفوظ
+            TVPlayButton(send: { await TVSync.shared.playItemOnTV(item, at: resumable ? (pr?.pos ?? -1) : -1) })
         }
     }
     func playLabel(_ best: AddonStream?) -> String {
@@ -1162,6 +1170,7 @@ struct WatchItemView: View {
     }
 
     func load() async {
+        let tvStart = TVBannerMemory.shared.takeResume(item.key)   // من «كمّل على الجوال»
         if index.snap == nil { await index.refresh(model) }
         for e in store.enabled { addonNames[e.id] = store.name(e) }
         desc = item.metas.first { !$0.description.isEmpty }?.description ?? ""
@@ -1173,9 +1182,9 @@ struct WatchItemView: View {
         }
         let s = await WatchFeed.shared.streams(item, store) { partial in if !partial.isEmpty { streams = partial } }
         streams = s
-        if !didAuto, autoplay || startAt != nil {
+        if !didAuto, autoplay || startAt != nil || tvStart != nil {
             didAuto = true
-            let from = startAt ?? hist.entry(item.key).map { $0.done ? 0 : $0.pos } ?? 0
+            let from = startAt ?? tvStart ?? hist.entry(item.key).map { $0.done ? 0 : $0.pos } ?? 0
             if let p = playItem(item, s, from: from) { playing = p }
         }
         if desc.isEmpty || cast.isEmpty, let m = item.metas.first,
@@ -1232,6 +1241,152 @@ struct StreamRow: View {
     if WatchPrefs.maxGB > 0, s.bytes > 0 { r.append("حجم ضمن حدّك") }
     if let sc = AddonHealth.shared.playScores[s.addon], sc >= 0.7 { r.append("إضافة روابطها تشتغل") }
     return "ليش أول: " + (r.isEmpty ? "أعلى ترتيب" : r.joined(separator: " · "))
+}
+
+// MARK: التلفزيون (كل شي هنا يظهر بس لمن فيه تلفزيون مربوط وموصول)
+
+@MainActor enum TVPlay {
+    /// موضع الاستكمال المحفوظ، أو -1 (يبدأ من البداية / التلفزيون يقرر).
+    static func resumePos(_ item: WatchItem) -> Double {
+        guard let pr = WatchHistory.shared.entry(item.key), !pr.done, pr.pos >= 20 else { return -1 }
+        return pr.pos
+    }
+    /// نتيجة الإرسال: اهتزاز خفيف + «اشتغل على التلفزيون»، أو سبب الفشل.
+    static func report(_ ok: Bool, _ model: AppModel, onFail: ((String) -> Void)? = nil) {
+        if ok { Haptic.tap(); model.flash("اشتغل على التلفزيون"); return }
+        let why = TVSync.shared.lastPlayError
+        let msg = why.isEmpty ? "ما قدرت أشغّله على التلفزيون" : why
+        if let onFail { onFail(msg) } else { model.flash(msg) }
+    }
+}
+
+/// زر «شغّل على التلفزيون»: مؤشر تحميل وقت الإرسال، ويتعطل لين يرد التلفزيون.
+struct TVPlayButton: View {
+    enum Style { case wide, row, side, glass }
+    @Environment(AppModel.self) private var model
+    @State private var tv = TVSync.shared
+    @State private var sending = false
+    var title = "شغّل على التلفزيون"
+    /// النص القصير تحت الأيقونة (أزرار المقاطع الجانبية).
+    var caption = "التلفزيون"
+    var style: Style = .wide
+    let send: () async -> Bool
+    var onSent: () -> Void = {}
+    /// مكان بديل لرسالة الفشل (مثل المشغّل اللي يغطي الشاشة كلها).
+    var onFail: ((String) -> Void)? = nil
+
+    var body: some View {
+        if tv.canPlayOnTV {
+            button
+                .disabled(sending)
+                .accessibilityLabel(title)
+                .accessibilityValue(sending ? "يرسل للتلفزيون" : "")
+                .accessibilityHint("يشغّله على التلفزيون المربوط")
+        }
+    }
+
+    @ViewBuilder var button: some View {
+        switch style {
+        case .wide:
+            Button(action: fire) {
+                HStack(spacing: 6) { icon(13); Text(title).lineLimit(1) }
+                    .font(Theme.font(12.5, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
+            }.buttonStyle(.bordered).tint(.white)
+        case .row:
+            Button(action: fire) {
+                HStack(spacing: 8) { icon(15); Text(title) }.font(Theme.font(14, .semibold))
+            }.buttonStyle(.borderless)
+        case .side:
+            Button(action: fire) {
+                VStack(spacing: 3) {
+                    icon(21).foregroundStyle(.white)
+                        .frame(width: 46, height: 46).background(.ultraThinMaterial, in: Circle()).environment(\.colorScheme, .dark)
+                    Text(caption).font(Theme.font(10.5, .medium)).foregroundStyle(.white).lineLimit(1)
+                }.frame(minWidth: 56).contentShape(Rectangle()).shadow(color: .black.opacity(0.35), radius: 4)
+            }.buttonStyle(PressScale())
+        case .glass:
+            Button(action: fire) {
+                icon(15).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())
+            }
+        }
+    }
+
+    /// الأيقونة، أو مؤشر التحميل وقت الإرسال.
+    @ViewBuilder func icon(_ size: CGFloat) -> some View {
+        if sending { ProgressView().controlSize(.small).tint(.white) }
+        else { Image(systemName: "tv").font(.system(size: size, weight: .semibold)) }
+    }
+
+    func fire() {
+        guard !sending else { return }
+        sending = true
+        Task {
+            let ok = await send()
+            sending = false
+            if ok { onSent() }
+            TVPlay.report(ok, model, onFail: onFail)
+        }
+    }
+}
+
+/// اللي أخفيته من «كمّل على الجوال» — لهذي الجلسة بس.
+@MainActor @Observable final class TVBannerMemory {
+    static let shared = TVBannerMemory()
+    var dismissed: Set<String> = []
+    /// موضع «كمّل هنا» — تاخذه صفحة العمل مرة وحدة وتشغّل منه.
+    @ObservationIgnored var resume: [String: Double] = [:]
+    func takeResume(_ key: String) -> Double? { resume.removeValue(forKey: key) }
+}
+
+/// «كمّل على الجوال»: اللي شغّال على التلفزيون الحين، وتكمله هنا من نفس المكان.
+struct TVNowPlayingBanner: View {
+    @State private var tv = TVSync.shared
+    @State private var memo = TVBannerMemory.shared
+    var body: some View {
+        if let np = tv.tvNowPlaying, !memo.dismissed.contains(np.item.key) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("كمّل على الجوال", systemImage: "tv").font(Theme.font(12, .bold)).foregroundStyle(Theme.gold)
+                    Spacer()
+                    Button { withAnimation { _ = memo.dismissed.insert(np.item.key) } } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.muted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("إخفاء")
+                }
+                HStack(spacing: 12) {
+                    PhotoView(ref: np.item.poster, trusted: true).frame(width: 104, height: 58)
+                        .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(np.item.title).font(Theme.font(13.5, .semibold)).lineLimit(2)
+                        Text(status(np)).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+                        if np.len > 0 {
+                            ProgressView(value: min(1, max(0, np.pos / np.len))).tint(Theme.gold).environment(\.layoutDirection, .leftToRight)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                // رابط بقيمة (مو بوجهة): لو اختفى الشريط بعدين ما ترجع الصفحة المفتوحة
+                NavigationLink(value: Route.watchItem(np.item)) {
+                    Label("كمّل هنا", systemImage: "iphone").font(Theme.font(14, .bold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 9)
+                        .background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+                }
+                .buttonStyle(.plain)
+                .simultaneousGesture(TapGesture().onEnded { memo.resume[np.item.key] = max(0, np.pos); _ = memo.dismissed.insert(np.item.key) })
+                .accessibilityHint("يفتحه في الجوال من \(fmtTime(np.pos))")
+            }
+            .padding(14)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
+            .padding(.horizontal, 16)
+            .accessibilityElement(children: .contain)
+        }
+    }
+    func status(_ np: TVNowPlaying) -> String {
+        let at = np.len > 0 ? "\(fmtTime(np.pos)) من \(fmtTime(np.len))" : fmtTime(np.pos)
+        return (np.playing ? "على التلفزيون" : "موقّف على التلفزيون") + " · " + at
+    }
 }
 
 // MARK: التحميلات

@@ -135,6 +135,11 @@ enum WatchFiles {
     }
 }
 
+/// «تغيّر شي يهم التلفزيون» — TVSync يزامن بعد ~1.5 ث (tv/SYNC.md «v2»). ما يُستدعى للي جا من التلفزيون نفسه.
+enum TVLiveNote {
+    static func post() { NotificationCenter.default.post(name: .tvLocalChange, object: nil) }
+}
+
 func toJSON<T: Encodable>(_ x: T) -> JSONValue? { (try? JSONEncoder().encode(x)).flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) } }
 func fromJSON<T: Decodable>(_ v: JSONValue, _ t: T.Type) -> T? { (try? v.encoded()).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
 
@@ -310,6 +315,7 @@ extension WatchFix {
         var x = fixes[metaId] ?? WatchFix(); f(&x); x.updated = Int64(Date().timeIntervalSince1970 * 1000); fixes[metaId] = x
         let obj = fixes.compactMapValues { toJSON($0) }
         try? m.store.setKV("watch_fix", .object(obj))
+        TVLiveNote.post()
         await refresh(m, force: true)
         await WatchFeed.shared.rebuild()
     }
@@ -340,6 +346,8 @@ extension WatchFix {
     /// غير مراقَب مباشرة: تحديث الموضع كل بضع ثواني كان يعيد رسم كل الكروت والشاشة اللي ورا المشغّل.
     /// الواجهات تتبع `rev` اللي يتغير فقط إذا تغيّر شي ظاهر (عنصر جديد/منتهي/تقدم بفرق ملحوظ).
     @ObservationIgnored private var store: [String: WatchProgress] = [:]
+    /// آخر مرة بلّغنا التلفزيون عن تقدم كل عنصر (مرة كل 20 ث على الأكثر أثناء التشغيل).
+    @ObservationIgnored private var tvNoted: [String: Date] = [:]
     private(set) var rev = 0
     var entries: [String: WatchProgress] { _ = rev; return store }
 
@@ -351,7 +359,7 @@ extension WatchFix {
         WatchFiles.write("history.json", store, delay: now ? 0 : 1.5)
     }
     /// كتابة فورية (عند إغلاق المشغّل) وتحديث الواجهات.
-    func flush() { persist(visible: true, now: true) }
+    func flush() { persist(visible: true, now: true); TVLiveNote.post() }
     func entry(_ key: String) -> WatchProgress? { _ = rev; return store[key] }
     var inProgress: [WatchProgress] { entries.values.filter { !$0.done && $0.pos >= 20 && $0.remaining > 60 }.sorted { $0.updated > $1.updated } }
     var finished: [WatchProgress] { entries.values.filter(\.done).sorted { $0.updated > $1.updated } }
@@ -367,6 +375,10 @@ extension WatchFix {
         let frac = { (x: WatchProgress) -> Double in x.len > 0 ? x.pos / x.len : 0 }
         let visible = old == nil || old!.done != e.done || abs(frac(old!) - frac(e)) >= 0.05 || (old!.pos < 20) != (e.pos < 20)
         persist(visible: visible)
+        if visible || Date().timeIntervalSince(tvNoted[item.key] ?? .distantPast) >= 20 {
+            tvNoted[item.key] = Date()
+            TVLiveNote.post()
+        }
     }
     func markDone(_ item: WatchItem, _ done: Bool = true) {
         guard !WatchPrefs.incognito else { return }
@@ -374,6 +386,7 @@ extension WatchFix {
         e.done = done; e.updated = Date().timeIntervalSince1970
         if done { e.pos = 0 }
         store[item.key] = e; persist()
+        TVLiveNote.post()
     }
     /// «شيله من القائمة»: ما ينحذف المفتاح (السجل يتزامن مع التلفزيون كاتحاد، فالمحذوف يرجع منه) —
     /// يصير الموضع 0 بتاريخ جديد، فيختفي من «أكمل المشاهدة» (pos < 20) على الجهازين. مثل WatchStore.removeProgress في التلفزيون.
@@ -381,8 +394,10 @@ extension WatchFix {
         guard var e = store[key] else { return }
         e.pos = 0; e.updated = Date().timeIntervalSince1970
         store[key] = e; persist()
+        TVLiveNote.post()
     }
     func clear() { store = [:]; persist() }
+
 
     /// سجل وصل من التلفزيون: اتحاد بالمفتاح، والأحدث (`updated`) يفوز. رابط التشغيل المحلي يبقى إذا التلفزيون ما أرسل رابط.
     @discardableResult func mergeRemote(_ remote: [WatchProgress]) -> Bool {
@@ -671,7 +686,7 @@ extension WatchFix {
     func remove(_ key: String) { items.removeAll { $0.key == key }; save() }
     func move(_ from: IndexSet, _ to: Int) { items.move(fromOffsets: from, toOffset: to); save() }
     func clear() { items = []; save() }
-    private func save() { stamp(); WatchFiles.write("queue.json", items) }
+    private func save() { stamp(); WatchFiles.write("queue.json", items); TVLiveNote.post() }
     func next(after key: String) -> WatchItem? {
         if let i = items.firstIndex(where: { $0.key == key }) { return items.indices.contains(i + 1) ? items[i + 1] : nil }
         return items.first

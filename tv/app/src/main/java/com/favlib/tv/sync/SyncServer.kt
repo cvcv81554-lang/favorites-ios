@@ -11,7 +11,9 @@ import java.io.InputStream
 
 /**
  * The TV's HTTP endpoint (NanoHTTPD). Port: 38551, then 38552…38560, then any free port.
- * Each request runs on its own NanoHTTPD thread; [SyncHandler] serialises them.
+ * Each request runs on its own NanoHTTPD thread (DefaultAsyncRunner: one thread per connection, no fixed pool);
+ * [SyncHandler] serialises them, except `/v1/wait`, which parks its own thread for ≤ 25 s and is capped at
+ * two concurrent waits (extra ones are answered at once), so long-polls cannot pile up threads.
  */
 class SyncServer(private val handler: SyncHandler) {
 

@@ -742,6 +742,9 @@ struct ReelPage: View {
             let queued = model.works.first { $0.key == g.key }?.q == true
             side(queued ? "bookmark.circle.fill" : "text.badge.plus", queued ? Theme.gold : .white, queued ? "في قائمتك" : "للمشاهدة") { toggleQueue() }
         }
+        if !g.key.hasPrefix("emb:") {   // يظهر بس لمن فيه تلفزيون موصول؛ ينجح ⇒ يوقف المقطع هنا
+            TVPlayButton(style: .side, send: { await TVSync.shared.playReelOnTV(reel) }, onSent: { player?.pause(); paused = true })
+        }
         side("hand.thumbsdown", .white, "مو مهتم") { model.reelSig = recordAction(model.reelSig, g, "nope"); model.saveReelSig(); Haptic.tap(); onNope() }
         if AVPictureInPictureController.isPictureInPictureSupported(), !g.key.hasPrefix("emb:"), player != nil {
             side("pip.enter", .white, "نافذة") { startPiP() }
