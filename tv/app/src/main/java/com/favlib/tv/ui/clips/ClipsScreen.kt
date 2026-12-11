@@ -610,11 +610,12 @@ private fun ClipInfo(c: Clip, controller: ClipsController, performers: List<Perf
     ) {
         Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, end = 120.dp, bottom = 24.dp).widthIn(max = 560.dp)) {
             val src = ClipFeed.sourceLabel(c.src)
-            val meta = listOfNotNull(
-                src.ifEmpty { null },
-                c.handle.ifEmpty { null }?.let { if (it.startsWith("@")) it else "@$it" },
+            // LRM keeps "@" on the left of a Latin handle; Fmt.meta keeps «3 من 5» in Arabic order.
+            val meta = com.favlib.tv.ui.components.Fmt.meta(
+                src,
+                c.handle.ifEmpty { "" }.let { if (it.isEmpty()) "" else "\u200E" + (if (it.startsWith("@")) it else "@$it") + "\u200E" },
                 "${controller.index + 1} من ${controller.feed.size}",
-            ).joinToString("  ·  ")
+            )
             Text(meta, style = MaterialTheme.typography.labelMedium, color = Fav.gold, maxLines = 1)
             if (c.title.isNotEmpty()) {
                 Text(c.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
