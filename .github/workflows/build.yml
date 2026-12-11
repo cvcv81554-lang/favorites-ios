@@ -5,6 +5,7 @@ name: Build
 on:
   push:
     branches: [main, 'work/**']
+    paths-ignore: ['tv/**', '.github/workflows/tv.yml']
   workflow_dispatch:
 
 permissions:

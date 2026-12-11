@@ -1,0 +1,21 @@
+package com.favlib.tv.ui
+
+import com.favlib.tv.player.PlayRequest
+
+/** Navigation actions available to every screen (implemented in FavTvApp with navigation-compose). */
+interface AppNav {
+    fun back()
+    fun home()
+    fun library()
+    fun works()
+    fun watchHome()
+    fun discover()
+    fun news()
+    fun stats()
+    fun settings()
+    fun performer(id: String)
+    fun work(key: String)
+    fun watchItem(itemKey: String)
+    fun watchSearch(query: String)
+    fun play(req: PlayRequest)
+}

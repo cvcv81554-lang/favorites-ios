@@ -1,0 +1,12 @@
+package com.favlib.tv
+
+import android.app.Application
+import com.favlib.tv.data.DataModule
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // Fills com.favlib.tv.data.Graph (library, watch state, pairing, photos) and starts the sync server.
+        DataModule.init(this)
+    }
+}

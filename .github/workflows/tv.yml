@@ -1,0 +1,66 @@
+name: TV
+# يبني «المفضلة TV» (أندرويد TV) ويختبر منطقه. فرع main ينشر APK موقّع في Release ثابت «tv-latest».
+on:
+  push:
+    branches: [main, 'work/**']
+    paths: ['tv/**', '.github/workflows/tv.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TV_BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - name: Signing key
+        env:
+          KS: ${{ secrets.TV_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/tv.jks"
+            echo "TV_KEYSTORE_FILE=$RUNNER_TEMP/tv.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Unit tests
+        working-directory: tv
+        run: gradle --no-daemon testReleaseUnitTest 2>&1 | tee ../tv-test.log
+      - name: Build APK
+        working-directory: tv
+        env:
+          TV_KEYSTORE_PASSWORD: ${{ secrets.TV_KEYSTORE_PASSWORD }}
+          TV_KEY_ALIAS: ${{ secrets.TV_KEY_ALIAS }}
+          TV_KEY_PASSWORD: ${{ secrets.TV_KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          gradle --no-daemon assembleRelease 2>&1 | tee ../tv-build.log
+          cp app/build/outputs/apk/release/app-release.apk ../FavoritesTV.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-${{ github.run_number }}
+          path: |
+            FavoritesTV.apk
+            tv-build.log
+            tv-test.log
+            tv/app/build/reports/tests/
+          if-no-files-found: ignore
+      - name: Publish (main only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view tv-latest >/dev/null 2>&1 || gh release create tv-latest --title "Favorites TV" --notes "APK لشاشات أندرويد TV" --latest=false
+          gh release upload tv-latest FavoritesTV.apk --clobber
+          gh release edit tv-latest --title "Favorites TV 1.0.${TV_BUILD_NUMBER}" --notes "المفضلة TV — النسخة 1.0.${TV_BUILD_NUMBER}" --latest=false
