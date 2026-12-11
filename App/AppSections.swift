@@ -93,6 +93,7 @@ struct AppSection: Identifiable {
             .init("journal", "يومياتي", "book", .library, keys: "مذكرات مشاهدة سجل", route: .journal),
             // المقاطع والمصادر
             .init("watch", "المشاهدة (إضافات Nuvio)", "play.tv", .clips, keys: "مشاهدة نوفيو nuvio stremio ستريميو ريل ديبريد real debrid افلام تشغيل", route: .watch),
+            .init("tvsync", "ربط التلفزيون", "tv", .clips, keys: "تلفزيون تلفاز شاشة اندرويد android tv مزامنة ربط qr", route: .tvSync),
             .init("reels", "مقاطع", "play.rectangle.on.rectangle", .clips, keys: "ريلز فيديو مقاطع", route: .reels),
             .init("social", "حسابات X وانستقرام وRedGIFs وBluesky", "person.crop.square.badge.video", .clips, keys: "تويتر انستا حسابات سوشل تواصل", route: .social),
             .init("network", "الشبكة ومصادر المقاطع", "network", .clips, keys: "شبكة جودة مصادر", route: .network),

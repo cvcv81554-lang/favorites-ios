@@ -24,12 +24,12 @@ struct FavoritesApp: App {
                 .preferredColorScheme(.dark)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // يكبر مع إعدادات الخط لحد يبقى فيه التصميم سليم
                 .tint(Theme.gold)
-                .task { DiagLog.markLaunch(); await model.startup() }
+                .task { DiagLog.markLaunch(); TVSync.shared.startAuto(); await model.startup() }
         }
         .onChange(of: phase) { _, p in
             model.privacy.onPhase(p)
-            if p == .background { model.flushReelSig(); Background.schedule(); WidgetBridge.publish(model); WatchFiles.flushAll() }
-            if p == .active { model.store.clearCache(); Task { await model.autoUpdate() } }
+            if p == .background { TVSync.shared.stopAuto(); model.flushReelSig(); Background.schedule(); WidgetBridge.publish(model); WatchFiles.flushAll() }
+            if p == .active { model.store.clearCache(); Task { await model.autoUpdate() }; TVSync.shared.startAuto() }
         }
     }
 }

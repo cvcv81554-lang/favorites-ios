@@ -191,7 +191,7 @@ enum Route: Hashable {
     case performer(String), work(String), candidate(RecCand), studio(String), tag(String)
     case journal, stats, tools, find, reels, network, stash, missing(String?), faces, facesAlbum(String), intelligence, sources(String?), link(String)
     case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics, gallery
-    case careerStatus, missed, movies, directors, director(String), fresh, taste, race, series, watch, watchSearch(String), watchPerformer(String), watchWork(String), watchItem(WatchItem), records, studioMonth, debuts, worldMap
+    case careerStatus, missed, movies, directors, director(String), fresh, taste, race, series, watch, watchSearch(String), watchPerformer(String), watchWork(String), watchItem(WatchItem), records, studioMonth, debuts, worldMap, tvSync
 }
 
 /// وجهات التنقل الموحدة.
@@ -264,6 +264,7 @@ struct RouteView: View {
             case .studioMonth: StudioMonthView()
             case .debuts: DebutsView()
             case .worldMap: WorldMapView()
+            case .tvSync: TVPairView()
             case .watchSearch(let q): WatchResultsView(query: q)
             case .watchPerformer(let id): WatchResultsView(performerId: id)
             case .watchWork(let k): WatchResultsView(workKey: k)

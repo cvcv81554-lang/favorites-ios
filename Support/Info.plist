@@ -17,7 +17,13 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>لفتح «المفضلة» بوجهك بدل الرمز السري.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>للاتصال بخادم Stash الخاص بك على شبكة المنزل.</string>
+	<string>للاتصال بخادم Stash الخاص بك وبتلفزيون «المفضلة TV» على شبكة المنزل.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_favsync._tcp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>لتصوير رمز ربط التلفزيون.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>لاختيار صورة تبحث بها عن وجه، أو لإضافة صور لممثلة.</string>
 	<key>NSAppTransportSecurity</key>

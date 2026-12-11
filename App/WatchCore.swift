@@ -47,6 +47,53 @@ struct WatchProgress: Codable, Hashable {
     var remaining: Double { max(0, len - pos) }
 }
 
+// قراءة متسامحة: الحقل الناقص (من نسخة أقدم أو من التلفزيون اللي ما يكتب القيم الافتراضية) ياخذ قيمته الافتراضية بدل ما يرفض السجل كله.
+// الكتابة ما تغيّرت (نفس المفاتيح).
+extension WMeta {
+    private enum LK: String, CodingKey { case id, type, name, poster, background, releaseInfo, posterShape, description, cast }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: LK.self)
+        id = try c.decode(String.self, forKey: .id)
+        type = try c.decodeIfPresent(String.self, forKey: .type) ?? "movie"
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        poster = try c.decodeIfPresent(String.self, forKey: .poster) ?? ""
+        background = try c.decodeIfPresent(String.self, forKey: .background) ?? ""
+        releaseInfo = try c.decodeIfPresent(String.self, forKey: .releaseInfo) ?? ""
+        posterShape = try c.decodeIfPresent(String.self, forKey: .posterShape) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        cast = try c.decodeIfPresent([String].self, forKey: .cast) ?? []
+    }
+}
+
+extension WatchItem {
+    private enum LK: String, CodingKey { case key, title, date, poster, performerIds, metas, workKey, studio }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: LK.self)
+        key = try c.decode(String.self, forKey: .key)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        date = try c.decodeIfPresent(String.self, forKey: .date) ?? ""
+        poster = try c.decodeIfPresent(String.self, forKey: .poster) ?? ""
+        performerIds = try c.decodeIfPresent([String].self, forKey: .performerIds) ?? []
+        metas = try c.decodeIfPresent([WMeta].self, forKey: .metas) ?? []
+        workKey = try c.decodeIfPresent(String.self, forKey: .workKey)
+        studio = try c.decodeIfPresent(String.self, forKey: .studio) ?? ""
+    }
+}
+
+extension WatchProgress {
+    private enum LK: String, CodingKey { case item, pos, len, updated, done, streamURL, headers }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: LK.self)
+        item = try c.decode(WatchItem.self, forKey: .item)
+        pos = try c.decodeIfPresent(Double.self, forKey: .pos) ?? 0
+        len = try c.decodeIfPresent(Double.self, forKey: .len) ?? 0
+        updated = try c.decodeIfPresent(Double.self, forKey: .updated) ?? 0
+        done = try c.decodeIfPresent(Bool.self, forKey: .done) ?? false
+        streamURL = try c.decodeIfPresent(String.self, forKey: .streamURL) ?? ""
+        headers = try c.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
+    }
+}
+
 /// مجلد بيانات المشاهدة على الجهاز (خارج النسخ الاحتياطية).
 enum WatchFiles {
     static let dir: URL = {
@@ -206,6 +253,22 @@ struct WatchFix: Codable, Hashable, Sendable {
     var add: [String] = []
     var work: String?
     var hidden = false
+    /// آخر تعديل (ملي ثانية) — لمزامنة التلفزيون: الأحدث يفوز. التصحيحات القديمة بلا هذا الحقل = 0.
+    var updated: Int64 = 0
+}
+
+extension WatchFix {
+    private enum LK: String, CodingKey { case exclude, add, work, hidden, updated }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: LK.self)
+        exclude = try c.decodeIfPresent([String].self, forKey: .exclude) ?? []
+        add = try c.decodeIfPresent([String].self, forKey: .add) ?? []
+        work = try c.decodeIfPresent(String.self, forKey: .work)
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
+        if let i = try? c.decodeIfPresent(Int64.self, forKey: .updated) { updated = i }
+        else if let d = try? c.decodeIfPresent(Double.self, forKey: .updated), d.isFinite, abs(d) < 9e18 { updated = Int64(d) }
+        else { updated = 0 }
+    }
 }
 
 // MARK: الفهرس (قواميس جاهزة للبطاقات)
@@ -244,11 +307,23 @@ struct WatchFix: Codable, Hashable, Sendable {
     }
 
     func setFix(_ metaId: String, _ m: AppModel, _ f: (inout WatchFix) -> Void) async {
-        var x = fixes[metaId] ?? WatchFix(); f(&x); fixes[metaId] = x
+        var x = fixes[metaId] ?? WatchFix(); f(&x); x.updated = Int64(Date().timeIntervalSince1970 * 1000); fixes[metaId] = x
         let obj = fixes.compactMapValues { toJSON($0) }
         try? m.store.setKV("watch_fix", .object(obj))
         await refresh(m, force: true)
         await WatchFeed.shared.rebuild()
+    }
+
+    /// تصحيحات وصلت من التلفزيون: الأحدث (`updated`) يفوز لكل عمل. يرجع true إذا تغيّر شي.
+    @discardableResult func mergeRemote(_ remote: [String: WatchFix], _ m: AppModel) async -> Bool {
+        if !fixesLoaded { await refresh(m) }
+        var changed = false
+        for (id, f) in remote where f.updated > (fixes[id]?.updated ?? -1) && fixes[id] != f { fixes[id] = f; changed = true }
+        guard changed else { return false }
+        try? m.store.setKV("watch_fix", .object(fixes.compactMapValues { toJSON($0) }))
+        await refresh(m, force: true)
+        await WatchFeed.shared.rebuild()
+        return true
     }
 
     /// يبني أعمالًا من نتائج الإضافات في الخلفية.
@@ -302,6 +377,20 @@ struct WatchFix: Codable, Hashable, Sendable {
     }
     func remove(_ key: String) { store[key] = nil; persist() }
     func clear() { store = [:]; persist() }
+
+    /// سجل وصل من التلفزيون: اتحاد بالمفتاح، والأحدث (`updated`) يفوز. رابط التشغيل المحلي يبقى إذا التلفزيون ما أرسل رابط.
+    @discardableResult func mergeRemote(_ remote: [WatchProgress]) -> Bool {
+        var changed = false
+        for r in remote {
+            let k = r.item.key
+            guard !k.isEmpty, r.updated > (store[k]?.updated ?? -1) else { continue }
+            var e = r
+            if e.streamURL.isEmpty, let old = store[k] { e.streamURL = old.streamURL; e.headers = old.headers }
+            store[k] = e; changed = true
+        }
+        if changed { persist() }
+        return changed
+    }
 
     /// مزامنة بين أجهزتك: التقدم (بدون الروابط) يُحفظ في بيانات التطبيق اللي تنتقل مع النسخة الاحتياطية.
     func exportProgress(_ m: AppModel) {
@@ -544,7 +633,24 @@ struct WatchFix: Codable, Hashable, Sendable {
 @MainActor @Observable final class WatchQueue {
     static let shared = WatchQueue()
     private(set) var items: [WatchItem] = []
-    init() { items = (WatchFiles.read("queue.json", [WatchItem].self) ?? []).uniq { $0.key } }
+    /// آخر تعديل للقائمة (ملي ثانية) — لمزامنة التلفزيون. محفوظ لحاله عشان يبقى queue.json بنفس صيغته.
+    private(set) var updated: Int64 = 0
+    private static let updatedKey = "watch_queue_updated"
+    init() {
+        items = (WatchFiles.read("queue.json", [WatchItem].self) ?? []).uniq { $0.key }
+        updated = Int64(UserDefaults.standard.double(forKey: Self.updatedKey))
+        // قائمة قديمة بلا وقت: نعطيها وقت الحين عشان تنتقل للتلفزيون أول مرة
+        if updated == 0 && !items.isEmpty { stamp() }
+    }
+    private func stamp() { updated = Int64(Date().timeIntervalSince1970 * 1000); UserDefaults.standard.set(Double(updated), forKey: Self.updatedKey) }
+    /// القائمة من التلفزيون (إذا كانت أحدث).
+    @discardableResult func applyRemote(_ list: [WatchItem], updated u: Int64) -> Bool {
+        guard u > updated else { return false }
+        items = list.uniq { $0.key }; updated = u
+        UserDefaults.standard.set(Double(u), forKey: Self.updatedKey)
+        WatchFiles.write("queue.json", items)
+        return true
+    }
     func contains(_ it: WatchItem) -> Bool { items.contains { $0.key == it.key } }
     func toggle(_ it: WatchItem) {
         if contains(it) { items.removeAll { $0.key == it.key } }
@@ -558,7 +664,7 @@ struct WatchFix: Codable, Hashable, Sendable {
     func remove(_ key: String) { items.removeAll { $0.key == key }; save() }
     func move(_ from: IndexSet, _ to: Int) { items.move(fromOffsets: from, toOffset: to); save() }
     func clear() { items = []; save() }
-    private func save() { WatchFiles.write("queue.json", items) }
+    private func save() { stamp(); WatchFiles.write("queue.json", items) }
     func next(after key: String) -> WatchItem? {
         if let i = items.firstIndex(where: { $0.key == key }) { return items.indices.contains(i + 1) ? items[i + 1] : nil }
         return items.first
