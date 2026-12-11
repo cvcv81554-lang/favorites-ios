@@ -73,20 +73,11 @@ object Fmt {
     fun studios(n: Int): String = count(n.toLong(), "استديو واحد", "استديوهين", "استديوهات", "استديو")
 
     /**
-     * Keeps a Latin (or Arabic) part as its own block inside an Arabic line, so it does not drag
-     * neighbouring numbers (e.g. «26 نوفمبر») out of order. Uses embeddings + RLM instead of
-     * FSI/PDI isolates, which rendered dates wrongly on the Android 11 TV emulator ("112026 ديسمبر").
+     * Keeps a Latin part from dragging neighbouring numbers (e.g. «26 نوفمبر») out of order inside an
+     * Arabic line. Only RLM marks: the embedding and isolate controls rendered dates and spacing
+     * wrongly on the Android 11 TV emulator, so they are not used.
      */
-    fun iso(s: String): String {
-        if (s.isEmpty()) return s
-        var ltr = false
-        for (ch in s) {
-            val d = Character.getDirectionality(ch)
-            if (d == Character.DIRECTIONALITY_LEFT_TO_RIGHT) { ltr = true; break }
-            if (d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) break
-        }
-        return (if (ltr) "\u202A" else "\u202B") + s + "\u202C\u200F"
-    }
+    fun iso(s: String): String = if (s.isEmpty()) s else "\u200F$s\u200F"
 
     /**
      * Joins non-empty parts with « · » as one right-to-left line; each part keeps its own order and
@@ -94,7 +85,7 @@ object Fmt {
      */
     fun meta(vararg parts: String): String {
         val kept = parts.filter { it.isNotEmpty() }
-        return if (kept.isEmpty()) "" else "\u200F" + kept.joinToString(" \u200F·\u200F ") { iso(it) }
+        return if (kept.isEmpty()) "" else "\u200F" + kept.joinToString(" \u200F·\u200F ")
     }
 
     /** "قبل 5 دقايق" style relative time for a ms timestamp. */
