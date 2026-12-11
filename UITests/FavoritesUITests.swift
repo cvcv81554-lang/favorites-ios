@@ -123,7 +123,9 @@ final class FavoritesUITests: XCTestCase {
             // رحلة اكتشاف وملخص الشهر
             for _ in 0..<4 { home.swipeDown(velocity: .fast) }
             let journey = app.buttons["رحلة اكتشاف"].firstMatch
-            if journey.waitForExistence(timeout: 5) && journey.isHittable {
+            // isHittable يفشل الاختبار لو العنصر خارج الشاشة (في صف أفقي) — نتحقق من الإطار بدلًا منه
+            func onScreen(_ e: XCUIElement) -> Bool { e.exists && !e.frame.isEmpty && app.windows.firstMatch.frame.contains(CGPoint(x: e.frame.midX, y: e.frame.midY)) }
+            if journey.waitForExistence(timeout: 5) && onScreen(journey) {
                 journey.tap(); sleep(2)
                 let first = app.collectionViews.cells.element(boundBy: 0)
                 if first.waitForExistence(timeout: 5) { first.tap(); sleep(2); shot("12-journey-step1")
@@ -133,7 +135,7 @@ final class FavoritesUITests: XCTestCase {
                 back(); sleep(1)
             } else { note("journey: link not found") }
             let recap = app.buttons["ملخص الشهر"].firstMatch
-            if recap.waitForExistence(timeout: 5) && recap.isHittable { recap.tap(); sleep(2); shot("14-month-recap"); back(); sleep(1) }
+            if recap.waitForExistence(timeout: 5) && onScreen(recap) { recap.tap(); sleep(2); shot("14-month-recap"); back(); sleep(1) }
             else { note("recap: link not found") }
             // البحث الشامل
             let search = app.buttons["home.search"].firstMatch
