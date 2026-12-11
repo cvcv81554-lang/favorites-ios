@@ -66,6 +66,27 @@ object Fmt {
         else -> "$n $many"
     }
 
+    /** Works counter with the Arabic plural: «عمل واحد»، «عملين»، «3 أعمال»، «11 عمل». */
+    fun works(n: Int): String = count(n.toLong(), "عمل واحد", "عملين", "أعمال", "عمل")
+
+    /** Studios counter: «استديو واحد»، «استديوهين»، «3 استديوهات»، «11 استديو». */
+    fun studios(n: Int): String = count(n.toLong(), "استديو واحد", "استديوهين", "استديوهات", "استديو")
+
+    /**
+     * Wraps a Latin (or any foreign-direction) part in FSI…PDI so it is laid out as its own island
+     * and does not drag the neighbouring Arabic (e.g. «26 نوفمبر») out of order.
+     */
+    fun iso(s: String): String = if (s.isEmpty()) s else "\u2068$s\u2069"
+
+    /**
+     * Joins non-empty parts with « · », isolating each so mixed Latin/Arabic keeps its order.
+     * Starts with an RLM so the line is an RTL paragraph even when its first part is Latin.
+     */
+    fun meta(vararg parts: String): String {
+        val kept = parts.filter { it.isNotEmpty() }
+        return if (kept.isEmpty()) "" else "\u200F" + kept.joinToString(" · ") { iso(it) }
+    }
+
     /** "قبل 5 دقايق" style relative time for a ms timestamp. */
     fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
         if (ms <= 0) return "ما صار للحين"

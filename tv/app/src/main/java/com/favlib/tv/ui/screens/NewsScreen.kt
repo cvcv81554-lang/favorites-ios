@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,14 +34,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -57,6 +62,7 @@ import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.QrCode
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.news.NewsItem
 import com.favlib.tv.ui.news.NewsRepo
 import com.favlib.tv.ui.rememberDerived
@@ -78,6 +84,8 @@ fun NewsScreen(nav: AppNav) {
     val refreshFocus = remember { FocusRequester() }
     var focusedLink by rememberSaveable { mutableStateOf("") }
     var shownLink by remember { mutableStateOf(focusedLink) }
+    // Story opened with OK (reader dialog); by link so a refresh does not hold a stale item.
+    var readingLink by remember { mutableStateOf<String?>(null) }
 
     // Load (cache first), then refresh every 6 h while the screen stays open.
     LaunchedEffect(Unit) {
@@ -100,10 +108,11 @@ fun NewsScreen(nav: AppNav) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text("الأخبار", style = MaterialTheme.typography.headlineMedium, color = Fav.text)
+                // RLM first: the line starts with Latin but must read right to left.
                 val sub = when {
                     state.loading -> "يحدّث…"
-                    state.fetchedAt > 0 -> "XBIZ و AVN · آخر تحديث ${Fmt.ago(state.fetchedAt)}"
-                    else -> "XBIZ و AVN"
+                    state.fetchedAt > 0 -> "\u200FXBIZ و AVN · آخر تحديث ${Fmt.ago(state.fetchedAt)}"
+                    else -> "\u200FXBIZ و AVN"
                 }
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted)
             }
@@ -142,7 +151,7 @@ fun NewsScreen(nav: AppNav) {
                             modifier = (if (item === items.first()) Modifier.focusRequester(firstFocus) else Modifier)
                                 .focusKey(mem, item.link)
                                 .onFocusChanged { if (it.isFocused) focusedLink = item.link },
-                            onClick = { hits.firstOrNull()?.let { nav.performer(it.id) } },
+                            onClick = { readingLink = item.link },
                         )
                     }
                 }
@@ -150,7 +159,18 @@ fun NewsScreen(nav: AppNav) {
             }
         }
     }
+
+    val reading = readingLink?.let { l -> items.firstOrNull { it.link == l } }
+    if (reading != null) {
+        NewsReader(
+            reading, m[reading.link] ?: emptyList(),
+            onPerformer = { id -> readingLink = null; nav.performer(id) },
+            onDismiss = { readingLink = null },
+        )
+    }
 }
+
+private fun sourceLine(item: NewsItem): String = Fmt.meta(item.source, if (item.date > 0) Fmt.ago(item.date) else "")
 
 @Composable
 private fun NewsRow(item: NewsItem, hits: List<Performer>, modifier: Modifier, onClick: () -> Unit) {
@@ -168,18 +188,15 @@ private fun NewsRow(item: NewsItem, hits: List<Performer>, modifier: Modifier, o
             pressedContentColor = Fav.text,
         ),
         border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(2.dp, Fav.gold), shape = RoundedCornerShape(10.dp)),
+            focusedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = RoundedCornerShape(10.dp)),
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    listOf(item.source, if (item.date > 0) Fmt.ago(item.date) else "").filter { it.isNotEmpty() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = Fav.muted,
-                )
+                Text(sourceLine(item), style = MaterialTheme.typography.bodySmall, color = Fav.muted)
                 if (highlighted) {
                     Text(
                         "  ·  فيها: " + hits.take(2).joinToString("، ") { it.name },
@@ -198,10 +215,7 @@ private fun NewsDetail(item: NewsItem, hits: List<Performer>, nav: AppNav) {
         Modifier.width(300.dp).fillMaxHeight().padding(end = Dims.padH, bottom = 24.dp)
             .background(Fav.surface, RoundedCornerShape(14.dp)).padding(18.dp),
     ) {
-        Text(
-            listOf(item.source, if (item.date > 0) Fmt.ago(item.date) else "").filter { it.isNotEmpty() }.joinToString(" · "),
-            style = MaterialTheme.typography.labelMedium, color = Fav.muted,
-        )
+        Text(sourceLine(item), style = MaterialTheme.typography.labelMedium, color = Fav.muted)
         Spacer(Modifier.height(4.dp))
         Text(item.title, style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (item.summary.isNotEmpty()) {
@@ -220,4 +234,40 @@ private fun NewsDetail(item: NewsItem, hits: List<Performer>, nav: AppNav) {
         }
         Spacer(Modifier.size(1.dp))
     }
+}
+
+/** Full story on OK: whole title and summary, a big QR to open it on the phone, and her profile when she is in the library. */
+@Composable
+private fun NewsReader(item: NewsItem, hits: List<Performer>, onPerformer: (String) -> Unit, onDismiss: () -> Unit) {
+    val back = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Row(
+            Modifier.width(820.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(sourceLine(item), style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(6.dp))
+                Text(item.title, style = MaterialTheme.typography.headlineSmall, color = Fav.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (item.summary.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    // The feed keeps up to 500 chars: about 8 lines here; the cap only guards the 540 dp height.
+                    Text(item.summary, style = MaterialTheme.typography.bodyMedium, color = Fav.text.copy(alpha = 0.88f), maxLines = 9, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FavButton("رجوع", onDismiss, Modifier.focusRequester(back), icon = Icons.AutoMirrored.Filled.ArrowBack)
+                    for (p in hits.take(2)) {
+                        FavButton("ملف ${p.name}", { onPerformer(p.id) }, icon = Icons.Filled.Person, primary = true)
+                    }
+                }
+            }
+            Spacer(Modifier.width(24.dp))
+            Column(Modifier.width(220.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                QrCode(item.link, 220.dp)
+                Spacer(Modifier.height(10.dp))
+                Text("صوّر الرمز وافتح الخبر في جوالك", style = MaterialTheme.typography.bodySmall, color = Fav.muted, textAlign = TextAlign.Center)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { withFrameNanos { }; back.tryFocus() }
 }

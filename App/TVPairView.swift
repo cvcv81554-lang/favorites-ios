@@ -73,6 +73,8 @@ struct TVPairView: View {
             }
         }
         .navigationTitle("ربط التلفزيون")
+        // يطلّع سؤال «الشبكة المحلية» قبل التصوير، عشان أول مزامنة بعد الربط ما تفشل بسببه
+        .onAppear { TVWire.primeLocalNetwork() }
         .fullScreenCover(isPresented: $scanning) {
             TVScanSheet { code in
                 scanning = false

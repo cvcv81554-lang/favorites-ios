@@ -90,13 +90,14 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
-import com.favlib.tv.ui.watch.FavButton
 import com.favlib.tv.ui.watch.ProgressLine
-import com.favlib.tv.ui.watch.RemoteImage
 import com.favlib.tv.ui.watch.Spinner
 import com.favlib.tv.ui.watch.fmtTime
-import com.favlib.tv.ui.watch.tryFocus
+import com.favlib.tv.watch.httpsRef
 import com.favlib.tv.watch.fmtBytes
 import kotlinx.coroutines.delay
 
@@ -139,10 +140,16 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         }
     }
 
-    // pause + save when the app leaves the screen
+    // pause + save when the app leaves the screen; nothing plays, polls or retries until it is back
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, session) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) session.onBackground() }
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_STOP -> session.onBackground()
+                Lifecycle.Event.ON_START -> session.onForeground()
+                else -> { }
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
@@ -590,7 +597,7 @@ private fun BoxScope.RateCard(s: PlayerSession, onClose: () -> Unit) {
         }
         if (next != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                RemoteImage(next.poster, 256, 144, Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(10.dp)))
+                FavImage(httpsRef(next.poster), 128.dp, 72.dp, Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(10.dp)))
                 Column(Modifier.width(380.dp)) {
                     Text(if (s.countdown > 0) "التالي بعد ${s.countdown}" else "التالي", style = MaterialTheme.typography.labelLarge, color = Fav.gold)
                     Text(next.title, style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)

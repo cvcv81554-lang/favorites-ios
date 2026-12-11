@@ -28,7 +28,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,39 +48,61 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.FavChip
+import com.favlib.tv.ui.components.focusKey
+import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.WatchFeed
-import kotlinx.coroutines.delay
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Text search across all add-ons. Shows your performers' results first, with a switch to everything. */
 @Composable
 fun WatchSearchScreen(query: String, nav: AppNav) {
     val ctx = LocalContext.current
     val initial = query.trim()
-    var text by remember { mutableStateOf(initial) }
-    var submitted by remember { mutableStateOf(initial) }
+    // saveable: coming back from an item keeps the query, the results tab and (via the cache) the results
+    var text by rememberSaveable { mutableStateOf(initial) }
+    var submitted by rememberSaveable { mutableStateOf(initial) }
     var result by remember { mutableStateOf<WatchFeed.SearchResult?>(null) }
     var searching by remember { mutableStateOf(false) }
-    var showAll by remember { mutableStateOf(false) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     val history by Graph.watch.history.collectAsState()
     val addons by Graph.watch.addons.collectAsState()
     val hasAddons = addons.any { it.on }
     val fieldFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val mem = rememberFocusMemory()
 
     LaunchedEffect(submitted) {
         WatchFeed.attach(ctx)
         result = null
         if (submitted.isNotBlank() && hasAddons) {
             searching = true
-            try { result = WatchFeed.search(submitted) } finally { searching = false }
+            try {
+                result = WatchFeed.search(submitted)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                result = WatchFeed.SearchResult(emptyList(), emptyList())
+            } finally {
+                searching = false
+            }
         }
     }
-    LaunchedEffect(Unit) {
-        delay(80)
+    // Once per visit, when the results are there: back on the card you opened, else the field.
+    // The keyboard only comes up when nothing was searched yet.
+    var focusDone by remember { mutableStateOf(false) }
+    val focusReady = submitted.isBlank() || !hasAddons || result != null
+    LaunchedEffect(focusReady) {
+        if (!focusReady || focusDone) return@LaunchedEffect
+        focusDone = true
+        withFrameNanos { }
+        if (mem.restore()) return@LaunchedEffect
         fieldFocus.tryFocus()
-        if (initial.isEmpty()) keyboard?.show()
+        if (submitted.isBlank()) keyboard?.show()
     }
 
     fun submit() {
@@ -106,7 +130,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     }
 
     Column(Modifier.fillMaxSize().background(Fav.bg).padding(top = 32.dp)) {
-        Row(Modifier.padding(horizontal = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.CenterVertically) {
             SearchField(
                 value = text,
                 onChange = { text = it },
@@ -114,26 +138,27 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                 modifier = Modifier.weight(1f).focusRequester(fieldFocus),
             )
             Spacer(Modifier.width(14.dp))
-            FavButton("ابحث", { submit() }, icon = Icons.Filled.Search, primary = true)
+            FavButton("ابحث", { submit() }, Modifier.focusKey(mem, "go"), icon = Icons.Filled.Search, primary = true)
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.padding(horizontal = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
             if (r != null && r.mine.isNotEmpty() && r.all.size > r.mine.size) {
-                FavChip("ممثلاتي (${r.mine.size})", onClick = { showAll = false }, selected = !showAll)
-                FavChip("كل النتائج (${r.all.size})", onClick = { showAll = true }, selected = showAll)
+                FavChip("ممثلاتي (${r.mine.size})", selected = !showAll, onClick = { showAll = false }, modifier = Modifier.focusKey(mem, "tab:mine"))
+                FavChip("كل النتائج (${r.all.size})", selected = showAll, onClick = { showAll = true }, modifier = Modifier.focusKey(mem, "tab:all"))
             }
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 18.dp),
+            contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             items(shown, key = { it.key }) { item ->
                 WatchCard(
                     item = item,
+                    modifier = Modifier.focusKey(mem, item.key),
                     onClick = { WatchCache.put(item); nav.watchItem(item.key) },
                     seen = isSeen(item, history),
                     progress = history[item.key],

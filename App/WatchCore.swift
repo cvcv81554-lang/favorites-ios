@@ -375,7 +375,13 @@ extension WatchFix {
         if done { e.pos = 0 }
         store[item.key] = e; persist()
     }
-    func remove(_ key: String) { store[key] = nil; persist() }
+    /// «شيله من القائمة»: ما ينحذف المفتاح (السجل يتزامن مع التلفزيون كاتحاد، فالمحذوف يرجع منه) —
+    /// يصير الموضع 0 بتاريخ جديد، فيختفي من «أكمل المشاهدة» (pos < 20) على الجهازين. مثل WatchStore.removeProgress في التلفزيون.
+    func remove(_ key: String) {
+        guard var e = store[key] else { return }
+        e.pos = 0; e.updated = Date().timeIntervalSince1970
+        store[key] = e; persist()
+    }
     func clear() { store = [:]; persist() }
 
     /// سجل وصل من التلفزيون: اتحاد بالمفتاح، والأحدث (`updated`) يفوز. رابط التشغيل المحلي يبقى إذا التلفزيون ما أرسل رابط.
@@ -597,7 +603,8 @@ extension WatchFix {
         ((try? await AddonClient.json(url))?["streams"]?.array ?? []).compactMap { AddonStream($0, addon: addon) }
     }
     func order(_ l: [AddonStream]) -> [AddonStream] {
-        smartOrder(l, maxRes: WatchPrefs.maxRes, maxBytes: Int64(WatchPrefs.maxGB) * 1_073_741_824, cachedFirst: WatchPrefs.cachedFirst, addonScore: AddonHealth.shared.playScores)
+        smartOrder(l, maxRes: WatchPrefs.maxRes, maxBytes: Int64(WatchPrefs.maxGB) * 1_073_741_824, cachedFirst: WatchPrefs.cachedFirst, addonScore: AddonHealth.shared.playScores,
+                   keepTorrents: RealDebrid.shared.enabled)
     }
 }
 

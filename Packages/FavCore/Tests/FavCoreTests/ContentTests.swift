@@ -202,7 +202,8 @@ final class AddonTests: XCTestCase {
         let s = (raw["streams"]?.array ?? []).compactMap { AddonStream($0, addon: "A") }
         XCTAssertEqual(s.count, 4)
         let r = rankStreams(s)
-        XCTAssertEqual(r.count, 3)                       // التورنت الخام يُستبعد
+        XCTAssertEqual(r.count, 3)                       // التورنت الخام يُستبعد (بدون ديبريد)
+        XCTAssertEqual(rankStreams(s, keepTorrents: true).count, 3)   // هاش غير صالح ما ينفع حتى مع الديبريد
         XCTAssertEqual(r.first?.name, "[RD+] 1080p")     // الجاهز أولًا
         XCTAssertFalse(r.first!.nativePlayable)          // MKV ⇒ VLC
         XCTAssertEqual(s[3].headers["Referer"], "https://r")
@@ -331,6 +332,15 @@ final class SmartOrderTests: XCTestCase {
         let u = [s("RD download 2160p", "https://x/wait.mkv"), s("1080p", "https://x/ok.mp4")]
         XCTAssertTrue(u[0].notCached); XCTAssertFalse(u[1].notCached)
         XCTAssertEqual(smartOrder(u).first?.url, "https://x/ok.mp4")
+        // تورنت خام (هاش صالح بلا رابط): يظهر فقط مع keepTorrents (الريل ديبريد متصل)، وبعد الروابط المباشرة
+        let hash = String(repeating: "ab", count: 20)
+        let t = AddonStream(.object(["name": .string("Torrent 2160p"), "infoHash": .string(hash)]), addon: "t")!
+        XCTAssertFalse(t.playable)
+        XCTAssertFalse(smartOrder(u + [t]).contains { $0.infoHash == hash })
+        let kept = smartOrder(u + [t], keepTorrents: true)
+        XCTAssertEqual(kept.count, 3)
+        XCTAssertEqual(kept.last?.infoHash, hash)
+        XCTAssertEqual(rankStreams([t], keepTorrents: true).count, 1)
         let r = await boundedMap(Array(1...20), limit: 3) { $0 * 2 }
         XCTAssertEqual(r.sorted(), (1...20).map { $0 * 2 })
     }

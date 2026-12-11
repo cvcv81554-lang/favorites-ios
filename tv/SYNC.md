@@ -3,9 +3,11 @@
 The TV app (Android TV, Kotlin) and the iPhone app (Swift) talk **directly over the home Wi-Fi**. No PC, no cloud, no account.
 
 ## Roles
-- **TV = server.** While «المفضلة TV» is open it runs an HTTP server on a free port and advertises it with DNS-SD (NSD) service type `_favsync._tcp`, instance name `FavoritesTV-<tvId6>`, TXT records `id=<tvId>`, `h=<current IPv4>`, `p=<port>` (so the phone can use the address straight from the TXT record without resolving).
+- **TV = server.** «المفضلة TV» runs an HTTP server on a free port and advertises it with DNS-SD (NSD) service type `_favsync._tcp`, instance name `FavoritesTV-<tvId6>`, TXT records `id=<tvId>`, `h=<current IPv4>`, `p=<port>` (so the phone can use the address straight from the TXT record without resolving).
 - Server port: try 38551 first, then 38552…38560, then any free port.
-- **iPhone = client.** When the iPhone app is in the foreground and has a paired TV, it browses `_favsync._tcp` (NWBrowser), finds the TV whose TXT `id` matches, and runs one sync round. It also falls back to the last known `host:port`.
+- Lifetime: the HTTP server starts with the app process and **keeps running in the background** (until Android kills the process); the NSD advertisement is registered **only while the app is in the foreground** (unregistered in `onStop`). So with the TV app in the background the phone reaches it only through the last known `host:port`. The address (QR + TXT) is re-published on every network change.
+- **iPhone = client.** When the iPhone app is in the foreground and has a paired TV, it browses `_favsync._tcp` (NWBrowser), finds the TV whose TXT `id` matches, and runs one sync round. It also falls back to the last known `host:port`. When a periodic hello to the known address fails (e.g. the TV got a new IP), the phone browses again before giving up.
+- iOS Local Network permission: the phone starts a short-lived `NWBrowser` as soon as «ربط التلفزيون» opens so the permission prompt appears before the QR scan; if the first sync after pairing still fails with a network error it retries once after ~2 s.
 
 ## Pairing (once)
 1. TV shows a QR code (and the same data as text) containing compact JSON:
@@ -19,9 +21,15 @@ The TV app (Android TV, Kotlin) and the iPhone app (Swift) talk **directly over 
 - Every request and response body is **AES-256-GCM** sealed with key `k`:
   `body = nonce(12 bytes) || ciphertext || tag(16 bytes)`. (CryptoKit `AES.GCM.SealedBox.combined` uses exactly this layout; on Android use `Cipher("AES/GCM/NoPadding")` with a 12-byte random IV, 128-bit tag, and prepend the IV.)
 - The plaintext is UTF-8 JSON, **gzip-compressed** before sealing (`Content-Encoding` header not used; both sides always gzip then seal / open then gunzip).
-- A body that fails to open → HTTP 401 with empty body. Wrong path → 404.
-- Header `X-Fav-Tv: <tvId>` on requests so a TV can reject requests meant for another TV (401).
-- Timeouts: client 20 s per request (photos 60 s).
+- Header `X-Fav-Tv: <tvId>` on requests so a TV can reject requests meant for another TV (401). A missing header is tolerated (GCM still authenticates).
+- Status codes (every non-200 reply has an empty body):
+  - `200` sealed JSON response.
+  - `400` missing/invalid `Content-Length`, body > 64 MiB, truncated body, bad gzip, or JSON that does not decode.
+  - `401` body that fails to open (wrong key — the TV shows «المفتاح ما يطابق») or `X-Fav-Tv` of another TV.
+  - `404` wrong path or a method other than `POST`.
+  - `500` unexpected error while handling a valid request.
+  - `503` the TV has not loaded its key yet (just started) — retry later.
+- Timeouts (phone): 20 s per request by default; `/v1/library` and `/v1/photos` 60 s; whole transfer 120 s; hello 8 s while connecting and 6 s on the periodic check; DNS-SD browse 3 s. TV: 30 s socket read timeout.
 
 ## Endpoints (TV side)
 All bodies below are the plaintext JSON *before* gzip+seal.
@@ -29,6 +37,8 @@ All bodies below are the plaintext JSON *before* gzip+seal.
 ### `POST /v1/hello`
 Request `{ "phone": "<device name>", "appVersion": "3.0.x" }`
 Response `{ "tvId", "name", "tvVersion": "1.0.N", "libraryRev": <Int64 or 0>, "photos": <count stored>, "pendingEdits": <count> }`
+`phone` is the device name, or «آيفون»/«آيباد» when iOS only reports the generic model name (iOS 16+).
+The phone also sends a *bare* hello every 60 s while open (to ask about pending edits/rev), so the TV only records `phone` on hello and does **not** switch to «جاري المزامنة»; `library`/`photos` set syncing and `state` ends the round.
 
 ### `POST /v1/library`  (phone → TV, full snapshot; sent when `libraryRev` differs from the phone's current rev)
 ```json
@@ -39,7 +49,7 @@ Response `{ "tvId", "name", "tvVersion": "1.0.N", "libraryRev": <Int64 or 0>, "p
       "id": "…", "name": "…", "aliases": "a, b", "rating": 4.5, "fav": true,
       "photos": ["https://…", "file:abc.jpg"],   // at most 8, cover first; "file:" refs must be fetched via /v1/photos
       "birth": "1999-04-02", "country": "CZ", "tags": ["…"], "lists": ["…"], "notes": "…",
-      "height": 165, "added": 1700000000000, "views": 12, "stashId": "…", "pdbId": "…",
+      "height": 165, "added": 1700000000000, "stashId": "…", "pdbId": "…",
       "status": "active|retired|returned|unknown",  "statusLabel": "نشطة"
   } ],
   "works": [ {
@@ -53,6 +63,7 @@ Response `{ "tvId", "name", "tvVersion": "1.0.N", "libraryRev": <Int64 or 0>, "p
   "lists": [ { "id": "…", "name": "…" } ]
 }
 ```
+`views` is **not** sent (it changes every time a profile is opened and would change `rev`, re-uploading the whole library); the TV's `views` defaults to 0.
 TV replaces its library with this snapshot atomically, stores `rev`, then re-applies any of its own pending edits (see edits) on top so the UI does not flicker back.
 Response `{ "ok": true, "missingPhotos": ["file:abc.jpg", …] }` — the `file:` refs referenced by the snapshot that the TV does not have yet (cover photo of every performer first, then work posters, then other photos).
 
@@ -83,11 +94,12 @@ Response (TV's state after merging):
 }
 ```
 Merge rules (same on both sides):
-- `history`: union by `item.key`; for a key on both sides keep the one with the larger `updated`.
+- `history`: union by `item.key`; for a key on both sides keep the one with the larger `updated`. Both sides then keep only the **newest 250 entries by `updated`** (the phone always did; without the same cap on the TV the trimmed entries would ping-pong).
 - `queue`: whole list from the side with the larger `queue.updated`.
 - `fixes`: union by meta id; larger `updated` wins.
 - `addons`, `rdKey`, `watchPrefs`: the phone always wins; the TV stores them (rdKey in EncryptedSharedPreferences or app-private file).
 - TV removes edits whose ids are in `appliedEdits`.
+- `history` and `fixes` **only merge — nothing is ever deleted by sync.** A key missing on one side is simply added back from the other. To remove something, write a *newer cleared entry* instead of deleting it: «شيله من أكمل المشاهدة» sets `pos = 0` with a fresh `updated` (hidden because «أكمل المشاهدة» needs `pos ≥ 20`); a cleared fix is `{ "updated": <now> }` with no add/exclude/work and `hidden: false`.
 
 ### Edit (TV → phone library change)
 `{ "id": "<uuid>", "ts": <ms>, "kind": "work"|"performer", "key": "<work key or performer id>", "set": { … } }`

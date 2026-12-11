@@ -15,9 +15,10 @@ import com.favlib.tv.R
 
 /** Same identity as the iPhone app: deep wine background, gold for actions/focus, rose for favorites. */
 object Fav {
-    val bg = Color(0xFF0E0A0C)
-    val surface = Color(0xFF1B1317)
-    val surface2 = Color(0xFF261A20)
+    // Shifted slightly toward the brand wine (still dark enough for contrast).
+    val bg = Color(0xFF140A0F)
+    val surface = Color(0xFF22131A)
+    val surface2 = Color(0xFF2E1B24)
     val line = Color(0x1FFFFFFF)
     val gold = Color(0xFFD4AF6A)
     val wine = Color(0xFF5A1A2A)
@@ -34,8 +35,11 @@ object Fav {
     )
 }
 
-private fun style(size: Int, w: FontWeight = FontWeight.Normal) =
-    TextStyle(fontFamily = Fav.plex, fontWeight = w, fontSize = size.sp, lineHeight = (size * 1.45).sp)
+private fun style(size: Int, w: FontWeight = FontWeight.Normal, line: Double = 1.45) =
+    TextStyle(fontFamily = Fav.plex, fontWeight = w, fontSize = size.sp, lineHeight = (size * line).sp)
+
+/** Running Arabic text reads better with more air between lines. */
+private fun body(size: Int) = style(size, line = 1.6)
 
 /** Sizes for a TV viewed from ~2-3 m (10-foot UI). */
 private val typography = Typography(
@@ -48,9 +52,10 @@ private val typography = Typography(
     titleLarge = style(22, FontWeight.SemiBold),
     titleMedium = style(19, FontWeight.Medium),
     titleSmall = style(17, FontWeight.Medium),
-    bodyLarge = style(18),
-    bodyMedium = style(16),
-    bodySmall = style(14),
+    bodyLarge = body(18),
+    bodyMedium = body(16),
+    // Smallest informational text: still >= 16 sp so it reads from 3 m.
+    bodySmall = body(16),
     labelLarge = style(16, FontWeight.Medium),
     labelMedium = style(14, FontWeight.Medium),
     labelSmall = style(12, FontWeight.Medium),

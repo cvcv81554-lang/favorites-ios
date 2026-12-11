@@ -147,6 +147,17 @@ enum TVWire {
         do { return try open(d, key) } catch { throw TVSyncError.badResponse }
     }
 
+    /// يطلّع سؤال iOS «الشبكة المحلية» بدري (أول ما تنفتح شاشة الربط) بمتصفّح قصير العمر،
+    /// عشان ما يجي السؤال فوق أول مزامنة بعد تصوير الرمز ويفشّلها.
+    static func primeLocalNetwork(seconds: Double = 4) {
+        let browser = NWBrowser(for: .bonjour(type: "_favsync._tcp", domain: nil), using: .tcp)
+        let q = DispatchQueue(label: "favorites.tvsync.prime")
+        browser.browseResultsChangedHandler = { _, _ in }
+        browser.stateUpdateHandler = { _ in }
+        browser.start(queue: q)
+        q.asyncAfter(deadline: .now() + seconds) { browser.cancel() }
+    }
+
     /// يدوّر على التلفزيون بـ DNS-SD (`_favsync._tcp`) ويقرأ العنوان من TXT (id/h/p).
     static func browse(id: String, timeout: Double = 3) async -> Endpoint? {
         await withCheckedContinuation { (cont: CheckedContinuation<Endpoint?, Never>) in
@@ -216,7 +227,7 @@ struct TVPerformerOut: Encodable, Sendable {
     var notes = ""
     var height: Double?
     var added: Int64 = 0
-    var views = 0
+    // `views` ما ينرسل: فتح صفحة ممثلة يغيّره، وكان يغيّر rev ويعيد رفع المكتبة كاملة. (التلفزيون عنده قيمة افتراضية 0.)
     var stashId = "", pdbId = "", status = "unknown", statusLabel = ""
 }
 
@@ -350,7 +361,7 @@ private enum TVBuild {
             o.photos = photos
             o.birth = p.birth; o.country = p.country; o.tags = p.tags; o.lists = p.lists; o.notes = p.notes
             o.height = p.height.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
-            o.added = p.added; o.views = p.views; o.stashId = p.stashId; o.pdbId = p.pdbId
+            o.added = p.added; o.stashId = p.stashId; o.pdbId = p.pdbId
             let f = feats[p.id]
             let cs = careerStatus(p, activeFlag: f?["active"]?.str, endYear: f?["career_end_year"]?.num.map { Int($0) })
             switch cs {
@@ -440,6 +451,8 @@ private enum TVBuild {
     @ObservationIgnored private var lastSig: Int?
     @ObservationIgnored private var lastRoundAt = Date.distantPast
     @ObservationIgnored private var libCache: (key: Int, built: TVLibraryBuilt)?
+    /// خطأ آخر جولة ما نجح فيها ولا تلفزيون (nil إذا نجحت).
+    @ObservationIgnored private var lastRunError: Error?
 
     init() { loadPairs() }
 
@@ -486,6 +499,12 @@ private enum TVBuild {
         if !qr.h.isEmpty, qr.p > 0 { endpoints[p.id] = TVWire.Endpoint(host: qr.h, port: qr.p) }
         lastSig = nil
         await syncNow()
+        // أول ربط: سؤال «الشبكة المحلية» ممكن يفشّل أول اتصال — نعيد مرة وحدة بعد ثانيتين
+        if status.phase == .error, let e = lastRunError, Self.isNetwork(e) {
+            status = Status(phase: .syncing, message: "يحاول مرة ثانية…")
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            await syncNow()
+        }
         startAuto()
     }
 
@@ -526,8 +545,11 @@ private enum TVBuild {
         // ما تغيّر شي عندنا: نسأل التلفزيون بس (hello) إذا عنده تعديلات أو صور ناقصة
         for p in pairs {
             let ep = endpoints[p.id] ?? TVWire.Endpoint(host: p.host, port: p.port)
-            guard !ep.host.isEmpty, ep.port > 0 else { continue }
-            guard let h = try? await hello(p, ep, timeout: 6) else { reachable.remove(p.id); continue }
+            var found: TVHelloIn?
+            if !ep.host.isEmpty, ep.port > 0 { found = try? await hello(p, ep, timeout: 6) }
+            // ما رد على العنوان المعروف (يمكن تغيّر IP التلفزيون): ندوّر عليه من جديد بـ DNS-SD
+            if found == nil, !Task.isCancelled, let c = try? await connect(p) { found = c.1 }
+            guard let h = found else { reachable.remove(p.id); continue }
             reachable.insert(p.id)
             let revDiffers = libCache.map { $0.built.rev != h.libraryRev } ?? true
             if h.pendingEdits > 0 || revDiffers || !local(p.id).missing.isEmpty { await run(auto: true); return }
@@ -556,6 +578,7 @@ private enum TVBuild {
             }
         }
         if !Task.isCancelled { lastSig = localSig(m) }
+        lastRunError = okCount > 0 ? nil : lastError
         if okCount > 0 {
             let t = Date().formatted(date: .omitted, time: .shortened)
             status = Status(phase: .done, message: "تمت المزامنة \(t)")
@@ -569,6 +592,21 @@ private enum TVBuild {
         }
     }
 
+    /// خطأ شبكة (مو رفض ولا رد غلط) — يستاهل إعادة محاولة.
+    private static func isNetwork(_ e: Error) -> Bool {
+        if e is URLError { return true }
+        if let t = e as? TVSyncError, case .notFound = t { return true }
+        return false
+    }
+
+    /// اسم الجوال اللي يطلع في التلفزيون. من iOS 16 `UIDevice.name` يرجع «iPhone» العام بدون صلاحية خاصة.
+    private static var phoneName: String {
+        let d = UIDevice.current
+        let n = d.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !n.isEmpty, n != d.model, n != "iPhone", n != "iPad" { return String(n.prefix(60)) }
+        return d.userInterfaceIdiom == .pad ? "آيباد" : "آيفون"
+    }
+
     private static func describe(_ e: Error) -> String {
         if let t = e as? TVSyncError { return t.errorDescription ?? "" }
         if e is URLError { return TVSyncError.notFound.errorDescription ?? "" }
@@ -576,7 +614,7 @@ private enum TVBuild {
     }
 
     private func hello(_ p: TVPair, _ ep: TVWire.Endpoint, timeout: Double = 20) async throws -> TVHelloIn {
-        let out = TVHelloOut(phone: UIDevice.current.name, appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0")
+        let out = TVHelloOut(phone: Self.phoneName, appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0")
         let d = try await TVWire.post(p, ep, "/v1/hello", JSONEncoder().encode(out), timeout: timeout)
         return try JSONDecoder().decode(TVHelloIn.self, from: d)
     }

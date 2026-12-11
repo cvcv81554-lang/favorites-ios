@@ -37,6 +37,7 @@ import com.favlib.tv.ui.WorksTab
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavChip
+import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.ScreenTitle
 import com.favlib.tv.ui.components.WorkCard
@@ -53,7 +54,7 @@ private val tabNames = listOf(
     WorksTab.NEW to "الأحدث",
     WorksTab.QUEUE to "للمشاهدة",
     WorksTab.UPCOMING to "القادمة",
-    WorksTab.SEEN to "شاهدتها",
+    WorksTab.SEEN to "شفتها",
     WorksTab.TOP to "الأعلى تقييمًا",
 )
 
@@ -63,7 +64,7 @@ private const val PAGE = 60
 fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     val snap by rememberSnapshot()
     var tab by rememberSaveable { mutableIntStateOf(if (initialTab in 0..4) initialTab else WorksTab.NEW) }
-    // All five lists in one background pass, so switching tabs on focus is instant.
+    // All five lists in one background pass, so switching tabs is instant.
     val data by rememberDerived(snap) { x ->
         val all = x.snap.works
         WorksData(
@@ -93,22 +94,22 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("الأعمال", subtitle = d?.let { "${list.size} عمل" })
+        ScreenTitle("الأعمال", subtitle = d?.let { Fmt.works(list.size) })
         Row(
             Modifier.padding(start = Dims.padH, end = Dims.padH, top = 12.dp).enterAt(tabFocus),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             for ((id, label) in tabNames) {
+                // Switches on OK, like the Library chips (selected = wine, focused = gold).
                 FavChip(
                     label, tab == id,
-                    onClick = { },
-                    modifier = if (tab == id) Modifier.focusRequester(tabFocus) else Modifier,
-                    onFocused = {
+                    onClick = {
                         if (tab != id) {
                             tab = id
                             scope.launch { grid.scrollToItem(0) }
                         }
                     },
+                    modifier = if (tab == id) Modifier.focusRequester(tabFocus) else Modifier,
                 )
             }
         }

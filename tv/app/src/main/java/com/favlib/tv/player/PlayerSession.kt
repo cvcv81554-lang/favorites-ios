@@ -185,9 +185,12 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     private var playUrl = ""
     private var playHeaders: Map<String, String> = emptyMap()
     private var playAddon = ""
-    private var playingHash = ""
     private var secsSinceSave = 0
     private var released = false
+    /** The app is in the background (ON_STOP … ON_START): nothing plays, polls or retries. */
+    private var bg = false
+    /** Consecutive RD polls that failed without a final answer (network / account). */
+    private var rdFails = 0
 
     private fun now() = SystemClock.elapsedRealtime()
 
@@ -207,11 +210,23 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         }
     }
 
-    /** App went to background: save and pause. */
+    /** App went to background (ON_STOP): save and pause; ticks, polls and retries stop until [onForeground]. */
     fun onBackground() {
         if (released) return
+        bg = true
         save()
         player.pause()
+    }
+
+    /** Back on screen (ON_START). A link that was still starting goes on starting; a running work stays paused. */
+    fun onForeground() {
+        if (released || !bg) return
+        bg = false
+        if (phase == Phase.Playing && !playedOK) {
+            loadedAt = now()
+            lastMoveAt = now()
+            player.playWhenReady = true
+        }
     }
 
     fun close() {
@@ -345,7 +360,6 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
                             val wh = cands.getOrNull(waiting)?.hash ?: ""
                             if (wh.isNotEmpty() && wh != c.hash) scope.launch { RealDebrid.delete(wh) }
                         }
-                        playingHash = c.hash
                         startPlayback(i, r.url, 20_000L)
                         return
                     }
@@ -361,8 +375,8 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
             if (tryAddon) {
                 status = if (tried == 0) "أتأكد إن الرابط جاهز…" else "أجرب رابط ثاني (${tried + 1})…"
                 when (val r = StreamProbe.check(c.url, c.headers)) {
-                    is StreamProbe.Result.Ok -> { playingHash = ""; startPlayback(i, r.url, 20_000L); return }
-                    is StreamProbe.Result.Unknown -> { playingHash = ""; startPlayback(i, c.url, 60_000L); return }
+                    is StreamProbe.Result.Ok -> { startPlayback(i, r.url, 20_000L); return }
+                    is StreamProbe.Result.Unknown -> { startPlayback(i, c.url, 60_000L); return }
                     is StreamProbe.Result.NotReady -> { caching = true; AddonHealth.play(c.addon, false); addReason("مو جاهز على الديبريد") }
                     is StreamProbe.Result.Http -> {
                         AddonHealth.play(c.addon, false)
@@ -379,6 +393,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
             // nothing ready: the work downloads on RD now and starts by itself when done
             waitIdx = waiting
             pollTick = 0
+            rdFails = 0
             phase = Phase.RdWaiting
             return
         }
@@ -411,7 +426,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         try {
             player.setMediaSource(PlayerFactory.source(url, c.headers), startMs)
             player.prepare()
-            player.playWhenReady = true
+            player.playWhenReady = !bg
             phase = Phase.Playing
         } catch (e: Exception) {
             phase = Phase.Playing
@@ -441,18 +456,27 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
 
     private fun pollRD() {
         if (polling) return
-        val c = cands.getOrNull(waitIdx) ?: return
+        val idx = waitIdx
+        val c = cands.getOrNull(idx) ?: return
         polling = true
         scope.launch {
             try {
-                when (val r = RealDebrid.resolve(c.hash, c.filename, true)) {
-                    is RDResult.Ready -> if (phase == Phase.RdWaiting) {
+                val r = RealDebrid.resolve(c.hash, c.filename, true)
+                // the user moved on (next link / other candidate) while this poll ran
+                if (phase != Phase.RdWaiting || waitIdx != idx) return@launch
+                when (r) {
+                    is RDResult.Ready -> {
+                        rdFails = 0
                         toast = "جهز على الديبريد ✓"
-                        playingHash = c.hash
-                        startPlayback(waitIdx, r.url, 20_000L)
+                        startPlayback(idx, r.url, 20_000L)
                     }
-                    is RDResult.Downloading -> { rdProgress = r.progress; rdSpeed = r.speed }
-                    else -> if (phase == Phase.RdWaiting) fail()
+                    is RDResult.Downloading -> { rdFails = 0; rdProgress = r.progress; rdSpeed = r.speed }
+                    is RDResult.Blocked -> { blocked += 1; addReason("محجوب من الريل ديبريد"); fail() }
+                    is RDResult.Failed -> {
+                        // a dead torrent ends the wait; a network hiccup does not (3 in a row do)
+                        rdFails += 1
+                        if (r.dead || rdFails >= 3) { addReason(r.why); fail() }
+                    }
                 }
             } finally {
                 polling = false
@@ -462,6 +486,14 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
 
     // ---------- user actions ----------
 
+    /** Stops waiting on RD: the torrent we were waiting for is removed from the account. */
+    private fun dropWaiting() {
+        val h = cands.getOrNull(waitIdx)?.hash ?: ""
+        waitIdx = -1
+        rdFails = 0
+        if (h.isNotEmpty()) scope.launch { RealDebrid.delete(h) }
+    }
+
     /** «جرّب الرابط التالي». */
     fun nextLink() {
         val from = when (phase) {
@@ -469,6 +501,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
             Phase.Playing -> index + 1
             else -> nextIdx
         }
+        if (phase == Phase.RdWaiting) dropWaiting()
         if (phase == Phase.Playing && playedOK) startMs = player.currentPosition.coerceAtLeast(0L)
         lastResort = false
         inLastResort = false
@@ -481,6 +514,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     /** Picks a specific candidate from the panel. */
     fun switchTo(idx: Int) {
         if (idx == index && phase == Phase.Playing) return
+        if (phase == Phase.RdWaiting && idx != waitIdx) dropWaiting()
         if (playedOK) startMs = player.currentPosition.coerceAtLeast(0L)
         lastResort = false
         inLastResort = false
@@ -620,7 +654,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     }
 
     private fun tick() {
-        if (released) return
+        if (released || bg) return
         when (phase) {
             Phase.Playing -> tickPlaying()
             Phase.RdWaiting -> { pollTick += 1; if (pollTick % 5 == 0) pollRD() }
@@ -640,6 +674,8 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         if (d > 0) durationMs = d
         val t = now()
         if (pos != lastPos || !player.playWhenReady) { lastPos = pos; lastMoveAt = t }
+        // paused by you before it started: the «didn't start» clock waits too
+        if (!player.playWhenReady) loadedAt = t
         if (player.isPlaying) playingTicks += 1
         if (!playedOK && playingTicks >= 3) onPlayedOK()
         if (!playedOK) {
@@ -660,7 +696,6 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         playedOK = true
         caching = false
         AddonHealth.play(playAddon, true)
-        if (playingHash.isNotEmpty()) RealDebrid.markPlayed(playingHash)
         save()
     }
 

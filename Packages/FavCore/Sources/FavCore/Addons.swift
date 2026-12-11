@@ -178,8 +178,9 @@ public struct AddonStream: Sendable, Hashable, Identifiable {
 }
 
 /// ترتيب الروابط: الجاهز أولًا، ثم الدقة الأعلى (حتى [maxRes])، ثم الحجم الأكبر.
-public func rankStreams(_ s: [AddonStream], maxRes: Int = 2160) -> [AddonStream] {
-    s.filter { $0.playable || !$0.externalUrl.isEmpty }.sorted { a, b in
+/// [keepTorrents]: يبقي التورنت الخام (هاش بلا رابط) — مرّره true فقط إذا الريل ديبريد متصل (هو اللي يشغّله).
+public func rankStreams(_ s: [AddonStream], maxRes: Int = 2160, keepTorrents: Bool = false) -> [AddonStream] {
+    s.filter { $0.playable || !$0.externalUrl.isEmpty || (keepTorrents && torrentHash(infoHash: $0.infoHash, url: $0.url) != nil) }.sorted { a, b in
         if a.playable != b.playable { return a.playable }
         if a.cached != b.cached { return a.cached }
         let ra = a.resolution > maxRes ? 0 : a.resolution, rb = b.resolution > maxRes ? 0 : b.resolution
@@ -203,11 +204,11 @@ public func parseAddonImport(_ text: String) -> [(url: String, on: Bool)] {
 }
 
 /// ترتيب الروابط حسب تفضيلاتك: أعلى جودة مسموحة، حجم أقل من الحد، الجاهز على الديبريد أولًا،
-/// ثم الإضافة الأنجح سابقًا ([addonScore] من 0 إلى 1)، ثم الترتيب العادي.
-public func smartOrder(_ s: [AddonStream], maxRes: Int = 0, maxBytes: Int64 = 0, cachedFirst: Bool = true, addonScore: [String: Double] = [:]) -> [AddonStream] {
+/// ثم الإضافة الأنجح سابقًا ([addonScore] من 0 إلى 1)، ثم الترتيب العادي. الرابط المباشر قبل التورنت الخام دائمًا.
+public func smartOrder(_ s: [AddonStream], maxRes: Int = 0, maxBytes: Int64 = 0, cachedFirst: Bool = true, addonScore: [String: Double] = [:], keepTorrents: Bool = false) -> [AddonStream] {
     let cap = maxRes > 0 ? maxRes : 100_000
     func fits(_ x: AddonStream) -> Bool { (maxBytes <= 0 || x.bytes == 0 || x.bytes <= maxBytes) && x.resolution <= cap }
-    return rankStreams(s, maxRes: cap).enumerated().sorted { a, b in
+    return rankStreams(s, maxRes: cap, keepTorrents: keepTorrents).enumerated().sorted { a, b in
         let x = a.element, y = b.element
         if x.playable != y.playable { return x.playable }
         if fits(x) != fits(y) { return fits(x) }

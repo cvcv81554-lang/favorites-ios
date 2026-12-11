@@ -20,6 +20,18 @@ object Merge {
         return out
     }
 
+    /** Same cap as the phone (WatchHistory keeps 250); without it the two sides would keep re-sending trimmed entries. */
+    const val HISTORY_MAX = 250
+
+    /** Keeps only the [max] newest entries by `updated` (returns [h] itself when nothing is trimmed). */
+    fun capHistory(h: Map<String, WatchProgress>, max: Int = HISTORY_MAX): Map<String, WatchProgress> {
+        if (h.size <= max) return h
+        val keep = h.entries.sortedByDescending { it.value.updated }.take(max).mapTo(HashSet()) { it.key }
+        val out = LinkedHashMap<String, WatchProgress>()
+        for ((k, v) in h) if (k in keep) out[k] = v
+        return out
+    }
+
     /** The whole queue from the side with the larger `updated` (items de-duplicated by key). */
     fun queue(local: WatchQueue, remote: WatchQueue?): WatchQueue {
         if (remote == null || remote.updated <= local.updated) return local

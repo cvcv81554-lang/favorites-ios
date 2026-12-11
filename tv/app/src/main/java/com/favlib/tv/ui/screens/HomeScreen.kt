@@ -197,7 +197,7 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                if (d.heroUnseen > 0) "${d.heroWorks} عمل · ${d.heroUnseen} ما شفتها" else "${d.heroWorks} عمل · شفت الكل",
+                if (d.heroUnseen > 0) "${Fmt.works(d.heroWorks)} · ${d.heroUnseen} ما شفتها" else "${Fmt.works(d.heroWorks)} · شفت الكل",
                 style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
             )
             Spacer(Modifier.height(18.dp))

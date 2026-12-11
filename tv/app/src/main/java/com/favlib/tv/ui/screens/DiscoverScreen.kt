@@ -167,7 +167,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoverShelves(
         }
     }
     if (d.studios.isNotEmpty()) item(key = "studios") {
-        Shelf("من استديوهات تتابعها", d.studios, { it.key }, subtitle = "${d.studioCount} استديو") { w ->
+        Shelf("من استديوهات تتابعها", d.studios, { it.key }, subtitle = Fmt.studios(d.studioCount)) { w ->
             WorkCard(w, { nav.work(w.key) }, perfMod("st:${w.key}"), today = d.today)
         }
     }

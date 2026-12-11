@@ -72,7 +72,6 @@ class WatchStore(
         historySaver.schedule()
     }
 
-    /** Local only: the merge rule is a union, so the phone may send the entry back if it still has it. */
     // Not deleted: history merges as a union, so a deletion would come back from the phone.
     // Reset to position 0 with a fresh timestamp instead — it leaves «أكمل المشاهدة» on both devices.
     override fun removeProgress(key: String) {
@@ -138,7 +137,8 @@ class WatchStore(
                 _rdKey.value = rdKey
                 rdChanged = true
             }
-            val h = Merge.history(_history.value, history)
+            // Capped like the phone (newest 250), so neither side sends back what the other trimmed.
+            val h = Merge.capHistory(Merge.history(_history.value, history))
             if (h != _history.value) {
                 _history.value = h
                 historySaver.schedule()
@@ -172,7 +172,7 @@ class WatchStore(
         val p = prefsFile.read()
         val rd = secrets.get(SecretStore.RD_KEY) ?: ""
         synchronized(lock) {
-            _history.value = Merge.history(_history.value, h)
+            _history.value = Merge.capHistory(Merge.history(_history.value, h))
             if (q != null) _queue.value = Merge.queue(_queue.value, q)
             _fixes.value = Merge.fixes(_fixes.value, f)
             if (a != null && _addons.value.isEmpty()) _addons.value = a

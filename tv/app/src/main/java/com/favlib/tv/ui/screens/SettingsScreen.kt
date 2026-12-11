@@ -2,7 +2,6 @@
 
 package com.favlib.tv.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,11 +43,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.BuildConfig
 import com.favlib.tv.data.Graph
@@ -93,6 +89,7 @@ fun SettingsScreen(nav: AppNav) {
     var confirmUnpair by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val mem = rememberFocusMemory()
+    // First focus goes to «تحقق من تحديث» (always shown, never destructive), never to «إلغاء الربط».
     val first = remember { FocusRequester() }
     InitialFocus(mem, first)
 
@@ -108,7 +105,7 @@ fun SettingsScreen(nav: AppNav) {
                     Spacer(Modifier.width(22.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (paired) "مربوط${if (status.phoneName.isNotEmpty()) " بـ ${status.phoneName}" else ""}" else "مو مربوط",
+                            if (paired) "مربوط${if (status.phoneName.isNotEmpty()) " بـ ${Fmt.iso(status.phoneName)}" else ""}" else "مو مربوط",
                             style = MaterialTheme.typography.titleLarge, color = Fav.text,
                         )
                         Text("آخر مزامنة: ${Fmt.ago(status.lastSync)}", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
@@ -121,14 +118,30 @@ fun SettingsScreen(nav: AppNav) {
                         SyncLine(status)
                         Spacer(Modifier.height(8.dp))
                         Text("للربط من جوال ثاني: المزيد ← ربط التلفزيون ← صوّر الرمز.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
-                        Spacer(Modifier.height(12.dp))
-                        FavButton(
-                            "إلغاء الربط", { confirmUnpair = true },
-                            Modifier.focusRequester(first).focusKey(mem, "unpair"),
-                            icon = Icons.Filled.LinkOff,
-                        )
+                        if (paired) {
+                            Spacer(Modifier.height(12.dp))
+                            FavButton(
+                                "إلغاء الربط", { confirmUnpair = true },
+                                Modifier.focusKey(mem, "unpair"),
+                                icon = Icons.Filled.LinkOff,
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        // Right under pairing: its update button is the screen's first focus, so it must be
+        // on screen (composed by the lazy list) when the screen opens.
+        item(key = "app") {
+            Section("التطبيق") {
+                Fact("الإصدار", BuildConfig.VERSION_NAME)
+                Spacer(Modifier.height(8.dp))
+                UpdateRow(update, Modifier.focusRequester(first).focusKey(mem, "update"),
+                    onCheck = { scope.launch { Updater.check() } },
+                    onDownload = { v, url -> scope.launch { Updater.download(app, v, url) } },
+                    onInstall = { f -> Updater.install(context, f) },
+                )
             }
         }
 
@@ -145,7 +158,7 @@ fun SettingsScreen(nav: AppNav) {
         }
 
         item(key = "watch") {
-            Section("المشاهدة", note = "تتغير من الجوال", focusable = true, modifier = Modifier.focusKey(mem, "watch")) {
+            Section("المشاهدة", note = "تتغير من الجوال") {
                 Fact("أعلى جودة", when { prefs.maxres >= 2160 -> "4K"; prefs.maxres > 0 -> "${prefs.maxres}p"; else -> "بلا حد" })
                 Fact("أقصى حجم", if (prefs.maxgb > 0) "${prefs.maxgb} GB" else "بلا حد")
                 Fact("المخزّن فقط", if (prefs.cached) "نعم" else "لا")
@@ -172,18 +185,6 @@ fun SettingsScreen(nav: AppNav) {
                 }
             }
         }
-
-        item(key = "app") {
-            Section("التطبيق") {
-                Fact("الإصدار", BuildConfig.VERSION_NAME)
-                Spacer(Modifier.height(8.dp))
-                UpdateRow(update, Modifier.focusKey(mem, "update"),
-                    onCheck = { scope.launch { Updater.check() } },
-                    onDownload = { v, url -> scope.launch { Updater.download(app, v, url) } },
-                    onInstall = { f -> Updater.install(context, f) },
-                )
-            }
-        }
     }
 
     if (confirmUnpair) {
@@ -191,7 +192,11 @@ fun SettingsScreen(nav: AppNav) {
             title = "إلغاء الربط؟",
             body = "الجوال الحالي يوقف يزامن، ولازم تصوّر الرمز الجديد من جديد. مكتبتك على التلفزيون تبقى.",
             confirm = "ألغِ الربط",
-            onConfirm = { Graph.pairing.unpair(); confirmUnpair = false },
+            onConfirm = {
+                Graph.pairing.unpair(); confirmUnpair = false
+                // The unpair button goes away: hand focus to a control that stays.
+                scope.launch { withFrameNanos { }; first.tryFocus() }
+            },
             onDismiss = { confirmUnpair = false },
         )
     }
@@ -242,13 +247,12 @@ private fun UpdateRow(
     }
 }
 
-/** A titled settings block. When [focusable], the whole block takes focus (read-only info that must still scroll). */
+/** A titled settings block (read-only info is not focusable; the list scrolls with the buttons around it). */
 @Composable
 private fun Section(
     title: String,
     modifier: Modifier = Modifier,
     note: String? = null,
-    focusable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 18.dp)) {
@@ -261,22 +265,7 @@ private fun Section(
         }
         Spacer(Modifier.height(8.dp))
         val shape = RoundedCornerShape(12.dp)
-        if (focusable) {
-            Surface(
-                onClick = {},
-                modifier = modifier.fillMaxWidth(),
-                shape = ClickableSurfaceDefaults.shape(shape),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Fav.surface, contentColor = Fav.text,
-                    focusedContainerColor = Fav.surface, focusedContentColor = Fav.text,
-                    pressedContainerColor = Fav.surface, pressedContentColor = Fav.text,
-                ),
-                border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Fav.gold), shape = shape)),
-                scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-            ) { Column(Modifier.padding(16.dp), content = content) }
-        } else {
-            Column(modifier.fillMaxWidth().background(Fav.surface, shape).padding(16.dp), content = content)
-        }
+        Column(modifier.fillMaxWidth().background(Fav.surface, shape).padding(16.dp), content = content)
     }
 }
 

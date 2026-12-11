@@ -46,6 +46,7 @@ import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.QrCode
 import com.favlib.tv.ui.components.pairPayload
 import com.favlib.tv.ui.components.tryFocus
+import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.theme.Fav
 
 /** First run (or unpaired / empty library): big pairing QR, three steps, live sync status. */
@@ -160,7 +161,7 @@ fun SyncLine(status: SyncStatus, modifier: Modifier = Modifier) {
                 Box(Modifier.fillMaxWidth(frac).height(6.dp).background(Fav.text.copy(alpha = 0.8f), RoundedCornerShape(3.dp)))
             }
             Spacer(Modifier.height(4.dp))
-            Text("باقي ${status.photosPending} صورة", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+            Text("باقي " + Fmt.count(status.photosPending.toLong(), "صورة وحدة", "صورتين", "صور", "صورة"), style = MaterialTheme.typography.bodySmall, color = Fav.muted)
         }
     }
 }

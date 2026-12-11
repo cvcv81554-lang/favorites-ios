@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -34,7 +33,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
-// «المشاهدة» data layer (port of App/WatchCore.swift WatchSnapshot + WatchFeed). Heavy work runs on Dispatchers.Default.
+// «المشاهدة» data layer (port of App/WatchCore.swift WatchSnapshot + WatchFeed).
+// Heavy work runs on two Default threads at most (keeps the UI smooth on a weak TV).
 
 /** Library snapshot prepared for matching add-on results (built off the main thread). */
 class WatchSnapshot(val lib: LibrarySnapshot, val fixes: Map<String, WatchFix>) {
@@ -142,8 +142,17 @@ object WatchFeed {
     private const val FEED_TTL = 20 * 60_000L
     private const val SEARCH_TTL = 30 * 60_000L
     private const val STREAM_TTL = 20 * 60_000L
+    /** A partial stream list (fetch cut short) is reused this long, while a new fetch completes it. */
+    private const val PARTIAL_TTL = 90_000L
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // memory limits for a ~2 GB TV
+    private const val MAX_SEARCHES = 40
+    private const val MAX_PERFORMERS = 40
+    private const val MAX_STREAMS = 30
+
+    /** Matching / list building: at most 2 threads (network calls are async and do not hold them). */
+    private val cpu = Dispatchers.Default.limitedParallelism(2)
+    private val scope = CoroutineScope(SupervisorJob() + cpu)
 
     private val _items = MutableStateFlow<List<WatchItem>>(emptyList())
     /** Feed of add-on catalogs matched to your library (newest first). */
@@ -167,8 +176,20 @@ object WatchFeed {
     private val searches = ConcurrentHashMap<String, Pair<Long, List<AddonMeta>>>()
     private val perfMetas = ConcurrentHashMap<String, Pair<Long, List<AddonMeta>>>()
     private val streamCache = ConcurrentHashMap<String, Pair<Long, List<AddonStream>>>()
+    /** Item keys whose cached stream list is partial (the fetch was cancelled or is still running). */
+    private val partialStreams: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private fun now() = System.currentTimeMillis()
+
+    /** Drops expired entries, then the oldest ones until there is room for one more. */
+    private fun <V> prune(m: ConcurrentHashMap<String, Pair<Long, V>>, ttl: Long, max: Int) {
+        val t = now()
+        val iter = m.entries.iterator()
+        while (iter.hasNext()) if (t - iter.next().value.first >= ttl) iter.remove()
+        if (m.size < max) return
+        val oldest = m.entries.sortedBy { it.value.first }.take(m.size - max + 1).map { it.key }
+        for (k in oldest) m.remove(k)
+    }
 
     /** Call once with any context: enables the small disk cache of the feed (fast start on a weak TV). */
     fun attach(ctx: Context) {
@@ -233,7 +254,7 @@ object WatchFeed {
     /** Loads browse catalogs of every enabled add-on (first 3 each, 6 at a time). Cached 20 min unless [force]. */
     suspend fun load(force: Boolean = false) {
         start()
-        withContext(Dispatchers.Default) {
+        withContext(cpu) {
             if (!loadMutex.tryLock()) return@withContext
             try {
                 if (_items.value.isEmpty() && metas.isNotEmpty()) rebuildNow()
@@ -267,7 +288,7 @@ object WatchFeed {
     }
 
     /** Raw search in every add-on catalog that supports search (cached 30 min). */
-    suspend fun searchMetas(q: String): List<AddonMeta> = withContext(Dispatchers.Default) {
+    suspend fun searchMetas(q: String): List<AddonMeta> = withContext(cpu) {
         val k = norm(q)
         if (k.isEmpty()) return@withContext emptyList()
         searches[k]?.let { if (now() - it.first < SEARCH_TTL) return@withContext it.second }
@@ -283,7 +304,7 @@ object WatchFeed {
         for (r in res) AddonHealth.record(r.addon, r.ok, r.ms)
         val all = res.flatMap { it.metas }
         if (res.any { it.ok }) {
-            if (searches.size > 200) searches.clear()
+            prune(searches, SEARCH_TTL, MAX_SEARCHES)
             searches[k] = Pair(now(), all)
         }
         all
@@ -297,7 +318,7 @@ object WatchFeed {
     )
 
     /** Text search across add-ons. */
-    suspend fun search(q: String): SearchResult = withContext(Dispatchers.Default) {
+    suspend fun search(q: String): SearchResult = withContext(cpu) {
         val found = searchMetas(q)
         val s = snapshot()
         val everything = s.items(found, all = true)
@@ -315,7 +336,7 @@ object WatchFeed {
     }
 
     /** Add-on results for one performer (newest first). Searches her name (and first alias). */
-    suspend fun forPerformer(performerId: String): List<WatchItem> = withContext(Dispatchers.Default) {
+    suspend fun forPerformer(performerId: String): List<WatchItem> = withContext(cpu) {
         start()
         val p = Graph.library.performer(performerId) ?: return@withContext emptyList()
         if (isMinorBirth(p.birth)) return@withContext emptyList()
@@ -328,8 +349,9 @@ object WatchFeed {
                 if (alt.length >= 5) acc.addAll(searchMetas(alt))
                 acc
             }
-            if (l.isNotEmpty()) {
-                if (perfMetas.size > 300) perfMetas.clear()
+            // an empty answer is cached too (no re-search on every visit), but not one from a dead network
+            if (l.isNotEmpty() || searches.containsKey(norm(p.name))) {
+                prune(perfMetas, FEED_TTL, MAX_PERFORMERS)
                 perfMetas[performerId] = Pair(now(), l)
             }
             l
@@ -340,7 +362,7 @@ object WatchFeed {
     }
 
     /** A playable add-on result for a library work, or null. */
-    suspend fun findForWork(work: Work): WatchItem? = withContext(Dispatchers.Default) {
+    suspend fun findForWork(work: Work): WatchItem? = withContext(cpu) {
         start()
         if (work.who.isEmpty() || Addons.enabled().isEmpty()) return@withContext null
         snapshot().items(metas).firstOrNull { it.workKey == work.key }?.let { return@withContext it }
@@ -365,12 +387,15 @@ object WatchFeed {
     /**
      * Links for an item from all its sources, ordered by your prefs. Emits progressively (like Nuvio) and
      * completes after all add-ons answered or ~12 s. Cached 20 min unless [force].
+     * A partial list (an earlier fetch was cut short) is emitted at once, and the fetch goes on to complete it.
      */
     fun streams(item: WatchItem, force: Boolean = false): Flow<List<AddonStream>> = channelFlow {
         val hit = streamCache[item.key]
-        if (!force && hit != null && now() - hit.first < STREAM_TTL) {
+        val fresh = !force && hit != null && now() - hit.first < STREAM_TTL
+        val partialHit = fresh && item.key in partialStreams
+        if (fresh && hit != null) {
             send(orderStreams(hit.second))
-            return@channelFlow
+            if (!partialHit) return@channelFlow
         }
         val enabled = Addons.enabled()
         Addons.refresh(enabled)
@@ -380,6 +405,8 @@ object WatchFeed {
         }
         val all = ArrayList<AddonStream>()
         val seen = HashSet<String>()
+        // continue from the partial list: later emissions only grow
+        if (partialHit && hit != null) for (s in hit.second) if (seen.add(s.url.ifEmpty { s.id })) all.add(s)
         val lock = Mutex()
         if (jobs.isNotEmpty()) {
             val sem = Semaphore(6)
@@ -392,7 +419,8 @@ object WatchFeed {
                             for (s in r) if (seen.add(s.url.ifEmpty { s.id })) all.add(s)
                             val partial = ArrayList(all)
                             // partial lists stay valid ~90 s (the player opens right after the item screen closes)
-                            streamCache[item.key] = Pair(now() - STREAM_TTL + 90_000L, partial)
+                            partialStreams.add(item.key)
+                            streamCache[item.key] = Pair(now() - STREAM_TTL + PARTIAL_TTL, partial)
                             send(orderStreams(partial))
                         }
                     }
@@ -402,18 +430,16 @@ object WatchFeed {
         val final = lock.withLock { ArrayList(all) }
         // «no links» from a dead network is not cached
         if (final.isNotEmpty()) {
-            if (streamCache.size > 300) streamCache.clear()
+            prune(streamCache, STREAM_TTL, MAX_STREAMS)
             streamCache[item.key] = Pair(now(), final)
+            partialStreams.remove(item.key)
+            partialStreams.retainAll(streamCache.keys)
         }
         send(orderStreams(final))
-    }.flowOn(Dispatchers.Default)
-
-    /** All streams at once (waits for the progressive load to finish). */
-    suspend fun streamsOnce(item: WatchItem, force: Boolean = false): List<AddonStream> =
-        streams(item, force).lastOrNull() ?: emptyList()
+    }.flowOn(cpu)
 
     /** Full meta (description, cast) from the first add-on that serves it. */
-    suspend fun details(item: WatchItem): AddonMeta? = withContext(Dispatchers.Default) {
+    suspend fun details(item: WatchItem): AddonMeta? = withContext(cpu) {
         val m = item.metas.firstOrNull() ?: return@withContext null
         val enabled = Addons.enabled()
         Addons.refresh(enabled)
@@ -428,7 +454,7 @@ object WatchFeed {
     }
 
     /** What to play after [after]: next in your queue, else another unseen work with the same performer. */
-    suspend fun pickNext(after: WatchItem): WatchItem? = withContext(Dispatchers.Default) {
+    suspend fun pickNext(after: WatchItem): WatchItem? = withContext(cpu) {
         val q = Graph.watch.queue.value.items
         val i = q.indexOfFirst { it.key == after.key }
         val fromQueue = if (i >= 0) q.getOrNull(i + 1) else q.firstOrNull()

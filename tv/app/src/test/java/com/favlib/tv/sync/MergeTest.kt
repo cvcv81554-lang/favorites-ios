@@ -42,6 +42,17 @@ class MergeTest {
     }
 
     @Test
+    fun historyCapKeepsNewest() {
+        val h = (1..260).associate { "k$it" to prog("k$it", it.toDouble()) }
+        val capped = Merge.capHistory(h)
+        assertEquals(Merge.HISTORY_MAX, capped.size)
+        assertEquals((11..260).map { "k$it" }.toSet(), capped.keys)
+        val small = mapOf("a" to prog("a", 1.0))
+        assertSame(small, Merge.capHistory(small))
+        assertEquals(setOf("k260", "k259"), Merge.capHistory(h, max = 2).keys)
+    }
+
+    @Test
     fun queueWholeListFromNewerSide() {
         val local = WatchQueue(updated = 10, items = listOf(WatchItem("x")))
         val newer = WatchQueue(updated = 20, items = listOf(WatchItem("y"), WatchItem("y"), WatchItem("z")))

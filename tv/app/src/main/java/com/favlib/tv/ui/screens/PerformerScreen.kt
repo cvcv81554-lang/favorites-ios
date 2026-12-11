@@ -100,7 +100,8 @@ fun PerformerScreen(id: String, nav: AppNav) {
         )
     }
     val mem = rememberFocusMemory()
-    val favFocus = remember { FocusRequester() }
+    // First focus on «قيّمها» (an OK there opens a dialog), not on the favourite toggle.
+    val rateFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
     var rating by remember { mutableStateOf(false) }
 
@@ -114,7 +115,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
         }
         return
     }
-    InitialFocus(mem, favFocus)
+    InitialFocus(mem, rateFocus)
     var photoIndex by rememberSaveable(id) { mutableIntStateOf(0) }
     val photo = p.photos.getOrNull(photoIndex) ?: p.cover
     val w = works
@@ -141,7 +142,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                         }
                         if (w != null) {
                             Text(
-                                "  ·  ${w.total} عمل · شفت ${w.seenCount}",
+                                "  ·  ${Fmt.works(w.total)} · شفت ${w.seenCount}",
                                 style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
                             )
                         }
@@ -160,17 +161,18 @@ fun PerformerScreen(id: String, nav: AppNav) {
                     }
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // The label flips on OK, so the change is visible right away.
                         FavButton(
-                            if (p.fav) "مفضلة" else "أضف للمفضلة",
+                            if (p.fav) "في المفضلة" else "أضف للمفضلة",
                             { Graph.library.setFav(p.id, !p.fav) },
-                            Modifier.focusRequester(favFocus).focusKey(mem, "fav"),
+                            Modifier.focusKey(mem, "fav"),
                             icon = if (p.fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             iconTint = if (p.fav) Fav.rose else null,
                         )
                         FavButton(
                             if (p.rating > 0) "غيّر التقييم" else "قيّمها",
                             { rating = true },
-                            Modifier.focusKey(mem, "rate"),
+                            Modifier.focusRequester(rateFocus).focusKey(mem, "rate"),
                             icon = Icons.Filled.Star,
                         )
                     }
@@ -207,7 +209,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                 }
             }
             if (w.seen.isNotEmpty()) item(key = "seen") {
-                Shelf("شاهدتها", w.seen, { it.key }, subtitle = "${w.seen.size}") { x ->
+                Shelf("شفتها", w.seen, { it.key }, subtitle = "${w.seen.size}") { x ->
                     WorkCard(x, { nav.work(x.key) }, Modifier.focusKey(mem, "seen:${x.key}"), today = w.today)
                 }
             }

@@ -45,6 +45,7 @@ import com.favlib.tv.ui.components.SearchPad
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.components.tryFocus
+import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
 import kotlinx.coroutines.launch
@@ -87,7 +88,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("المكتبة", subtitle = list?.let { "${it.size} ممثلة" })
+        ScreenTitle("المكتبة", subtitle = list?.let { Fmt.count(it.size.toLong(), "ممثلة وحدة", "ممثلتين", "ممثلات", "ممثلة") })
         Row(
             Modifier.padding(start = Dims.padH, end = Dims.padH, top = 12.dp).enterAt(chipFocus),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -151,7 +152,7 @@ private fun LibraryEmpty(filter: Int, query: String, focus: FocusRequester, modi
             modifier, actionLabel = "امسح البحث", onAction = onReset, actionFocus = focus,
         )
         filter == LibFilter.FAV -> EmptyState(
-            Icons.Filled.FavoriteBorder, "ما عندك مفضلات للحين", "افتح ملف أي ممثلة واضغط «مفضلة».",
+            Icons.Filled.FavoriteBorder, "ما عندك مفضلات للحين", "افتح ملف أي ممثلة واضغط «أضف للمفضلة».",
             modifier, actionLabel = "اعرض الكل", onAction = onReset, actionFocus = focus,
         )
         else -> EmptyState(

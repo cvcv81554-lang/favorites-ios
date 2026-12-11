@@ -168,17 +168,20 @@ fun WorkScreen(key: String, nav: AppNav) {
                                 icon = Icons.Filled.PlayArrow, primary = true,
                             )
                         }
-                        FavButton(
-                            if (w.seen) "شفته" else "علّم إنك شفته",
-                            { Graph.library.setWorkSeen(w.key, !w.seen) },
-                            (if (upcoming) Modifier.focusRequester(firstFocus) else Modifier).focusKey(mem, "seen"),
-                            icon = if (w.seen) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
-                            iconTint = if (w.seen) Fav.ok else null,
-                        )
+                        // Not out yet: nothing to mark as seen (kept only to undo an old mark).
+                        if (!upcoming || w.seen) {
+                            FavButton(
+                                if (w.seen) "شفته" else "علّم إنك شفته",
+                                { Graph.library.setWorkSeen(w.key, !w.seen) },
+                                Modifier.focusKey(mem, "seen"),
+                                icon = if (w.seen) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                                iconTint = if (w.seen) Fav.ok else null,
+                            )
+                        }
                         FavButton(
                             if (w.q) "بقائمة المشاهدة" else "للمشاهدة",
                             { Graph.library.setWorkQueued(w.key, !w.q) },
-                            Modifier.focusKey(mem, "queue"),
+                            (if (upcoming) Modifier.focusRequester(firstFocus) else Modifier).focusKey(mem, "queue"),
                             icon = if (w.q) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                         )
                         FavButton(

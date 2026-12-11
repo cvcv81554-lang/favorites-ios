@@ -6,9 +6,12 @@ import java.util.Locale
 
 // Stream ranking (port of FavCore rankStreams / smartOrder and App streamWhy).
 
-/** Ready first, then higher resolution (up to [maxRes]), then bigger. Keeps only playable or external links. */
-fun rankStreams(s: List<AddonStream>, maxRes: Int = 2160): List<AddonStream> =
-    s.filter { it.playable || it.externalUrl.isNotEmpty() }.sortedWith(Comparator { a, b ->
+/**
+ * Ready first, then higher resolution (up to [maxRes]), then bigger. Keeps playable or external links, and
+ * torrent-only streams (info-hash, no url) while Real-Debrid is connected ([rd]) — those play through RD.
+ */
+fun rankStreams(s: List<AddonStream>, maxRes: Int = 2160, rd: Boolean = RealDebrid.enabled): List<AddonStream> =
+    s.filter { it.playable || it.externalUrl.isNotEmpty() || (rd && it.hash != null) }.sortedWith(Comparator { a, b ->
         when {
             a.playable != b.playable -> if (a.playable) -1 else 1
             a.cached != b.cached -> if (a.cached) -1 else 1
@@ -30,10 +33,11 @@ fun smartOrder(
     maxBytes: Long = 0,
     cachedFirst: Boolean = true,
     addonScore: Map<String, Double> = emptyMap(),
+    rd: Boolean = RealDebrid.enabled,
 ): List<AddonStream> {
     val cap = if (maxRes > 0) maxRes else 100_000
     fun fits(x: AddonStream) = (maxBytes <= 0 || x.bytes == 0L || x.bytes <= maxBytes) && x.resolution <= cap
-    val ranked = rankStreams(s, cap).withIndex().toList()
+    val ranked = rankStreams(s, cap, rd).withIndex().toList()
     // iOS compares scores with a 0.15 threshold; that is not transitive (TimSort may throw), so use 0.15-wide buckets.
     fun bucket(x: AddonStream): Int = ((addonScore[x.addon] ?: 0.5) / 0.15).toInt()
     return try {
@@ -86,9 +90,9 @@ fun fmtBytes(b: Long): String {
     return if (gb >= 1) String.format(Locale.US, "%.1f GB", gb) else String.format(Locale.US, "%d MB", b / 1_048_576L)
 }
 
-/** «4K · 2.1 GB · ⚡» */
+/** «4K · 2.1 GB · جاهز» */
 fun qualityLabel(s: AddonStream): String =
-    listOf(resLabel(s.resolution), fmtBytes(s.bytes), if (s.cached) "⚡" else "").filter { it.isNotEmpty() }.joinToString(" · ")
+    listOf(resLabel(s.resolution), fmtBytes(s.bytes), if (s.cached) "جاهز" else "").filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** Why is this link first? (explains the order) */
 fun streamWhy(s: AddonStream): String {

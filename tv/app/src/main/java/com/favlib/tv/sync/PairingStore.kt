@@ -118,8 +118,18 @@ class PairingStore(
 
     // ---- status callbacks from the sync handler ----
 
-    fun onHello(phone: String) = update {
-        it.copy(phase = SyncPhase.Syncing, phoneName = phone.ifEmpty { it.phoneName }, message = "جاري المزامنة…")
+    /**
+     * Only records the phone's name. The phone sends a bare hello every 60 s while it is open (to ask about
+     * pending edits), so a hello must not switch to «جاري المزامنة» or re-arm the watchdog: the real work
+     * (library/photos) sets Syncing and /v1/state finishes the round.
+     */
+    fun onHello(phone: String) {
+        val name = phone.trim().take(60)
+        if (name.isEmpty()) return
+        synchronized(lock) {
+            val s = _status.value
+            if (s.phoneName != name) _status.value = s.copy(phoneName = name)
+        }
     }
 
     fun onLibrary(missingPhotos: Int) = update {

@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -91,6 +92,7 @@ import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.watch.WatchHomeScreen
 import com.favlib.tv.ui.watch.WatchItemScreen
 import com.favlib.tv.ui.watch.WatchSearchScreen
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 
 /** Routes. Top-level ones show the side rail; details and the player are full screen. */
@@ -129,7 +131,15 @@ class FavNav(private val nc: NavHostController) : AppNav {
 
     private fun enc(s: String) = Uri.encode(s.ifEmpty { " " })
 
-    override fun back() { nc.popBackStack() }
+    /**
+     * Pops only a settled screen: a second Back during the fade (entry not RESUMED yet) is ignored,
+     * so a quick double press never pops two screens. The last entry is never popped (empty NavHost);
+     * Home is shown instead.
+     */
+    override fun back() {
+        if (nc.currentBackStackEntry?.lifecycle?.currentState != Lifecycle.State.RESUMED) return
+        if (nc.previousBackStackEntry == null) home() else nc.popBackStack()
+    }
     override fun home() = top(Routes.HOME)
     override fun library() = top(Routes.LIBRARY)
     override fun works() = top(Routes.WORKS)
@@ -258,7 +268,12 @@ private fun MainShell() {
             composable("player/{req}", arguments = listOf(navArgument("req") { type = NavType.StringType })) { e ->
                 val raw = e.arguments?.getString("req").orEmpty()
                 val req = remember(raw) { runCatching { navJson.decodeFromString(PlayRequest.serializer(), raw) }.getOrNull() }
-                if (req != null) PlayerScreen(req, nav) else LaunchedEffect(Unit) { nav.back() }
+                if (req != null) PlayerScreen(req, nav)
+                else LaunchedEffect(Unit) {
+                    // back() ignores unsettled entries: wait for the enter fade to finish.
+                    e.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                    nav.back()
+                }
             }
         }
 
@@ -301,7 +316,7 @@ private fun SideRail(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val width by animateDpAsState(if (expanded) 228.dp else Dims.railW, tween(160), label = "rail")
+    val width by animateDpAsState(if (expanded) 248.dp else Dims.railW, tween(160), label = "rail")
     Column(
         modifier
             .fillMaxHeight()
@@ -311,9 +326,10 @@ private fun SideRail(
             // Entering the rail always lands on the current section.
             .focusProperties { enter = { focusRequester } }
             .focusGroup()
-            .padding(vertical = 20.dp, horizontal = 12.dp),
+            // Overscan: 34 dp start inset (+14 dp inside each button) keeps icons 48 dp from the edge.
+            .padding(start = 34.dp, end = 8.dp, top = Dims.padTop, bottom = Dims.padTop),
     ) {
-        Row(Modifier.padding(horizontal = 10.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 13.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_mark), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(26.dp))
             if (expanded) {
                 Spacer(Modifier.width(12.dp))
@@ -343,9 +359,10 @@ private fun RailButton(
         onClick = { onSelect(item.route) },
         modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().height(48.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        // Current section: wine fill + gold icon, readable at a glance; focus is solid gold.
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Fav.surface2 else Color.Transparent,
-            contentColor = if (selected) Fav.text else Fav.muted,
+            containerColor = if (selected) Fav.wine else Color.Transparent,
+            contentColor = if (selected) Fav.gold else Fav.muted,
             focusedContainerColor = Fav.gold,
             focusedContentColor = Color.Black,
             pressedContainerColor = Fav.gold,

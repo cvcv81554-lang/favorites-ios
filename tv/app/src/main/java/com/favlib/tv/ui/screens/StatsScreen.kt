@@ -134,9 +134,9 @@ fun StatsScreen(nav: AppNav) {
                 Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                StatTile(n(d.performers), "ممثلة", "${d.rated} مقيّمة", Modifier.weight(1f).focusRequester(first).focusKey(mem, "t1")) { nav.library() }
-                StatTile(n(d.favs), "مفضلة", Fmt.percent(d.favs, d.performers) + " من المكتبة", Modifier.weight(1f).focusKey(mem, "t2")) { nav.libraryFilter(LibFilter.FAV) }
-                StatTile(n(d.works), "عمل", "${d.upcoming} قادم · ${d.queued} للمشاهدة", Modifier.weight(1f).focusKey(mem, "t3")) { nav.works() }
+                StatTile(n(d.performers), if (d.performers in 3..10) "ممثلات" else "ممثلة", "${d.rated} مقيّمة", Modifier.weight(1f).focusRequester(first).focusKey(mem, "t1")) { nav.library() }
+                StatTile(n(d.favs), if (d.favs in 3..10) "مفضلات" else "مفضلة", Fmt.percent(d.favs, d.performers) + " من المكتبة", Modifier.weight(1f).focusKey(mem, "t2")) { nav.libraryFilter(LibFilter.FAV) }
+                StatTile(n(d.works), if (d.works in 3..10) "أعمال" else "عمل", "${d.upcoming} قادم · ${d.queued} للمشاهدة", Modifier.weight(1f).focusKey(mem, "t3")) { nav.works() }
                 StatTile(Fmt.percent(d.seen, d.released), "شفت", "${n(d.seen)} من ${n(d.released)} نازل", Modifier.weight(1f).focusKey(mem, "t4")) { nav.worksTab(WorksTab.SEEN) }
                 StatTile(Fmt.hours(watch.first), "مشاهدة هنا", "آخر 30 يوم: ${Fmt.hours(watch.second)}", Modifier.weight(1f).focusKey(mem, "t5")) { nav.watchHome() }
             }
@@ -160,7 +160,7 @@ fun StatsScreen(nav: AppNav) {
         }
         if (d.watchers.isNotEmpty()) item(key = "watchers") {
             Shelf("الأكثر مشاهدة", d.watchers, { it.p.id }, subtitle = "حسب الأعمال اللي شفتها") { w ->
-                PerformerCard(w.p, { nav.performer(w.p.id) }, Modifier.focusKey(mem, "w:${w.p.id}"), subtitle = "شفت ${w.seen} عمل")
+                PerformerCard(w.p, { nav.performer(w.p.id) }, Modifier.focusKey(mem, "w:${w.p.id}"), subtitle = "شفت ${Fmt.works(w.seen)}")
             }
         }
         item(key = "watchDone") {
@@ -177,7 +177,8 @@ fun StatsScreen(nav: AppNav) {
 private fun StatTile(value: String, label: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(116.dp),
+        // Tall enough for a two-line subtitle (e.g. «32 قادم · 35 للمشاهدة» at 16 sp).
+        modifier = modifier.height(150.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Fav.surface, contentColor = Fav.text,
@@ -190,7 +191,7 @@ private fun StatTile(value: String, label: String, sub: String, modifier: Modifi
         Column(Modifier.padding(14.dp)) {
             Text(value, style = MaterialTheme.typography.headlineLarge, color = Fav.text, maxLines = 1)
             Text(label, style = MaterialTheme.typography.titleSmall, color = Fav.text, maxLines = 1)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -228,6 +229,6 @@ private fun BarRow(label: String, fraction: Float, value: String, labelWidth: In
             }
         }
         Spacer(Modifier.width(8.dp))
-        Text(value, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, modifier = Modifier.width(92.dp))
+        Text(value, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, modifier = Modifier.width(104.dp))
     }
 }

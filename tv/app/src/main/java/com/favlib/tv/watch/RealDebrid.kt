@@ -56,7 +56,8 @@ sealed class RDResult {
     data class Downloading(val id: String, val progress: Double, val speed: Long, val status: String) : RDResult()
     /** RD refused the file (name filter / 451). */
     object Blocked : RDResult()
-    data class Failed(val why: String) : RDResult()
+    /** [dead]: the torrent itself is dead (RD error / virus / no seeds); otherwise a network or account failure. */
+    data class Failed(val why: String, val dead: Boolean = false) : RDResult()
 }
 
 object RealDebrid {
@@ -70,7 +71,6 @@ object RealDebrid {
 
     /** hash → RD torrent id (this session). */
     private val jobs = ConcurrentHashMap<String, String>()
-    private val played = ConcurrentHashMap<String, Boolean>()
 
     val key: String get() = try { Graph.watch.rdKey.value.trim() } catch (e: Exception) { "" }
     val enabled: Boolean get() = key.isNotEmpty()
@@ -164,7 +164,7 @@ object RealDebrid {
                     RDResult.Ready(dl, uo?.get("filename").text() ?: "", (uo?.get("filesize").num() ?: 0.0).toLong())
                 }
                 "magnet_error", "error", "virus", "dead" -> {
-                    delete(hash); RDResult.Failed("التورنت ميت")
+                    delete(hash); RDResult.Failed("التورنت ميت", dead = true)
                 }
                 else -> {
                     val d = RDResult.Downloading(id, st.progress, st.speed, st.status)
@@ -184,6 +184,4 @@ object RealDebrid {
         val id = jobs.remove(hash) ?: return
         try { call("DELETE", "/torrents/delete/$id") } catch (e: CancellationException) { throw e } catch (e: Exception) { }
     }
-
-    fun markPlayed(hash: String) { if (hash.isNotEmpty()) played[hash] = true }
 }

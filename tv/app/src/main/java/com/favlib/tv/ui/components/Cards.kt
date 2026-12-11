@@ -60,12 +60,13 @@ import com.favlib.tv.data.Performer
 import com.favlib.tv.data.Work
 import com.favlib.tv.ui.theme.Fav
 
-/** Layout constants for a 960x540 dp TV canvas. */
+/** Layout constants for a 960x540 dp TV canvas (5% overscan safe area = 48 x 27 dp). */
 object Dims {
-    val padH = 40.dp
-    val padTop = 24.dp
+    val padH = 48.dp
+    val padTop = 27.dp
     val gap = 16.dp
-    val railW = 76.dp
+    /** Collapsed side rail: 34 start inset + 14 button padding puts its icons 48 dp from the edge. */
+    val railW = 94.dp
     val perfW = 124.dp
     val workW = 236.dp
 }
@@ -114,10 +115,10 @@ fun PerformerCard(
         }
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.height(18.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.height(26.dp), contentAlignment = Alignment.CenterStart) {
                 when {
                     subtitle != null -> Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    p.rating > 0 -> Stars(p.rating, 12.dp)
+                    p.rating > 0 -> Stars(p.rating, 16.dp)
                 }
             }
         }
@@ -153,7 +154,7 @@ fun WorkCard(
             if (w.du > 0) {
                 Text(
                     Fmt.duration(w.du),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = Fav.text,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
                         .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
@@ -164,7 +165,7 @@ fun WorkCard(
         Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
             Text(w.t.ifEmpty { "بدون عنوان" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOf(w.s, Fmt.workDate(w)).filter { it.isNotEmpty() }.joinToString(" · "),
+                Fmt.meta(w.s, Fmt.workDate(w)),
                 style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -177,9 +178,9 @@ private fun Badge(icon: ImageVector, text: String, tint: Color, modifier: Modifi
         modifier.background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.labelSmall, color = Fav.text)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = Fav.text)
     }
 }
 
@@ -264,6 +265,8 @@ fun FavButton(
     primary: Boolean = false,
     iconTint: Color? = null,
     enabled: Boolean = true,
+    /** Optional second line (e.g. «من 12:30» on a resume button). */
+    sub: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -293,7 +296,13 @@ fun FavButton(
             )
             if (text.isNotEmpty()) Spacer(Modifier.width(8.dp))
         }
-        if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.labelLarge)
+        if (text.isNotEmpty()) {
+            if (sub.isNullOrEmpty()) Text(text, style = MaterialTheme.typography.labelLarge)
+            else Column {
+                Text(text, style = MaterialTheme.typography.labelLarge)
+                Text(sub, style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.75f))
+            }
+        }
     }
 }
 
