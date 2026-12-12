@@ -217,6 +217,16 @@ fun WatchHomeScreen(nav: AppNav) {
                             is HomeRowSpec.Duos -> item(key = spec.id) { DuoSection(spec.duos, opener, mem, firstOf(spec.id)) }
                         }
                     }
+                    // Favourite performers' works on the video sites (also when the add-ons have little for them).
+                    if (selectedCat == null || selectedCat == HomeCat.Performers) {
+                        val shown = rows.filterIsInstance<HomeRowSpec.PerformerRow>().map { it.performerId }.toSet()
+                        val today = java.time.LocalDate.now()
+                        val favs = lib.performers
+                            .filter { it.fav && it.id !in shown && it.name.isNotBlank() && !com.favlib.tv.watch.isMinorBirth(it.birth, today) }
+                            .sortedByDescending { it.rating }
+                            .take(8)
+                        for (fp in favs) item(key = "sites|" + fp.id) { com.favlib.tv.ui.sites.SitePerformerRow(fp.name, nav, mem) }
+                    }
                     if (rows.isEmpty() && plan.isNotEmpty()) {
                         item(key = "none") {
                             Text(
@@ -374,7 +384,7 @@ fun PerformerWatchRow(performerId: String, nav: AppNav, mem: FocusMemory? = null
     LaunchedEffect(performerId, hasAddons) {
         if (hasAddons) {
             WatchFeed.attach(ctx)
-            found = WatchFeed.forPerformer(performerId)
+            found = kotlinx.coroutines.withTimeoutOrNull(25_000) { WatchFeed.forPerformer(performerId) } ?: emptyList()
         }
     }
     if (!hasAddons) return

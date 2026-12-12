@@ -14,6 +14,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,13 +72,34 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     var resumed by remember { mutableStateOf(false) }
 
     fun js(code: String) { view?.evaluateJavascript(code, null) }
+
+    // Pointer for browse mode (no mouse on a TV): position in WebView pixels.
+    var px by remember { mutableStateOf(-1f) }
+    var py by remember { mutableStateOf(-1f) }
+    fun pointerKey(e: KeyEvent): Boolean {
+        val w = view ?: return false
+        val handled = e.keyCode in setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)
+        if (!handled) return false
+        if (e.action != KeyEvent.ACTION_DOWN) return true
+        if (px < 0) { px = w.width / 2f; py = w.height / 2f }
+        val step = when { e.repeatCount > 12 -> 90f; e.repeatCount > 4 -> 50f; else -> 26f }
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> px = (px - step).coerceAtLeast(0f)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> px = (px + step).coerceAtMost(w.width - 1f)
+            KeyEvent.KEYCODE_DPAD_UP -> { if (py - step < 40f) js("window.scrollBy(0,-260)") else py -= step }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (py + step > w.height - 40f) js("window.scrollBy(0,260)") else py += step }
+            else -> tap(w, px, py)
+        }
+        return true
+    }
     fun savePos() {
         val s = status
         if (s.dur > 60 && s.t > 20) Sites.savePosition(page, if (s.t > s.dur - 45) 0.0 else s.t)
     }
 
     fun onKey(e: KeyEvent): Boolean {
-        if (browse) return false          // the page handles D-pad / OK; Back is handled by BackHandler
+        if (browse) return pointerKey(e)  // D-pad moves the pointer, OK taps; Back is handled by BackHandler
         if (e.action != KeyEvent.ACTION_DOWN) {
             return e.keyCode in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -89,7 +112,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> js("window.__favSeek&&__favSeek($step)")
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> js("window.__favSeek&&__favSeek(-$step)")
             KeyEvent.KEYCODE_DPAD_UP -> Unit // just shows the overlay
-            KeyEvent.KEYCODE_DPAD_DOWN -> { browse = true; js("window.__favRelease&&__favRelease()") }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { browse = true; px = -1f; js("window.__favRelease&&__favRelease()") }
             else -> return false
         }
         return true
@@ -138,6 +161,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             factory = { ctx ->
                 TvWebView(ctx) { e -> onKey(e) }.also { w ->
                     setup(w, page) { loading = it }
+                    presetAgeCookies(page)
                     w.loadUrl(page)
                     w.requestFocus()
                     view = w
@@ -179,9 +203,19 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                 }
             }
         }
+        if (browse && px >= 0) {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            Box(
+                Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset((px - with(d) { 13.dp.toPx() }).toInt(), (py - with(d) { 13.dp.toPx() }).toInt()) }
+                    .size(26.dp)
+                    .background(Fav.gold.copy(alpha = 0.85f), androidx.compose.foundation.shape.CircleShape)
+                    .border(3.dp, Color.White, androidx.compose.foundation.shape.CircleShape),
+            )
+        }
         if (browse) {
             Text(
-                "وضع التصفّح: تنقّل بالأسهم واضغط OK · رجوع يرجّعك للفيديو",
+                "وضع التصفّح: حرّك المؤشر بالأسهم واضغط OK للضغط · رجوع يرجّعك للفيديو",
                 style = MaterialTheme.typography.labelLarge, color = Color.Black,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)
                     .background(Fav.gold, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
@@ -192,6 +226,17 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                 modifier = Modifier.align(Alignment.Center))
         }
     }
+}
+
+/** A finger tap at (x, y) — what OK does in browse mode. */
+private fun tap(w: WebView, x: Float, y: Float) {
+    val t = android.os.SystemClock.uptimeMillis()
+    val down = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, x, y, 0)
+    val up = android.view.MotionEvent.obtain(t, t + 60, android.view.MotionEvent.ACTION_UP, x, y, 0)
+    down.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+    up.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+    w.dispatchTouchEvent(down); w.dispatchTouchEvent(up)
+    down.recycle(); up.recycle()
 }
 
 /** WebView that offers key events to the screen first (Compose key modifiers don't see keys inside an interop view). */
@@ -253,6 +298,18 @@ private fun setup(w: WebView, page: String, onLoading: (Boolean) -> Unit) {
 /** Hosts a page's player iframe may live on (registrable domains), added when we promote an iframe. */
 private val allowed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+/** Common "I'm 18+" cookies, set before the page loads so most age gates never show (harmless elsewhere). */
+private fun presetAgeCookies(page: String) {
+    val host = Uri.parse(page).host ?: return
+    val cm = CookieManager.getInstance()
+    val origin = "https://" + baseDomain(host)
+    for (c in listOf("age_verified=1", "ageVerified=1", "age_pass=1", "accessAgeDisclaimerPH=1", "accessAgeDisclaimerUK=1",
+        "agecheck=1", "over18=1", "adult=1", "disclaimer=1", "warning_seen=1")) {
+        cm.setCookie(origin, "$c; path=/; domain=." + baseDomain(host))
+    }
+    cm.flush()
+}
+
 private fun baseDomain(host: String): String {
     val parts = host.lowercase().removePrefix("www.").split('.')
     return if (parts.size >= 2) parts.takeLast(2).joinToString(".") else host
@@ -303,12 +360,12 @@ private const val INJECT = """
   window.__favSeekTo = function(t){ var v=vid(); if(v) v.currentTime=t; };
   window.__favState = function(){ var v=vid(); if(!v) return JSON.stringify({has:false});
     return JSON.stringify({has:true,t:v.currentTime||0,d:(isFinite(v.duration)?v.duration:0),p:v.paused}); };
-  function gate(){ var words=['i am 18','i am over 18','im 18','enter','i agree','agree','continue','18+','yes, i am']; var els=[].slice.call(document.querySelectorAll('button,a,[role=button],.btn,input[type=button]'));
-    for(var i=0;i<els.length;i++){ var t=(els[i].innerText||els[i].value||'').trim().toLowerCase(); if(t.length>0&&t.length<24){ for(var j=0;j<words.length;j++){ if(t===words[j]||t.indexOf(words[j])===0){ try{els[i].click();}catch(e){} return; } } } } }
+  function gate(){ var words=['i am 18','i am over 18','i\'m 18','im 18','18 or older','over 18','enter','i agree','agree','continue','18+','yes','موافق','دخول','أنا فوق','عمري']; var els=[].slice.call(document.querySelectorAll('button,a,[role=button],.btn,input[type=button],input[type=submit],div[onclick],span[onclick]'));
+    for(var i=0;i<els.length;i++){ var t=(els[i].innerText||els[i].value||'').trim().toLowerCase(); if(t.length>0&&t.length<70){ for(var j=0;j<words.length;j++){ if(t.indexOf(words[j])>=0 && t.indexOf('exit')<0 && t.indexOf('leave')<0 && t.indexOf('under')<0){ try{els[i].click();}catch(e){} return; } } } } }
   function playButton(){ var sel=['.fp-play','.vjs-big-play-button','.jw-display-icon-container','.play-button','.big-play','.fluid_initial_play','[class*=play-btn]','[class*=playBtn]','[aria-label*=Play]','[title*=Play]'];
     for(var i=0;i<sel.length;i++){ var e=document.querySelector(sel[i]); if(e){ try{e.click();}catch(x){} return true; } } return false; }
   window.__favTick = function(n){
-    if(n===2) gate();
+    if(n===2||n===4||n===7||n===11) gate();
     var v=vid();
     if(v){ if(!released && (!filled || v.style.position!=='fixed')) __favFill();
       if(v.paused && n<12 && !v.__favStarted){ v.__favStarted=true; var p=v.play(); if(p&&p.catch)p.catch(function(){}); } return; }

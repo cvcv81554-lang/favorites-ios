@@ -215,6 +215,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
             }
         }
         item(key = "watch") { PerformerWatchRow(p.id, nav) }
+        item(key = "sites") { com.favlib.tv.ui.sites.SitePerformerRow(p.name, nav, null) }
     }
 
     if (rating) {

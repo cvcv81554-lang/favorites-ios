@@ -105,7 +105,23 @@ object AppVpn {
             .includeApplication(pkg)
         i.listenPort.ifPresent { b.setListenPort(it) }
         i.mtu.ifPresent { b.setMtu(it) }
-        return Config.Builder().setInterface(b.build()).addPeers(cfg.peers).build()
+        val peers = cfg.peers.map { peer -> if (peer.allowedIps.any { it.mask == 0 }) withoutPrivate(peer) else peer }
+        return Config.Builder().setInterface(b.build()).addPeers(peers).build()
+    }
+
+    /**
+     * Full-tunnel peer → same peer routing everything except private/LAN ranges (like the WireGuard app's
+     * «Exclude private IPs»), so home servers (add-ons, the phone) stay reachable while the VPN is on.
+     */
+    private fun withoutPrivate(peer: com.wireguard.config.Peer): com.wireguard.config.Peer {
+        val b = com.wireguard.config.Peer.Builder()
+            .setPublicKey(peer.publicKey)
+            .addAllowedIps(PUBLIC_V4.map { com.wireguard.config.InetNetwork.parse(it) })
+            .addAllowedIps(peer.allowedIps.filter { it.address is java.net.Inet6Address })
+        peer.endpoint.ifPresent { b.setEndpoint(it) }
+        peer.persistentKeepalive.ifPresent { b.setPersistentKeepalive(it) }
+        peer.preSharedKey.ifPresent { b.setPreSharedKey(it) }
+        return b.build()
     }
 
     // ── one-time token for the phone page (/vpn) ──────────────────────────────
@@ -124,4 +140,15 @@ object AppVpn {
         !t.isNullOrEmpty() && token.isNotEmpty() && t == token && System.currentTimeMillis() - tokenAt < 15 * 60_000
 
     private const val KEY = "vpn_wg_conf"
+
+    /** 0.0.0.0/0 minus 10/8, 172.16/12, 192.168/16, 169.254/16, 127/8 and multicast (so the phone sync/discovery keeps working). */
+    private val PUBLIC_V4 = listOf(
+        "0.0.0.0/5", "8.0.0.0/7", "11.0.0.0/8", "12.0.0.0/6", "16.0.0.0/4", "32.0.0.0/3", "64.0.0.0/3", "96.0.0.0/4",
+        "112.0.0.0/5", "120.0.0.0/6", "124.0.0.0/7", "126.0.0.0/8", "128.0.0.0/3", "160.0.0.0/5", "168.0.0.0/8",
+        "169.0.0.0/9", "169.128.0.0/10", "169.192.0.0/11", "169.224.0.0/12", "169.240.0.0/13", "169.248.0.0/14",
+        "169.252.0.0/15", "169.255.0.0/16", "170.0.0.0/7", "172.0.0.0/12", "172.32.0.0/11", "172.64.0.0/10",
+        "172.128.0.0/9", "173.0.0.0/8", "174.0.0.0/7", "176.0.0.0/4", "192.0.0.0/9", "192.128.0.0/11",
+        "192.160.0.0/13", "192.169.0.0/16", "192.170.0.0/15", "192.172.0.0/14", "192.176.0.0/12", "192.192.0.0/10",
+        "193.0.0.0/8", "194.0.0.0/7", "196.0.0.0/6", "200.0.0.0/5", "208.0.0.0/4",
+    )
 }

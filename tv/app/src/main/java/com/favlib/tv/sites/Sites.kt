@@ -110,7 +110,7 @@ object Sites {
     )
 
     /** Light set used for the watch-home performer rows (official APIs + two big sites), to keep the TV fast. */
-    val homeSet = setOf("eporner", "pornhub", "redtube", "spankbang", "xvideos")
+    val homeSet = setOf("eporner", "pornhub", "redtube", "spankbang", "xvideos", "xnxx", "youporn")
 
     // ── enabled sites (local prefs) ─────────────────────────────────────────────
     private val _enabled = MutableStateFlow(all.map { it.id }.toSet())
