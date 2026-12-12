@@ -97,7 +97,20 @@ object Sites {
             link = """href="(/video\.?[a-z0-9]+/[^"?#]+)"""", base = "https://www.xvideos.com"),
         SiteDef("xhamster", "xHamster", SiteKind.HTML, "https://xhamster.com/search/{q}",
             link = """href="(https://xhamster\.com/videos/[^"?#]+)"""", base = "https://xhamster.com"),
+        SiteDef("xnxx", "XNXX", SiteKind.HTML, "https://www.xnxx.com/search/{q}",
+            link = """href="(/video-[a-z0-9]+/[^"?#]+)"""", base = "https://www.xnxx.com"),
+        SiteDef("youporn", "YouPorn", SiteKind.HTML, "https://www.youporn.com/search/?query={q}",
+            link = """href="(/watch/[0-9]+/[^"?#]+)"""", base = "https://www.youporn.com"),
+        SiteDef("4tube", "4tube", SiteKind.HTML, "https://www.4tube.com/search?q={q}",
+            link = """href="((?:https://www\.4tube\.com)?/videos/[0-9]+/[^"?#]+)"""", base = "https://www.4tube.com"),
+        SiteDef("tnaflix", "TNAFlix", SiteKind.HTML, "https://www.tnaflix.com/search?what={q}",
+            link = """href="(/[a-z0-9-]+/[a-z0-9-]+/video[0-9]+)"""", base = "https://www.tnaflix.com"),
+        SiteDef("pornhat", "PornHat", SiteKind.HTML, "https://www.pornhat.com/search/{qd}/",
+            link = """href="((?:https://www\.pornhat\.com)?/video/[^"?#]+)"""", base = "https://www.pornhat.com"),
     )
+
+    /** Light set used for the watch-home performer rows (official APIs + two big sites), to keep the TV fast. */
+    val homeSet = setOf("eporner", "pornhub", "redtube", "spankbang", "xvideos")
 
     // ── enabled sites (local prefs) ─────────────────────────────────────────────
     private val _enabled = MutableStateFlow(all.map { it.id }.toSet())
@@ -131,10 +144,10 @@ object Sites {
     // ── search ────────────────────────────────────────────────────────────────────
 
     /** Searches every enabled site in parallel (12 s each), ranks hits against the query. */
-    suspend fun searchAll(q: SiteQuery, onSite: (String, Int) -> Unit = { _, _ -> }): List<SiteHit> = coroutineScope {
+    suspend fun searchAll(q: SiteQuery, only: Set<String>? = null, onSite: (String, Int) -> Unit = { _, _ -> }): List<SiteHit> = coroutineScope {
         val text = q.text()
         if (text.isBlank()) return@coroutineScope emptyList()
-        val defs = all.filter { it.id in _enabled.value }
+        val defs = all.filter { it.id in _enabled.value && (only == null || it.id in only) }
         defs.map { def ->
             async(Dispatchers.IO) {
                 val hits = withTimeoutOrNull(12_000) { runCatching { search(def, text) }.getOrElse { e ->

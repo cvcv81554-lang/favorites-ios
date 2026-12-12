@@ -1,0 +1,86 @@
+package com.favlib.tv.ui.sites
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.favlib.tv.sites.Match
+import com.favlib.tv.sites.SiteHit
+import com.favlib.tv.sites.SiteQuery
+import com.favlib.tv.sites.Sites
+import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.FocusMemory
+import com.favlib.tv.ui.components.focusKey
+import com.favlib.tv.ui.theme.Fav
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+
+/** Per-performer site results for the watch home, cached 30 min (a TV visit opens many rows). */
+object SiteFeed {
+    private class Entry(val at: Long, val hits: List<SiteHit>)
+    private val cache = LinkedHashMap<String, Entry>()
+    private val gate = Mutex()
+    private val running = kotlinx.coroutines.sync.Semaphore(2)   // at most two performers searched at once
+
+    suspend fun forPerformer(name: String): List<SiteHit> {
+        val key = name.trim().lowercase()
+        if (key.isEmpty()) return emptyList()
+        gate.withLock { cache[key]?.let { if (System.currentTimeMillis() - it.at < 30 * 60_000) return it.hits } }
+        val q = SiteQuery(title = "", performers = listOf(name))
+        val nameWords = Match.words(name)
+        val hits = running.withPermit {
+            runCatching { Sites.searchAll(q, only = Sites.homeSet) }.getOrDefault(emptyList())
+        }.filter { h ->
+            // only her works: every word of the name in the title or the site's performer list
+            val w = Match.words(h.title + " " + h.names.joinToString(" ")).toSet()
+            nameWords.isNotEmpty() && nameWords.all { it in w }
+        }.take(20)
+        gate.withLock {
+            cache[key] = Entry(System.currentTimeMillis(), hits)
+            while (cache.size > 40) cache.remove(cache.keys.first())
+        }
+        return hits
+    }
+}
+
+/** «<name> من المواقع»: her works found on the video sites; hidden when nothing is found. */
+@Composable
+fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?) {
+    var hits by remember(name) { mutableStateOf<List<SiteHit>?>(null) }
+    LaunchedEffect(name) { hits = SiteFeed.forPerformer(name) }
+    val list = hits ?: return
+    if (list.size < 3) return
+    Column {
+        Text("$name من المواقع", style = MaterialTheme.typography.titleLarge, color = Fav.text,
+            modifier = Modifier.padding(horizontal = Dims.padH))
+        Spacer(Modifier.height(12.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(Dims.gap)) {
+            items(list, key = { it.page }) { h ->
+                HitCard(h, { nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}"))
+            }
+            item(key = "all") {
+                FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name))) },
+                    Modifier.focusKey(mem, "site|$name|all"), icon = Icons.Filled.Language)
+            }
+        }
+    }
+}

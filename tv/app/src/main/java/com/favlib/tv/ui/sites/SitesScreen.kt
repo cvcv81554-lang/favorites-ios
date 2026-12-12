@@ -165,7 +165,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
 }
 
 @Composable
-private fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier) {
+internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier) {
     val w = Dims.card16x9
     val ht = w * 0.5625f
     Card(
