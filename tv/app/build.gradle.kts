@@ -75,6 +75,7 @@ dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.tvprovider:tvprovider:1.0.0")
+    implementation("com.wireguard.android:tunnel:1.0.20230706")
 
     val media3 = "1.5.1"
     implementation("androidx.media3:media3-exoplayer:$media3")

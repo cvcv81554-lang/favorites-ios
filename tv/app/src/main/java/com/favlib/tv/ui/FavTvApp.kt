@@ -169,6 +169,7 @@ class FavNav(private val nc: NavHostController) : AppNav {
     override fun watchSearch(query: String) = nc.navigate("watchSearch/${enc(query)}")
     override fun sites(q: com.favlib.tv.sites.SiteQuery) =
         nc.navigate("sites/${Uri.encode(navJson.encodeToString(com.favlib.tv.sites.SiteQuery.serializer(), q))}")
+    override fun vpn() = nc.navigate("vpn")
     override fun web(url: String, title: String) = nc.navigate("web/${enc(url)}/${enc(title)}")
     override fun play(req: PlayRequest) =
         nc.navigate("player/${Uri.encode(navJson.encodeToString(PlayRequest.serializer(), req))}")
@@ -235,6 +236,8 @@ fun FavTvApp() {
     LaunchedEffect(unlocked) { RemoteBus.locked.value = !unlocked }
     // «شغّل على التلفزيون» from the phone: kept until the shell runs it (dropped after PendingPlay.MAX_AGE_MS).
     LaunchedEffect(Unit) { RemoteBus.play.collect { PendingPlay.fromPhone(it) } }
+    // In-app VPN: reconnect on start when the user turned it on.
+    com.favlib.tv.ui.vpn.VpnAutoConnect()
 
     Box(Modifier.fillMaxSize().background(Fav.bg)) {
         CompositionLocalProvider(LocalPhotoEpoch provides photoRevision) {
@@ -333,6 +336,7 @@ private fun MainShell() {
             composable("watchSearch/{q}", arguments = listOf(navArgument("q") { type = NavType.StringType })) { e ->
                 WatchSearchScreen(e.arguments?.getString("q").orEmpty().trim(), nav)
             }
+            composable("vpn") { com.favlib.tv.ui.vpn.VpnScreen(nav) }
             composable("sites/{q}", arguments = listOf(navArgument("q") { type = NavType.StringType })) { e ->
                 val raw = e.arguments?.getString("q").orEmpty()
                 val q = remember(raw) { runCatching { navJson.decodeFromString(com.favlib.tv.sites.SiteQuery.serializer(), raw) }.getOrNull() }

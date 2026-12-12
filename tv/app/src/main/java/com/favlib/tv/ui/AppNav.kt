@@ -22,4 +22,6 @@ interface AppNav {
     fun sites(q: com.favlib.tv.sites.SiteQuery)
     /** Open a site page in the remote-driven web player. */
     fun web(url: String, title: String = "")
+    /** In-app VPN settings. */
+    fun vpn()
 }
