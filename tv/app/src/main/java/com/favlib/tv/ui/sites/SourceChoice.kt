@@ -1,0 +1,70 @@
+package com.favlib.tv.ui.sites
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.favlib.tv.sites.SiteQuery
+import com.favlib.tv.sites.Sites
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.tryFocus
+import com.favlib.tv.ui.theme.Fav
+import kotlinx.coroutines.delay
+
+/**
+ * Asked every time a work is played: Real-Debrid / add-ons, or the video sites.
+ * The option picked last time has the focus, so OK twice repeats the usual choice.
+ */
+@Composable
+fun SourceChoiceDialog(
+    title: String,
+    rdLabel: String = "ريل ديبريد والإضافات",
+    rdSub: String? = null,
+    onRd: () -> Unit,
+    onSites: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val rdFocus = remember { FocusRequester() }
+    val sitesFocus = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.width(520.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("من وين تبغى تشغّل؟", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
+            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 2)
+            Spacer(Modifier.height(6.dp))
+            FavButton(rdLabel, { Sites.lastChoice = "rd"; onRd() }, Modifier.width(420.dp).focusRequester(rdFocus),
+                icon = Icons.Filled.Bolt, primary = true, sub = rdSub)
+            FavButton("من المواقع", { Sites.lastChoice = "sites"; onSites() }, Modifier.width(420.dp).focusRequester(sitesFocus),
+                icon = Icons.Filled.Language, sub = "Eporner · Pornhub · SpankBang · HQporner…")
+        }
+    }
+    LaunchedEffect(Unit) {
+        delay(60)
+        if (Sites.lastChoice == "sites") sitesFocus.tryFocus() else rdFocus.tryFocus()
+    }
+}
+
+/** Builds the site query for a library work. */
+fun siteQueryFor(title: String, performers: List<String>, studio: String, durSec: Int) =
+    SiteQuery(title = title, performers = performers, studio = studio, durSec = durSec)

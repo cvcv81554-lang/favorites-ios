@@ -1,0 +1,206 @@
+package com.favlib.tv.ui.sites
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.favlib.tv.sites.Match
+import com.favlib.tv.sites.SiteHit
+import com.favlib.tv.sites.SiteQuery
+import com.favlib.tv.sites.Sites
+import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.components.CardShape
+import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.EmptyState
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.FavChip
+import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.Fmt
+import com.favlib.tv.ui.components.ScreenTitle
+import com.favlib.tv.ui.components.focusKey
+import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.tryFocus
+import com.favlib.tv.ui.theme.Fav
+import kotlinx.coroutines.delay
+
+/** «من المواقع»: results for one work from every enabled site, best match first. */
+@Composable
+fun SitesScreen(nav: AppNav, q: SiteQuery) {
+    val ctx = LocalContext.current
+    remember { Sites.init(ctx); true }
+    val enabled by Sites.enabled.collectAsState()
+    var round by remember { mutableIntStateOf(0) }
+    var hits by remember(q) { mutableStateOf<List<SiteHit>?>(null) }
+    val perSite = remember(q) { mutableStateMapOf<String, Int>() }
+    val mem = rememberFocusMemory()
+    val first = remember { FocusRequester() }
+    val chipsFocus = remember { FocusRequester() }
+
+    LaunchedEffect(q, enabled, round) {
+        hits = null
+        perSite.clear()
+        hits = Sites.searchAll(q) { id, n -> perSite[id] = n }
+    }
+    LaunchedEffect(hits) {
+        val h = hits ?: return@LaunchedEffect
+        delay(120)
+        if (!mem.restore()) { if (h.isNotEmpty()) first.tryFocus() else chipsFocus.tryFocus() }
+    }
+
+    val active = Sites.all.filter { it.id in enabled }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(Dims.card16x9),
+        modifier = Modifier.fillMaxSize().background(Fav.bg),
+        contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, bottom = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(Dims.gap),
+        verticalArrangement = Arrangement.spacedBy(Dims.gap),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                ScreenTitle("من المواقع", Modifier.padding(start = 0.dp), subtitle = q.text())
+                Spacer(Modifier.height(14.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                    items(Sites.all, key = { it.id }) { s ->
+                        val on = s.id in enabled
+                        val n = perSite[s.id]
+                        val label = when {
+                            !on -> s.name
+                            n == null && hits == null -> "${s.name} …"
+                            n != null -> "${s.name} · $n"
+                            else -> s.name
+                        }
+                        FavChip(
+                            label, selected = on, onClick = { Sites.setEnabled(s.id, !on) },
+                            modifier = (if (s == Sites.all.first()) Modifier.focusRequester(chipsFocus) else Modifier).focusKey(mem, "site:${s.id}"),
+                            icon = if (s.official) Icons.Filled.Verified else null,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                val status = when {
+                    active.isEmpty() -> "فعّل موقع واحد على الأقل"
+                    hits == null -> "أدوّر في ${Fmt.count(active.size.toLong(), "موقع واحد", "موقعين", "مواقع", "موقع")}…"
+                    else -> "${hits!!.size} نتيجة · الأقرب للعمل أول"
+                }
+                Text(status, style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+        val list = hits
+        if (list != null && list.isEmpty() && active.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    EmptyState(
+                        Icons.Filled.SearchOff, "ما لقيت شي",
+                        "يمكن المواقع حاجبة البحث الآلي أو الاسم مكتوب بطريقة ثانية. افتح بحث أي موقع وتصفّحه بنفسك.",
+                        actionLabel = "جرّب مرة ثانية", onAction = { round++ },
+                    )
+                }
+            }
+        }
+        if (list != null) {
+            items(list, key = { it.page }) { h ->
+                HitCard(h, { nav.web(h.page, h.title) }, (if (h == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "hit:${h.page}"))
+            }
+            // Manual fallback: open each site's own search page in the browser mode.
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(top = 18.dp)) {
+                    Text("تصفّح بنفسك", style = MaterialTheme.typography.titleMedium, color = Fav.text)
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                        items(active, key = { "open:" + it.id }) { s ->
+                            val url = remember(s, q) { s.browseUrl(q.text()) }
+                            FavButton(s.name, { nav.web(url, "بحث ${s.name}") }, Modifier.focusKey(mem, "open:${s.id}"), icon = Icons.Filled.Language)
+                        }
+                        item(key = "refresh") { FavButton("حدّث", { round++ }, icon = Icons.Filled.Refresh) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier) {
+    val w = Dims.card16x9
+    val ht = w * 0.5625f
+    Card(
+        onClick = onClick,
+        modifier = modifier.width(w),
+        shape = CardDefaults.shape(CardShape),
+        colors = CardDefaults.colors(containerColor = Fav.surface, contentColor = Fav.text, focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text),
+        scale = CardDefaults.scale(focusedScale = 1.05f),
+        border = CardDefaults.border(focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = CardShape)),
+    ) {
+        Box {
+            FavImage(h.thumb, w, ht, Modifier.size(w, ht))
+            Text(
+                h.site.name, style = MaterialTheme.typography.labelMedium, color = Color.White,
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+            if (h.durSec > 0) {
+                Text(
+                    Fmt.duration(h.durSec), style = MaterialTheme.typography.labelMedium, color = Fav.text,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
+        }
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+            Text(h.title.ifEmpty { "بدون عنوان" }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val label = Match.label(h.score)
+            if (label.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Verified, null, tint = Fav.gold, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = Fav.gold)
+                }
+            }
+        }
+    }
+}

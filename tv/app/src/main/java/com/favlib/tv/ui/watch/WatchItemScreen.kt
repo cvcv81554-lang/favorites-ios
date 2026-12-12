@@ -163,6 +163,19 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
+    var choose by remember { mutableStateOf<Double?>(null) }
+    choose?.let { at ->
+        com.favlib.tv.ui.sites.SourceChoiceDialog(
+            title = item.title,
+            onRd = { choose = null; WatchCache.put(item); nav.play(PlayRequest(itemKey = item.key, startAt = at)) },
+            onSites = {
+                choose = null
+                nav.sites(com.favlib.tv.ui.sites.siteQueryFor(item.title.ifEmpty { work?.t.orEmpty() }, names.map { it.name }, item.studio.ifEmpty { work?.s.orEmpty() }, work?.du ?: 0))
+            },
+            onDismiss = { choose = null },
+        )
+    }
+
     fun play(startAt: Double, streamId: String? = null) {
         WatchCache.put(item)
         nav.play(PlayRequest(itemKey = item.key, startAt = startAt, streamId = streamId))
@@ -221,7 +234,7 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                             best?.let { qualityLabel(it).ifEmpty { null } },
                         ).joinToString(" · ").ifEmpty { null }
                         FavButton(
-                            label, { play(if (resumable && pr != null) pr.pos else -1.0) },
+                            label, { choose = if (resumable && pr != null) pr.pos else -1.0 },
                             modifier = Modifier.focusRequester(playFocus),
                             icon = if (instant) Icons.Filled.Bolt else Icons.Filled.PlayArrow,
                             primary = true, enabled = canStart || instant, sub = sub,

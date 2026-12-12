@@ -18,4 +18,8 @@ interface AppNav {
     fun watchItem(itemKey: String)
     fun watchSearch(query: String)
     fun play(req: PlayRequest)
+    /** «من المواقع»: search the video sites for a work. */
+    fun sites(q: com.favlib.tv.sites.SiteQuery)
+    /** Open a site page in the remote-driven web player. */
+    fun web(url: String, title: String = "")
 }

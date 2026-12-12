@@ -101,6 +101,7 @@ fun WorkScreen(key: String, nav: AppNav) {
     val firstFocus = remember { FocusRequester() }
     var play by remember { mutableStateOf<PlayState>(PlayState.Idle) }
     var rating by remember { mutableStateOf(false) }
+    var choose by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     InitialFocus(mem, firstFocus)
 
@@ -163,7 +164,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                         if (!upcoming) {
                             FavButton(
                                 if (play == PlayState.Searching) "يدوّر…" else "شغّل",
-                                { startPlay(w) },
+                                { if (play is PlayState.Searching) Unit else choose = true },
                                 Modifier.focusRequester(firstFocus).focusKey(mem, "play"),
                                 icon = Icons.Filled.PlayArrow, primary = true,
                             )
@@ -220,6 +221,17 @@ fun WorkScreen(key: String, nav: AppNav) {
         }
     }
 
+    if (choose) {
+        com.favlib.tv.ui.sites.SourceChoiceDialog(
+            title = w.t,
+            onRd = { choose = false; startPlay(w) },
+            onSites = {
+                choose = false
+                nav.sites(com.favlib.tv.ui.sites.siteQueryFor(w.t, cast.map { it.name }, w.s, w.du))
+            },
+            onDismiss = { choose = false },
+        )
+    }
     if (rating) {
         StarPickerDialog(
             title = "تقييمك للعمل",

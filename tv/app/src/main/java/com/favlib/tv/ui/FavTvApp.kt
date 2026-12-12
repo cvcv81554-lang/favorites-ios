@@ -167,6 +167,9 @@ class FavNav(private val nc: NavHostController) : AppNav {
     override fun work(key: String) = nc.navigate("work/${enc(key)}")
     override fun watchItem(itemKey: String) = nc.navigate("watchItem/${enc(itemKey)}")
     override fun watchSearch(query: String) = nc.navigate("watchSearch/${enc(query)}")
+    override fun sites(q: com.favlib.tv.sites.SiteQuery) =
+        nc.navigate("sites/${Uri.encode(navJson.encodeToString(com.favlib.tv.sites.SiteQuery.serializer(), q))}")
+    override fun web(url: String, title: String) = nc.navigate("web/${enc(url)}/${enc(title)}")
     override fun play(req: PlayRequest) =
         nc.navigate("player/${Uri.encode(navJson.encodeToString(PlayRequest.serializer(), req))}")
 
@@ -329,6 +332,20 @@ private fun MainShell() {
             }
             composable("watchSearch/{q}", arguments = listOf(navArgument("q") { type = NavType.StringType })) { e ->
                 WatchSearchScreen(e.arguments?.getString("q").orEmpty().trim(), nav)
+            }
+            composable("sites/{q}", arguments = listOf(navArgument("q") { type = NavType.StringType })) { e ->
+                val raw = e.arguments?.getString("q").orEmpty()
+                val q = remember(raw) { runCatching { navJson.decodeFromString(com.favlib.tv.sites.SiteQuery.serializer(), raw) }.getOrNull() }
+                if (q != null) com.favlib.tv.ui.sites.SitesScreen(nav, q)
+            }
+            composable(
+                "web/{url}/{title}",
+                arguments = listOf(navArgument("url") { type = NavType.StringType }, navArgument("title") { type = NavType.StringType }),
+            ) { e ->
+                val url = e.arguments?.getString("url").orEmpty().trim()
+                if (url.startsWith("https://") || url.startsWith("http://")) {
+                    com.favlib.tv.ui.sites.WebPlayerScreen(nav, url, e.arguments?.getString("title").orEmpty().trim())
+                }
             }
             composable("player/{req}", arguments = listOf(navArgument("req") { type = NavType.StringType })) { e ->
                 val raw = e.arguments?.getString("req").orEmpty()
