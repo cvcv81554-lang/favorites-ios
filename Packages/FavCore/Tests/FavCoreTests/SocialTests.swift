@@ -143,7 +143,7 @@ final class SocialTests: XCTestCase {
         let c = Candidate(source: "stash", id: "c", name: "Janet Doel")
         XCTAssertEqual(pickByName(p, [a, b, c])?.id, "a", "الميلاد يحسم بين المتشابهين")
         XCTAssertNil(pickByName(p, [b, c]), "ميلاد متعارض ⇒ لا مطابقة")
-        let q = Performer(["birth": "1990-01-01", "id": "2", "name": "Jane Doe"])
+        let q = Performer(["id": "2", "name": "Jane Doe"])
         XCTAssertNil(pickByName(q, [a, b]), "اسمان متطابقان بلا ميلاد للتمييز ⇒ لا تخمين")
     }
 
