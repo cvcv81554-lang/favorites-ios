@@ -406,7 +406,7 @@ struct ReelsView: View {
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
                         ForEach(st.visible) { r in
-                            ReelPage(reel: r, active: cur == r.id, muted: muted, speed: speed, clean: clean, st: st,
+                            ReelPage(reel: r, active: cur == r.id && full == nil && menuFor == nil, muted: muted, speed: speed, clean: clean, st: st,
                                      onEnd: { if st.cfg.auto { next(after: r) } }, onMenu: { menuFor = r }, onFull: { full = r },
                                      onFocus: { k, v, l in focus = (k, v, l); Task { await rebuild() } },
                                      onFail: { skipFailed(r) }, onAccount: { id, t in grid = SocialGridTarget(id: id, title: t) },
@@ -682,8 +682,8 @@ struct ReelPage: View {
                     .frame(height: 2.5).background(.white.opacity(0.15)).padding(.bottom, 34) }.allowsHitTesting(false)
             }
         }
-        .onChange(of: active) { _, a in a ? activate() : deactivate() }
-        .onAppear { prepare(); if active { activate() } }
+        .onChange(of: active) { _, a in if a { prepare(); activate() } else { deactivate(); teardown() } }
+        .onAppear { if active { prepare(); activate() } }
         .onDisappear { deactivate(); teardown() }
         .onChange(of: muted) { _, m in player?.isMuted = m }
         .onChange(of: speed) { _, s in if active && !paused { player?.rate = s } }
@@ -765,7 +765,7 @@ struct ReelPage: View {
     func prepare() {
         guard player == nil, preparing == nil, !g.key.hasPrefix("emb:") else { return }
         preparing = Task { @MainActor in
-            defer { preparing = nil }
+            defer { if !Task.isCancelled { preparing = nil } }
             let src = st.playURL(reel)
             var url = URL(string: src)
             if let c = ClipCache.cached(src) { url = c }
@@ -779,8 +779,8 @@ struct ReelPage: View {
             if reel.start > 0 { await p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
             if Task.isCancelled { p.replaceCurrentItem(with: nil); return }   // الصفحة اختفت قبل الجاهزية
             observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { t in tick(t, p) }
-            let t1 = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)); if active { p.play() } }
-            let t2 = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { n in fail((n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription ?? "") }
+            let t1 = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in guard player === p, !paused else { return }; loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)); if active { p.play() } }
+            let t2 = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { n in guard player === p else { return }; fail((n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription ?? "") }
             tokens = [t1, t2]
             player = p
             Task { await measure(item) }
@@ -794,6 +794,7 @@ struct ReelPage: View {
         return r >= 0.45 && r <= 0.66
     }
     func tick(_ t: CMTime, _ p: AVPlayer) {
+        guard player === p else { return }
         if p.currentItem?.status == .failed { fail(p.currentItem?.error?.localizedDescription ?? "") }
         if ratio == 0, let sz = p.currentItem?.presentationSize, sz.width > 0, sz.height > 0 { ratio = sz.width / sz.height }
         let total = reel.len > 0 ? Double(reel.len) : (p.currentItem?.duration.seconds ?? 0)
@@ -816,6 +817,7 @@ struct ReelPage: View {
     }
     func activate() {
         guard let p = player else { return }
+        prog = 0; failed = ""
         paused = false; watch = Date(); p.isMuted = muted; p.playImmediately(atRate: speed)
     }
     func deactivate() {
