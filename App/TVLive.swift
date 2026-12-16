@@ -204,7 +204,7 @@ struct TVClipsBuilt {
                 guard c.video.hasPrefix("https://"), !socialMuted(c, words: sc.muted) else { continue }
                 var p = owner[c.key] ?? byHandle["\(c.platform.rawValue):\(c.handle.lowercased())"]
                 if p == nil, let f = faces[c.key], let pid = f["p"]?.string { p = m.performer(pid) }
-                if p?.isMinor == true { continue }
+                guard p?.isMinor == false else { continue }
                 let whoId = p?.id ?? "soc:\(c.platform.rawValue):\(c.handle.lowercased())"
                 if hidden(c.key, whoId: whoId) || !hostUsable(hosts, c.video) { continue }
                 var t = TVClip(id: c.key, url: c.video)
@@ -267,7 +267,7 @@ struct TVClipsBuilt {
     /// مقطع «مقاطع» ⇒ مقطع التلفزيون. الإعلانات: id = «tr:<مفتاح العمل>».
     static func clip(from r: Reel, _ m: AppModel) -> TVClip? {
         let g = r.g
-        guard r.url.hasPrefix("https://"), !g.who.contains(where: \.isMinor) else { return nil }
+        guard r.url.hasPrefix("https://"), !g.who.isEmpty, g.who.allSatisfy({ m.performer($0.id) != nil }), !g.who.contains(where: \.isMinor) else { return nil }
         let key = g.key
         let isSocial = key.hasPrefix("soc:"), isStash = key.hasPrefix("stash:"), isEmbed = key.hasPrefix("emb:")
         var t = TVClip(id: (isSocial || isStash || isEmbed) ? key : "tr:\(key)", url: r.url)

@@ -401,7 +401,7 @@ private enum TVBuild {
         let ids = Set(perf.map(\.id))
         let works: [TVWorkOut] = ws.sorted { $0.key < $1.key }.compactMap { g in
             let who = g.who.map(\.id).filter { ids.contains($0) }
-            guard !who.isEmpty else { return nil }   // بوابة +18: عمل بلا ممثلة معروضة ما يطلع
+            guard !who.isEmpty, who.count == g.who.count else { return nil }   // بوابة +18: عمل بلا ممثلة معروضة ما يطلع
             var o = TVWorkOut()
             o.key = g.key; o.t = g.t; o.s = g.s; o.d = g.d; o.y = g.y; o.p = g.p; o.u = g.u; o.ds = g.ds
             o.du = g.du; o.r = g.r; o.seen = g.seen; o.wd = g.wd; o.q = g.q; o.upc = g.upc; o.fav = g.fav

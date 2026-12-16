@@ -20,9 +20,9 @@ final class ProfileTests: XCTestCase {
     }
 
     func testCoStars() {
-        let a = Performer(["id": "a", "name": "A", "works": [["t": "W1", "s": "S"], ["t": "W2", "s": "S"]]])
-        let b = Performer(["id": "b", "name": "B", "works": [["t": "W1", "s": "S"], ["t": "W2", "s": "S"]]])
-        let c = Performer(["id": "c", "name": "C", "works": [["t": "W2", "s": "S"]]])
+        let a = Performer(["birth": "1990-01-01", "id": "a", "name": "A", "works": [["t": "W1", "s": "S"], ["t": "W2", "s": "S"]]])
+        let b = Performer(["birth": "1990-01-01", "id": "b", "name": "B", "works": [["t": "W1", "s": "S"], ["t": "W2", "s": "S"]]])
+        let c = Performer(["birth": "1990-01-01", "id": "c", "name": "C", "works": [["t": "W2", "s": "S"]]])
         let r = coStarsInLibrary("a", works: groupWorks([a, b, c]))
         XCTAssertEqual(r.map(\.0.id), ["b", "c"]); XCTAssertEqual(r.map(\.1), [2, 1])
     }

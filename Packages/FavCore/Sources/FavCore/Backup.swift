@@ -80,7 +80,8 @@ public enum Backup {
         for x in raw {
             guard var m = x.object, safeId(m["id"]), let name = m["name"]?.string,
                   !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { invalid += 1; continue }
-            if minorRec(m, now: now) { minors += 1; continue }
+            // A legacy record with no date stays recoverable, but never enters the visible library.
+            if !sdAge(m["birth"], now: now).isNone && minorRec(m, now: now) { minors += 1; continue }
             var n = name.trimmingCharacters(in: .whitespacesAndNewlines)
             if n.count > 300 { n = String(n.prefix(300)) }
             m["name"] = .string(n)

@@ -4,18 +4,18 @@ import XCTest
 /// دمج المكرر بلا فقد، واكتشاف التكرار.
 final class LibraryToolsTests: XCTestCase {
     func testDuplicateGroupsByNameAliasAndId() {
-        let a = Performer(["id": "a", "name": "Ana Bell", "stashIds": ["S1"]])
-        let b = Performer(["id": "b", "name": "ana bell"])
-        let c = Performer(["id": "c", "name": "Other", "stashIds": ["S1"]])
-        let d = Performer(["id": "d", "name": "Lena", "aliases": "Ana Bell"])
-        let e = Performer(["id": "e", "name": "Solo"])
+        let a = Performer(["birth": "1990-01-01", "id": "a", "name": "Ana Bell", "stashIds": ["S1"]])
+        let b = Performer(["birth": "1990-01-01", "id": "b", "name": "ana bell"])
+        let c = Performer(["birth": "1990-01-01", "id": "c", "name": "Other", "stashIds": ["S1"]])
+        let d = Performer(["birth": "1990-01-01", "id": "d", "name": "Lena", "aliases": "Ana Bell"])
+        let e = Performer(["birth": "1990-01-01", "id": "e", "name": "Solo"])
         let g = duplicateGroups([a, b, c, d, e])
         XCTAssertEqual(g.count, 1)
         XCTAssertEqual(Set(g[0].map(\.id)), ["a", "b", "c", "d"])
     }
 
     func testMergeKeepsEverything() {
-        let a = Performer(["id": "a", "name": "Ana", "rating": 4, "photos": ["file:1"], "stashIds": ["S1"], "works": [["t": "W1", "s": "S"]], "notes": "mine", "lists": ["L1"]])
+        let a = Performer(["birth": "1990-01-01", "id": "a", "name": "Ana", "rating": 4, "photos": ["file:1"], "stashIds": ["S1"], "works": [["t": "W1", "s": "S"]], "notes": "mine", "lists": ["L1"]])
         let b = Performer(["id": "b", "name": "Ana B", "rating": 4.5, "fav": true, "country": "US", "photos": ["file:2", "file:1"], "pdbIds": ["T1"],
                            "works": [["t": "W2", "s": "S"], ["t": "w1", "s": "S"]], "notes": "other", "lists": ["L2"], "birth": "1995-01-01"])
         let m = mergePerformers(a, b)!

@@ -3,9 +3,9 @@ import XCTest
 
 final class SectionsTests: XCTestCase {
     func testPairings() {
-        let a = Performer(["id": "a", "name": "A", "fav": true, "works": [["t": "W1", "s": "S", "r": 5, "w": 1], ["t": "W2", "s": "S", "r": 3]]])
-        let b = Performer(["id": "b", "name": "B", "works": [["t": "W1", "s": "S"], ["t": "W2", "s": "S"]]])
-        let c = Performer(["id": "c", "name": "C", "works": [["t": "W2", "s": "S"]]])
+        let a = Performer(["birth": "1990-01-01", "id": "a", "name": "A", "fav": true, "works": [["t": "W1", "s": "S", "r": 5, "w": 1], ["t": "W2", "s": "S", "r": 3]]])
+        let b = Performer(["birth": "1990-01-01", "id": "b", "name": "B", "works": [["t": "W1", "s": "S"], ["t": "W2", "s": "S"]]])
+        let c = Performer(["birth": "1990-01-01", "id": "c", "name": "C", "works": [["t": "W2", "s": "S"]]])
         let p = pairings(groupWorks([a, b, c]))
         XCTAssertEqual(p.first?.count, 2)
         XCTAssertEqual(Set([p.first!.a.id, p.first!.b.id]), ["a", "b"])
@@ -24,9 +24,9 @@ final class SectionsTests: XCTestCase {
     }
 
     func testCountriesAndCohorts() {
-        let a = Performer(["id": "a", "name": "A", "country": "us", "cs": "2019"])
-        let b = Performer(["id": "b", "name": "B", "country": "US"])
-        let c = Performer(["id": "c", "name": "C", "country": "BR"])
+        let a = Performer(["birth": "1990-01-01", "id": "a", "name": "A", "country": "us", "cs": "2019"])
+        let b = Performer(["birth": "1990-01-01", "id": "b", "name": "B", "country": "US"])
+        let c = Performer(["birth": "1990-01-01", "id": "c", "name": "C", "country": "BR"])
         XCTAssertEqual(byCountry([a, b, c]).first?.code, "US")
         let co = cohorts([a, b, c], feats: ["b": ["career_start_year": .n(2021)]])
         XCTAssertEqual(co.map { $0.year }, [2021, 2019])

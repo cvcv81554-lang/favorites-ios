@@ -143,7 +143,7 @@ object ClipFeed {
 
     /** Playable and allowed: https, not a Japanese source, no performer under 18 (today or at the clip's date). */
     fun allowed(c: Clip, byId: Map<String, Performer>, today: LocalDate): Boolean {
-        if (!isHttps(c.url)) return false
+        if (c.who.isEmpty() || !isHttps(c.url)) return false
         if (isJapaneseSource(c)) return false
         val clipDay = parseDate(c.date)
         for (id in c.who) {

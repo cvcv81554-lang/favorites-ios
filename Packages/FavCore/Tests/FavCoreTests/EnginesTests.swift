@@ -72,7 +72,7 @@ final class EnginesTests: XCTestCase {
     }
 
     func testReelsRankingDiversityAndSignals() {
-        let ps = (0..<5).map { Performer(["id": .string("p\($0)"), "name": .string("P\($0)"), "fav": true]) }
+        let ps = (0..<5).map { Performer(["id": .string("p\($0)"), "name": .string("P\($0)"), "fav": true, "birth": "1990"]) }
         var groups: [FavCore.WorkGroup] = []
         for (i, p) in ps.enumerated() { for j in 0..<4 { var g = FavCore.WorkGroup(key: "w\(i)-\(j)"); g.t = "W\(i)-\(j)"; g.s = "S\(i)"; g.tr = "https://cdn.test/\(i)-\(j).mp4"; g.who = [p]; groups.append(g) } }
         let f = rankReels(groups, buildWorkTaste(groups), ReelSignals(), seed: 3)

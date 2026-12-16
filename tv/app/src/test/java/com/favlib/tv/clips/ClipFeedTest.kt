@@ -163,6 +163,7 @@ class ClipFeedTest {
     fun allowedChecksEveryPerformer() {
         val byId = performers.associateBy { it.id }
         assertFalse(ClipFeed.allowed(Clip(id = "g", url = "https://a.example.com/g.mp4", who = listOf("fav", "teen")), byId, today))
-        assertTrue(ClipFeed.allowed(Clip(id = "u", url = "https://a.example.com/u.mp4", who = listOf("unknown")), byId, today))
+        assertFalse(ClipFeed.allowed(Clip(id = "empty", url = "https://a.example.com/e.mp4"), byId, today))
+        assertFalse(ClipFeed.allowed(Clip(id = "u", url = "https://a.example.com/u.mp4", who = listOf("unknown")), byId, today))
     }
 }
