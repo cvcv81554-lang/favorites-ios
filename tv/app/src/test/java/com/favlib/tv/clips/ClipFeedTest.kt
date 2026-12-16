@@ -75,7 +75,7 @@ class ClipFeedTest {
     fun unreadableBirthBlocksLikeTheLibraryGate() {
         assertTrue(ClipFeed.isMinorOn(Performer(id = "x", name = "X", birth = "unknown"), today))
         assertTrue(ClipFeed.isMinorOn(Performer(id = "y", name = "Y", birth = "1990-13-40"), today))
-        assertFalse(ClipFeed.isMinorOn(Performer(id = "z", name = "Z", birth = ""), today))
+        assertTrue(ClipFeed.isMinorOn(Performer(id = "z", name = "Z", birth = ""), today))
         assertFalse(ClipFeed.isMinorOn(Performer(id = "w", name = "W", birth = "1990"), today))
     }
 
@@ -163,6 +163,7 @@ class ClipFeedTest {
     fun allowedChecksEveryPerformer() {
         val byId = performers.associateBy { it.id }
         assertFalse(ClipFeed.allowed(Clip(id = "g", url = "https://a.example.com/g.mp4", who = listOf("fav", "teen")), byId, today))
-        assertTrue(ClipFeed.allowed(Clip(id = "u", url = "https://a.example.com/u.mp4", who = listOf("unknown")), byId, today))
+        assertFalse(ClipFeed.allowed(Clip(id = "empty", url = "https://a.example.com/e.mp4"), byId, today))
+        assertFalse(ClipFeed.allowed(Clip(id = "u", url = "https://a.example.com/u.mp4", who = listOf("unknown")), byId, today))
     }
 }

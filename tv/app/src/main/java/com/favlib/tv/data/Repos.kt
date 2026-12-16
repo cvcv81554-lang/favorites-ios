@@ -78,6 +78,7 @@ interface ClipRepo {
  */
 object RemoteBus {
     val changed = kotlinx.coroutines.flow.MutableStateFlow(System.currentTimeMillis())
+    val controls = kotlinx.coroutines.flow.MutableSharedFlow<RemotePlay>(extraBufferCapacity = 4)
     val play = kotlinx.coroutines.flow.MutableSharedFlow<RemotePlay>(extraBufferCapacity = 4)
     val nowPlaying = kotlinx.coroutines.flow.MutableStateFlow<NowPlaying?>(null)
     val locked = kotlinx.coroutines.flow.MutableStateFlow(false)

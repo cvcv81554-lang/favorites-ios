@@ -88,9 +88,18 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
     fun pendingCount(): Int = synchronized(lock) { pending.size }
 
     /** A new full snapshot from the phone: replace, then re-apply still-pending edits on top. */
+    private fun verified(s: LibrarySnapshot): LibrarySnapshot {
+        val today = java.time.LocalDate.now()
+        val people = s.performers.filterNot { com.favlib.tv.watch.isMinorBirth(it.birth, today) }
+        val allowed = people.mapTo(HashSet()) { it.id }
+        val works = s.works.filter { w -> w.who.isNotEmpty() && w.who.all { it in allowed } }
+        return if (people.size == s.performers.size && works.size == s.works.size) s
+            else s.copy(performers = people, works = works)
+    }
+
     fun replaceSnapshot(s: LibrarySnapshot) {
         synchronized(lock) {
-            _snapshot.value = EditLogic.applyAll(s, pending)
+            _snapshot.value = EditLogic.applyAll(verified(s), pending)
         }
         libSaver.schedule()
     }
@@ -116,7 +125,7 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
             pending = (loadedEdits + pending).distinctBy { it.id }
             val cur = _snapshot.value
             if (loadedLib != null && cur.rev == 0L && cur.performers.isEmpty() && cur.works.isEmpty()) {
-                _snapshot.value = EditLogic.applyAll(loadedLib, pending)
+                _snapshot.value = EditLogic.applyAll(verified(loadedLib), pending)
             }
         }
         FavLog.i("library loaded: rev=${rev} pendingEdits=${pendingCount()}")

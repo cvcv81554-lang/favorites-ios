@@ -274,6 +274,7 @@ private struct TVLibraryIn: Decodable {
 }
 
 private struct TVPhotoOut: Encodable, Sendable { let ref: String; let jpeg: String }
+private struct TVPhotoReceipt: Decodable { let ok: Bool; let stored: Int }
 private struct TVPhotosOut: Encodable { let photos: [TVPhotoOut] }
 
 private struct TVPrefsOut: Encodable { let maxres: Int; let maxgb: Int; let cached: Bool; let autonext: Bool }
@@ -400,7 +401,7 @@ private enum TVBuild {
         let ids = Set(perf.map(\.id))
         let works: [TVWorkOut] = ws.sorted { $0.key < $1.key }.compactMap { g in
             let who = g.who.map(\.id).filter { ids.contains($0) }
-            guard !who.isEmpty else { return nil }   // بوابة +18: عمل بلا ممثلة معروضة ما يطلع
+            guard !who.isEmpty, who.count == g.who.count else { return nil }   // بوابة +18: عمل بلا ممثلة معروضة ما يطلع
             var o = TVWorkOut()
             o.key = g.key; o.t = g.t; o.s = g.s; o.d = g.d; o.y = g.y; o.p = g.p; o.u = g.u; o.ds = g.ds
             o.du = g.du; o.r = g.r; o.seen = g.seen; o.wd = g.wd; o.q = g.q; o.upc = g.upc; o.fav = g.fav
@@ -484,6 +485,7 @@ private enum TVBuild {
     /// سبب آخر فشل في «شغّل على التلفزيون» (نص للمستخدم)، "" إذا نجح.
     private(set) var lastPlayError = ""
     /// آخر ما وصل عن التشغيل في التلفزيون.
+    private var nowPlayingTV = ""
     private var nowPlayingRaw: TVNowPlaying?
     @ObservationIgnored private var nowPlayingAt = Date.distantPast
     /// تلفزيونات تدعم v2 (ردّت hello بـ clipsRev).
@@ -541,6 +543,12 @@ private enum TVBuild {
     private func update(_ p: TVPair) {
         if let i = pairs.firstIndex(where: { $0.id == p.id }) { pairs[i] = p } else { pairs.append(p) }
         savePairs()
+    }
+
+    func transferSummary(_ id: String) -> String {
+        _ = status.phase
+        let state = local(id)
+        return "صور باقية: \(state.missing.count) · تأكيدات بانتظار الإرسال: \(state.pendingAcks.count)"
     }
 
     private func local(_ id: String) -> TVLocal {
@@ -786,8 +794,11 @@ private enum TVBuild {
         heard(p.id)
         if let c = res.change { since[p.id] = c }
         if isV2 {
-            if res.nowPlaying != nowPlayingRaw { nowPlayingRaw = res.nowPlaying }
-            nowPlayingAt = Date()
+            if res.nowPlaying != nil || nowPlayingTV == p.id {
+                nowPlayingTV = p.id
+                if res.nowPlaying != nowPlayingRaw { nowPlayingRaw = res.nowPlaying }
+            }
+            if p.id == nowPlayingTV { nowPlayingAt = Date() }
             if let marks = res.clipMarks { TVLive.applyMarks(marks, m, social: social) }
             // الإعدادات والإضافات: الأحدث يفوز (التلفزيون يرسلها بس إذا وقته أحدث)
             if let pr = res.prefs, res.prefsUpdated > prefsStamp {
@@ -808,10 +819,11 @@ private enum TVBuild {
         // 3) تعديلات التلفزيون على المكتبة
         let skip = Set(loc.recentEdits).union(acks)
         let fresh = res.edits.filter { !$0.id.isEmpty && !skip.contains($0.id) }.sorted { $0.ts < $1.ts }
-        let changed = apply(fresh, m)
-        let doneIds = res.edits.map(\.id).filter { !$0.isEmpty && !acks.contains($0) }
+        var saved = Set<String>()
+        let changed = apply(fresh, m, saved: &saved)
+        let doneIds = res.edits.map(\.id).filter { saved.contains($0) || loc.recentEdits.contains($0) }
         for id in doneIds where !loc.pendingAcks.contains(id) { loc.pendingAcks.append(id) }
-        loc.recentEdits = Array((loc.recentEdits + fresh.map(\.id)).suffix(400))
+        loc.recentEdits = Array((loc.recentEdits + fresh.map(\.id).filter { saved.contains($0) }).suffix(400))
         setLocal(p.id, loc)
 
         // 4) المكتبة تغيّرت بسبب التعديلات: نرسلها من جديد
@@ -838,6 +850,7 @@ private enum TVBuild {
 
     /// يرسل الصور الناقصة دفعات (20) ما دام التطبيق قدّام؛ اللي يبقى يكمل الجولة الجاية.
     private func sendPhotos(_ p: TVPair, _ ep: TVWire.Endpoint, allowed: Set<String>, _ m: AppModel) async throws {
+        var deferred: [String] = []
         var queue = local(p.id).missing.filter { allowed.contains($0) }
         guard !queue.isEmpty else { return }
         let dir = m.store.photosDir
@@ -848,13 +861,18 @@ private enum TVBuild {
             let batch = Array(queue.prefix(20))
             status.message = "يرسل الصور (\(status.photosDone)/\(status.photosTotal))…"
             let items = await Task.detached(priority: .utility) { TVBuild.photos(batch, dir: dir) }.value
+            var accepted = Set<String>()
             if !items.isEmpty {
                 guard let body = try? JSONEncoder().encode(TVPhotosOut(photos: items)) else { break }
-                _ = try await TVWire.post(p, ep, "/v1/photos", body, timeout: 60)
+                let data = try await TVWire.post(p, ep, "/v1/photos", body, timeout: 60)
+                let receipt = try JSONDecoder().decode(TVPhotoReceipt.self, from: data)
+                // v1 returns a count only. Retry a partial batch on the next round.
+                if receipt.ok && receipt.stored == items.count { accepted = Set(items.map(\.ref)) }
             }
+            deferred.append(contentsOf: batch.filter { !accepted.contains($0) })
             queue.removeFirst(batch.count)
-            status.photosDone += batch.count
-            var loc = local(p.id); loc.missing = queue; setLocal(p.id, loc)
+            status.photosDone += accepted.count
+            var loc = local(p.id); loc.missing = queue + deferred; setLocal(p.id, loc)
         }
     }
 
@@ -1079,9 +1097,18 @@ private enum TVBuild {
         return await sendPlay(TVPlayOut(kind: "clip", clip: clip, startAt: r.start > 0 ? Double(r.start) : -1))
     }
 
-    private func sendPlay(_ out: TVPlayOut) async -> Bool {
+    func controlCurrent(_ key: String, play: Bool) async -> Bool {
+        guard let target = pairs.first(where: { $0.id == nowPlayingTV }), tvNowPlaying?.item.key == key else {
+            lastPlayError = "تغيّر التشغيل، زامن وجرّب مرة ثانية"
+            return false
+        }
+        let command = TVPlayOut(kind: play ? "resumeCurrent" : "pauseCurrent", workKey: key)
+        return await sendPlay(command, target: target)
+    }
+
+    private func sendPlay(_ out: TVPlayOut, target: TVPair? = nil) async -> Bool {
         lastPlayError = ""
-        guard !DemoData.enabled, let p = livePair(v2Only: true), let body = try? JSONEncoder().encode(out) else {
+        guard !DemoData.enabled, let p = target ?? livePair(v2Only: true), let body = try? JSONEncoder().encode(out) else {
             lastPlayError = Self.openTVMessage
             return false
         }
@@ -1128,7 +1155,7 @@ private enum TVBuild {
     // MARK: تعديلات التلفزيون
 
     /// نفس منطق التعديل السريع (applyToGroup + save) بلا تراجع ولا اهتزاز ولا رسالة. يرجع true إذا تغيّرت المكتبة.
-    private func apply(_ edits: [TVEdit], _ m: AppModel) -> Bool {
+    private func apply(_ edits: [TVEdit], _ m: AppModel, saved: inout Set<String>) -> Bool {
         var changed = false
         for e in edits {
             switch e.kind {
@@ -1139,7 +1166,7 @@ private enum TVBuild {
                 let seen = flag("seen"), q = flag("q")
                 let r = set["r"]?.number.map { Int(max(0, min(5, $0.rounded()))) }
                 guard seen != nil || q != nil || r != nil else { continue }
-                let today = todayStr()
+                let today = todayStr(e.ts > 0 ? Date(timeIntervalSince1970: Double(e.ts) / 1000) : Date())
                 let lib = Dictionary(m.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 let out = applyToGroup(g, in: lib) { w in
                     if let seen {
@@ -1148,7 +1175,7 @@ private enum TVBuild {
                     if let q { w["q"] = q ? .int(1) : nil }
                     if let r { w["r"] = r > 0 ? .int(Int64(r)) : nil }
                 }
-                if !out.isEmpty, m.save(out) { changed = true }
+                if !out.isEmpty, m.save(out) { saved.insert(e.id); changed = true }
             case "performer":
                 guard let p = m.performer(e.key) else { continue }
                 var ch: JSONObject = [:]
@@ -1158,7 +1185,7 @@ private enum TVBuild {
                     ch["rating"] = x > 0 ? .double(x) : .null
                 }
                 guard !ch.isEmpty else { continue }
-                if m.save(p.with(ch)) { changed = true }
+                if m.save(p.with(ch)) { saved.insert(e.id); changed = true }
             default:
                 continue
             }

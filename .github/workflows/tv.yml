@@ -2,7 +2,7 @@ name: TV
 # يبني «المفضلة TV» (أندرويد TV) ويختبر منطقه. فرع main ينشر APK موقّع في Release ثابت «tv-latest».
 on:
   push:
-    branches: [main, 'work/**']
+    branches: [main, 'work/**', 'codex/**']
     paths: ['tv/**', '.github/workflows/tv.yml']
   workflow_dispatch:
 
@@ -35,7 +35,9 @@ jobs:
           fi
       - name: Unit tests
         working-directory: tv
-        run: gradle --no-daemon testReleaseUnitTest 2>&1 | tee ../tv-test.log
+        run: |
+          set -o pipefail
+          gradle --no-daemon testReleaseUnitTest 2>&1 | tee ../tv-test.log
       - name: Build APK
         working-directory: tv
         env:

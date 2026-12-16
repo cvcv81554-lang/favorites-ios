@@ -17,7 +17,7 @@ final class RecommendTests: XCTestCase {
 
     func testGraphGivesSuggestionsWithoutAttributes() {
         // بلا أي بيانات صفات (ملف ذوق غير كافٍ) — قبل هذا كانت النتيجة صفرًا
-        let fav = Performer(["id": .string("me1"), "name": .string("مفضلة"), "fav": .bool(true), "rating": .double(5), "stashIds": .array([.string("s1")])])
+        let fav = Performer(["birth": "1990-01-01", "id": .string("me1"), "name": .string("مفضلة"), "fav": .bool(true), "rating": .double(5), "stashIds": .array([.string("s1")])])
         var linked = RecCand(id: "c1", name: "مرتبطة", birth: "1995-01-01")
         linked.withSeeds = ["s1"]
         let loose = RecCand(id: "c2", name: "بعيدة", birth: "1995-01-01")
@@ -28,7 +28,7 @@ final class RecommendTests: XCTestCase {
     }
 
     func testHybridNeverIncludesMinorsOrLibrary() {
-        let fav = Performer(["id": .string("me1"), "name": .string("مفضلة"), "fav": .bool(true), "stashIds": .array([.string("s1")])])
+        let fav = Performer(["birth": "1990-01-01", "id": .string("me1"), "name": .string("مفضلة"), "fav": .bool(true), "stashIds": .array([.string("s1")])])
         var minor = RecCand(id: "m", name: "قاصر", birth: "2015-01-01"); minor.withSeeds = ["s1"]
         var dup = RecCand(id: "s1", name: "مفضلة", birth: "1995-01-01"); dup.withSeeds = ["s1"]
         let out = hybridRecommend(pool: [minor, dup], lib: [fav], works: [], feats: [:], profile: buildProfile([]))

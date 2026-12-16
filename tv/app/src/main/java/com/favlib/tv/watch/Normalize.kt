@@ -21,13 +21,14 @@ private val AGE_RE = Regex("^(\\d{4})(?:-(\\d{1,2}))?(?:-(\\d{1,2}))?(?:$|[T\\s]
 
 /**
  * 18+ gate (iOS `minorRec`): true when the birth date says under 18 or cannot be understood.
- * No date = not a minor here. Partial dates use the worst case (year only = 31 Dec).
+ * Missing dates are blocked. Partial dates use the worst case (year only = 31 Dec).
  */
 fun isMinorBirth(birth: String, today: LocalDate = LocalDate.now()): Boolean {
     val s = birth.trim()
-    if (s.isEmpty()) return false
+    if (s.isEmpty()) return true
     val m = AGE_RE.find(s) ?: return true
     val y = m.groupValues[1].toIntOrNull() ?: return true
+    if (y < 1) return true
     val mo = m.groups[2]?.value?.toIntOrNull() ?: 12
     if (mo < 1 || mo > 12) return true
     val last = try { YearMonth.of(y, mo).lengthOfMonth() } catch (e: Exception) { return true }

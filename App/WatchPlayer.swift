@@ -193,7 +193,7 @@ struct PlayerView: View {
         if !playedOK, !checking, !allFailed, item.watch != nil, c.failed || c.stalled || c.looksLikePlaceholder { failover(placeholder: c.looksLikePlaceholder) }
         if allFailed, retryIn > 0 { retryIn -= 1; if retryIn == 0 { Task { await refetch() } } }
         checkFinish()
-        if let s = sleepAt, Date() >= s { sleepAt = nil; c.pause(); show("مؤقت النوم: وقّفت التشغيل") }
+        if let s = sleepAt, Date() >= s { sleepAt = nil; countdown = 0; stopAtEnd = true; c.pause(); show("مؤقت النوم: وقّفت التشغيل") }
         if rating, countdown > 0 { countdown -= 1; if countdown == 0, let next { Task { await playNext(next) } } }
     }
 
@@ -453,8 +453,8 @@ struct PlayerView: View {
                 Menu {
                     Section("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }
                     Section("مؤقت النوم") {
-                        ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
-                        Button("نهاية هذا العمل") { stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
+                        ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { stopAtEnd = false; sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
+                        Button("نهاية هذا العمل") { sleepAt = nil; stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
                         if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
                     }
                     if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } }

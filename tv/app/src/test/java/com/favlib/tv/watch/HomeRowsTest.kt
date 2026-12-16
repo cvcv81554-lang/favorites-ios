@@ -19,10 +19,10 @@ class HomeRowsTest {
 
     private val performers = listOf(
         Performer(id = "ava", name = "Ava Stone", fav = true, rating = 5.0, birth = "1995-01-01"),
-        Performer(id = "bea", name = "Bea Moon", fav = true, rating = 4.5),
-        Performer(id = "cora", name = "Cora Lake", rating = 4.0),
+        Performer(birth = "1990-01-01", id = "bea", name = "Bea Moon", fav = true, rating = 4.5),
+        Performer(birth = "1990-01-01", id = "cora", name = "Cora Lake", rating = 4.0),
         Performer(id = "kid", name = "Too Young", fav = true, birth = "2015-01-01"),
-        Performer(id = "dee", name = "Dee Plain", rating = 2.0),
+        Performer(birth = "1990-01-01", id = "dee", name = "Dee Plain", rating = 2.0),
     )
 
     private fun w(key: String, date: String, vararg who: String, s: String = "", seen: Boolean = false, r: Int = 0, tg: List<String> = emptyList(), q: Boolean = false) =
@@ -104,7 +104,7 @@ class HomeRowsTest {
 
     @Test
     fun performerRowsRotateAndCategoryFilterWorks() {
-        val many = (1..10).map { Performer(id = "p$it", name = "P $it", fav = true, rating = 5.0 - it * 0.1) }
+        val many = (1..10).map { Performer(birth = "1990-01-01", id = "p$it", name = "P $it", fav = true, rating = 5.0 - it * 0.1) }
         val lib = LibrarySnapshot(performers = many)
         val v0 = HomeRows.plan(HomeInput(lib, emptyMap(), today, 0)).filterIsInstance<HomeRowSpec.PerformerRow>()
         val v1 = HomeRows.plan(HomeInput(lib, emptyMap(), today, 1)).filterIsInstance<HomeRowSpec.PerformerRow>()

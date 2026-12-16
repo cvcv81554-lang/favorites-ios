@@ -306,10 +306,8 @@ final class ReelsState {
             if p == nil, let f = faces[c.key], let pid = f["p"]?.string, let hit = m.performer(pid) {
                 p = hit; faceTagged[c.key] = Int(((f["s"]?.number ?? 0) * 100).rounded())
             }
-            if p?.isMinor == true { continue }
+            guard let w = p, !w.isMinor else { continue }
             if savedFiles[c.key] == nil && (!hostUsable(hosts, c.video) || !qualityOk(quality, c.video, hqOnly: cfg.hqOnly)) { continue }
-            let w = p ?? Performer(["id": .string("soc:\(c.platform.rawValue):\(c.handle.lowercased())"), "name": .string(c.handle.isEmpty ? c.platform.name : c.handle),
-                                    "photos": .array(c.avatar.isEmpty ? [] : [.string(c.avatar)])])
             who[c.key] = w
             cands.append(SocialCandidate(clip: c, whoId: w.id, inLibrary: p != nil, fav: p?.fav ?? false))
         }
