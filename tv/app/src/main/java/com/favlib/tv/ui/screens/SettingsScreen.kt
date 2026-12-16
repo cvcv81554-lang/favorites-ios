@@ -76,6 +76,8 @@ private enum class PinFlow { None, Set, Change, Clear }
 fun SettingsScreen(nav: AppNav) {
     val context = LocalContext.current
     val app = context.applicationContext
+    val displayPrefs = remember { app.getSharedPreferences("display_options", 0) }
+    var light by remember { mutableStateOf(displayPrefs.getBoolean("light", false)) }
     val info by Graph.pairing.pairInfo.collectAsState()
     val paired by Graph.pairing.paired.collectAsState()
     val status by Graph.pairing.status.collectAsState()
@@ -145,6 +147,19 @@ fun SettingsScreen(nav: AppNav) {
                 )
                 Spacer(Modifier.height(8.dp))
                 FavButton("VPN للتطبيق", { nav.vpn() }, Modifier.focusKey(mem, "vpn"), icon = Icons.Filled.VpnKey)
+            }
+        }
+
+        item(key = "performance") {
+            Section("الأداء") {
+                FavButton(if (light) "الوضع الخفيف شغّال · طفه" else "شغّل الوضع الخفيف", {
+                    light = !light
+                    displayPrefs.edit().putBoolean("light", light).apply()
+                }, Modifier.focusKey(mem, "light"))
+                Text("يوقف صور الخلفية المتغيّرة في المشاهدة.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                val runtime = Runtime.getRuntime()
+                Fact("ذاكرة التطبيق وقت فتح الصفحة", "${(runtime.totalMemory() - runtime.freeMemory()) / 1048576} ميجابايت")
+                Fact("حد ذاكرة جافا", "${runtime.maxMemory() / 1048576} ميجابايت")
             }
         }
 

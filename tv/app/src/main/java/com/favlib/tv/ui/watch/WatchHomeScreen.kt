@@ -82,6 +82,7 @@ private object HomeVisits { var n = 0 }
 @Composable
 fun WatchHomeScreen(nav: AppNav) {
     val ctx = LocalContext.current
+    val light = remember { ctx.getSharedPreferences("display_options", 0).getBoolean("light", false) }
     val addons by Graph.watch.addons.collectAsState()
     val items by WatchFeed.items.collectAsState()
     val loading by WatchFeed.loading.collectAsState()
@@ -108,7 +109,7 @@ fun WatchHomeScreen(nav: AppNav) {
     val screenFocused = remember { AtomicBoolean(false) }
     RestoreFocus(mem, firstFocus, if (enabledCount > 0) searchFocus else setupFocus, preferFallback = enabledCount == 0, screenFocused)
 
-    val fresh = remember(items, history) { items.filter { !isSeen(it, history) }.take(40) }
+    val fresh = remember(items, history) { items.asSequence().filter { !isSeen(it, history) }.take(40).toList() }
     val continueCount = remember(history) { continueList(history).size }
     // row plan: computed on a background thread, cached per (library, history, day, visit)
     val today = remember { LocalDate.now() }
@@ -156,8 +157,10 @@ fun WatchHomeScreen(nav: AppNav) {
                 .background(Fav.bg)
                 .onFocusChanged { screenFocused.set(it.hasFocus) },
         ) {
-            HeroDebounce(hero)
-            HeroBackdrop(hero, Modifier.fillMaxWidth().height(250.dp))
+            if (!light) {
+                HeroDebounce(hero)
+                HeroBackdrop(hero, Modifier.fillMaxWidth().height(250.dp))
+            }
             Column(Modifier.fillMaxSize()) {
                 // one header line: «ابحث» first, the categories, «حدّث» at the far end
                 Row(

@@ -177,8 +177,21 @@ final class AppModel {
         if tasteChange { tasteRevision += 1 }
     }
     @discardableResult func save(_ p: Performer) -> Bool { save([p]) }
+    // Local recovery only. Keep the original record and photo references, never sync the bin.
+    var bin: [Performer] {
+        (store.kv("local_bin_v1")?.array ?? []).compactMap { $0.object.map { Performer($0) } }
+    }
+
+    func writeBin(_ items: [Performer]) throws {
+        try store.setKV("local_bin_v1", .array(items.map { .object($0.raw) }))
+    }
+
     func delete(_ id: String) {
-        try? store.delete(id)
+        guard let record = performer(id) else { return }
+        do {
+            try writeBin([record] + bin.filter { $0.id != id })
+            try store.delete(id)
+        } catch { toast = "ما تم الحذف، جرّب مرة ثانية"; return }
         performers.removeAll { $0.id == id }; works = groupWorks(performers); feats[id] = nil; revision += 1; tasteRevision += 1
     }
 

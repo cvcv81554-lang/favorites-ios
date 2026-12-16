@@ -44,7 +44,7 @@ public func sdAge(_ raw: JSONValue?, now: Date = Date()) -> AgeResult {
     let ns = s as NSString
     guard let m = ageRe.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return .bad }
     func g(_ i: Int) -> Int? { let r = m.range(at: i); return r.location == NSNotFound ? nil : Int(ns.substring(with: r)) }
-    let y = g(1)!
+    guard let y = g(1), y > 0 else { return .bad }
     let mo = g(2) ?? 12
     if mo < 1 || mo > 12 { return .bad }
     let last = daysIn(year: y, month: mo)
@@ -57,21 +57,21 @@ public func sdAge(_ raw: JSONValue?, now: Date = Date()) -> AgeResult {
 
 public func sdAge(_ s: String, now: Date = Date()) -> AgeResult { sdAge(.string(s), now: now) }
 
-/// سجل في المكتبة: قاصر إن كان له تاريخ ميلاد يقول أقل من 18، أو تاريخه غير مفهوم. (بلا تاريخ ⇒ ليس قاصرًا هنا، لكنه غير «موثّق».)
+/// سجل في المكتبة: قاصر إن كان له تاريخ ميلاد يقول أقل من 18، أو تاريخه غير مفهوم. (بلا تاريخ ⇒ محجوب.)
 public func minorRec(_ x: JSONObject?, now: Date = Date()) -> Bool {
-    guard let x else { return false }
+    guard let x else { return true }
     let b = x["birth"]
-    if b == nil || b!.isNull || b!.text.trimmingCharacters(in: .whitespaces).isEmpty { return false }
+    if b == nil || b!.isNull || b!.text.trimmingCharacters(in: .whitespaces).isEmpty { return true }
     let a = sdAge(b, now: now)
     return a.invalid || (a.age ?? 0) < 18
 }
 
-/// مرشح خارجي (له birthRaw أو birth): مقبول فقط إن كان بلا تاريخ أو تاريخه يؤكد 18+.
+/// مرشح خارجي (له birthRaw أو birth): مقبول فقط إن كان تاريخه يؤكد 18+.
 public func adultOk(_ m: JSONObject?, now: Date = Date()) -> Bool {
     guard let m else { return false }
     let raw = (m["birthRaw"]?.text ?? "").isEmpty ? m["birth"] : m["birthRaw"]
     let a = sdAge(raw, now: now)
-    return a.isNone || (!a.invalid && (a.age ?? 0) >= 18)
+    return !a.invalid && (a.age ?? 0) >= 18
 }
 
 /// فئة 18–21 في «اكتشف»: تاريخ كامل مؤكد فقط (لا سنة وحدها ولا سنة وشهر).

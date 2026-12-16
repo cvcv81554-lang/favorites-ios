@@ -125,7 +125,7 @@ final class SocialTests: XCTestCase {
         XCTAssertNil(socialHandle(fromURL: "https://www.instagram.com/p/ABC/"))
         XCTAssertNil(socialHandle(fromURL: "https://onlyfans.com/jane"))
 
-        let p = Performer(["id": "1", "name": "Jane Doe", "fav": true,
+        let p = Performer(["birth": "1990-01-01", "id": "1", "name": "Jane Doe", "fav": true,
                            "accounts": [["p": "x", "v": "@JaneDoeXX"], ["p": "instagram", "v": "jane.doe"], ["p": "onlyfans", "v": "jane"]],
                            "links": [["n": "Twitter", "u": "https://twitter.com/janedoexx"], ["n": "Instagram", "u": "https://instagram.com/jane.doe2"]]])
         let h = socialHandles(p)
@@ -164,9 +164,9 @@ final class SocialTests: XCTestCase {
 
     func testQueue() {
         let now = 1_000_000.0
-        let a = Performer(["id": "a", "name": "A", "fav": true, "rating": 3, "accounts": [["p": "x", "v": "aaa"]]])
-        let b = Performer(["id": "b", "name": "B", "fav": true, "rating": 5, "accounts": [["p": "x", "v": "bbb"], ["p": "instagram", "v": "bbb.ig"]]])
-        let c = Performer(["id": "c", "name": "C", "fav": false, "accounts": [["p": "x", "v": "ccc"]]])
+        let a = Performer(["birth": "1990-01-01", "id": "a", "name": "A", "fav": true, "rating": 3, "accounts": [["p": "x", "v": "aaa"]]])
+        let b = Performer(["birth": "1990-01-01", "id": "b", "name": "B", "fav": true, "rating": 5, "accounts": [["p": "x", "v": "bbb"], ["p": "instagram", "v": "bbb.ig"]]])
+        let c = Performer(["birth": "1990-01-01", "id": "c", "name": "C", "fav": false, "accounts": [["p": "x", "v": "ccc"]]])
         let minor = Performer(["id": "m", "name": "M", "fav": true, "birth": "2015-01-01", "accounts": [["p": "x", "v": "mmm"]]])
         let q = socialQueue([a, b, c, minor], checked: ["x:aaa": now - 7 * 3600, "x:bbb": now - 3600], platforms: [.x, .ig], now: now)
         XCTAssertEqual(q.map(\.stateKey), ["ig:bbb.ig", "x:ccc", "x:aaa"], "كل المكتبة عدا القاصر؛ المفحوص قبل ساعة ينتظر؛ لم يُفحص قط أولًا والمفضلة قبل غيرها")

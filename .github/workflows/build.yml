@@ -4,7 +4,7 @@ name: Build
 # كل فرع (main و work/*) ينشر سجلات البناء ولقطات المحاكي في Release تجريبي «ci» (ليس latest).
 on:
   push:
-    branches: [main, 'work/**']
+    branches: [main, 'work/**', 'codex/**']
     paths-ignore: ['tv/**', '.github/workflows/tv.yml']
   workflow_dispatch:
 

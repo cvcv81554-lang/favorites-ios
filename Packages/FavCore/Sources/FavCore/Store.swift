@@ -50,7 +50,14 @@ public final class Store: @unchecked Sendable {
     /// حفظ دفعة: يرفض أي سجل قاصر أو بمعرّف غير صالح. يعيد السجلات المحفوظة.
     @discardableResult
     public func save(_ items: [Performer], now: Date = Date()) throws -> [Performer] {
-        let ok = items.filter { safeId($0.raw["id"]) && !$0.isMinor && !$0.name.isEmpty }
+        try persist(items, now: now, restoring: false)
+    }
+
+    private func persist(_ items: [Performer], now: Date, restoring: Bool) throws -> [Performer] {
+        let ok = items.filter {
+            safeId($0.raw["id"]) && !$0.name.isEmpty &&
+            (!minorRec($0.raw, now: now) || (restoring && sdAge($0.raw["birth"], now: now).isNone))
+        }
         if ok.isEmpty { return [] }
         lock.lock(); defer { lock.unlock() }
         try exec("BEGIN")
@@ -77,9 +84,10 @@ public final class Store: @unchecked Sendable {
     public func delete(_ id: String) throws {
         lock.lock(); defer { lock.unlock() }
         var st: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "DELETE FROM recs WHERE id=?", -1, &st, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, "DELETE FROM recs WHERE id=?", -1, &st, nil) == SQLITE_OK else { throw StoreError.sql("delete") }
         defer { sqlite3_finalize(st) }
-        sqlite3_bind_text(st, 1, id, -1, transient); sqlite3_step(st)
+        sqlite3_bind_text(st, 1, id, -1, transient)
+        guard sqlite3_step(st) == SQLITE_DONE else { throw StoreError.sql("delete step") }
     }
 
     // MARK: مفاتيح/قيم (الإعدادات، القوائم، ذاكرات المحركات…)
@@ -175,9 +183,9 @@ public final class Store: @unchecked Sendable {
                 if let ref = storeImage(th, id: id, index: 99) { r["thumb"] = .string(ref) } else { r["thumb"] = nil }
             }
             batch.append(Performer(r))
-            if batch.count >= 25 { try save(batch); batch.removeAll() }
+            if batch.count >= 25 { _ = try persist(batch, now: Date(), restoring: true); batch.removeAll() }
         }
-        try save(batch)
+        _ = try persist(batch, now: Date(), restoring: true)
         let lists = (kv("lists")?.array ?? []).compactMap { $0.object }, wlists = (kv("wlists")?.array ?? []).compactMap { $0.object }
         try setKV("lists", .array(Backup.mergeLists(lists, plan.file.lists).map { .object($0) }))
         try setKV("wlists", .array(Backup.mergeLists(wlists, plan.file.wlists).map { .object($0) }))

@@ -218,3 +218,10 @@ With no UI collecting `RemoteBus.play` the TV also answers `"background"`. A que
 reaches more than ~2 min later is dropped. Phone timeout 8 s; on a network error it browses DNS-SD once and retries.
 The phone refuses works/clips linked to a minor before sending, and only offers / sends `/v1/play` to TVs that
 answered hello as v2 (a v1 TV has no `/v1/play`).
+
+### Compatible v2 controls and delivery receipts
+- POST /v1/play also accepts kind pauseCurrent or resumeCurrent with workKey equal to nowPlaying.item.key.
+  Only the foreground, unlocked active player for that key can handle these commands. They never start a new item.
+  Old TVs reply bad. Success means queued, not confirmation of playback.
+- The phone only acknowledges applied edits. Seen dates use the event timestamp in milliseconds.
+- A partial /v1/photos receipt keeps the batch pending until the next round. Files are idempotent by ref.

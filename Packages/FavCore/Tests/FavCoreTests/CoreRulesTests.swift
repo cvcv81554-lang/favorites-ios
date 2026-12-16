@@ -18,8 +18,9 @@ final class CoreRulesTests: XCTestCase {
         XCTAssertTrue(sdAge("", now: now).isNone)
         XCTAssertTrue(minorRec(["birth": "2010-01-01"], now: now))
         XCTAssertTrue(minorRec(["birth": "2001-02-30"], now: now))
-        XCTAssertFalse(minorRec(["name": "x"], now: now))                // بلا تاريخ: ليس قاصرًا، لكنه غير موثّق
-        XCTAssertTrue(adultOk(["birthRaw": ""], now: now))
+        XCTAssertTrue(minorRec(["name": "x"], now: now))
+        XCTAssertTrue(minorRec(["birth": "  "], now: now))
+        XCTAssertFalse(adultOk(["birthRaw": ""], now: now))
         XCTAssertFalse(adultOk(["birthRaw": "2009"], now: now))
         XCTAssertTrue(adultOk(["birth": "1999"], now: now))
         XCTAssertNil(verifiedYoungAdult("2006", now: now))              // 18–21 يحتاج تاريخًا كاملًا
@@ -75,9 +76,9 @@ final class CoreRulesTests: XCTestCase {
     func testStoreImportApplyRollbackAndReport() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let s = try Store(directory: dir)
-        try s.save([Performer(["id": "keep-me", "name": "Existing", "updated": 10])])
+        try s.save([Performer(["id": "keep-me", "name": "Existing", "birth": "1990", "updated": 10])])
         let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-        let file = BackupFile(items: [["id": "new-1", "name": "New", "rating": 4.5, "criteria": ["beauty": 5], "lists": ["L1"], "photos": [.string(png)], "thumb": .string(png),
+        let file = BackupFile(items: [["id": "new-1", "name": "New", "birth": "1991", "rating": 4.5, "criteria": ["beauty": 5], "lists": ["L1"], "photos": [.string(png)], "thumb": .string(png),
                                        "works": [["t": "W", "w": 1]], "updated": 20]],
                               lists: [["id": "L1", "name": "قائمة"]], wlists: [], prefs: ["vkte_goal": "3"], minorsSkipped: 1, invalid: 0)
         let plan = Backup.plan(file, current: Dictionary(uniqueKeysWithValues: s.loadAll().map { ($0.id, $0) }))

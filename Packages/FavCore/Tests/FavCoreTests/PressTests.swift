@@ -35,10 +35,10 @@ final class PressTests: XCTestCase {
     }
 
     func testMatchingIsWholeNameOnly() {
-        let jane = Performer(["id": .string("j"), "name": .string("Jane Doe"), "fav": .bool(true)])
-        let short = Performer(["id": .string("s"), "name": .string("Doe"), "fav": .bool(true)])   // اسم قصير واحد ⇒ لا يُطابق
-        let janet = Performer(["id": .string("t"), "name": .string("Jane Do"), "fav": .bool(true)])  // جزء من كلمة ⇒ لا
-        let notFollowed = Performer(["id": .string("n"), "name": .string("Mary Ann Smith"), "rating": .double(2)])
+        let jane = Performer(["birth": "1990-01-01", "id": .string("j"), "name": .string("Jane Doe"), "fav": .bool(true)])
+        let short = Performer(["birth": "1990-01-01", "id": .string("s"), "name": .string("Doe"), "fav": .bool(true)])   // اسم قصير واحد ⇒ لا يُطابق
+        let janet = Performer(["birth": "1990-01-01", "id": .string("t"), "name": .string("Jane Do"), "fav": .bool(true)])  // جزء من كلمة ⇒ لا
+        let notFollowed = Performer(["birth": "1990-01-01", "id": .string("n"), "name": .string("Mary Ann Smith"), "rating": .double(2)])
         let items = parseFeed(Data(rss.utf8), source: "S") + parseFeed(Data(atom.utf8), source: "A")
         let m = matchPress(items, lib: [jane, short, janet, notFollowed], since: "2026-11-01")
         XCTAssertEqual(m.map { $0.1.id }, ["j"])
