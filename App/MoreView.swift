@@ -485,6 +485,6 @@ private struct LibraryCareView: View {
 
     private func update(_ items: [Performer]) {
         do { try model.writeBin(items); records = items.filter { !$0.isMinor }; error = "" }
-        catch { error = "ما قدرنا نحدّث السلة" }
+        catch { self.error = "ما قدرنا نحدّث السلة" }
     }
 }
