@@ -66,6 +66,9 @@ public func careerStatus(_ p: Performer, activeFlag: String? = nil, endYear: Int
     let t = today(now)
     let days = careerDays(p)
     let cy = gregorian.component(.year, from: now)
+    // Release dates alone cannot establish that an explicitly retired performer returned.
+    let flag = activeFlag?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+    if ["no", "retired", "inactive", "false"].contains(flag) { return .stopped(lastDay: days.last) }
     guard let last = days.last else { return activeFlag == "no" || (endYear.map { $0 < cy } ?? false) ? .stopped(lastDay: nil) : .unknown }
     let recent = days.filter { $0 >= t - 365 }
     // المصدر يقول إن مسيرتها انتهت قبل هذه السنة ⇒ متوقفة، إلا إذا عندها عملان حديثان فعلًا

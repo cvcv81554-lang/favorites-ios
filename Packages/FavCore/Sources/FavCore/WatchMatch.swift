@@ -64,7 +64,7 @@ public struct PerformerMatcher: Sendable {
     public func match(title: String, cast: [String]) -> [String] {
         let castToks = cast.map(Self.tokens).filter { !$0.isEmpty }
         var ids: [String] = []
-        for h in hits(Self.tokens(title)) where !ids.contains(h.pat.id) {
+        for h in hits(Self.tokens(title)) where castToks.isEmpty && !ids.contains(h.pat.id) {
             // اسم جزء من اسم أطول في قائمة الممثلين (Anna Bell داخل Anna Bell Peaks) → ليست هي
             if castToks.contains(where: { $0.count > h.pat.tokens.count && $0.containsRun(h.pat.tokens) }) { continue }
             ids.append(h.pat.id)

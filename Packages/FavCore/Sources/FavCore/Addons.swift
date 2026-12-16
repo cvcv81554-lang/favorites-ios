@@ -7,6 +7,7 @@ public struct AddonCatalog: Sendable, Hashable {
     public let type: String, id: String, name: String
     public let searchable: Bool, searchRequired: Bool
     public let genres: [String]
+    public var supportsSkip: Bool = false
     /// معرّف فريد داخل الإضافة (النوع + المعرّف).
     public var key: String { type + "/" + id }
 }
@@ -48,7 +49,8 @@ public struct AddonManifest: Sendable, Hashable {
             return AddonCatalog(type: t, id: cid, name: co["name"]?.text ?? cid,
                                 searchable: search != nil || legacy,
                                 searchRequired: search?["isRequired"]?.bool == true || req.contains("search"),
-                                genres: genres)
+                                genres: genres,
+                                supportsSkip: extras.contains { $0["name"]?.text == "skip" } || (co["extraSupported"]?.array ?? []).contains { $0.text == "skip" })
         }
     }
 

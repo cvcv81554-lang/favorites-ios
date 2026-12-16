@@ -291,6 +291,7 @@ final class WatchMatchTests: XCTestCase {
         XCTAssertEqual(m.match(title: "Morning", cast: ["Eva Elfie"]), ["b"])
         XCTAssertEqual(m.match(title: "Anna Bell Peaks - Big Day", cast: ["Anna Bell Peaks"]), [])
         XCTAssertEqual(m.match(title: "Anna Bell Pool Day", cast: []), ["a"])
+        XCTAssertEqual(m.match(title: "Anna Bell Pool Day", cast: ["Eva Elfie"]), ["b"])
     }
     func testDateAndTitle() {
         XCTAssertEqual(watchDate(title: "WowGirls.26.11.26.Nikki.Hareniks", releaseInfo: ""), "2026-11-26")

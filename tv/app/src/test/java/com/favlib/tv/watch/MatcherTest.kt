@@ -47,6 +47,7 @@ class MatcherTest {
 
     @Test
     fun shorterNameInsideLongerCastNameIsNotHer() {
+        assertTrue(matcher.match("Nova Kestrel - Night", listOf("Other Person")).isEmpty())
         assertEquals(listOf("novaVane"), matcher.match("Nova Kestrel - Night", listOf("Nova Kestrel Vane")))
     }
 }
