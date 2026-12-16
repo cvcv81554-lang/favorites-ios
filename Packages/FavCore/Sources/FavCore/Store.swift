@@ -77,9 +77,10 @@ public final class Store: @unchecked Sendable {
     public func delete(_ id: String) throws {
         lock.lock(); defer { lock.unlock() }
         var st: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "DELETE FROM recs WHERE id=?", -1, &st, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, "DELETE FROM recs WHERE id=?", -1, &st, nil) == SQLITE_OK else { throw StoreError.sql("delete") }
         defer { sqlite3_finalize(st) }
-        sqlite3_bind_text(st, 1, id, -1, transient); sqlite3_step(st)
+        sqlite3_bind_text(st, 1, id, -1, transient)
+        guard sqlite3_step(st) == SQLITE_DONE else { throw StoreError.sql("delete step") }
     }
 
     // MARK: مفاتيح/قيم (الإعدادات، القوائم، ذاكرات المحركات…)

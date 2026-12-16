@@ -76,8 +76,12 @@ struct MoreView: View {
                         }
                     }
                 }
+                Section("صيانة المكتبة") {
+                    NavigationLink("المحذوفات وفحص الصور") { LibraryCareView() }
+                    NavigationLink("السجلات المكررة") { DuplicatesView() }
+                }
                 Section("عن التطبيق") {
-                    row("بوابة +18", "أي سجل تاريخه يقول أقل من 18 أو تاريخه غير صالح يُرفض في الحفظ والاستيراد والعرض والبحث.")
+                    row("بوابة +18", "أي سجل عمره أقل من 18 أو تاريخ ميلاده ناقص بالكامل أو غير صالح يُرفض في الحفظ والاستيراد والعرض والبحث.")
                     row("بياناتك على جهازك", "لا حسابات ولا خوادم. القاعدة والصور داخل التطبيق وخارج نسخ iCloud.")
                     row("الإصدار", version)
                 }
@@ -415,5 +419,72 @@ struct DocumentPicker: UIViewControllerRepresentable {
         init(onPick: @escaping (URL) -> Void, onCancel: @escaping () -> Void) { self.onPick = onPick; self.onCancel = onCancel }
         func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { if let u = urls.first { onPick(u) } else { onCancel() } }
         func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) { onCancel() }
+    }
+}
+
+private struct LibraryCareView: View {
+    @Environment(AppModel.self) private var model
+    @State private var records: [Performer] = []
+    @State private var report = "يفحص الصور المحلية…"
+    @State private var purge = false
+    @State private var error = ""
+
+    var body: some View {
+        List {
+            Section("صور المكتبة") { Text(report) }
+            Section("المحذوفات على هالجهاز") {
+                Text("الاسترجاع يرجّع السجل بدون ما يستبدل سجل موجود. المحذوفات ما تدخل في النسخ الجديدة.")
+                    .font(Theme.font(13)).foregroundStyle(Theme.muted)
+                if records.isEmpty { Text("ما فيه سجلات متاحة للاسترجاع") }
+                ForEach(records) { p in
+                    HStack {
+                        Text(p.name)
+                        Spacer()
+                        Button("استرجاع") {
+                            guard !model.store.loadAll().contains(where: { $0.id == p.id }) else {
+                                error = "السجل موجود في المكتبة"; return
+                            }
+                            if model.save(p) { update(model.bin.filter { $0.id != p.id }) }
+                        }
+                    }
+                }
+                if !model.bin.isEmpty {
+                    Button("تفريغ السلة", role: .destructive) { purge = true }
+                }
+                if !error.isEmpty { Text(error) }
+            }
+        }
+        .navigationTitle("صيانة المكتبة")
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .confirmationDialog("تحذف كل السجلات من السلة نهائيًا؟", isPresented: $purge, titleVisibility: .visible) {
+            Button("تفريغ السلة", role: .destructive) { update([]) }
+        }
+        .task(id: model.revision) {
+            records = model.bin.filter { !$0.isMinor }
+            let people = model.performers
+            let dir = model.store.photosDir
+            let result = await Task.detached(priority: .utility) {
+                var names = Set<String>()
+                var missing = 0, bytes: Int64 = 0
+                for p in people {
+                    for ref in p.photos where ref.hasPrefix("file:") {
+                        let name = String(ref.dropFirst(5))
+                        guard !name.isEmpty, !name.contains("/"), !name.contains(".."), names.insert(name).inserted else { continue }
+                        if let size = try? dir.appendingPathComponent(name).resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 {
+                            bytes += Int64(size)
+                        } else { missing += 1 }
+                    }
+                }
+                return (names.count, missing, bytes)
+            }.value
+            if !Task.isCancelled {
+                report = "عدد الصور: \(result.0) · الناقصة: \(result.1) · الحجم: \(ByteCountFormatter.string(fromByteCount: result.2, countStyle: .file))"
+            }
+        }
+    }
+
+    private func update(_ items: [Performer]) {
+        do { try model.writeBin(items); records = items.filter { !$0.isMinor }; error = "" }
+        catch { error = "ما قدرنا نحدّث السلة" }
     }
 }

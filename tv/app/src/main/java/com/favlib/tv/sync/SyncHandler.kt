@@ -226,7 +226,9 @@ class SyncHandler(
     /** «شغّل على التلفزيون»: handed to the UI shell through RemoteBus.play, only while the app is on screen. */
     private fun play(plain: ByteArray): String {
         val req = decode(RemotePlay.serializer(), plain)
+        val control = req.kind == "resumeCurrent" || req.kind == "pauseCurrent"
         val valid = when (req.kind) {
+            "resumeCurrent", "pauseCurrent" -> !req.workKey.isNullOrBlank() && req.workKey == RemoteBus.nowPlaying.value?.item?.key
             "item" -> req.item?.key?.isNotEmpty() == true
             "work" -> req.workKey?.isNotEmpty() == true
             "clip" -> req.clip?.url?.startsWith("https://") == true
@@ -236,6 +238,8 @@ class SyncHandler(
             !valid -> PlayResponse(ok = false, reason = "bad")
             !isForeground() || RemoteBus.play.subscriptionCount.value == 0 -> PlayResponse(ok = false, reason = "background")
             RemoteBus.locked.value -> PlayResponse(ok = false, reason = "locked")
+            control -> if (RemoteBus.controls.subscriptionCount.value > 0 && RemoteBus.controls.tryEmit(req))
+                PlayResponse(ok = true) else PlayResponse(ok = false, reason = "busy")
             RemoteBus.play.tryEmit(req) -> PlayResponse(ok = true)
             else -> PlayResponse(ok = false, reason = "busy")
         }

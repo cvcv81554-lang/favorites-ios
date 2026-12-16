@@ -658,9 +658,15 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         }
     }
 
-    fun togglePlay() = setPlaying(!player.playWhenReady)
+    fun togglePlay() = applyPlaybackCommand(!player.playWhenReady)
 
-    fun setPlaying(play: Boolean) {
+    fun remotePlayback(key: String?, play: Boolean) {
+        if (bg || released || slept || finished || RemoteBus.locked.value || key == null || item?.key != key) return
+        applyPlaybackCommand(play)
+        RemoteBus.touch()
+    }
+
+    fun applyPlaybackCommand(play: Boolean) {
         if (phase != Phase.Playing) return
         if (play) player.play() else player.pause()
         publishNow()

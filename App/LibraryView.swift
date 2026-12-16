@@ -4,7 +4,40 @@ import FavCore
 /// المكتبة: كل الممثلات — بحث، ترتيب، فلاتر ذكية، قوائم، عرض شبكة/قائمة، وتحديد متعدد.
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage("library.savedFilter.v1") private var savedFilter = Data()
     @State private var query = ""
+    private struct Preset: Codable {
+        var query: String
+        var sort: String
+        var favOnly: Bool
+        var list: String?
+        var smart: String?
+        var quick: String?
+    }
+
+    private var savedFilterMenu: some View {
+        Menu("فلتر محفوظ") {
+            Button("احفظ البحث والفلاتر الحالية") {
+                let preset = Preset(query: query, sort: sort.rawValue, favOnly: favOnly, list: list,
+                                    smart: smart?.rawValue, quick: quick?.rawValue)
+                if let data = try? JSONEncoder().encode(preset) {
+                    savedFilter = data
+                    model.toast = "حفظنا الفلتر على هالجهاز"
+                }
+            }
+            if let preset = try? JSONDecoder().decode(Preset.self, from: savedFilter) {
+                Button("طبّق الفلتر المحفوظ") {
+                    query = preset.query
+                    sort = Sort(rawValue: preset.sort) ?? .recent
+                    favOnly = preset.favOnly
+                    list = preset.list
+                    smart = preset.smart.flatMap { Smart(rawValue: $0) }
+                    quick = preset.quick.flatMap { Quick(rawValue: $0) }
+                }
+                Button("امسح المحفوظ", role: .destructive) { savedFilter = Data() }
+            }
+        }
+    }
     @State private var sort = Sort.recent
     @State private var favOnly = false
     @State private var list: String?
@@ -112,6 +145,7 @@ struct LibraryView: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu {
+                    savedFilterMenu
                     Picker("الترتيب", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
                     Button(grid ? "عرض قائمة" : "عرض شبكة") { grid.toggle() }
                     if grid { Button(cols == 2 ? "شبكة أكثف (3 أعمدة)" : "شبكة أكبر (عمودان)") { withAnimation { cols = cols == 2 ? 3 : 2 } } }

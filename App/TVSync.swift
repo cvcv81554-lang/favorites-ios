@@ -485,6 +485,7 @@ private enum TVBuild {
     /// سبب آخر فشل في «شغّل على التلفزيون» (نص للمستخدم)، "" إذا نجح.
     private(set) var lastPlayError = ""
     /// آخر ما وصل عن التشغيل في التلفزيون.
+    private var nowPlayingTV = ""
     private var nowPlayingRaw: TVNowPlaying?
     @ObservationIgnored private var nowPlayingAt = Date.distantPast
     /// تلفزيونات تدعم v2 (ردّت hello بـ clipsRev).
@@ -793,8 +794,11 @@ private enum TVBuild {
         heard(p.id)
         if let c = res.change { since[p.id] = c }
         if isV2 {
-            if res.nowPlaying != nowPlayingRaw { nowPlayingRaw = res.nowPlaying }
-            nowPlayingAt = Date()
+            if res.nowPlaying != nil || nowPlayingTV == p.id {
+                nowPlayingTV = p.id
+                if res.nowPlaying != nowPlayingRaw { nowPlayingRaw = res.nowPlaying }
+            }
+            if p.id == nowPlayingTV { nowPlayingAt = Date() }
             if let marks = res.clipMarks { TVLive.applyMarks(marks, m, social: social) }
             // الإعدادات والإضافات: الأحدث يفوز (التلفزيون يرسلها بس إذا وقته أحدث)
             if let pr = res.prefs, res.prefsUpdated > prefsStamp {
@@ -1093,9 +1097,18 @@ private enum TVBuild {
         return await sendPlay(TVPlayOut(kind: "clip", clip: clip, startAt: r.start > 0 ? Double(r.start) : -1))
     }
 
-    private func sendPlay(_ out: TVPlayOut) async -> Bool {
+    func controlCurrent(_ key: String, play: Bool) async -> Bool {
+        guard let target = pairs.first(where: { $0.id == nowPlayingTV }), tvNowPlaying?.item.key == key else {
+            lastPlayError = "تغيّر التشغيل، زامن وجرّب مرة ثانية"
+            return false
+        }
+        let command = TVPlayOut(kind: play ? "resumeCurrent" : "pauseCurrent", workKey: key)
+        return await sendPlay(command, target: target)
+    }
+
+    private func sendPlay(_ out: TVPlayOut, target: TVPair? = nil) async -> Bool {
         lastPlayError = ""
-        guard !DemoData.enabled, let p = livePair(v2Only: true), let body = try? JSONEncoder().encode(out) else {
+        guard !DemoData.enabled, let p = target ?? livePair(v2Only: true), let body = try? JSONEncoder().encode(out) else {
             lastPlayError = Self.openTVMessage
             return false
         }

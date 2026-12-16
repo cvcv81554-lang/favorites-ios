@@ -103,6 +103,11 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val session = remember(request) { PlayerSession(ctx.applicationContext, scope, request) }
+    LaunchedEffect(session) {
+        com.favlib.tv.data.RemoteBus.controls.collect { command ->
+            session.remotePlayback(command.workKey, command.kind == "resumeCurrent")
+        }
+    }
     DisposableEffect(session) {
         session.start()
         onDispose { session.close() }
@@ -210,8 +215,8 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
                 if (phase == Phase.Playing && ev.nativeKeyEvent.repeatCount == 0) {
                     when (code) {
-                        AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> session.setPlaying(true)
-                        AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> session.setPlaying(false)
+                        AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> session.applyPlaybackCommand(true)
+                        AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> session.applyPlaybackCommand(false)
                         else -> session.togglePlay()
                     }
                     controls = true

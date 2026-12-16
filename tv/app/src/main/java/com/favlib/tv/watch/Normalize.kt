@@ -28,6 +28,7 @@ fun isMinorBirth(birth: String, today: LocalDate = LocalDate.now()): Boolean {
     if (s.isEmpty()) return true
     val m = AGE_RE.find(s) ?: return true
     val y = m.groupValues[1].toIntOrNull() ?: return true
+    if (y < 1) return true
     val mo = m.groups[2]?.value?.toIntOrNull() ?: 12
     if (mo < 1 || mo > 12) return true
     val last = try { YearMonth.of(y, mo).lengthOfMonth() } catch (e: Exception) { return true }

@@ -7,6 +7,7 @@ import FavCore
 
 struct TVPairView: View {
     @State private var sync = TVSync.shared
+    @State private var remoteMessage = ""
     @State private var scanning = false
     @State private var camDenied = false
     @State private var pairing = false
@@ -15,6 +16,17 @@ struct TVPairView: View {
 
     var body: some View {
         List {
+            if let now = sync.tvNowPlaying {
+                Section("ريموت التلفزيون") {
+                    Text(now.item.title).lineLimit(2)
+                    HStack {
+                        Button("تشغيل") { control(now.item.key, true) }
+                        Spacer()
+                        Button("إيقاف مؤقت") { control(now.item.key, false) }
+                    }.buttonStyle(.borderless)
+                    if !remoteMessage.isEmpty { Text(remoteMessage).font(Theme.font(12)) }
+                }
+            }
             Section {
                 step(1, "افتح «المفضلة TV» على التلفزيون، وروح لـ«ربط الجوال».")
                 step(2, "اضغط «صوّر رمز التلفزيون» تحت ووجّه الكاميرا على الرمز.")
@@ -88,6 +100,13 @@ struct TVPairView: View {
             }
         } message: {
             Text("ما ينمسح شي من جوالك. التلفزيون يبقى فيه آخر نسخة لين تمسحها منه.")
+        }
+    }
+
+    private func control(_ key: String, _ play: Bool) {
+        Task {
+            let sent = await sync.controlCurrent(key, play: play)
+            remoteMessage = sent ? "أرسلنا الطلب للتلفزيون" : sync.lastPlayError
         }
     }
 
