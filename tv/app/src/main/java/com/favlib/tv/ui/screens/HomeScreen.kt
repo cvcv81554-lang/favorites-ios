@@ -118,6 +118,15 @@ fun HomeScreen(nav: AppNav) {
             if (d == null) Box(Modifier.fillMaxWidth().height(300.dp))
             else Hero(d, nav, heroFocus, mem)
         }
+        if (d != null && snap.works.isNotEmpty()) item(key = "quick") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Dims.padH, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val pick = d.queued.firstOrNull { !it.upc && it.date <= d.today } ?: d.topUnseen.firstOrNull()
+                if (pick != null) FavButton("اختيار اليوم", { nav.work(pick.key) }, Modifier.focusKey(mem, "todayPick"))
+                FavButton("ما شفتها", { nav.worksTab(5) }, Modifier.focusKey(mem, "unseen"))
+                FavButton("مفضلاتي", { nav.worksTab(6) }, Modifier.focusKey(mem, "favorites"))
+                FavButton("اكتشف", { nav.discover() }, Modifier.focusKey(mem, "discover"))
+            }
+        }
         item(key = "continue") { ContinueWatchingRow(nav) }
         item(key = "clips") { ClipsHomeRow(nav, mem) }
         if (d == null) {

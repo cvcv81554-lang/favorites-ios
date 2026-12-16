@@ -17,6 +17,12 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +83,16 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     val padFocus = remember { FocusRequester() }
     val emptyFocus = remember { FocusRequester() }
     val grid = rememberLazyGridState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val settings = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("display_options", 0)
+    var rotating by remember { mutableStateOf(settings.getBoolean("library_photos", true)) }
+    val tick = remember { mutableIntStateOf(0) }
+    val visible = remember(grid) { derivedStateOf { grid.layoutInfo.visibleItemsInfo.map { it.key }.toSet() } }
+    LaunchedEffect(lifecycle, rotating) {
+        if (rotating) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) { delay(1000); tick.intValue++ }
+        }
+    }
     val scope = rememberCoroutineScope()
     InitialFocus(mem, chipFocus, ready = list != null)
 
@@ -100,6 +116,10 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                     modifier = if (filter == id) Modifier.focusRequester(chipFocus) else Modifier,
                 )
             }
+            FavChip(if (rotating) "ثبّت الصور" else "بدّل الصور", rotating, onClick = {
+                rotating = !rotating
+                settings.edit().putBoolean("library_photos", rotating).apply()
+            })
             FavChip(
                 if (query.isEmpty()) "بحث" else "بحث: $query",
                 selected = searching || query.isNotEmpty(),
@@ -135,7 +155,10 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         items(l, key = { it.id }) { p ->
-                            PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, p.id))
+                            val frame = if (rotating && p.photos.size > 1 && p.id in visible.value)
+                                Math.floorMod(tick.intValue, p.photos.size) else 0
+                            val shown = if (frame == 0) p else p.copy(photos = listOf(p.photos[frame]))
+                            PerformerCard(shown, { nav.performer(p.id) }, Modifier.focusKey(mem, p.id))
                         }
                     }
                 }
