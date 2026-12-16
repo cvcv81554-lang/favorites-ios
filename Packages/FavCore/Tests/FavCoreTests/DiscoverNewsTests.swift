@@ -71,7 +71,10 @@ final class DiscoverNewsTests: XCTestCase {
         let other = Performer(["id": "o", "name": "Other"])
         let log = [newsLogEntry(performerId: "f", kind: .career, text: "أعلنت اعتزالها (2026)", now: now),
                    newsLogEntry(performerId: "o", kind: .look, text: "وشم جديد", now: now)]
-        let n = newsFeed(lib: [fav, other], log: log, now: now)
+        let release = newsLogEntry(performerId: "f", kind: .press, text: "Recent new scene", now: now)
+        let interview = newsLogEntry(performerId: "f", kind: .press, text: "Recent interview", now: now, category: "interview")
+        let n = newsFeed(lib: [fav, other], log: log + [release], now: now)
+        XCTAssertEqual(newsFeed(lib: [fav], log: [interview, interview], now: now).filter { $0.kind == .press }.count, 1)
         XCTAssertTrue(n.contains { $0.kind == .career && $0.performerId == "f" })
         XCTAssertTrue(n.contains { $0.kind == .birthday && $0.performerId == "f" })
         XCTAssertFalse(n.contains { $0.performerId == "o" })          // لا تتابعها

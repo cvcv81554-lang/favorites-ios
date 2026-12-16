@@ -80,8 +80,16 @@ fun NewsScreen(nav: AppNav) {
     val context = LocalContext.current.applicationContext
     val state by NewsRepo.state.collectAsState()
     val snap by rememberSnapshot()
-    val items = state.items
-    val matches by rememberDerived(snap, items) { x -> NewsRepo.matches(items, x.snap.performers) }
+    var personal by rememberSaveable { mutableStateOf(true) }
+    val articles = remember(state.items) {
+        val release = listOf("new scene", "latest scene", "new release", "new video", "new movie", "stars in", "drops new")
+        state.items.filterNot { item ->
+            val t = item.title.lowercase()
+            release.any { it in t } && "interview" !in t && "award" !in t && "retire" !in t
+        }.distinctBy { it.title.trim().lowercase() }
+    }
+    val matches by rememberDerived(snap, articles) { x -> NewsRepo.matches(articles, x.snap.performers) }
+    val items = if (personal) articles.filter { matches?.containsKey(it.link) == true } else articles
     val scope = rememberCoroutineScope()
     val mem = rememberFocusMemory()
     val firstFocus = remember { FocusRequester() }
@@ -120,6 +128,7 @@ fun NewsScreen(nav: AppNav) {
                 }
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted)
             }
+            FavButton(if (personal) "عرض الكل" else "ممثلاتي بس", { personal = !personal })
             FavButton(
                 "حدّث", { scope.launch { NewsRepo.load(context, force = true) } },
                 Modifier.focusRequester(refreshFocus), icon = Icons.Filled.Refresh, enabled = !state.loading,
@@ -133,6 +142,9 @@ fun NewsScreen(nav: AppNav) {
         }
         Spacer(Modifier.height(12.dp))
         when {
+            personal && items.isEmpty() && matches != null && articles.isNotEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("ما فيه أخبار جديدة عن ممثلاتك. جرّب عرض الكل.", color = Fav.muted)
+            }
             items.isEmpty() && state.error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyState(
                     Icons.Filled.CloudOff, "ما وصلت الأخبار", state.error ?: "",

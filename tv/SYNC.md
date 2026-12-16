@@ -225,3 +225,8 @@ answered hello as v2 (a v1 TV has no `/v1/play`).
   Old TVs reply bad. Success means queued, not confirmation of playback.
 - The phone only acknowledges applied edits. Seen dates use the event timestamp in milliseconds.
 - A partial /v1/photos receipt keeps the batch pending until the next round. Files are idempotent by ref.
+
+### Optional suggestions on the library snapshot
+The phone sends up to 60 ranked suggestions with id, name, birth, image, why and young. Absent means empty.
+These candidates are separate from saved library records. The TV checks age again, and the 18–21 shelf
+requires a full birth date, the phone flag and a current age in range. Images use public HTTPS URLs without query parameters.

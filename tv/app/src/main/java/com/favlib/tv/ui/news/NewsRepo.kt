@@ -46,7 +46,7 @@ data class NewsState(
 
 /** Industry RSS (XBIZ + AVN), cached on disk, refreshed at most every 6 hours unless forced. */
 object NewsRepo {
-    const val TTL_MS = 6L * 60 * 60 * 1000
+    const val TTL_MS = 30L * 60 * 1000
     private val feeds = listOf(
         "XBIZ" to "https://www.xbiz.com/rss/all.xml",
         "AVN" to "https://www.avn.com/feed/articles.rss",
