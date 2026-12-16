@@ -18,8 +18,9 @@ final class CoreRulesTests: XCTestCase {
         XCTAssertTrue(sdAge("", now: now).isNone)
         XCTAssertTrue(minorRec(["birth": "2010-01-01"], now: now))
         XCTAssertTrue(minorRec(["birth": "2001-02-30"], now: now))
-        XCTAssertFalse(minorRec(["name": "x"], now: now))                // بلا تاريخ: ليس قاصرًا، لكنه غير موثّق
-        XCTAssertTrue(adultOk(["birthRaw": ""], now: now))
+        XCTAssertTrue(minorRec(["name": "x"], now: now))
+        XCTAssertTrue(minorRec(["birth": "  "], now: now))
+        XCTAssertFalse(adultOk(["birthRaw": ""], now: now))
         XCTAssertFalse(adultOk(["birthRaw": "2009"], now: now))
         XCTAssertTrue(adultOk(["birth": "1999"], now: now))
         XCTAssertNil(verifiedYoungAdult("2006", now: now))              // 18–21 يحتاج تاريخًا كاملًا

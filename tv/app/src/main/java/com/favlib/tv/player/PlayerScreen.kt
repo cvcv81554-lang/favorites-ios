@@ -208,7 +208,14 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         }
         when (code) {
             AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                if (phase == Phase.Playing) { session.togglePlay(); controls = true }
+                if (phase == Phase.Playing && ev.nativeKeyEvent.repeatCount == 0) {
+                    when (code) {
+                        AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> session.setPlaying(true)
+                        AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> session.setPlaying(false)
+                        else -> session.togglePlay()
+                    }
+                    controls = true
+                }
                 return true
             }
             AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {

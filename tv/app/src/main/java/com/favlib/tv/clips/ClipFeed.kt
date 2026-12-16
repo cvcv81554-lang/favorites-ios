@@ -110,10 +110,10 @@ object ClipFeed {
 
     /**
      * Under 18 on [on]. Same rule as the library gate (`isMinorBirth`, as strict or stricter): no birth date
-     * = not a minor, but a date that cannot be read (or lies after [on]) blocks.
+     * = blocked, as is a date that cannot be read (or lies after [on]) blocks.
      */
     fun isMinorOn(p: Performer, on: LocalDate): Boolean {
-        if (p.birth.isBlank()) return false
+        if (p.birth.isBlank()) return true
         if (isMinorBirth(p.birth, on)) return true
         val a = ageOn(p.birth, on) ?: return true
         return a < 18
@@ -147,7 +147,7 @@ object ClipFeed {
         if (isJapaneseSource(c)) return false
         val clipDay = parseDate(c.date)
         for (id in c.who) {
-            val p = byId[id] ?: continue
+            val p = byId[id] ?: return false
             if (p.country.trim().equals("JP", ignoreCase = true)) return false
             if (isMinorOn(p, today)) return false
             if (clipDay != null && isMinorOn(p, clipDay)) return false

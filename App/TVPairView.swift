@@ -109,6 +109,7 @@ struct TVPairView: View {
                     Circle().fill(sync.reachable.contains(p.id) ? Theme.ok : Theme.muted).frame(width: 7, height: 7)
                     Text(lastSyncText(p)).font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }
+                Text(sync.transferSummary(p.id)).font(Theme.font(11)).foregroundStyle(Theme.muted)
             }
             Spacer()
         }

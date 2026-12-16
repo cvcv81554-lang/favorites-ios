@@ -658,9 +658,11 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         }
     }
 
-    fun togglePlay() {
+    fun togglePlay() = setPlaying(!player.playWhenReady)
+
+    fun setPlaying(play: Boolean) {
         if (phase != Phase.Playing) return
-        if (player.playWhenReady) player.pause() else player.play()
+        if (play) player.play() else player.pause()
         publishNow()
     }
 

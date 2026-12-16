@@ -274,6 +274,7 @@ private struct TVLibraryIn: Decodable {
 }
 
 private struct TVPhotoOut: Encodable, Sendable { let ref: String; let jpeg: String }
+private struct TVPhotoReceipt: Decodable { let ok: Bool; let stored: Int }
 private struct TVPhotosOut: Encodable { let photos: [TVPhotoOut] }
 
 private struct TVPrefsOut: Encodable { let maxres: Int; let maxgb: Int; let cached: Bool; let autonext: Bool }
@@ -543,6 +544,12 @@ private enum TVBuild {
         savePairs()
     }
 
+    func transferSummary(_ id: String) -> String {
+        _ = status.phase
+        let state = local(id)
+        return "صور باقية: \(state.missing.count) · تأكيدات بانتظار الإرسال: \(state.pendingAcks.count)"
+    }
+
     private func local(_ id: String) -> TVLocal {
         if let l = locals[id] { return l }
         let l = WatchFiles.read("tvsync_\(id).json", TVLocal.self) ?? TVLocal()
@@ -808,10 +815,11 @@ private enum TVBuild {
         // 3) تعديلات التلفزيون على المكتبة
         let skip = Set(loc.recentEdits).union(acks)
         let fresh = res.edits.filter { !$0.id.isEmpty && !skip.contains($0.id) }.sorted { $0.ts < $1.ts }
-        let changed = apply(fresh, m)
-        let doneIds = res.edits.map(\.id).filter { !$0.isEmpty && !acks.contains($0) }
+        var saved = Set<String>()
+        let changed = apply(fresh, m, saved: &saved)
+        let doneIds = res.edits.map(\.id).filter { saved.contains($0) || loc.recentEdits.contains($0) }
         for id in doneIds where !loc.pendingAcks.contains(id) { loc.pendingAcks.append(id) }
-        loc.recentEdits = Array((loc.recentEdits + fresh.map(\.id)).suffix(400))
+        loc.recentEdits = Array((loc.recentEdits + fresh.map(\.id).filter { saved.contains($0) }).suffix(400))
         setLocal(p.id, loc)
 
         // 4) المكتبة تغيّرت بسبب التعديلات: نرسلها من جديد
@@ -838,6 +846,7 @@ private enum TVBuild {
 
     /// يرسل الصور الناقصة دفعات (20) ما دام التطبيق قدّام؛ اللي يبقى يكمل الجولة الجاية.
     private func sendPhotos(_ p: TVPair, _ ep: TVWire.Endpoint, allowed: Set<String>, _ m: AppModel) async throws {
+        var deferred: [String] = []
         var queue = local(p.id).missing.filter { allowed.contains($0) }
         guard !queue.isEmpty else { return }
         let dir = m.store.photosDir
@@ -848,13 +857,18 @@ private enum TVBuild {
             let batch = Array(queue.prefix(20))
             status.message = "يرسل الصور (\(status.photosDone)/\(status.photosTotal))…"
             let items = await Task.detached(priority: .utility) { TVBuild.photos(batch, dir: dir) }.value
+            var accepted = Set<String>()
             if !items.isEmpty {
                 guard let body = try? JSONEncoder().encode(TVPhotosOut(photos: items)) else { break }
-                _ = try await TVWire.post(p, ep, "/v1/photos", body, timeout: 60)
+                let data = try await TVWire.post(p, ep, "/v1/photos", body, timeout: 60)
+                let receipt = try JSONDecoder().decode(TVPhotoReceipt.self, from: data)
+                // v1 returns a count only. Retry a partial batch on the next round.
+                if receipt.ok && receipt.stored == items.count { accepted = Set(items.map(\.ref)) }
             }
+            deferred.append(contentsOf: batch.filter { !accepted.contains($0) })
             queue.removeFirst(batch.count)
-            status.photosDone += batch.count
-            var loc = local(p.id); loc.missing = queue; setLocal(p.id, loc)
+            status.photosDone += accepted.count
+            var loc = local(p.id); loc.missing = queue + deferred; setLocal(p.id, loc)
         }
     }
 
@@ -1128,7 +1142,7 @@ private enum TVBuild {
     // MARK: تعديلات التلفزيون
 
     /// نفس منطق التعديل السريع (applyToGroup + save) بلا تراجع ولا اهتزاز ولا رسالة. يرجع true إذا تغيّرت المكتبة.
-    private func apply(_ edits: [TVEdit], _ m: AppModel) -> Bool {
+    private func apply(_ edits: [TVEdit], _ m: AppModel, saved: inout Set<String>) -> Bool {
         var changed = false
         for e in edits {
             switch e.kind {
@@ -1139,7 +1153,7 @@ private enum TVBuild {
                 let seen = flag("seen"), q = flag("q")
                 let r = set["r"]?.number.map { Int(max(0, min(5, $0.rounded()))) }
                 guard seen != nil || q != nil || r != nil else { continue }
-                let today = todayStr()
+                let today = todayStr(e.ts > 0 ? Date(timeIntervalSince1970: Double(e.ts) / 1000) : Date())
                 let lib = Dictionary(m.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 let out = applyToGroup(g, in: lib) { w in
                     if let seen {
@@ -1148,7 +1162,7 @@ private enum TVBuild {
                     if let q { w["q"] = q ? .int(1) : nil }
                     if let r { w["r"] = r > 0 ? .int(Int64(r)) : nil }
                 }
-                if !out.isEmpty, m.save(out) { changed = true }
+                if !out.isEmpty, m.save(out) { saved.insert(e.id); changed = true }
             case "performer":
                 guard let p = m.performer(e.key) else { continue }
                 var ch: JSONObject = [:]
@@ -1158,7 +1172,7 @@ private enum TVBuild {
                     ch["rating"] = x > 0 ? .double(x) : .null
                 }
                 guard !ch.isEmpty else { continue }
-                if m.save(p.with(ch)) { changed = true }
+                if m.save(p.with(ch)) { saved.insert(e.id); changed = true }
             default:
                 continue
             }
