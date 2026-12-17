@@ -88,6 +88,12 @@ public func newsFeed(lib: [Performer], log: [JSONObject], now: Date = Date(), da
               let k = e["kind"]?.string.flatMap(NewsItem.Kind.init(rawValue:)), let txt = e["txt"]?.string, !txt.isEmpty else { continue }
         var item = NewsItem(kind: k, date: at, performerId: pid, name: p.name, text: txt, image: p.cover)
         item.url = e["u"]?.string ?? ""; item.source = e["src"]?.string ?? ""; item.category = e["cat"]?.string ?? ""
+        if k == .press {
+            let lower = txt.lowercased()
+            let release = ["new scene", "latest scene", "new release", "new video", "new movie", "scene debut", "drops new", "stars in", "new title"]
+            if release.contains(where: { lower.contains($0) }) && !["award", "interview", "career"].contains(item.category) { continue }
+            if !seen.insert("press|" + pid + "|" + pressKey(txt)).inserted { continue }
+        }
         if seen.insert(item.id).inserted { out.append(item) }
     }
     for (p, inDays, age) in upcomingBirthdays(following, days: 7, now: now) {

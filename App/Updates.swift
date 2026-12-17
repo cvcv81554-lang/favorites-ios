@@ -145,9 +145,9 @@ extension AppModel {
             if imgFix { try? store.setKV("works_img_ver", .double(2)) }
             if !m.contains("لا أعمال جديدة") && !m.hasPrefix("لا ممثلات") { toast = m }
         }
-        if now - (store.kv("press_at")?.number ?? 0) > 6 * 3600 { _ = await refreshPress() }
+        if now - (store.kv("press_at")?.number ?? 0) > 30 * 60 { _ = await refreshPress() }
         if discover.pool.isEmpty { discover.load(store) }
-        if now - discover.at > 12 * 3600, !Keychain.get(APIKeyName.stash.rawValue).isEmpty, !discover.loading {
+        if now - discover.at > 12 * 3600, (!Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty), !discover.loading {
             await discover.refresh(self)
         }
         // مقاطع حسابات مفضلاتك (X وانستقرام): مرة كل ساعة على الأكثر، وكل حساب كل 6 ساعات
@@ -208,6 +208,16 @@ struct NewsView: View {
         .accessibilityIdentifier("news.list")
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("آخر الأخبار")
+        .task {
+            guard !DemoData.enabled else { return }
+            while !Task.isCancelled {
+                if Date().timeIntervalSince1970 - (model.store.kv("press_at")?.number ?? 0) > 1800 {
+                    let result = await model.refreshPress()
+                    msg = result.added > 0 ? "وصلك تحديث جديد من الصحافة" : result.note
+                }
+                do { try await Task.sleep(nanoseconds: 1_800_000_000_000) } catch { break }
+            }
+        }
         .refreshable { await refreshAll() }
     }
 
