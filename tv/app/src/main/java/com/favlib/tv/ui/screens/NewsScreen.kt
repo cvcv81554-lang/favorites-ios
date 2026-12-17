@@ -82,10 +82,10 @@ fun NewsScreen(nav: AppNav) {
     val snap by rememberSnapshot()
     var personal by rememberSaveable { mutableStateOf(true) }
     val articles = remember(state.items) {
-        val release = listOf("new scene", "latest scene", "new release", "new video", "new movie", "stars in", "drops new")
+        val release = listOf("new scene", "latest scene", "new release", "new video", "new movie", "stars in", "drops new", "new title", "scene debut")
         state.items.filterNot { item ->
             val t = item.title.lowercase()
-            release.any { it in t } && "interview" !in t && "award" !in t && "retire" !in t
+            release.any { it in t } && "interview" !in t && "award" !in t && "retire" !in t && "podcast" !in t && "comeback" !in t
         }.distinctBy { it.title.trim().lowercase() }
     }
     val matches by rememberDerived(snap, articles) { x -> NewsRepo.matches(articles, x.snap.performers) }

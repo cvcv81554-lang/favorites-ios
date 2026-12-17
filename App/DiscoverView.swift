@@ -14,7 +14,7 @@ final class DiscoverState {
     var loading = false
     /// يزيد مع كل تفاعل محفوظ (حفظ/إخفاء/تعلّم) — لإعادة حساب الترتيب في الخلفية.
     /// إصدار طريقة الجمع — رفعه يعيد جمع المرشحات تلقائيًا بعد تحديث التطبيق.
-    static let version = 4
+    static let version = 5
     var revision = 0
     var loaded = false
     /// مرات ظهور كل مرشحة (n) وآخر ظهور (t) — لتبريد التكرار.
@@ -80,12 +80,12 @@ final class DiscoverState {
             _ = await m.refreshAttributes(limit: 40)
         }
         firstSeen = (m.store.kv("rec_first")?.object ?? [:]).compactMapValues { $0.number }
-        let all = m.performers.filter { $0.fav || $0.rating >= 4 }.flatMap { p in p.stashIds.prefix(1).map { ($0, seedWeight(p)) } }.sorted { $0.1 > $1.1 }
+        let all = favLinked.flatMap { p in p.stashIds.prefix(1).map { ($0, seedWeight(p)) } }.sorted { $0.1 > $1.1 }
         var cursor = m.store.kv("rec_seed_cursor")?.int ?? 0
         var seeds = Array(all.prefix(6))
         let rest = Array(all.dropFirst(6))
         if !rest.isEmpty { for k in 0..<min(8, rest.count) { seeds.append(rest[(cursor + k) % rest.count]) }; cursor = (cursor + 8) % rest.count }
-        var cc: [String: Int] = [:]; for p in m.performers where !p.country.isEmpty { cc[p.country.uppercased(), default: 0] += 1 }
+        var cc: [String: Int] = [:]; for p in favLinked where !p.country.isEmpty { cc[p.country.uppercased(), default: 0] += 1 }
         do {
             let hasStash = !Keychain.get(APIKeyName.stash.rawValue).isEmpty
             let hasTP = !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty
@@ -93,6 +93,7 @@ final class DiscoverState {
             var l: [RecCand] = []
             var cache = m.store.kv("cand_attrs")?.object ?? [:]
             var missing: [String] = []
+            async let recentTP: [RecCand] = hasTP ? TPDB.recentPerformers(pages: 2) : []
             if hasStash {
                 do {
                     let result = try await StashDB.recPoolFull(seeds: seeds, countries: cc.sorted { $0.value > $1.value }.map(\.key)) { x in Task { @MainActor in if self.loading { self.msg = x } } }
@@ -103,7 +104,7 @@ final class DiscoverState {
             var tpUsed = 0
             if hasTP {
                 msg = "أجمع ترشيحات ThePornDB…"
-                var remote = await TPDB.recentPerformers(pages: 2)
+                var remote = await recentTP
                 let linked = favLinked.filter { !$0.pdbIds.isEmpty && !$0.isMinor }.sorted { seedWeight($0) > seedWeight($1) }
                 let seedsTP = linked.prefix(8).compactMap { p -> (String, String)? in
                     guard let id = p.pdbIds.first else { return nil }
@@ -167,7 +168,7 @@ final class DiscoverState {
             try? m.store.setKV("rec_last_new", .array(lastNew.sorted().map { .string($0) }))
             candFeats = cache.compactMapValues { $0.object.map { featuresOf($0) } }
             msg = "التحقق من أعمار 18–21 من مصدر ثانٍ…"
-            await verifyYoung(m)
+            if hasTP { await verifyYoung(m) }
             persist(m.store)
             diag = ["favs": m.performers.filter { $0.fav || $0.rating >= 4 }.count, "favData": favLinked.filter { m.feats[$0.id] != nil }.count,
                     "favLinked": favLinked.count, "stashSeeds": seeds.count, "tpdbSeeds": tpUsed, "pool": pool.count,
@@ -214,13 +215,13 @@ final class DiscoverState {
     @MainActor func verifyYoung(_ m: AppModel) async {
         var v = (m.store.kv("young_verify")?.object ?? [:]).compactMapValues { $0.string }
         let young = pool.filter { $0.young18to21 && !$0.id.hasPrefix("tp:") && v[$0.id] == nil }.prefix(30)
-        for c in young {
-            guard let l = try? await TPDB.search(c.name) else { continue }
+        let checks = await boundedMap(Array(young), limit: 3) { c -> (String, String?) in
+            guard !Task.isCancelled, let l = try? await TPDB.search(c.name) else { return (c.id, nil) }
             let same = l.filter { norm($0.name) == norm(c.name) && !$0.birth.isEmpty }
-            if same.isEmpty { v[c.id] = "1"; continue }
             let agree = same.compactMap { birthAgreement(c.birth, $0.birth) }
-            v[c.id] = agree.contains(true) ? "2" : agree.contains(false) ? "x" : "1"
+            return (c.id, agree.contains(true) ? "2" : agree.contains(false) ? "x" : "1")
         }
+        for (id, check) in checks { if let check { v[id] = check } }
         for c in pool where c.young18to21 && c.id.hasPrefix("tp:") && v[c.id] == nil { v[c.id] = "1" }
         youngVerify = v
         try? m.store.setKV("young_verify", .object(v.mapValues { .string($0) }))
@@ -244,11 +245,13 @@ struct DiscoverView: View {
         let profile = model.derived.profile
         let all = model.derived.scored
         // فلاترك + (اختياريًا) حد 70٪. الترتيب من الخلفية (هجين ومتنوع) يبقى كما هو.
+        let _ = st.revision
         let filter = DiscoverFilter(model.store.kv("disc_filter"))
         let scored = all.filter { (!only70 || $0.match >= minTasteMatch) && filter.accepts($0, st.candFeats[$0.id] ?? [:]) }
         let pending = all.filter { $0.match < 0 }.count
         let strong = all.filter { $0.match >= minTasteMatch }.count
-        let pf = portfolio(scored)
+        let young = scored.filter { $0.c.young18to21 && st.youngVerify[$0.id] != "x" }
+        let shelves = sections(scored, young: young)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 profileCard(profile, favs: favs.count)
@@ -275,18 +278,16 @@ struct DiscoverView: View {
                             .padding(.horizontal, 14).padding(.vertical, 10).background(Theme.surface, in: Capsule())
                     }
                 }.padding(.horizontal, 16)
-                lane("جديد منذ آخر تحديث", scored.filter { st.lastNew.contains($0.id) })
-                youngLane(scored.filter { $0.c.young18to21 && st.youngVerify[$0.id] != "x" })
-                lane("اختيار اليوم", pickOfDay(scored))
-                lane("ثقة عالية", pf.highConfidence)
-                lane("الأقرب لذوقك (آمن)", pf.safe)
-                lane("مفاجأة ذات معنى", pf.unexpected)
-                lane("أرض جديدة — خارج المألوف", pf.newTerritory)
-                lane("وجوه جديدة", scored.filter { $0.c.lanes.contains("debut") })
-                lane("من بلدك المفضل", scored.filter { $0.c.lanes.contains("country") })
-                lane("عملن مع مفضلاتك في ThePornDB", scored.filter { $0.c.lanes.contains("tpdb") })
-                lane("من أحدث الإصدارات (ThePornDB)", scored.filter { $0.c.lanes.contains("tpdbnew") })
-                if !st.saved.isEmpty { lane("محفوظة لاحقًا", scored.filter { st.saved.contains($0.id) }) }
+                if scored.isEmpty && !all.isEmpty {
+                    Button("صفّر الفلاتر واعرض الترشيحات") {
+                        only70 = false
+                        try? model.store.setKV("disc_filter", DiscoverFilter().json)
+                        st.revision += 1
+                        model.derived.refresh(model, force: true)
+                    }.buttonStyle(.bordered)
+                }
+                youngLane(young)
+                ForEach(shelves, id: \.title) { shelf in lane(shelf.title, shelf.items) }
                 if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12.5)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
             }.padding(.vertical, 12)
         }
@@ -303,10 +304,10 @@ struct DiscoverView: View {
         .task {
             // تحديث تلقائي كل 12 ساعة — وفورًا أول مرة بعد تحديث التطبيق (المرشحات القديمة جُمعت بلا بذور ThePornDB ولا تحقق 18–21)
             let stale = Date().timeIntervalSince1970 - st.at > 12 * 3600 || (model.store.kv("rec_ver")?.number ?? 0) < Double(DiscoverState.version)
-            if stale && !st.loading && (!Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty) { await st.refresh(model) }
+            if (stale || st.pool.isEmpty) && !st.loading && (!Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty) { await st.refresh(model) }
         }
         .refreshable { await st.refresh(model) }
-        .sheet(isPresented: $showFilter) { NavigationStack { DiscoverFilterView(countries: countryList) } }
+        .sheet(isPresented: $showFilter, onDismiss: { st.revision += 1 }) { NavigationStack { DiscoverFilterView(countries: countryList) } }
         .fullScreenCover(item: $swiping) { b in SwipeDiscoverView(items: b.items) }
         .environment(st)
     }
@@ -315,6 +316,37 @@ struct DiscoverView: View {
         var cc: [String: Int] = [:]
         for c in st.pool where !c.country.isEmpty { cc[c.country.uppercased(), default: 0] += 1 }
         return cc.sorted { $0.value > $1.value }.map(\.key)
+    }
+
+    struct SuggestionSection {
+        let title: String
+        let items: [Scored]
+    }
+
+    func sections(_ scored: [Scored], young: [Scored]) -> [SuggestionSection] {
+        var used = Set(young.map(\.id))
+        var shelves: [SuggestionSection] = []
+        func take(_ title: String, _ candidates: [Scored], count: Int = 10) {
+            var items: [Scored] = []
+            for candidate in candidates where used.insert(candidate.id).inserted {
+                items.append(candidate)
+                if items.count == count { break }
+            }
+            if !items.isEmpty { shelves.append(SuggestionSection(title: title, items: items)) }
+        }
+        take("حفظتها لبعدين", scored.filter { st.saved.contains($0.id) })
+        let remaining = scored.filter { !used.contains($0.id) }
+        let pf = portfolio(remaining)
+        take("الأقرب لذوقك", pf.highConfidence + pf.safe, count: 6)
+        take("اختيار اليوم", pickOfDay(remaining), count: 6)
+        take("جديد عليك", remaining.filter { st.lastNew.contains($0.id) })
+        take("اشتغلوا مع مفضلاتك", remaining.filter { !$0.c.withSeeds.isEmpty })
+        take("جرّب شي مختلف", pf.unexpected + pf.newTerritory)
+        take("وجوه جديدة", remaining.filter { $0.c.lanes.contains("debut") })
+        take("من بلدك المفضّل", remaining.filter { $0.c.lanes.contains("country") })
+        take("من أحدث إصدارات ThePornDB", remaining.filter { $0.c.lanes.contains("tpdbnew") })
+        take("ترشيحات ثانية", remaining, count: 12)
+        return shelves
     }
 
     /// اختيار اليوم: ثابت طوال اليوم، من المطابقات 70٪+ فقط، ومتنوع البلدان.

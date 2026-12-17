@@ -88,6 +88,9 @@ struct PhotoView: View {
     var whole = false
     /// مصدر اخترته أنت (مثل أغلفة إضافات المشاهدة) — يُحمَّل تلقائيًا بلا زر.
     var trusted = false
+    var rotation: [String] = []
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var allowedRef: String?
     @State private var img: UIImage?
     @State private var loadedKey = ""
@@ -106,7 +109,9 @@ struct PhotoView: View {
             let key = "\(ref)#\(px)"
             Group {
                 if let img {
-                    picture(img, size: geo.size)
+                    ZStack {
+                        picture(img, size: geo.size).id(loadedKey).transition(.opacity)
+                    }
                 } else if ref.hasPrefix("https://"), let u = URL(string: ref), !(trusted || Self.isTrusted(u) || allowedRef == ref) {
                     ZStack {
                         placeholder
@@ -119,7 +124,26 @@ struct PhotoView: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            .task(id: key + (allowedRef ?? "")) { await load(key: key, px: px) }
+            .task(id: [key, allowedRef ?? "", scenePhase == .active ? "on" : "off"] + rotation) {
+                await load(key: key, px: px)
+                guard rotation.count > 1, scenePhase == .active else { return }
+                var cursor = 0
+                while !Task.isCancelled {
+                    cursor = (cursor + 1) % rotation.count
+                    let next = rotation[cursor]
+                    let deadline = ContinuousClock.now.advanced(by: .seconds(1))
+                    let local = next.hasPrefix("file:")
+                    let safe = next.hasPrefix("https://") && URL(string: next).map(Self.isTrusted) == true
+                    let frame = (local || safe) ? await ImageLoader.load(next, px: px, store: model.store) : nil
+                    do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    guard let frame else { continue }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.26)) {
+                        img = frame
+                        loadedKey = "\(next)#\(px)"
+                    }
+                }
+            }
         }
         .clipped()
     }

@@ -406,7 +406,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                 label = "video",
             )
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val (vw, vh) = fit(maxWidth, maxHeight, aspect)
+                val (vw, vh) = fit(maxWidth * 0.94f, maxHeight * 0.94f, aspect)
                 AndroidView(
                     factory = { c ->
                         TextureView(c).apply {
@@ -548,7 +548,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
 
 /** Largest size of aspect [a] that fits in [maxW] x [maxH]. */
 private fun fit(maxW: Dp, maxH: Dp, a: Float): Pair<Dp, Dp> {
-    if (a <= 0f || maxH.value <= 0f) return maxW to maxH
+    if (!a.isFinite() || a <= 0f || maxH.value <= 0f) return maxW to maxH
     return if (maxW.value / maxH.value > a) (maxH * a) to maxH else maxW to (maxW / a)
 }
 
@@ -558,9 +558,9 @@ private fun ClipPage(c: Clip, aspect: Float) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         BlurredBackdrop(c.thumb)
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val (w, h) = fit(maxWidth, maxHeight, aspect)
+            val (w, h) = fit(maxWidth * 0.94f, maxHeight * 0.94f, aspect)
             if (c.thumb.isNotEmpty()) {
-                FavImage(c.thumb, w, h, Modifier.size(w, h), alignment = Alignment.Center)
+                FavImage(c.thumb, w, h, Modifier.size(w, h), contentScale = ContentScale.Fit, alignment = Alignment.Center)
             }
         }
     }

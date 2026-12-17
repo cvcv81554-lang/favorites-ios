@@ -4,6 +4,15 @@ import XCTest
 /// التوصيات الهجينة (الشبكة + الصفات)، تبريد التكرار، تحقق 18–21 من مصدرين، وانتهاء علامة «محجوب».
 final class RecommendTests: XCTestCase {
 
+    func testRepeatedCandidatesAndHiddenAliases() {
+        let a = RecCand(id: "a", name: "Sample Person", birth: "1992-05-02")
+        let b = RecCand(id: "tp:second", name: "Sample Person", birth: "1992-05-02")
+        let other = RecCand(id: "other", name: "Sample Person", birth: "1994-02-04")
+        XCTAssertEqual(rankRecs([a,b,other], []).count, 2)
+        XCTAssertEqual(rankRecs([a,b,other], [], hidden: ["a"]).map(\.id), ["other"])
+        XCTAssertTrue(rankRecs([RecCand(id: "missing", name: "Missing Date")], []).isEmpty)
+    }
+
     func testPersonalizedPageRankDecaysWithDistance() {
         let adj: [String: [String: Double]] = ["a": ["b": 1], "b": ["a": 1, "c": 1], "c": ["b": 1]]
         let r = personalizedPageRank(adj, seeds: ["a": 1])

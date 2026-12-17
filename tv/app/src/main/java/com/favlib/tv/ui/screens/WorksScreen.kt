@@ -91,7 +91,8 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val d = data
-    var sort by rememberSaveable { mutableIntStateOf(0) }
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("display_options", 0)
+    var sort by rememberSaveable { mutableIntStateOf(prefs.getInt("works_order", 0).coerceIn(0, 3)) }
     val order = listOf("ترتيب القسم", "الأعلى تقييم", "الأقصر أول", "الأطول أول")
     val sorted by rememberDerived(snap, d, tab, sort) {
         val base = d?.tabs?.getOrNull(tab).orEmpty()
@@ -114,6 +115,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FavChip(order[sort], sort != 0, onClick = {
                 sort = (sort + 1) % order.size
+                prefs.edit().putInt("works_order", sort).apply()
                 scope.launch { grid.scrollToItem(0) }
             }, modifier = Modifier.padding(start = Dims.padH))
             ScreenTitle("الأعمال", subtitle = d?.let { Fmt.works(list.size) })

@@ -15,6 +15,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import coil.imageLoader
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import coil.request.ImageRequest
 import com.favlib.tv.data.Graph
 import com.favlib.tv.ui.theme.Fav
@@ -65,3 +75,39 @@ fun FavImage(
 /** "Anna Rose" -> "AR" */
 fun initials(name: String): String =
     name.trim().split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1) }.uppercase()
+
+/** One current bitmap and one pending decode per visible card. Keep the old one if loading fails. */
+@Composable
+internal fun RotatingPortrait(refs: List<String>, width: Dp, height: Dp, placeholder: String) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val revision = LocalPhotoEpoch.current
+    val w = with(LocalDensity.current) { width.roundToPx().coerceAtLeast(1) }
+    val h = with(LocalDensity.current) { height.roundToPx().coerceAtLeast(1) }
+    val visible = remember(refs) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(refs, revision, lifecycle, w, h) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var cursor = 0
+            var deadline = android.os.SystemClock.elapsedRealtime()
+            while (isActive && refs.isNotEmpty()) {
+                val data = Graph.photos.model(refs[cursor])
+                cursor = (cursor + 1) % refs.size
+                val bitmap = data?.let {
+                    val request = ImageRequest.Builder(context).data(it).size(w, h).crossfade(false).build()
+                    (context.imageLoader.execute(request).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                }
+                delay((deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                if (bitmap != null && isActive) visible.value = bitmap
+                deadline = android.os.SystemClock.elapsedRealtime() + 1000L
+            }
+        }
+    }
+    androidx.compose.animation.Crossfade(visible.value, Modifier.size(width, height),
+        animationSpec = androidx.compose.animation.core.tween(260), label = "portrait") { image ->
+        if (image != null) androidx.compose.foundation.Image(image.asImageBitmap(), null,
+            Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
+        else Box(Modifier.fillMaxSize().background(Fav.surface2), contentAlignment = Alignment.Center) {
+            Text(placeholder, color = Fav.muted)
+        }
+    }
+}

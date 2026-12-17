@@ -96,6 +96,7 @@ fun PerformerCard(
     modifier: Modifier = Modifier,
     width: Dp = Dims.perfW,
     subtitle: String? = null,
+    rotate: Boolean = false,
 ) {
     val h = width * 1.5f
     Card(
@@ -107,7 +108,8 @@ fun PerformerCard(
         border = cardBorder(),
     ) {
         Box {
-            FavImage(p.cover, width, h, Modifier.size(width, h), placeholder = initials(p.name))
+            if (rotate) RotatingPortrait(p.photos, width, h, initials(p.name))
+            else FavImage(p.cover, width, h, Modifier.size(width, h), placeholder = initials(p.name))
             if (p.fav) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(6.dp)

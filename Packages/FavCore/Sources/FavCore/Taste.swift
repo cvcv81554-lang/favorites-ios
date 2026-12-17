@@ -37,7 +37,13 @@ public func featuresOf(_ p: JSONObject, now: Date = Date()) -> Features {
     if !c.isEmpty { f["country"] = .s(c) }
     if let t = p["tattoos"]?.array { f["tattoos"] = .s(t.isEmpty ? "no" : "yes") }
     if let t = p["piercings"]?.array { f["piercings"] = .s(t.isEmpty ? "no" : "yes") }
-    if p["career_start_year"]?.number != nil { f["active"] = .s(p["career_end_year"]?.number != nil ? "no" : "yes") }
+    let start = p["career_start_year"]?.number ?? 0
+    let end = p["career_end_year"]?.number ?? 0
+    let year = Double(gregorian.component(.year, from: now))
+    if end >= max(1900, start) && end <= year {
+        f["career_end_year"] = .n(end)
+        if end < year { f["active"] = .s("no") }
+    } else if start >= 1900 && start <= year { f["active"] = .s("yes") }
     for k in ["height", "career_start_year", "waist_size", "hip_size"] { if let v = p[k]?.number, v > 0 { f[k] = .n(v) } }
     if let a = sdAge(p["birth_date"], now: now).age, a >= 18 { f["age"] = .n(Double(a)) }
     let cup = (p["cup_size"]?.text ?? "").trimmingCharacters(in: .whitespaces).uppercased()
