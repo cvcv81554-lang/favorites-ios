@@ -59,7 +59,7 @@ internal object ClipSources {
         return DefaultMediaSourceFactory(ds).createMediaSource(b.build())
     }
 
-    /** Short clips need little buffer: keeps two players well inside a ~2 GB TV. */
+    /** Short clips need little buffer: limit memory on a 2 GB TV. */
     fun player(ctx: Context): ExoPlayer {
         val renderers = DefaultRenderersFactory(ctx)
             .setEnableDecoderFallback(true)
@@ -95,12 +95,7 @@ internal object ClipLog {
     fun note(msg: String) { runCatching { Log.w(TAG, msg) } }
 }
 
-/**
- * Plays the clips feed with at most two ExoPlayers: the current one and one preloading the next clip.
- * Moving forward swaps them, so the next clip usually starts at once. Everything runs on the main thread.
- * Any decoder error drops to a single player for the rest of the visit (weak TVs and emulators often can
- * not run two video decoders at once).
- */
+/** A single decoder owns the texture. Only the current generation can advance the feed. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class ClipsController(context: Context, private val repo: ClipRepo, private val prefs: ClipPrefs) {
     private val ctx = context.applicationContext
@@ -140,13 +135,12 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
 
     val current: Clip? get() = feed.getOrNull(index)
 
-    private val players = arrayOfNulls<ExoPlayer>(2)
-    private val listeners = arrayOfNulls<Player.Listener>(2)
-    private val slotClip = arrayOfNulls<String>(2)
-    private val slotAspect = FloatArray(2)
-    private var cur = 0
+    private var player: ExoPlayer? = null
+    private var listener: Player.Listener? = null
     private var texture: TextureView? = null
-    private var preloadOn = true
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var generation = 0L
+    private var lastMovement = 0L
     private var background = false
     private var closed = false
     private var currentSince = 0L
@@ -229,77 +223,43 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
 
     // ---------- players ----------
 
-    private fun playerAt(slot: Int): ExoPlayer {
-        players[slot]?.let { return it }
-        val p = ClipSources.player(ctx)
-        val l = SlotListener(slot)
-        p.addListener(l)
-        p.volume = if (muted) 0f else 1f
-        p.repeatMode = if (autoplay) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
-        players[slot] = p
-        listeners[slot] = l
-        return p
-    }
-
     private fun loadCurrent(startPosMs: Long) {
         if (background || closed) { savedPos = startPosMs; return }
         val c = current ?: return
-        firstFrame = false
-        buffering = true
+        stopAll()
+        val ticket = generation
         positionMs = startPosMs
         durationMs = (c.dur * 1000).toLong().coerceAtLeast(0L)
         aspect = if (c.w > 0 && c.h > 0) c.w.toFloat() / c.h.toFloat() else 0f
         currentSince = SystemClock.elapsedRealtime()
-
-        val other = 1 - cur
-        val old = players[cur]
-        if (slotClip[other] == c.id && players[other] != null) {
-            // The preloaded player already has this clip: swap.
-            old?.let { it.playWhenReady = false; texture?.let { t -> it.clearVideoTextureView(t) } }
-            cur = other
-            val p = playerAt(cur)
-            if (slotAspect[cur] > 0f) aspect = slotAspect[cur]
-            texture?.let { p.setVideoTextureView(it) }
-            if (startPosMs > 0) p.seekTo(startPosMs) else if (p.currentPosition > 0) p.seekTo(0)
-            p.playWhenReady = !userPaused
-            if (p.playbackState == Player.STATE_IDLE) p.prepare()
-        } else {
-            val p = playerAt(cur)
-            texture?.let { p.setVideoTextureView(it) }
-            slotClip[cur] = c.id
-            slotAspect[cur] = 0f
-            p.setMediaSource(ClipSources.source(c), startPosMs.coerceAtLeast(0L))
-            p.prepare()
-            p.playWhenReady = !userPaused
-        }
-        val p = players[cur]
-        playing = p?.isPlaying == true
-        preloadNext()
-    }
-
-    private fun preloadNext() {
-        if (!preloadOn || feed.size < 2) return
-        val n = nextPlayable(index, 1, ClipSession.failed)
-        if (n < 0 || n == index) return
-        val c = feed[n]
-        val slot = 1 - cur
-        if (slotClip[slot] == c.id && players[slot] != null) return
-        val p = playerAt(slot)
-        texture?.let { p.clearVideoTextureView(it) }
-        p.playWhenReady = false
-        slotClip[slot] = c.id
-        slotAspect[slot] = 0f
-        runCatching {
-            p.setMediaSource(ClipSources.source(c))
-            p.prepare()
-        }
+        lastMovement = currentSince
+        buffering = true
+        // Coalesce rapid remote presses. No stale player is audible while the card changes.
+        handler.postDelayed({
+            if (ticket != generation || background || closed) return@postDelayed
+            try {
+                val p = player ?: ClipSources.player(ctx).also { player = it }
+                p.volume = if (muted) 0f else 1f
+                p.repeatMode = if (autoplay) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+                listener = ClipListener(ticket).also { p.addListener(it) }
+                texture?.let { p.setVideoTextureView(it) }
+                p.setMediaSource(ClipSources.source(c), startPosMs.coerceAtLeast(0L))
+                p.prepare()
+                p.playWhenReady = !userPaused && texture != null
+            } catch (_: RuntimeException) {
+                ClipLog.note("Unable to prepare clip")
+                releaseAll()
+                failCurrent()
+            }
+        }, 125L)
     }
 
     fun attach(tv: TextureView) {
         if (texture === tv) return
-        texture?.let { old -> players[cur]?.clearVideoTextureView(old) }
+        texture?.let { old -> player?.clearVideoTextureView(old) }
         texture = tv
-        players[cur]?.setVideoTextureView(tv)
+        player?.setVideoTextureView(tv)
+        if (!userPaused && !background && listener != null) player?.play()
         // The first clip is usually prepared before the view exists (no surface yet): its first-frame
         // timeout counts from when it can actually show a frame.
         if (!firstFrame) currentSince = SystemClock.elapsedRealtime()
@@ -307,37 +267,40 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
 
     fun detach(tv: TextureView) {
         if (texture !== tv) return
-        players.forEach { it?.clearVideoTextureView(tv) }
+        player?.pause()
+        player?.clearVideoTextureView(tv)
         texture = null
     }
 
     private fun stopAll() {
-        players.forEach { it?.let { p -> p.playWhenReady = false; p.stop(); p.clearMediaItems() } }
-        slotClip[0] = null
-        slotClip[1] = null
+        generation++
+        handler.removeCallbacksAndMessages(null)
+        player?.let { p ->
+            listener?.let { p.removeListener(it) }
+            p.pause()
+            p.stop()
+            p.clearMediaItems()
+        }
+        listener = null
         playing = false
+        firstFrame = false
         buffering = false
     }
 
     private fun releaseAll() {
-        for (i in 0..1) {
-            val p = players[i] ?: continue
-            listeners[i]?.let { p.removeListener(it) }
+        stopAll()
+        player?.let { p ->
             texture?.let { p.clearVideoTextureView(it) }
             p.release()
-            players[i] = null
-            listeners[i] = null
-            slotClip[i] = null
         }
-        playing = false
+        player = null
     }
 
     // ---------- controls ----------
 
     fun togglePause() {
-        val p = players[cur] ?: return
         userPaused = !userPaused
-        p.playWhenReady = !userPaused
+        if (listener != null) player?.playWhenReady = !userPaused && texture != null
         if (!userPaused) currentSince = SystemClock.elapsedRealtime()
     }
 
@@ -347,7 +310,7 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     }
 
     fun seekBy(ms: Long) {
-        val p = players[cur] ?: return
+        val p = player ?: return
         val len = p.duration
         var to = p.currentPosition + ms
         if (len > 0) to = to.coerceAtMost(len - 500)
@@ -358,13 +321,13 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     fun toggleMute() {
         muted = !muted
         prefs.muted = muted
-        players.forEach { it?.volume = if (muted) 0f else 1f }
+        player?.volume = if (muted) 0f else 1f
     }
 
     fun toggleAutoplay() {
         autoplay = !autoplay
         prefs.autoplay = autoplay
-        players.forEach { it?.repeatMode = if (autoplay) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
+        player?.repeatMode = if (autoplay) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
     }
 
     fun toggleLike(): Boolean {
@@ -383,8 +346,12 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
 
     /** Called every 500 ms by the screen: position, seen marking (70 % or 15 s) and the first-frame timeout (15 s for the first clip, then 8 s). */
     fun tick() {
-        val p = players[cur] ?: return
+        val p = player ?: return
         val c = current ?: return
+        if (listener == null) return
+        val now = SystemClock.elapsedRealtime()
+        if (p.currentPosition != positionMs || userPaused || !p.playWhenReady) lastMovement = now
+        if (firstFrame && now - lastMovement > 20_000L) { failCurrent(); return }
         positionMs = p.currentPosition.coerceAtLeast(0L)
         val len = p.duration
         if (len > 0) durationMs = len
@@ -405,68 +372,42 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     private fun failCurrent() {
         val c = current ?: return
         ClipSession.fail(c.id)
-        slotClip[cur] = null
-        players[cur]?.let { it.playWhenReady = false; it.stop() }
         toast = "المقطع ما اشتغل — أنتقل للي بعده"
         go(if (dir < 0) -1 else 1)
     }
 
-    private fun onEnded(slot: Int) {
-        if (slot != cur) return
-        if (autoplay) go(1) else players[cur]?.let { it.seekTo(0); it.playWhenReady = !userPaused }
-    }
-
-    private inner class SlotListener(val slot: Int) : Player.Listener {
+    private inner class ClipListener(val ticket: Long) : Player.Listener {
+        private fun valid() = generation == ticket && !closed && !background
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (slot != cur) return
+            if (!valid()) return
             buffering = playbackState == Player.STATE_BUFFERING
-            if (playbackState == Player.STATE_READY) {
-                val len = players[slot]?.duration ?: 0L
-                if (len > 0) durationMs = len
+            if (playbackState == Player.STATE_ENDED && autoplay) {
+                handler.post { if (valid() && !userPaused) go(1) }
             }
-            if (playbackState == Player.STATE_ENDED) onEnded(slot)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (slot == cur) playing = isPlaying
+            if (valid()) playing = isPlaying
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            if (videoSize.width <= 0 || videoSize.height <= 0) return
-            val a = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
-            slotAspect[slot] = a
-            if (slot == cur) aspect = a
+            if (valid() && videoSize.width > 0 && videoSize.height > 0)
+                aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
         }
 
         override fun onRenderedFirstFrame() {
-            if (slot == cur) { firstFrame = true; anyFrame = true }
+            if (valid()) { firstFrame = true; anyFrame = true; lastMovement = SystemClock.elapsedRealtime() }
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val id = slotClip[slot]
-            ClipLog.error(if (slot == cur) "clip failed" else "preload failed", feed.firstOrNull { it.id == id }, error)
-            // Any decoder (4xxx) or audio-track init error: two players at once may be too much for this device.
-            val decoderTrouble = error.errorCode in 4000..4999 ||
-                error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
-            if (decoderTrouble && preloadOn) {
-                // Weak TVs may not open two video decoders: stop preloading for this visit and retry plainly.
-                ClipLog.note("decoder trouble: single player from now on")
-                preloadOn = false
-                val other = 1 - cur
-                players[other]?.let { p -> listeners[other]?.let { p.removeListener(it) }; p.release() }
-                players[other] = null
-                listeners[other] = null
-                slotClip[other] = null
-                if (slot == cur) { slotClip[cur] = null; loadCurrent(0L) }
-                return
+            if (!valid()) return
+            ClipLog.error("clip failed", current, error)
+            handler.post {
+                if (valid()) {
+                    if (error.errorCode in 4000..4999 || error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED) releaseAll()
+                    failCurrent()
+                }
             }
-            if (slot != cur) {
-                // The preloaded clip is broken: remember it so it is skipped.
-                if (id != null) ClipSession.fail(id)
-                slotClip[slot] = null
-                return
-            }
-            failCurrent()
         }
     }
 
@@ -475,7 +416,7 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     fun onBackground() {
         if (background) return
         background = true
-        savedPos = players[cur]?.currentPosition ?: positionMs
+        savedPos = player?.currentPosition ?: positionMs
         releaseAll()
     }
 
@@ -486,7 +427,7 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     }
 
     /** Position to come back to (Back from a work / performer page). */
-    fun position(): Long = players[cur]?.currentPosition ?: positionMs
+    fun position(): Long = player?.currentPosition ?: positionMs
 
     fun close() {
         closed = true
