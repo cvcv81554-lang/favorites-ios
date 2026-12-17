@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Verified
@@ -51,6 +52,8 @@ import androidx.tv.material3.Text
 import com.favlib.tv.sites.Match
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.sites.SiteQuery
+import com.favlib.tv.sites.SiteResult
+import com.favlib.tv.sites.SiteState
 import com.favlib.tv.sites.Sites
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.CardShape
@@ -75,7 +78,8 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
     val enabled by Sites.enabled.collectAsState()
     var round by remember { mutableIntStateOf(0) }
     var hits by remember(q) { mutableStateOf<List<SiteHit>?>(null) }
-    val perSite = remember(q) { mutableStateMapOf<String, Int>() }
+    val perSite = remember(q) { mutableStateMapOf<String, SiteResult>() }
+    var native by remember { mutableStateOf(Sites.preferNative) }
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
     val chipsFocus = remember { FocusRequester() }
@@ -83,7 +87,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
     LaunchedEffect(q, enabled, round) {
         hits = null
         perSite.clear()
-        hits = Sites.searchAll(q) { id, n -> perSite[id] = n }
+        hits = Sites.searchAll(q, deep = q.performerOnly) { id, r -> perSite[id] = r }
     }
     LaunchedEffect(hits) {
         val h = hits ?: return@LaunchedEffect
@@ -106,14 +110,11 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                     items(Sites.all, key = { it.id }) { s ->
                         val on = s.id in enabled
-                        val n = perSite[s.id]
+                        val r = perSite[s.id]
                         val label = when {
                             !on -> s.name
-                            n == null && hits == null -> "${s.name} …"
-                            n == -2 -> "${s.name} · تأخّر"
-                            n == -1 -> "${s.name} · تعذّر الاتصال"
-                            n != null -> "${s.name} · $n"
-                            else -> s.name
+                            r == null -> if (hits == null) "${s.name} …" else s.name
+                            else -> "${s.name} · " + stateLabel(r)
                         }
                         FavChip(
                             label, selected = on, onClick = { Sites.setEnabled(s.id, !on) },
@@ -129,8 +130,19 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                     else -> "${hits!!.size} نتيجة · الأقرب للعمل أول"
                 }
                 Text(status, style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-                if (hits != null && perSite.values.any { it < 0 }) {
-                    FavChip("جرّب البحث مرة ثانية", false, onClick = { round++ })
+                val failed = perSite.values.count { it.failed }
+                val unreachable = perSite.values.count { it.state == SiteState.OFFLINE || it.state == SiteState.BLOCKED }
+                if (hits != null && unreachable >= 3) {
+                    Text("$unreachable مواقع ما فتحت — غالبًا محجوبة عن الشبكة. شغّل الـVPN وجرّب مرة ثانية.",
+                        style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                    if (hits != null && failed > 0) item(key = "retry") { FavChip("جرّب البحث مرة ثانية", false, onClick = { round++ }, icon = Icons.Filled.Refresh) }
+                    if (hits != null && unreachable >= 3) item(key = "vpn") { FavChip("إعدادات الـVPN", false, onClick = { nav.vpn() }) }
+                    item(key = "native") {
+                        FavChip(if (native) "المشغّل: التطبيق أول" else "المشغّل: صفحة الموقع", native,
+                            onClick = { native = !native; Sites.preferNative = native }, icon = Icons.Filled.PlayCircle)
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
             }
@@ -141,7 +153,8 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     EmptyState(
                         Icons.Filled.SearchOff, "ما لقيت شي",
-                        "يمكن المواقع حاجبة البحث الآلي أو الاسم مكتوب بطريقة ثانية. افتح بحث أي موقع وتصفّحه بنفسك.",
+                        if (perSite.values.count { it.failed } >= 3) "أغلب المواقع ما فتحت. تأكد من الـVPN، أو افتح بحث أي موقع وتصفّحه بنفسك."
+                        else "ما لقيت هالعمل في المواقع المفعّلة. يمكن الاسم مكتوب بطريقة ثانية — افتح بحث أي موقع وتصفّحه بنفسك.",
                         actionLabel = "جرّب مرة ثانية", onAction = { round++ },
                     )
                 }
@@ -167,6 +180,16 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
             }
         }
     }
+}
+
+/** Short state shown on a site's chip. */
+internal fun stateLabel(r: SiteResult): String = when (r.state) {
+    SiteState.OK -> r.count.toString()
+    SiteState.EMPTY -> "ما لقى"
+    SiteState.BLOCKED -> "حاجب البحث"
+    SiteState.OFFLINE -> "ما يفتح"
+    SiteState.TIMEOUT -> "تأخّر"
+    SiteState.ERROR -> "تعذّر"
 }
 
 @Composable
