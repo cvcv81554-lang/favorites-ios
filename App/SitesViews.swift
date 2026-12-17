@@ -254,7 +254,7 @@ struct SitesSettingsView: View {
             Section {
                 Toggle("جرّب مشغّل الآيفون أول", isOn: Binding(get: { prefs.preferNative }, set: { prefs.preferNative = $0 }))
             } footer: { Text("يقرا رابط الفيديو المباشر من صفحة الموقع ويشغّله بمشغّل الآيفون (أوضح، بدون إعلانات، صورة داخل صورة). لو ما ضبط يفتح صفحة الموقع.") }
-            Section("المواقع") {
+            SwiftUI.Section(header: Text("المواقع")) {
                 ForEach(SiteCatalog.all) { s in
                     Toggle(isOn: Binding(get: { prefs.isOn(s.id) }, set: { prefs.set(s.id, on: $0) })) {
                         VStack(alignment: .leading, spacing: 2) {
