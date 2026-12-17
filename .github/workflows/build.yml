@@ -29,7 +29,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p logs
-          swift test --package-path Packages/FavCore 2>&1 | tee logs/core.log | tail -120
+          swift test --package-path Packages/FavCore 2>&1 | tee logs/core.log | tail -120 || { echo '--- failures ---'; grep -E 'error:|: failed|XCTAssert' logs/core.log | head -60; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: log-core, path: logs, if-no-files-found: ignore }
