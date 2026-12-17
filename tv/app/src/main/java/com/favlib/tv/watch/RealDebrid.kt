@@ -9,6 +9,7 @@ import okhttp3.FormBody
 import okhttp3.Request
 import okhttp3.RequestBody
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
@@ -20,12 +21,42 @@ private val RE_HASH40 = Regex("^[0-9a-f]{40}$")
 private val RE_HASH_IN_URL = Regex("(?:^|[^0-9A-Fa-f])([0-9A-Fa-f]{40})(?:[^0-9A-Fa-f]|$)")
 
 /** Torrent hash from an add-on stream (infoHash field or 40 hex chars inside the URL). */
+private val RE_BTIH32 = Regex("btih:([A-Za-z2-7]{32})(?:[^A-Za-z2-7]|$)")
+
 fun torrentHash(infoHash: String, url: String): String? {
     val h = infoHash.trim().lowercase()
     if (h.length == 40 && RE_HASH40.matches(h)) return h
+    if (h.length == 32) base32ToHex(h)?.let { return it }
+    // base32 magnet (32 chars): xt=urn:btih:XXXX…
+    RE_BTIH32.find(url)?.let { mm -> base32ToHex(mm.groupValues[1])?.let { return it } }
     val m = RE_HASH_IN_URL.find(url) ?: return null
     return m.groupValues[1].lowercase()
 }
+
+/** base32 hash (32 chars) → hex (40). Null on a bad character. */
+fun base32ToHex(s: String): String? {
+    val alphabet = "abcdefghijklmnopqrstuvwxyz234567"
+    val chars = s.lowercase()
+    if (chars.length != 32) return null
+    var bits = 0
+    var value = 0
+    val out = StringBuilder()
+    for (c in chars) {
+        val i = alphabet.indexOf(c)
+        if (i < 0) return null
+        value = (value shl 5) or i
+        bits += 5
+        if (bits >= 8) {
+            bits -= 8
+            out.append(String.format(Locale.US, "%02x", (value shr bits) and 0xff))
+        }
+        value = value and ((1 shl bits) - 1)
+    }
+    return if (out.length == 40) out.toString() else null
+}
+
+/** RD job key: the same torrent with another file (a pack with several works) is another job. */
+fun rdJobKey(hash: String, fileIdx: Int?): String = if (fileIdx == null) hash else "$hash#$fileIdx"
 
 data class DebridFile(val id: Int, val path: String, val bytes: Long)
 
@@ -37,8 +68,23 @@ private fun dropExt(p: String): String {
     return if (i > 0) p.substring(0, i) else p
 }
 
-/** Picks the video file: same name as the hinted file if present, else the biggest (no samples). */
-fun pickVideoFile(files: List<DebridFile>, hint: String = ""): DebridFile? {
+/**
+ * Picks the video file: the add-on's fileIdx (RD file ids start at 1 in torrent order), then the hinted
+ * file name, else the biggest (no samples).
+ */
+fun pickVideoFile(files: List<DebridFile>, hint: String = "", fileIdx: Int? = null): DebridFile? {
+    fun isVideo(f: DebridFile) = lastComponent(f.path).substringAfterLast('.', "").lowercase() in VIDEO_EXT
+    fun base(f: DebridFile) = normTitle(dropExt(lastComponent(f.path)))
+    if (fileIdx != null) {
+        val f = files.firstOrNull { it.id == fileIdx + 1 }
+        if (f != null && isVideo(f)) {
+            // a wrong index (add-on counting from 1) must not play another work: the name wins
+            val h = normTitle(dropExt(hint))
+            if (hint.isEmpty() || h == base(f)) return f
+            files.firstOrNull { base(it) == h }?.let { return it }
+            return f
+        }
+    }
     val vids = files.filter { f ->
         val e = lastComponent(f.path).substringAfterLast('.', "").lowercase()
         e in VIDEO_EXT && !f.path.lowercase().contains("sample")
@@ -122,13 +168,14 @@ object RealDebrid {
      * Direct play link for a torrent. [keepIfDownloading]: when not ready, leave it downloading on RD
      * (else delete it so the account stays clean).
      */
-    suspend fun resolve(hash: String, filenameHint: String = "", keepIfDownloading: Boolean = true): RDResult {
+    suspend fun resolve(hash: String, filenameHint: String = "", keepIfDownloading: Boolean = true, fileIdx: Int? = null): RDResult {
         if (!enabled) return RDResult.Failed("بدون مفتاح")
+        val jk = rdJobKey(hash, fileIdx)
         return try {
-            var id = jobs[hash] ?: ""
+            var id = jobs[jk] ?: ""
             if (id.isNotEmpty()) {
                 val st = try { info(id) } catch (e: IOException) { null }
-                if (st?.code == 404) { id = ""; jobs.remove(hash) }
+                if (st?.code == 404) { id = ""; jobs.remove(jk) }
             }
             if (id.isEmpty()) {
                 val r = call("POST", "/torrents/addMagnet", mapOf("magnet" to "magnet:?xt=urn:btih:$hash"))
@@ -137,7 +184,7 @@ object RealDebrid {
                 val newId = r.json.obj()?.get("id").text()
                 if (newId.isNullOrEmpty()) return RDResult.Failed("ما قبل التورنت (${r.code})")
                 id = newId
-                jobs[hash] = id
+                jobs[jk] = id
             }
             var st = info(id)
             if (st.status == "waiting_files_selection" || st.status == "magnet_conversion") {
@@ -146,10 +193,10 @@ object RealDebrid {
                 while (n < 6 && st.files.isEmpty() && st.status == "magnet_conversion") {
                     delay(700); st = info(id); n++
                 }
-                val f = pickVideoFile(st.files, filenameHint)
+                val f = pickVideoFile(st.files, filenameHint, fileIdx)
                 if (f != null) {
                     val sc = call("POST", "/torrents/selectFiles/$id", mapOf("files" to f.id.toString()))
-                    if (sc.code == 451) { delete(hash); return RDResult.Blocked }
+                    if (sc.code == 451) { delete(jk); return RDResult.Blocked }
                     st = info(id)
                 }
             }
@@ -157,18 +204,18 @@ object RealDebrid {
                 "downloaded" -> {
                     val link = st.links.firstOrNull() ?: return RDResult.Failed("بدون رابط")
                     val u = call("POST", "/unrestrict/link", mapOf("link" to link))
-                    if (u.code == 451) { delete(hash); return RDResult.Blocked }
+                    if (u.code == 451) { delete(jk); return RDResult.Blocked }
                     val uo = u.json.obj()
                     val dl = uo?.get("download").text()
                     if (dl.isNullOrEmpty()) return RDResult.Failed("فك الرابط فشل (${u.code})")
                     RDResult.Ready(dl, uo?.get("filename").text() ?: "", (uo?.get("filesize").num() ?: 0.0).toLong())
                 }
                 "magnet_error", "error", "virus", "dead" -> {
-                    delete(hash); RDResult.Failed("التورنت ميت", dead = true)
+                    delete(jk); RDResult.Failed("التورنت ميت", dead = true)
                 }
                 else -> {
                     val d = RDResult.Downloading(id, st.progress, st.speed, st.status)
-                    if (!keepIfDownloading) delete(hash)
+                    if (!keepIfDownloading) delete(jk)
                     d
                 }
             }
@@ -182,7 +229,7 @@ object RealDebrid {
     /** True when this session already has an RD torrent for [hash] (resolve will not add a new one). */
     fun hasJob(hash: String): Boolean = jobs.containsKey(hash)
 
-    /** Removes a torrent this app added. */
+    /** Removes a torrent this app added ([hash] = the job key, see [rdJobKey]). */
     suspend fun delete(hash: String) {
         val id = jobs.remove(hash) ?: return
         try { call("DELETE", "/torrents/delete/$id") } catch (e: CancellationException) { throw e } catch (e: Exception) { }

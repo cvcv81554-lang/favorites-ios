@@ -8,8 +8,14 @@ public struct AddonCatalog: Sendable, Hashable {
     public let searchable: Bool, searchRequired: Bool
     public let genres: [String]
     public var supportsSkip: Bool = false
+    /// الإضافات الإجبارية (extraRequired / isRequired) — الكتالوج ما يرد بدونها.
+    public var requiredExtras: [String] = []
     /// معرّف فريد داخل الإضافة (النوع + المعرّف).
     public var key: String { type + "/" + id }
+    /// يصلح للتصفح بلا بحث (ما يطلب أي extra إجباري).
+    public var browsable: Bool { requiredExtras.isEmpty && !searchRequired }
+    /// يصلح للبحث: يدعم search وما يطلب غيره إجباريًا.
+    public var searchUsable: Bool { searchable && requiredExtras.allSatisfy { $0 == "search" } }
 }
 
 public struct AddonManifest: Sendable, Hashable {
@@ -45,12 +51,15 @@ public struct AddonManifest: Sendable, Hashable {
             let search = extras.first { $0["name"]?.text == "search" }
             let legacy = (co["extraSupported"]?.array ?? []).compactMap(\.string).contains("search")
             let req = (co["extraRequired"]?.array ?? []).compactMap(\.string)
+            var mustHave = req
+            for x in extras where x["isRequired"]?.bool == true { if let n = x["name"]?.text, !mustHave.contains(n) { mustHave.append(n) } }
             let genres = (extras.first { $0["name"]?.text == "genre" }?["options"]?.array ?? co["genres"]?.array ?? []).compactMap(\.string)
             return AddonCatalog(type: t, id: cid, name: co["name"]?.text ?? cid,
                                 searchable: search != nil || legacy,
                                 searchRequired: search?["isRequired"]?.bool == true || req.contains("search"),
                                 genres: genres,
-                                supportsSkip: extras.contains { $0["name"]?.text == "skip" } || (co["extraSupported"]?.array ?? []).contains { $0.text == "skip" })
+                                supportsSkip: extras.contains { $0["name"]?.text == "skip" } || (co["extraSupported"]?.array ?? []).contains { $0.text == "skip" },
+                                requiredExtras: mustHave)
         }
     }
 
@@ -73,12 +82,15 @@ public func addonBase(_ manifestURL: String) -> String {
     while s.hasSuffix("/") { s.removeLast() }
     return s
 }
-private func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?&=#"))) ?? s }
+private func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?&=#%+"))) ?? s }
+/// قيم extra (search/genre) مثل encodeURIComponent في Stremio: «+» و«&» و«/» تُرمَّز (وإلا تنقلب «+» مسافة عند الإضافة).
+private let extraAllowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+func encExtra(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: extraAllowed) ?? s }
 
 public func addonCatalogURL(_ base: String, _ c: AddonCatalog, search: String? = nil, skip: Int = 0, genre: String? = nil) -> String {
     var extra: [String] = []
-    if let search, !search.isEmpty { extra.append("search=" + enc(search)) }
-    if let genre, !genre.isEmpty { extra.append("genre=" + enc(genre)) }
+    if let search, !search.isEmpty { extra.append("search=" + encExtra(search)) }
+    if let genre, !genre.isEmpty { extra.append("genre=" + encExtra(genre)) }
     if skip > 0 { extra.append("skip=\(skip)") }
     return "\(base)/catalog/\(enc(c.type))/\(enc(c.id))" + (extra.isEmpty ? "" : "/" + extra.joined(separator: "&")) + ".json"
 }
@@ -91,13 +103,20 @@ public struct AddonMeta: Sendable, Hashable, Identifiable {
     public var cast: [String] = [], genres: [String] = []
     public var runtime = ""
     public init(id: String, type: String, name: String) { self.id = id; self.type = type; self.name = name }
-    public init?(_ v: JSONValue) {
+    public init?(_ v: JSONValue) { self.init(v, defaultType: "movie") }
+    /// [defaultType]: نوع الكتالوج — بعض الإضافات ما تكتب «type» في كل عنصر، والرابط لازم يكون بنفس نوع الكتالوج (مو movie دائمًا).
+    public init?(_ v: JSONValue, defaultType: String) {
         guard let o = v.object, let id = o["id"]?.text, !id.isEmpty else { return nil }
-        self.id = id; type = o["type"]?.text ?? "movie"; name = (o["name"]?.text ?? id).trimmingCharacters(in: .whitespaces)
+        let t = (o["type"]?.text ?? "").trimmingCharacters(in: .whitespaces)
+        self.id = id; type = t.isEmpty ? (defaultType.isEmpty ? "movie" : defaultType) : t; name = (o["name"]?.text ?? id).trimmingCharacters(in: .whitespaces)
         poster = o["poster"]?.text ?? ""; background = o["background"]?.text ?? ""; logo = o["logo"]?.text ?? ""
         description = o["description"]?.text ?? ""; releaseInfo = o["releaseInfo"]?.text ?? o["released"]?.text.prefix(10).description ?? ""
         posterShape = o["posterShape"]?.text ?? ""
         cast = (o["cast"]?.array ?? []).compactMap(\.string)
+        // Stremio الحديث: الممثلين في links (category = Cast) بدل cast المهجور
+        for l in o["links"]?.array ?? [] where (l["category"]?.text ?? "").lowercased() == "cast" {
+            if let n = l["name"]?.text?.trimmingCharacters(in: .whitespaces), !n.isEmpty, !cast.contains(n) { cast.append(n) }
+        }
         genres = (o["genres"]?.array ?? o["genre"]?.array ?? []).compactMap(\.string)
         runtime = o["runtime"]?.text ?? ""
     }
@@ -113,6 +132,8 @@ public struct AddonStream: Sendable, Hashable, Identifiable {
     public let headers: [String: String]
     public let filename: String
     public let size: Int64
+    /// رقم الملف داخل التورنت (fileIdx في Stremio، يبدأ من 0) — للحزم اللي فيها أكثر من عمل.
+    public let fileIdx: Int?
     public var id: String { addon + "|" + (url.isEmpty ? infoHash + externalUrl : url) + "|" + title }
 
     public init?(_ v: JSONValue, addon: String) {
@@ -126,10 +147,14 @@ public struct AddonStream: Sendable, Hashable, Identifiable {
         let bh = o["behaviorHints"]?.object ?? [:]
         notWebReady = bh["notWebReady"]?.bool ?? false
         var h: [String: String] = [:]
-        for (k, val) in bh["proxyHeaders"]?["request"]?.object ?? [:] { if let s = val.string { h[k] = s } }
+        // بعض الإضافات (Nuvio) تحط الرؤوس مباشرة في headers
+        for src in [o["headers"]?.object, bh["headers"]?.object, bh["proxyHeaders"]?["request"]?.object] {
+            for (k, val) in src ?? [:] { if let s = val.text, !s.isEmpty { h[k] = s } }
+        }
         headers = h
         filename = bh["filename"]?.text ?? ""
         size = Int64(bh["videoSize"]?.number ?? 0)
+        if let n = o["fileIdx"]?.number, n.isFinite, n >= 0, n < 100_000 { fileIdx = Int(n) } else { fileIdx = nil }
         if url.isEmpty && externalUrl.isEmpty && infoHash.isEmpty { return nil }
     }
 

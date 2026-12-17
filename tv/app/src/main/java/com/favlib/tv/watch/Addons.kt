@@ -87,7 +87,14 @@ data class AddonCatalog(
     val searchRequired: Boolean,
     val genres: List<String>,
     val supportsSkip: Boolean = false,
-)
+    /** Extras the catalog cannot answer without (extraRequired / isRequired). */
+    val requiredExtras: List<String> = emptyList(),
+) {
+    /** Browse without a search (no required extra). */
+    val browsable: Boolean get() = requiredExtras.isEmpty() && !searchRequired
+    /** Usable for search: supports search and requires nothing else. */
+    val searchUsable: Boolean get() = searchable && requiredExtras.all { it == "search" }
+}
 
 class AddonManifest(
     val id: String,
@@ -132,6 +139,8 @@ class AddonManifest(
                 val search = extras.firstOrNull { it["name"].text() == "search" }
                 val legacy = co["extraSupported"].strings().contains("search")
                 val req = co["extraRequired"].strings()
+                val mustHave = LinkedHashSet(req)
+                for (x in extras) if (x["isRequired"].bool() == true) x["name"].text()?.let { mustHave.add(it) }
                 val genreOpts = extras.firstOrNull { it["name"].text() == "genre" }?.get("options").arr()
                 val genres = (genreOpts ?: co["genres"].arr())?.mapNotNull { it.str() } ?: emptyList()
                 AddonCatalog(
@@ -140,6 +149,7 @@ class AddonManifest(
                     searchRequired = search?.get("isRequired").bool() == true || req.contains("search"),
                     genres = genres,
                     supportsSkip = extras.any { it["name"].text() == "skip" } || co["extraSupported"].strings().contains("skip"),
+                    requiredExtras = mustHave.toList(),
                 )
             }
             return AddonManifest(
@@ -167,7 +177,7 @@ fun addonBase(manifestURL: String): String {
 }
 
 // URL path encoding: like iOS urlPathAllowed minus "/?&=#".
-private const val PATH_SAFE = "-._~!$'()*+,;:@"
+private const val PATH_SAFE = "-._~!$'()*,;:@"
 
 private fun enc(s: String): String {
     val sb = StringBuilder()
@@ -180,10 +190,24 @@ private fun enc(s: String): String {
     return sb.toString()
 }
 
+// extra values (search / genre) like Stremio's encodeURIComponent: «+», «&», «/» are encoded (a raw «+» turns into a space).
+private const val EXTRA_SAFE = "-_.!~*'()"
+
+internal fun encExtra(s: String): String {
+    val sb = StringBuilder()
+    for (b in s.toByteArray(Charsets.UTF_8)) {
+        val c = b.toInt() and 0xff
+        val ch = c.toChar()
+        if (c < 0x80 && (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || EXTRA_SAFE.indexOf(ch) >= 0)) sb.append(ch)
+        else sb.append('%').append(String.format(Locale.US, "%02X", c))
+    }
+    return sb.toString()
+}
+
 fun addonCatalogURL(base: String, c: AddonCatalog, search: String? = null, skip: Int = 0, genre: String? = null): String {
     val extra = ArrayList<String>()
-    if (!search.isNullOrEmpty()) extra.add("search=" + enc(search))
-    if (!genre.isNullOrEmpty()) extra.add("genre=" + enc(genre))
+    if (!search.isNullOrEmpty()) extra.add("search=" + encExtra(search))
+    if (!genre.isNullOrEmpty()) extra.add("genre=" + encExtra(genre))
     if (skip > 0) extra.add("skip=$skip")
     val tail = if (extra.isEmpty()) "" else "/" + extra.joinToString("&")
     return "$base/catalog/${enc(c.type)}/${enc(c.id)}$tail.json"
@@ -217,14 +241,25 @@ data class AddonMeta(
             description = w.description, releaseInfo = w.releaseInfo, posterShape = w.posterShape, cast = w.cast,
         )
 
-        fun parse(v: JsonElement?): AddonMeta? {
+        /** [defaultType]: the catalog type — some add-ons omit «type» per item, and streams must be asked with that type. */
+        fun parse(v: JsonElement?, defaultType: String = "movie"): AddonMeta? {
             val o = v.obj() ?: return null
             val id = o["id"].text()
             if (id.isNullOrEmpty()) return null
             val released = o["released"].text()?.take(10)
+            // modern Stremio: cast in links (category «Cast») instead of the deprecated cast field
+            val cast = ArrayList(o["cast"].strings())
+            o["links"].arr()?.forEach { l ->
+                val lo = l.obj() ?: return@forEach
+                if ((lo["category"].text() ?: "").lowercase() == "cast") {
+                    val n = lo["name"].text()?.trim()
+                    if (!n.isNullOrEmpty() && n !in cast) cast.add(n)
+                }
+            }
+            val t = o["type"].text()?.trim().orEmpty()
             return AddonMeta(
                 id = id,
-                type = o["type"].text() ?: "movie",
+                type = t.ifEmpty { defaultType.ifEmpty { "movie" } },
                 name = (o["name"].text() ?: id).trim(),
                 poster = o["poster"].text() ?: "",
                 background = o["background"].text() ?: "",
@@ -232,7 +267,7 @@ data class AddonMeta(
                 description = o["description"].text() ?: "",
                 releaseInfo = o["releaseInfo"].text() ?: released ?: "",
                 posterShape = o["posterShape"].text() ?: "",
-                cast = o["cast"].strings(),
+                cast = cast,
                 genres = (o["genres"].arr() ?: o["genre"].arr())?.mapNotNull { it.str() } ?: emptyList(),
                 runtime = o["runtime"].text() ?: "",
             )
@@ -254,6 +289,8 @@ data class AddonStream(
     val headers: Map<String, String>,
     val filename: String,
     val size: Long,
+    /** File index inside the torrent (Stremio fileIdx, 0-based) — packs with several works. */
+    val fileIdx: Int? = null,
 ) {
     /** Short stable id (safe in navigation routes). */
     val id: String = shortHash(addon + "|" + (url.ifEmpty { infoHash + externalUrl }) + "|" + title)
@@ -313,7 +350,11 @@ data class AddonStream(
             val o = v.obj() ?: return null
             val bh = o["behaviorHints"].obj()
             val h = LinkedHashMap<String, String>()
-            bh?.get("proxyHeaders").obj()?.get("request").obj()?.forEach { (k, value) -> value.str()?.let { h[k] = it } }
+            // some add-ons (Nuvio) put headers straight in «headers»; proxyHeaders wins
+            for (src in listOf(o["headers"].obj(), bh?.get("headers").obj(), bh?.get("proxyHeaders").obj()?.get("request").obj())) {
+                src?.forEach { (k, value) -> value.text()?.takeIf { it.isNotEmpty() }?.let { h[k] = it } }
+            }
+            val fi = o["fileIdx"].num()?.takeIf { it.isFinite() && it >= 0 && it < 100_000 }?.toInt()
             val url = o["url"].text() ?: ""
             val infoHash = o["infoHash"].text() ?: ""
             val externalUrl = o["externalUrl"].text() ?: ""
@@ -329,6 +370,7 @@ data class AddonStream(
                 headers = h,
                 filename = bh?.get("filename").text() ?: "",
                 size = (bh?.get("videoSize").num() ?: 0.0).toLong(),
+                fileIdx = fi,
             )
         }
     }
@@ -402,11 +444,11 @@ object AddonClient {
     class Timed(val addon: String, val ok: Boolean, val ms: Double, val metas: List<AddonMeta>)
 
     /** [metas] with timing and success (for add-on health). */
-    suspend fun timedMetas(addon: String, url: String): Timed {
+    suspend fun timedMetas(addon: String, url: String, type: String = "movie"): Timed {
         val t0 = System.nanoTime()
         return try {
             val v = json(url)
-            val l = v.obj()?.get("metas").arr()?.mapNotNull { AddonMeta.parse(it) } ?: emptyList()
+            val l = v.obj()?.get("metas").arr()?.mapNotNull { AddonMeta.parse(it, type) } ?: emptyList()
             Timed(addon, true, (System.nanoTime() - t0) / 1e6, l)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Timed(addon, false, 0.0, emptyList())

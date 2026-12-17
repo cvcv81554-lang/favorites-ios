@@ -56,15 +56,17 @@ public struct PerformerMatcher: Sendable {
     /// المعرّفات بترتيب ظهورها في النص.
     public func match(_ text: String) -> [String] {
         var ids: [String] = []
-        for h in hits(Self.tokens(text)) where !ids.contains(h.pat.id) { ids.append(h.pat.id) }
+        let rt = Self.rich(text)
+        for h in hits(rt.map(\.low)) where !ids.contains(h.pat.id) && Self.plausible(h, rt) { ids.append(h.pat.id) }
         return ids
     }
 
-    /// المفضّل: العنوان يُفحص، وقائمة الممثلين تُقارن اسمًا اسمًا.
+    /// المفضّل: إذا الإضافة عطت قائمة ممثلين، هي المرجع (اسمًا اسمًا، مطابقة تامة) والعنوان ما يُفحص؛ وإلا يُفحص العنوان.
     public func match(title: String, cast: [String]) -> [String] {
         let castToks = cast.map(Self.tokens).filter { !$0.isEmpty }
         var ids: [String] = []
-        for h in hits(Self.tokens(title)) where castToks.isEmpty && !ids.contains(h.pat.id) {
+        let rt = castToks.isEmpty ? Self.rich(title) : []
+        for h in hits(rt.map(\.low)) where castToks.isEmpty && !ids.contains(h.pat.id) && Self.plausible(h, rt) {
             // اسم جزء من اسم أطول في قائمة الممثلين (Anna Bell داخل Anna Bell Peaks) → ليست هي
             if castToks.contains(where: { $0.count > h.pat.tokens.count && $0.containsRun(h.pat.tokens) }) { continue }
             ids.append(h.pat.id)
@@ -108,7 +110,51 @@ public struct PerformerMatcher: Sendable {
         return out.sorted { $0.start < $1.start }
     }
 
-    static func tokens(_ s: String) -> [String] { normTitle(s).split(separator: " ").map(String.init) }
+    /// كلمة من النص مع شكلها الأصلي (للحكم على السياق).
+    struct Tok { let low: String; let cap: Bool; let gapAfter: String }
+
+    /// كلمات النص: بلا تشكيل (Zoë = Zoe)، الفواصل والنقاط تفصل، والفاصلة العليا تلصق (D'Angelo = DAngelo).
+    static func rich(_ s: String) -> [Tok] {
+        var f = watchFold(s)
+        if !f.contains(" ") { f = f.replacingOccurrences(of: #"[._]+"#, with: " ", options: .regularExpression) }
+        guard let re = try? NSRegularExpression(pattern: #"[\p{L}\p{N}]+"#) else { return [] }
+        let ns = f as NSString
+        let ms = re.matches(in: f, range: NSRange(location: 0, length: ns.length))
+        let allCaps = f.rangeOfCharacter(from: .lowercaseLetters) == nil
+        var out: [Tok] = []
+        for (i, m) in ms.enumerated() {
+            let w = ns.substring(with: m.range)
+            let end = m.range.location + m.range.length
+            let next = i + 1 < ms.count ? ms[i + 1].range.location : ns.length
+            let gap = ns.substring(with: NSRange(location: end, length: max(0, next - end)))
+            let first = w.first.map { String($0) } ?? ""
+            let cap = w.count >= 2 && !w.allSatisfy(\.isNumber) && (allCaps || (first == first.uppercased() && first != first.lowercased() && w.contains(where: \.isLowercase)))
+            out.append(Tok(low: w.lowercased(), cap: cap, gapAfter: gap))
+        }
+        return out
+    }
+
+    static func tokens(_ s: String) -> [String] { rich(s).map(\.low) }
+
+    /// اسم من كلمة وحدة («Jessa») داخل اسم أطول لممثلة ثانية («Jessa Rhodes»، «Anna Jessa») ليس هي:
+    /// يُرفض إذا قبله اسم أول شائع، أو بعده مباشرة (بمسافة فقط) كلمة بحرف كبير مو كلمة عامة.
+    static func plausible(_ h: Hit, _ rt: [Tok]) -> Bool {
+        guard h.pat.tokens.count == 1, h.end - h.start == 1, rt.count > 1, h.start < rt.count else { return true }
+        func spaceOnly(_ g: String) -> Bool { !g.isEmpty && g.allSatisfy { $0 == " " || $0 == "\u{00A0}" } }
+        let i = h.start
+        if i > 0, spaceOnly(rt[i - 1].gapAfter), firstNames.contains(rt[i - 1].low) { return false }
+        if i + 1 < rt.count, spaceOnly(rt[i].gapAfter) {
+            let n = rt[i + 1]
+            if n.cap && !commonWords.contains(n.low) && !titleWords.contains(n.low) { return false }
+        }
+        return true
+    }
+
+    /// كلمات تجي بحرف كبير في العناوين (Title Case) وما هي أسماء.
+    static let titleWords: Set<String> = Set("""
+    in at on of is it to by from vs feat ft featuring gets takes loves fucks has have does wants needs tries likes makes plays shows \
+    rides sucks enjoys finds meets goes comes returns is xxx hd uhd fhd full
+    """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     static func acceptable(_ t: [String], primary: Bool) -> Bool {
         if t.contains(where: { $0.allSatisfy(\.isNumber) }) { return false }
@@ -180,9 +226,13 @@ public func matchLibraryWork(title: String, date: String, performerIds: [String]
     let spaced = " " + toks.joined(separator: " ") + " "
     let glued = Set(toks)
     let mine = works.filter { g in g.who.contains { performerIds.contains($0.id) } }
+    let scene = watchSceneNumber(title)
     let byTitle = mine.filter { g in
-        let gt = normTitle(g.t); guard gt.count >= 8 else { return false }
-        return (gt.contains(" ") && spaced.contains(" \(gt) ")) || glued.contains(gt.replacingOccurrences(of: " ", with: ""))
+        // «Scene 2» غير «Scene 3»
+        if let a = watchSceneNumber(g.t), let scene, a != scene { return false }
+        let gt = normTitle(g.t)
+        if gt.count >= 8, (gt.contains(" ") && spaced.contains(" \(gt) ")) || glued.contains(gt.replacingOccurrences(of: " ", with: "")) { return true }
+        return watchTitlesMatch(library: g.t, result: title, studio: g.s, names: g.who.map(\.name))
     }
     if let g = byTitle.max(by: { $0.t.count < $1.t.count }) { return g }
     guard !date.isEmpty else { return nil }
@@ -216,4 +266,133 @@ public func siteTitleMatches(_ title: String, result: String, people: [String], 
     guard !names.isEmpty else { return false }
     if !cast.isEmpty { return Set(cast.map(normTitle)) == names }
     return names.allSatisfy { t.contains(" " + $0 + " ") }
+}
+
+// MARK: مطابقة عناوين متسامحة (وصحيحة)
+
+/// بلا تشكيل ولا حروف عريضة: «Zoë» = «Zoe».
+public func watchFold(_ s: String) -> String {
+    s.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        .replacingOccurrences(of: #"(?<=\p{L})['’`´](?=\p{L})"#, with: "", options: .regularExpression)
+}
+
+/// رقم المشهد/الجزء من العنوان: «Scene 3»، «Part 2»، «Ep.4»، «#5».
+public func watchSceneNumber(_ s: String) -> Int? {
+    let t = watchFold(s).replacingOccurrences(of: #"[._]+"#, with: " ", options: .regularExpression)
+    guard let re = try? NSRegularExpression(pattern: #"(?i)(?:\b(?:scene|sc|part|pt|ep|episode|chapter)\s*\.?\s*#?\s*|#)(\d{1,3})\b"#) else { return nil }
+    let ns = t as NSString
+    guard let m = re.firstMatch(in: t, range: NSRange(location: 0, length: ns.length)) else { return nil }
+    return Int(ns.substring(with: m.range(at: 1)))
+}
+
+private let coreNoise: Set<String> = ["xxx", "hd", "uhd", "fhd", "4k", "1080p", "720p", "2160p", "480p", "mp4", "mkv", "web", "dl", "hevc", "x264", "x265", "h264", "h265",
+                                      "and", "with", "feat", "ft", "featuring", "x", "vs", "the", "a", "an", "starring", "new", "full", "video", "movie", "scene", "sc", "part", "pt",
+                                      "ep", "episode", "chapter"]
+
+/// العنوان الأساسي كلمات: بلا استديو في أوله، بلا تاريخ، بلا أسماء الممثلات، بلا «Scene 3» ولواحق الجودة.
+public func watchCoreTokens(_ s: String, studio: String = "", names: [String] = []) -> [String] {
+    var t = PerformerMatcher.tokens(watchCleanTitle(s.replacingOccurrences(of: "&", with: " and ")))
+    // التواريخ: 26 11 26 / 2026 11 26 / 26 11 2026 / سنة لحالها
+    var i = 0
+    while i + 2 < t.count {
+        let a = t[i], b = t[i + 1], c = t[i + 2]
+        if [a, b, c].allSatisfy({ $0.allSatisfy(\.isNumber) }), (a.count == 2 || a.count == 4), b.count <= 2, (c.count == 2 || c.count == 4),
+           let mo = Int(b), (1...12).contains(mo) { t.removeSubrange(i...(i + 2)); continue }
+        i += 1
+    }
+    t.removeAll { $0.count == 4 && $0.allSatisfy(\.isNumber) && ($0.hasPrefix("19") || $0.hasPrefix("20")) }
+    // الاستديو في الأول (منفصل أو ملتصق)
+    let st = PerformerMatcher.tokens(studio)
+    if !st.isEmpty {
+        if t.count > st.count, Array(t.prefix(st.count)) == st { t.removeFirst(st.count) }
+        else if t.count > 1, t[0] == st.joined() { t.removeFirst() }
+    }
+    // أسماء الممثلات (منفصلة أو ملتصقة)
+    for n in names {
+        let nt = PerformerMatcher.tokens(n)
+        guard !nt.isEmpty else { continue }
+        var j = 0
+        while j + nt.count <= t.count {
+            if Array(t[j..<(j + nt.count)]) == nt { t.removeSubrange(j..<(j + nt.count)) } else { j += 1 }
+        }
+        let g = nt.joined()
+        if nt.count >= 2 { t.removeAll { $0 == g } }
+    }
+    // رقم المشهد ينقارن لحاله (watchSceneNumber)
+    var out: [String] = []
+    var k = 0
+    while k < t.count {
+        let w = t[k]
+        if ["scene", "sc", "part", "pt", "ep", "episode", "chapter"].contains(w), k + 1 < t.count, t[k + 1].allSatisfy(\.isNumber) { k += 2; continue }
+        if !coreNoise.contains(w) { out.append(w) }
+        k += 1
+    }
+    return out
+}
+
+/// نفس العمل بالعنوان؟ متسامح مع الاستديو والتاريخ والأسماء والترقيم والتشكيل، وصارم في الباقي:
+/// العنوان الأساسي كاملًا بكلمات كاملة (≥6 حروف)، رقم مشهد مختلف = لا، ورقم بعد العنوان («Slow Burn 2») = جزء ثاني = لا.
+public func watchTitlesMatch(library lt: String, result rt: String, studio: String = "", names: [String] = []) -> Bool {
+    if let a = watchSceneNumber(lt), let b = watchSceneNumber(rt), a != b { return false }
+    let a = watchCoreTokens(lt, studio: studio, names: names)
+    let b = watchCoreTokens(rt, studio: studio, names: names)
+    let letters = a.reduce(0) { $0 + $1.count }
+    guard !a.isEmpty, !b.isEmpty, letters >= 6 else { return false }
+    if a == b { return true }
+    guard a.count >= 2, letters >= 8, a.count <= b.count else {
+        // كلمة وحدة طويلة: لازم تكون العنوان كامل
+        return false
+    }
+    for s in 0...(b.count - a.count) where Array(b[s..<(s + a.count)]) == a {
+        let after = s + a.count < b.count ? b[s + a.count] : ""
+        let roman: Set<String> = ["ii", "iii", "iv", "v", "vi", "two", "three", "2", "3", "4", "5"]
+        if !after.isEmpty && (after.allSatisfy(\.isNumber) || roman.contains(after)) { return false }
+        let before = s > 0 ? b[s - 1] : ""
+        if !before.isEmpty && before.allSatisfy(\.isNumber) { return false }
+        return true
+    }
+    return false
+}
+
+/// عبارات البحث عن عمل من مكتبتك في الإضافات: العنوان، الاستديو + العنوان، الممثلة + العنوان (بدون تكرار).
+public func watchWorkQueries(title: String, studio: String, names: [String]) -> [String] {
+    let clean = watchCleanTitle(title).trimmingCharacters(in: .whitespaces)
+    guard normTitle(clean).count >= 4 else { return names.prefix(1).map { $0 } }
+    var out: [String] = [clean]
+    if !studio.isEmpty, !normTitle(clean).hasPrefix(normTitle(studio)) { out.append(studio + " " + clean) }
+    if let n = names.first, !n.isEmpty, !normTitle(clean).contains(normTitle(n)) { out.append(n + " " + clean) }
+    var seen = Set<String>()
+    return out.filter { seen.insert(normTitle($0)).inserted }
+}
+
+/// عبارات البحث عن ممثلة: الاسم، وأول اسم آخر قوي (≥5 حروف، «=Name» يُقبل).
+public func watchPerformerQueries(name: String, aliases: String) -> [String] {
+    var out = [name.trimmingCharacters(in: .whitespaces)]
+    for raw in aliases.components(separatedBy: CharacterSet(charactersIn: ",،;/|\n")) {
+        let a = raw.trimmingCharacters(in: .whitespaces)
+        let forced = a.hasPrefix("=")
+        let v = forced ? String(a.dropFirst()).trimmingCharacters(in: .whitespaces) : a
+        let toks = PerformerMatcher.tokens(v)
+        guard !toks.isEmpty, normTitle(v) != normTitle(name) else { continue }
+        if forced || PerformerMatcher.acceptable(toks, primary: false) { out.append(v); break }
+    }
+    return out.filter { !$0.isEmpty }
+}
+
+/// دمج نتائج من عدة كتالوجات/إضافات: نفس المعرّف ونفس النوع مرة وحدة (الأغنى بيانات يبقى).
+public func dedupMetas(_ l: [AddonMeta]) -> [AddonMeta] {
+    var idx: [String: Int] = [:]
+    var out: [AddonMeta] = []
+    for m in l {
+        let k = m.type + "|" + m.id
+        if let i = idx[k] {
+            var cur = out[i]
+            if cur.cast.isEmpty && !m.cast.isEmpty { cur.cast = m.cast }
+            if cur.poster.isEmpty { cur.poster = m.poster }
+            if cur.releaseInfo.isEmpty { cur.releaseInfo = m.releaseInfo }
+            if cur.description.isEmpty { cur.description = m.description }
+            out[i] = cur
+        } else { idx[k] = out.count; out.append(m) }
+    }
+    return out
 }

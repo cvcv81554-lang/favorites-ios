@@ -36,6 +36,8 @@ fun smartOrder(
     rd: Boolean = RealDebrid.enabled,
     /** Link memory score per stream (see [LinkBook.score]); 0 = nothing known. */
     memory: (AddonStream) -> Int = { 0 },
+    /** 1 = the stream names a codec this TV cannot decode (see [DeviceCodecs]); such links go after the others. */
+    risk: (AddonStream) -> Int = { 0 },
 ): List<AddonStream> {
     val cap = if (maxRes > 0) maxRes else 100_000
     fun fits(x: AddonStream) = (maxBytes <= 0 || x.bytes == 0L || x.bytes <= maxBytes) && x.resolution <= cap
@@ -43,6 +45,8 @@ fun smartOrder(
     // computed once per stream (the comparator runs many times)
     val mem = HashMap<String, Int>()
     for (x in ranked) if (!mem.containsKey(x.value.id)) mem[x.value.id] = try { memory(x.value) } catch (e: Exception) { 0 }
+    val rk = HashMap<String, Int>()
+    for (x in ranked) if (!rk.containsKey(x.value.id)) rk[x.value.id] = try { risk(x.value) } catch (e: Exception) { 0 }
     // iOS compares scores with a 0.15 threshold; that is not transitive (TimSort may throw), so use 0.15-wide buckets.
     fun bucket(x: AddonStream): Int = ((addonScore[x.addon] ?: 0.5) / 0.15).toInt()
     return try {
@@ -62,6 +66,7 @@ fun smartOrder(
             when {
                 x.playable != y.playable -> if (x.playable) -1 else 1
                 fx != fy -> if (fx) -1 else 1
+                (rk[x.id] ?: 0) != (rk[y.id] ?: 0) -> (rk[x.id] ?: 0).compareTo(rk[y.id] ?: 0)
                 x.notCached != y.notCached -> if (!x.notCached) -1 else 1
                 // links that really played before come first, links that failed go last (within the tier above)
                 tx != ty -> ty.compareTo(tx)
@@ -86,7 +91,48 @@ fun orderStreams(l: List<AddonStream>, prefs: WatchPrefs = Graph.watch.prefs.val
         cachedFirst = prefs.cached,
         addonScore = AddonHealth.playScores(),
         memory = { LinkMemory.score(it) },
+        risk = { DeviceCodecs.risk(it) },
     )
+
+private val RE_NON_ALNUM = Regex("[^a-z0-9]+")
+
+/**
+ * 1 when the stream text names a video codec the device has no decoder for: AV1, HEVC, or Dolby Vision without an
+ * HDR10/HDR fallback (profile 5 shows wrong colours or nothing). 0 otherwise (unknown = fine).
+ */
+fun codecRisk(text: String, hevc: Boolean, av1: Boolean, dv: Boolean): Int {
+    val t = " " + text.lowercase().replace(RE_NON_ALNUM, " ") + " "
+    if (!av1 && t.contains(" av1 ")) return 1
+    if (!hevc && (t.contains(" hevc ") || t.contains(" x265 ") || t.contains(" h265 ") || t.contains(" h 265 "))) return 1
+    val dvNamed = t.contains(" dv ") || t.contains(" dovi ") || t.contains(" dolby vision ")
+    if (!dv && dvNamed && !t.contains(" hdr ") && !t.contains(" hdr10 ")) return 1
+    return 0
+}
+
+/** Video decoders of this TV (read once off the main thread; until then everything counts as supported). */
+object DeviceCodecs {
+    @Volatile private var hevc = true
+    @Volatile private var av1 = true
+    @Volatile private var dv = true
+    @Volatile private var done = false
+
+    fun detect() {
+        if (done) return
+        done = true
+        try {
+            val types = HashSet<String>()
+            for (info in android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos) {
+                if (info.isEncoder) continue
+                for (t in info.supportedTypes) types.add(t.lowercase())
+            }
+            hevc = "video/hevc" in types
+            av1 = "video/av01" in types
+            dv = "video/dolby-vision" in types
+        } catch (e: Throwable) { }
+    }
+
+    fun risk(s: AddonStream): Int = codecRisk(s.name + " " + s.title + " " + s.filename, hevc, av1, dv)
+}
 
 /** Can play inside the app: a direct link, or a torrent while Real-Debrid is connected. */
 fun canPlay(s: AddonStream): Boolean = s.playable || (RealDebrid.enabled && s.hash != null)

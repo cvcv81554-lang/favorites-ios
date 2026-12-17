@@ -43,9 +43,12 @@ import com.favlib.tv.watch.Prefetch
 import com.favlib.tv.watch.canPlay
 import com.favlib.tv.watch.fmtBytes
 import com.favlib.tv.watch.qualityLabel
+import com.favlib.tv.watch.rdJobKey
 import com.favlib.tv.watch.resLabel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -111,7 +114,12 @@ internal data class Cand(
     val bytes: Long = 0L,
     /** Already resolved in the background (instant start): played without RD / probe. */
     val ready: Boolean = false,
-)
+    /** File index inside the torrent (packs with several works). */
+    val fileIdx: Int? = null,
+) {
+    /** RD job key of this file. */
+    val rdKey: String get() = rdJobKey(hash, fileIdx)
+}
 
 internal class TrackOpt(val group: TrackGroup, val index: Int, val label: String, val selected: Boolean)
 
@@ -389,7 +397,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         val q = qualityLabel(s)
         val first = s.name.lineSequence().firstOrNull()?.trim() ?: ""
         val label = listOf(q.ifEmpty { first }, Addons.name(s.addon)).filter { it.isNotEmpty() }.joinToString(" — ")
-        return Cand(s.id, s.url, s.headers, s.hash ?: "", s.filename, s.addon, label, LinkSig.of(s), s.bytes)
+        return Cand(s.id, s.url, s.headers, s.hash ?: "", s.filename, s.addon, label, LinkSig.of(s), s.bytes, fileIdx = s.fileIdx)
     }
 
     private fun merge(list: List<AddonStream>) {
@@ -440,6 +448,11 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         var steps = 0
         var waiting = -1
         var firstUntested = -1
+        // probe ahead: the next two direct links are checked at the same time, so moving on is instant
+        val probes = HashMap<String, Deferred<StreamProbe.Result>>()
+        fun probeOf(x: Cand): Deferred<StreamProbe.Result> =
+            probes.getOrPut(x.key) { scope.async { StreamProbe.check(x.url, x.headers) } }
+        try {
         while (steps < 10) {
             if (i >= cands.size) {
                 while (!streamsDone && i >= cands.size) delay(200)
@@ -447,6 +460,10 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
             }
             val c = cands[i]
             steps++
+            for (j in (i + 1)..minOf(i + 2, cands.size - 1)) {
+                val n = cands[j]
+                if (!n.ready && n.url.startsWith("http") && (!RealDebrid.enabled || n.hash.isEmpty())) probeOf(n)
+            }
             if (c.ready) {
                 viaRd = true
                 startPlayback(i, c.url, 20_000L)
@@ -455,12 +472,12 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
             var tryAddon = c.url.isNotEmpty()
             if (RealDebrid.enabled && c.hash.isNotEmpty()) {
                 status = "أسأل الريل ديبريد…"
-                when (val r = RealDebrid.resolve(c.hash, c.filename, keepIfDownloading = waiting < 0)) {
+                when (val r = RealDebrid.resolve(c.hash, c.filename, keepIfDownloading = waiting < 0, fileIdx = c.fileIdx)) {
                     is RDResult.Ready -> {
                         // another torrent we left downloading is not needed any more
                         if (waiting >= 0) {
-                            val wh = cands.getOrNull(waiting)?.hash ?: ""
-                            if (wh.isNotEmpty() && wh != c.hash) scope.launch { RealDebrid.delete(wh) }
+                            val wc = cands.getOrNull(waiting)
+                            if (wc != null && wc.hash.isNotEmpty() && wc.rdKey != c.rdKey) scope.launch { RealDebrid.delete(wc.rdKey) }
                         }
                         viaRd = true
                         startPlayback(i, r.url, 20_000L)
@@ -476,21 +493,24 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
                 }
             }
             if (tryAddon) {
-                status = if (tried == 0) "أتأكد إن الرابط جاهز…" else "أجرب رابط ثاني (${tried + 1})…"
-                when (val r = StreamProbe.check(c.url, c.headers)) {
+                status = if (tried == 0) "أتأكد إن الرابط جاهز…" else "أجرب الرابط ${i + 1} من ${cands.size}…"
+                when (val r = probeOf(c).await()) {
                     is StreamProbe.Result.Ok -> { viaRd = false; startPlayback(i, r.url, 20_000L); return }
                     is StreamProbe.Result.Unknown -> { viaRd = false; startPlayback(i, c.url, 60_000L); return }
                     is StreamProbe.Result.NotReady -> { caching = true; AddonHealth.play(c.addon, false); addReason("مو جاهز على الديبريد") }
                     is StreamProbe.Result.Http -> {
                         AddonHealth.play(c.addon, false)
                         LinkMemory.fail(c.sig)
-                        addReason("خطأ ${r.code}")
+                        addReason(if (r.code == 403 || r.code == 404 || r.code == 410) "رابط منتهي" else if (r.code == 415) "مو فيديو" else "خطأ ${r.code}")
                         if (firstUntested < 0) firstUntested = i
                     }
                 }
             }
             i++
             tried++
+        }
+        } finally {
+            for (d in probes.values) d.cancel()
         }
         nextIdx = i
         if (waiting >= 0) {
@@ -570,7 +590,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         polling = true
         scope.launch {
             try {
-                val r = RealDebrid.resolve(c.hash, c.filename, true)
+                val r = RealDebrid.resolve(c.hash, c.filename, true, fileIdx = c.fileIdx)
                 // the user moved on (next link / other candidate) while this poll ran
                 if (phase != Phase.RdWaiting || waitIdx != idx) return@launch
                 when (r) {
@@ -597,10 +617,10 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
 
     /** Stops waiting on RD: the torrent we were waiting for is removed from the account. */
     private fun dropWaiting() {
-        val h = cands.getOrNull(waitIdx)?.hash ?: ""
+        val wc = cands.getOrNull(waitIdx)
         waitIdx = -1
         rdFails = 0
-        if (h.isNotEmpty()) scope.launch { RealDebrid.delete(h) }
+        if (wc != null && wc.hash.isNotEmpty()) scope.launch { RealDebrid.delete(wc.rdKey) }
     }
 
     /** «جرّب الرابط التالي». */
@@ -897,11 +917,51 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        if (phase == Phase.Playing) failover(false, "خطأ تشغيل")
+        if (phase != Phase.Playing) return
+        val http = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: 0
+        val why = playErrorReason(error.errorCode, http)
+        // a link that expired after playing a while (RD / host links have a life): fresh links, same place
+        if (playedOK && (http == 403 || http == 404 || http == 410)) toast = "الرابط انتهى — أجيب رابط جديد"
+        failover(false, why)
     }
 
     override fun onTracksChanged(tracks: Tracks) {
         readTracks(tracks)
+        if (phase != Phase.Playing) return
+        when (unsupportedTracks(tracks)) {
+            // Media3 plays the sound with a black screen when the TV cannot decode the video (HEVC 10-bit / AV1 / DV only)
+            C.TRACK_TYPE_VIDEO -> {
+                toast = "صيغة الفيديو ما يدعمها التلفزيون — أجرب رابط ثاني"
+                failover(false, "صيغة فيديو ما يدعمها التلفزيون")
+            }
+            // video without sound (DTS / TrueHD without a decoder): another link if there is one
+            C.TRACK_TYPE_AUDIO -> {
+                if (!(nextIdx >= cands.size && streamsDone)) {
+                    toast = "صيغة الصوت ما يدعمها التلفزيون — أجرب رابط ثاني"
+                    failover(false, "صيغة صوت ما يدعمها التلفزيون")
+                } else {
+                    toast = "صيغة الصوت ما يدعمها التلفزيون (يشتغل بدون صوت)"
+                }
+            }
+            else -> { }
+        }
+    }
+
+    /** The track type the device cannot play at all (video or audio exists, none supported), or -1. */
+    private fun unsupportedTracks(t: Tracks): Int {
+        var hasV = false; var okV = false; var hasA = false; var okA = false
+        for (g in t.groups) {
+            val sup = (0 until g.length).any { g.isTrackSupported(it) }
+            when (g.type) {
+                C.TRACK_TYPE_VIDEO -> { hasV = true; if (sup) okV = true }
+                C.TRACK_TYPE_AUDIO -> { hasA = true; if (sup) okA = true }
+            }
+        }
+        return when {
+            hasV && !okV -> C.TRACK_TYPE_VIDEO
+            hasA && !okA && !linkRecorded -> C.TRACK_TYPE_AUDIO
+            else -> -1
+        }
     }
 
     private fun ended() {

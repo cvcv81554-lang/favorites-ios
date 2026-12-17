@@ -178,15 +178,28 @@ struct WatchSnapshot: Sendable {
     }
 
     /// يحول نتائج الإضافات إلى أعمال: فقط ما فيه ممثلة من مكتبتك (إلا إذا [all])، مع دمج المكرر.
-    func items(_ metas: [AddonMeta], all: Bool = false) -> [WatchItem] {
+    /// [target]: عمل من مكتبتك ندوّر عليه بالاسم — النتيجة اللي عنوانها نفس عنوانه (مطابقة متسامحة لكن صارمة)
+    /// تنربط فيه وبممثلاته حتى لو العنوان ما فيه اسمها (أغلب الإضافات تكتب «الاستديو - العنوان» بس).
+    func items(_ metas: [AddonMeta], all: Bool = false, target: FavCore.WorkGroup? = nil) -> [WatchItem] {
         struct Row { let m: AddonMeta; let ids: [String]; let date: String; let studio: String; let g: FavCore.WorkGroup?; let base: String }
         // المرور الأول: الممثلات والتاريخ والاستديو والربط بالمكتبة لكل نتيجة
         var rows: [Row] = []
         var studiosByBase: [String: Set<String>] = [:]
-        for m in metas {
+        let targetIds = target.map { t in t.who.filter { !$0.isMinor && perf[$0.id] != nil }.map(\.id) } ?? []
+        for m in dedupMetas(metas) {
             let fix = fixes[m.id]
             if fix?.hidden == true { continue }
             var ids = matcher.match(title: m.name, cast: m.cast)
+            var hitTarget = false
+            if let target, !targetIds.isEmpty, fix?.work == nil,
+               watchTitlesMatch(library: target.t, result: m.name, studio: target.s, names: target.who.map(\.name)) {
+                // قائمة ممثلين تناقض العمل (ولا وحدة منهم فيها) → مو هو
+                let castIds = m.cast.isEmpty ? targetIds : ids
+                if castIds.contains(where: { targetIds.contains($0) }) {
+                    hitTarget = true
+                    for a in targetIds where !ids.contains(a) { ids.append(a) }
+                }
+            }
             if let fix { ids.removeAll { fix.exclude.contains($0) }; for a in fix.add where !ids.contains(a) { ids.append(a) } }
             if ids.isEmpty && !all { continue }
             let date = watchDate(title: m.name, releaseInfo: m.releaseInfo)
@@ -196,6 +209,7 @@ struct WatchSnapshot: Sendable {
             if firstNames.contains(normTitle(guessed)) { guessed = "" }
             var g: FavCore.WorkGroup?
             if let wk = fix?.work { g = works[wk] }
+            if g == nil, hitTarget, let target { g = works[target.key] ?? target }
             if g == nil {
                 var cands: [FavCore.WorkGroup] = []
                 var seen = Set<String>()
@@ -333,9 +347,9 @@ extension WatchFix {
     }
 
     /// يبني أعمالًا من نتائج الإضافات في الخلفية.
-    func build(_ metas: [AddonMeta], all: Bool) async -> [WatchItem] {
+    func build(_ metas: [AddonMeta], all: Bool, target: FavCore.WorkGroup? = nil) async -> [WatchItem] {
         guard let s = snap else { return [] }
-        return await Task.detached(priority: .userInitiated) { s.items(metas, all: all) }.value
+        return await Task.detached(priority: .userInitiated) { s.items(metas, all: all, target: target) }.value
     }
 }
 
@@ -531,6 +545,8 @@ extension WatchFix {
     private(set) var loading = false
     private(set) var loadedAt: Date?
     private var searches: [String: (Date, [AddonMeta])] = [:]
+    /// ممثلين كل عنصر من /meta (فاضي = الإضافة ما عندها).
+    private var castMemo: [String: [String]] = [:]
     private var streamCache: [String: (Date, [AddonStream])] = [:]
 
     init() {
@@ -550,44 +566,96 @@ extension WatchFix {
         if items.isEmpty && !metas.isEmpty { await rebuild() }
         loading = true; defer { loading = false }
         await store.refresh()
-        var jobs: [(String, String)] = []
+        var jobs3: [(String, String, String)] = []
         for e in store.enabled {
             guard let m = store.manifests[e.id] else { continue }
-            for c in m.catalogs.filter({ !$0.searchRequired }).prefix(12) { jobs.append((e.id, addonCatalogURL(e.base, c))) }
+            // كتالوجات التصفح فقط (اللي تطلب genre أو search إجباري ترد خطأ بدونها)
+            for c in m.catalogs.filter(\.browsable).prefix(12) { jobs3.append((e.id, addonCatalogURL(e.base, c), c.type)) }
         }
-        let res = await boundedMap(Array(jobs.prefix(48)), limit: 6) { j in await AddonClient.timedMetas(j.0, j.1) }
+        let res = await boundedMap(Array(jobs3.prefix(48)), limit: 6) { j in await AddonClient.timedMetas(j.0, j.1, type: j.2) }
         AddonHealth.shared.record(res.map { ($0.addon, $0.ok, $0.ms) })
-        let all = res.flatMap(\.metas)
+        let all = dedupMetas(res.flatMap(\.metas))
         guard !all.isEmpty else { return }
         metas = all; loadedAt = Date()
         WatchFiles.write("feed.json", all.prefix(1500).map(WMeta.init))
         await rebuild()
     }
 
-    /// بحث في كل الإضافات التي تدعم البحث (ذاكرة 30 دقيقة).
-    func search(_ q: String, _ store: AddonStore) async -> [AddonMeta] {
-        let k = norm(q) + "|" + store.enabled.map { $0.id }.joined(separator: "|")
-        if let hit = searches[k], Date().timeIntervalSince(hit.0) < 1800 { return hit.1 }
+    /// بحث في كل كتالوجات البحث في كل الإضافات (كل الأنواع)، مع الصفحة الثانية إذا الكتالوج يدعم skip (ذاكرة 30 دقيقة).
+    /// [partial]: النتائج أول بأول — ما ننتظر أبطأ إضافة.
+    func search(_ q: String, _ store: AddonStore, partial: (([AddonMeta]) -> Void)? = nil) async -> [AddonMeta] {
+        let term = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return [] }
+        let k = norm(term) + "|" + store.enabled.map { $0.id }.joined(separator: "|")
+        if let hit = searches[k], Date().timeIntervalSince(hit.0) < 1800 { partial?(hit.1); return hit.1 }
         await store.refresh()
         var jobs: [(String, String, AddonCatalog)] = []
         for e in store.enabled { guard let m = store.manifests[e.id] else { continue }
-            for c in m.catalogs where c.searchable { jobs.append((e.id, e.base, c)) }
+            for c in m.catalogs where c.searchUsable { jobs.append((e.id, e.base, c)) }
         }
-        let res = await boundedMap(Array(jobs.prefix(48)), limit: 6) { j in
-            let first = await AddonClient.timedMetas(j.0, addonCatalogURL(j.1, j.2, search: q))
+        var all: [AddonMeta] = []
+        var timed: [(String, Bool, Double)] = []
+        let fetch: @Sendable ((String, String, AddonCatalog)) async -> AddonClient.Timed = { j in
+            let first = await AddonClient.timedMetas(j.0, addonCatalogURL(j.1, j.2, search: term), type: j.2.type)
             guard first.ok, j.2.supportsSkip, first.metas.count >= 20, !Task.isCancelled else { return first }
-            let second = await AddonClient.timedMetas(j.0, addonCatalogURL(j.1, j.2, search: q, skip: first.metas.count))
-            let known = Set(first.metas.map(\.id))
-            return AddonClient.Timed(addon: first.addon, ok: true, ms: first.ms + second.ms,
-                                     metas: first.metas + second.metas.filter { !known.contains($0.id) })
+            let second = await AddonClient.timedMetas(j.0, addonCatalogURL(j.1, j.2, search: term, skip: first.metas.count), type: j.2.type)
+            return AddonClient.Timed(addon: first.addon, ok: true, ms: first.ms + second.ms, metas: first.metas + second.metas)
         }
-        AddonHealth.shared.record(res.map { ($0.addon, $0.ok, $0.ms) })
-        let all = res.flatMap(\.metas)
+        await withTaskGroup(of: AddonClient.Timed.self) { g in
+            var it = Array(jobs.prefix(48)).makeIterator()
+            for _ in 0..<6 { if let j = it.next() { g.addTask { await fetch(j) } } }
+            while let r = await g.next() {
+                timed.append((r.addon, r.ok, r.ms))
+                if !r.metas.isEmpty { all = dedupMetas(all + r.metas); partial?(all) }
+                if let j = it.next() { g.addTask { await fetch(j) } }
+            }
+        }
+        AddonHealth.shared.record(timed)
         if !all.isEmpty && !Task.isCancelled {
             if searches.count >= 24, let oldest = searches.min(by: { $0.value.0 < $1.value.0 }) { searches.removeValue(forKey: oldest.key) }
             searches[k] = (Date(), all)
         }
         return all
+    }
+
+    /// عدة عبارات بحث بنفس الوقت (العنوان، الاستديو + العنوان، الاسم…)، النتائج مدموجة أول بأول.
+    func searchAll(_ qs: [String], _ store: AddonStore, partial: (([AddonMeta]) -> Void)? = nil) async -> [AddonMeta] {
+        var seenQ = Set<String>()
+        let list = Array(qs.filter { !$0.isEmpty && seenQ.insert(norm($0)).inserted }.prefix(4))
+        let box = MetaBox()
+        await withTaskGroup(of: Void.self) { g in
+            for q in list {
+                g.addTask { @MainActor in
+                    let r = await self.search(q, store) { p in box.m[q] = p; partial?(box.merged(list)) }
+                    box.m[q] = r
+                    partial?(box.merged(list))
+                }
+            }
+        }
+        return box.merged(list)
+    }
+
+    /// بيانات العنصر الكاملة (/meta) — الممثلين بالأخص — لعناصر بلا قائمة ممثلين (حد [limit]، ذاكرة بالجلسة).
+    /// قائمة الممثلين أدق من تخمين الاسم من العنوان.
+    func withCast(_ metas: [AddonMeta], _ store: AddonStore, limit: Int = 12) async -> [AddonMeta] {
+        let need = metas.filter { $0.cast.isEmpty && castMemo[$0.type + "|" + $0.id] == nil }.prefix(limit)
+        if !need.isEmpty {
+            var jobs: [(String, String)] = []
+            for m in need {
+                guard let e = store.enabled.first(where: { store.manifests[$0.id]?.supports("meta", type: m.type, id: m.id) == true }) else { continue }
+                jobs.append((m.type + "|" + m.id, addonMetaURL(e.base, type: m.type, id: m.id)))
+            }
+            let res = await boundedMap(jobs, limit: 4) { j -> (String, [String]) in
+                guard let v = try? await AddonClient.json(j.1), let mv = v["meta"], let mm = AddonMeta(mv) else { return (j.0, []) }
+                return (j.0, mm.cast)
+            }
+            for (k, c) in res { castMemo[k] = c }
+            if castMemo.count > 600 { castMemo = [:] }
+        }
+        return metas.map { m in
+            guard m.cast.isEmpty, let c = castMemo[m.type + "|" + m.id], !c.isEmpty else { return m }
+            var x = m; x.cast = c; return x
+        }
     }
 
     /// روابط عمل من كل مصادره (ذاكرة 20 دقيقة)، مرتبة حسب تفضيلاتك.
@@ -633,6 +701,12 @@ extension WatchFix {
         smartOrder(l, maxRes: WatchPrefs.maxRes, maxBytes: Int64(WatchPrefs.maxGB) * 1_073_741_824, cachedFirst: WatchPrefs.cachedFirst, addonScore: AddonHealth.shared.playScores,
                    keepTorrents: RealDebrid.shared.enabled)
     }
+}
+
+/// نتائج كل عبارة بحث (للدمج أول بأول).
+@MainActor final class MetaBox {
+    var m: [String: [AddonMeta]] = [:]
+    func merged(_ order: [String]) -> [AddonMeta] { dedupMetas(order.flatMap { m[$0] ?? [] }) }
 }
 
 // MARK: «متاح الحين» لأعمال مكتبتك

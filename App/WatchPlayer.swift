@@ -19,15 +19,19 @@ struct PlayItem: Identifiable {
     /// هاش التورنت (للتشغيل المباشر عن طريق الريل ديبريد) واسم الملف.
     var hash = ""
     var filename = ""
+    /// رقم الملف داخل التورنت (حزمة فيها أكثر من عمل).
+    var fileIdx: Int? = nil
     var id: String { url.isEmpty ? hash : url }
+    /// مفتاح مهمة الريل ديبريد لهذا الملف.
+    var rdKey: String { rdJobKey(hash, fileIdx: fileIdx) }
 
-    init(url: String, title: String, headers: [String: String] = [:], start: Double = 0, watch: WatchItem? = nil, native: Bool = false, addon: String = "", alts: [AddonStream] = [], hash: String = "", filename: String = "") {
+    init(url: String, title: String, headers: [String: String] = [:], start: Double = 0, watch: WatchItem? = nil, native: Bool = false, addon: String = "", alts: [AddonStream] = [], hash: String = "", filename: String = "", fileIdx: Int? = nil) {
         self.url = url; self.title = title; self.headers = headers; self.start = start; self.watch = watch; self.native = native
-        self.addon = addon; self.alts = alts; self.hash = hash; self.filename = filename
+        self.addon = addon; self.alts = alts; self.hash = hash; self.filename = filename; self.fileIdx = fileIdx
     }
     init(_ s: AddonStream, title: String, start: Double, watch: WatchItem?, alts: [AddonStream]) {
         self.init(url: s.url, title: title, headers: s.headers, start: start, watch: watch, addon: s.addon, alts: alts,
-                  hash: torrentHash(infoHash: s.infoHash, url: s.url) ?? "", filename: s.filename)
+                  hash: torrentHash(infoHash: s.infoHash, url: s.url) ?? "", filename: s.filename, fileIdx: s.fileIdx)
     }
 }
 
@@ -135,6 +139,7 @@ struct PlayerView: View {
     @State private var lastResort = false
     @State private var playingHash = ""
     @State private var identified = false
+    @State private var tryLabel = ""
     @State private var zoom: CGFloat = 1
     @State private var zoomBase: CGFloat = 1
     let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -150,7 +155,7 @@ struct PlayerView: View {
             if (c.buffering || caching || checking) && !c.failed && !rating && !allFailed && rdWait == nil {
                 VStack(spacing: 10) {
                     ProgressView().tint(.white).scaleEffect(1.4)
-                    if checking { Text(caching ? "الرابط مو جاهز على الديبريد — أجرب غيره (\(tried + 1))…" : "أتأكد إن الرابط جاهز…").font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.8)) }
+                    if checking { Text(caching ? "الرابط مو جاهز على الديبريد — أجرب غيره (\(tried + 1))…" : (tryLabel.isEmpty ? "أتأكد إن الرابط جاهز…" : tryLabel)).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.8)) }
                 }.allowsHitTesting(false)
             }
             if allFailed && !rating && rdWait == nil { failCard }
@@ -206,15 +211,30 @@ struct PlayerView: View {
         defer { checking = false }
         var waiting: PlayItem?
         var firstUntested: PlayItem?
-        for _ in 0..<10 {
+        // فحص مسبق: الرابطين اللي بعده يتفحصون بنفس الوقت، فالتبديل للرابط التالي يصير فوري بدل ما ننتظر كل واحد
+        var probes: [String: Task<StreamProbe.Result, Never>] = [:]
+        defer { for t in probes.values { t.cancel() } }
+        let rdOn = RealDebrid.shared.enabled
+        func probeTask(_ q: PlayItem) -> Task<StreamProbe.Result, Never> {
+            if let t = probes[q.url] { return t }
+            let u = q.url, h = q.headers
+            let t = Task { await StreamProbe.check(u, headers: h) }
+            probes[q.url] = t
+            return t
+        }
+        let total = start.alts.count + 1
+        for step in 0..<10 {
+            tryLabel = total > 1 ? "أجرب الرابط \(step + 1) من \(total)…" : ""
             var tryAddon = !p.url.isEmpty
+            let direct = p.alts.prefix(2).filter { !$0.url.isEmpty && ($0.url.hasPrefix("http")) && (!rdOn || torrentHash(infoHash: $0.infoHash, url: $0.url) == nil) }
+            for a in direct { _ = probeTask(PlayItem(url: a.url, title: "", headers: a.headers)) }
             if RealDebrid.shared.enabled, !p.url.hasPrefix("file:"), !p.hash.isEmpty {
-                let r = await RealDebrid.shared.resolve(hash: p.hash, filenameHint: p.filename, item: p.watch, keepIfDownloading: waiting == nil)
+                let r = await RealDebrid.shared.resolve(hash: p.hash, fileIdx: p.fileIdx, filenameHint: p.filename, item: p.watch, keepIfDownloading: waiting == nil)
                 switch r {
                 case .ready(let u, _, _):
-                    playingHash = p.hash
+                    playingHash = p.rdKey
                     // لو فيه تورنت ثاني كان ينتظر وما احتجناه، نشيله
-                    if let wt = waiting, wt.hash != p.hash { Task { await RealDebrid.shared.delete(wt.hash) } }
+                    if let wt = waiting, wt.rdKey != p.rdKey { Task { await RealDebrid.shared.delete(wt.rdKey) } }
                     launch(p, url: u)
                     return
                 case .downloading(_, let prog, let speed, _):
@@ -227,7 +247,7 @@ struct PlayerView: View {
                 }
             }
             if tryAddon {
-                let r = await StreamProbe.check(p.url, headers: p.headers)
+                let r = await probeTask(p).value
                 switch r {
                 case .ok(let final): playingHash = ""; launch(p, url: final); return
                 case .unknown:
@@ -235,7 +255,8 @@ struct PlayerView: View {
                     playingHash = ""; launch(p, url: p.url, patience: 60); return
                 case .notReady: caching = true; AddonHealth.shared.play(p.addon, ok: false); reasons["مو جاهز على الديبريد", default: 0] += 1
                 case .http(let code):
-                    AddonHealth.shared.play(p.addon, ok: false); reasons["خطأ \(code)", default: 0] += 1
+                    AddonHealth.shared.play(p.addon, ok: false)
+                    reasons[[403, 404, 410].contains(code) ? "رابط منتهي" : code == 415 ? "مو فيديو" : "خطأ \(code)", default: 0] += 1
                     if firstUntested == nil { firstUntested = p }
                 }
             }
@@ -269,15 +290,16 @@ struct PlayerView: View {
         c.patience = patience
         DiagLog.shared.info("Watch play \(URL(string: url)?.host ?? "?") patience=\(Int(patience))")
         // mpv يرسل كل البيانات الخاصة بنفسه — ما نحتاج الوسيط المحلي
-        c.load(PlayItem(url: url, title: p.title, headers: p.headers, start: p.start, watch: p.watch, addon: p.addon, alts: p.alts, hash: p.hash, filename: p.filename), from: p.start)
+        tryLabel = ""
+        c.load(PlayItem(url: url, title: p.title, headers: p.headers, start: p.start, watch: p.watch, addon: p.addon, alts: p.alts, hash: p.hash, filename: p.filename, fileIdx: p.fileIdx), from: p.start)
     }
 
     /// يتابع تنزيل الديبريد؛ أول ما يجهز يشتغل.
     func pollRD(_ wait: PlayItem) async {
-        let r = await RealDebrid.shared.resolve(hash: wait.hash, filenameHint: wait.filename, item: wait.watch)
+        let r = await RealDebrid.shared.resolve(hash: wait.hash, fileIdx: wait.fileIdx, filenameHint: wait.filename, item: wait.watch)
         switch r {
         case .ready(let u, _, _):
-            playingHash = wait.hash; rdWait = nil; caching = false
+            playingHash = wait.rdKey; rdWait = nil; caching = false
             show("جهز على الديبريد ✓")
             launch(wait, url: u)
         case .downloading(_, let prog, let speed, _):

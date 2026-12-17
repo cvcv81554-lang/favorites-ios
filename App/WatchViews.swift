@@ -853,30 +853,57 @@ struct WatchResultsView: View {
         await index.refresh(model)
         let q = query ?? performer?.name ?? ""
         guard !q.isEmpty else { items = []; return }
-        var found = await feed.search(q, store)
-        // عمل من مكتبتك: نبحث كمان بالعنوان، وبالاستديو مع العنوان (مثل Stremio-StashDB)
-        if let w = work, query == nil {
-            found += await feed.search(w.t, store)
-            if !w.s.isEmpty { found += await feed.search("\(w.s) \(w.t)", store) }
-        }
-        // الاسم الثاني للممثلة يوسّع البحث
-        if query == nil, let alt = performer?.aliases.split(separator: ",").first.map({ $0.trimmingCharacters(in: .whitespaces) }), alt.count >= 5 {
-            found += await feed.search(alt, store)
-        }
+        // العبارات: النص المكتوب، أو اسم الممثلة واسمها الثاني، أو (لعمل من مكتبتك) العنوان + الاستديو + الاسم
+        var qs: [String] = []
+        if let query { qs = [query] }
+        else if let w = work { qs = watchWorkQueries(title: w.t, studio: w.s, names: w.who.filter { !$0.isMinor }.map(\.name)) + [q] }
+        else if let p = performer { qs = watchPerformerQueries(name: p.name, aliases: p.aliases) }
+        let target = query == nil ? work : nil
         let everything = all && performerId == nil && workKey == nil
-        var l = await index.build(found + feed.metas, all: everything)
-        if let id = performer?.id, query == nil { l = l.filter { $0.performerIds.contains(id) } }
-        else if query != nil && !everything {
-            let nq = normTitle(q)
-            l = l.filter { it in
-                normTitle(it.title + " " + it.metas.map(\.name).joined(separator: " ")).contains(nq) ||
-                it.performerIds.contains { id in index.perf(id).map { normTitle($0.name).contains(nq) || nq.contains(normTitle($0.name)) } ?? false }
+        let shown = PartialClock()
+        let idx = index, base = feed.metas
+        // النتائج أول بأول (كل ~0.7 ث)، ما ننتظر أبطأ إضافة
+        var found = await feed.searchAll(qs, store) { part in
+            guard Date().timeIntervalSince(shown.at) > 0.7 else { return }
+            shown.at = Date()
+            Task { @MainActor in
+                let built = await idx.build(part + base, all: everything, target: target)
+                let l = self.shape(built, q: q, everything: everything)
+                if self.items == nil || (self.items?.count ?? 0) < l.count { self.items = l }
             }
         }
+        // صفحة ممثلة: النتائج اللي ما بان فيها اسم أحد — نسأل الإضافة عن قائمة ممثليها (أدق من العنوان)
+        if performer != nil, query == nil {
+            let snapM = index.snap?.matcher
+            let unknown = found.filter { $0.cast.isEmpty && (snapM?.match(title: $0.name, cast: []).isEmpty ?? true) }
+            if !unknown.isEmpty {
+                let filled = await feed.withCast(unknown, store)
+                let byKey = Dictionary(filled.map { ($0.type + "|" + $0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                found = found.map { byKey[$0.type + "|" + $0.id] ?? $0 }
+            }
+        }
+        let l = shape(await index.build(found + feed.metas, all: everything, target: target), q: q, everything: everything)
         WatchAvail.shared.note(l)
         items = l
     }
+
+    /// يرشّح القائمة حسب نوع الصفحة (ممثلة / عمل / بحث نصي).
+    func shape(_ built: [WatchItem], q: String, everything: Bool) -> [WatchItem] {
+        var l = built
+        if let id = performer?.id, query == nil { l = l.filter { $0.performerIds.contains(id) } }
+        else if query != nil && !everything {
+            let nq = normTitle(watchFold(q))
+            l = l.filter { it in
+                normTitle(watchFold(it.title + " " + it.metas.map(\.name).joined(separator: " "))).contains(nq) ||
+                it.performerIds.contains { id in index.perf(id).map { normTitle($0.name).contains(nq) || nq.contains(normTitle($0.name)) } ?? false }
+            }
+        }
+        return l
+    }
 }
+
+/// وقت آخر عرض للنتائج الجزئية.
+@MainActor final class PartialClock { var at = Date.distantPast }
 
 /// الشبكة مع الفلاتر داخل صفحة أخرى.
 struct WatchGridInline: View {

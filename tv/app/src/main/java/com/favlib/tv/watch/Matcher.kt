@@ -2,6 +2,7 @@ package com.favlib.tv.watch
 
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.Work
+import java.text.Normalizer
 import java.util.Locale
 
 // Port of FavCore/WatchMatch.swift + guessStudio (App/WatchCore.swift).
@@ -64,17 +65,19 @@ class PerformerMatcher(ps: List<Performer>) {
     /** Ids in order of appearance in [text]. */
     fun match(text: String): List<String> {
         val ids = ArrayList<String>()
-        for (h in hits(tokens(text))) if (h.pat.id !in ids) ids.add(h.pat.id)
+        val rt = rich(text)
+        for (h in hits(rt.map { it.low })) if (h.pat.id !in ids && plausible(h, rt)) ids.add(h.pat.id)
         return ids
     }
 
-    /** Preferred: the title is scanned, the cast list is compared name by name (exact). */
+    /** Preferred: when the add-on gives a cast list it is the reference (name by name, exact) and the title is not scanned. */
     fun match(title: String, cast: List<String>): List<String> {
         val castToks = cast.map { tokens(it) }.filter { it.isNotEmpty() }
         val ids = ArrayList<String>()
-        for (h in hits(tokens(title))) {
+        val rt = if (castToks.isEmpty()) rich(title) else emptyList()
+        for (h in hits(rt.map { it.low })) {
             if (castToks.isNotEmpty()) break
-            if (h.pat.id in ids) continue
+            if (h.pat.id in ids || !plausible(h, rt)) continue
             // a name that is part of a longer cast name ("Anna Bell" inside "Anna Bell Peaks") is not her
             if (castToks.any { it.size > h.pat.tokens.size && containsRun(it, h.pat.tokens) }) continue
             ids.add(h.pat.id)
@@ -135,7 +138,56 @@ class PerformerMatcher(ps: List<Performer>) {
     companion object {
         private val ALIAS_SEP = Regex("[,،;/|\\n]")
 
-        fun tokens(s: String): List<String> = normTitle(s).split(' ').filter { it.isNotEmpty() }
+        /** A word of the text with its original shape (to judge the context). */
+        class Tok(val low: String, val cap: Boolean, val gapAfter: String)
+
+        private val RE_WORD = Regex("[\\p{L}\\p{N}]+")
+        private val RE_FILE_SEP = Regex("[._]+")
+
+        /** Words: without diacritics (Zoë = Zoe), dots/underscores split file names, apostrophes glue (D'Angelo = DAngelo). */
+        fun rich(s: String): List<Tok> {
+            var f = watchFold(s)
+            if (!f.contains(' ')) f = f.replace(RE_FILE_SEP, " ")
+            val allCaps = f.none { it.isLowerCase() }
+            val ms = RE_WORD.findAll(f).toList()
+            val out = ArrayList<Tok>(ms.size)
+            for ((i, m) in ms.withIndex()) {
+                val w = m.value
+                val end = m.range.last + 1
+                val next = if (i + 1 < ms.size) ms[i + 1].range.first else f.length
+                val gap = if (next > end) f.substring(end, next) else ""
+                val first = w.first()
+                val cap = w.length >= 2 && !w.all { it.isDigit() } && (allCaps || (first.isUpperCase() && w.any { it.isLowerCase() }))
+                out.add(Tok(w.lowercase(), cap, gap))
+            }
+            return out
+        }
+
+        fun tokens(s: String): List<String> = rich(s).map { it.low }
+
+        /**
+         * A one-word name («Jessa») inside a longer name of another performer («Jessa Rhodes», «Anna Jessa») is not her:
+         * rejected when a common first name stands right before it, or a capitalised non-common word right after (space only).
+         */
+        internal fun plausible(h: Hit, rt: List<Tok>): Boolean {
+            if (h.pat.tokens.size != 1 || h.end - h.start != 1 || rt.size < 2 || h.start >= rt.size) return true
+            fun spaceOnly(g: String) = g.isNotEmpty() && g.all { it == ' ' || it == '\u00A0' }
+            val i = h.start
+            if (i > 0 && spaceOnly(rt[i - 1].gapAfter) && rt[i - 1].low in firstNames) return false
+            if (i + 1 < rt.size && spaceOnly(rt[i].gapAfter)) {
+                val n = rt[i + 1]
+                if (n.cap && n.low !in commonWords && n.low !in titleWords) return false
+            }
+            return true
+        }
+
+        /** Words written capitalised in Title Case titles that are not names. */
+        val titleWords: Set<String> = words(
+            """
+            in at on of is it to by from vs feat ft featuring gets takes loves fucks has have does wants needs tries likes makes plays shows
+            rides sucks enjoys finds meets goes comes returns xxx hd uhd fhd full
+            """
+        )
 
         private fun containsRun(a: List<String>, r: List<String>): Boolean {
             if (r.isEmpty() || r.size > a.size) return false
@@ -152,7 +204,7 @@ class PerformerMatcher(ps: List<Performer>) {
             return letters >= 5 && t[0] !in commonWords && t[0] !in firstNames
         }
 
-        private fun words(s: String): Set<String> = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.toHashSet()
+        internal fun words(s: String): Set<String> = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.toHashSet()
 
         val commonWords: Set<String> = words(
             """
@@ -221,16 +273,29 @@ fun watchCleanTitle(s: String): String {
  * Which library work is the same as an add-on result? The whole work title as whole words,
  * or the same date with the same studio. Date alone only when the studio is unknown and she has one work that day.
  */
-fun matchLibraryWork(title: String, date: String, performerIds: List<String>, works: List<Work>, studio: String = ""): Work? {
+fun matchLibraryWork(
+    title: String,
+    date: String,
+    performerIds: List<String>,
+    works: List<Work>,
+    studio: String = "",
+    /** performer id → name (to drop names from titles before comparing). */
+    nameOf: (String) -> String? = { null },
+): Work? {
     if (performerIds.isEmpty()) return null
+    fun names(g: Work): List<String> = g.who.mapNotNull { nameOf(it) }
     val toks = normTitle(title).split(' ').filter { it.isNotEmpty() }
     val spaced = " " + toks.joinToString(" ") + " "
     val glued = toks.toHashSet()
     val mine = works.filter { g -> g.who.any { it in performerIds } }
+    val scene = watchSceneNumber(title)
     val byTitle = mine.filter { g ->
+        // «Scene 2» is not «Scene 3»
+        val a = watchSceneNumber(g.t)
+        if (a != null && scene != null && a != scene) return@filter false
         val gt = normTitle(g.t)
-        if (gt.length < 8) false
-        else (gt.contains(' ') && spaced.contains(" $gt ")) || glued.contains(gt.replace(" ", ""))
+        if (gt.length >= 8 && ((gt.contains(' ') && spaced.contains(" $gt ")) || glued.contains(gt.replace(" ", "")))) true
+        else watchTitlesMatch(g.t, title, g.s, names(g))
     }
     byTitle.maxByOrNull { it.t.length }?.let { return it }
     if (date.isEmpty()) return null
@@ -264,4 +329,146 @@ fun guessStudio(name: String): String {
     val m = RE_STUDIO.find(t) ?: return ""
     val s = m.value.replace(RE_STUDIO_TAIL, "")
     return if (s.length >= 3) s else ""
+}
+
+// ---------- tolerant (but correct) title matching — port of FavCore/WatchMatch.swift ----------
+
+private val RE_MARKS = Regex("\\p{Mn}+")
+private val RE_APOS = Regex("(?<=\\p{L})['’`´](?=\\p{L})")
+
+/** Without diacritics or width variants: «Zoë» = «Zoe»; apostrophes inside words glue. */
+fun watchFold(s: String): String {
+    val d = Normalizer.normalize(s, Normalizer.Form.NFKD).replace(RE_MARKS, "")
+    return d.replace(RE_APOS, "")
+}
+
+private val RE_SCENE = Regex("(?i)(?:\\b(?:scene|sc|part|pt|ep|episode|chapter)\\s*\\.?\\s*#?\\s*|#)(\\d{1,3})\\b")
+
+/** Scene / part number in a title: «Scene 3», «Part 2», «Ep.4», «#5». */
+fun watchSceneNumber(s: String): Int? {
+    val t = watchFold(s).replace(RE_DOTS, " ")
+    return RE_SCENE.find(t)?.groupValues?.get(1)?.toIntOrNull()
+}
+
+private val CORE_NOISE = setOf(
+    "xxx", "hd", "uhd", "fhd", "4k", "1080p", "720p", "2160p", "480p", "mp4", "mkv", "web", "dl", "hevc", "x264", "x265", "h264", "h265",
+    "and", "with", "feat", "ft", "featuring", "x", "vs", "the", "a", "an", "starring", "new", "full", "video", "movie", "scene", "sc", "part", "pt",
+    "ep", "episode", "chapter",
+)
+private val SCENE_WORDS = setOf("scene", "sc", "part", "pt", "ep", "episode", "chapter")
+
+private fun isNum(w: String) = w.isNotEmpty() && w.all { it.isDigit() }
+
+/** Core title words: no leading studio, no date, no performer names, no «Scene 3» or quality tails. */
+fun watchCoreTokens(s: String, studio: String = "", names: List<String> = emptyList()): List<String> {
+    val t = PerformerMatcher.tokens(watchCleanTitle(s.replace("&", " and "))).toMutableList()
+    var i = 0
+    while (i + 2 < t.size) {
+        val a = t[i]; val b = t[i + 1]; val c = t[i + 2]
+        val mo = b.toIntOrNull()
+        if (isNum(a) && isNum(b) && isNum(c) && (a.length == 2 || a.length == 4) && b.length <= 2 && (c.length == 2 || c.length == 4) && mo != null && mo in 1..12) {
+            repeat(3) { t.removeAt(i) }
+            continue
+        }
+        i++
+    }
+    t.removeAll { it.length == 4 && isNum(it) && (it.startsWith("19") || it.startsWith("20")) }
+    val st = PerformerMatcher.tokens(studio)
+    if (st.isNotEmpty()) {
+        if (t.size > st.size && t.subList(0, st.size) == st) repeat(st.size) { t.removeAt(0) }
+        else if (t.size > 1 && t[0] == st.joinToString("")) t.removeAt(0)
+    }
+    for (n in names) {
+        val nt = PerformerMatcher.tokens(n)
+        if (nt.isEmpty()) continue
+        var j = 0
+        while (j + nt.size <= t.size) {
+            if (t.subList(j, j + nt.size) == nt) repeat(nt.size) { t.removeAt(j) } else j++
+        }
+        val g = nt.joinToString("")
+        if (nt.size >= 2) t.removeAll { it == g }
+    }
+    val out = ArrayList<String>()
+    var k = 0
+    while (k < t.size) {
+        val w = t[k]
+        if (w in SCENE_WORDS && k + 1 < t.size && isNum(t[k + 1])) { k += 2; continue }
+        if (w !in CORE_NOISE) out.add(w)
+        k++
+    }
+    return out
+}
+
+private val ROMAN_NEXT = setOf("ii", "iii", "iv", "v", "vi", "two", "three", "2", "3", "4", "5")
+
+/**
+ * Same work by title? Tolerant of studio, date, names, numbering and diacritics; strict otherwise:
+ * the whole core title as whole words (≥ 6 letters), a different scene number = no, a number right after («Slow Burn 2») = a sequel = no.
+ */
+fun watchTitlesMatch(library: String, result: String, studio: String = "", names: List<String> = emptyList()): Boolean {
+    val sa = watchSceneNumber(library)
+    val sb = watchSceneNumber(result)
+    if (sa != null && sb != null && sa != sb) return false
+    val a = watchCoreTokens(library, studio, names)
+    val b = watchCoreTokens(result, studio, names)
+    val letters = a.sumOf { it.length }
+    if (a.isEmpty() || b.isEmpty() || letters < 6) return false
+    if (a == b) return true
+    if (a.size < 2 || letters < 8 || a.size > b.size) return false
+    for (s in 0..(b.size - a.size)) {
+        if (b.subList(s, s + a.size) != a) continue
+        val after = if (s + a.size < b.size) b[s + a.size] else ""
+        if (after.isNotEmpty() && (isNum(after) || after in ROMAN_NEXT)) return false
+        val before = if (s > 0) b[s - 1] else ""
+        if (before.isNotEmpty() && isNum(before)) return false
+        return true
+    }
+    return false
+}
+
+/** Add-on search phrases for a library work: title, studio + title, performer + title (no repeats). */
+fun watchWorkQueries(title: String, studio: String, names: List<String>): List<String> {
+    val clean = watchCleanTitle(title).trim()
+    if (normTitle(clean).length < 4) return names.take(1)
+    val out = arrayListOf(clean)
+    if (studio.isNotEmpty() && !normTitle(clean).startsWith(normTitle(studio))) out.add("$studio $clean")
+    val n = names.firstOrNull()
+    if (!n.isNullOrEmpty() && !normTitle(clean).contains(normTitle(n))) out.add("$n $clean")
+    val seen = HashSet<String>()
+    return out.filter { seen.add(normTitle(it)) }
+}
+
+private val ALIAS_SPLIT = Regex("[,،;/|\\n]")
+
+/** Search phrases for a performer: the name, and the first strong alias (≥ 5 letters, «=Name» always). */
+fun watchPerformerQueries(name: String, aliases: String): List<String> {
+    val out = arrayListOf(name.trim())
+    for (raw in aliases.split(ALIAS_SPLIT)) {
+        val a = raw.trim()
+        val forced = a.startsWith("=")
+        val v = if (forced) a.drop(1).trim() else a
+        val toks = PerformerMatcher.tokens(v)
+        if (toks.isEmpty() || normTitle(v) == normTitle(name)) continue
+        if (forced || PerformerMatcher.acceptable(toks, primary = false)) { out.add(v); break }
+    }
+    return out.filter { it.isNotEmpty() }
+}
+
+/** Results from several catalogs / add-ons: the same id and type once (the richer data kept). */
+fun dedupMetas(l: List<AddonMeta>): List<AddonMeta> {
+    val idx = HashMap<String, Int>()
+    val out = ArrayList<AddonMeta>(l.size)
+    for (m in l) {
+        val k = m.type + "|" + m.id
+        val i = idx[k]
+        if (i == null) { idx[k] = out.size; out.add(m); continue }
+        val cur = out[i]
+        out[i] = cur.copy(
+            cast = cur.cast.ifEmpty { m.cast },
+            poster = cur.poster.ifEmpty { m.poster },
+            releaseInfo = cur.releaseInfo.ifEmpty { m.releaseInfo },
+            description = cur.description.ifEmpty { m.description },
+        )
+    }
+    return out
 }
