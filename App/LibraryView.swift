@@ -13,13 +13,16 @@ struct LibraryView: View {
         var list: String?
         var smart: String?
         var quick: String?
+        // أُضيفت لاحقًا (اختيارية، فالمحفوظ القديم يفك عادي)
+        var reversed: Bool?
+        var country: String?
     }
 
     private var savedFilterMenu: some View {
         Menu("فلتر محفوظ") {
             Button("احفظ البحث والفلاتر الحالية") {
                 let preset = Preset(query: query, sort: sort.rawValue, favOnly: favOnly, list: list,
-                                    smart: smart?.rawValue, quick: quick?.rawValue)
+                                    smart: smart?.rawValue, quick: quick?.rawValue, reversed: reversed, country: country)
                 if let data = try? JSONEncoder().encode(preset) {
                     savedFilter = data
                     model.toast = "حفظنا الفلتر على هالجهاز"
@@ -33,6 +36,8 @@ struct LibraryView: View {
                     list = preset.list
                     smart = preset.smart.flatMap { Smart(rawValue: $0) }
                     quick = preset.quick.flatMap { Quick(rawValue: $0) }
+                    reversed = preset.reversed ?? false
+                    country = preset.country
                 }
                 Button("امسح المحفوظ", role: .destructive) { savedFilter = Data() }
             }
@@ -42,6 +47,9 @@ struct LibraryView: View {
     @State private var favOnly = false
     @State private var list: String?
     @State private var smart: Smart?
+    @State private var reversed = false
+    @State private var country: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var grid = true
     @AppStorage("lib_live_photos") private var livePhotos = true
     @AppStorage("lib_cols") private var cols = 2
@@ -59,12 +67,12 @@ struct LibraryView: View {
         var id: String { rawValue }
     }
 
-    func passes(_ p: Performer, _ s: Smart) -> Bool {
+    func passes(_ p: Performer, _ s: Smart, upcomingIds: Set<String> = []) -> Bool {
         switch s {
         case .top: return p.rating >= 4.5
         case .unrated: return p.rating == 0
         case .unseen: return p.works.contains { $0["w"]?.isOn != true }
-        case .upcoming: return model.works.contains { g in g.isUpcoming() && g.who.contains { $0.id == p.id } }
+        case .upcoming: return upcomingIds.contains(p.id)
         case .recent30: return Double(p.added) > (Date().timeIntervalSince1970 - 30 * 86400) * 1000
         case .nophoto: return p.photos.isEmpty
         case .noworks: return p.works.isEmpty
@@ -86,12 +94,31 @@ struct LibraryView: View {
         }
     }
 
+    /// عدد الفلاتر المفعّلة (للزر «امسح الفلاتر»).
+    var activeFilters: Int {
+        [favOnly, list != nil, smart != nil, quick != nil, country != nil, !query.isEmpty].filter { $0 }.count
+    }
+
+    func clearFilters() {
+        withAnimation(.snappy) { favOnly = false; list = nil; smart = nil; quick = nil; country = nil; query = "" }
+    }
+
+    /// الدول الموجودة في مكتبتك، الأكثر أولًا.
+    var countries: [(String, Int)] {
+        var c: [String: Int] = [:]
+        for p in model.performers where !p.country.isEmpty { c[p.country, default: 0] += 1 }
+        return c.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(40).map { ($0.key, $0.value) }
+    }
+
     var filtered: [Performer] {
         let q = norm(query)
+        // «لها جديد قادم»: مرة وحدة على كل الأعمال بدل بحث لكل ممثلة
+        let upIds: Set<String> = smart == .upcoming ? Set(model.works.filter { $0.isUpcoming() }.flatMap { $0.who.map(\.id) }) : []
         var l = model.performers.filter { p in
             if favOnly && !p.fav { return false }
             if let list, !p.lists.contains(list) { return false }
-            if let smart, !passes(p, smart) { return false }
+            if let country, p.country != country { return false }
+            if let smart, !passes(p, smart, upcomingIds: upIds) { return false }
             if let quick, !passesQuick(p, quick) { return false }
             if q.isEmpty { return true }
             if [p.name, p.aliases, p.country, p.notes].contains(where: { norm($0).contains(q) }) || p.tags.contains(where: { norm($0).contains(q) }) { return true }
@@ -117,7 +144,7 @@ struct LibraryView: View {
             let r = Dictionary((model.store.kv("my_rank")?.array ?? []).enumerated().compactMap { e in e.element.string.map { ($0, e.offset) } }, uniquingKeysWith: { a, _ in a })
             l.sort { (r[$0.id] ?? 99_999) < (r[$1.id] ?? 99_999) }
         }
-        return l
+        return reversed ? Array(l.reversed()) : l
     }
 
     var body: some View {
@@ -129,14 +156,15 @@ struct LibraryView: View {
                     EmptyStateView(icon: "person.2", title: "لا ممثلات بعد", message: "أضف ممثلة من المصادر، أو استورد نسختك الاحتياطية من «المزيد».", actionTitle: "أضف ممثلة") { adding = true }.frame(height: 380)
                 } else if grid {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols == 3 ? 8 : 12), count: cols), spacing: cols == 3 ? 10 : 14) {
-                        ForEach(items) { p in cell(p) { PerformerCard(p: p, rotate: livePhotos, compact: cols == 3, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } }
+                        ForEach(items) { p in cell(p) { PerformerCard(p: p, rotate: livePhotos && !reduceMotion, compact: cols == 3, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } }
                     }.padding(.horizontal, 16)
                 } else {
-                    LazyVStack(spacing: 8) { ForEach(items) { p in cell(p) { PerformerRow(p: p, rotate: livePhotos) } } }.padding(.horizontal, 16)
+                    LazyVStack(spacing: 8) { ForEach(items) { p in cell(p) { PerformerRow(p: p, rotate: livePhotos && !reduceMotion) } } }.padding(.horizontal, 16)
                 }
                 if items.isEmpty && !model.performers.isEmpty { Text("لا نتائج").foregroundStyle(Theme.muted).padding(30) }
             }.padding(.bottom, 24)
         }
+        .pausesLivePhotosWhileScrolling()
         .background(Theme.bg)
         .navigationTitle("المكتبة")
         .searchable(text: $query, prompt: "اسم، اسم آخر، بلد، وسم، عمل…")
@@ -147,8 +175,7 @@ struct LibraryView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu {
                     savedFilterMenu
-                    Picker("الترتيب", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
-                    Toggle("بدّل الصور كل ثانية", isOn: $livePhotos)
+                    Toggle("صور متحركة (تتبدّل كل ثانية)", isOn: $livePhotos)
                     Button(grid ? "عرض قائمة" : "عرض شبكة") { grid.toggle() }
                     if grid { Button(cols == 2 ? "شبكة أكثف (3 أعمدة)" : "شبكة أكبر (عمودان)") { withAnimation { cols = cols == 2 ? 3 : 2 } } }
                     Button("القوائم…") { manageLists = true }
@@ -175,17 +202,45 @@ struct LibraryView: View {
 
     func filterBar(_ n: Int) -> some View {
         ChipRow {
-            Text("\(n) ممثلة").font(Theme.font(13)).foregroundStyle(Theme.muted)
+            Text("\(n) ممثلة").font(Theme.font(13)).foregroundStyle(Theme.muted).contentTransition(.numericText())
+            if activeFilters > 0 {
+                Chip(text: "امسح (\(activeFilters))", icon: "xmark") { clearFilters() }.accessibilityIdentifier("library.clear")
+            }
+            Menu {
+                Picker("الترتيب", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
+                Toggle("بالعكس", isOn: $reversed)
+            } label: {
+                menuLabel("ترتيب: \(sort.rawValue)", icon: reversed ? "arrow.up" : "arrow.down", on: sort != .recent || reversed)
+            }
             Chip(text: "المفضلة ★", on: favOnly) { favOnly.toggle() }
             ForEach(Quick.allCases) { q in Chip(text: q.rawValue, on: quick == q) { quick = quick == q ? nil : q } }
             Menu { Button("الكل") { smart = nil }; ForEach(Smart.allCases) { s in Button(s.rawValue) { smart = s } } } label: {
-                Text(smart?.rawValue ?? "قوائم ذكية").font(Theme.font(13)).padding(.horizontal, 12).padding(.vertical, 6).background(smart == nil ? Theme.surface : Theme.gold.opacity(0.22), in: Capsule())
+                menuLabel(smart?.rawValue ?? "قوائم ذكية", icon: "sparkles", on: smart != nil)
+            }
+            let cs = countries
+            if cs.count > 1 {
+                Menu {
+                    Button("كل الدول") { country = nil }
+                    ForEach(cs, id: \.0) { c in Button("\(c.0) (\(c.1))") { country = c.0 } }
+                } label: { menuLabel(country ?? "الدولة", icon: "globe", on: country != nil) }
             }
             ForEach(model.lists.indices, id: \.self) { i in
                 let id = model.lists[i]["id"]?.string ?? ""
                 Chip(text: model.lists[i]["name"]?.text ?? id, on: list == id) { list = list == id ? nil : id }
             }
         }
+    }
+
+    /// زر قائمة بشكل الرقائق (ذهبي إذا مفعّل).
+    func menuLabel(_ t: String, icon: String, on: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 11))
+            Text(t).font(Theme.font(13, on ? .semibold : .regular))
+            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.muted)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(on ? Theme.gold.opacity(0.22) : Theme.surface, in: Capsule())
+        .overlay(Capsule().stroke(on ? Theme.gold : Theme.line))
     }
 
     func mergeSelected() {
@@ -225,15 +280,38 @@ struct PerformerCard: View {
     var status: CareerStatus? = nil
     var unseen = 0
     var body: some View {
-        PosterCard(p: p, width: nil, height: compact ? 170 : 236, caption: [p.age.map { "\($0)" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty, rotate: rotate)
-            .overlay(alignment: .topTrailing) {
-                HStack(spacing: 4) {
-                    if unseen > 0 { Text("\(unseen)").font(Theme.font(10.5, .bold)).padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white) }
-                    if let s = status, let c = StatusDot.color(s) { Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().stroke(.black.opacity(0.5), lineWidth: 1)) }
-                }.padding(8).accessibilityHidden(true)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel([p.name, status?.label ?? "", unseen > 0 ? "\(unseen) جديد" : "", p.fav ? "مفضلة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+        let caption = [p.age.map { "\($0) سنة" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ")
+        ZStack(alignment: .bottomLeading) {
+            LivePortrait(p: p, enabled: rotate)
+            LinearGradient(colors: [.clear, .black.opacity(0.15), .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
+                .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(p.name).font(Theme.font(compact ? 13 : 14.5, .bold)).foregroundStyle(.white).lineLimit(1)
+                if !caption.isEmpty { Text(caption).font(Theme.font(11)).foregroundStyle(.white.opacity(0.8)).lineLimit(1) }
+                if p.rating > 0 { Stars(value: p.rating, size: compact ? 8 : 9) }
+            }.padding(compact ? 8 : 10)
+        }
+        .frame(height: compact ? 170 : 236)
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .performerMenu(p)
+        .overlay(alignment: .topLeading) {   // القلب في الزاوية الثانية — ما يغطي حالة المسيرة والعدد
+            if p.fav { Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Theme.rose).padding(6).background(.black.opacity(0.45), in: Circle()).padding(7) }
+        }
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 4) {
+                if unseen > 0 {
+                    Label("\(unseen)", systemImage: "eye.slash").labelStyle(.titleAndIcon).font(Theme.font(10.5, .bold))
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white)
+                }
+                if let s = status, let c = StatusDot.color(s) { Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().stroke(.black.opacity(0.5), lineWidth: 1)) }
+            }.padding(8)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+        .zoomSource(p.id)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel([p.name, status?.label ?? "", unseen > 0 ? "\(unseen) ما شفتها" : "", p.fav ? "مفضلة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
     }
 }
 
@@ -251,7 +329,8 @@ struct PerformerRow: View {
     var rotate = false
     var body: some View {
         HStack(spacing: 12) {
-            Avatar(p: p, size: 52, rotate: rotate)
+            if p.cover.isEmpty { Avatar(p: p, size: 52) }
+            else { LivePortrait(p: p, enabled: rotate).frame(width: 52, height: 52).clipShape(Circle()) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(p.name).font(Theme.font(15, .semibold))
                 Text([p.age.map { "\($0) سنة" } ?? "", p.country, "\(p.works.count) عمل", p.fav ? "★" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)

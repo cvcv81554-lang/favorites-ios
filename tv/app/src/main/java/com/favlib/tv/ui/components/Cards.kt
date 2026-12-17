@@ -108,7 +108,7 @@ fun PerformerCard(
         border = cardBorder(),
     ) {
         Box {
-            if (rotate) RotatingPortrait(p.photos, width, h, initials(p.name))
+            if (rotate) RotatingPortrait(listOf(p.cover) + p.photos, width, h, initials(p.name))   // cover first, always
             else FavImage(p.cover, width, h, Modifier.size(width, h), placeholder = initials(p.name))
             if (p.fav) {
                 Box(

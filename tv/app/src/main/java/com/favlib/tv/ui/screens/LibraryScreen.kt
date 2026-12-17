@@ -8,16 +8,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.favlib.tv.data.Performer
 import com.favlib.tv.ui.AppNav
@@ -40,6 +46,7 @@ import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.enterAt
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.InitialFocus
+import com.favlib.tv.ui.components.LocalPortraitPaused
 import com.favlib.tv.ui.components.PerformerCard
 import com.favlib.tv.ui.components.ScreenTitle
 import com.favlib.tv.ui.components.SearchPad
@@ -51,36 +58,92 @@ import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
 import kotlinx.coroutines.launch
 
-private fun filterPerformers(x: LibIndex, filter: Int, query: String): List<Performer> {
+// Local filters beyond the shared LibFilter ids (ALL / FAV / TOP / AZ stay valid for nav.libraryFilter).
+private const val F_UNSEEN = 10
+private const val F_ACTIVE = 11
+
+/** Sort orders; the id is saved in display_options.library_sort. */
+private object LibSort { const val ADDED = 0; const val RATING = 1; const val NAME = 2; const val WORKS = 3; const val LATEST = 4; const val UNSEEN = 5 }
+private val sortNames = listOf("الأحدث إضافة", "التقييم", "الاسم", "عدد الأعمال", "آخر إصدار", "ما شفته")
+
+private val filters = listOf(
+    LibFilter.ALL to "الكل", LibFilter.FAV to "المفضلة", LibFilter.TOP to "4 نجوم وفوق",
+    F_UNSEEN to "لها جديد ما شفته", F_ACTIVE to "نشطة",
+)
+
+/** One grid cell: the performer and the line under her name (null = her stars). */
+private class LibRow(val p: Performer, val sub: String?)
+
+private fun filterPerformers(x: LibIndex, filter: Int, sort: Int, query: String): List<LibRow> {
     val q = query.trim().lowercase()
+    val unseen = HashMap<String, Int>()
+    val latest = HashMap<String, String>()
+    for (p in x.snap.performers) {
+        var n = 0
+        var last = ""
+        for (w in x.worksOf(p.id)) {
+            if (!x.released(w)) continue
+            if (!w.seen) n++
+            if (w.date > last) last = w.date
+        }
+        unseen[p.id] = n
+        latest[p.id] = last
+    }
     var s = x.snap.performers.asSequence()
-    if (q.isNotEmpty()) s = s.filter { it.name.lowercase().contains(q) || it.aliases.lowercase().contains(q) }
-    return when (filter) {
-        LibFilter.FAV -> s.filter { it.fav }.sortedByDescending { it.rating }
-        LibFilter.TOP -> s.filter { it.rating >= 4.0 }.sortedByDescending { it.rating }
-        LibFilter.AZ -> s.sortedBy { it.name.lowercase() }
+    if (q.isNotEmpty()) s = s.filter { p ->
+        p.name.lowercase().contains(q) || p.aliases.lowercase().contains(q) ||
+            p.country.lowercase() == q || Fmt.country(p.country).contains(q) ||
+            p.tags.any { it.lowercase().contains(q) }
+    }
+    s = when (filter) {
+        LibFilter.FAV -> s.filter { it.fav }
+        LibFilter.TOP -> s.filter { it.rating >= 4.0 }
+        F_UNSEEN -> s.filter { (unseen[it.id] ?: 0) > 0 }
+        F_ACTIVE -> s.filter { it.status == "active" || it.status == "returned" }
+        else -> s
+    }
+    val byName = compareBy<Performer> { it.name.lowercase() }
+    val sorted = when (sort) {
+        LibSort.RATING -> s.sortedWith(compareByDescending<Performer> { it.rating }.then(byName))
+        LibSort.NAME -> s.sortedWith(byName)
+        LibSort.WORKS -> s.sortedWith(compareByDescending<Performer> { x.worksOf(it.id).size }.then(byName))
+        LibSort.LATEST -> s.sortedWith(compareByDescending<Performer> { latest[it.id] ?: "" }.then(byName))
+        LibSort.UNSEEN -> s.sortedWith(compareByDescending<Performer> { unseen[it.id] ?: 0 }.then(byName))
         else -> s.sortedByDescending { it.added }
+    }
+    return sorted.map { p ->
+        val n = unseen[p.id] ?: 0
+        val sub = when {
+            sort == LibSort.WORKS -> Fmt.works(x.worksOf(p.id).size)
+            sort == LibSort.LATEST -> latest[p.id]?.takeIf { it.isNotEmpty() }?.let { Fmt.date(it) }
+            (sort == LibSort.UNSEEN || filter == F_UNSEEN) && n > 0 -> "$n ما شفتها"
+            else -> null
+        }
+        LibRow(p, sub)
     }.toList()
 }
-
-private val filters = listOf(LibFilter.ALL to "الكل", LibFilter.FAV to "المفضلة", LibFilter.TOP to "الأعلى تقييمًا", LibFilter.AZ to "أ-ي")
 
 @Composable
 fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     val snap by rememberSnapshot()
-    var filter by rememberSaveable { mutableIntStateOf(if (initialFilter >= 0) initialFilter else LibFilter.ALL) }
+    val settings = LocalContext.current.getSharedPreferences("display_options", 0)
+    // «أ-ي» from older shortcuts is a sort now: all performers, by name.
+    var filter by rememberSaveable {
+        mutableIntStateOf(if (initialFilter >= 0 && initialFilter != LibFilter.AZ) initialFilter else LibFilter.ALL)
+    }
+    var sort by rememberSaveable {
+        mutableIntStateOf(if (initialFilter == LibFilter.AZ) LibSort.NAME else settings.getInt("library_sort", LibSort.ADDED).coerceIn(0, sortNames.size - 1))
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
-    val list by rememberDerived(snap, filter, query) { filterPerformers(it, filter, query) }
+    val list by rememberDerived(snap, filter, sort, query) { filterPerformers(it, filter, sort, query) }
     val mem = rememberFocusMemory()
     val chipFocus = remember { FocusRequester() }
     val searchChipFocus = remember { FocusRequester() }
     val padFocus = remember { FocusRequester() }
     val emptyFocus = remember { FocusRequester() }
     val grid = rememberLazyGridState()
-    val settings = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("display_options", 0)
     var rotating by remember { mutableStateOf(settings.getBoolean("library_photos", true)) }
-    val visible = remember(grid) { derivedStateOf { grid.layoutInfo.visibleItemsInfo.map { it.key }.toSet() } }
     val scope = rememberCoroutineScope()
     InitialFocus(mem, chipFocus, ready = list != null)
 
@@ -94,7 +157,8 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("المكتبة", subtitle = list?.let { Fmt.count(it.size.toLong(), "ممثلة وحدة", "ممثلتين", "ممثلات", "ممثلة") })
         Row(
-            Modifier.padding(start = Dims.padH, end = Dims.padH, top = 12.dp).enterAt(chipFocus),
+            Modifier.padding(top = 12.dp).enterAt(chipFocus).horizontalScroll(rememberScrollState())
+                .padding(horizontal = Dims.padH),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             for ((id, label) in filters) {
@@ -104,10 +168,24 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                     modifier = if (filter == id) Modifier.focusRequester(chipFocus) else Modifier,
                 )
             }
-            FavChip(if (rotating) "ثبّت الصور" else "بدّل الصور", rotating, onClick = {
-                rotating = !rotating
-                settings.edit().putBoolean("library_photos", rotating).apply()
-            })
+            // OK cycles the order: easy with a remote, and the chip always says what is applied.
+            FavChip(
+                "الترتيب: ${sortNames[sort]}", selected = sort != LibSort.ADDED,
+                onClick = {
+                    sort = (sort + 1) % sortNames.size
+                    settings.edit().putInt("library_sort", sort).apply()
+                    toTop()
+                },
+                icon = Icons.AutoMirrored.Filled.Sort,
+            )
+            FavChip(
+                "صور متحركة", rotating,
+                onClick = {
+                    rotating = !rotating
+                    settings.edit().putBoolean("library_photos", rotating).apply()
+                },
+                icon = Icons.Filled.Collections,
+            )
             FavChip(
                 if (query.isEmpty()) "بحث" else "بحث: $query",
                 selected = searching || query.isNotEmpty(),
@@ -134,17 +212,24 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                     l.isEmpty() -> LibraryEmpty(filter, query, emptyFocus, Modifier.align(Alignment.Center)) {
                         if (query.isNotEmpty()) query = "" else filter = LibFilter.ALL
                     }
-                    else -> LazyVerticalGrid(
-                        columns = GridCells.FixedSize(Dims.perfW),
-                        state = grid,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = if (searching) 20.dp else Dims.padH, end = Dims.padH, top = 6.dp, bottom = 40.dp),
-                        horizontalArrangement = Arrangement.spacedBy(Dims.gap),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
-                    ) {
-                        items(l, key = { it.id }) { p ->
-                            PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, p.id),
-                                rotate = rotating && p.photos.size > 1 && p.id in visible.value)
+                    // Portraits hold still while the grid scrolls, and cycle again once it settles.
+                    else -> CompositionLocalProvider(LocalPortraitPaused provides grid.isScrollInProgress) {
+                        LazyVerticalGrid(
+                            columns = GridCells.FixedSize(Dims.perfW),
+                            state = grid,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = if (searching) 20.dp else Dims.padH, end = Dims.padH, top = 6.dp, bottom = 40.dp),
+                            horizontalArrangement = Arrangement.spacedBy(Dims.gap),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            items(l, key = { it.p.id }) { row ->
+                                val p = row.p
+                                PerformerCard(
+                                    p, { nav.performer(p.id) }, Modifier.focusKey(mem, p.id),
+                                    subtitle = row.sub,
+                                    rotate = rotating && p.photos.size > 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -162,6 +247,14 @@ private fun LibraryEmpty(filter: Int, query: String, focus: FocusRequester, modi
         )
         filter == LibFilter.FAV -> EmptyState(
             Icons.Filled.FavoriteBorder, "ما عندك مفضلات للحين", "افتح ملف أي ممثلة واضغط «أضف للمفضلة».",
+            modifier, actionLabel = "اعرض الكل", onAction = onReset, actionFocus = focus,
+        )
+        filter == F_UNSEEN -> EmptyState(
+            Icons.Filled.CheckCircle, "شفت كل شي صادر", "أول ما ينزل عمل جديد لممثلاتك يطلع هنا.",
+            modifier, actionLabel = "اعرض الكل", onAction = onReset, actionFocus = focus,
+        )
+        filter == F_ACTIVE -> EmptyState(
+            Icons.Filled.StarBorder, "ما فيه ممثلات نشطة", "حالة المسيرة تتحدّث من جوالك مع المزامنة.",
             modifier, actionLabel = "اعرض الكل", onAction = onReset, actionFocus = focus,
         )
         else -> EmptyState(

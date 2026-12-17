@@ -61,6 +61,8 @@ struct HomeView: View {
         return all[(Int(Date().timeIntervalSince1970 / 86400) + skip) % all.count]
     }
     @State private var skip = 0
+    /// «اختيار اليوم» الظاهر — ما يتكرر في الرفوف تحته.
+    @State private var spotKey: String?
 
     @State private var editing = false
     @State private var importing = false
@@ -69,16 +71,18 @@ struct HomeView: View {
     @AppStorage("home_hidden") private var hiddenRaw = ""
 
     var body: some View {
-        let ps = model.performers
+        let ps = model.performers.filter { !$0.isMinor }   // بوابة +18 على كل رفوف الرئيسية
         let t = model.derived.today
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if let star = Self.starOfDay(ps, skip: skip) { hero(star) }
                 else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320) }
                 todayHeader(t)
-                HomeShortlist()
+                HomeSpotlight(shown: $spotKey)
                 shortcuts
-                ForEach(HomeBlock.ordered(orderRaw).filter { !hidden.contains($0) }) { blk in block(blk, t, ps) }
+                let blocks = HomeBlock.ordered(orderRaw).filter { !hidden.contains($0) }
+                let shelves = workShelves(blocks, t)
+                ForEach(blocks) { blk in block(blk, t, ps, shelves) }
                 Button { editing = true } label: { Label("رتّب الرئيسية", systemImage: "slider.horizontal.3").font(Theme.font(13, .semibold)) }
                     .buttonStyle(.bordered).frame(maxWidth: .infinity).padding(.top, 4)
             }
@@ -102,7 +106,43 @@ struct HomeView: View {
         .sheet(isPresented: $editing) { HomeLayoutEditor(orderRaw: $orderRaw, hiddenRaw: $hiddenRaw).presentationDetents([.large]) }
     }
 
-    var hidden: Set<HomeBlock> { Set(hiddenRaw.split(separator: ",").compactMap { HomeBlock(rawValue: String($0)) }) }
+    var hidden: Set<HomeBlock> { HomeBlock.hidden(hiddenRaw) }
+
+    /// أعمال رفوف الرئيسية بالترتيب الظاهر: كل عمل يطلع في رف واحد بس (ولا يكرر «اختيار اليوم»)،
+    /// وأي عمل مرتبط بقاصر ما يطلع أبدًا.
+    func workShelves(_ blocks: [HomeBlock], _ t: TodayData) -> [HomeBlock: [(FavCore.WorkGroup, String)]] {
+        var used = Set<String>()
+        if let spotKey { used.insert(spotKey) }
+        var out: [HomeBlock: [(FavCore.WorkGroup, String)]] = [:]
+        for b in blocks {
+            let raw: [(FavCore.WorkGroup, String)]
+            switch b {
+            case .fresh: raw = t.fresh.map { ($0.g, $0.why) }
+            case .missed: raw = t.missed.map { ($0.g, $0.why.first ?? "") }
+            case .studioMonth: raw = (t.studioMonth.first?.works.prefix(10) ?? []).map { ($0, $0.who.prefix(2).map(\.name).joined(separator: "، ")) }
+            case .upcoming: raw = model.derived.upcomingFav.map { ($0, Self.whenCaption($0)) }
+            default: continue
+            }
+            let kept = raw.filter { !used.contains($0.0.key) && !$0.0.who.contains(where: \.isMinor) }
+            for k in kept { used.insert(k.0.key) }
+            out[b] = kept
+        }
+        return out
+    }
+
+    /// «بعد ٣ أيام» / «بكرة» / التاريخ — للقادمة.
+    static func whenCaption(_ g: FavCore.WorkGroup) -> String {
+        guard g.d.count >= 10 else { return g.y.isEmpty ? "قريبًا" : g.y }
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        guard let day = f.date(from: String(g.d.prefix(10))) else { return String(g.d.prefix(10)) }
+        let n = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: day).day ?? 0
+        switch n {
+        case ..<1: return "اليوم"
+        case 1: return "بكرة"
+        case 2...10: return "بعد \(n) أيام"
+        default: return String(g.d.prefix(10))
+        }
+    }
 
     /// سطر «يومك»: ملخص ما تغيّر اليوم بأرقام تفتح أقسامها.
     @ViewBuilder func todayHeader(_ t: TodayData) -> some View {
@@ -133,21 +173,21 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder func block(_ b: HomeBlock, _ t: TodayData, _ ps: [Performer]) -> some View {
+    @ViewBuilder func block(_ b: HomeBlock, _ t: TodayData, _ ps: [Performer], _ shelves: [HomeBlock: [(FavCore.WorkGroup, String)]]) -> some View {
         switch b {
         case .continueWatch: ContinueWatchingRow()
         case .memories: memoriesCard(t)
         case .challenge: ChallengeCard()
         case .studioMonth:
             if let top = t.studioMonth.first {
-                workShelf("استوديو الشهر: \(top.name)", top.works.prefix(10).map { ($0, $0.who.prefix(2).map(\.name).joined(separator: "، ")) }, more: .studioMonth)
+                workShelf("استوديو الشهر: \(top.name)", shelves[.studioMonth] ?? [], more: .studioMonth)
             }
         case .news: newsCard
-        case .fresh: workShelf("الجديد لمفضلاتك", t.fresh.map { ($0.g, $0.why) }, more: .fresh)
+        case .fresh: workShelf("الجديد لمفضلاتك", shelves[.fresh] ?? [], more: .fresh)
         case .returned:
             PerformerShelf(title: "رجعوا بعد غياب", items: t.returned.map(\.0)) { p in t.returned.first { $0.0.id == p.id }.map { "رجعت \(dayString($0.1).prefix(7))" } }
-        case .upcoming: upcoming()
-        case .missed: workShelf("أعمال فاتتك", t.missed.map { ($0.g, $0.why.first ?? "") }, more: .missed)
+        case .upcoming: workShelf("إصدارات قادمة لمفضلاتك", shelves[.upcoming] ?? [], more: .calendar)
+        case .missed: workShelf("أعمال فاتتك", shelves[.missed] ?? [], more: .missed)
         case .mixes: mixesShelf(t)
         case .dreams: dreamsCard(t)
         case .suggestions: suggestions
@@ -271,7 +311,8 @@ struct HomeView: View {
     func hero(_ star: Performer) -> some View {
         ZStack(alignment: .bottomLeading) {
             NavigationLink(value: Route.performer(star.id)) {
-                PhotoView(ref: star.cover, smart: true)
+                // صورها تتبدّل بهدوء (كل ٤ ثواني) — وتثبت مع «تقليل الحركة»
+                LivePortrait(p: star, interval: 4, smart: true)
                     .visualEffect { content, proxy in
                         let y = proxy.frame(in: .global).minY
                         return content.scaleEffect(y > 0 ? 1 + y / 560 : 1, anchor: .bottom)
@@ -345,49 +386,4 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder func upcoming() -> some View {
-        let l = model.derived.upcomingFav
-        if !l.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("إصدارات قادمة لمفضلاتك").font(Theme.font(17, .bold))
-                ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
-            }.padding(.horizontal, 16)
-        }
-    }
-}
-
-private struct HomeShortlist: View {
-    @Environment(AppModel.self) private var model
-    @State private var picks: [FavCore.WorkGroup] = []
-    @State private var offset = 0
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !picks.isEmpty {
-                let work = picks[offset % picks.count]
-                HStack {
-                    Text(work.q ? "من قائمتك" : "من مفضلاتك · ما شفته").font(Theme.font(16, .bold))
-                    Spacer()
-                    if picks.count > 1 {
-                        Button { offset = (offset + 1) % picks.count } label: {
-                            Label("اختيار ثاني", systemImage: "shuffle").font(Theme.font(13, .semibold))
-                        }.foregroundStyle(Theme.gold)
-                    }
-                }
-                NavigationLink(value: Route.work(work.key)) { WorkRow(g: work) }.buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 16)
-        .task(id: model.revision) {
-            let all = model.works
-            let result = await Task.detached(priority: .utility) {
-                let ready = all.filter { !$0.seen && !$0.isUpcoming() && ($0.q || $0.fav || $0.who.contains(where: \.fav)) }
-                return Array(ready.sorted { $0.q == $1.q ? $0.date > $1.date : $0.q }.prefix(20))
-            }.value
-            if !Task.isCancelled {
-                let previous = picks.isEmpty ? nil : picks[offset % picks.count].key
-                picks = result
-                offset = result.firstIndex { $0.key == previous } ?? 0
-            }
-        }
-    }
 }

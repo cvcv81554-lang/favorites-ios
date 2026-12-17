@@ -1,31 +1,44 @@
 package com.favlib.tv.ui.components
 
+import android.graphics.drawable.BitmapDrawable
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.imageLoader
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import coil.size.Scale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import coil.request.ImageRequest
+import java.util.concurrent.atomic.AtomicInteger
 import com.favlib.tv.data.Graph
 import com.favlib.tv.ui.theme.Fav
 
@@ -76,38 +89,103 @@ fun FavImage(
 fun initials(name: String): String =
     name.trim().split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1) }.uppercase()
 
-/** One current bitmap and one pending decode per visible card. Keep the old one if loading fails. */
+// MARK: live portraits — a performer card cycles through her synced photos (~1 s) with a soft crossfade.
+
+/** True while the surrounding grid scrolls: rotating portraits hold their current photo until it settles. */
+val LocalPortraitPaused = compositionLocalOf { false }
+
+/** The phone sends at most 8 photos per performer (tv/SYNC.md); never cycle more than that. */
+private const val MAX_ROTATING_PHOTOS = 8
+
+/**
+ * Memory cap for a 2 GB TV: at most this many portraits cycle at the same time. Each one holds two
+ * bitmaps decoded at the card size (on screen + the one fading in); cards over the cap show their cover.
+ */
+private object PortraitBudget {
+    private const val MAX = 18
+    private val active = AtomicInteger(0)
+    fun acquire(): Boolean {
+        while (true) {
+            val n = active.get()
+            if (n >= MAX) return false
+            if (active.compareAndSet(n, n + 1)) return true
+        }
+    }
+    fun release() { active.decrementAndGet() }
+}
+
+/** Decodes one ref at exactly the drawn size (fills the frame, like ContentScale.Crop); null if missing or failed. */
+private suspend fun portraitBitmap(context: android.content.Context, ref: String, w: Int, h: Int): ImageBitmap? {
+    val data = Graph.photos.model(ref) ?: return null
+    val request = ImageRequest.Builder(context).data(data).size(w, h).scale(Scale.FILL).allowRgb565(true).build()
+    val result = context.imageLoader.execute(request) as? SuccessResult ?: return null
+    return (result.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
+}
+
+/**
+ * The cover (through [FavImage]) with the performer's other photos fading in on top, one every
+ * [intervalMs]. Only runs while the screen is resumed, the grid is not scrolling ([LocalPortraitPaused])
+ * and the [PortraitBudget] has room. The next photo is decoded before its turn, so the swap never waits.
+ */
 @Composable
-internal fun RotatingPortrait(refs: List<String>, width: Dp, height: Dp, placeholder: String) {
+internal fun RotatingPortrait(
+    refs: List<String>,
+    width: Dp,
+    height: Dp,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    intervalMs: Long = 1000L,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val revision = LocalPhotoEpoch.current
-    val w = with(LocalDensity.current) { width.roundToPx().coerceAtLeast(1) }
-    val h = with(LocalDensity.current) { height.roundToPx().coerceAtLeast(1) }
-    val visible = remember(refs) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(refs, revision, lifecycle, w, h) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            var cursor = 0
-            var deadline = android.os.SystemClock.elapsedRealtime()
-            while (isActive && refs.isNotEmpty()) {
-                val data = Graph.photos.model(refs[cursor])
-                cursor = (cursor + 1) % refs.size
-                val bitmap = data?.let {
-                    val request = ImageRequest.Builder(context).data(it).size(w, h).crossfade(false).build()
-                    (context.imageLoader.execute(request).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-                }
-                delay((deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
-                if (bitmap != null && isActive) visible.value = bitmap
-                deadline = android.os.SystemClock.elapsedRealtime() + 1000L
-            }
+    val paused = LocalPortraitPaused.current
+    val density = LocalDensity.current
+    val w = with(density) { width.roundToPx() }.coerceAtLeast(1)
+    val h = with(density) { height.roundToPx() }.coerceAtLeast(1)
+    val photos = remember(refs) { refs.filter { it.isNotEmpty() }.distinct().take(MAX_ROTATING_PHOTOS) }
+    // back = the photo on screen, front = the one fading in over it; both null = just the cover below.
+    var back by remember(photos) { mutableStateOf<ImageBitmap?>(null) }
+    var front by remember(photos) { mutableStateOf<ImageBitmap?>(null) }
+    var cursor by remember(photos) { mutableIntStateOf(0) }
+    val fade = remember(photos) { Animatable(1f) }
+    // Cards start at slightly different moments so a full screen does not flip in one beat.
+    val stagger = remember(photos) { (photos.hashCode() and 0x7fffffff) % 600L }
+
+    Box(modifier.size(width, height)) {
+        FavImage(photos.firstOrNull() ?: "", width, height, Modifier.fillMaxSize(), placeholder = placeholder)
+        back?.let {
+            Image(it, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
+        }
+        front?.let {
+            Image(
+                it, null, Modifier.fillMaxSize().graphicsLayer { alpha = fade.value },
+                alignment = Alignment.TopCenter, contentScale = ContentScale.Crop,
+            )
         }
     }
-    androidx.compose.animation.Crossfade(visible.value, Modifier.size(width, height),
-        animationSpec = androidx.compose.animation.core.tween(260), label = "portrait") { image ->
-        if (image != null) androidx.compose.foundation.Image(image.asImageBitmap(), null,
-            Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
-        else Box(Modifier.fillMaxSize().background(Fav.surface2), contentAlignment = Alignment.Center) {
-            Text(placeholder, color = Fav.muted)
+
+    LaunchedEffect(photos, revision, paused, w, h, intervalMs) {
+        if (paused || photos.size < 2) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!PortraitBudget.acquire()) return@repeatOnLifecycle
+            try {
+                var due = SystemClock.elapsedRealtime() + intervalMs + stagger
+                while (isActive) {
+                    val next = (cursor + 1) % photos.size
+                    val bmp = portraitBitmap(context, photos[next], w, h)   // preload before its turn
+                    delay((due - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                    due = SystemClock.elapsedRealtime() + intervalMs
+                    cursor = next
+                    if (bmp == null) continue                              // not synced yet: skip it
+                    back = front
+                    front = bmp
+                    fade.snapTo(0f)
+                    fade.animateTo(1f, tween(durationMillis = 450))
+                }
+            } finally {
+                PortraitBudget.release()
+            }
         }
     }
 }

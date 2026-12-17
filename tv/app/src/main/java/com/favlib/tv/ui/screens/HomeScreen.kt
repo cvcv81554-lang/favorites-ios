@@ -15,7 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RecentActors
 import androidx.compose.runtime.Composable
@@ -42,11 +46,11 @@ import com.favlib.tv.ui.WorksTab
 import com.favlib.tv.ui.clips.ClipsHomeRow
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FavButton
-import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.PerformerCard
+import com.favlib.tv.ui.components.RotatingPortrait
 import com.favlib.tv.ui.components.Shelf
 import com.favlib.tv.ui.components.SkeletonShelf
 import com.favlib.tv.ui.components.Stars
@@ -62,6 +66,7 @@ import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.watch.ContinueWatchingRow
 import com.favlib.tv.ui.worksTab
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 private class HomeData(
     val today: String,
@@ -69,39 +74,110 @@ private class HomeData(
     val heroWorks: Int,
     val heroUnseen: Int,
     val heroNewest: Work?,
+    /** Her newest release when it is recent (60 days) and not seen yet. */
+    val heroFresh: Work?,
+    /** «اختيار اليوم»: one work for today, and why it was picked. */
+    val pick: Work?,
+    val pickWhy: String,
+    /** Pool for «مفاجأة» (a random unseen release from favourites / top-rated performers). */
+    val surprise: List<Work>,
     val fresh: List<Work>,
     val upcoming: List<Work>,
-    val queued: List<Work>,
-    val favs: List<Performer>,
     val topUnseen: List<Work>,
+    val queued: List<Work>,
+    val birthdays: List<Pair<Performer, String>>,
+    val added: List<Performer>,
+    val favs: List<Performer>,
 )
+
+/** Days until the next birthday (0 = today), or null without a full adult birth date. */
+private fun birthdayIn(p: Performer, now: LocalDate): Long? {
+    val b = Fmt.parse(p.birth) ?: return null
+    val age = Fmt.age(p.birth) ?: return null
+    if (age < 18) return null   // 18+ gate: the phone filters minors already; never show one here either
+    var next = b.withYear(now.year)
+    if (next.isBefore(now)) next = b.withYear(now.year + 1)
+    return ChronoUnit.DAYS.between(now, next)
+}
 
 private fun computeHome(x: LibIndex): HomeData {
     val s = x.snap
+    val now = LocalDate.now()
     val withCover = s.performers.filter { it.cover.isNotEmpty() }
     var pool = withCover.filter { it.fav }.sortedByDescending { it.rating }.take(15)
     if (pool.isEmpty()) pool = withCover.sortedByDescending { it.rating }.take(15)
     // Same star all day, a different one tomorrow.
-    val hero = if (pool.isEmpty()) null else pool[Math.floorMod(LocalDate.now().toEpochDay(), pool.size.toLong()).toInt()]
+    val hero = if (pool.isEmpty()) null else pool[Math.floorMod(now.toEpochDay(), pool.size.toLong()).toInt()]
     val heroWorks = hero?.let { x.worksOf(it.id) } ?: emptyList()
     val recent = Fmt.daysAgo(60)
+    val heroNewest = heroWorks.filter { x.released(it) && it.date.isNotEmpty() }.maxByOrNull { it.date }
+
+    val favIds = s.performers.filter { it.fav }.mapTo(HashSet()) { it.id }
     val topIds = s.performers.filter { it.rating >= 4.0 }.mapTo(HashSet()) { it.id }
+    val unseenReleased = s.works.filter { !it.seen && x.released(it) }
+    // New from my performers: favourites first, then the newest.
+    val freshAll = unseenReleased.filter { it.date.isNotEmpty() && it.date >= recent }
+        .sortedWith(compareByDescending<Work> { w -> w.who.any { it in favIds } }.thenByDescending { it.date })
+    val topAll = unseenReleased.filter { w -> w.who.any { it in topIds } }
+        .sortedWith(compareByDescending<Work> { x.bestRating(it) }.thenByDescending { it.date })
+    val queuedAll = s.works.filter { it.q && !it.seen }.sortedByDescending { it.date }
+
+    // Today's pick: the watch list first, then new from favourites, then top-rated unseen. Stable for the day.
+    val picks = ArrayList<Pair<Work, String>>()
+    queuedAll.filter { x.released(it) }.take(5).forEach { picks.add(it to "من قائمة المشاهدة") }
+    freshAll.filter { w -> w.who.any { it in favIds } }.take(5).forEach { picks.add(it to "جديد لمفضلاتك") }
+    topAll.take(5).forEach { picks.add(it to "تقييم عالي وما شفته") }
+    val pickPool = picks.distinctBy { it.first.key }
+    val chosen = if (pickPool.isEmpty()) null else pickPool[Math.floorMod(now.toEpochDay(), pickPool.size.toLong()).toInt()]
+
+    // Every work appears in one row only (the pick is not repeated below it).
+    val used = HashSet<String>()
+    chosen?.let { used.add(it.first.key) }
+    fun claim(src: List<Work>): List<Work> {
+        val out = src.asSequence().filter { it.key !in used }.take(30).toList()
+        out.forEach { used.add(it.key) }
+        return out
+    }
+    val fresh = claim(freshAll)
+    val topUnseen = claim(topAll)
+    val queued = claim(queuedAll)
+
+    val birthdays = s.performers.mapNotNull { p -> birthdayIn(p, now)?.takeIf { it <= 14 }?.let { p to it } }
+        .sortedBy { it.second }.take(20)
+        .map { (p, days) ->
+            val turns = (Fmt.age(p.birth) ?: 0) + (if (days == 0L) 0 else 1)
+            p to when (days) {
+                0L -> "اليوم · تكمل $turns"
+                1L -> "بكرة · $turns"
+                else -> "بعد $days أيام · $turns"
+            }
+        }
+
     return HomeData(
         today = x.today,
         hero = hero,
         heroWorks = heroWorks.size,
         heroUnseen = heroWorks.count { !it.seen && x.released(it) },
-        heroNewest = heroWorks.filter { x.released(it) && it.date.isNotEmpty() }.maxByOrNull { it.date },
-        fresh = s.works.filter { !it.seen && x.released(it) && it.date.isNotEmpty() && it.date >= recent }
-            .sortedByDescending { it.date }.take(30),
+        heroNewest = heroNewest,
+        heroFresh = heroNewest?.takeIf { !it.seen && it.date >= recent },
+        pick = chosen?.first,
+        pickWhy = chosen?.second ?: "",
+        surprise = unseenReleased.filter { w -> w.who.any { it in favIds || it in topIds } }.ifEmpty { unseenReleased }.take(300),
+        fresh = fresh,
         upcoming = s.works.filter { x.upcoming(it) }.sortedBy { it.date.ifEmpty { "9999" } }.take(30),
-        queued = s.works.filter { it.q && !it.seen }.sortedByDescending { it.date }.take(30),
+        topUnseen = topUnseen,
+        queued = queued,
+        birthdays = birthdays,
+        added = s.performers.filter { it.added > 0 }.sortedByDescending { it.added }.take(20),
         favs = s.performers.filter { it.fav }.sortedByDescending { it.rating }.take(30),
-        topUnseen = s.works.filter { !it.seen && x.released(it) && it.who.any { id -> id in topIds } }
-            .sortedWith(compareByDescending<Work> { x.bestRating(it) }.thenByDescending { it.date }).take(30),
     )
 }
 
+/**
+ * Home, most relevant first: today's star, quick actions (today's pick, surprise, watch list, favourites),
+ * continue watching, new from my performers, upcoming, top-rated unseen, clips, watch list,
+ * birthdays, recently added, favourites. Empty rows are skipped; a work shows in one row only.
+ */
 @Composable
 fun HomeScreen(nav: AppNav) {
     val snap by rememberSnapshot()
@@ -118,23 +194,13 @@ fun HomeScreen(nav: AppNav) {
             if (d == null) Box(Modifier.fillMaxWidth().height(300.dp))
             else Hero(d, nav, heroFocus, mem)
         }
-        if (d != null && snap.works.isNotEmpty()) item(key = "quick") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Dims.padH, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val choices = d.queued.filter { !it.upc && it.date <= d.today }.ifEmpty { d.topUnseen }
-                val pick = if (choices.isEmpty()) null else choices[Math.floorMod(d.today.hashCode(), choices.size)]
-                if (pick != null) FavButton("اختيار اليوم", { nav.work(pick.key) }, Modifier.focusKey(mem, "todayPick"))
-                FavButton("ما شفتها", { nav.worksTab(5) }, Modifier.focusKey(mem, "unseen"))
-                FavButton("مفضلاتي", { nav.worksTab(6) }, Modifier.focusKey(mem, "favorites"))
-                FavButton("اكتشف", { nav.discover() }, Modifier.focusKey(mem, "discover"))
-            }
-        }
+        if (d != null && snap.works.isNotEmpty()) item(key = "quick") { QuickActions(d, nav, mem) }
         item(key = "continue") { ContinueWatchingRow(nav) }
-        item(key = "clips") { ClipsHomeRow(nav, mem) }
         if (d == null) {
             item(key = "skeleton") { SkeletonShelf(Dims.workW, Dims.workW * 0.5625f) }
         } else {
             if (d.fresh.isNotEmpty()) item(key = "fresh") {
-                Shelf("جديد في مكتبتك", d.fresh, { it.key }, subtitle = "آخر شهرين وما شفتها",
+                Shelf("جديد من ممثلاتك", d.fresh, { it.key }, subtitle = "آخر شهرين وما شفتها · المفضلات أول",
                     onAll = { nav.worksTab(WorksTab.NEW) }, allSize = workSize) { w ->
                     WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "fresh:${w.key}"), today = d.today)
                 }
@@ -144,16 +210,6 @@ fun HomeScreen(nav: AppNav) {
                     WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "upc:${w.key}"), today = d.today)
                 }
             }
-            if (d.queued.isNotEmpty()) item(key = "queued") {
-                Shelf("للمشاهدة", d.queued, { it.key }, onAll = { nav.worksTab(WorksTab.QUEUE) }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "q:${w.key}"), today = d.today)
-                }
-            }
-            if (d.favs.isNotEmpty()) item(key = "favs") {
-                Shelf("مفضلاتك", d.favs, { it.id }, onAll = { nav.libraryFilter(LibFilter.FAV) }, allSize = perfSize) { p ->
-                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "fav:${p.id}"))
-                }
-            }
             if (d.topUnseen.isNotEmpty()) item(key = "top") {
                 Shelf("الأعلى تقييمًا وما شفتها", d.topUnseen, { it.key }, subtitle = "لممثلات قيّمتهن 4 وفوق",
                     onAll = { nav.discover() }, allSize = workSize) { w ->
@@ -161,6 +217,54 @@ fun HomeScreen(nav: AppNav) {
                 }
             }
         }
+        item(key = "clips") { ClipsHomeRow(nav, mem) }
+        if (d != null) {
+            if (d.queued.isNotEmpty()) item(key = "queued") {
+                Shelf("للمشاهدة", d.queued, { it.key }, onAll = { nav.worksTab(WorksTab.QUEUE) }, allSize = workSize) { w ->
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "q:${w.key}"), today = d.today)
+                }
+            }
+            if (d.birthdays.isNotEmpty()) item(key = "birthdays") {
+                Shelf("أعياد ميلاد قريبة", d.birthdays, { it.first.id }, subtitle = "خلال أسبوعين") { (p, line) ->
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "bd:${p.id}"), subtitle = line)
+                }
+            }
+            if (d.added.isNotEmpty()) item(key = "added") {
+                Shelf("أُضيفت حديثًا", d.added, { it.id }, onAll = { nav.library() }, allSize = perfSize) { p ->
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "add:${p.id}"))
+                }
+            }
+            if (d.favs.isNotEmpty()) item(key = "favs") {
+                Shelf("مفضلاتك", d.favs, { it.id }, onAll = { nav.libraryFilter(LibFilter.FAV) }, allSize = perfSize) { p ->
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "fav:${p.id}"))
+                }
+            }
+        }
+    }
+}
+
+/** One row of big, clear actions under the hero. */
+@Composable
+private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
+    Row(
+        Modifier.fillMaxWidth().bringIntoViewOnFocus().padding(horizontal = Dims.padH, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val pick = d.pick
+        if (pick != null) {
+            FavButton(
+                "اختيار اليوم", { nav.work(pick.key) }, Modifier.focusKey(mem, "todayPick"),
+                icon = Icons.Filled.PlayArrow, primary = true,
+                sub = Fmt.meta(d.pickWhy, pick.t.take(26)),
+            )
+        }
+        if (d.surprise.isNotEmpty()) {
+            FavButton("مفاجأة", { nav.work(d.surprise.random().key) }, Modifier.focusKey(mem, "surprise"),
+                icon = Icons.Filled.Shuffle, sub = "عمل ما شفته")
+        }
+        FavButton("للمشاهدة", { nav.worksTab(WorksTab.QUEUE) }, Modifier.focusKey(mem, "queue"), icon = Icons.Filled.Bookmark)
+        FavButton("مفضلاتي", { nav.libraryFilter(LibFilter.FAV) }, Modifier.focusKey(mem, "favorites"), icon = Icons.Filled.Favorite)
     }
 }
 
@@ -182,10 +286,11 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val photoW = 400.dp
     Box(Modifier.fillMaxWidth().height(300.dp).bringIntoViewOnFocus()) {
-        FavImage(
-            p.cover, photoW, 300.dp,
-            Modifier.align(Alignment.CenterEnd).width(photoW).fillMaxHeight(),
-            placeholder = initials(p.name),
+        // Her photos change slowly (every 4 s) with a crossfade; one photo = just the cover.
+        RotatingPortrait(
+            listOf(p.cover) + p.photos, photoW, 300.dp, initials(p.name),
+            Modifier.align(Alignment.CenterEnd),
+            intervalMs = 4000L,
         )
         // Blend the photo's inner edge and bottom into the background so the text stays readable.
         val edge = if (rtl) listOf(Color.Transparent, Color.Transparent, Fav.bg) else listOf(Fav.bg, Color.Transparent, Color.Transparent)
@@ -212,6 +317,14 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
                 if (d.heroUnseen > 0) "${Fmt.works(d.heroWorks)} · ${d.heroUnseen} ما شفتها" else "${Fmt.works(d.heroWorks)} · شفت الكل",
                 style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
             )
+            val fresh = d.heroFresh
+            if (fresh != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "جديد لها: ${fresh.t.ifEmpty { "بدون عنوان" }} · ${Fmt.workDate(fresh)}",
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FavButton(
@@ -221,7 +334,7 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
                 )
                 val newest = d.heroNewest
                 if (newest != null) {
-                    FavButton("أحدث عمل لها", { nav.work(newest.key) }, Modifier.focusKey(mem, "heroWork"), icon = Icons.Filled.Movie)
+                    FavButton(if (d.heroFresh != null) "شوف الجديد" else "أحدث عمل لها", { nav.work(newest.key) }, Modifier.focusKey(mem, "heroWork"), icon = Icons.Filled.Movie)
                 }
             }
         }
