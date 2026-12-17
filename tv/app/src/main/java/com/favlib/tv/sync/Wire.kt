@@ -56,6 +56,9 @@ data class StateRequest(
     /** ms; 0 = a v1 phone (its prefs / add-ons always win, as in v1). */
     val prefsUpdated: Long = 0,
     val addonsUpdated: Long = 0,
+    /** Discover keys (phone Keychain). null = not sent (keep), "" = removed on the phone. Never logged. */
+    val stashdbKey: String? = null,
+    val tpdbKey: String? = null,
 )
 
 @Serializable

@@ -53,5 +53,8 @@ class SecretStore(context: Context) {
     companion object {
         const val PAIR_KEY = "pair_key"
         const val RD_KEY = "rd_key"
+        /** Discover keys from the phone (/v1/state). Never logged. */
+        const val STASHDB_KEY = "stashdb_key"
+        const val TPDB_KEY = "tpdb_key"
     }
 }

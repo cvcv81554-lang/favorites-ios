@@ -61,6 +61,31 @@ data class NamedList(val id: String, val name: String = "")
 data class Suggestion(
     val id: String, val name: String, val birth: String,
     val image: String = "", val why: String = "", val young: Boolean = false,
+    // Discover v2 (tv/SYNC.md «Discover»): all optional, older phones leave them out.
+    val reasons: List<String> = emptyList(),
+    val warn: List<String> = emptyList(),
+    /** Taste match 0…100, -1 = not enough evidence. */
+    val match: Int = -1,
+    val country: String = "",
+    val src: String = "",
+    val facts: List<String> = emptyList(),
+    val lane: String = "",
+)
+
+@Serializable
+data class TasteItem(val label: String = "", val w: Int = 0)
+
+/** «ذوقك» summary computed on the phone (tv/SYNC.md «Discover»). */
+@Serializable
+data class TasteSummary(
+    val likes: List<TasteItem> = emptyList(),
+    val dislikes: List<TasteItem> = emptyList(),
+    val performers: Int = 0,
+    val works: Int = 0,
+    val sufficient: Boolean = false,
+    val hasKeys: Boolean = false,
+    val updated: Long = 0,
+    val errors: List<String> = emptyList(),
 )
 
 @Serializable
@@ -72,6 +97,7 @@ data class LibrarySnapshot(
     val studios: List<String> = emptyList(),
     val lists: List<NamedList> = emptyList(),
     val suggestions: List<Suggestion> = emptyList(),
+    val taste: TasteSummary? = null,
 )
 
 @Serializable

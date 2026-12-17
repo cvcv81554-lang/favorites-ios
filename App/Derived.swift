@@ -8,6 +8,8 @@ import FavCore
 final class Derived {
     /// ملف ذوقك (مفضلاتك ذوات البيانات الموثّقة).
     private(set) var profile: TasteProfile = buildProfile([])
+    /// «ذوقك» الصريح (اكتشف): صفات تحبها وتقيّمها أقل بأوزان.
+    private(set) var taste = TasteModel()
     /// كل المرشحات البالغات مرتبة (الأعلى أولًا، متنوعة) — بعد استبعاد المبرَّدة، وقبل فلاتر العرض.
     private(set) var scored: [Scored] = []
     /// للتشخيص: كم استُبعدت لأنها ظهرت مرارًا بلا تفاعل.
@@ -35,8 +37,11 @@ final class Derived {
         let pool: [RecCand]; let candFeats: [String: Features]; let feedback: [String: Double]; let hidden: Set<String>
         let ignore: Set<String>; let answers: [String: String]; let newsLog: [JSONObject]; let myRank: [String]
         var followed: Set<String> = []
+        var tasteIn = TasteInputs(performers: [], works: [], feats: [:])
+        var candExtra: [String: CandExtra] = [:]
     }
     struct Output: Sendable {
+        var taste = TasteModel()
         let profile: TasteProfile; let scored: [Scored]; let cooled: Int; let insight: TraitEffect?; let samples: Int; let news: [NewsItem]
         let because: (anchor: Performer, items: [Scored])?
         let upcomingCount: Int; let upcomingFav: [FavCore.WorkGroup]; let birthdays: [(Performer, Int, Int)]
@@ -55,7 +60,7 @@ final class Derived {
         lastKey = k
         if m.discover.pool.isEmpty && !m.discover.loaded { m.discover.load(m.store) }
         let d = m.discover
-        let inp = Input(performers: m.performers, works: m.works, feats: m.feats,
+        var inp = Input(performers: m.performers, works: m.works, feats: m.feats,
                         cooled: cooledDown(d.seen, interacted: d.saved.union(d.hidden)),
                         pool: m.discover.pool, candFeats: m.discover.candFeats,
                         feedback: m.discover.feedback, hidden: m.discover.hidden.union(d.youngVerify.compactMap { $0.value == "x" ? $0.key : nil }),
@@ -64,6 +69,8 @@ final class Derived {
                         newsLog: (m.store.kv("news_log")?.array ?? []).compactMap { $0.object },
                         myRank: (m.store.kv("my_rank")?.array ?? []).compactMap { $0.string },
                         followed: Set((m.store.kv("my_studios")?.array ?? []).compactMap { $0.string.map(norm) }))
+        inp.tasteIn = m.tasteInputs()
+        inp.candExtra = d.candExtra
         job?.cancel()
         let delay: UInt64 = ready ? 200_000_000 : 0   // دمج التغييرات المتتالية
         job = Task { @MainActor [weak self] in
@@ -78,7 +85,7 @@ final class Derived {
     }
 
     @MainActor private func apply(_ o: Output) {
-        profile = o.profile; scored = o.scored; cooledCount = o.cooled; insight = o.insight; samplesCount = o.samples; topNews = o.news; because = o.because
+        taste = o.taste; profile = o.profile; scored = o.scored; cooledCount = o.cooled; insight = o.insight; samplesCount = o.samples; topNews = o.news; because = o.because
         upcomingCount = o.upcomingCount; upcomingFav = o.upcomingFav; birthdays = o.birthdays; today = o.today; ready = true
     }
 
@@ -87,8 +94,9 @@ final class Derived {
         let withF = favs.filter { i.feats[$0.id] != nil }
         let profile = buildProfile(withF.compactMap { i.feats[$0.id] }, total: favs.count,
                                    weights: withF.map { tasteWeight(fav: $0.fav, rating: $0.rating) }, ignore: i.ignore)
-        let all = hybridRecommend(pool: i.pool, lib: i.performers, works: i.works, feats: i.candFeats, profile: profile,
-                                  feedback: i.feedback, fieldWeights: userFieldWeights(i.answers), hidden: i.hidden)
+        let taste = buildTasteModel(i.tasteIn)
+        let all = discoverRank(pool: i.pool, lib: i.performers, model: taste, feats: i.candFeats, extra: i.candExtra,
+                               feedback: i.feedback, hidden: i.hidden)
         let fresh = all.filter { !i.cooled.contains($0.id) }
         var scored = fresh.isEmpty ? all : fresh
         if !scored.contains(where: { $0.c.young18to21 }) {
@@ -114,6 +122,7 @@ final class Derived {
         var o = Output(profile: profile, scored: scored, cooled: all.count - scored.count, insight: insight, samples: s.count, news: news, because: because,
                        upcomingCount: up.count, upcomingFav: upFav, birthdays: Array(upcomingBirthdays(i.performers.filter { !$0.isMinor }).prefix(20)))
         o.today = TodayData.compute(i, now: now)
+        o.taste = taste
         return o
     }
 }

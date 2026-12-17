@@ -17,6 +17,11 @@ import java.util.UUID
 object EditLogic {
     const val KIND_WORK = "work"
     const val KIND_PERFORMER = "performer"
+    /** Discover: act = "add" | "dismiss" on a phone suggestion (tv/SYNC.md «Discover»). */
+    const val KIND_SUGGESTION = "suggestion"
+
+    fun suggestion(id: String, act: String, ts: Long = System.currentTimeMillis()) =
+        newEdit(KIND_SUGGESTION, id, "act", JsonPrimitive(if (act == "add") "add" else "dismiss"), ts)
 
     fun newEdit(kind: String, key: String, field: String, value: JsonElement, ts: Long = System.currentTimeMillis()): Edit =
         Edit(id = UUID.randomUUID().toString(), ts = ts, kind = kind, key = key, set = mapOf(field to value))
@@ -87,6 +92,11 @@ object EditLogic {
                     }
                 }
                 if (changed) snap.copy(performers = performers) else snap
+            }
+            // Hidden at once on the TV; stays hidden while pending (re-applied on every new snapshot).
+            KIND_SUGGESTION -> {
+                val left = snap.suggestions.filterNot { it.id == e.key }
+                if (left.size != snap.suggestions.size) snap.copy(suggestions = left) else snap
             }
             else -> snap
         }

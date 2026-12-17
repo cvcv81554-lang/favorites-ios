@@ -66,6 +66,9 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
     override fun setFav(performerId: String, fav: Boolean) = record(EditLogic.performerFav(performerId, fav))
     override fun ratePerformer(performerId: String, stars: Double) = record(EditLogic.performerRating(performerId, stars))
 
+    /** Discover: add / dismiss a phone suggestion (the phone does the real work on its next round). */
+    fun suggestionAction(id: String, act: String) = record(EditLogic.suggestion(id, act))
+
     private fun record(e: Edit) {
         synchronized(lock) {
             val before = _snapshot.value
