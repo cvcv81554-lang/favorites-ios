@@ -385,6 +385,7 @@ struct ReelsView: View {
     @State private var sleepAt: Date?
     @State private var healthSheet = false
     @State private var showFilters = false
+    @State private var resumed = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -403,6 +404,7 @@ struct ReelsView: View {
                     }
                 }.frame(maxHeight: .infinity)
             } else {
+                let warmNext = warmId
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
                         ForEach(st.visible) { r in
@@ -410,7 +412,7 @@ struct ReelsView: View {
                                      onEnd: { if st.cfg.auto { next(after: r) } }, onMenu: { menuFor = r }, onFull: { full = r },
                                      onFocus: { k, v, l in focus = (k, v, l); Task { await rebuild() } },
                                      onFail: { skipFailed(r) }, onAccount: { id, t in grid = SocialGridTarget(id: id, title: t) },
-                                     onNope: { remove(r) })
+                                     onNope: { remove(r) }, warm: warmNext == r.id && full == nil && menuFor == nil)
                                 .frame(width: screen.width, height: screen.height).clipped().id(r.id)
                         }
                     }.scrollTargetLayout()
@@ -443,6 +445,7 @@ struct ReelsView: View {
             }
             if !clean { topBar } else { HStack { Spacer(); Button { clean = false } label: { Image(systemName: "eye").padding(10) } }.padding(.top, 50) }
         }
+        .onDisappear { keepPlace() }
         .toolbar(.hidden, for: .navigationBar).toolbar(.hidden, for: .tabBar)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -614,7 +617,31 @@ struct ReelsView: View {
             st.feed = fresh + st.feed.filter { !ids.contains($0.id) }
             if mix != .newOnly { showMsg("\(fresh.count) جديد منذ آخر زيارة") }
         }
+        applyResume()
         cur = st.visible.first?.id
+    }
+    /// المقطع التالي: يُجهَّز مشغله صامتًا متوقفًا (بلا صوت) حتى يبدأ فورًا عند السحب.
+    var warmId: String? {
+        guard let c = cur else { return nil }
+        let l = st.visible
+        guard let i = l.firstIndex(where: { $0.id == c }), i + 1 < l.count else { return nil }
+        return l[i + 1].id
+    }
+    var tabKey: String { social ? "s" : favs ? "f" : "a" }
+    /// مكانك في المقاطع (kv: reels_resume) — ترجع له إذا فتحت خلال 30 دقيقة.
+    func keepPlace() {
+        guard let c = cur, focus == nil else { return }
+        try? model.store.setKV("reels_resume", ["id": .string(c), "t": .double(Date().timeIntervalSince1970), "tab": .string(tabKey)])
+    }
+    /// أول بناء فقط: المقطع اللي وقفت عنده يرجع أول الخلاصة.
+    func applyResume() {
+        guard !resumed else { return }
+        resumed = true
+        guard focus == nil, mix == .all, let r = model.store.kv("reels_resume"), let id = r["id"]?.string, r["tab"]?.string == tabKey,
+              Date().timeIntervalSince1970 - (r["t"]?.number ?? 0) < 1800,
+              let i = st.feed.firstIndex(where: { $0.id == id }), i > 0, !st.bad.contains(id) else { return }
+        let x = st.feed.remove(at: i)
+        st.feed.insert(x, at: 0)
     }
     func next(after r: Reel) { let l = st.visible; if let i = l.firstIndex(where: { $0.id == r.id }), i + 1 < l.count { withAnimation { cur = l[i + 1].id } } }
     func remove(_ r: Reel) { next(after: r); st.feed.removeAll { $0.id == r.id } }
@@ -633,6 +660,11 @@ struct ReelPage: View {
     var onAccount: (String, String) -> Void = { _, _ in }
     /// «مو مهتم»: إشارة سلبية فورية + إزالة المقطع.
     var onNope: () -> Void = {}
+    /// المقطع التالي: يُحضَّر مشغله متوقفًا (لا يُسمع ولا يُشغَّل) ليبدأ فورًا.
+    var warm = false
+    @Environment(\.scenePhase) private var phase
+    /// نسخة حيّة من [active] تقرأها المهام والإشعارات (قيمة let داخل الإغلاق تبقى قديمة فيشتغل صوت مقطع تركته).
+    @State private var live = false
     @State private var translate = false
     @State private var player: AVPlayer?
     @State private var paused = false
@@ -647,6 +679,7 @@ struct ReelPage: View {
     @State private var prog: Double = 0
     @State private var expanded = false
     /// نسبة عرض/ارتفاع الفيديو الفعلية (تُقرأ عند الجاهزية).
+    @State private var ratio: Double = 0
 
     var g: FavCore.WorkGroup { reel.g }
     var liked: Bool { model.reelSig.clips[g.key]?["l"] == 1 }
@@ -657,7 +690,7 @@ struct ReelPage: View {
             Color.black
             if !g.p.isEmpty { PhotoView(ref: g.p).blur(radius: 30).opacity(0.45) }
             if g.key.hasPrefix("emb:") { if active { EmbedWeb(url: reel.url).padding(.vertical, 90) } }
-            else if let player { PlayerLayerView(player: player, fill: false).allowsHitTesting(false) }
+            else if let player { PlayerLayerView(player: player, fill: fillScreen).allowsHitTesting(false) }
             else if failed.isEmpty {
                 ZStack {
                     if g.key.hasPrefix("soc:") && !g.p.isEmpty { PhotoView(ref: g.p, fit: true).allowsHitTesting(false) }   // الصورة فورًا بدل الانتظار
@@ -681,9 +714,18 @@ struct ReelPage: View {
                     .frame(height: 2.5).background(.white.opacity(0.15)).padding(.bottom, 34) }.allowsHitTesting(false)
             }
         }
-        .onChange(of: active) { _, a in if a { prepare(); activate() } else { deactivate(); teardown() } }
-        .onAppear { if active { prepare(); activate() } }
-        .onDisappear { deactivate(); teardown() }
+        .onChange(of: active) { _, a in
+            live = a
+            if a { prepare(); activate() } else { deactivate(); if warm { rewind() } else { teardown() } }
+        }
+        .onChange(of: warm) { _, w in if !active { if w { prepareWarm() } else { teardown() } } }
+        .onAppear { live = active; if active { prepare(); activate() } else if warm { prepareWarm() } }
+        .onDisappear { live = false; deactivate(); teardown() }
+        .onChange(of: phase) { _, ph in
+            // الخلفية / مركز التحكم: يوقف؛ الرجوع يكمل المقطع الظاهر فقط
+            guard let p = player else { return }
+            if ph != .active { p.pause() } else if live && !paused { play(p) }
+        }
         .onChange(of: muted) { _, m in player?.isMuted = m }
         .onChange(of: speed) { _, s in if active && !paused { player?.rate = s } }
     }
@@ -773,25 +815,48 @@ struct ReelPage: View {
             guard let u = url else { failed = "رابط غير صالح"; return }
             let item = AVPlayerItem(asset: mediaAsset(u))
             if DataSaver.active(model) { item.preferredForwardBufferDuration = 2; item.preferredPeakBitRate = 1_500_000 }   // بيانات الجوال: أخف
-            else { item.preferredForwardBufferDuration = 4; item.preferredPeakBitRate = 0 }   // واي فاي: أعلى جودة متاحة
-            let p = AVPlayer(playerItem: item); p.isMuted = muted; p.automaticallyWaitsToMinimizeStalling = false
+            else { item.preferredForwardBufferDuration = 0; item.preferredPeakBitRate = 0 }   // واي فاي: النظام يختار المخزن (أقل تقطيع)
+            // من الشبكة: ينتظر مخزنًا كافيًا بدل البدء الفوري ثم التقطيع؛ الملف المحفوظ يبدأ فورًا
+            let p = AVPlayer(playerItem: item); p.isMuted = muted; p.automaticallyWaitsToMinimizeStalling = !u.isFileURL
             if reel.start > 0 { await p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
             if Task.isCancelled { p.replaceCurrentItem(with: nil); return }   // الصفحة اختفت قبل الجاهزية
             observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { t in tick(t, p) }
-            let t1 = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in guard player === p, !paused else { return }; loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)); if active { p.play() } }
+            let t1 = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in guard player === p, live, !paused else { return }; loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)); if live && !paused { play(p) } }
             let t2 = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { n in guard player === p else { return }; fail((n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription ?? "") }
             tokens = [t1, t2]
             player = p
             Task { await measure(item) }
-            if active { activate() }
+            if live { activate() }
         }
+    }
+    /// تحضير المقطع التالي (متوقف وصامت حتى يصير هو الظاهر) — لا يُحضَّر على بيانات الجوال مع «توفير البيانات».
+    func prepareWarm() {
+        guard !live, !DataSaver.active(model) else { return }
+        prepare()
+    }
+    /// صفحة صارت «التالي» بعد ما رجعت فوقها: يبقى مشغلها جاهزًا من البداية.
+    func rewind() {
+        guard let p = player else { return }
+        p.pause(); loops = 0; prog = 0
+        p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600))
+    }
+    /// الفيديو الطولي (9:16 تقريبًا) يملأ الشاشة مثل تيك توك (قص بسيط من الجانبين)؛ الأفقي والمربع يظهران كاملين فوق الخلفية الضبابية.
+    var fillScreen: Bool {
+        var r = ratio
+        if r == 0, let c = st.socialMeta[g.key], c.w > 0, c.h > 0 { r = Double(c.w) / Double(c.h) }
+        return r >= 0.5 && r <= 0.6
+    }
+    /// تشغيل بلا تقطيع: من الشبكة ينتظر المخزن، والملف المحفوظ فورًا.
+    func play(_ p: AVPlayer) {
+        if p.automaticallyWaitsToMinimizeStalling { p.rate = speed } else { p.playImmediately(atRate: speed) }
     }
     func tick(_ t: CMTime, _ p: AVPlayer) {
         guard player === p else { return }
+        if ratio == 0, let sz = p.currentItem?.presentationSize, sz.width > 0, sz.height > 0 { ratio = sz.width / sz.height }
         if p.currentItem?.status == .failed { fail(p.currentItem?.error?.localizedDescription ?? "") }
         let total = reel.len > 0 ? Double(reel.len) : (p.currentItem?.duration.seconds ?? 0)
         if total.isFinite && total > 0 { prog = (t.seconds - Double(reel.start)) / total }
-        if reel.len > 0 && t.seconds >= Double(reel.start + reel.len) { loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
+        if live && reel.len > 0 && t.seconds >= Double(reel.start + reel.len) { loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
     }
     func fail(_ why: String) {
         guard failed.isEmpty else { return }
@@ -808,9 +873,12 @@ struct ReelPage: View {
         if size.height > 0 && !g.key.hasPrefix("stash:") { st.recordQuality(model, reel.url, h: Double(size.height), audio: audio) }
     }
     func activate() {
-        guard let p = player else { return }
+        guard let p = player, live else { return }
         prog = 0; failed = ""
-        paused = false; watch = Date(); p.isMuted = muted; p.playImmediately(atRate: speed)
+        // صوت واحد فقط: النافذة الصغيرة تتوقف لما يبدأ مقطع جديد
+        if PiPManager.shared.active { PiPManager.shared.stop() }
+        ReelAudio.ensure()
+        paused = false; watch = Date(); p.isMuted = muted; play(p)
     }
     func deactivate() {
         player?.pause()
@@ -828,7 +896,7 @@ struct ReelPage: View {
         for t in tokens { NotificationCenter.default.removeObserver(t) }; tokens = []
         player?.pause(); player?.replaceCurrentItem(with: nil); player = nil
     }
-    func togglePause() { guard let p = player else { return }; paused.toggle(); paused ? p.pause() : p.playImmediately(atRate: speed) }
+    func togglePause() { guard let p = player else { return }; paused.toggle(); if paused { p.pause() } else { play(p) } }
     func like(at pt: CGPoint) {
         let id = Int(Date().timeIntervalSince1970 * 1000)
         withAnimation(.spring) { hearts.append(Heart(id: id, at: pt)) }
@@ -1169,6 +1237,14 @@ struct FullVideoView: View {
 }
 
 struct Heart: Identifiable { let id: Int; let at: CGPoint }
+
+/// جلسة الصوت للمقاطع: «تشغيل» (يُسمع حتى مع زر الصامت، ويوقف صوت التطبيقات الأخرى بدل ما يتداخل معها).
+@MainActor enum ReelAudio {
+    static func ensure() {
+        let s = AVAudioSession.sharedInstance()
+        if s.category != .playback { try? s.setCategory(.playback, mode: .moviePlayback) }
+    }
+}
 
 /// طبقة تشغيل AVPlayer صافية (بلا عناصر تحكم النظام) — لا تكبير غريب ولا اختفاء للواجهة.
 struct PlayerLayerView: UIViewRepresentable {

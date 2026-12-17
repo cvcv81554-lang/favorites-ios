@@ -110,7 +110,7 @@ object ClipFeed {
 
     /**
      * Under 18 on [on]. Same rule as the library gate (`isMinorBirth`, as strict or stricter): no birth date
-     * = blocked, as is a date that cannot be read (or lies after [on]) blocks.
+     * = blocked, and so is a date that cannot be read (or lies after [on]).
      */
     fun isMinorOn(p: Performer, on: LocalDate): Boolean {
         if (p.birth.isBlank()) return true
@@ -214,9 +214,15 @@ object ClipFeed {
     /** Deterministic per-session jitter in [0, 0.8): a light shuffle that stays stable while the session lasts. */
     fun jitter(seed: Long, id: String): Double = Random(seed * 1_000_003L + id.hashCode()).nextDouble() * 0.8
 
+    /** What should not repeat back to back: the performers and, for social clips, the account. */
+    internal fun varietyKeys(c: Clip): List<String> {
+        val h = c.handle.trim().removePrefix("@").lowercase()
+        return if (h.isEmpty()) c.who else c.who + "@${c.src.lowercase()}:$h"
+    }
+
     /**
-     * Greedy reorder so the same performer does not come back within the last [gap] clips,
-     * looking at most [window] places ahead (keeps the ranking mostly intact).
+     * Greedy reorder so the same performer (or social account) does not come back within the last [gap]
+     * clips, looking at most [window] places ahead (keeps the ranking mostly intact).
      */
     fun diversify(list: List<Clip>, gap: Int = 2, window: Int = 6): List<Clip> {
         if (list.size < 3) return list
@@ -229,11 +235,11 @@ object ClipFeed {
             var pick = 0
             val n = minOf(window, rest.size)
             for (i in 0 until n) {
-                if (rest[i].who.none { it in blocked }) { pick = i; break }
+                if (varietyKeys(rest[i]).none { it in blocked }) { pick = i; break }
             }
             val c = rest.removeAt(pick)
             out.add(c)
-            recent.addLast(c.who)
+            recent.addLast(varietyKeys(c))
             while (recent.size > gap) recent.removeFirst()
         }
         return out

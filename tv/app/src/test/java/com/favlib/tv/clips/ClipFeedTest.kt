@@ -166,4 +166,19 @@ class ClipFeedTest {
         assertFalse(ClipFeed.allowed(Clip(id = "empty", url = "https://a.example.com/e.mp4"), byId, today))
         assertFalse(ClipFeed.allowed(Clip(id = "u", url = "https://a.example.com/u.mp4", who = listOf("unknown")), byId, today))
     }
+
+    @Test
+    fun diversifyAlsoSpreadsOneAccount() {
+        val list = listOf(
+            Clip(id = "a1", url = "https://m.example.com/1.mp4", src = "x", who = listOf("fav"), handle = "acc"),
+            Clip(id = "a2", url = "https://m.example.com/2.mp4", src = "x", who = listOf("mid"), handle = "@ACC"),
+            Clip(id = "b1", url = "https://m.example.com/3.mp4", src = "x", who = listOf("low"), handle = "other"),
+            Clip(id = "c1", url = "https://m.example.com/4.mp4", src = "x", who = listOf("late"), handle = "third"),
+        )
+        val out = ClipFeed.diversify(list)
+        assertEquals("a1", out[0].id)
+        // a2 is the same account as a1 (case and "@" ignored): not right after it
+        assertTrue(out[1].id != "a2")
+        assertEquals(4, out.size)
+    }
 }

@@ -86,6 +86,16 @@ final class EnginesTests: XCTestCase {
         XCTAssertEqual(ReelSignals(json: s.json), s)
     }
 
+    func testReelsUnseenComeFirst() {
+        let a = Performer(["id": "a", "name": "A", "fav": true, "birth": "1990"]), b = Performer(["id": "b", "name": "B", "fav": true, "birth": "1990"])
+        var ga = FavCore.WorkGroup(key: "wa"); ga.t = "WA"; ga.s = "SA"; ga.tr = "https://cdn.test/a.mp4"; ga.who = [a]
+        var gb = FavCore.WorkGroup(key: "wb"); gb.t = "WB"; gb.s = "SB"; gb.tr = "https://cdn.test/b.mp4"; gb.who = [b]
+        // «A» رأيته مرة وتميل لها قليلًا؛ «B» جديد عليك ⇒ B أولًا
+        let sig = ReelSignals(clips: ["wa": ["n": 1, "w": 1]], aff: ["pf:a": 0.5])
+        let f = rankReels([ga, gb], buildWorkTaste([ga, gb]), sig, seed: 1)
+        XCTAssertEqual(f.first?.g.key, "wb")
+    }
+
     func testNaturalLanguage() {
         let q = parseQuery("شقراء برازيلية بين 20 و25 تقييمها 4 فما فوق")
         XCTAssertEqual(q.hair, ["BLONDE"]); XCTAssertEqual(q.countries, ["BR"]); XCTAssertEqual(q.minAge, 20); XCTAssertEqual(q.maxAge, 25); XCTAssertEqual(q.minRating, 4)

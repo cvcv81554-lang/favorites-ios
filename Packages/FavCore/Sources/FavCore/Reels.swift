@@ -121,7 +121,7 @@ public func reelFocusMatch(_ g: WorkGroup, kind: String, value v: String) -> Boo
     }
 }
 
-/// ترتيب المقاطع: ذوقك في الأعمال + ميلك المتعلَّم + المفضلة + الحداثة − ما رأيته كثيرًا + ميلك في فترة اليوم،
+/// ترتيب المقاطع: ذوقك في الأعمال + ميلك المتعلَّم + المفضلة + الحداثة + ما لم تره − ما رأيته كثيرًا + ميلك في فترة اليوم،
 /// ثم ~20٪ استكشاف، ولا تتكرر ممثلة خلال 3 مقاطع ولا استوديو مرتين متتاليتين (ما أمكن).
 public func rankReels(_ all: [WorkGroup], _ t: WorkTaste, _ sig: ReelSignals, favsOnly: Bool = true, seed: UInt64 = 0, n: Int = 80,
                       playable: ((String) -> Bool)? = nil, isCached: ((String) -> Bool)? = nil, hour: Int? = nil) -> [Reel] {
@@ -152,6 +152,7 @@ public func rankReels(_ all: [WorkGroup], _ t: WorkTaste, _ sig: ReelSignals, fa
         if affWhy == nil && partAff > 1 { affWhy = "لأنك تشاهد مثله عادةً \(dayPartName[part])" }
         if let yr = Int(g.y), yr > 0 { score += Double(max(0, yr - 2015)) * 0.02 }
         score -= (c?["n"] ?? 0) * 0.35
+        if (c?["n"] ?? 0) == 0 { score += 0.3 }   // ما لم تره بعد يتقدّم على ما رأيته
         if c?["l"] == 1 { score += 0.2 }
         if let ic = isCached, ic(g.tr) { score += 0.25 }
         let why = affWhy ?? (st.map { $0.score > 0.2 } == true ? "من \(g.s) الذي تحبه" : g.who.first(where: \.fav).map { "من مفضلاتك: \($0.name)" } ?? "من مكتبتك")

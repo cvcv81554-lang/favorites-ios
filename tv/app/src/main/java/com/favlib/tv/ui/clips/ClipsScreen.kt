@@ -163,6 +163,8 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
     val marks by repo.marks.collectAsState()
 
     val initialTab = remember {
+        // after the TV killed the app: the place saved on the last exit / background
+        if (ClipSession.resume == null) ClipSession.resume = runCatching { prefs.loadResume() }.getOrNull()
         val r = ClipSession.resume
         if (startId == null && r != null && System.currentTimeMillis() - r.at < RESUME_MS) r.tab else ClipTab.ALL
     }
@@ -170,14 +172,17 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
     var builtTab by remember { mutableIntStateOf(-1) }
     var ready by remember { mutableStateOf(false) }
 
+    fun keepPlace() {
+        val f = controller.feed
+        if (f.isEmpty() || controller.allFailed) return
+        val r = ClipSession.Resume(controller.tab, f.map { it.id }, controller.index, controller.position(), System.currentTimeMillis())
+        ClipSession.resume = r
+        runCatching { prefs.saveResume(r) }
+    }
+
     DisposableEffect(controller) {
         onDispose {
-            val f = controller.feed
-            if (f.isNotEmpty()) {
-                ClipSession.resume = ClipSession.Resume(
-                    controller.tab, f.map { it.id }, controller.index, controller.position(), System.currentTimeMillis(),
-                )
-            }
+            keepPlace()
             controller.close()
         }
     }
@@ -187,7 +192,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
     DisposableEffect(lifecycleOwner, controller) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
-                Lifecycle.Event.ON_STOP -> controller.onBackground()
+                Lifecycle.Event.ON_STOP -> { keepPlace(); controller.onBackground() }
                 Lifecycle.Event.ON_START -> controller.onForeground()
                 else -> Unit
             }
@@ -357,11 +362,12 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                 true
             }
             AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
-                if (down) { controller.seekBy(-5_000); seekFlash = "−5 ث"; seekTick++ }
+                // a held key repeats ~20 times a second: every seek flushes the decoder, so only every 4th counts
+                if (down && ne.repeatCount % 4 == 0) { controller.seekBy(-5_000); seekFlash = "−5 ث"; seekTick++ }
                 true
             }
             AndroidKeyEvent.KEYCODE_DPAD_RIGHT, AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                if (down) { controller.seekBy(5_000); seekFlash = "+5 ث"; seekTick++ }
+                if (down && ne.repeatCount % 4 == 0) { controller.seekBy(5_000); seekFlash = "+5 ث"; seekTick++ }
                 true
             }
             AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
@@ -389,8 +395,13 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                 contentKey = { it.id },
                 transitionSpec = {
                     val d = controller.dir
-                    (slideInVertically(tween(260)) { h -> h * d } + fadeIn(tween(200))) togetherWith
-                        (slideOutVertically(tween(260)) { h -> -h * d } + fadeOut(tween(200)))
+                    if (controller.quickNav) {
+                        // skimming: a quick cross-fade, so pages never pile up mid-slide
+                        fadeIn(tween(90)) togetherWith fadeOut(tween(90))
+                    } else {
+                        (slideInVertically(tween(240)) { h -> h * d } + fadeIn(tween(180))) togetherWith
+                            (slideOutVertically(tween(240)) { h -> -h * d } + fadeOut(tween(180)))
+                    }
                 },
                 label = "clip",
                 modifier = Modifier.fillMaxSize(),
@@ -406,7 +417,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                 label = "video",
             )
             BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val (vw, vh) = fit(maxWidth * 0.94f, maxHeight * 0.94f, aspect)
+                val (vw, vh) = fit(maxWidth, maxHeight, aspect)
                 AndroidView(
                     factory = { c ->
                         TextureView(c).apply {
@@ -558,7 +569,7 @@ private fun ClipPage(c: Clip, aspect: Float) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         BlurredBackdrop(c.thumb)
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val (w, h) = fit(maxWidth * 0.94f, maxHeight * 0.94f, aspect)
+            val (w, h) = fit(maxWidth, maxHeight, aspect)
             if (c.thumb.isNotEmpty()) {
                 FavImage(c.thumb, w, h, Modifier.size(w, h), contentScale = ContentScale.Fit, alignment = Alignment.Center)
             }
