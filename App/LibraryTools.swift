@@ -89,7 +89,11 @@ extension AppModel {
                              "source": .string("\(c.id.hasPrefix("tp:") ? "ThePornDB" : "StashDB") (اقتراح ذكي)"), "added": .double(Date().timeIntervalSince1970 * 1000),
                              "notes": .string("تمت الإضافة بناءً على اقتراح ذكي (\(c.reasons.first ?? ""))")]
         if c.id.hasPrefix("tp:") { r["pdbId"] = .string(String(c.id.dropFirst(3))) } else { r["stashId"] = .string(c.id) }
-        if !c.image.isEmpty { r["photos"] = [.string(c.image)]; r["thumb"] = .string(c.image) }
+        r["origin"] = "suggest"   // مراجعة البيانات: تطلع في «انضافت من الاقتراحات» لين تقيّمها أو تشوف لها شي
+        if !c.image.isEmpty {
+            r["photos"] = [.string(c.image)]; r["thumb"] = .string(c.image)
+            r["photoSrc"] = [c.image: .string(c.id.hasPrefix("tp:") ? "t:" + c.id.dropFirst(3) : "s:" + c.id)]
+        }
         guard save(Performer(r)) else { return "رُفضت" }
         discover.feedback = learn(discover.feedback, f, 0.3); discover.persist(store)
         guard let p = performer(id) else { return "أُضيفت" }

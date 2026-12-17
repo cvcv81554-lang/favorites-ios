@@ -151,6 +151,7 @@ enum Background {
             schedule()
             let work = Task {
                 let n = await checkNewWorks()
+                if !Task.isCancelled { await DataReviewJob.backgroundPass() }   // مراجعة البيانات (6 في المرة)
                 if n > 0 { await notify("أعمال جديدة لمفضلاتك", "\(n) عمل جديد — افتح المفضلة") }
                 task.setTaskCompleted(success: true)
             }

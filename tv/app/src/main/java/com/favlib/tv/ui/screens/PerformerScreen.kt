@@ -153,6 +153,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                         if (p.country.isNotBlank()) InfoChip(Fmt.country(p.country), icon = Icons.Filled.Public)
                         p.height?.let { if (it > 0) InfoChip("${it.toInt()} سم", icon = Icons.Filled.Straighten) }
                         if (p.statusLabel.isNotBlank()) InfoChip(p.statusLabel)
+                        if (p.careerSrc.isNotBlank() && p.careerSrc != p.statusLabel) InfoChip(p.careerSrc)
                         for (t in p.tags.take(6)) InfoChip(t)
                     }
                     if (p.notes.isNotBlank()) {

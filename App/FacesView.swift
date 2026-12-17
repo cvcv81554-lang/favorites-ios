@@ -113,6 +113,40 @@ enum FaceEngine {
     }
 }
 
+extension FaceEngine {
+    /// صور الممثلة اللي وجهها بعيد عن إجماع صورها (تطابق محتمل فقط — القرار لك). [] إن ما يكفي للمقارنة.
+    @MainActor static func oddPhotos(_ m: AppModel, _ p: Performer, max count: Int = 10) async -> [String] {
+        var es: [String: [Float]] = [:]
+        for ref in p.photos.prefix(count) {
+            if Task.isCancelled { return [] }
+            if let d = await photoData(m, ref), let e = embed(d), e.1 == 1 { es[ref] = e.0 }
+            await Task.yield()
+        }
+        guard es.count >= 3, let c = consensus(Array(es.values)) else { return [] }
+        return p.photos.filter { ref in es[ref].map { cos($0, c) < maybe } ?? false }
+    }
+
+    /// «مراجعة البيانات»: يفحص وجوه [limit] ممثلة (المفضلات والأعلى تقييمًا أولًا، 3 صور فأكثر) ويحفظ المشكوك فيها في face_odd.
+    @MainActor static func scanOdd(_ m: AppModel, limit: Int, progress: ((String) -> Void)? = nil) async -> Int {
+        guard load() != nil else { return 0 }
+        var odd = (m.store.kv("face_odd")?.object ?? [:])
+        let todo = m.performers.filter { !$0.isMinor && $0.photos.count >= 3 }
+            .sorted { ($0.fav ? 1 : 0, $0.rating) > ($1.fav ? 1 : 0, $1.rating) }.prefix(limit)
+        var n = 0
+        for (i, p) in todo.enumerated() {
+            if Task.isCancelled { break }
+            progress?("وجه \(p.name) (\(i + 1)/\(todo.count))")
+            let o = await oddPhotos(m, p)
+            odd[p.id] = o.isEmpty ? nil : .array(o.map { .string($0) })
+            n += 1
+        }
+        let alive = Set(m.performers.map(\.id))
+        odd = odd.filter { alive.contains($0.key) }
+        try? m.store.setKV("face_odd", .object(odd))
+        return n
+    }
+}
+
 /// بوابة النموذج: شرح + تنزيل (130 م.ب مرة واحدة).
 struct FaceModelGate<Content: View>: View {
     @ViewBuilder var content: Content

@@ -24,8 +24,29 @@ data class Performer(
     val pdbId: String = "",
     val status: String = "unknown",
     val statusLabel: String = "",
+    /** «مراجعة البيانات» on the phone (optional, read-only here): where the career status comes from, e.g. «معتزلة حسب StashDB (2019)». */
+    val careerSrc: String = "",
+    /** Review flags from the phone (ReviewKind raw values, e.g. "foreignPhoto"). Display only — fixes happen on the phone. */
+    val flags: List<String> = emptyList(),
 ) {
     val cover: String get() = photos.firstOrNull() ?: ""
+}
+
+/** Read-only counts of the phone's «مراجعة البيانات» issues (performers per group). */
+object ReviewCounts {
+    private val photos = setOf("wrongRecord", "foreignPhoto", "sharedPhoto", "unknownPhoto", "faceMismatch")
+    private val identity = setOf("autoAdded", "weakRecord", "nameClash")
+    private val career = setOf("careerSource")
+
+    data class Counts(val photos: Int, val identity: Int, val career: Int) {
+        val total: Int get() = photos + identity + career
+    }
+
+    fun of(ps: List<Performer>): Counts = Counts(
+        photos = ps.count { p -> p.flags.any { it in photos } },
+        identity = ps.count { p -> p.flags.any { it in identity } },
+        career = ps.count { p -> p.flags.any { it in career } },
+    )
 }
 
 @Serializable

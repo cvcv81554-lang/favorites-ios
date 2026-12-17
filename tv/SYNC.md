@@ -50,7 +50,9 @@ The phone also sends a *bare* hello every 60 s while open (to ask about pending 
       "photos": ["https://…", "file:abc.jpg"],   // at most 8, cover first; "file:" refs must be fetched via /v1/photos
       "birth": "1999-04-02", "country": "CZ", "tags": ["…"], "lists": ["…"], "notes": "…",
       "height": 165, "added": 1700000000000, "stashId": "…", "pdbId": "…",
-      "status": "active|retired|returned|unknown",  "statusLabel": "نشطة"
+      "status": "active|retired|returned|unknown",  "statusLabel": "نشطة",
+      "careerSrc": "معتزلة حسب StashDB (2019)",   // optional: where the status comes from ("" = from work dates)
+      "flags": ["foreignPhoto", "careerSource"]   // optional: «مراجعة البيانات» issue kinds (display only; fixes are phone-only)
   } ],
   "works": [ {
       "key": "…",              // WorkGroup.key from the phone (stable)

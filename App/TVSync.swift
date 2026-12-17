@@ -232,6 +232,8 @@ struct TVPerformerOut: Encodable, Sendable {
     var added: Int64 = 0
     // `views` ما ينرسل: فتح صفحة ممثلة يغيّره، وكان يغيّر rev ويعيد رفع المكتبة كاملة. (التلفزيون عنده قيمة افتراضية 0.)
     var stashId = "", pdbId = "", status = "unknown", statusLabel = ""
+    /// مراجعة البيانات (اختياري، للعرض فقط): مصدر الحالة («معتزلة حسب StashDB (2019)») وأعلام الملاحظات (ReviewKind.rawValue).
+    var careerSrc = "", flags: [String] = []
 }
 
 struct TVWorkOut: Encodable, Sendable {
@@ -384,6 +386,7 @@ private enum TVBuild {
     static func library(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], studios: [String], lists: [JSONObject], suggestions: [TVSuggestion]) -> TVLibraryBuilt? {
         var refs = Set<String>()
         func note(_ r: String) { if r.hasPrefix("file:") { refs.insert(r) } }
+        let reviewFlagMap = reviewFlags(reviewIssues(ps))   // مراجعة البيانات
         let perf: [TVPerformerOut] = ps.filter { !$0.isMinor && !$0.id.isEmpty }.sorted { $0.id < $1.id }.map { p in
             var o = TVPerformerOut()
             o.id = p.id; o.name = p.name; o.aliases = p.aliases; o.rating = p.rating; o.fav = p.fav
@@ -403,6 +406,7 @@ private enum TVBuild {
             case .unknown: o.status = "unknown"
             }
             o.statusLabel = cs.label
+            o.careerSrc = careerSourceText(p); o.flags = reviewFlagMap[p.id] ?? []
             return o
         }
         let ids = Set(perf.map(\.id))

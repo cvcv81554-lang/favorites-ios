@@ -63,6 +63,7 @@ struct DataHealthView: View {
     @State private var h = LibraryHealth()
     @State private var busy: String?
     @State private var msg = ""
+    @State private var reviewCount = 0
     var body: some View {
         List {
             Section {
@@ -75,6 +76,18 @@ struct DataHealthView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("اكتمال مكتبتك").font(Theme.font(17, .bold))
                         Text("يكمّل التطبيق الناقص وحده كل يوم على الواي فاي (20 ممثلة في المرة). وتقدر تكمّل الآن من تحت.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+            Section {
+                NavigationLink { DataReviewView().themedScreen() } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "checkmark.shield").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.gold)
+                            .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("مراجعة البيانات").font(Theme.font(15, .semibold))
+                            Text(reviewCount == 0 ? "صور مو لها، ممثلات بالغلط، ومسيرة من المصدر" : "\(reviewCount) ملاحظة تحتاج نظرة").font(Theme.font(11.5)).foregroundStyle(reviewCount == 0 ? Theme.muted : Theme.gold)
+                        }
                     }
                 }
             }
@@ -103,7 +116,7 @@ struct DataHealthView: View {
             }
         }
         .navigationTitle("اكتمال مكتبتك")
-        .onAppear { h = LibraryHealth.compute(model) }
+        .onAppear { h = LibraryHealth.compute(model); reviewCount = reviewIssues(model.performers, faceOdd: loadFaceOdd(model)).count }
     }
     func line(_ t: String, _ a: Int, _ b: Int) -> some View {
         let r = b == 0 ? 1 : Double(a) / Double(b)

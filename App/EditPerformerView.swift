@@ -27,6 +27,7 @@ struct EditPerformerView: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var newPhotos: [Data] = []
     @State private var error: String?
+    @State private var careerManual = ""
 
     var body: some View {
         Form {
@@ -51,6 +52,16 @@ struct EditPerformerView: View {
             Section("الصور") {
                 PhotosPicker(selection: $picked, maxSelectionCount: 30, matching: .images) { Label("إضافة من المعرض", systemImage: "photo.on.rectangle") }
                 if !newPhotos.isEmpty { Text("\(newPhotos.count) صورة جديدة").foregroundStyle(Theme.muted) }
+            }
+            Section {
+                Picker("حالة المسيرة", selection: $careerManual) {
+                    Text("تلقائي (من المصدر والأعمال)").tag("")
+                    Text("نشطة").tag("active")
+                    Text("معتزلة").tag("retired")
+                }
+            } header: { Text("المسيرة") } footer: {
+                let src = existing.map { careerSourceText($0.with(["careerManual": .null], touch: false)) } ?? ""
+                Text(src.isEmpty ? "اختيارك يغلب المصدر وتواريخ الأعمال، ويوصل للتلفزيون." : "المصدر: \(src). اختيارك يغلبه.").font(Theme.font(11))
             }
             Section("الحسابات") {
                 ForEach(accounts.indices, id: \.self) { i in
@@ -95,6 +106,7 @@ struct EditPerformerView: View {
         name = p.name; aliases = p.aliases; country = p.country; birth = p.birth; notes = p.notes; tags = p.tags.joined(separator: ", ")
         rating = p.rating; fav = p.fav; crit = p.criteriaValues; bodyMap = p.bodyValues; useCriteria = !crit.isEmpty; useBody = !bodyMap.isEmpty
         accounts = p.accounts.map { ($0.platform, $0.value) }; lists = Set(p.lists)
+        careerManual = p.careerManual
     }
 
     func save() {
@@ -125,6 +137,7 @@ struct EditPerformerView: View {
             works = mergeWorks(works, parsed).list
         }
         ch["works"] = .array(works.map { .object($0) })
+        if careerManual != (existing?.careerManual ?? "") { ch["careerManual"] = careerManual.isEmpty ? .null : .string(careerManual) }
         if existing == nil { ch["source"] = "إدخال يدوي"; ch["added"] = .double(Date().timeIntervalSince1970 * 1000) }
         let p = (existing ?? Performer(["id": .string(id)])).with(ch)
         if model.save(p) { dismiss() } else { error = "رُفض الحفظ" }
@@ -182,6 +195,11 @@ struct SourceSearchView: View {
             if c.source == "stash" { ch["stashIds"] = .array(Array(Set(p.stashIds + [c.id])).map { .string($0) }); if p.stashId.isEmpty { ch["stashId"] = .string(c.id) } }
             else { ch["pdbIds"] = .array(Array(Set(p.pdbIds + [c.id])).map { .string($0) }); if p.pdbId.isEmpty { ch["pdbId"] = .string(c.id) } }
             if p.birth.isEmpty && !c.birth.isEmpty { ch["birth"] = .string(c.birth) }
+            // ربطته أنت بيدك ⇒ «مراجعة البيانات» ما تفكه تلقائيًا، ويطلع من قائمة «مو لها» إن كان فيها
+            let tag = (c.source == "stash" ? "s:" : "t:") + c.id
+            let mine = (p.raw["herIds"]?.array ?? []).compactMap { $0.string }
+            ch["herIds"] = .array((mine.contains(tag) ? mine : mine + [tag]).map { .string($0) })
+            if let nh = p.raw["notHer"]?.array { ch["notHer"] = .array(nh.filter { $0.string != tag }) }
             model.save(p.with(ch))
             model.toast = await model.refreshFromSources(model.performer(pid)!)
             dismiss(); return
@@ -192,7 +210,8 @@ struct SourceSearchView: View {
                              "source": .string(c.source == "stash" ? "StashDB" : "ThePornDB"), "added": .double(Date().timeIntervalSince1970 * 1000)]
         if c.source == "stash" { r["stashId"] = .string(c.id) } else { r["pdbId"] = .string(c.id) }
         if let h = c.height { r["height"] = .int(Int64(h)) }
-        if !c.image.isEmpty { r["photos"] = [.string(c.image)]; r["thumb"] = .string(c.image) }
+        if !c.image.isEmpty { r["photos"] = [.string(c.image)]; r["thumb"] = .string(c.image); r["photoSrc"] = [c.image: .string((c.source == "stash" ? "s:" : "t:") + c.id)] }
+        r["herIds"] = [.string((c.source == "stash" ? "s:" : "t:") + c.id)]
         guard model.save(Performer(r)) else { msg = "رُفضت (العمر أقل من 18 أو التاريخ غير صالح)"; return }
         model.toast = await model.refreshFromSources(model.performer(id)!)
         dismiss()

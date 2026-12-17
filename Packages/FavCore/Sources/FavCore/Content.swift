@@ -62,7 +62,9 @@ public func careerDays(_ p: Performer) -> [Int] {
 
 /// [activeFlag]: حقل «النشاط» من المصدر ("yes"/"no")، و[endYear]: سنة نهاية المسيرة من StashDB إن وُجدت.
 /// عمل واحد حديث بعد غياب طويل لا يكفي وحده (غالبًا إعادة نشر أو تاريخ خاطئ): نحتاج عملين حديثين، أو تأكيد المصدر.
-public func careerStatus(_ p: Performer, activeFlag: String? = nil, endYear: Int? = nil, now: Date = Date()) -> CareerStatus {
+public func careerStatus(_ p: Performer, activeFlag: String? = nil, endYear: Int? = nil, now: Date = Date(), useOverride: Bool = true) -> CareerStatus {
+    // مراجعة البيانات: اختيارك اليدوي أو «معتزلة» من سجلها في المصدر يغلب تواريخ الأعمال (DataReview.swift)
+    if useOverride, let forced = careerOverride(p, now: now) { return forced }
     let t = today(now)
     let days = careerDays(p)
     let cy = gregorian.component(.year, from: now)

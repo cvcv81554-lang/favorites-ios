@@ -118,6 +118,7 @@ final class AppModel {
             guard UIApplication.shared.applicationState == .active else { continue }
             await AutoBackup.runIfDue(self)
             await DataCompleter.runIfDue(self)
+            await DataReviewJob.runIfDue(self)   // مراجعة البيانات: صور ومسيرة من المصدر (كل أسبوع لكل ممثلة)
             await WatchScan.runIfDue(self)
             await RealDebrid.runIfDue(self)
             let now = Date().timeIntervalSince1970
@@ -245,8 +246,9 @@ final class AppModel {
         if !p.birth.isEmpty || !sIds.isEmpty || !tIds.isEmpty {
             let c = Candidate(source: sIds.isEmpty ? "tpdb" : "stash", id: sIds.first ?? tIds.first ?? "", name: p.name, aliases: p.aliases, birth: p.birth, country: p.country)
             let all = await findAllRecords(c) { m in Task { @MainActor in self.busy = m } }
-            for x in all.stash where !sIds.contains(x.id) { sIds.append(x.id) }
-            for x in all.tpdb where !tIds.contains(x.id) { tIds.append(x.id) }
+            let notHer = Set((p.raw["notHer"]?.array ?? []).compactMap { $0.string })   // مراجعة البيانات: سجلات فكّيت ربطها
+            for x in all.stash where !sIds.contains(x.id) && !notHer.contains("s:" + x.id) { sIds.append(x.id) }
+            for x in all.tpdb where !tIds.contains(x.id) && !notHer.contains("t:" + x.id) { tIds.append(x.id) }
         }
         if sIds.isEmpty && tIds.isEmpty { return "اربطها بمصدر أولًا (ابحث عنها من «ربط بمصدر»)" }
         busy = "جلب المعلومات والأعمال والصور…"
@@ -276,6 +278,7 @@ final class AppModel {
         for u in d.images where photos.count < 30 && !photos.contains(u) { photos.append(u) }
         ch["photos"] = .array(photos.map { .string($0) })
         if cur.thumb.isEmpty, let f = photos.first { ch["thumb"] = .string(f) }
+        if let src = notePhotoSources(cur.with(["photos": ch["photos"]!], touch: false), d.imageSrc) { ch["photoSrc"] = src }   // مراجعة البيانات
         ch["worksAt"] = .int(Int64(Date().timeIntervalSince1970 * 1000))
         save(cur.with(ch))
         if !d.attrs.isEmpty { cacheAttrs(p.id, d.attrs) }
