@@ -148,6 +148,9 @@ struct KeysView: View {
                 if let m = msg["s"] { Text(m).font(Theme.font(12.5)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
                 Text("من stashdb.org ← حسابك ← API Key.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }
+            Section {
+                Text("المفتاحين يُستخدمون في «اكتشف»، ويُحفظون في سلسلة مفاتيح الجهاز فقط. لو عندك تلفزيون مربوط ينرسلون له مشفّرين مع المزامنة، وما ينحفظون في النسخ الاحتياطية.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+            }
         }.navigationTitle("المفاتيح")
     }
     @MainActor func test(_ w: String) async {

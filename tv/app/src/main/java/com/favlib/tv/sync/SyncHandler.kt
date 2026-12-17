@@ -161,6 +161,7 @@ class SyncHandler(
         val change = RemoteBus.changed.value
         val req = decode(StateRequest.serializer(), plain)
         library.acknowledge(req.appliedEdits)
+        com.favlib.tv.discover.DiscoverKeys.fromPhone(req.stashdbKey, req.tpdbKey)
         val merged = watch.mergeFromPhone(
             addons = req.addons,
             rdKey = req.rdKey,

@@ -71,6 +71,7 @@ object DataModule {
         watch = WatchStore(dir, scope, secrets)
         photos = PhotoStore(dir)
         pairing = PairingStore(app, secrets, scope)
+        com.favlib.tv.discover.DiscoverKeys.attach(secrets, scope)
 
         Graph.library = library
         Graph.watch = watch

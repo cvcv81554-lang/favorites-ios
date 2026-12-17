@@ -232,3 +232,24 @@ These candidates are separate from saved library records. The TV checks age agai
 requires a full birth date, the phone flag and a current age in range. Images use public HTTPS URLs without query parameters.
 
 Recommendation changes trigger a debounced library update after ranking completes. The cache stamp covers the whole transmitted suggestion list, including age verification, images and explanations. The wire format is unchanged.
+
+## Discover («اكتشف») — additive, Dec 2026
+
+**Design: the phone computes, the TV shows.** The taste model and the candidate fetching (StashDB GraphQL + ThePornDB)
+run on the phone (FavCore `buildTasteModel` / `discoverRank`); the TV gets the ranked, explained result in the library
+snapshot and re-checks age itself. One engine, no second Kotlin port to drift. The keys are synced so the TV can fetch
+extra photos for a suggestion and knows whether a source is set up.
+
+- `/v1/library` `suggestions[]` gains optional fields: `reasons` [String] (Gulf Arabic, first = headline such as
+  «لأنك تحب الشقراوات وتقيّم أعمال Studio X عالي»), `warn` [String], `match` Int 0…100 (-1 = not enough evidence),
+  `country`, `src` ("StashDB"|"ThePornDB"), `facts` [String], `lane` ("costar"|""). `id/name/birth/image/why/young` unchanged.
+- `/v1/library` gains optional `taste`: `{likes:[{label,w}], dislikes:[{label,w}], performers, works, sufficient,
+  hasKeys, updated(ms), errors:[String]}` — `w` is −100…100. Labels only; no other personal data.
+- `/v1/state` request gains `stashdbKey` and `tpdbKey` (String; "" = none/removed; absent = keep). The TV stores them in
+  `SecretStore` (`stashdb_key`, `tpdb_key`); never logged, never in a URL (StashDB uses the `ApiKey` header).
+- New TV edit kind: `{"kind":"suggestion","key":"<suggestion id>","set":{"act":"add"|"dismiss"}}`. The TV hides it at once
+  (EditLogic removes it from `suggestions` while pending). The phone acknowledges it always; `dismiss` = «مو ذوقي»
+  (hidden + negative learning), `add` = adds the candidate to the library (18+ gate first) and fetches her records.
+  A candidate the phone no longer has is acknowledged and ignored. Older phones ignore the kind (edit stays pending).
+- Age on the TV: every suggestion must pass `isMinorBirth` (unknown/unreadable birth = hidden). «من 18 إلى 21» needs a
+  full `yyyy-mm-dd` birth, the phone's `young` flag and an age of 18–21 today (`DiscoverLogic`). Japanese names/JP hidden.

@@ -1,7 +1,7 @@
 package com.favlib.tv.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.collectAsState
+import com.favlib.tv.discover.TasteCard
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -119,31 +119,14 @@ fun DiscoverScreen(nav: AppNav) {
     val first = remember { FocusRequester() }
     val d = data
     val today = java.time.LocalDate.now()
-    val suggestions = remember(snap, today) {
-        snap.suggestions.asSequence().filter { it.id.isNotBlank() && !com.favlib.tv.watch.isMinorBirth(it.birth, today) }
-            .distinctBy { it.id }.take(60).toList()
-    }
-    val young = remember(suggestions, today) {
-        suggestions.filter { pick ->
-            pick.young && pick.birth.length == 10 && runCatching {
-                java.time.Period.between(java.time.LocalDate.parse(pick.birth), today).years in 18..21
-            }.getOrDefault(false)
-        }
-    }
-    val other = remember(suggestions, young) { suggestions.filterNot { it in young } }
+    // Phone-ranked suggestions (tv/SYNC.md «Discover»); the TV re-checks age itself (DiscoverLogic).
+    val split = remember(snap, today) { com.favlib.tv.discover.DiscoverLogic.split(snap.suggestions, today) }
+    val suggestions = split.picks + split.young
+    val young = split.young
+    val other = split.picks
+    val keys by com.favlib.tv.discover.DiscoverKeys.has.collectAsState()
     var detail by remember(snap) { mutableStateOf<com.favlib.tv.data.Suggestion?>(null) }
-    detail?.let { choice ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { detail = null }) {
-            Box(Modifier.background(com.favlib.tv.ui.theme.Fav.surface)) {
-                androidx.compose.foundation.layout.Column(Modifier.padding(24.dp)) {
-                    androidx.tv.material3.Text(choice.name, color = com.favlib.tv.ui.theme.Fav.text)
-                    androidx.tv.material3.Text(choice.why, color = com.favlib.tv.ui.theme.Fav.gold)
-                    androidx.tv.material3.Text(if (choice.id.startsWith("tp:")) "ThePornDB" else "StashDB", color = com.favlib.tv.ui.theme.Fav.muted)
-                    com.favlib.tv.ui.components.FavButton("رجوع", { detail = null })
-                }
-            }
-        }
-    }
+    detail?.let { choice -> com.favlib.tv.discover.SuggestionDialog(choice) { detail = null } }
     // First card of the first shelf gets the initial focus.
     val firstKey = d?.let {
         when {
@@ -174,13 +157,23 @@ fun DiscoverScreen(nav: AppNav) {
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
-        item(key = "title") { ScreenTitle("اكتشف", subtitle = if (suggestions.isEmpty()) "حدّث اكتشف بالجوال وزامن عشان توصلك الترشيحات" else "من ذوقك ومفضلاتك") }
+        val hasKeys = snap.taste?.hasKeys == true || keys.any
+        item(key = "title") {
+            ScreenTitle("اكتشف", subtitle = when {
+                !hasKeys -> "أضف مفتاح StashDB أو ThePornDB بالجوال: المزيد ← المفاتيح، وبعدين زامن"
+                suggestions.isEmpty() -> "افتح «اكتشف» بالجوال مرة وزامن عشان توصلك الترشيحات"
+                else -> "مرتبة على ذوقك، وكل وحدة معها السبب"
+            })
+        }
+        item(key = "taste") { TasteCard(snap.taste) }
         if (d != null) for ((prefix, list) in listOf("pick:" to other, "young:" to young)) {
             if (list.isNotEmpty()) item(key = prefix) {
-                Shelf(if (prefix == "pick:") "مرشّحات لك" else "18–21 · ميلاد موثّق", list, { it.id }, subtitle = "اضغط لمعرفة السبب") { choice ->
+                Shelf(if (prefix == "pick:") "مقترحات لك" else "من 18 إلى 21", list, { it.id },
+                    subtitle = if (prefix == "pick:") "اضغط لمعرفة السبب" else "تاريخ ميلاد كامل فقط") { choice ->
                     val p = Performer(id = choice.id, name = choice.name, birth = choice.birth,
                         photos = listOf(choice.image).filter { it.startsWith("https://") })
-                    PerformerCard(p, { detail = choice }, perfMod(prefix + choice.id), subtitle = choice.why)
+                    val sub = listOfNotNull(com.favlib.tv.discover.DiscoverLogic.matchLabel(choice), com.favlib.tv.discover.DiscoverLogic.headline(choice).ifBlank { null }).joinToString(" · ")
+                    PerformerCard(p, { detail = choice }, perfMod(prefix + choice.id), subtitle = sub.ifBlank { null })
                 }
             }
         }

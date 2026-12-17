@@ -6,6 +6,10 @@ import FavCore
 final class DiscoverState {
     var pool: [RecCand] = []
     var candFeats: [String: Features] = [:]
+    /// استوديوهات المرشحة ووسوم مشاهدها (من cand_attrs) — لأسباب مثل «تقيّم أعمال X عالي».
+    var candExtra: [String: CandExtra] = [:]
+    /// أخطاء آخر تحديث لكل مصدر (مفتاح غير صالح، شبكة…) — تُعرض كما هي.
+    var errors: [String] = []
     var feedback: [String: Double] = [:]
     var hidden = Set<String>()
     var saved = Set<String>()
@@ -14,7 +18,7 @@ final class DiscoverState {
     var loading = false
     /// يزيد مع كل تفاعل محفوظ (حفظ/إخفاء/تعلّم) — لإعادة حساب الترتيب في الخلفية.
     /// إصدار طريقة الجمع — رفعه يعيد جمع المرشحات تلقائيًا بعد تحديث التطبيق.
-    static let version = 5
+    static let version = 6
     var revision = 0
     var loaded = false
     /// مرات ظهور كل مرشحة (n) وآخر ظهور (t) — لتبريد التكرار.
@@ -47,7 +51,9 @@ final class DiscoverState {
         loaded = true
         pool = (s.kv("rec_pool")?.array ?? []).compactMap { RecCand(json: $0) }
         at = s.kv("rec_pool_at")?.number ?? 0
-        candFeats = (s.kv("cand_attrs")?.object ?? [:]).compactMapValues { $0.object.map { featuresOf($0) } }
+        let attrs = s.kv("cand_attrs")?.object ?? [:]
+        candFeats = attrs.compactMapValues { $0.object.map { featuresOf($0) } }
+        candExtra = attrs.compactMapValues { $0.object.map { candExtraOf($0) } }
         feedback = (s.kv("rec_fb")?.object ?? [:]).compactMapValues { $0.number }
         hidden = Set((s.kv("rec_hidden")?.array ?? []).compactMap { $0.string }); saved = Set((s.kv("rec_saved")?.array ?? []).compactMap { $0.string })
         firstSeen = (s.kv("rec_first")?.object ?? [:]).compactMapValues { $0.number }
@@ -89,7 +95,8 @@ final class DiscoverState {
         do {
             let hasStash = !Keychain.get(APIKeyName.stash.rawValue).isEmpty
             let hasTP = !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty
-            guard hasStash || hasTP else { msg = "اربط StashDB أو ThePornDB من الإعدادات"; return }
+            guard hasStash || hasTP else { msg = "أضف مفتاح StashDB أو ThePornDB من «المزيد ← المفاتيح»"; return }
+            errors = []
             var l: [RecCand] = []
             var cache = m.store.kv("cand_attrs")?.object ?? [:]
             var missing: [String] = []
@@ -98,8 +105,37 @@ final class DiscoverState {
                 do {
                     let result = try await StashDB.recPoolFull(seeds: seeds, countries: cc.sorted { $0.value > $1.value }.map(\.key)) { x in Task { @MainActor in if self.loading { self.msg = x } } }
                     l = result.cands.filter { $0.adult && $0.country.uppercased() != "JP" }
-                    for (id, d) in result.attrs { cache[id] = .object(d) }
-                } catch { missing.append("StashDB") }
+                    for (id, d) in result.attrs { cache[id] = .object(Self.keepScenes(d, cache[id])) }
+                } catch { missing.append("StashDB"); errors.append("StashDB: " + error.localizedDescription) }
+                // مسارات ذوقك (شعر/عرق/صدر تحبه، استوديوهاتك، 18–21، الأشهر) — كل تحديث يجيب الصفحة التالية
+                if missing.isEmpty {
+                    msg = "أدور على وجوه تناسب ذوقك…"
+                    let taste = m.derived.ready ? m.derived.taste : buildTasteModel(m.tasteInputs())
+                    var sids = (m.store.kv("disc_studio_ids")?.object ?? [:]).compactMapValues { $0.string }
+                    for t in taste.likes.filter({ $0.field == "st" }).prefix(2) where sids[t.key] == nil {
+                        if let id = await StashDB.studioId(named: t.label) { sids[t.key] = id }
+                    }
+                    try? m.store.setKV("disc_studio_ids", .object(sids.mapValues { .string($0) }))
+                    var pages = (m.store.kv("disc_pages")?.object ?? [:]).compactMapValues { $0.int }
+                    let lanes = StashDB.discoverLanes(taste, studioIds: sids)
+                    var laneErr = 0
+                    for lane in lanes {
+                        try Task.checkCancellation()
+                        let page = min(max(1, pages[lane.id] ?? 1), lane.maxPages)
+                        do {
+                            let list = try await StashDB.lanePage(lane, page: page)
+                            pages[lane.id] = list.count < 40 || page >= lane.maxPages ? 1 : page + 1
+                            var known = Dictionary(l.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+                            for p in list {
+                                guard let c = discoverCandidate(p, lane: lane.lane) else { continue }
+                                cache[c.id] = .object(Self.keepScenes(p, cache[c.id]))
+                                if let i = known[c.id] { l[i].lanes.insert(lane.lane) } else { known[c.id] = l.count; l.append(c) }
+                            }
+                        } catch { laneErr += 1 }
+                    }
+                    if laneErr == lanes.count && !lanes.isEmpty { errors.append("StashDB: ما ردّت مسارات الذوق، جرّب بعدين") }
+                    try? m.store.setKV("disc_pages", .object(pages.mapValues { .int(Int64($0)) }))
+                }
             }
             var tpUsed = 0
             if hasTP {
@@ -115,7 +151,7 @@ final class DiscoverState {
                 }
                 tpUsed = batches.filter { !$0.isEmpty }.count
                 remote += batches.flatMap { $0 }
-                if remote.isEmpty { missing.append("ThePornDB") }
+                if remote.isEmpty { missing.append("ThePornDB"); errors.append("ThePornDB: ما وصلنا شي — تأكد من المفتاح أو الشبكة") }
                 var positions = Dictionary(l.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
                 var identities: [String: Int] = [:]
                 for (i, c) in l.enumerated() where c.birth.count == 10 { identities[norm(c.name) + "|" + c.birth] = i }
@@ -159,6 +195,25 @@ final class DiscoverState {
                 if d.isEmpty { hidden.insert(id); pool.removeAll { $0.id == id } }
                 else { cache[id] = .object(d) }
             }
+            // وسوم واستوديوهات مشاهد الأقرب (StashDB، حتى 24، تُحفظ 14 يومًا)
+            if hasStash {
+                msg = "أحلل مشاهد المرشحات…"
+                let nowMs = Date().timeIntervalSince1970
+                let need = ranked.filter { c in
+                    guard !c.id.hasPrefix("tp:") else { return false }
+                    let t = cache[c.id]?["_tt"]?.number ?? 0
+                    return nowMs - t > 14 * 86400
+                }.prefix(24).map(\.id)
+                let sums = await boundedMap(Array(need), limit: 3) { id -> (String, [String], [String])? in
+                    guard !Task.isCancelled, let s = await StashDB.sceneSummary(id) else { return nil }
+                    return (id, s.tags, s.studios)
+                }
+                for case let (id, tags, studios)? in sums {
+                    var o = cache[id]?.object ?? [:]
+                    o["_tg"] = .array(tags.map { .string($0) }); o["_st"] = .array(studios.map { .string($0) }); o["_tt"] = .double(nowMs)
+                    cache[id] = .object(o)
+                }
+            }
             let keep = Set(pool.map(\.id))
             cache = cache.filter { keep.contains($0.key) }
             try? m.store.setKV("rec_pool", .array(pool.map(\.json))); try? m.store.setKV("rec_pool_at", .double(at)); try? m.store.setKV("rec_ver", .double(Double(Self.version)))
@@ -167,6 +222,7 @@ final class DiscoverState {
             try? m.store.setKV("rec_seed_cursor", .int(Int64(cursor)))
             try? m.store.setKV("rec_last_new", .array(lastNew.sorted().map { .string($0) }))
             candFeats = cache.compactMapValues { $0.object.map { featuresOf($0) } }
+            candExtra = cache.compactMapValues { $0.object.map { candExtraOf($0) } }
             msg = "التحقق من أعمار 18–21 من مصدر ثانٍ…"
             if hasTP { await verifyYoung(m) }
             persist(m.store)
@@ -175,7 +231,7 @@ final class DiscoverState {
                     "analyzed": pool.filter { candFeats[$0.id] != nil }.count]
             m.derived.refresh(m, force: true)
             msg = missing.isEmpty ? "" : "ما وصلنا تحديث من " + missing.joined(separator: " و")
-        } catch { msg = "توقّف التحديث، جرّب مرة ثانية" }
+        } catch { msg = "توقّف التحديث، جرّب مرة ثانية"; errors.append(error.localizedDescription) }
     }
 
     /// 18–21: نتحقق من تاريخ الميلاد في ThePornDB أيضًا. اختلاف التاريخين ⇒ تُستبعد من القسم؛ تطابقهما ⇒ «مؤكد من مصدرين».
@@ -212,6 +268,13 @@ final class DiscoverState {
         return Array(result.values)
     }
 
+    /// سجل جديد للمرشحة مع إبقاء ملخص مشاهدها المحفوظ (_tg/_st/_tt) حتى لا يُعاد طلبه كل تحديث.
+    static func keepScenes(_ d: JSONObject, _ old: JSONValue?) -> JSONObject {
+        var o = d
+        if let prev = old?.object { for k in ["_tg", "_st", "_tt"] { if let v = prev[k] { o[k] = v } } }
+        return o
+    }
+
     @MainActor func verifyYoung(_ m: AppModel) async {
         var v = (m.store.kv("young_verify")?.object ?? [:]).compactMapValues { $0.string }
         let young = pool.filter { $0.young18to21 && !$0.id.hasPrefix("tp:") && v[$0.id] == nil }.prefix(30)
@@ -229,82 +292,90 @@ final class DiscoverState {
     var youngVerify: [String: String] = [:]
 }
 
+extension AppModel {
+    /// مدخلات ملف «ذوقك»: المكتبة، الأعمال، صفاتها، سجل المشغّل (كمّلت/تخطيت) والمقاطع اللي عجبتك.
+    @MainActor func tasteInputs() -> TasteInputs {
+        let hist = WatchHistory.shared.entries.values.map {
+            TasteWatch(performerIds: $0.item.performerIds, workKey: $0.item.workKey, pos: $0.pos, len: $0.len, done: $0.done, updated: $0.updated)
+        }
+        let aff = reelSig.aff.filter { !$0.key.hasPrefix("d") }
+        return TasteInputs(performers: performers, works: works, feats: feats, history: hist, clipLiked: Set(reelLiked(reelSig)), clipAff: aff)
+    }
+}
+
 struct DiscoverView: View {
     @Environment(AppModel.self) private var model
-    @State private var ignore = Set<String>()
     @State private var showFilter = false
     @State private var swiping: SwipeBatch?
     @State private var showDiag = false
-    /// «70٪ فأكثر فقط» — اختياري الآن؛ الافتراضي ترتيب كامل من الأعلى للأقل مع النسبة على كل مرشحة.
-    @AppStorage("disc_only70") private var only70 = false
     var st: DiscoverState { model.discover }
 
+    var hasKeys: Bool { !Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty }
+
     var body: some View {
-        let favs = model.performers.filter { $0.fav || $0.rating >= 4 }
-        // الترتيب والملف يُحسبان في الخلفية (Derived) — هنا القراءة فقط
-        let profile = model.derived.profile
+        let taste = model.derived.taste
         let all = model.derived.scored
-        // فلاترك + (اختياريًا) حد 70٪. الترتيب من الخلفية (هجين ومتنوع) يبقى كما هو.
         let _ = st.revision
         let filter = DiscoverFilter(model.store.kv("disc_filter"))
-        let scored = all.filter { (!only70 || $0.match >= minTasteMatch) && filter.accepts($0, st.candFeats[$0.id] ?? [:]) }
-        let pending = all.filter { $0.match < 0 }.count
-        let strong = all.filter { $0.match >= minTasteMatch }.count
-        let young = scored.filter { $0.c.young18to21 && st.youngVerify[$0.id] != "x" }
-        let shelves = sections(scored, young: young)
+        let scored = all.filter { filter.accepts($0, st.candFeats[$0.id] ?? [:]) }
+        let young = discoverYoung(scored).filter { st.youngVerify[$0.id] != "x" }
+        let main = Array(scored.filter { !st.saved.contains($0.id) }.prefix(12))
+        let used = Set(main.map(\.id))
+        let costar = scored.filter { !used.contains($0.id) && $0.why.contains { $0.hasPrefix("اشتغلت مع") } }
+        let alike = scored.filter { !used.contains($0.id) && $0.why.contains { $0.hasPrefix("تشبه ") } }
+        let saved = scored.filter { st.saved.contains($0.id) }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                profileCard(profile, favs: favs.count)
+                TasteCard(taste: taste)
+                stateCard(total: all.count, shown: scored.count)
+                if showDiag || (model.derived.ready && hasKeys && !st.loading && scored.count < 4) { diagCard(model.derived.profile, shown: scored.count) }
+                if st.loading && all.isEmpty { skeleton("مقترحات لك"); skeleton("من 18 إلى 21") }
+                else {
+                    if !all.isEmpty {
+                        HStack(spacing: 10) {
+                            Button { swiping = SwipeBatch(items: scored.filter { !st.saved.contains($0.id) }) } label: {
+                                Label("مراجعة بالسحب (\(scored.count))", systemImage: "hand.draw.fill").font(Theme.font(14, .bold)).foregroundStyle(.black)
+                                    .padding(.horizontal, 16).padding(.vertical, 10).background(Theme.gold, in: Capsule())
+                            }.disabled(scored.isEmpty)
+                            Button { showFilter = true } label: {
+                                Label(filter.isDefault ? "فلاتر" : "فلاتر مفعّلة", systemImage: "line.3.horizontal.decrease.circle\(filter.isDefault ? "" : ".fill")").font(Theme.font(14, .semibold))
+                                    .padding(.horizontal, 14).padding(.vertical, 10).background(Theme.surface, in: Capsule())
+                            }
+                        }.padding(.horizontal, 16)
+                    }
+                    if scored.isEmpty && !all.isEmpty {
+                        Button("صفّر الفلاتر واعرض الترشيحات") {
+                            try? model.store.setKV("disc_filter", DiscoverFilter().json)
+                            st.revision += 1
+                            model.derived.refresh(model, force: true)
+                        }.buttonStyle(.bordered).padding(.horizontal, 16)
+                    }
+                    lane("مقترحات لك", "مرتبة على ذوقك، وكل وحدة معها السبب", main, all: scored)
+                    youngLane(young)
+                    lane("اشتغلن مع مفضلاتك", nil, Array(costar.prefix(12)), all: costar)
+                    lane("يشبهن مفضلاتك", "من الصفات الموثّقة فقط", Array(alike.prefix(12)), all: alike)
+                    lane("حفظتها لبعدين", nil, Array(saved.prefix(12)), all: saved)
+                }
                 HStack(spacing: 10) {
                     discoverTile("ثنائيات تتمناها", "person.2.wave.2", "\(model.derived.today.dreams.count) ثنائي") { AnyView(DreamPairsView()) }
                     discoverTile("خمّن مين", "questionmark.circle.fill", "لعبة من صورك") { AnyView(GuessGameView()) }
                 }.padding(.horizontal, 16)
-                if st.pool.isEmpty {
-                    Card {
-                        Text("ابدأ الاكتشاف").font(Theme.font(16, .bold))
-                        Text("يجمع مرشحات من StashDB (من عملن مع مفضلاتك، الوجوه الجديدة، ومن بلدانك) ومن ThePornDB، ويرتبها بذوقك.").font(Theme.font(13)).foregroundStyle(Theme.muted)
-                        Button { Task { await st.refresh(model) } } label: { Label("جمع المرشحات", systemImage: "person.2.badge.plus") }.buttonStyle(.borderedProminent)
-                    }
-                }
-                statusCard(total: all.count, shown: scored.count, pending: pending, strong: strong)
-                if showDiag || (model.derived.ready && scored.count < 6) { diagCard(profile, shown: scored.count) }
-                HStack(spacing: 10) {
-                    Button { swiping = SwipeBatch(items: scored.filter { !st.saved.contains($0.id) }) } label: {
-                        Label("مراجعة بالسحب (\(scored.count))", systemImage: "hand.draw.fill").font(Theme.font(14, .bold)).foregroundStyle(.black)
-                            .padding(.horizontal, 16).padding(.vertical, 10).background(Theme.gold, in: Capsule())
-                    }.disabled(scored.isEmpty)
-                    Button { showFilter = true } label: {
-                        Label(filter.isDefault ? "فلاتر" : "فلاتر مفعّلة", systemImage: "line.3.horizontal.decrease.circle\(filter.isDefault ? "" : ".fill")").font(Theme.font(14, .semibold))
-                            .padding(.horizontal, 14).padding(.vertical, 10).background(Theme.surface, in: Capsule())
-                    }
-                }.padding(.horizontal, 16)
-                if scored.isEmpty && !all.isEmpty {
-                    Button("صفّر الفلاتر واعرض الترشيحات") {
-                        only70 = false
-                        try? model.store.setKV("disc_filter", DiscoverFilter().json)
-                        st.revision += 1
-                        model.derived.refresh(model, force: true)
-                    }.buttonStyle(.bordered)
-                }
-                youngLane(young)
-                ForEach(shelves, id: \.title) { shelf in lane(shelf.title, shelf.items) }
-                if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12.5)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
             }.padding(.vertical, 12)
         }
         .accessibilityIdentifier("discover.scroll")
         .background(Theme.bg)
         .navigationTitle("اكتشف")
         .toolbar {
-            NavigationLink { SimulatorView(st: st, profile: profile).themedScreen() } label: { Image(systemName: "slider.horizontal.3") }
+            NavigationLink { SimulatorView(st: st, profile: model.derived.profile).themedScreen() } label: { Image(systemName: "slider.horizontal.3") }
             NavigationLink { TasteMapView().themedScreen() } label: { Image(systemName: "map") }
-            Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }
+            Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }.disabled(st.loading)
         }
-        .onAppear { if st.pool.isEmpty { st.load(model.store) }; ignore = Set((model.store.kv("taste_ignore")?.array ?? []).compactMap { $0.string }) }
+        .onAppear { if st.pool.isEmpty { st.load(model.store) } }
         .onDisappear { st.persistSeen(model.store, recompute: true) }
         .task {
-            // تحديث تلقائي كل 12 ساعة — وفورًا أول مرة بعد تحديث التطبيق (المرشحات القديمة جُمعت بلا بذور ThePornDB ولا تحقق 18–21)
+            // الذاكرة 12 ساعة — وفورًا أول مرة بعد تحديث طريقة الجمع
             let stale = Date().timeIntervalSince1970 - st.at > 12 * 3600 || (model.store.kv("rec_ver")?.number ?? 0) < Double(DiscoverState.version)
-            if (stale || st.pool.isEmpty) && !st.loading && (!Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty) { await st.refresh(model) }
+            if (stale || st.pool.isEmpty) && !st.loading && hasKeys { await st.refresh(model) }
         }
         .refreshable { await st.refresh(model) }
         .sheet(isPresented: $showFilter, onDismiss: { st.revision += 1 }) { NavigationStack { DiscoverFilterView(countries: countryList) } }
@@ -318,94 +389,83 @@ struct DiscoverView: View {
         return cc.sorted { $0.value > $1.value }.map(\.key)
     }
 
-    struct SuggestionSection {
-        let title: String
-        let items: [Scored]
-    }
-
-    func sections(_ scored: [Scored], young: [Scored]) -> [SuggestionSection] {
-        var used = Set(young.map(\.id))
-        var shelves: [SuggestionSection] = []
-        func take(_ title: String, _ candidates: [Scored], count: Int = 10) {
-            var items: [Scored] = []
-            for candidate in candidates where used.insert(candidate.id).inserted {
-                items.append(candidate)
-                if items.count == count { break }
-            }
-            if !items.isEmpty { shelves.append(SuggestionSection(title: title, items: items)) }
+    /// الحالة بوضوح: بلا مفتاح ⇒ وين تضيفه؛ خطأ ⇒ نصه وزر إعادة؛ تحميل ⇒ وش يسوي الحين؛ وإلا آخر تحديث.
+    @ViewBuilder func stateCard(total: Int, shown: Int) -> some View {
+        if !hasKeys {
+            Card {
+                Label("اربط مصدر عشان نجيب لك وجوه جديدة", systemImage: "key.fill").font(Theme.font(15, .bold))
+                Text("أضف مفتاح StashDB أو ThePornDB (أو الاثنين) من «المزيد ← المفاتيح». المفتاح يبقى في جهازك، ويُرسل بس للتلفزيون المربوط.").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                NavigationLink { KeysView().themedScreen() } label: { Label("افتح المفاتيح", systemImage: "arrow.forward.circle.fill") }.buttonStyle(.borderedProminent)
+            }.padding(.horizontal, 16)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                if st.loading {
+                    HStack(spacing: 8) { ProgressView(); Text(st.msg.isEmpty ? "أجمع المرشحات…" : st.msg).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                } else {
+                    Text(st.at == 0 ? "ما جمعنا مرشحات للحين — اسحب للأسفل" : "آخر تحديث \(Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named))) · يتجدد كل 12 ساعة")
+                        .font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    if total > 0 { Text("\(shown) معروضة من \(total) مرشحة").font(Theme.font(12)).foregroundStyle(Theme.gold) }
+                }
+                ForEach(st.errors, id: \.self) { e in Label(e, systemImage: "exclamationmark.triangle.fill").font(Theme.font(12)).foregroundStyle(Theme.rose) }
+                if !st.loading && !st.errors.isEmpty { Button("جرّب مرة ثانية") { Task { await st.refresh(model) } }.font(Theme.font(13, .semibold)) }
+                if !st.loading && st.errors.isEmpty && !st.msg.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                Button(showDiag ? "إخفاء التشخيص" : "ليش ما تطلع اقتراحات؟") { showDiag.toggle() }.font(Theme.font(12))
+            }.padding(.horizontal, 16)
         }
-        take("حفظتها لبعدين", scored.filter { st.saved.contains($0.id) })
-        let remaining = scored.filter { !used.contains($0.id) }
-        let pf = portfolio(remaining)
-        take("الأقرب لذوقك", pf.highConfidence + pf.safe, count: 6)
-        take("اختيار اليوم", pickOfDay(remaining), count: 6)
-        take("جديد عليك", remaining.filter { st.lastNew.contains($0.id) })
-        take("اشتغلوا مع مفضلاتك", remaining.filter { !$0.c.withSeeds.isEmpty })
-        take("جرّب شي مختلف", pf.unexpected + pf.newTerritory)
-        take("وجوه جديدة", remaining.filter { $0.c.lanes.contains("debut") })
-        take("من بلدك المفضّل", remaining.filter { $0.c.lanes.contains("country") })
-        take("من أحدث إصدارات ThePornDB", remaining.filter { $0.c.lanes.contains("tpdbnew") })
-        take("ترشيحات ثانية", remaining, count: 12)
-        return shelves
-    }
-
-    /// اختيار اليوم: ثابت طوال اليوم، من المطابقات 70٪+ فقط، ومتنوع البلدان.
-    func pickOfDay(_ scored: [Scored]) -> [Scored] {
-        let byId = Dictionary(scored.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return dailyPick(scored.map(\.c)).compactMap { byId[$0.id] }
-    }
-
-    func statusCard(total: Int, shown: Int, pending: Int, strong: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(st.at == 0 ? "لم تُجمع مرشحات بعد" : "آخر تحديث \(Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named))) · يتجدد تلقائيًا كل 12 ساعة")
-                .font(Theme.font(12)).foregroundStyle(Theme.muted)
-            if total > 0 {
-                Text("\(shown) معروضة من \(total) مرشحة · \(strong) منها 70٪ فأكثر\(pending > 0 ? " · \(pending) بلا دليل كافٍ" : "")").font(Theme.font(12)).foregroundStyle(Theme.gold)
-            }
-            HStack {
-                Toggle("70٪ فأكثر فقط", isOn: $only70).font(Theme.font(12.5)).fixedSize()
-                Spacer()
-                Button(showDiag ? "إخفاء التشخيص" : "تشخيص") { showDiag.toggle() }.font(Theme.font(12.5))
-            }
-        }.padding(.horizontal, 16)
     }
 
     /// «لماذا لا تظهر اقتراحات؟» — أين تنقطع السلسلة بالأرقام.
     func diagCard(_ p: TasteProfile, shown: Int) -> some View {
         let d = st.diag
+        let t = model.derived.taste
         let favs = model.performers.filter { $0.fav || $0.rating >= 4 }
         let linked = favs.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count
         let analyzed = st.pool.filter { st.candFeats[$0.id] != nil }.count
         return Card {
             Text("تشخيص الاقتراحات").font(Theme.font(15, .semibold))
-            diagRow("مفضلاتك (مفضلة أو 4+)", "\(favs.count)", favs.count >= 3)
-            diagRow("مرتبطة بمصدر", "\(linked)", linked >= 3)
-            diagRow("لها بيانات موثّقة (ملف الذوق)", "\(p.analyzed)", p.sufficient)
+            diagRow("ممثلات لهن إشارة ذوق (تقييم/مفضلة/مشاهدة)", "\(t.performersUsed)", t.performersUsed >= 3)
+            diagRow("مفضلاتك المرتبطة بمصدر", "\(linked)", linked >= 3)
+            diagRow("لها بيانات موثّقة", "\(p.analyzed)", p.sufficient)
             diagRow("بذور StashDB / ThePornDB (آخر تحديث)", "\(d["stashSeeds"] ?? 0) / \(d["tpdbSeeds"] ?? 0)", (d["stashSeeds"] ?? 0) + (d["tpdbSeeds"] ?? 0) > 0 || st.at == 0)
             diagRow("المرشحات المجموعة", "\(st.pool.count)", st.pool.count > 0)
             diagRow("منها محلَّلة الصفات", "\(analyzed)", analyzed > 0)
             diagRow("مستبعدة مؤقتًا (تكررت بلا تفاعل)", "\(model.derived.cooledCount)", true)
             diagRow("معروضة الآن", "\(shown)", shown > 0)
-            if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(Theme.rose) }
-            if !p.sufficient { Text("الحل: افتح 3 مفضلات على الأقل ← «تحديث من المصدرين»، أو اضغط «تحديث بيانات مفضلاتك».").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-            else if st.pool.isEmpty { Text("الحل: اسحب للأسفل لجمع المرشحات (يحتاج مفتاح StashDB).").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            if !t.sufficient { Text("الحل: قيّم 3 ممثلات على الأقل أو علّمهن مفضلة، واربطهن بمصدر من ملفاتهن.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            else if st.pool.isEmpty { Text("الحل: اسحب للأسفل لجمع المرشحات.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
         }.padding(.horizontal, 16)
     }
     func diagRow(_ k: String, _ v: String, _ ok: Bool) -> some View {
         HStack { Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(ok ? Theme.ok : Theme.rose).font(.system(size: 13)); Text(k).font(Theme.font(12.5)); Spacer(); Text(v).font(Theme.font(12.5, .semibold)) }
     }
 
+    func skeleton(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(Theme.font(17, .bold)).padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 6) {
+                            RoundedRectangle(cornerRadius: 14).fill(Theme.surface).frame(width: 140, height: 186)
+                            RoundedRectangle(cornerRadius: 4).fill(Theme.surface).frame(width: 100, height: 12)
+                            RoundedRectangle(cornerRadius: 4).fill(Theme.surface).frame(width: 130, height: 10)
+                        }
+                    }
+                }.padding(.horizontal, 16)
+            }.disabled(true)
+        }.accessibilityLabel("جاري التحميل")
+    }
+
     @ViewBuilder func youngLane(_ l: [Scored]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            NavigationLink(value: Route.young) {
-                HStack { Text("18–21 الآن").font(Theme.font(17, .bold)); Text("(تاريخ كامل موثّق)").font(Theme.font(11)).foregroundStyle(Theme.muted); Spacer(); Text("الكل").font(Theme.font(13)); Image(systemName: "chevron.forward").font(.system(size: 12)) }
-            }.buttonStyle(.plain).padding(.horizontal, 16)
-            if l.isEmpty { Text("ما فيه ترشيحات بتاريخ كامل تطابق فلاترك الحين.").font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
-            else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) { ForEach(l.prefix(12)) { s in NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(.plain) } }.padding(.horizontal, 16)
-                }
-            }
+            HStack {
+                Text("من 18 إلى 21").font(Theme.font(17, .bold))
+                Text("تاريخ ميلاد كامل فقط").font(Theme.font(11)).foregroundStyle(Theme.muted)
+                Spacer()
+                if !l.isEmpty { NavigationLink { DiscoverAllView(title: "من 18 إلى 21", note: "تظهر بس اللي تاريخ ميلادها كامل (يوم وشهر وسنة) وعمرها اليوم بين 18 و21. التاريخ الناقص أو المجهول ما يطلع هنا.", items: l).themedScreen() } label: { Text("الكل (\(l.count))").font(Theme.font(13)) } }
+            }.padding(.horizontal, 16)
+            if l.isEmpty { Text(st.pool.isEmpty ? "تطلع هنا بعد أول جمع للمرشحات." : "ما فيه أحد بتاريخ كامل بين 18 و21 يطابق فلاترك الحين — تتجدد تلقائيًا.").font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
+            else { row(Array(l.prefix(12))) }
         }
     }
 
@@ -420,33 +480,116 @@ struct DiscoverView: View {
         }.buttonStyle(.plain)
     }
 
-    func profileCard(_ p: TasteProfile, favs: Int) -> some View {
+    @ViewBuilder func lane(_ title: String, _ sub: String?, _ l: [Scored], all: [Scored]) -> some View {
+        if !l.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).font(Theme.font(17, .bold))
+                    if let sub { Text(sub).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1) }
+                    Spacer()
+                    if all.count > l.count { NavigationLink { DiscoverAllView(title: title, note: nil, items: all).themedScreen() } label: { Text("الكل (\(all.count))").font(Theme.font(13)) } }
+                }.padding(.horizontal, 16)
+                row(l)
+            }
+        }
+    }
+
+    func row(_ l: [Scored]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                ForEach(l) { s in
+                    NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(.plain)
+                        .contextMenu { CandActions(s: s) }
+                        .onAppear { st.markSeen(s.id, model.store) }
+                }
+            }.padding(.horizontal, 16)
+        }
+    }
+}
+
+/// «ذوقك»: اللي تحبه واللي تقيّمه أقل، بأوزان واضحة.
+struct TasteCard: View {
+    @Environment(AppModel.self) private var model
+    let taste: TasteModel
+    func name(_ t: TasteTrait) -> String { t.field == "st" ? "استوديو \(t.label)" : t.field == "tg" ? "#\(t.label)" : t.label }
+    var body: some View {
         Card {
-            HStack { Text("ملف ذوقك").font(Theme.font(17, .bold)); Spacer(); Text("\(p.analyzed) من \(favs) مفضلة").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-            if !p.sufficient {
-                Text("يحتاج 3 مفضلات مرتبطة بمصدر لها بيانات وصفية.").font(Theme.font(13)).foregroundStyle(Theme.muted)
+            HStack { Text("ذوقك").font(Theme.font(17, .bold)); Spacer(); Text("من \(taste.performersUsed) ممثلة و\(taste.worksUsed) عمل").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            if !taste.sufficient {
+                Text("قيّم 3 ممثلات على الأقل (أو علّمهن مفضلة) عشان أفهم ذوقك. التقييم العالي والمنخفض كلهم يفيدون.").font(Theme.font(13)).foregroundStyle(Theme.muted)
             } else {
-                ForEach(p.strongCats.prefix(6), id: \.field) { c in BarRow(label: "\(fieldNames[c.field] ?? c.field): \(attrLabel(c.field, c.top.key))", value: c.share, max: 1, text: "\(Int((c.share * 100).rounded()))٪") }
-                ForEach(describeProfile(p).filter { !$0.contains("٪ من") }, id: \.self) { Text("• \($0)").font(Theme.font(12.5)) }
+                let likes = Array(taste.likes.prefix(6)), dislikes = Array(taste.dislikes.prefix(4))
+                if likes.isEmpty { Text("للحين ما فيه نمط واضح — ذوقك متنوع.").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+                ForEach(likes) { t in BarRow(label: name(t), value: t.weight, max: 1, text: "+\(Int((t.weight * 100).rounded()))") }
+                if !dislikes.isEmpty {
+                    Text("تقيّمها أقل").font(Theme.font(13, .semibold)).foregroundStyle(Theme.rose).padding(.top, 2)
+                    ForEach(dislikes) { t in
+                        HStack { Text(name(t)).font(Theme.font(13)); Spacer(); Text("\(Int((t.weight * 100).rounded()))").font(Theme.font(12)).foregroundStyle(Theme.rose) }
+                    }
+                }
             }
             HStack {
-                Button { Task { let n = await model.refreshAttributes(); model.toast = "حُدّثت بيانات \(n) ممثلة" } } label: { Label("تحديث بيانات مفضلاتك", systemImage: "arrow.down.circle") }.font(Theme.font(13))
+                Button { Task { let n = await model.refreshAttributes(); model.toast = "حُدّثت بيانات \(n) ممثلة" } } label: { Label("تحديث بيانات مكتبتك", systemImage: "arrow.down.circle") }.font(Theme.font(13))
                 Spacer()
                 NavigationLink(value: Route.taste) { Text("الملف الكامل").font(Theme.font(13, .semibold)) }
                 NavigationLink { TasteSettingsView().themedScreen() } label: { Image(systemName: "gearshape") }
             }
-            Text("من البيانات الموثّقة في StashDB وThePornDB فقط — لا شيء يُستنتج من الصور.").font(Theme.font(11)).foregroundStyle(Theme.muted)
+            Text("الأوزان من تقييماتك العالية مقابل المنخفضة، ومفضلاتك، واللي كمّلته أو تخطيته، والمقاطع اللي عجبتك.").font(Theme.font(11)).foregroundStyle(Theme.muted)
         }.padding(.horizontal, 16)
     }
+}
 
-    @ViewBuilder func lane(_ title: String, _ l: [Scored]) -> some View {
-        if !l.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(Theme.font(17, .bold)).padding(.horizontal, 16)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) { ForEach(l.prefix(12)) { s in NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(.plain).onAppear { st.markSeen(s.id, model.store) } } }.padding(.horizontal, 16)
-                }
+/// أزرار المرشحة: إضافة / لبعدين / مو ذوقي (تُحفظ وتنتقل للتلفزيون).
+struct CandActions: View {
+    @Environment(AppModel.self) private var model
+    let s: Scored
+    var body: some View {
+        Button { Task { model.toast = await model.addCandidate(s.c, feats: model.discover.candFeats[s.id] ?? [:]); Haptic.success() } } label: { Label("أضفها لمكتبتي", systemImage: "plus.circle") }
+        Button { model.discover.saved.insert(s.id); model.discover.persist(model.store); model.toast = "حفظتها لبعدين" } label: { Label("لبعدين", systemImage: "bookmark") }
+        Button(role: .destructive) { model.rejectCandidate(s.c, feats: model.discover.candFeats[s.id] ?? [:]); model.toast = "ما راح تطلع لك مرة ثانية" } label: { Label("مو ذوقي", systemImage: "hand.thumbsdown") }
+    }
+}
+
+/// قائمة كاملة بصفحات (30 كل مرة).
+struct DiscoverAllView: View {
+    @Environment(AppModel.self) private var model
+    let title: String
+    let note: String?
+    let items: [Scored]
+    @State private var limit = 30
+    var body: some View {
+        let hidden = model.discover.hidden
+        let l = items.filter { !hidden.contains($0.id) }
+        List {
+            if let note { Text(note).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            ForEach(l.prefix(limit)) { s in
+                NavigationLink(value: Route.candidate(s.c)) { CandRow(s: s) }
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) { model.rejectCandidate(s.c, feats: model.discover.candFeats[s.id] ?? [:]) } label: { Label("مو ذوقي", systemImage: "hand.thumbsdown") }
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button { Task { model.toast = await model.addCandidate(s.c, feats: model.discover.candFeats[s.id] ?? [:]) } } label: { Label("أضف", systemImage: "plus") }.tint(Theme.ok)
+                    }
+                    .contextMenu { CandActions(s: s) }
             }
+            if l.count > limit { Button("عرض المزيد (\(l.count - limit))") { limit += 30 }.font(Theme.font(14, .semibold)) }
+            if l.isEmpty { Text("ما فيه أحد هنا الحين").foregroundStyle(Theme.muted) }
+        }.navigationTitle(title)
+    }
+}
+
+struct CandRow: View {
+    let s: Scored
+    var body: some View {
+        HStack(spacing: 12) {
+            Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(s.c.name).font(Theme.font(15, .semibold))
+                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country), s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                if let w = s.why.first { Text(w).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2) }
+            }
+            Spacer()
+            Text(s.match < 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(15, .bold)).foregroundStyle(s.match >= minTasteMatch ? Theme.ok : Theme.muted)
         }
     }
 }
@@ -456,14 +599,20 @@ struct CandCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 140, height: 186).clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(alignment: .topLeading) {
+                    if s.match >= 0 {
+                        Text("\(Int((s.match * 100).rounded()))٪").font(Theme.font(12, .bold)).foregroundStyle(.black)
+                            .padding(.horizontal, 7).padding(.vertical, 3).background(s.match >= minTasteMatch ? Theme.gold : Theme.muted, in: Capsule()).padding(6)
+                    }
+                }
             Text(s.c.name).font(Theme.font(13.5, .semibold)).lineLimit(1)
-            Text("\(s.match < 0 ? "—" : "\(Int((s.match * 100).rounded()))٪ تطابق") · \(s.c.country)").font(Theme.font(11)).foregroundStyle(Theme.gold)
-            if let w = s.why.first ?? s.c.reasons.first { Text(w).font(Theme.font(10.5)).foregroundStyle(Theme.muted).lineLimit(2) }
-        }.frame(width: 140)
+            Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(11)).foregroundStyle(Theme.gold).lineLimit(1)
+            if let w = s.why.first { Text(w).font(Theme.font(10.5)).foregroundStyle(Theme.muted).lineLimit(3).fixedSize(horizontal: false, vertical: true) }
+        }.frame(width: 140, alignment: .topLeading)
     }
 }
 
-/// صفحة مرشحة: معلوماتها، أسباب الاقتراح، الاختلافات، تقييمك المتوقع، وإضافة/حفظ/ليست ذوقي.
+/// صفحة مرشحة: السبب، التنبيهات، بياناتها الموثّقة، تقييمك المتوقع، وإضافة/لبعدين/مو ذوقي.
 struct CandidateScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -473,31 +622,51 @@ struct CandidateScreen: View {
 
     var body: some View {
         let f = st.candFeats[c.id] ?? [:]
+        let x = st.candExtra[c.id] ?? CandExtra()
+        let s = model.derived.scored.first { $0.id == c.id }
         let pred = f.isEmpty ? nil : predictRating(f, samples: samples(model.performers, model.feats))
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(height: 420).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 22))
-                Text(c.name).font(Theme.font(26, .bold))
-                Text([c.age.map { "\($0) سنة" } ?? "", c.country, c.careerStart.map { "منذ \($0)" } ?? "", c.scenes.map { "\($0) مشهد" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(c.name).font(Theme.font(26, .bold))
+                    Spacer()
+                    if let s, s.match >= 0 { Text("\(Int((s.match * 100).rounded()))٪ تطابق").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold) }
+                }
+                Text([c.age.map { "\($0) سنة" } ?? "", c.country.isEmpty ? "" : countryNameAr(c.country), c.careerStart.map { "منذ \($0)" } ?? "", c.scenes.map { "\($0) مشهد" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
                 Text(c.id.hasPrefix("tp:") ? "المصدر: ThePornDB" : "المصدر: StashDB").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                if !c.reasons.isEmpty { Card { Text("لماذا اقترحناها").font(Theme.font(15, .semibold)); ForEach(c.reasons, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
+                let why = s?.why ?? c.reasons
+                if !why.isEmpty { Card { Text("ليش نقترحها").font(Theme.font(15, .semibold)); ForEach(why, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
+                if let d = s?.diff, !d.isEmpty { Card { Text("انتبه").font(Theme.font(15, .semibold)).foregroundStyle(Theme.rose); ForEach(d, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
+                let facts = factLines(f, x)
+                if !facts.isEmpty { Card { Text("بياناتها").font(Theme.font(15, .semibold)); ForEach(facts, id: \.self) { Text($0).font(Theme.font(13)) } } }
                 if let pred {
                     Card {
                         HStack { Text("تقييمك المتوقع").font(Theme.font(15, .semibold)); Spacer(); ConfidenceBadge(value: pred.confidence) }
                         HStack { Stars(value: pred.rating, size: 14); Text(String(format: "%.1f", pred.rating)).font(Theme.font(15, .bold)) }
                         ForEach(pred.reasons, id: \.self) { Text("• \($0)").font(Theme.font(12.5)) }
-                        if !pred.missing.isEmpty { Text("بيانات ناقصة: \(pred.missing.joined(separator: "، "))").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
                     }
                 }
                 HStack(spacing: 10) {
-                    Button { Task { await add(f) } } label: { Label("إضافة لمكتبتي", systemImage: "plus.circle.fill") }.buttonStyle(.borderedProminent).disabled(busy || !c.adult)
-                    Button { st.saved.insert(c.id); st.persist(model.store); model.toast = "حُفظت لاحقًا" } label: { Label("لاحقًا", systemImage: "bookmark") }.buttonStyle(.bordered)
-                    Button(role: .destructive) { model.rejectCandidate(c, feats: f); dismiss() } label: { Text("ليست ذوقي") }.buttonStyle(.bordered)
+                    Button { Task { await add(f) } } label: { Label("أضفها لمكتبتي", systemImage: "plus.circle.fill") }.buttonStyle(.borderedProminent).disabled(busy || !c.adult)
+                    Button { st.saved.insert(c.id); st.persist(model.store); model.toast = "حفظتها لبعدين" } label: { Label("لبعدين", systemImage: "bookmark") }.buttonStyle(.bordered)
+                    Button(role: .destructive) { model.rejectCandidate(c, feats: f); dismiss() } label: { Text("مو ذوقي") }.buttonStyle(.bordered)
                 }
             }.padding(16)
         }
         .background(Theme.bg).navigationTitle(c.name).navigationBarTitleDisplayMode(.inline)
         .onAppear { if st.pool.isEmpty { st.load(model.store) } }
+    }
+
+    func factLines(_ f: Features, _ x: CandExtra) -> [String] {
+        var o: [String] = []
+        for k in ["hair_color", "ethnicity", "eye_color", "breast_type"] { if let v = f[k]?.str { o.append("\(fieldNames[k] ?? k): \(attrLabel(k, v))") } }
+        if let h = f["height"]?.num { o.append("الطول: \(Int(h)) سم") }
+        if let cup = f["cup"]?.num { o.append("الصدر: \(cupBand(cup) == "S" ? "صغير" : cupBand(cup) == "M" ? "متوسط" : "كبير")") }
+        if let t = f["tattoos"]?.str { o.append(attrLabel("tattoos", t)) }
+        if !x.studios.isEmpty { o.append("استوديوهات: " + x.studios.prefix(4).joined(separator: "، ")) }
+        if !x.tags.isEmpty { o.append("وسوم مشاهدها: " + x.tags.prefix(6).joined(separator: "، ")) }
+        return o
     }
 
     @MainActor func add(_ f: Features) async {

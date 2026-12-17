@@ -251,6 +251,29 @@ struct TVListOut: Encodable, Sendable { var id: String; var name: String }
 private struct TVSuggestion: Encodable, Sendable, Hashable {
     let id, name, birth, image, why: String
     let young: Bool
+    // اكتشف v2 (إضافية — التلفزيون القديم يتجاهلها)
+    var reasons: [String] = []
+    var warn: [String] = []
+    /// نسبة التطابق 0…100، و‎-1 = بلا دليل كافٍ.
+    var match = -1
+    var country = ""
+    var src = ""
+    var facts: [String] = []
+    var lane = ""
+}
+
+/// «ذوقك» للتلفزيون: أقوى ما تحبه وما تقيّمه أقل (الوزن −100…100).
+private struct TVTasteItem: Encodable, Sendable, Hashable { let label: String; let w: Int }
+private struct TVTaste: Encodable, Sendable, Hashable {
+    var likes: [TVTasteItem] = []
+    var dislikes: [TVTasteItem] = []
+    var performers = 0
+    var works = 0
+    var sufficient = false
+    /// مفتاح مصدر واحد على الأقل في الجوال (وإلا التلفزيون يشرح وين ينضاف).
+    var hasKeys = false
+    var updated: Int64 = 0
+    var errors: [String] = []
 }
 
 private struct TVLibraryCore: Encodable {
@@ -259,6 +282,7 @@ private struct TVLibraryCore: Encodable {
     let studios: [String]
     let lists: [TVListOut]
     let suggestions: [TVSuggestion]
+    var taste: TVTaste? = nil
 }
 
 private struct TVLibraryOut: Encodable {
@@ -269,6 +293,7 @@ private struct TVLibraryOut: Encodable {
     let studios: [String]
     let lists: [TVListOut]
     let suggestions: [TVSuggestion]
+    var taste: TVTaste? = nil
 }
 
 private struct TVLibraryIn: Decodable {
@@ -294,6 +319,9 @@ private struct TVStateOut: Encodable {
     let queue: TVQueueOut
     let fixes: [String: WatchFix]
     let appliedEdits: [String]
+    /// مفاتيح اكتشف (tv/SYNC.md): "" = ما فيه. تُرسل مشفّرة داخل الجولة فقط، ولا تُسجّل أبدًا.
+    var stashdbKey = ""
+    var tpdbKey = ""
     // v2 (nil ⇒ ما ينرسل)
     var clipMarks: [String: TVClipMark]?
     var prefsUpdated: Int64?
@@ -381,7 +409,7 @@ private struct TVLibraryBuilt: Sendable {
 }
 
 private enum TVBuild {
-    static func library(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], studios: [String], lists: [JSONObject], suggestions: [TVSuggestion]) -> TVLibraryBuilt? {
+    static func library(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], studios: [String], lists: [JSONObject], suggestions: [TVSuggestion], taste: TVTaste? = nil) -> TVLibraryBuilt? {
         var refs = Set<String>()
         func note(_ r: String) { if r.hasPrefix("file:") { refs.insert(r) } }
         let perf: [TVPerformerOut] = ps.filter { !$0.isMinor && !$0.id.isEmpty }.sorted { $0.id < $1.id }.map { p in
@@ -423,12 +451,12 @@ private enum TVBuild {
         }
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard let core = try? enc.encode(TVLibraryCore(performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions)) else { return nil }
+        guard let core = try? enc.encode(TVLibraryCore(performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions, taste: taste)) else { return nil }
         let digest = Array(SHA256.hash(data: core))
         var rev: Int64 = 0
         for b in digest.prefix(8) { rev = (rev << 8) | Int64(b) }
         if rev == 0 { rev = 1 }   // 0 عند التلفزيون = «ما عندي مكتبة»
-        let out = TVLibraryOut(rev: rev, generatedAt: Int64(Date().timeIntervalSince1970 * 1000), performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions)
+        let out = TVLibraryOut(rev: rev, generatedAt: Int64(Date().timeIntervalSince1970 * 1000), performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions, taste: taste)
         guard let json = try? enc.encode(out) else { return nil }
         return TVLibraryBuilt(rev: rev, json: json, fileRefs: refs)
     }
@@ -888,11 +916,12 @@ private enum TVBuild {
         var seen = Set<String>()
         var young = 0, other = 0
         var result: [TVSuggestion] = []
+        let mine = Set(m.performers.map { norm($0.name) })
         for s in m.derived.scored {
             if young >= 20 && other >= 40 { break }
             let c = s.c
             guard !m.discover.hidden.contains(c.id), m.discover.youngVerify[c.id] != "x",
-                  c.country.uppercased() != "JP", !c.name.isEmpty, c.adult, seen.insert(c.id).inserted else { continue }
+                  c.country.uppercased() != "JP", !c.name.isEmpty, c.adult, !mine.contains(norm(c.name)), seen.insert(c.id).inserted else { continue }
             let verified = c.young18to21
             if verified { if young >= 20 { continue }; young += 1 }
             else { if other >= 40 { continue }; other += 1 }
@@ -901,8 +930,24 @@ private enum TVBuild {
                u.query == nil, u.fragment == nil, u.user == nil, u.password == nil { image = c.image }
             var reasons = Set<String>()
             let reason = (s.why + c.reasons).filter { reasons.insert($0).inserted }.prefix(2).joined(separator: " · ")
-            result.append(TVSuggestion(id: c.id, name: c.name, birth: c.birth, image: image,
-                                       why: String(reason.prefix(200)), young: verified))
+            var pick = TVSuggestion(id: c.id, name: c.name, birth: c.birth, image: image,
+                                    why: String(reason.prefix(200)), young: verified)
+            pick.reasons = s.why.prefix(4).map { String($0.prefix(160)) }
+            pick.warn = s.diff.prefix(3).map { String($0.prefix(160)) }
+            pick.match = s.match < 0 ? -1 : Int((s.match * 100).rounded())
+            pick.country = c.country
+            pick.src = c.id.hasPrefix("tp:") ? "ThePornDB" : "StashDB"
+            let f = m.discover.candFeats[c.id] ?? [:]
+            var facts: [String] = []
+            if let a = c.age { facts.append("\(a) سنة") }
+            if !c.country.isEmpty { facts.append(countryNameAr(c.country)) }
+            for k in ["hair_color", "ethnicity"] { if let v = f[k]?.str { facts.append(attrLabel(k, v)) } }
+            if let h = f["height"]?.num { facts.append("\(Int(h)) سم") }
+            if let cs = c.careerStart { facts.append("منذ \(cs)") }
+            if let n = c.scenes { facts.append("\(n) مشهد") }
+            pick.facts = facts
+            pick.lane = s.why.contains { $0.hasPrefix("اشتغلت مع") } ? "costar" : ""
+            result.append(pick)
         }
         return result
     }
@@ -912,7 +957,22 @@ private enum TVBuild {
         h.combine(m.discover.revision)
         h.combine(m.derived.scored.count)
         for pick in suggestions(m) { h.combine(pick) }
+        h.combine(tasteOut(m))
         return h.finalize()
+    }
+
+    /// ملخص «ذوقك» للتلفزيون (أسماء الصفات فقط، بلا بيانات شخصية أخرى).
+    private func tasteOut(_ m: AppModel) -> TVTaste {
+        let t = m.derived.taste
+        func label(_ x: TasteTrait) -> String { x.field == "st" ? "استوديو \(x.label)" : x.field == "tg" ? "#\(x.label)" : x.label }
+        var o = TVTaste()
+        o.likes = t.likes.prefix(6).map { TVTasteItem(label: label($0), w: Int(($0.weight * 100).rounded())) }
+        o.dislikes = t.dislikes.prefix(4).map { TVTasteItem(label: label($0), w: Int(($0.weight * 100).rounded())) }
+        o.performers = t.performersUsed; o.works = t.worksUsed; o.sufficient = t.sufficient
+        o.hasKeys = !Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty
+        o.updated = Int64(m.discover.at * 1000)
+        o.errors = m.discover.errors.prefix(3).map { String($0.prefix(160)) }
+        return o
     }
 
     private func library(_ m: AppModel) async -> TVLibraryBuilt? {
@@ -922,7 +982,8 @@ private enum TVBuild {
         if let c = libCache, c.key == key { return c.built }
         let ps = m.performers, ws = m.works, feats = m.feats, lists = m.lists
         let picks = suggestions(m)
-        let built = await Task.detached(priority: .utility) { TVBuild.library(ps, ws, feats, studios: studios, lists: lists, suggestions: picks) }.value
+        let taste = tasteOut(m)
+        let built = await Task.detached(priority: .utility) { TVBuild.library(ps, ws, feats, studios: studios, lists: lists, suggestions: picks, taste: taste) }.value
         if let built { libCache = (key, built) }
         return built
     }
@@ -949,7 +1010,7 @@ private enum TVBuild {
     }
 
     private func stateOut(_ m: AppModel, acks: [String]) -> TVStateOut {
-        TVStateOut(addons: AddonStore.shared.entries,
+        var out = TVStateOut(addons: AddonStore.shared.entries,
                    rdKey: RealDebrid.shared.key,
                    watchPrefs: Self.prefsNow(),
                    // الروابط ما تطلع من الجوال (فيها مفتاح Stash وروابط الديبريد الشخصية) — tv/SYNC.md: "" و {}
@@ -959,6 +1020,9 @@ private enum TVBuild {
                    queue: TVQueueOut(updated: WatchQueue.shared.updated, items: WatchQueue.shared.items),
                    fixes: fixesNow(m),
                    appliedEdits: acks)
+        out.stashdbKey = Keychain.get(APIKeyName.stash.rawValue)
+        out.tpdbKey = Keychain.get(APIKeyName.tpdb.rawValue)
+        return out
     }
 
     /// بصمة رخيصة لما يهم التلفزيون — إذا ما تغيّرت ما نسوي جولة كاملة.
@@ -977,6 +1041,7 @@ private enum TVBuild {
         h.combine(fx.values.reduce(Int64(0)) { max($0, $1.updated) })
         h.combine(AddonStore.shared.entries)
         h.combine(RealDebrid.shared.key)
+        h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
         return h.finalize()
     }
@@ -1046,6 +1111,7 @@ private enum TVBuild {
         h.combine((m.store.kv("my_studios")?.array ?? []).compactMap(\.string))
         h.combine(AddonStore.shared.entries)
         h.combine(RealDebrid.shared.key)
+        h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
         h.combine(TVLive.markSig(m))
         return h.finalize()
@@ -1227,6 +1293,18 @@ private enum TVBuild {
                 }
                 guard !ch.isEmpty else { continue }
                 if m.save(p.with(ch)) { saved.insert(e.id); changed = true }
+            case "suggestion":
+                // من «اكتشف» في التلفزيون: act = add | dismiss (tv/SYNC.md). مرشحة ما عادت موجودة ⇒ يُقرّ بالتعديل ويُتجاهل.
+                let act = e.set["act"]?.string ?? ""
+                saved.insert(e.id)
+                guard let c = m.discover.pool.first(where: { $0.id == e.key }) else { continue }
+                let f = m.discover.candFeats[c.id] ?? [:]
+                if act == "dismiss" { m.rejectCandidate(c, feats: f); changed = true }
+                else if act == "add" {
+                    m.discover.hidden.insert(c.id); m.discover.persist(m.store)
+                    Task { @MainActor in m.toast = await m.addCandidate(c, feats: f) }
+                    changed = true
+                }
             default:
                 continue
             }
