@@ -56,6 +56,9 @@ private val tabNames = listOf(
     WorksTab.UPCOMING to "القادمة",
     WorksTab.SEEN to "شفتها",
     WorksTab.TOP to "الأعلى تقييمًا",
+    5 to "ما شفتها",
+    6 to "المفضّلة",
+    7 to "بانتظار تقييمي",
 )
 
 private const val PAGE = 60
@@ -63,18 +66,21 @@ private const val PAGE = 60
 @Composable
 fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     val snap by rememberSnapshot()
-    var tab by rememberSaveable { mutableIntStateOf(if (initialTab in 0..4) initialTab else WorksTab.NEW) }
-    // All five lists in one background pass, so switching tabs is instant.
+    var tab by rememberSaveable { mutableIntStateOf(if (initialTab in tabNames.indices) initialTab else WorksTab.NEW) }
+    // All lists in one background pass, so switching tabs is instant.
     val data by rememberDerived(snap) { x ->
         val all = x.snap.works
         WorksData(
             today = x.today,
             tabs = listOf(
                 all.filter { x.released(it) }.sortedByDescending { it.date },
-                all.filter { it.q }.sortedByDescending { it.date },
+                all.filter { it.q && !it.seen }.sortedByDescending { it.date },
                 all.filter { x.upcoming(it) }.sortedBy { it.date.ifEmpty { "9999" } },
                 all.filter { it.seen }.sortedByDescending { it.wd.ifEmpty { it.date } },
                 all.filter { it.r > 0 }.sortedWith(compareByDescending<Work> { it.r }.thenByDescending { it.date }),
+                all.filter { !it.seen && x.released(it) }.sortedByDescending { it.date },
+                all.filter { it.fav }.sortedByDescending { it.date },
+                all.filter { it.seen && it.r == 0 }.sortedByDescending { it.wd.ifEmpty { it.date } },
             ),
         )
     }
@@ -95,14 +101,15 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("الأعمال", subtitle = d?.let { Fmt.works(list.size) })
-        Row(
-            Modifier.padding(start = Dims.padH, end = Dims.padH, top = 12.dp).enterAt(tabFocus),
+        for (group in tabNames.chunked(4)) Row(
+            Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp)
+                .then(if (group.any { it.first == tab }) Modifier.enterAt(tabFocus) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            for ((id, label) in tabNames) {
+            for ((id, label) in group) {
                 // Switches on OK, like the Library chips (selected = wine, focused = gold).
                 FavChip(
-                    label, tab == id,
+                    if (d == null) label else "$label (${d.tabs[id].size})", tab == id,
                     onClick = {
                         if (tab != id) {
                             tab = id
@@ -138,6 +145,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
 private fun WorksEmpty(tab: Int, modifier: Modifier, toNewest: () -> Unit) {
     val action = if (tab == WorksTab.NEW) null else "اعرض الأحدث"
     when (tab) {
+        5, 6, 7 -> EmptyState(Icons.Filled.StarBorder, "ما فيه أعمال بهالقسم الحين", "جرّب قسم ثاني أو حدّث مكتبتك من الجوال.", modifier, action, toNewest)
         WorksTab.QUEUE -> EmptyState(Icons.Filled.BookmarkBorder, "قائمة المشاهدة فاضية", "من صفحة أي عمل اضغط «للمشاهدة».", modifier, action, toNewest)
         WorksTab.UPCOMING -> EmptyState(Icons.Filled.Event, "ما فيه إصدارات قادمة", "تطلع هنا أول ما تنضاف في جوالك.", modifier, action, toNewest)
         WorksTab.SEEN -> EmptyState(Icons.Outlined.CheckCircle, "ما علّمت شي إنك شفته", "من صفحة العمل اضغط «علّم إنك شفته».", modifier, action, toNewest)

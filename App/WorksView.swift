@@ -13,14 +13,14 @@ struct WorksView: View {
     @State private var evening = false
 
     enum Tab: String, CaseIterable, Identifiable {
-        case forYou = "لك", fresh = "الجديد", missed = "فاتتك", latest = "الأحدث", queue = "للمشاهدة", upcoming = "القادمة", seen = "شاهدتها", top = "الأعلى تقييمًا", series = "السلاسل", movies = "الأفلام", diary = "يومياتي", byPerformer = "حسب الممثلة", studios = "الاستوديوهات"
+        case favorites = "المفضّلة", unseen = "ما شفتها", toRate = "بانتظار تقييمي", forYou = "لك", fresh = "الجديد", missed = "فاتتك", latest = "الأحدث", queue = "للمشاهدة", upcoming = "القادمة", seen = "شاهدتها", top = "الأعلى تقييمًا", series = "السلاسل", movies = "الأفلام", diary = "يومياتي", byPerformer = "حسب الممثلة", studios = "الاستوديوهات"
         var id: String { rawValue }
     }
 
     func matches(_ g: FavCore.WorkGroup, _ q: String) -> Bool {
         if q.isEmpty { return true }
-        if norm(g.t).contains(q) || norm(g.s).contains(q) { return true }
-        return g.who.contains(where: { norm($0.name).contains(q) }) || g.tg.contains(where: { norm($0).contains(q) })
+        if norm(g.t).contains(q) || norm(g.s).contains(q) || g.date.hasPrefix(q) { return true }
+        return g.who.contains(where: { norm($0.name).contains(q) || norm($0.aliases).contains(q) }) || g.tg.contains(where: { norm($0).contains(q) })
     }
 
     func items(_ all: [FavCore.WorkGroup]) -> [FavCore.WorkGroup] {
@@ -28,6 +28,9 @@ struct WorksView: View {
         var l = all.filter { g in
             if !matches(g, q) { return false }
             switch tab {
+            case .favorites: return g.fav
+            case .unseen: return !g.seen && !g.isUpcoming()
+            case .toRate: return g.seen && g.r == 0
             case .latest: return !g.isUpcoming()
             case .queue: return g.q && !g.seen
             case .upcoming: return g.isUpcoming()
@@ -38,8 +41,8 @@ struct WorksView: View {
         }
         switch tab {
         case .upcoming: l.sort { $0.date < $1.date }
-        case .seen, .diary: l.sort { $0.wd > $1.wd }
-        case .top: l.sort { $0.r > $1.r }
+        case .seen, .diary, .toRate: l.sort { $0.wd > $1.wd }
+        case .top: l.sort { $0.r == $1.r ? $0.date > $1.date : $0.r > $1.r }
         default: l.sort { $0.date > $1.date }
         }
         return l
@@ -87,11 +90,11 @@ struct WorksView: View {
         .overlay { if all.isEmpty { EmptyStateView(icon: "film", title: "لا أعمال بعد", message: "تظهر هنا أعمال ممثلاتك بعد الاستيراد أو التحديث من المصدرين.", actionTitle: model.performers.isEmpty ? "استورد نسخة احتياطية" : nil) { importingWorks = true } } }
     }
 
-    static let primary: [Tab] = [.forYou, .fresh, .latest, .queue]
+    static let primary: [Tab] = [.forYou, .unseen, .latest, .queue, .favorites]
 
     /// أرقام تفتح قائمتها، والأصفار ما تنعرض.
     func header(_ all: [FavCore.WorkGroup]) -> some View {
-        let seen = all.filter(\.seen).count, released = all.filter { !$0.isUpcoming() }.count
+        let seen = all.filter { $0.seen && !$0.isUpcoming() }.count, released = all.filter { !$0.isUpcoming() }.count
         let pct = released == 0 ? "—" : "\(safeInt((Double(seen) / Double(released) * 100).rounded()))٪"
         let queued = all.filter { $0.q && !$0.seen }.count, upcoming = all.filter { $0.isUpcoming() }.count
         func tile(_ v: String, _ l: String, _ t: Tab) -> some View {
@@ -106,7 +109,7 @@ struct WorksView: View {
     }
 
     @ViewBuilder func content(_ all: [FavCore.WorkGroup]) -> some View {
-        switch tab {
+        switch query.isEmpty ? tab : .latest {
         case .forYou: ForYouList()
         case .fresh: FreshView(embedded: true)
         case .missed: MissedWorksView(embedded: true)
@@ -118,6 +121,11 @@ struct WorksView: View {
         default:
             List {
                 let l = items(all)
+                if l.isEmpty && !all.isEmpty {
+                    Text(query.isEmpty ? "ما فيه أعمال بهالقسم الحين" : "ما لقينا شي، جرّب اسم ثاني أو غيّر القسم").foregroundStyle(Theme.muted)
+                } else {
+                    Text("\(l.count) عمل").font(Theme.font(13, .semibold)).foregroundStyle(Theme.gold)
+                }
                 ForEach(l.prefix(limit)) { g in row(g) }
                 if l.count > limit {
                     Button { limit += 600 } label: {
