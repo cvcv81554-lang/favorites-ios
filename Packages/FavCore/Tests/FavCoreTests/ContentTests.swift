@@ -27,7 +27,11 @@ final class ContentTests: XCTestCase {
     func testCareerStatus() {
         let active = perf("1", works: [w("a", "2026-10-01"), w("b", "2025-01-01")])
         XCTAssertEqual(careerStatus(active, now: now), .active)
-        XCTAssertEqual(careerStatus(active, endYear: 2026, now: now).key, "stopped")
+        XCTAssertEqual(careerStatus(active, endYear: 2026, now: now).key, "active")
+        XCTAssertEqual(careerStatus(active, activeFlag: "no", endYear: 0, now: now).key, "active")
+        let recent = perf("recent", works: [w("a", "2026-10-01"), w("b", "2026-11-05")])
+        XCTAssertEqual(careerStatus(recent, activeFlag: "no", endYear: 2024, now: now).key, "active")
+        XCTAssertEqual(featuresOf(["career_start_year": 2021, "career_end_year": 0])["active"]?.str, "yes")
         XCTAssertEqual(careerStatus(active, activeFlag: "yes", endYear: 2025, now: now).key, "active")
         let quiet = perf("2", works: [w("a", "2025-06-01")])
         XCTAssertEqual(careerStatus(quiet, now: now).key, "quiet")

@@ -130,6 +130,7 @@ fun DiscoverScreen(nav: AppNav) {
             }.getOrDefault(false)
         }
     }
+    val other = remember(suggestions, young) { suggestions.filterNot { it in young } }
     var detail by remember(snap) { mutableStateOf<com.favlib.tv.data.Suggestion?>(null) }
     detail?.let { choice ->
         androidx.compose.ui.window.Dialog(onDismissRequest = { detail = null }) {
@@ -146,7 +147,8 @@ fun DiscoverScreen(nav: AppNav) {
     // First card of the first shelf gets the initial focus.
     val firstKey = d?.let {
         when {
-            suggestions.isNotEmpty() -> "pick:" + suggestions.first().id
+            other.isNotEmpty() -> "pick:" + other.first().id
+            young.isNotEmpty() -> "young:" + young.first().id
             it.longAgo.isNotEmpty() -> "la:${it.longAgo[0].p.id}"
             it.favUnseen.isNotEmpty() -> "fu:${it.favUnseen[0].key}"
             it.studios.isNotEmpty() -> "st:${it.studios[0].key}"
@@ -173,7 +175,7 @@ fun DiscoverScreen(nav: AppNav) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "title") { ScreenTitle("اكتشف", subtitle = if (suggestions.isEmpty()) "حدّث اكتشف بالجوال وزامن عشان توصلك الترشيحات" else "من ذوقك ومفضلاتك") }
-        if (d != null) for ((prefix, list) in listOf("pick:" to suggestions, "young:" to young)) {
+        if (d != null) for ((prefix, list) in listOf("pick:" to other, "young:" to young)) {
             if (list.isNotEmpty()) item(key = prefix) {
                 Shelf(if (prefix == "pick:") "مرشّحات لك" else "18–21 · ميلاد موثّق", list, { it.id }, subtitle = "اضغط لمعرفة السبب") { choice ->
                     val p = Performer(id = choice.id, name = choice.name, birth = choice.birth,

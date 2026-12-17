@@ -647,7 +647,6 @@ struct ReelPage: View {
     @State private var prog: Double = 0
     @State private var expanded = false
     /// نسبة عرض/ارتفاع الفيديو الفعلية (تُقرأ عند الجاهزية).
-    @State private var ratio: Double = 0
 
     var g: FavCore.WorkGroup { reel.g }
     var liked: Bool { model.reelSig.clips[g.key]?["l"] == 1 }
@@ -658,7 +657,7 @@ struct ReelPage: View {
             Color.black
             if !g.p.isEmpty { PhotoView(ref: g.p).blur(radius: 30).opacity(0.45) }
             if g.key.hasPrefix("emb:") { if active { EmbedWeb(url: reel.url).padding(.vertical, 90) } }
-            else if let player { PlayerLayerView(player: player, fill: fillScreen).allowsHitTesting(false) }
+            else if let player { PlayerLayerView(player: player, fill: false).allowsHitTesting(false) }
             else if failed.isEmpty {
                 ZStack {
                     if g.key.hasPrefix("soc:") && !g.p.isEmpty { PhotoView(ref: g.p, fit: true).allowsHitTesting(false) }   // الصورة فورًا بدل الانتظار
@@ -787,16 +786,9 @@ struct ReelPage: View {
             if active { activate() }
         }
     }
-    /// الفيديو الطولي (قريب من 9:16) يملأ الشاشة مثل تيك توك (قص بسيط من الجانبين) بدل أشرطة فوق وتحت؛ غير ذلك يُعرض كاملًا.
-    var fillScreen: Bool {
-        var r = ratio
-        if r == 0, let c = st.socialMeta[g.key], c.w > 0, c.h > 0 { r = Double(c.w) / Double(c.h) }
-        return r >= 0.45 && r <= 0.66
-    }
     func tick(_ t: CMTime, _ p: AVPlayer) {
         guard player === p else { return }
         if p.currentItem?.status == .failed { fail(p.currentItem?.error?.localizedDescription ?? "") }
-        if ratio == 0, let sz = p.currentItem?.presentationSize, sz.width > 0, sz.height > 0 { ratio = sz.width / sz.height }
         let total = reel.len > 0 ? Double(reel.len) : (p.currentItem?.duration.seconds ?? 0)
         if total.isFinite && total > 0 { prog = (t.seconds - Double(reel.start)) / total }
         if reel.len > 0 && t.seconds >= Double(reel.start + reel.len) { loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }

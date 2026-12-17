@@ -135,7 +135,7 @@ extension AppModel {
             seenKey.insert(k); added += 1
         }
         if added > 0 { try? store.setKV("news_log", .array(trimNewsLog(log).map { .object($0) })); tasteRevision += 1 }
-        try? store.setKV("press_at", .double(Date().timeIntervalSince1970))
+        if !items.isEmpty { try? store.setKV("press_at", .double(Date().timeIntervalSince1970)) }
         try? store.setKV("press_status", .string(failed.joined(separator: " · ")))
         return (added, failed.joined(separator: " · "))
     }
@@ -311,7 +311,7 @@ struct NewsView: View {
 /// فمن تكمل 22 تخرج تلقائيًا، والقائمة تتجدد مع كل تحديث للاكتشاف.
 struct YoungView: View {
     @Environment(AppModel.self) private var model
-    @State private var onlyMatch = true
+    @State private var onlyMatch = false
     @State private var tab = 0
 
     var body: some View {

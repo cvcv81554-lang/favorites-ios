@@ -224,7 +224,7 @@ public enum StashDB {
             for p in (list?.array ?? []).compactMap({ $0.object }) {
                 if let g = p["gender"]?.string, g != "FEMALE" { continue }
                 if !adultOk(["birth": p["birth_date"] ?? .null], now: now) { continue }   // بوابة +18 قبل أي استخدام
-                let id = p["id"]!.text
+                guard let id = p["id"]?.text, !id.isEmpty else { continue }
                 attrs[id] = p
                 if verifiedYoungAdult(p["birth_date"]?.text ?? "", now: now) != nil { byId[id, default: RecCand(id: id, name: p["name"]?.text ?? "")].lanes.insert("young") }
                 let old = byId[id]
@@ -240,12 +240,15 @@ public enum StashDB {
         // الحقول الكاملة قد يرفضها الخادم ⇒ نعود للأساسية
         do { _ = try await q("query{queryPerformers(input:{gender:FEMALE,per_page:1}){performers{\(fields)}}}") }
         catch let e as SourceError { if e.status == 401 || e.status == 403 { throw e }; fields = perfBasic }
-        for (i, s) in seeds.enumerated() {
-            progress?("تحليل مكتبتك… \(i + 1)/\(seeds.count)")
-            do { absorb(try await q("query($id:ID!){queryPerformers(input:{performed_with:$id,gender:FEMALE,sort:SHARED_SCENE_COUNT,direction:DESC,per_page:20}){performers{\(fields)}}}", ["id": .string(s.0)])["queryPerformers"]?["performers"], seed: s.0) }
-            catch let e as SourceError { if e.status == 401 || e.status == 403 { throw e } }
-            try? await Task.sleep(nanoseconds: 250_000_000)
+        let selectedFields = fields
+        progress?("أدور على اللي اشتغلوا مع مفضلاتك…")
+        let groups = await boundedMap(seeds, limit: 3) { seed -> (String, JSONValue?) in
+            guard !Task.isCancelled else { return (seed.0, nil) }
+            let response = try? await q("query($id:ID!){queryPerformers(input:{performed_with:$id,gender:FEMALE,sort:SHARED_SCENE_COUNT,direction:DESC,per_page:20}){performers{\(selectedFields)}}}", ["id": .string(seed.0)])
+            return (seed.0, response?["queryPerformers"]?["performers"])
         }
+        try Task.checkCancellation()
+        for (id, list) in groups { absorb(list, seed: id) }
         progress?("وجوه جديدة…")
         for page in 1...2 {
             if let d = try? await q("query($p:Int!){queryPerformers(input:{gender:FEMALE,sort:DEBUT,direction:DESC,page:$p,per_page:40}){performers{\(fields)}}}", ["p": .int(Int64(page))]) { absorb(d["queryPerformers"]?["performers"], lane: "debut") }
@@ -260,7 +263,7 @@ public enum StashDB {
             let l = d["queryPerformers"]?["performers"]; absorb(l, lane: "young"); gotYoung = true
             if (l?.array?.count ?? 0) < 40 { break }
         }
-        if !gotYoung, let d = try? await q("query{queryPerformers(input:{gender:FEMALE,sort:BIRTHDATE,direction:DESC,per_page:60}){performers{\(fields)}}}") {
+        if (!gotYoung || !byId.values.contains(where: { $0.young18to21 })), let d = try? await q("query{queryPerformers(input:{gender:FEMALE,sort:BIRTHDATE,direction:DESC,per_page:60}){performers{\(fields)}}}") {
             absorb(d["queryPerformers"]?["performers"], lane: "young")
         }
         for c in countries.prefix(2) {
@@ -637,15 +640,20 @@ public func seedWeight(_ p: Performer) -> Double { p.rating / 5 + (p.fav ? 0.6 :
 
 /// يرتّب المرشحات ويكتب أسبابًا مفهومة. [lib] مكتبتك (بعد البوابة)، [hidden] من أخفيتها.
 public func rankRecs(_ pool: [RecCand], _ lib: [Performer], hidden: Set<String> = []) -> [RecCand] {
-    let inLib = Set(lib.flatMap(\.stashIds)), names = Set(lib.map { norm($0.name) })
+    let inLib = Set(lib.flatMap(\.stashIds) + lib.flatMap(\.pdbIds).map { "tp:" + $0 })
+    let names = Set(lib.map { norm($0.name) })
+    let muted = Set(pool.filter { hidden.contains($0.id) }.map { norm($0.name) + "|" + $0.birth })
+    let eligible = lib.filter { !$0.isMinor && ($0.fav || $0.rating >= 4) }
+    let taste = eligible.isEmpty ? lib.filter { !$0.isMinor && ($0.rating == 0 || $0.rating >= 3) } : eligible
     var seedW: [String: Double] = [:], seedName: [String: String] = [:]
-    for p in lib { for s in p.stashIds { seedW[s] = seedWeight(p); seedName[s] = p.name } }
-    var cc: [String: Int] = [:]; for p in lib where !p.country.isEmpty { cc[p.country.uppercased(), default: 0] += 1 }
+    for p in taste { for s in p.stashIds + [p.id] { seedW[s] = seedWeight(p); seedName[s] = p.name } }
+    var cc: [String: Int] = [:]; for p in taste where !p.country.isEmpty { cc[p.country.uppercased(), default: 0] += 1 }
     let ccTotal = max(1, cc.values.reduce(0, +))
-    let ages = lib.compactMap(\.age).sorted(); let medAge = ages.isEmpty ? nil : ages[ages.count / 2]
+    let ages = taste.compactMap(\.age).sorted(); let medAge = ages.isEmpty ? nil : ages[ages.count / 2]
     var out: [RecCand] = []
     for var c in pool {
-        if !c.adult || inLib.contains(c.id) || names.contains(norm(c.name)) || hidden.contains(c.id) { continue }
+        if !c.adult || c.country.uppercased() == "JP" || norm(c.name).isEmpty || inLib.contains(c.id) ||
+            names.contains(norm(c.name)) || hidden.contains(c.id) || muted.contains(norm(c.name) + "|" + c.birth) { continue }
         let ws = c.withSeeds.filter { seedW[$0] != nil }.sorted { seedW[$0]! > seedW[$1]! }
         let co = ws.reduce(0) { $0 + seedW[$1]! }
         let ccShare = c.country.isEmpty ? 0 : Double(cc[c.country.uppercased()] ?? 0) / Double(ccTotal)
@@ -660,7 +668,9 @@ public func rankRecs(_ pool: [RecCand], _ lib: [Performer], hidden: Set<String> 
         c.reasons = r
         out.append(c)
     }
-    return out.sorted { $0.score > $1.score }
+    var seen = Set<String>()
+    return out.sorted { $0.score == $1.score ? $0.id < $1.id : $0.score > $1.score }
+        .filter { seen.insert(norm($0.name) + "|" + $0.birth).inserted }
 }
 
 /// اختيار ثابت طوال اليوم، بحد للبلد الواحد كي يتنوّع.

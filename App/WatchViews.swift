@@ -1521,6 +1521,7 @@ private struct SiteLookup: View {
     @State private var attempt = 0
     @State private var busy = false
     @State private var results: [Answer] = []
+    @State private var invalidTitle = false
     struct Answer: Sendable {
         let site: String
         let urls: [URL]?
@@ -1530,6 +1531,7 @@ private struct SiteLookup: View {
             Button { attempt += 1 } label: {
                 Label(busy ? "أدوّر لك…" : "دوّر بالعنوان في ٣ مواقع", systemImage: "magnifyingglass")
             }.disabled(busy)
+            if invalidTitle { Text("العنوان ما يصلح للبحث، جرّب روابط الإضافات").foregroundStyle(Theme.muted) }
             ForEach(results, id: \.site) { answer in
                 if let urls = answer.urls {
                     if urls.isEmpty { Text("\(answer.site) · ما لقيت تطابق كافي").foregroundStyle(Theme.muted) }
@@ -1544,13 +1546,14 @@ private struct SiteLookup: View {
             busy = true
             defer { busy = false }
             let query = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !query.isEmpty, !query.contains("://"), !query.contains("@"), query.count <= 160 else { return }
+            invalidTitle = query.isEmpty || query.contains("://") || query.contains("@") || query.count > 160
+            guard !invalidTitle else { return }
             let names = people
             results = []
             let answers = await boundedMap(["Pornhub", "RedTube", "Eporner"], limit: 3) { site in
                 await Self.find(site, query, names)
             }
-            if !Task.isCancelled { results = answers }
+            if !Task.isCancelled { results = answers.sorted { ($0.urls?.count ?? -1) > ($1.urls?.count ?? -1) } }
         }
     }
     nonisolated static func find(_ site: String, _ query: String, _ names: [String]) async -> Answer {

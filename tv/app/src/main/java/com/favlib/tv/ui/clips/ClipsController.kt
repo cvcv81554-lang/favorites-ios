@@ -391,8 +391,10 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            if (valid() && videoSize.width > 0 && videoSize.height > 0)
-                aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+            if (!valid() || videoSize.width <= 0 || videoSize.height <= 0) return
+            val pixelRatio = videoSize.pixelWidthHeightRatio.takeIf { it.isFinite() && it > 0f } ?: 1f
+            val raw = videoSize.width.toFloat() * pixelRatio / videoSize.height
+            aspect = if (videoSize.unappliedRotationDegrees % 180 != 0) 1f / raw else raw
         }
 
         override fun onRenderedFirstFrame() {

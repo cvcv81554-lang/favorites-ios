@@ -66,15 +66,16 @@ public func careerStatus(_ p: Performer, activeFlag: String? = nil, endYear: Int
     let t = today(now)
     let days = careerDays(p)
     let cy = gregorian.component(.year, from: now)
-    // Release dates alone cannot establish that an explicitly retired performer returned.
     let flag = activeFlag?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-    if ["no", "retired", "inactive", "false"].contains(flag) { return .stopped(lastDay: days.last) }
-    guard let last = days.last else { return (endYear.map { (1900...cy).contains($0) } ?? false) && !["yes", "true", "active"].contains(flag) ? .stopped(lastDay: nil) : .unknown }
-    let recent = days.filter { $0 >= t - 365 }
-    // New releases may be reissues. Only explicit activity overrides a documented end year.
-    if let e = endYear, (1900...cy).contains(e), !["yes", "true", "active"].contains(flag) {
-        let real = days.last { $0 <= (dayNum(String(format: "%04d-12-31", e)) ?? last) } ?? last
-        return .stopped(lastDay: real)
+    let active = ["yes", "active", "true"].contains(flag)
+    let ended = !active && (endYear.map { (1900..<cy).contains($0) } ?? false)
+    // Older caches infer "no" even for an empty end year. Recent work takes precedence over that hint.
+    let negative = ["no", "retired", "inactive", "false"].contains(flag)
+    guard let last = days.last else { return ended ? .stopped(lastDay: nil) : .unknown }
+    let recent = days.filter { $0 >= t - 365 && $0 <= t + 90 }
+    let multipleDates = Set(recent).count >= 2
+    if ended && !multipleDates {
+        return .stopped(lastDay: last)
     }
     if !recent.isEmpty {
         let firstRecentIdx = days.firstIndex { $0 >= t - 548 } ?? days.count - recent.count
@@ -83,15 +84,15 @@ public func careerStatus(_ p: Performer, activeFlag: String? = nil, endYear: Int
         let recent18 = days.count - firstRecentIdx
         if gap >= 730 {
             // عودة بعد غياب: نصدقها بعملين حديثين أو بتأكيد المصدر؛ وإلا فالعمل الوحيد غالبًا إعادة نشر
-            if recent18 >= 2 || activeFlag == "yes" { return .returned(gapDays: gap, backDay: days[firstRecentIdx]) }
+            if (recent18 >= 2 && multipleDates) || active { return .returned(gapDays: gap, backDay: days[firstRecentIdx]) }
             return before.map { $0 < t - 730 ? .stopped(lastDay: $0) : .quiet(lastDay: $0) } ?? .unknown
         }
         // نشطة: عملان في آخر سنة، أو عمل حديث وقبله عمل خلال سنتين (مسيرة متصلة)
-        if recent.count >= 2 || before.map({ days[firstRecentIdx] - $0 < 730 }) == true || activeFlag == "yes" { return .active }
+        if multipleDates || before.map({ days[firstRecentIdx] - $0 < 730 }) == true || active { return .active }
         // عمل واحد حديث بلا أي عمل قبله: بداية مسيرة
         return before == nil ? .active : .quiet(lastDay: last)
     }
-    if activeFlag == "no" || last < t - 730 { return .stopped(lastDay: last) }
+    if last < t - 730 || (negative && last < t - 365) { return .stopped(lastDay: last) }
     return .quiet(lastDay: last)
 }
 
