@@ -9,7 +9,7 @@ final class WorksBrowseTests: XCTestCase {
         return c.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 12))!
     }()
 
-    func library() -> [WorkGroup] {
+    func library() -> [FavCore.WorkGroup] {
         let fav = Performer(["id": "fav", "name": "Anna Fav", "fav": true, "works": [
             ["t": "Beach Day", "s": "Studio X", "d": "2026-06-08", "du": 30, "tg": ["Outdoor"], "is": "1"],
             ["t": "Night Out", "s": "Studio Y", "d": "2026-06-01", "du": 50, "w": 1, "wd": "2026-06-02", "r": 5, "is": "2"],
@@ -22,7 +22,7 @@ final class WorksBrowseTests: XCTestCase {
         return groupWorks([fav, other])
     }
 
-    func titles(_ l: [WorkGroup]) -> [String] { l.map(\.t) }
+    func titles(_ l: [FavCore.WorkGroup]) -> [String] { l.map(\.t) }
 
     func testShelvesAndCounts() {
         let b = WorkBrowser(library(), now: now)

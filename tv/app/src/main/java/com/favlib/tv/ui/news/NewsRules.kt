@@ -232,7 +232,7 @@ object NewsRules {
         performers: List<Performer>, checked: Map<String, Long>, now: Long = System.currentTimeMillis(),
         everyMs: Long = 12 * 3_600_000L, max: Int = 8,
     ): List<Performer> = performers
-        .filter { followed(it) && googleNewsUrl(it) != null && now - (checked[it.id] ?: 0L) >= everyMs }
+        .filter { p -> followed(p) && googleNewsUrl(p) != null && (checked[p.id]?.let { now - it >= everyMs } ?: true) }
         .sortedWith(compareBy<Performer> { checked[it.id] ?: 0L }.thenByDescending { it.rating })
         .take(max)
 
