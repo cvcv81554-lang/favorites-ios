@@ -6,6 +6,8 @@ import com.favlib.tv.watch.AddonClient
 import com.favlib.tv.watch.fetchText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,14 +150,21 @@ object Sites {
         val text = q.text()
         if (text.isBlank()) return@coroutineScope emptyList()
         val defs = all.filter { it.id in _enabled.value && (only == null || it.id in only) }
+        val slots = Semaphore(4)
+        val alternate = q.title.trim().take(120)
         defs.map { def ->
             async(Dispatchers.IO) {
-                val hits = withTimeoutOrNull(12_000) { runCatching { search(def, text) }.getOrElse { e ->
+                val hits = slots.withPermit { withTimeoutOrNull(12_000) { try {
+                    val initial = search(def, text)
+                    if (initial.isEmpty() && alternate.length >= 6 && alternate != text) search(def, alternate)
+                    else initial
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) {
                     Log.w(TAG, "search failed site=${def.id} cause=${e.javaClass.simpleName}")
                     emptyList()
-                } } ?: emptyList()
+                } } ?: emptyList() }
                 withContext(Dispatchers.Main) { onSite(def.id, hits.size) }
-                hits
+                hits.take(40)
             }
         }.awaitAll().flatten()
             .filterNot { Match.isExcluded(it.title) }

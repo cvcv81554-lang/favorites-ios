@@ -141,7 +141,7 @@ fun sortedByDate(l: List<WatchItem>): List<WatchItem> =
 object WatchFeed {
     private const val FEED_TTL = 20 * 60_000L
     private const val SEARCH_TTL = 30 * 60_000L
-    private const val STREAM_TTL = 20 * 60_000L
+    private const val STREAM_TTL = 5 * 60_000L
     /** A partial stream list (fetch cut short) is reused this long, while a new fetch completes it. */
     private const val PARTIAL_TTL = 90_000L
 
@@ -269,7 +269,7 @@ object WatchFeed {
                 val jobs = ArrayList<Pair<String, String>>()
                 for (e in enabled) {
                     val m = Addons.manifest(e.url) ?: continue
-                    for (c in m.catalogs.filter { !it.searchRequired }.take(3)) jobs.add(Pair(e.url, addonCatalogURL(addonBase(e.url), c)))
+                    for (c in m.catalogs.filter { !it.searchRequired }.take(12)) jobs.add(Pair(e.url, addonCatalogURL(addonBase(e.url), c)))
                 }
                 val res = boundedMap(jobs.take(48), 6) { AddonClient.timedMetas(it.first, it.second) }
                 for (r in res) AddonHealth.record(r.addon, r.ok, r.ms)
@@ -292,21 +292,29 @@ object WatchFeed {
 
     /** Raw search in every add-on catalog that supports search (cached 30 min). */
     suspend fun searchMetas(q: String): List<AddonMeta> = withContext(cpu) {
-        val k = norm(q)
-        if (k.isEmpty()) return@withContext emptyList()
-        searches[k]?.let { if (now() - it.first < SEARCH_TTL) return@withContext it.second }
         val enabled = Addons.enabled()
+        val term = norm(q)
+        if (term.isEmpty()) return@withContext emptyList()
+        val k = term + "|" + enabled.map { it.url }.hashCode()
+        searches[k]?.let { if (now() - it.first < SEARCH_TTL) return@withContext it.second }
         if (enabled.isEmpty()) return@withContext emptyList()
         Addons.refresh(enabled)
-        val jobs = ArrayList<Pair<String, String>>()
+        val jobs = ArrayList<Pair<String, AddonCatalog>>()
         for (e in enabled) {
             val m = Addons.manifest(e.url) ?: continue
-            for (c in m.catalogs) if (c.searchable) jobs.add(Pair(e.url, addonCatalogURL(addonBase(e.url), c, search = q.trim())))
+            for (c in m.catalogs) if (c.searchable) jobs.add(e.url to c)
         }
-        val res = boundedMap(jobs.take(40), 6) { AddonClient.timedMetas(it.first, it.second) }
+        val res = boundedMap(jobs.take(48), 6) { (url, catalog) ->
+            val base = addonBase(url)
+            val first = AddonClient.timedMetas(url, addonCatalogURL(base, catalog, search = q.trim()))
+            if (!first.ok || !catalog.supportsSkip || first.metas.size < 20) first else {
+                val next = AddonClient.timedMetas(url, addonCatalogURL(base, catalog, search = q.trim(), skip = first.metas.size))
+                AddonClient.Timed(url, true, first.ms + next.ms, (first.metas + next.metas).distinctBy { it.id })
+            }
+        }
         for (r in res) AddonHealth.record(r.addon, r.ok, r.ms)
         val all = res.flatMap { it.metas }
-        if (res.any { it.ok }) {
+        if (all.isNotEmpty()) {
             prune(searches, SEARCH_TTL, MAX_SEARCHES)
             searches[k] = Pair(now(), all)
         }

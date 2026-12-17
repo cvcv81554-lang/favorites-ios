@@ -518,11 +518,11 @@ public func samePerson(_ a: Candidate, _ b: Candidate) -> Bool {
     let na = namesOf(a.name, a.aliases), nb = namesOf(b.name, b.aliases)
     if na.isDisjoint(with: nb) { return false }
     let fa = fullDate(a.birth), fb = fullDate(b.birth)
-    if !fa.isEmpty && !fb.isEmpty { return fa == fb }
+    if !fa.isEmpty && !fb.isEmpty { return fa == fb && a.adult && b.adult }
     let ya = matches(a.birth, #"^\d{4}"#) ? String(a.birth.prefix(4)) : "", yb = matches(b.birth, #"^\d{4}"#) ? String(b.birth.prefix(4)) : ""
     let ca = a.country.trimmingCharacters(in: .whitespaces).uppercased(), cb = b.country.trimmingCharacters(in: .whitespaces).uppercased()
     let countryOk = ca.isEmpty || cb.isEmpty || ca == cb || ca.count != cb.count
-    if !ya.isEmpty && !yb.isEmpty && ya != yb { return false }
+    guard !ya.isEmpty, ya == yb, a.adult, b.adult else { return false }
     if !countryOk { return false }
     if norm(a.name) == norm(b.name) { return true }
     func distinctive(_ n: String) -> Bool { n.split(separator: " ").count >= 2 }
@@ -562,6 +562,11 @@ public func fetchBoth(stashIds sIds: [String], pdbIds tIds: [String], maxPages: 
     let births = sp.values.map { $0["birth_date"]?.text ?? "" } + tp.values.map { $0["extras"]?["birthday"]?.text ?? "" }
     // البوابة: أي سجل يقول أقل من 18 أو تاريخ غير صالح ⇒ رفض كامل قبل أي صورة أو عمل
     if births.filter({ !$0.isEmpty }).contains(where: { !adultOk(["birth": .string($0)]) }) { out.minor = true; return out }
+    let confirmed = Set(births.map { fullDate($0) }.filter { !$0.isEmpty })
+    if confirmed.count > 1 || Set(births.filter { !$0.isEmpty }.map { String($0.prefix(4)) }).count > 1 {
+        out.errors.append("تواريخ الميلاد متعارضة بين المصادر، تأكد من الربط")
+        return out
+    }
     let sMain = sIds.first.flatMap { sp[$0] } ?? sp.values.first, tMain = tIds.first.flatMap { tp[$0] } ?? tp.values.first
     if let b = births.first(where: { !$0.isEmpty }) { out.info["birth"] = .string(b) }
     let country = ([sMain?["country"]] + sp.values.map { $0["country"] } + [tMain?["extras"]?["nationality"], tMain?["extras"]?["birthplace_code"]]).compactMap { $0?.text }.first { !$0.isEmpty }

@@ -928,6 +928,7 @@ struct WatchItemView: View {
                 moments
                 missingCast
                 if !desc.isEmpty { Text(desc).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(8).padding(.horizontal, 16) }
+                sourceOptions.padding(.horizontal, 16)
                 streamsSection.padding(.horizontal, 16)
             }.padding(.bottom, 30)
         }
@@ -942,6 +943,35 @@ struct WatchItemView: View {
             if p.native { FullVideoView(url: p.url, title: p.title) } else { PlayerView(play: p) }
         }
         .task { await load() }
+    }
+
+    @ViewBuilder private var sourceOptions: some View {
+        HStack {
+            Button {
+                streams = nil
+                Task { streams = await WatchFeed.shared.streams(item, store, force: true) }
+            } label: {
+                Label("جدّد الروابط", systemImage: "arrow.clockwise")
+            }.disabled(streams == nil)
+            Spacer()
+            if !item.performerIds.isEmpty && item.performerIds.allSatisfy({ model.performer($0)?.isMinor == false }) {
+                Menu {
+                    ForEach(["Pornhub", "RedTube", "YouPorn"], id: \.self) { name in
+                        if let url = siteSearch(name) { Link("ابحث في \(name)", destination: url) }
+                    }
+                } label: { Label("من المواقع", systemImage: "safari") }
+            }
+        }.font(Theme.font(14, .semibold)).foregroundStyle(Theme.gold)
+    }
+
+    private func siteSearch(_ name: String) -> URL? {
+        let base = name == "Pornhub" ? "https://www.pornhub.com/video/search" :
+            (name == "RedTube" ? "https://www.redtube.com/" : "https://www.youporn.com/search/")
+        var u = URLComponents(string: base)
+        let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, !title.contains("://") else { return nil }
+        u?.queryItems = [URLQueryItem(name: name == "YouPorn" ? "query" : "search", value: String(title.prefix(120)))]
+        return u?.url
     }
 
     func hero(_ g: FavCore.WorkGroup?) -> some View {

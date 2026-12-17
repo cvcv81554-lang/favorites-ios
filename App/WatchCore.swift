@@ -553,7 +553,7 @@ extension WatchFix {
         var jobs: [(String, String)] = []
         for e in store.enabled {
             guard let m = store.manifests[e.id] else { continue }
-            for c in m.catalogs.filter({ !$0.searchRequired }).prefix(3) { jobs.append((e.id, addonCatalogURL(e.base, c))) }
+            for c in m.catalogs.filter({ !$0.searchRequired }).prefix(12) { jobs.append((e.id, addonCatalogURL(e.base, c))) }
         }
         let res = await boundedMap(Array(jobs.prefix(48)), limit: 6) { j in await AddonClient.timedMetas(j.0, j.1) }
         AddonHealth.shared.record(res.map { ($0.addon, $0.ok, $0.ms) })
@@ -566,24 +566,34 @@ extension WatchFix {
 
     /// بحث في كل الإضافات التي تدعم البحث (ذاكرة 30 دقيقة).
     func search(_ q: String, _ store: AddonStore) async -> [AddonMeta] {
-        let k = norm(q)
+        let k = norm(q) + "|" + store.enabled.map { $0.id }.joined(separator: "|")
         if let hit = searches[k], Date().timeIntervalSince(hit.0) < 1800 { return hit.1 }
         await store.refresh()
-        var jobs: [(String, String)] = []
+        var jobs: [(String, String, AddonCatalog)] = []
         for e in store.enabled { guard let m = store.manifests[e.id] else { continue }
-            for c in m.catalogs where c.searchable { jobs.append((e.id, addonCatalogURL(e.base, c, search: q))) }
+            for c in m.catalogs where c.searchable { jobs.append((e.id, e.base, c)) }
         }
-        let res = await boundedMap(Array(jobs.prefix(40)), limit: 6) { j in await AddonClient.timedMetas(j.0, j.1) }
+        let res = await boundedMap(Array(jobs.prefix(48)), limit: 6) { j in
+            let first = await AddonClient.timedMetas(j.0, addonCatalogURL(j.1, j.2, search: q))
+            guard first.ok, j.2.supportsSkip, first.metas.count >= 20, !Task.isCancelled else { return first }
+            let second = await AddonClient.timedMetas(j.0, addonCatalogURL(j.1, j.2, search: q, skip: first.metas.count))
+            let known = Set(first.metas.map(\.id))
+            return AddonClient.Timed(addon: first.addon, ok: true, ms: first.ms + second.ms,
+                                     metas: first.metas + second.metas.filter { !known.contains($0.id) })
+        }
         AddonHealth.shared.record(res.map { ($0.addon, $0.ok, $0.ms) })
         let all = res.flatMap(\.metas)
-        searches[k] = (Date(), all)
+        if !all.isEmpty && !Task.isCancelled {
+            if searches.count >= 24, let oldest = searches.min(by: { $0.value.0 < $1.value.0 }) { searches.removeValue(forKey: oldest.key) }
+            searches[k] = (Date(), all)
+        }
         return all
     }
 
     /// روابط عمل من كل مصادره (ذاكرة 20 دقيقة)، مرتبة حسب تفضيلاتك.
     /// مثل Nuvio: تظهر أول بأول ([partial])، وما ننتظر إضافة بطيئة أكثر من 12 ثانية.
     func streams(_ item: WatchItem, _ store: AddonStore, force: Bool = false, partial: (([AddonStream]) -> Void)? = nil) async -> [AddonStream] {
-        if !force, let hit = streamCache[item.key], Date().timeIntervalSince(hit.0) < 1200 { return order(hit.1) }
+        if !force, let hit = streamCache[item.key], Date().timeIntervalSince(hit.0) < 300 { return order(hit.1) }
         await store.refresh()
         var jobs: [(String, String)] = []
         for m in item.metas {
@@ -591,6 +601,8 @@ extension WatchFix {
                 jobs.append((e.id, addonStreamURL(e.base, type: m.type, id: m.id)))
             }
         }
+        var endpoints = Set<String>()
+        jobs = jobs.filter { endpoints.insert($0.1).inserted }
         var all: [AddonStream] = []
         var seen = Set<String>()
         await withTaskGroup(of: [AddonStream]?.self) { g in

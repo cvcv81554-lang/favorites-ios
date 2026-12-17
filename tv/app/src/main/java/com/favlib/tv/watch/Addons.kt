@@ -86,6 +86,7 @@ data class AddonCatalog(
     val searchable: Boolean,
     val searchRequired: Boolean,
     val genres: List<String>,
+    val supportsSkip: Boolean = false,
 )
 
 class AddonManifest(
@@ -138,6 +139,7 @@ class AddonManifest(
                     searchable = search != null || legacy,
                     searchRequired = search?.get("isRequired").bool() == true || req.contains("search"),
                     genres = genres,
+                    supportsSkip = extras.any { it["name"].text() == "skip" } || co["extraSupported"].strings().contains("skip"),
                 )
             }
             return AddonManifest(
