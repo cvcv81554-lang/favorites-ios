@@ -1,174 +1,340 @@
 package com.favlib.tv.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MovieFilter
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.favlib.tv.data.Work
+import androidx.compose.ui.window.Dialog
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import com.favlib.tv.ui.AppNav
-import com.favlib.tv.ui.WorksTab
+import com.favlib.tv.ui.WorkBrowser
+import com.favlib.tv.ui.WorkFilter
+import com.favlib.tv.ui.WorkGrouping
+import com.favlib.tv.ui.WorkLength
+import com.favlib.tv.ui.WorkShelf
+import com.favlib.tv.ui.WorkSort
+import com.favlib.tv.ui.clipSections
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
+import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.ScreenTitle
+import com.favlib.tv.ui.components.SearchPad
 import com.favlib.tv.ui.components.WorkCard
 import com.favlib.tv.ui.components.enterAt
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
+import com.favlib.tv.ui.theme.Fav
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private class WorksData(val today: String, val tabs: List<List<Work>>)
-
-private val tabNames = listOf(
-    WorksTab.NEW to "الأحدث",
-    WorksTab.QUEUE to "للمشاهدة",
-    WorksTab.UPCOMING to "القادمة",
-    WorksTab.SEEN to "شفتها",
-    WorksTab.TOP to "الأعلى تقييمًا",
-    5 to "ما شفتها",
-    6 to "المفضّلة",
-    7 to "بانتظار تقييمي",
-)
 
 private const val PAGE = 60
 
+/** One option of a pick dialog. */
+private class Choice(val id: String, val label: String)
+
+/**
+ * «الأعمال»: shelves (new, unseen, new from my favourites, upcoming with countdown, queue, top, seen…), filters by
+ * performer / studio / tag / length, sort, grouping by week or month, and an on-screen search. Everything is computed
+ * off the main thread from one index per library snapshot ([WorkBrowser]); the grid is paged for a 2 GB TV.
+ */
 @Composable
 fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     val snap by rememberSnapshot()
-    var tab by rememberSaveable { mutableIntStateOf(if (initialTab in tabNames.indices) initialTab else WorksTab.NEW) }
-    // All lists in one background pass, so switching tabs is instant.
-    val data by rememberDerived(snap) { x ->
-        val all = x.snap.works
-        WorksData(
-            today = x.today,
-            tabs = listOf(
-                all.filter { x.released(it) }.sortedByDescending { it.date },
-                all.filter { it.q && !it.seen }.sortedByDescending { it.date },
-                all.filter { x.upcoming(it) }.sortedBy { it.date.ifEmpty { "9999" } },
-                all.filter { it.seen }.sortedByDescending { it.wd.ifEmpty { it.date } },
-                all.filter { it.r > 0 }.sortedWith(compareByDescending<Work> { it.r }.thenByDescending { it.date }),
-                all.filter { !it.seen && x.released(it) }.sortedByDescending { it.date },
-                all.filter { it.fav }.sortedByDescending { it.date },
-                all.filter { it.seen && it.r == 0 }.sortedByDescending { it.wd.ifEmpty { it.date } },
-            ),
-        )
+    val prefs = LocalContext.current.getSharedPreferences("display_options", 0)
+    var shelfName by rememberSaveable {
+        mutableStateOf((WorkShelf.fromTab(initialTab) ?: WorkShelf.LATEST).name)
     }
-    // Paging: the grid is lazy anyway; the limit keeps the item list itself small on a weak TV.
-    var limit by rememberSaveable(tab) { mutableIntStateOf(PAGE) }
+    val shelf = WorkShelf.entries.firstOrNull { it.name == shelfName } ?: WorkShelf.LATEST
+    var sortIx by rememberSaveable { mutableIntStateOf(prefs.getInt("works_order", 0).coerceIn(0, WorkSort.entries.size - 1)) }
+    var groupIx by rememberSaveable { mutableIntStateOf(prefs.getInt("works_group", 0).coerceIn(0, WorkGrouping.entries.size - 1)) }
+    var lengthIx by rememberSaveable { mutableIntStateOf(0) }
+    var studio by rememberSaveable { mutableStateOf("") }
+    var studioLabel by rememberSaveable { mutableStateOf("") }
+    var performerId by rememberSaveable { mutableStateOf("") }
+    var performerLabel by rememberSaveable { mutableStateOf("") }
+    var tag by rememberSaveable { mutableStateOf("") }
+    var tagLabel by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<String?>(null) }
+
+    val f = WorkFilter(
+        shelf = shelf, query = query, studio = studio, performerId = performerId, tag = tag,
+        length = WorkLength.entries[lengthIx], sort = WorkSort.entries[sortIx], grouping = WorkGrouping.entries[groupIx],
+    )
+    val browser by rememberDerived(snap) { x -> WorkBrowser.of(x) }
+    val b = browser
+    val result by rememberDerived(snap, b, f) { b?.run(f) }
+    val r = result
+
+    var limit by rememberSaveable(f) { mutableIntStateOf(PAGE) }
     val mem = rememberFocusMemory()
     val tabFocus = remember { FocusRequester() }
+    val searchChip = remember { FocusRequester() }
+    val padFocus = remember { FocusRequester() }
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    val d = data
-    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("display_options", 0)
-    var sort by rememberSaveable { mutableIntStateOf(prefs.getInt("works_order", 0).coerceIn(0, 3)) }
-    val order = listOf("ترتيب القسم", "الأعلى تقييم", "الأقصر أول", "الأطول أول")
-    val sorted by rememberDerived(snap, d, tab, sort) {
-        val base = d?.tabs?.getOrNull(tab).orEmpty()
-        when (sort) {
-            1 -> base.sortedByDescending { it.r }
-            2 -> base.sortedBy { if (it.du > 0) it.du else Int.MAX_VALUE }
-            3 -> base.sortedByDescending { it.du }
-            else -> base
-        }
-    }
-    val list = sorted.orEmpty()
-    InitialFocus(mem, tabFocus, ready = d != null && sorted != null)
+    InitialFocus(mem, tabFocus, ready = r != null)
 
-    LaunchedEffect(tab, list.size) {
+    fun toTop() { scope.launch { grid.scrollToItem(0) } }
+    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; query = "" }
+
+    BackHandler(enabled = searching) {
+        searching = false
+        scope.launch { withFrameNanos { }; searchChip.tryFocus() }
+    }
+
+    // Grows the page near the end of the grid (headers included in the count — close enough).
+    LaunchedEffect(f, r?.items?.size) {
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-            .collect { last -> if (last >= limit - 12 && limit < list.size) limit += PAGE }
+            .collect { last -> if (last >= grid.layoutInfo.totalItemsCount - 12 && limit < (r?.items?.size ?: 0)) limit += PAGE }
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FavChip(order[sort], sort != 0, onClick = {
-                sort = (sort + 1) % order.size
-                prefs.edit().putInt("works_order", sort).apply()
-                scope.launch { grid.scrollToItem(0) }
-            }, modifier = Modifier.padding(start = Dims.padH))
-            ScreenTitle("الأعمال", subtitle = d?.let { Fmt.works(list.size) })
+        val sub = r?.let {
+            val h = it.minutes / 60
+            Fmt.works(it.items.size) + if (h > 0) " · $h ساعة" else ""
         }
-        for (group in tabNames.chunked(4)) Row(
-            Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp)
-                .then(if (group.any { it.first == tab }) Modifier.enterAt(tabFocus) else Modifier),
+        ScreenTitle("الأعمال", subtitle = sub)
+        // shelves (OK switches, like the Library chips: selected = wine, focused = gold)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState())
+                .padding(horizontal = Dims.padH).enterAt(tabFocus),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            for ((id, label) in group) {
-                // Switches on OK, like the Library chips (selected = wine, focused = gold).
+            for (s in WorkShelf.entries) {
+                val n = b?.counts?.get(s) ?: 0
                 FavChip(
-                    if (d == null) label else "$label (${d.tabs[id].size})", tab == id,
-                    onClick = {
-                        if (tab != id) {
-                            tab = id
-                            scope.launch { grid.scrollToItem(0) }
-                        }
-                    },
-                    modifier = if (tab == id) Modifier.focusRequester(tabFocus) else Modifier,
+                    if (n > 0) "${s.title} ($n)" else s.title, shelf == s,
+                    onClick = { if (shelf != s) { shelfName = s.name; toTop() } },
+                    modifier = (if (shelf == s) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "shelf:${s.name}"),
                 )
             }
         }
-        Box(Modifier.fillMaxSize().padding(top = 14.dp)) {
-            when {
-                d == null -> Unit
-                list.isEmpty() -> WorksEmpty(tab, Modifier.align(Alignment.Center)) { tab = WorksTab.NEW }
-                else -> LazyVerticalGrid(
-                    columns = GridCells.FixedSize(Dims.workW),
-                    state = grid,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 6.dp, bottom = 40.dp),
-                    horizontalArrangement = Arrangement.spacedBy(Dims.gap),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    items(list.take(limit), key = { it.key }) { w ->
-                        WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "$tab:${w.key}"), today = d.today)
+        // filters
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()).padding(horizontal = Dims.padH),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FavChip(
+                if (query.isEmpty()) "بحث" else "بحث: $query", searching || query.isNotEmpty(),
+                onClick = {
+                    searching = !searching
+                    if (searching) scope.launch { withFrameNanos { }; padFocus.tryFocus() }
+                },
+                modifier = Modifier.focusRequester(searchChip), icon = Icons.Filled.Search,
+            )
+            FavChip(performerLabel.ifEmpty { "الممثلة" }, performerId.isNotEmpty(), onClick = { picking = "performer" }, icon = Icons.Filled.Person)
+            FavChip(studioLabel.ifEmpty { "الاستوديو" }, studio.isNotEmpty(), onClick = { picking = "studio" }, icon = Icons.Filled.MovieFilter)
+            FavChip(if (tag.isEmpty()) "الوسم" else "#$tagLabel", tag.isNotEmpty(), onClick = { picking = "tag" }, icon = Icons.Filled.Tag)
+            FavChip(
+                WorkLength.entries[lengthIx].let { if (it == WorkLength.ANY) "المدة" else it.title }, lengthIx != 0,
+                onClick = { lengthIx = (lengthIx + 1) % WorkLength.entries.size; toTop() }, icon = Icons.Filled.Schedule,
+            )
+            FavChip(WorkSort.entries[sortIx].title, sortIx != 0, onClick = { picking = "sort" }, icon = Icons.AutoMirrored.Filled.Sort)
+            if (f.canGroup) {
+                FavChip(
+                    WorkGrouping.entries[groupIx].let { if (it == WorkGrouping.NONE) "تجميع" else it.title }, groupIx != 0,
+                    onClick = {
+                        groupIx = (groupIx + 1) % WorkGrouping.entries.size
+                        prefs.edit().putInt("works_group", groupIx).apply()
+                        toTop()
+                    },
+                    icon = Icons.Filled.Event,
+                )
+            }
+            if (f.hasFacets || query.isNotEmpty()) {
+                FavChip("مسح", false, onClick = { clearFacets(); toTop() }, icon = Icons.Filled.Close)
+            }
+        }
+        Row(Modifier.fillMaxSize().padding(top = 12.dp)) {
+            if (searching) {
+                SearchPad(query, { query = it; toTop() }, Modifier.padding(start = Dims.padH, bottom = 24.dp), firstKey = padFocus)
+            }
+            Box(Modifier.weight(1f).fillMaxSize()) {
+                if (r == null || b == null) {
+                    // first index still building
+                } else if (r.items.isEmpty()) {
+                    WorksEmpty(shelf, f.hasFacets || query.isNotEmpty(), Modifier.align(Alignment.Center)) {
+                        if (f.hasFacets || query.isNotEmpty()) clearFacets() else shelfName = WorkShelf.LATEST.name
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.FixedSize(Dims.workW),
+                        state = grid,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = if (searching) 20.dp else Dims.padH, end = Dims.padH, top = 6.dp, bottom = 40.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Dims.gap),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        for (sec in clipSections(r.sections, limit)) {
+                            if (sec.title.isNotEmpty()) item(key = "h:${sec.id}", span = { GridItemSpan(maxLineSpan) }) {
+                                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
+                                    Text(sec.title, style = MaterialTheme.typography.titleMedium, color = Fav.gold)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(Fmt.works(sec.total), style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                                }
+                            }
+                            items(sec.items, key = { it.key }) { w ->
+                                WorkCard(
+                                    w, { nav.work(w.key) }, Modifier.focusKey(mem, "${shelf.name}:${w.key}"),
+                                    today = b.today, cast = b.cast(w),
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+
+    when (val k = picking) {
+        null -> Unit
+        "sort" -> ChoiceDialog(
+            "الترتيب", WorkSort.entries.map { Choice(it.ordinal.toString(), it.title) }, sortIx.toString(), allLabel = null,
+            onPick = { c ->
+                sortIx = c?.id?.toIntOrNull() ?: 0
+                prefs.edit().putInt("works_order", sortIx).apply()
+                picking = null; toTop()
+            },
+            onDismiss = { picking = null },
+        )
+        else -> {
+            val facets = when (k) { "studio" -> b?.studios; "tag" -> b?.tags; else -> b?.performers }.orEmpty()
+            val sel = when (k) { "studio" -> studio.trim().lowercase(); "tag" -> tag.trim().lowercase(); else -> performerId }
+            ChoiceDialog(
+                when (k) { "studio" -> "الاستوديو"; "tag" -> "الوسم"; else -> "الممثلة" },
+                facets.take(400).map { Choice(it.id, "${it.label}  ·  ${it.count}") }, sel, allLabel = "الكل",
+                onPick = { c ->
+                    val fc = c?.let { x -> facets.firstOrNull { it.id == x.id } }
+                    when (k) {
+                        "studio" -> { studio = fc?.label.orEmpty(); studioLabel = fc?.label.orEmpty() }
+                        "tag" -> { tag = fc?.label.orEmpty(); tagLabel = fc?.label.orEmpty() }
+                        else -> { performerId = fc?.id.orEmpty(); performerLabel = fc?.label.orEmpty() }
+                    }
+                    picking = null; toTop()
+                },
+                onDismiss = { picking = null },
+            )
+        }
+    }
+}
+
+/** A remote-friendly list dialog: OK picks, Back closes; the current choice has the focus. */
+@Composable
+private fun ChoiceDialog(
+    title: String,
+    options: List<Choice>,
+    selected: String,
+    allLabel: String?,
+    onPick: (Choice?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    val selIx = options.indexOfFirst { it.id == selected }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.width(520.dp).heightIn(max = 470.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(24.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = Fav.text)
+            Spacer(Modifier.height(14.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (allLabel != null) item(key = "__all") {
+                    FavButton(
+                        allLabel, { onPick(null) },
+                        Modifier.fillMaxWidth().then(if (selIx < 0) Modifier.focusRequester(first) else Modifier),
+                        primary = selIx < 0, icon = if (selIx < 0) Icons.Filled.Check else null,
+                    )
+                }
+                items(options, key = { it.id }) { c ->
+                    val on = c.id == selected
+                    FavButton(
+                        c.label, { onPick(c) },
+                        Modifier.fillMaxWidth().then(if (on) Modifier.focusRequester(first) else Modifier),
+                        primary = on, icon = if (on) Icons.Filled.Check else null,
+                    )
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        delay(80)
+        first.tryFocus()
+    }
 }
 
 @Composable
-private fun WorksEmpty(tab: Int, modifier: Modifier, toNewest: () -> Unit) {
-    val action = if (tab == WorksTab.NEW) null else "اعرض الأحدث"
-    when (tab) {
-        5, 6, 7 -> EmptyState(Icons.Filled.StarBorder, "ما فيه أعمال بهالقسم الحين", "جرّب قسم ثاني أو حدّث مكتبتك من الجوال.", modifier, action, toNewest)
-        WorksTab.QUEUE -> EmptyState(Icons.Filled.BookmarkBorder, "قائمة المشاهدة فاضية", "من صفحة أي عمل اضغط «للمشاهدة».", modifier, action, toNewest)
-        WorksTab.UPCOMING -> EmptyState(Icons.Filled.Event, "ما فيه إصدارات قادمة", "تطلع هنا أول ما تنضاف في جوالك.", modifier, action, toNewest)
-        WorksTab.SEEN -> EmptyState(Icons.Outlined.CheckCircle, "ما علّمت شي إنك شفته", "من صفحة العمل اضغط «علّم إنك شفته».", modifier, action, toNewest)
-        WorksTab.TOP -> EmptyState(Icons.Filled.StarBorder, "ما قيّمت أعمال للحين", "قيّم من صفحة العمل وتطلع هنا بالترتيب.", modifier, action, toNewest)
-        else -> EmptyState(Icons.Filled.MovieFilter, "ما فيه أعمال", "أضف أعمال لممثلاتك من جوالك وتوصل مع المزامنة.", modifier)
+private fun WorksEmpty(shelf: WorkShelf, filtered: Boolean, modifier: Modifier, reset: () -> Unit) {
+    if (filtered) {
+        EmptyState(Icons.Filled.FilterList, "ما فيه أعمال بهالفلاتر", "امسح البحث أو الفلاتر وجرّب مرة ثانية.", modifier, "امسح الفلاتر", reset)
+        return
+    }
+    val action = if (shelf == WorkShelf.LATEST) null else "اعرض الأحدث"
+    when (shelf) {
+        WorkShelf.QUEUE -> EmptyState(Icons.Filled.BookmarkBorder, "قائمة المشاهدة فاضية", "من صفحة أي عمل اضغط «للمشاهدة».", modifier, action, reset)
+        WorkShelf.UPCOMING -> EmptyState(Icons.Filled.Event, "ما فيه إصدارات قادمة", "تطلع هنا أول ما تنضاف في جوالك.", modifier, action, reset)
+        WorkShelf.SEEN -> EmptyState(Icons.Outlined.CheckCircle, "ما علّمت شي إنك شفته", "من صفحة العمل اضغط «علّم إنك شفته».", modifier, action, reset)
+        WorkShelf.TOP -> EmptyState(Icons.Filled.StarBorder, "ما قيّمت أعمال للحين", "قيّم من صفحة العمل وتطلع هنا بالترتيب.", modifier, action, reset)
+        WorkShelf.FROM_FAVS -> EmptyState(Icons.Outlined.CheckCircle, "شفت كل أعمال مفضلاتك", "كفو! أول ما ينزل لهن جديد يطلع هنا.", modifier, action, reset)
+        WorkShelf.LATEST -> EmptyState(Icons.Filled.MovieFilter, "ما فيه أعمال", "أضف أعمال لممثلاتك من جوالك وتوصل مع المزامنة.", modifier)
+        else -> EmptyState(Icons.Filled.StarBorder, "ما فيه أعمال بهالقسم الحين", "جرّب قسم ثاني أو حدّث مكتبتك من الجوال.", modifier, action, reset)
     }
 }
