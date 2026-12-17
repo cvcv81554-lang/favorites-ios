@@ -15,9 +15,20 @@ final class ContentTests: XCTestCase {
         return o
     }
 
+    func testSiteIdentity() {
+        let people = ["Demo One"]
+        XCTAssertTrue(siteTitleMatches("Blue Sky", result: "Blue Sky - Demo One", people: people, cast: []))
+        XCTAssertFalse(siteTitleMatches("Blue Sky", result: "Blue Sky - Demo One", people: people, cast: ["Demo Two"]))
+        XCTAssertFalse(siteTitleMatches("Blue Sky", result: "Blue Skyline", people: people, cast: people))
+        XCTAssertFalse(siteTitleMatches("Blue Sky", result: "Blue Sky", people: [], cast: []))
+        XCTAssertFalse(siteTitleMatches("Blue Sky", result: "Blue Sky JAV", people: people, cast: people))
+    }
+
     func testCareerStatus() {
         let active = perf("1", works: [w("a", "2026-10-01"), w("b", "2025-01-01")])
         XCTAssertEqual(careerStatus(active, now: now), .active)
+        XCTAssertEqual(careerStatus(active, endYear: 2026, now: now).key, "stopped")
+        XCTAssertEqual(careerStatus(active, activeFlag: "yes", endYear: 2025, now: now).key, "active")
         let quiet = perf("2", works: [w("a", "2025-06-01")])
         XCTAssertEqual(careerStatus(quiet, now: now).key, "quiet")
         let stopped = perf("3", works: [w("a", "2021-06-01"), w("b", "2020-01-01")])

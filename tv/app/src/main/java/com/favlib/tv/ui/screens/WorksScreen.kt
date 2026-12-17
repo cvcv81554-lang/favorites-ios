@@ -91,8 +91,19 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val d = data
-    val list = d?.tabs?.getOrNull(tab) ?: emptyList()
-    InitialFocus(mem, tabFocus, ready = d != null)
+    var sort by rememberSaveable { mutableIntStateOf(0) }
+    val order = listOf("ترتيب القسم", "الأعلى تقييم", "الأقصر أول", "الأطول أول")
+    val sorted by rememberDerived(snap, d, tab, sort) {
+        val base = d?.tabs?.getOrNull(tab).orEmpty()
+        when (sort) {
+            1 -> base.sortedByDescending { it.r }
+            2 -> base.sortedBy { if (it.du > 0) it.du else Int.MAX_VALUE }
+            3 -> base.sortedByDescending { it.du }
+            else -> base
+        }
+    }
+    val list = sorted.orEmpty()
+    InitialFocus(mem, tabFocus, ready = d != null && sorted != null)
 
     LaunchedEffect(tab, list.size) {
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -100,7 +111,13 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("الأعمال", subtitle = d?.let { Fmt.works(list.size) })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FavChip(order[sort], sort != 0, onClick = {
+                sort = (sort + 1) % order.size
+                scope.launch { grid.scrollToItem(0) }
+            }, modifier = Modifier.padding(start = Dims.padH))
+            ScreenTitle("الأعمال", subtitle = d?.let { Fmt.works(list.size) })
+        }
         for (group in tabNames.chunked(4)) Row(
             Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp)
                 .then(if (group.any { it.first == tab }) Modifier.enterAt(tabFocus) else Modifier),

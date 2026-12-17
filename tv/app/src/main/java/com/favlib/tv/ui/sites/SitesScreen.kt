@@ -110,6 +110,8 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                         val label = when {
                             !on -> s.name
                             n == null && hits == null -> "${s.name} …"
+                            n == -2 -> "${s.name} · تأخّر"
+                            n == -1 -> "${s.name} · تعذّر الاتصال"
                             n != null -> "${s.name} · $n"
                             else -> s.name
                         }
@@ -127,6 +129,9 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                     else -> "${hits!!.size} نتيجة · الأقرب للعمل أول"
                 }
                 Text(status, style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                if (hits != null && perSite.values.any { it < 0 }) {
+                    FavChip("جرّب البحث مرة ثانية", false, onClick = { round++ })
+                }
                 Spacer(Modifier.height(10.dp))
             }
         }

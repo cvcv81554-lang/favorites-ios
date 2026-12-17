@@ -69,10 +69,10 @@ public func careerStatus(_ p: Performer, activeFlag: String? = nil, endYear: Int
     // Release dates alone cannot establish that an explicitly retired performer returned.
     let flag = activeFlag?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
     if ["no", "retired", "inactive", "false"].contains(flag) { return .stopped(lastDay: days.last) }
-    guard let last = days.last else { return activeFlag == "no" || (endYear.map { $0 < cy } ?? false) ? .stopped(lastDay: nil) : .unknown }
+    guard let last = days.last else { return (endYear.map { (1900...cy).contains($0) } ?? false) && !["yes", "true", "active"].contains(flag) ? .stopped(lastDay: nil) : .unknown }
     let recent = days.filter { $0 >= t - 365 }
-    // المصدر يقول إن مسيرتها انتهت قبل هذه السنة ⇒ متوقفة، إلا إذا عندها عملان حديثان فعلًا
-    if let e = endYear, e < cy, recent.count < 2 {
+    // New releases may be reissues. Only explicit activity overrides a documented end year.
+    if let e = endYear, (1900...cy).contains(e), !["yes", "true", "active"].contains(flag) {
         let real = days.last { $0 <= (dayNum(String(format: "%04d-12-31", e)) ?? last) } ?? last
         return .stopped(lastDay: real)
     }

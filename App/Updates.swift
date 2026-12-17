@@ -57,6 +57,8 @@ extension AppModel {
             guard let cur = performer(r.id) else { return }
             // الأخبار: ما تغيّر في ملفها الرسمي منذ آخر تحديث (أول مرة = أساس للمقارنة فقط)
             if let d = r.profile {
+                guard let birth = d["birth_date"]?.text, birthAgreement(cur.birth, birth) != false,
+                      String(cur.birth.prefix(4)) == String(birth.prefix(4)) else { failed += 1; return }
                 let snap = profileSnapshot(d, images: r.images)
                 if let old = snaps[cur.id]?.object {
                     for (k, txt) in profileChanges(old: old, new: snap) { log.append(newsLogEntry(performerId: cur.id, kind: k, text: txt)); news += 1 }
@@ -114,7 +116,11 @@ extension AppModel {
                 }
             }
             for await (src, d, err) in g {
-                if let d { items += parseFeed(d, source: src.name) } else { failed.append(looksBlocked(err) ? "\(src.name) محجوب على شبكتك" : "\(src.name) لم يستجب") }
+                if let d {
+                    let parsed = parseFeed(d, source: src.name)
+                    if parsed.isEmpty { failed.append("\(src.name) ما رجّع أخبار") }
+                    items += parsed
+                } else { failed.append(looksBlocked(err) ? "\(src.name) محجوب على شبكتك" : "\(src.name) لم يستجب") }
             }
         }
         let since = todayStr(Calendar.current.date(byAdding: .day, value: -60, to: Date()) ?? Date())

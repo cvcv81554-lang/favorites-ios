@@ -14,7 +14,7 @@ final class DiscoverState {
     var loading = false
     /// يزيد مع كل تفاعل محفوظ (حفظ/إخفاء/تعلّم) — لإعادة حساب الترتيب في الخلفية.
     /// إصدار طريقة الجمع — رفعه يعيد جمع المرشحات تلقائيًا بعد تحديث التطبيق.
-    static let version = 3
+    static let version = 4
     var revision = 0
     var loaded = false
     /// مرات ظهور كل مرشحة (n) وآخر ظهور (t) — لتبريد التكرار.
@@ -74,7 +74,7 @@ final class DiscoverState {
         guard !loading else { return }
         loading = true; defer { loading = false }
         // بيانات مفضلاتك أولًا (بدونها يبقى ملف الذوق فارغًا وتختفي كل النسب) — تُجلب تلقائيًا الآن
-        let favLinked = m.performers.filter { ($0.fav || $0.rating >= 4) && (!$0.stashIds.isEmpty || !$0.pdbIds.isEmpty) }
+        let favLinked = m.performers.filter { !$0.isMinor && ($0.fav || $0.rating >= 4) && (!$0.stashIds.isEmpty || !$0.pdbIds.isEmpty) }
         if favLinked.contains(where: { m.feats[$0.id] == nil }) {
             msg = "جلب بيانات مفضلاتك…"
             _ = await m.refreshAttributes(limit: 40)
@@ -144,14 +144,19 @@ final class DiscoverState {
             // خصائص ThePornDB للأقرب ممن لا خصائص لهن (حتى 25)
             msg = "تحليل المرشحات…"
             let ranked = rankRecs(pool, m.performers, hidden: hidden)
-            var n = 0
-            for c in ranked where hasTP && c.id.hasPrefix("tp:") && cache[c.id] == nil {
-                if n >= 18 { break }
-                if let tp = try? await TPDB.performer(String(c.id.dropFirst(3))) {
-                    let d = tpdbAsStash(tp)
-                    if adultOk(["birth": d["birth_date"] ?? .null]) { cache[c.id] = .object(d) } else if !sdAge(d["birth_date"]).isNone { hidden.insert(c.id) }
-                }
-                n += 1
+            let targets = ranked.filter { hasTP && $0.id.hasPrefix("tp:") && cache[$0.id] == nil }.prefix(18)
+            let profiles = await boundedMap(Array(targets), limit: 3) { c -> (String, JSONObject?) in
+                guard !Task.isCancelled, let tp = try? await TPDB.performer(String(c.id.dropFirst(3))) else { return (c.id, nil) }
+                let d = tpdbAsStash(tp)
+                guard "tp:" + (tp["id"]?.text ?? "") == c.id, let birth = d["birth_date"]?.text, !birth.isEmpty else { return (c.id, nil) }
+                if !adultOk(["birth": .string(birth)]) || birthAgreement(c.birth, birth) == false { return (c.id, [:]) }
+                return (c.id, d)
+            }
+            try Task.checkCancellation()
+            for (id, attributes) in profiles {
+                guard let d = attributes else { continue }
+                if d.isEmpty { hidden.insert(id); pool.removeAll { $0.id == id } }
+                else { cache[id] = .object(d) }
             }
             let keep = Set(pool.map(\.id))
             cache = cache.filter { keep.contains($0.key) }
@@ -179,20 +184,29 @@ final class DiscoverState {
         guard let key = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let page = try? await TPDB.get("/performers/\(key)/scenes?page=1&per_page=50") else { return [] }
         var result: [String: RecCand] = [:]
+        var missing = Set<String>()
         for scene in page["data"]?.array ?? [] {
             for person in scene["performers"]?.array ?? [] {
                 let p = person["parent"]?.object ?? person.object ?? [:]
                 let extras = p["extras"]?.object ?? person["extras"]?.object ?? person["extra"]?.object ?? [:]
-                guard extras["gender"]?.text.lowercased() == "female",
-                      let birth = extras["birthday"]?.text, adultOk(["birth": .string(birth)]),
-                      let other = p["id"]?.text, !other.isEmpty, other != id,
-                      let name = p["name"]?.text, !name.isEmpty else { continue }
+                guard let other = p["id"]?.text, !other.isEmpty, other != id else { continue }
+                let gender = extras["gender"]?.text.lowercased() ?? ""
+                let birth = extras["birthday"]?.text ?? ""
+                if !birth.isEmpty && !adultOk(["birth": .string(birth)]) { continue }
+                if gender.isEmpty || (gender == "female" && birth.isEmpty) { missing.insert(other); continue }
+                guard gender == "female", let name = p["name"]?.text, !name.isEmpty else { continue }
                 var c = RecCand(id: "tp:" + other, name: name, birth: birth,
                                 country: extras["birthplace_code"]?.text ?? "", image: p["image"]?.text ?? "")
                 c.withSeeds.insert(seed)
                 c.lanes.insert("tpdb")
                 result[other] = c
             }
+        }
+        for other in missing.sorted().filter({ result[$0] == nil }).prefix(3) {
+            guard var c = await TPDB.verifiedProfile(other) else { continue }
+            c.withSeeds.insert(seed)
+            c.lanes.insert("tpdb")
+            result[other] = c
         }
         return Array(result.values)
     }

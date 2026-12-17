@@ -40,6 +40,8 @@ final class PressTests: XCTestCase {
         let janet = Performer(["birth": "1990-01-01", "id": .string("t"), "name": .string("Jane Do"), "fav": .bool(true)])  // جزء من كلمة ⇒ لا
         let notFollowed = Performer(["birth": "1990-01-01", "id": .string("n"), "name": .string("Mary Ann Smith"), "rating": .double(2)])
         let items = parseFeed(Data(rss.utf8), source: "S") + parseFeed(Data(atom.utf8), source: "A")
+        let duplicate = notFollowed.with(["aliases": "Another Name،Jane Doe"])
+        XCTAssertTrue(matchPress(items, lib: [jane, duplicate], since: "2026-11-01").isEmpty)
         let m = matchPress(items, lib: [jane, short, janet, notFollowed], since: "2026-11-01")
         XCTAssertEqual(m.map { $0.1.id }, ["j"])
         XCTAssertTrue(matchPress(items, lib: [jane], since: "2026-12-10").isEmpty)   // أقدم من الحد ⇒ لا
