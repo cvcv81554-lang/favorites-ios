@@ -89,9 +89,9 @@ public func newsFeed(lib: [Performer], log: [JSONObject], now: Date = Date(), da
         var item = NewsItem(kind: k, date: at, performerId: pid, name: p.name, text: txt, image: p.cover)
         item.url = e["u"]?.string ?? ""; item.source = e["src"]?.string ?? ""; item.category = e["cat"]?.string ?? ""
         if k == .press {
-            let lower = txt.lowercased()
-            let release = ["new scene", "latest scene", "new release", "new video", "new movie", "scene debut", "drops new", "stars in", "new title"]
-            if release.contains(where: { lower.contains($0) }) && !["award", "interview", "career"].contains(item.category) { continue }
+            // إعلانات الأعمال (حتى المسجلة قديمًا) لا تظهر: مكانها «الأعمال». التصنيف يُعاد بالقواعد الحالية.
+            guard let cat = classifyPress(txt) else { continue }
+            item.category = cat
             if !seen.insert("press|" + pid + "|" + pressKey(txt)).inserted { continue }
         }
         if seen.insert(item.id).inserted { out.append(item) }
