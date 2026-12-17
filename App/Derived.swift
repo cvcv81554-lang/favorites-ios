@@ -58,7 +58,7 @@ final class Derived {
         let inp = Input(performers: m.performers, works: m.works, feats: m.feats,
                         cooled: cooledDown(d.seen, interacted: d.saved.union(d.hidden)),
                         pool: m.discover.pool, candFeats: m.discover.candFeats,
-                        feedback: m.discover.feedback, hidden: m.discover.hidden,
+                        feedback: m.discover.feedback, hidden: m.discover.hidden.union(d.youngVerify.compactMap { $0.value == "x" ? $0.key : nil }),
                         ignore: Set((m.store.kv("taste_ignore")?.array ?? []).compactMap { $0.string }),
                         answers: (m.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string },
                         newsLog: (m.store.kv("news_log")?.array ?? []).compactMap { $0.object },
@@ -71,7 +71,9 @@ final class Derived {
             if Task.isCancelled { return }
             let out = await Task.detached(priority: .userInitiated) { Derived.compute(inp) }.value
             if Task.isCancelled { return }
+            let changed = self?.scored.map(\.id) != out.scored.map(\.id)
             self?.apply(out)
+            if changed { TVSync.shared.noteLocalChange() }
         }
     }
 
@@ -87,7 +89,11 @@ final class Derived {
                                    weights: withF.map { tasteWeight(fav: $0.fav, rating: $0.rating) }, ignore: i.ignore)
         let all = hybridRecommend(pool: i.pool, lib: i.performers, works: i.works, feats: i.candFeats, profile: profile,
                                   feedback: i.feedback, fieldWeights: userFieldWeights(i.answers), hidden: i.hidden)
-        let scored = all.filter { !i.cooled.contains($0.id) }
+        let fresh = all.filter { !i.cooled.contains($0.id) }
+        var scored = fresh.isEmpty ? all : fresh
+        if !scored.contains(where: { $0.c.young18to21 }) {
+            scored += all.filter { $0.c.young18to21 }.prefix(12)
+        }
         let s = samples(i.performers, i.feats)
         let insight = s.count >= 6 ? tasteDNA(s).strong.first : nil
         let news = Array(newsFeed(lib: i.performers, log: i.newsLog).filter { $0.date <= todayStr() }.prefix(3))

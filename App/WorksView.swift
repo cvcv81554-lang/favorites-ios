@@ -7,7 +7,7 @@ struct WorksView: View {
     @State private var tab = Tab.forYou
     @State private var importingWorks = false
     @State private var limit = 600
-    @State private var sortMode = 0
+    @AppStorage("works_order") private var sortMode = 0
     @State private var query = ""
     @State private var selecting = false
     @State private var selected = Set<String>()

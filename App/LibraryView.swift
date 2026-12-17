@@ -218,29 +218,6 @@ struct LibraryView: View {
     }
 }
 
-private struct LibraryPortrait<Content: View>: View {
-    let person: Performer
-    let rotate: Bool
-    @ViewBuilder let content: (Performer) -> Content
-    @Environment(\.scenePhase) private var phase
-    @State private var index = 0
-
-    var body: some View {
-        let refs = person.photos
-        let enabled = rotate && refs.count > 1 && phase == .active
-        let frame = enabled ? index % refs.count : 0
-        // Pass the temporary cover only to the image view. Menus always edit the real record.
-        content(frame == 0 ? person : person.with(["photos": [.string(refs[frame])]], touch: false))
-            .task(id: enabled ? refs.count : 0) {
-                guard enabled else { return }
-                while !Task.isCancelled {
-                    do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
-                    index = (index + 1) % refs.count
-                }
-            }
-    }
-}
-
 struct PerformerCard: View {
     let p: Performer
     var rotate = false
@@ -248,9 +225,7 @@ struct PerformerCard: View {
     var status: CareerStatus? = nil
     var unseen = 0
     var body: some View {
-        LibraryPortrait(person: p, rotate: rotate) { displayed in
-            PosterCard(p: displayed, width: nil, height: compact ? 170 : 236, caption: [p.age.map { "\($0)" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty)
-        }
+        PosterCard(p: p, width: nil, height: compact ? 170 : 236, caption: [p.age.map { "\($0)" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty, rotate: rotate)
             .overlay(alignment: .topTrailing) {
                 HStack(spacing: 4) {
                     if unseen > 0 { Text("\(unseen)").font(Theme.font(10.5, .bold)).padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white) }
@@ -276,7 +251,7 @@ struct PerformerRow: View {
     var rotate = false
     var body: some View {
         HStack(spacing: 12) {
-            LibraryPortrait(person: p, rotate: rotate) { Avatar(p: $0, size: 52) }
+            Avatar(p: p, size: 52, rotate: rotate)
             VStack(alignment: .leading, spacing: 3) {
                 Text(p.name).font(Theme.font(15, .semibold))
                 Text([p.age.map { "\($0) سنة" } ?? "", p.country, "\(p.works.count) عمل", p.fav ? "★" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)

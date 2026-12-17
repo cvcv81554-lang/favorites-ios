@@ -380,10 +380,14 @@ private struct HomeShortlist: View {
         .task(id: model.revision) {
             let all = model.works
             let result = await Task.detached(priority: .utility) {
-                let ready = all.filter { !$0.seen && !$0.isUpcoming() && ($0.q || $0.who.contains(where: \.fav)) }
+                let ready = all.filter { !$0.seen && !$0.isUpcoming() && ($0.q || $0.fav || $0.who.contains(where: \.fav)) }
                 return Array(ready.sorted { $0.q == $1.q ? $0.date > $1.date : $0.q }.prefix(20))
             }.value
-            if !Task.isCancelled { picks = result; offset = 0 }
+            if !Task.isCancelled {
+                let previous = picks.isEmpty ? nil : picks[offset % picks.count].key
+                picks = result
+                offset = result.firstIndex { $0.key == previous } ?? 0
+            }
         }
     }
 }

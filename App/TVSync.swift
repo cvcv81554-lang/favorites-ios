@@ -899,7 +899,8 @@ private enum TVBuild {
             var image = ""
             if let u = URLComponents(string: c.image), u.scheme == "https", u.host != nil,
                u.query == nil, u.fragment == nil, u.user == nil, u.password == nil { image = c.image }
-            let reason = (s.why + c.reasons).prefix(2).joined(separator: " · ")
+            var reasons = Set<String>()
+            let reason = (s.why + c.reasons).filter { reasons.insert($0).inserted }.prefix(2).joined(separator: " · ")
             result.append(TVSuggestion(id: c.id, name: c.name, birth: c.birth, image: image,
                                        why: String(reason.prefix(200)), young: verified))
         }
@@ -910,7 +911,7 @@ private enum TVBuild {
         var h = Hasher()
         h.combine(m.discover.revision)
         h.combine(m.derived.scored.count)
-        for item in m.derived.scored.prefix(60) { h.combine(item.id); h.combine(item.why) }
+        for pick in suggestions(m) { h.combine(pick) }
         return h.finalize()
     }
 

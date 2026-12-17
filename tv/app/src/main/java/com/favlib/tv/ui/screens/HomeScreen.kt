@@ -120,7 +120,8 @@ fun HomeScreen(nav: AppNav) {
         }
         if (d != null && snap.works.isNotEmpty()) item(key = "quick") {
             Row(Modifier.fillMaxWidth().padding(horizontal = Dims.padH, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val pick = d.queued.firstOrNull { !it.upc && it.date <= d.today } ?: d.topUnseen.firstOrNull()
+                val choices = d.queued.filter { !it.upc && it.date <= d.today }.ifEmpty { d.topUnseen }
+                val pick = if (choices.isEmpty()) null else choices[Math.floorMod(d.today.hashCode(), choices.size)]
                 if (pick != null) FavButton("اختيار اليوم", { nav.work(pick.key) }, Modifier.focusKey(mem, "todayPick"))
                 FavButton("ما شفتها", { nav.worksTab(5) }, Modifier.focusKey(mem, "unseen"))
                 FavButton("مفضلاتي", { nav.worksTab(6) }, Modifier.focusKey(mem, "favorites"))

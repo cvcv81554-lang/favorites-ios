@@ -62,9 +62,10 @@ struct PosterCard: View {
     var width: CGFloat? = 132
     var height: CGFloat = 190
     var caption: String? = nil
+    var rotate = false
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            PhotoView(ref: p.cover)
+            PhotoView(ref: p.cover, rotation: rotate ? p.photos : [])
             LinearGradient(colors: [.clear, .black.opacity(0.15), .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 3) {
                 Text(p.name).font(Theme.font(14, .bold)).foregroundStyle(.white).lineLimit(1)

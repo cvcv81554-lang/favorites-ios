@@ -104,7 +104,7 @@ extension AppModel {
 // MARK: - فلاتر الاكتشاف
 
 struct DiscoverFilter: Equatable {
-    var minMatch = 0.70
+    var minMatch = 0.0
     var ageMin = 18.0
     var ageMax = 60.0
     var heightMin = 140.0
@@ -116,7 +116,7 @@ struct DiscoverFilter: Equatable {
 
     init() {}
     init(_ j: JSONValue?) {
-        minMatch = max(0.7, j?["m"]?.number ?? 0.7); ageMin = j?["a0"]?.number ?? 18; ageMax = j?["a1"]?.number ?? 60
+        minMatch = min(0.98, max(0, j?["m"]?.number ?? 0)); ageMin = j?["a0"]?.number ?? 18; ageMax = j?["a1"]?.number ?? 60
         heightMin = j?["h0"]?.number ?? 140; heightMax = j?["h1"]?.number ?? 195
         hair = Set((j?["hair"]?.array ?? []).compactMap { $0.string }); countries = Set((j?["cc"]?.array ?? []).compactMap { $0.string })
         careerFrom = j?["cf"]?.int ?? 0
@@ -127,7 +127,7 @@ struct DiscoverFilter: Equatable {
     }
     /// يطابق؟ البيانات الناقصة لا تُسقط المرشحة إلا إن اخترت قيمة محددة لها.
     func accepts(_ s: Scored, _ f: Features) -> Bool {
-        guard s.match >= minMatch else { return false }
+        guard s.c.adult, minMatch == 0 || s.match >= minMatch else { return false }
         if let a = s.c.age, Double(a) < ageMin || Double(a) > ageMax { return false }
         if let h = f["height"]?.num, h < heightMin || h > heightMax { return false }
         if !hair.isEmpty { guard let v = f["hair_color"]?.str, hair.contains(v) else { return false } }
@@ -145,8 +145,8 @@ struct DiscoverFilterView: View {
     var body: some View {
         Form {
             Section("نسبة التطابق") {
-                Slider(value: $f.minMatch, in: 0.7...0.98, step: 0.01) { Text("التطابق") }
-                Text("\(Int((f.minMatch * 100).rounded()))٪ فأكثر").foregroundStyle(Theme.gold)
+                Slider(value: $f.minMatch, in: 0...0.98, step: 0.01) { Text("التطابق") }
+                Text(f.minMatch == 0 ? "كل الترشيحات" : "\(Int((f.minMatch * 100).rounded()))٪ فأكثر").foregroundStyle(Theme.gold)
             }
             Section("العمر: \(Int(f.ageMin))–\(Int(f.ageMax))") {
                 Slider(value: $f.ageMin, in: 18...60, step: 1) { Text("من") }

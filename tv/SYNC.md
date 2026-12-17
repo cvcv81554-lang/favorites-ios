@@ -230,3 +230,5 @@ answered hello as v2 (a v1 TV has no `/v1/play`).
 The phone sends up to 60 ranked suggestions with id, name, birth, image, why and young. Absent means empty.
 These candidates are separate from saved library records. The TV checks age again, and the 18–21 shelf
 requires a full birth date, the phone flag and a current age in range. Images use public HTTPS URLs without query parameters.
+
+Recommendation changes trigger a debounced library update after ranking completes. The cache stamp covers the whole transmitted suggestion list, including age verification, images and explanations. The wire format is unchanged.
