@@ -5,6 +5,9 @@ import android.text.Html
 import android.util.Xml
 import com.favlib.tv.data.Performer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +37,15 @@ data class NewsItem(
 )
 
 @Serializable
-private data class NewsCache(val fetchedAt: Long = 0, val items: List<NewsItem> = emptyList())
+private data class NewsCache(
+    val fetchedAt: Long = 0,
+    val items: List<NewsItem> = emptyList(),
+    /** performer id ⇒ آخر مرة سألنا Google News عنها (ms). */
+    val checked: Map<String, Long> = emptyMap(),
+)
+
+@Serializable
+private data class NewsRead(val links: List<String> = emptyList())
 
 data class NewsState(
     val items: List<NewsItem> = emptyList(),
@@ -44,7 +55,10 @@ data class NewsState(
     val cacheRead: Boolean = false,
 )
 
-/** Industry RSS (XBIZ + AVN), cached on disk, refreshed at most every 6 hours unless forced. */
+/**
+ * أخبار المجال: خلاصات XBIZ وAVN الرسمية + بحث Google News العام بأسماء المتابَعات (حتى 8 في المرة، كل وحدة كل 12 ساعة).
+ * محفوظة على الجهاز (60 يومًا)، وتتحدّث كل 30 دقيقة كحد أقصى إلا لو طلبها. مصدر متعذّر لا يوقف الباقي.
+ */
 object NewsRepo {
     const val TTL_MS = 30L * 60 * 1000
     private val feeds = listOf(
@@ -61,13 +75,45 @@ object NewsRepo {
     private val mutex = Mutex()
     private val _state = MutableStateFlow(NewsState())
     val state: StateFlow<NewsState> = _state.asStateFlow()
+    private var checked: Map<String, Long> = emptyMap()
+
+    /** روابط الأخبار المقروءة (آخر 800). */
+    private val _read = MutableStateFlow<Set<String>>(emptySet())
+    val read: StateFlow<Set<String>> = _read.asStateFlow()
+    private var readOrder: List<String> = emptyList()
+    @Volatile private var readLoaded = false
 
     private fun cacheFile(ctx: Context) = File(ctx.filesDir, "news_cache.json")
+    private fun readFile(ctx: Context) = File(ctx.filesDir, "news_read.json")
 
-    suspend fun load(ctx: Context, force: Boolean = false) = withContext(Dispatchers.IO) {
+    private fun ensureRead(ctx: Context) {
+        if (readLoaded) return
+        synchronized(this) {
+            if (readLoaded) return
+            readOrder = runCatching { json.decodeFromString(NewsRead.serializer(), readFile(ctx).readText()).links }.getOrDefault(emptyList())
+            _read.value = readOrder.toSet()
+            readLoaded = true
+        }
+    }
+
+    suspend fun markRead(ctx: Context, links: List<String>) = withContext(Dispatchers.IO) {
+        ensureRead(ctx)
+        synchronized(this@NewsRepo) {
+            val have = _read.value
+            val add = links.filter { it.isNotEmpty() && it !in have }.distinct()
+            if (add.isEmpty()) return@withContext
+            readOrder = (readOrder + add).takeLast(800)
+            _read.value = readOrder.toSet()
+            runCatching { readFile(ctx).writeText(json.encodeToString(NewsRead.serializer(), NewsRead(readOrder))) }
+        }
+    }
+
+    suspend fun load(ctx: Context, performers: List<Performer> = emptyList(), force: Boolean = false) = withContext(Dispatchers.IO) {
+        ensureRead(ctx)
         mutex.withLock {
             if (!_state.value.cacheRead) {
                 val cached = runCatching { json.decodeFromString(NewsCache.serializer(), cacheFile(ctx).readText()) }.getOrNull()
+                checked = cached?.checked ?: emptyMap()
                 _state.value = _state.value.copy(
                     items = cached?.items ?: emptyList(), fetchedAt = cached?.fetchedAt ?: 0, cacheRead = true,
                 )
@@ -77,21 +123,34 @@ object NewsRepo {
             if (!force && fresh && s.items.isNotEmpty()) return@withLock
 
             _state.value = s.copy(loading = true, error = null)
-            val results = feeds.map { (name, url) -> runCatching { fetch(name, url) } }
-            val items = results.flatMap { it.getOrNull() ?: emptyList() }
-            if (items.isEmpty()) {
+            val now = System.currentTimeMillis()
+            val targets = NewsRules.googleTargets(performers, checked, now)
+            val (feedResults, googleResults) = coroutineScope {
+                val f = feeds.map { (name, url) -> async { name to runCatching { fetch(name, url) } } }
+                val g = targets.map { p ->
+                    async { p.id to runCatching { NewsRules.cleanGoogleNews(fetch("Google News", NewsRules.googleNewsUrl(p)!!)) } }
+                }
+                f.awaitAll() to g.awaitAll()
+            }
+            val newChecked = checked.toMutableMap()
+            for ((id, r) in googleResults) if (r.isSuccess) newChecked[id] = now
+            checked = newChecked.filterValues { now - it < 30L * 86400_000 }
+            val items = (feedResults.flatMap { it.second.getOrNull() ?: emptyList() } +
+                googleResults.flatMap { it.second.getOrNull() ?: emptyList() })
+                .filterNot { NewsRules.hasKana(it.title) }
+            val failed = feedResults.filter { it.second.isFailure }.map { it.first } +
+                (if (googleResults.isNotEmpty() && googleResults.none { it.second.isSuccess }) listOf("Google News") else emptyList())
+            if (items.isEmpty() && s.items.isEmpty()) {
                 _state.value = _state.value.copy(loading = false, error = "ما قدرت أجيب الأخبار. تأكد من الإنترنت.")
                 return@withLock
             }
-            val cutoff = System.currentTimeMillis() - 60L * 86400_000
-            val merged = (items + s.items.filter { it.date >= cutoff })
-                .distinctBy { it.link }.sortedByDescending { it.date }.take(240)
-            val now = System.currentTimeMillis()
-            runCatching { cacheFile(ctx).writeText(json.encodeToString(NewsCache.serializer(), NewsCache(now, merged))) }
-            val partial = results.any { it.isFailure }
+            val cutoff = now - 60L * 86400_000
+            val merged = (items + s.items).filter { it.date == 0L || it.date >= cutoff }
+                .distinctBy { it.link }.sortedByDescending { it.date }.take(400)
+            runCatching { cacheFile(ctx).writeText(json.encodeToString(NewsCache.serializer(), NewsCache(now, merged, checked))) }
             _state.value = NewsState(
-                items = merged, fetchedAt = now, loading = false, cacheRead = true,
-                error = if (partial) "مصدر واحد ما رد، المعروض من الثاني" else null,
+                items = merged, fetchedAt = if (items.isEmpty()) s.fetchedAt else now, loading = false, cacheRead = true,
+                error = if (failed.isEmpty()) null else "\u200F" + failed.joinToString(" و ") + " ما رد، نعيد المحاولة تلقائيًا",
             )
         }
     }
@@ -162,38 +221,5 @@ object NewsRepo {
             if (t != null) return t
         }
         return runCatching { OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrDefault(0)
-    }
-
-    /**
-     * Performers whose full name (two words or more) appears as whole words in the item.
-     * Plain indexOf with boundary checks: fast enough for thousands of names on Dispatchers.Default.
-     */
-    fun matches(items: List<NewsItem>, performers: List<Performer>): Map<String, List<Performer>> {
-        val names = performers.filter { !com.favlib.tv.watch.isMinorBirth(it.birth) }
-            .flatMap { p ->
-                (listOf(p.name) + p.aliases.split(',', '،', ';'))
-                    .map { it.trim().lowercase(Locale.US) }.distinct()
-                    .filter { it.length >= 6 && it.contains(' ') }.map { it to p }
-            }.groupBy({ it.first }, { it.second })
-            .mapNotNull { (name, people) -> people.singleOrNull()?.let { it to name } }
-        val out = HashMap<String, List<Performer>>()
-        for (item in items) {
-            val text = (item.title + " " + item.summary).lowercase(Locale.US)
-            val hits = names.filter { (_, n) -> containsWord(text, n) }.map { it.first }.distinctBy { it.id }
-            if (hits.isNotEmpty()) out[item.link] = hits
-        }
-        return out
-    }
-
-    private fun containsWord(text: String, word: String): Boolean {
-        var i = text.indexOf(word)
-        while (i >= 0) {
-            val end = i + word.length
-            val before = i == 0 || !text[i - 1].isLetterOrDigit()
-            val after = end >= text.length || !text[end].isLetterOrDigit()
-            if (before && after) return true
-            i = text.indexOf(word, i + 1)
-        }
-        return false
     }
 }
