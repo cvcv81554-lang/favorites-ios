@@ -7,6 +7,7 @@ struct WorksView: View {
     @State private var tab = Tab.forYou
     @State private var importingWorks = false
     @State private var limit = 600
+    @State private var sortMode = 0
     @State private var query = ""
     @State private var selecting = false
     @State private var selected = Set<String>()
@@ -39,6 +40,9 @@ struct WorksView: View {
             default: return true
             }
         }
+        if sortMode == 1 { return l.sorted { $0.r == $1.r ? $0.date > $1.date : $0.r > $1.r } }
+        if sortMode == 2 { return l.sorted { ($0.du > 0 ? $0.du : Int.max) < ($1.du > 0 ? $1.du : Int.max) } }
+        if sortMode == 3 { return l.sorted { $0.du > $1.du } }
         switch tab {
         case .upcoming: l.sort { $0.date < $1.date }
         case .seen, .diary, .toRate: l.sort { $0.wd > $1.wd }
@@ -124,12 +128,21 @@ struct WorksView: View {
                 if l.isEmpty && !all.isEmpty {
                     Text(query.isEmpty ? "ما فيه أعمال بهالقسم الحين" : "ما لقينا شي، جرّب اسم ثاني أو غيّر القسم").foregroundStyle(Theme.muted)
                 } else {
-                    Text("\(l.count) عمل").font(Theme.font(13, .semibold)).foregroundStyle(Theme.gold)
+                    HStack {
+                        Text("\(l.count) عمل").font(Theme.font(13, .semibold)).foregroundStyle(Theme.gold)
+                        Spacer()
+                        Picker("الترتيب", selection: $sortMode) {
+                            Text("ترتيب القسم").tag(0)
+                            Text("الأعلى تقييم").tag(1)
+                            Text("الأقصر أول").tag(2)
+                            Text("الأطول أول").tag(3)
+                        }.pickerStyle(.menu)
+                    }
                 }
                 ForEach(l.prefix(limit)) { g in row(g) }
                 if l.count > limit {
                     Button { limit += 600 } label: {
-                        Label("اعرض أقدم (\(l.count - limit) باقي)", systemImage: "arrow.down.circle").frame(maxWidth: .infinity)
+                        Label("اعرض أكثر (\(l.count - limit) باقي)", systemImage: "arrow.down.circle").frame(maxWidth: .infinity)
                     }.listRowBackground(Color.clear)
                 }
             }.scrollContentBackground(.hidden)

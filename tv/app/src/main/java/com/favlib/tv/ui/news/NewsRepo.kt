@@ -83,7 +83,9 @@ object NewsRepo {
                 _state.value = _state.value.copy(loading = false, error = "ما قدرت أجيب الأخبار. تأكد من الإنترنت.")
                 return@withLock
             }
-            val merged = items.distinctBy { it.link }.sortedByDescending { it.date }.take(80)
+            val cutoff = System.currentTimeMillis() - 60L * 86400_000
+            val merged = (items + s.items.filter { it.date >= cutoff })
+                .distinctBy { it.link }.sortedByDescending { it.date }.take(240)
             val now = System.currentTimeMillis()
             runCatching { cacheFile(ctx).writeText(json.encodeToString(NewsCache.serializer(), NewsCache(now, merged))) }
             val partial = results.any { it.isFailure }
@@ -167,14 +169,17 @@ object NewsRepo {
      * Plain indexOf with boundary checks: fast enough for thousands of names on Dispatchers.Default.
      */
     fun matches(items: List<NewsItem>, performers: List<Performer>): Map<String, List<Performer>> {
-        val names = performers.mapNotNull { p ->
-            val n = p.name.trim().lowercase(Locale.US)
-            if (n.length >= 5 && n.contains(' ')) p to n else null
-        }
+        val names = performers.filter { !com.favlib.tv.watch.isMinorBirth(it.birth) }
+            .flatMap { p ->
+                (listOf(p.name) + p.aliases.split(',', '،', ';'))
+                    .map { it.trim().lowercase(Locale.US) }.distinct()
+                    .filter { it.length >= 6 && it.contains(' ') }.map { it to p }
+            }.groupBy({ it.first }, { it.second })
+            .mapNotNull { (name, people) -> people.singleOrNull()?.let { it to name } }
         val out = HashMap<String, List<Performer>>()
         for (item in items) {
             val text = (item.title + " " + item.summary).lowercase(Locale.US)
-            val hits = names.filter { (_, n) -> containsWord(text, n) }.map { it.first }
+            val hits = names.filter { (_, n) -> containsWord(text, n) }.map { it.first }.distinctBy { it.id }
             if (hits.isNotEmpty()) out[item.link] = hits
         }
         return out

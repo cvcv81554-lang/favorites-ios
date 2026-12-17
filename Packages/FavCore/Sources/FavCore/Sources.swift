@@ -373,6 +373,7 @@ public enum TPDB {
     /// وتاريخ غير موجود ⇒ لا تُقترح حتى تُجلب خصائصها ويُتحقق منها.
     public static func recentPerformers(pages: Int = 2) async -> [RecCand] {
         var byId: [String: RecCand] = [:]
+        var incomplete = Set<String>()
         for page in 1...max(1, pages) {
             guard let d = try? await get("/scenes?page=\(page)&per_page=50&orderBy=recently_released") else { break }
             for sc in (d["data"]?.array ?? []).compactMap({ $0.object }) {
@@ -381,9 +382,10 @@ public enum TPDB {
                     let ex = par?["extras"]?.object ?? x["extras"]?.object ?? x["extra"]?.object ?? [:]
                     guard (ex["gender"]?.text ?? "").lowercased() == "female" else { continue }
                     let birth = ex["birthday"]?.text ?? ""
-                    guard !birth.isEmpty, adultOk(["birth": .string(birth)]) else { continue }
                     let id = (par?["id"] ?? x["id"])?.text ?? ""
                     guard !id.isEmpty else { continue }
+                    if birth.isEmpty { incomplete.insert(id); continue }
+                    guard adultOk(["birth": .string(birth)]) else { continue }
                     var c = byId["tp:" + id] ?? RecCand(id: "tp:" + id, name: (par?["name"] ?? x["name"])?.text ?? "", birth: birth,
                                                          country: (ex["birthplace_code"]?.text).flatMap { $0.count == 2 ? $0 : nil } ?? "",
                                                          image: ((par?["image"] ?? x["image"]) ?? (par?["thumbnail"] ?? x["thumbnail"]))?.text ?? "",
@@ -393,7 +395,23 @@ public enum TPDB {
                 }
             }
         }
+        let ids = incomplete.filter { byId["tp:" + $0] == nil }.sorted().prefix(12)
+        let recovered = await boundedMap(Array(ids), limit: 3) { id in await verifiedProfile(id) }
+        for var c in recovered.compactMap({ $0 }) {
+            c.lanes.insert("tpdbnew")
+            byId[c.id] = c
+        }
         return Array(byId.values)
+    }
+
+    public static func verifiedProfile(_ id: String) async -> RecCand? {
+        guard !Task.isCancelled, let p = try? await performer(id), p["id"]?.text == id,
+              let name = p["name"]?.text, !name.isEmpty,
+              let extras = p["extras"]?.object, extras["gender"]?.text.lowercased() == "female",
+              let birth = extras["birthday"]?.text, adultOk(["birth": .string(birth)]) else { return nil }
+        let country = extras["birthplace_code"]?.text ?? ""
+        guard country.uppercased() != "JP" else { return nil }
+        return RecCand(id: "tp:" + id, name: name, birth: birth, country: country, image: p["image"]?.text ?? "")
     }
 
     public static func performer(_ id: String) async throws -> JSONObject? {

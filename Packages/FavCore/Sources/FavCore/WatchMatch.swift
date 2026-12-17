@@ -206,3 +206,14 @@ public func watchDedupKey(title: String, date: String, performerIds: [String]) -
     if !date.isEmpty && !performerIds.isEmpty { return date + "|" + performerIds.sorted().joined(separator: ",") }
     return normTitle(watchCleanTitle(title))
 }
+
+/// Restrict external matches to a specific title and people verified in the local library.
+public func siteTitleMatches(_ title: String, result: String, people: [String], cast: [String]) -> Bool {
+    let q = normTitle(title), t = " " + normTitle(result) + " "
+    guard q.count >= 6, q.split(separator: " ").count >= 2, t.contains(" " + q + " "),
+          result.range(of: #"[\u3040-\u30ff]|\b(jav|japan|japanese)\b"#, options: [.regularExpression, .caseInsensitive]) == nil else { return false }
+    let names = Set(people.map(normTitle).filter { $0.contains(" ") })
+    guard !names.isEmpty else { return false }
+    if !cast.isEmpty { return Set(cast.map(normTitle)) == names }
+    return names.allSatisfy { t.contains(" " + $0 + " ") }
+}
