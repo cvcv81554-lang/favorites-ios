@@ -115,7 +115,8 @@ public struct AddonMeta: Sendable, Hashable, Identifiable {
         cast = (o["cast"]?.array ?? []).compactMap(\.string)
         // Stremio الحديث: الممثلين في links (category = Cast) بدل cast المهجور
         for l in o["links"]?.array ?? [] where (l["category"]?.text ?? "").lowercased() == "cast" {
-            if let n = l["name"]?.text?.trimmingCharacters(in: .whitespaces), !n.isEmpty, !cast.contains(n) { cast.append(n) }
+            let n = (l["name"]?.text ?? "").trimmingCharacters(in: .whitespaces)
+            if !n.isEmpty, !cast.contains(n) { cast.append(n) }
         }
         genres = (o["genres"]?.array ?? o["genre"]?.array ?? []).compactMap(\.string)
         runtime = o["runtime"]?.text ?? ""
@@ -149,7 +150,7 @@ public struct AddonStream: Sendable, Hashable, Identifiable {
         var h: [String: String] = [:]
         // بعض الإضافات (Nuvio) تحط الرؤوس مباشرة في headers
         for src in [o["headers"]?.object, bh["headers"]?.object, bh["proxyHeaders"]?["request"]?.object] {
-            for (k, val) in src ?? [:] { if let s = val.text, !s.isEmpty { h[k] = s } }
+            for (k, val) in src ?? [:] { let s = val.text; if !s.isEmpty { h[k] = s } }
         }
         headers = h
         filename = bh["filename"]?.text ?? ""
