@@ -51,25 +51,80 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.favlib.tv.sites.Extract
+import com.favlib.tv.sites.MediaCand
+import com.favlib.tv.sites.SiteMedia
 import com.favlib.tv.sites.Sites
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.theme.Fav
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
+private enum class SiteMode { Resolving, Native, Web }
+
 /**
- * Plays a site's video inside its own page (WebView), driven by the remote:
- * OK = play/pause, ◀ ▶ = 10 s, ▲ = info, ▼ = browse the page (age gate, quality), Back = exit / leave browse mode.
- * The page's <video> is stretched over the screen; popups and jumps to other sites are blocked.
+ * Plays a site video. First tries the app's own player with a direct link read from the page ([Extract]);
+ * when there is none (or it fails) the site's page opens in the remote-driven web player below.
+ * While the page plays, links its player loads are noticed and ▲ moves to the app's player.
  */
 @Composable
 fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    remember { Sites.init(ctx); true }
+    val tryNative = remember(page) { Sites.preferNative && Extract.supports(page) }
+    var mode by remember(page) { mutableStateOf(if (tryNative) SiteMode.Resolving else SiteMode.Web) }
+    var media by remember(page) { mutableStateOf<SiteMedia?>(null) }
+    var note by remember(page) { mutableStateOf("") }
+    fun savePos(t: Double, d: Double) { if (d > 60 && t > 20) Sites.savePosition(page, if (t > d - 45) 0.0 else t) }
+
+    when (mode) {
+        SiteMode.Resolving -> {
+            BackHandler { nav.back() }
+            LaunchedEffect(page) {
+                val m = Extract.resolve(page)
+                if (m != null) { media = m; mode = SiteMode.Native }
+                else { note = "ما لقيت رابط مباشر — فتحت صفحة الموقع"; mode = SiteMode.Web }
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("أجهّز الفيديو من ${siteHost(page)}…", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("رجوع للإلغاء", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
+                }
+            }
+        }
+        SiteMode.Native -> {
+            BackHandler { nav.back() }
+            val m = media
+            if (m != null) {
+                SiteVideoPlayer(m, page, title,
+                    onFail = { note = "ما اشتغل بمشغّل التطبيق — فتحت صفحة الموقع"; media = null; mode = SiteMode.Web },
+                    onPosition = { t, d -> savePos(t, d) })
+            } else LaunchedEffect(Unit) { mode = SiteMode.Web }
+        }
+        SiteMode.Web -> WebPage(nav, page, title, note) { m -> media = m; note = ""; mode = SiteMode.Native }
+    }
+}
+
+/**
+ * The site's page inside a WebView, driven by the remote:
+ * OK = play/pause, ◀ ▶ = 10 s, ▲ = the app's player when a direct link was seen (else info),
+ * ▼ = browse the page (age gate, quality), Back = exit / leave browse mode.
+ * The page's <video> is stretched over the screen; popups and jumps to other sites are blocked.
+ */
+@Composable
+private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNative: (SiteMedia) -> Unit) {
     var browse by remember { mutableStateOf(false) }
     var overlayAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var status by remember { mutableStateOf(VStatus()) }
     var loading by remember { mutableStateOf(true) }
     var view by remember { mutableStateOf<WebView?>(null) }
     var resumed by remember { mutableStateOf(false) }
+    // media requests the page made (from the WebView's network callback, any thread)
+    val sniffed = remember { java.util.concurrent.CopyOnWriteArrayList<MediaCand>() }
+    var direct by remember { mutableStateOf<SiteMedia?>(null) }
+    var noteShown by remember { mutableStateOf(note.isNotEmpty()) }
+    LaunchedEffect(note) { if (note.isNotEmpty()) { delay(6_000); noteShown = false } }
 
     fun js(code: String) { view?.evaluateJavascript(code, null) }
 
@@ -111,7 +166,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> js("window.__favToggle&&__favToggle()")
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> js("window.__favSeek&&__favSeek($step)")
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> js("window.__favSeek&&__favSeek(-$step)")
-            KeyEvent.KEYCODE_DPAD_UP -> Unit // just shows the overlay
+            KeyEvent.KEYCODE_DPAD_UP -> direct?.let { m -> if (e.repeatCount == 0) { savePos(); onNative(m) } } // else just shows the overlay
             KeyEvent.KEYCODE_DPAD_DOWN -> { browse = true; px = -1f; js("window.__favRelease&&__favRelease()") }
             else -> return false
         }
@@ -133,6 +188,8 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             v.evaluateJavascript("window.__favState?__favState():'{}'") { raw ->
                 val s = VStatus.parse(raw)
                 status = s
+                if (s.src.startsWith("http")) Extract.sniffed(s.src)?.let { c -> if (sniffed.none { it.url == c.url }) sniffed.add(0, c) }
+                if (sniffed.isNotEmpty()) direct = Extract.fromSniffed(sniffed.toList(), page)
                 if (s.has && !resumed && s.dur > 0) {
                     resumed = true
                     val at = Sites.position(page)
@@ -160,7 +217,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 TvWebView(ctx) { e -> onKey(e) }.also { w ->
-                    setup(w, page) { loading = it }
+                    setup(w, page, sniffed) { loading = it }
                     presetAgeCookies(page)
                     w.loadUrl(page)
                     w.requestFocus()
@@ -186,18 +243,19 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Language, null, tint = Fav.gold, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(host(page), style = MaterialTheme.typography.labelLarge, color = Fav.gold)
+                        Text(siteHost(page), style = MaterialTheme.typography.labelLarge, color = Fav.gold)
                     }
                     if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (status.has && status.dur > 0) {
                         Box(Modifier.fillMaxWidth().height(5.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp))) {
                             Box(Modifier.fillMaxWidth((status.t / status.dur).toFloat().coerceIn(0f, 1f)).height(5.dp).background(Fav.gold, RoundedCornerShape(3.dp)))
                         }
-                        Text("${clock(status.t)} / ${clock(status.dur)}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
+                        Text("${clockText(status.t)} / ${clockText(status.dur)}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
                     } else if (!loading) {
                         Text("ما لقيت الفيديو في الصفحة للحين — اضغط ▼ وتصفّح الصفحة (مثلاً زر التشغيل أو تأكيد العمر)",
                             style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
                     }
+                    if (direct != null) Text("▲ شغّله بمشغّل التطبيق (أوضح وبدون إعلانات)", style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
                     Text("OK تشغيل/إيقاف  ·  ◀ ▶ عشر ثواني (اضغط مطوّل أسرع)  ·  ▼ تصفّح الصفحة  ·  رجوع للخروج",
                         style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
                 }
@@ -217,6 +275,13 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             Text(
                 "وضع التصفّح: حرّك المؤشر بالأسهم واضغط OK للضغط · رجوع يرجّعك للفيديو",
                 style = MaterialTheme.typography.labelLarge, color = Color.Black,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)
+                    .background(Fav.gold, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
+            )
+        }
+        if (noteShown && note.isNotEmpty()) {
+            Text(
+                note, style = MaterialTheme.typography.labelLarge, color = Color.Black,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)
                     .background(Fav.gold, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
             )
@@ -249,8 +314,10 @@ private class TvWebView(ctx: Context, private val handler: (KeyEvent) -> Boolean
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun setup(w: WebView, page: String, onLoading: (Boolean) -> Unit) {
+private fun setup(w: WebView, page: String, sniffed: MutableList<MediaCand>, onLoading: (Boolean) -> Unit) {
     val home = baseDomain(Uri.parse(page).host ?: "")
+    val brand = home.substringBefore('.')
+    Sites.byHost(Uri.parse(page).host ?: "")?.domains?.let { allowed.addAll(it) }
     CookieManager.getInstance().setAcceptCookie(true)
     CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
     w.setBackgroundColor(android.graphics.Color.BLACK)
@@ -283,7 +350,16 @@ private fun setup(w: WebView, page: String, onLoading: (Boolean) -> Unit) {
             if (!request.isForMainFrame) return false
             val host = request.url.host ?: return true
             val d = baseDomain(host)
+            // the site's own mirrors (xhamster.com → xhamster.desi) arrive as redirects
+            if (request.isRedirect && brand.length >= 4 && d.startsWith(brand)) return false
             return !(d == home || d in allowed)
+        }
+
+        // Noticed, never changed: the page's own player requests its video; that link can go to the app's player.
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+            val u = request.url?.toString() ?: return null
+            if (u.startsWith("http") && sniffed.size < 40) Extract.sniffed(u)?.let { c -> if (sniffed.none { it.url == c.url }) sniffed.add(c) }
+            return null
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { onLoading(true) }
@@ -315,22 +391,15 @@ private fun baseDomain(host: String): String {
     return if (parts.size >= 2) parts.takeLast(2).joinToString(".") else host
 }
 
-private fun host(u: String) = (Uri.parse(u).host ?: u).removePrefix("www.")
 
-private fun clock(sec: Double): String {
-    val s = sec.toInt().coerceAtLeast(0)
-    val h = s / 3600; val m = (s % 3600) / 60; val ss = s % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, ss) else "%d:%02d".format(m, ss)
-}
-
-private data class VStatus(val has: Boolean = false, val t: Double = 0.0, val dur: Double = 0.0, val paused: Boolean = true) {
+private data class VStatus(val has: Boolean = false, val t: Double = 0.0, val dur: Double = 0.0, val paused: Boolean = true, val src: String = "") {
     companion object {
         fun parse(raw: String?): VStatus = runCatching {
             // evaluateJavascript returns the value JSON-encoded: our JSON text arrives as a string literal
             val s = org.json.JSONTokener(raw ?: return VStatus()).nextValue() as? String ?: return VStatus()
             val o = JSONObject(s)
             VStatus(o.optBoolean("has"), o.optDouble("t", 0.0).let { if (it.isNaN()) 0.0 else it },
-                o.optDouble("d", 0.0).let { if (it.isNaN() || it.isInfinite()) 0.0 else it }, o.optBoolean("p", true))
+                o.optDouble("d", 0.0).let { if (it.isNaN() || it.isInfinite()) 0.0 else it }, o.optBoolean("p", true), o.optString("s", ""))
         }.getOrDefault(VStatus())
     }
 }
@@ -359,7 +428,7 @@ private const val INJECT = """
   window.__favSeek = function(d){ var v=vid(); if(!v) return; var t=(v.currentTime||0)+d; if(v.duration>0) t=Math.max(0,Math.min(v.duration-1,t)); v.currentTime=Math.max(0,t); };
   window.__favSeekTo = function(t){ var v=vid(); if(v) v.currentTime=t; };
   window.__favState = function(){ var v=vid(); if(!v) return JSON.stringify({has:false});
-    return JSON.stringify({has:true,t:v.currentTime||0,d:(isFinite(v.duration)?v.duration:0),p:v.paused}); };
+    return JSON.stringify({has:true,t:v.currentTime||0,d:(isFinite(v.duration)?v.duration:0),p:v.paused,s:(v.currentSrc||'')}); };
   function gate(){ var words=['i am 18','i am over 18','i\'m 18','im 18','18 or older','over 18','enter','i agree','agree','continue','18+','yes','موافق','دخول','أنا فوق','عمري']; var els=[].slice.call(document.querySelectorAll('button,a,[role=button],.btn,input[type=button],input[type=submit],div[onclick],span[onclick]'));
     for(var i=0;i<els.length;i++){ var t=(els[i].innerText||els[i].value||'').trim().toLowerCase(); if(t.length>0&&t.length<70){ for(var j=0;j<words.length;j++){ if(t.indexOf(words[j])>=0 && t.indexOf('exit')<0 && t.indexOf('leave')<0 && t.indexOf('under')<0){ try{els[i].click();}catch(e){} return; } } } } }
   function playButton(){ var sel=['.fp-play','.vjs-big-play-button','.jw-display-icon-container','.play-button','.big-play','.fluid_initial_play','[class*=play-btn]','[class*=playBtn]','[aria-label*=Play]','[title*=Play]'];

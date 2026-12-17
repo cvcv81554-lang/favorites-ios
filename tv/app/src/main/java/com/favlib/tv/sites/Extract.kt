@@ -1,0 +1,412 @@
+package com.favlib.tv.sites
+
+import android.net.Uri
+import android.util.Log
+import com.favlib.tv.watch.fetchText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+private fun JsonElement?.obj(): JsonObject? = this as? JsonObject
+private fun JsonObject.str(k: String): String = (this[k] as? JsonPrimitive)?.contentOrNull ?: ""
+
+/** A direct video link read from a site's page, with the headers its CDN expects. */
+data class SiteMedia(
+    val url: String,
+    val headers: Map<String, String>,
+    /** Height in lines (0 = unknown); an HLS master counts as adaptive. */
+    val quality: Int = 0,
+    val hls: Boolean = false,
+) {
+    val label: String get() = when {
+        hls && quality == 0 -> "تلقائي"
+        quality > 0 -> "${quality}p"
+        else -> ""
+    }
+}
+
+/** One link found in a page before choosing. */
+data class MediaCand(val url: String, val quality: Int, val hls: Boolean)
+
+/**
+ * Reads the direct mp4/HLS link of a site video the way the site's own player finds it
+ * (the same public data yt-dlp's extractors read): Eporner's xhr API, the Pornhub network's mediaDefinitions,
+ * XVideos/XNXX html5player calls, SpankBang stream_data, xHamster initials, KVS flashvars (PornTrex, PornHat),
+ * 4tube's token API, and the player iframe (HQporner). Nothing is downloaded: the link goes to the player.
+ * Every parser is pure (unit-tested); [resolve] does the network part.
+ */
+object Extract {
+    private const val TAG = "FavExtract"
+    /** The TV decodes 1080p well; higher costs memory and bandwidth for nothing on this screen. */
+    const val MAX_HEIGHT = 1080
+
+    /** Site page (or its embed) → the page that carries the player data. */
+    fun watchUrl(page: String): String {
+        val u = Uri.parse(page)
+        val host = (u.host ?: "").lowercase()
+        val path = u.path ?: ""
+        Regex("""^/embed/([A-Za-z0-9]+)""").find(path)?.let { m ->
+            val id = m.groupValues[1]
+            if (host.endsWith("eporner.com")) return "https://www.eporner.com/video-$id/"
+            if (host.endsWith("pornhub.com")) return "https://www.pornhub.com/view_video.php?viewkey=$id"
+        }
+        if (host == "embed.redtube.com") u.getQueryParameter("id")?.let { if (it.all(Char::isDigit)) return "https://www.redtube.com/$it" }
+        return page
+    }
+
+    fun supports(page: String): Boolean = Uri.parse(page).host?.let { Sites.byHost(it) } != null
+
+    /** Network: reads the page and returns the best playable link (≤ 1080p), or null → the web player. */
+    suspend fun resolve(page: String): SiteMedia? = withTimeoutOrNull(15_000) {
+        val host = Uri.parse(page).host ?: return@withTimeoutOrNull null
+        val def = Sites.byHost(host) ?: return@withTimeoutOrNull null
+        val watch = watchUrl(page)
+        try {
+            val html = Sites.get(watch, referer = def.base + "/")
+            val cands = when (def.media) {
+                SiteMediaKind.EPORNER -> eporner(watch, html)
+                SiteMediaKind.PH_NETWORK -> phNetwork(watch, html)
+                SiteMediaKind.XVIDEOS -> xvideos(html)
+                SiteMediaKind.SPANKBANG -> spankbang(html)
+                SiteMediaKind.XHAMSTER -> xhamster(html)
+                SiteMediaKind.KVS -> kvs(html)
+                SiteMediaKind.FOURTUBE -> fourtube(watch, html)
+                SiteMediaKind.IFRAME -> iframe(watch, html)
+                SiteMediaKind.GENERIC -> emptyList()
+            }.ifEmpty { generic(html) }
+            val best = pick(cands) ?: return@withTimeoutOrNull null
+            val url = absolute(best.url, watch)
+            SiteMedia(url, headersFor(url, if (def.media == SiteMediaKind.IFRAME) lastIframe ?: watch else watch), best.quality, best.hls)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(TAG, "extract failed site=${def.id} cause=${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    /** Headers the CDN wants: the page as Referer/Origin, the UA the page was read with, the site's cookies. */
+    fun headersFor(media: String, referer: String): Map<String, String> {
+        val origin = Uri.parse(referer).let { "${it.scheme ?: "https"}://${it.host ?: ""}" }
+        val h = linkedMapOf("User-Agent" to Sites.DESKTOP_UA, "Referer" to referer, "Origin" to origin)
+        val cookie = Sites.Jar.header(media)
+        if (cookie.isNotEmpty() && Uri.parse(media).host?.let { Sites.byHost(it) } != null) h["Cookie"] = cookie
+        return h
+    }
+
+    /** Best ≤ 1080p; same height → mp4 (seeks instantly) before HLS; unknown heights last, HLS master before unknown mp4. */
+    internal fun pick(cands: List<MediaCand>): MediaCand? {
+        val ok = cands.filter { it.url.startsWith("http") || it.url.startsWith("//") || it.url.startsWith("/") }
+            .filterNot { bad(it.url) }
+        if (ok.isEmpty()) return null
+        fun rank(c: MediaCand): Int = when {
+            c.quality in 1..MAX_HEIGHT -> c.quality * 10 + if (c.hls) 0 else 1
+            c.quality > MAX_HEIGHT -> 5 - c.quality / 1000       // 4K only when nothing else
+            c.hls -> 7_000                                         // adaptive master: the player picks (≈ 720p)
+            else -> 3_000                                          // unknown mp4 (≈ 360/480p)
+        }
+        return ok.maxByOrNull { rank(it) }
+    }
+
+    /** Previews, thumbnails and ads are never the video. */
+    private fun bad(u: String): Boolean {
+        val l = u.lowercase()
+        return listOf("preview", "thumb", "/tn/", "sprite", "teaser", "trailer", "/ads/", "advert", "vast", "doubleclick", "_small.mp4")
+            .any { l.contains(it) }
+    }
+
+    internal fun absolute(u: String, page: String): String = when {
+        u.startsWith("//") -> "https:$u"
+        u.startsWith("/") -> Uri.parse(page).let { "https://${it.host}$u" }
+        u.startsWith("http://") -> "https://" + u.removePrefix("http://")
+        else -> u
+    }
+
+    private fun clean(u: String) = u.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&").trim()
+
+    private fun height(s: String): Int =
+        Regex("""(?i)(\d{3,4})p""").find(s)?.groupValues?.get(1)?.toIntOrNull()
+            ?: if (s.equals("4k", true)) 2160 else s.toIntOrNull() ?: 0
+
+    // ── Eporner: hash in the page → xhr/video JSON with mp4 per quality and an HLS master ──
+
+    /** "EP.video.player.hash" (32 hex) → the xhr hash: each 8-hex block in base 36. */
+    internal fun epornerHash(h: String): String? {
+        if (!Regex("^[0-9a-f]{32}$").matches(h)) return null
+        return (0 until 32 step 8).joinToString("") { java.lang.Long.toString(h.substring(it, it + 8).toLong(16), 36) }
+    }
+
+    internal fun epornerParams(html: String): Pair<String, String>? {
+        val hash = Regex("""hash\s*[:=]\s*["']([\da-f]{32})""").find(html)?.groupValues?.get(1) ?: return null
+        val vid = Regex("""EP\.video\.player\.vid\s*=\s*["']([0-9A-Za-z]+)""").find(html)?.groupValues?.get(1)
+            ?: Regex("""vid\s*[:=]\s*["']([0-9A-Za-z]{5,20})["']""").find(html)?.groupValues?.get(1) ?: return null
+        return vid to hash
+    }
+
+    internal fun parseEpornerXhr(body: String): List<MediaCand> {
+        val o = Sites.json(body).obj() ?: return emptyList()
+        if ((o["available"] as? JsonPrimitive)?.contentOrNull == "false") return emptyList()
+        val src = o["sources"].obj() ?: return emptyList()
+        val out = ArrayList<MediaCand>()
+        for ((kind, v) in src) {
+            val group = v.obj() ?: continue
+            for ((label, f) in group) {
+                val u = f.obj()?.str("src") ?: continue
+                if (!u.startsWith("http")) continue
+                out += MediaCand(u, if (kind == "hls") 0 else height(label), kind == "hls")
+            }
+        }
+        return out
+    }
+
+    private suspend fun eporner(page: String, html: String): List<MediaCand> {
+        val (vid, hash) = epornerParams(html) ?: return emptyList()
+        val x = epornerHash(hash) ?: return emptyList()
+        val body = Sites.get("https://www.eporner.com/xhr/video/$vid?hash=$x&device=generic&domain=www.eporner.com&fallback=false&embed=false&supportedFormats=hls,mp4",
+            referer = page, accept = "application/json")
+        return parseEpornerXhr(body)
+    }
+
+    // ── Pornhub network (Pornhub, RedTube, YouPorn): mediaDefinitions; "remote" mp4 entries list the qualities ──
+
+    /** The JSON array after `mediaDefinitions:` / `"mediaDefinition":` (bracket-matched, strings respected). */
+    internal fun mediaDefinitions(html: String): JsonArray? {
+        val m = Regex("""mediaDefinitions?["']?\s*[:=]\s*\[""").find(html) ?: return null
+        val start = m.range.last
+        val end = matchBracket(html, start) ?: return null
+        return Sites.json(html.substring(start, end + 1)) as? JsonArray
+    }
+
+    /** Index of the bracket closing the one at [open] ('[' or '{'), skipping string contents. */
+    internal fun matchBracket(s: String, open: Int): Int? {
+        var depth = 0
+        var i = open
+        var quote: Char? = null
+        val limit = minOf(s.length, open + 200_000)
+        while (i < limit) {
+            val c = s[i]
+            if (quote != null) {
+                if (c == '\\') i++ else if (c == quote) quote = null
+            } else when (c) {
+                '"', '\'' -> quote = c
+                '[', '{' -> depth++
+                ']', '}' -> { depth--; if (depth == 0) return i }
+            }
+            i++
+        }
+        return null
+    }
+
+    /** Entries with a quality (direct) and "remote" entries (a URL returning the list). */
+    internal fun phEntries(defs: JsonArray): Pair<List<MediaCand>, List<String>> {
+        val direct = ArrayList<MediaCand>()
+        val remote = ArrayList<String>()
+        for (e in defs) {
+            val o = e.obj() ?: continue
+            val u = clean(o.str("videoUrl"))
+            if (u.isEmpty()) continue
+            val format = o.str("format").lowercase()
+            val q = (o["quality"] as? JsonPrimitive)?.contentOrNull?.let { height(it) } ?: 0
+            val hls = format == "hls" || u.contains(".m3u8")
+            if (o["quality"] is JsonArray || (o["remote"] as? JsonPrimitive)?.contentOrNull == "true" ||
+                (!hls && q == 0 && (u.contains("get_media") || u.contains("/media/mp4") || u.contains("/media/hls")))) remote += u
+            else direct += MediaCand(u, q, hls)
+        }
+        return direct to remote
+    }
+
+    private suspend fun phNetwork(page: String, html: String): List<MediaCand> {
+        var defs = mediaDefinitions(html)
+        if (defs == null && page.contains("youporn.com")) {
+            Regex("""/watch/(\d+)""").find(page)?.groupValues?.get(1)?.let { id ->
+                defs = Sites.json(Sites.get("https://www.youporn.com/api/video/media_definitions/$id/", referer = page, accept = "application/json")) as? JsonArray
+            }
+        }
+        val list = defs ?: return emptyList()
+        val (direct, remote) = phEntries(list)
+        val out = ArrayList(direct)
+        for (r in remote.take(2)) {
+            val body = runCatching { Sites.get(absolute(r, page), referer = page, accept = "application/json") }.getOrNull() ?: continue
+            (Sites.json(body) as? JsonArray)?.let { out += phEntries(it).first }
+        }
+        return out
+    }
+
+    // ── XVideos / XNXX ──
+
+    internal fun xvideos(html: String): List<MediaCand> {
+        val out = ArrayList<MediaCand>()
+        Regex("""setVideoHLS\(\s*['"]([^'"]+)['"]""").find(html)?.let { out += MediaCand(clean(it.groupValues[1]), 0, true) }
+        Regex("""setVideoUrlHigh\(\s*['"]([^'"]+)['"]""").find(html)?.let { out += MediaCand(clean(it.groupValues[1]), 480, false) }
+        Regex("""setVideoUrlLow\(\s*['"]([^'"]+)['"]""").find(html)?.let { out += MediaCand(clean(it.groupValues[1]), 240, false) }
+        return out
+    }
+
+    // ── SpankBang: stream_data = {'240p': ['…mp4'], '720p': [...], 'm3u8': ['…']} ──
+
+    internal fun spankbang(html: String): List<MediaCand> {
+        val m = Regex("""stream_data\s*=\s*\{""").find(html) ?: return emptyList()
+        val end = matchBracket(html, m.range.last) ?: return emptyList()
+        val body = html.substring(m.range.last, end + 1)
+        return Regex("""["'](\d{3,4}p|4k|m3u8)["']\s*:\s*\[\s*["']([^"']+)["']""").findAll(body).map { e ->
+            val k = e.groupValues[1]
+            MediaCand(clean(e.groupValues[2]), if (k == "m3u8") 0 else height(k), k == "m3u8")
+        }.toList()
+    }
+
+    // ── xHamster: window.initials → xplayerSettings.sources (hls.h264.url, standard.h264[{quality,url}]) ──
+
+    internal fun xhamster(html: String): List<MediaCand> {
+        val t = html.replace("\\/", "/")
+        val at = t.indexOf("\"xplayerSettings\"").takeIf { it >= 0 } ?: t.indexOf("\"sources\"").takeIf { it >= 0 } ?: return emptyList()
+        val s = t.substring(at, minOf(t.length, at + 60_000))
+        val out = ArrayList<MediaCand>()
+        Regex(""""hls"\s*:\s*\{\s*"h264"\s*:\s*\{[^{}]*?"url"\s*:\s*"(https://[^"]+)"""").find(s)?.let { out += MediaCand(it.groupValues[1], 0, true) }
+        Regex("""\{[^{}]*?"quality"\s*:\s*"(\d{3,4})p"[^{}]*?\}""").findAll(s).forEach { o ->
+            Regex(""""url"\s*:\s*"(https://[^"]+)"""").find(o.value)?.let { u ->
+                val url = u.groupValues[1]
+                out += MediaCand(url, o.groupValues[1].toIntOrNull() ?: 0, url.contains(".m3u8"))
+            }
+        }
+        return out
+    }
+
+    // ── KVS (PornTrex, PornHat): flashvars video_url / video_alt_url{n} + their _text quality; "function/0/" links ──
+
+    internal fun kvs(html: String): List<MediaCand> {
+        val license = Regex("""license_code\s*:\s*['"](\$?[0-9]+)['"]""").find(html)?.groupValues?.get(1) ?: ""
+        val urls = Regex("""(video_(?:alt_)?url\d*)\s*:\s*['"]([^'"]+)['"]""").findAll(html).associate { it.groupValues[1] to it.groupValues[2] }
+        val texts = Regex("""(video_(?:alt_)?url\d*)_text\s*:\s*['"]([^'"]*)['"]""").findAll(html).associate { it.groupValues[1] to it.groupValues[2] }
+        return urls.mapNotNull { (k, v) ->
+            val real = kvsRealUrl(clean(v), license) ?: return@mapNotNull null
+            if (!real.contains("get_file") && !real.contains(".mp4")) return@mapNotNull null
+            MediaCand(real, height(texts[k] ?: real), false)
+        }
+    }
+
+    /** KVS obfuscation (as in yt-dlp's `_kvs_get_real_url`): the 32-char hash in the path is shuffled with the license. */
+    internal fun kvsRealUrl(videoUrl: String, license: String): String? {
+        if (!videoUrl.startsWith("function/0/")) return videoUrl
+        val token = kvsLicenseToken(license) ?: return null
+        val url = videoUrl.removePrefix("function/0/")
+        val schemeEnd = url.indexOf("://").takeIf { it > 0 } ?: return null
+        val pathStart = url.indexOf('/', schemeEnd + 3).takeIf { it > 0 } ?: return null
+        val queryStart = url.indexOf('?', pathStart).let { if (it < 0) url.length else it }
+        val parts = url.substring(pathStart, queryStart).split('/').toMutableList()
+        if (parts.size < 4 || parts[3].length < 32 || token.size < 32) return null
+        val hash = parts[3].substring(0, 32)
+        val idx = IntArray(32) { it }
+        var accum = 0
+        for (src in 31 downTo 0) {
+            accum += token[src]
+            val dest = (src + accum) % 32
+            val tmp = idx[src]; idx[src] = idx[dest]; idx[dest] = tmp
+        }
+        parts[3] = idx.joinToString("") { hash[it].toString() } + parts[3].substring(32)
+        return url.substring(0, pathStart) + parts.joinToString("/") + url.substring(queryStart)
+    }
+
+    internal fun kvsLicenseToken(license: String): IntArray? {
+        val lic = license.replace("$", "")
+        if (lic.length < 8 || !lic.all(Char::isDigit)) return null
+        val values = lic.map { it - '0' }
+        val mod = lic.replace('0', '1')
+        val center = mod.length / 2
+        val front = mod.substring(0, center + 1).toLongOrNull() ?: return null
+        val back = mod.substring(center).toLongOrNull() ?: return null
+        val m2 = (4 * kotlin.math.abs(front - back)).toString().take(center + 1)
+        val out = ArrayList<Int>()
+        for ((index, ch) in m2.withIndex()) {
+            val cur = ch - '0'
+            for (offset in 0 until 4) {
+                val v = values.getOrNull(index + offset) ?: return null
+                out += (v + cur) % 10
+            }
+        }
+        return out.toIntArray()
+    }
+
+    // ── 4tube: data-id + data-quality buttons → POST token.4tube.com/{id}/desktop/{q+q} ──
+
+    internal fun fourtubeParams(html: String): Pair<String, List<String>>? {
+        val id = Regex("""<button[^>]+data-id=["'](\d+)["'][^>]+data-quality=""").find(html)?.groupValues?.get(1) ?: return null
+        val qs = Regex("""<button[^>]+data-quality=["'](\d{3,4})["']""").findAll(html).map { it.groupValues[1] }.distinct().toList()
+        return if (qs.isEmpty()) null else id to qs
+    }
+
+    private suspend fun fourtube(page: String, html: String): List<MediaCand> {
+        val (id, qs) = fourtubeParams(html) ?: return emptyList()
+        val req = Request.Builder().url("https://token.4tube.com/$id/desktop/${qs.joinToString("+")}")
+            .header("User-Agent", Sites.DESKTOP_UA).header("Origin", "https://www.4tube.com").header("Referer", page)
+            .post("{}".toRequestBody("application/x-www-form-urlencoded".toMediaType())).build()
+        val res = fetchText(Sites.http, req, 512 * 1024)
+        if (res.code !in 200..299) return emptyList()
+        val o = Sites.json(res.body).obj() ?: return emptyList()
+        return qs.mapNotNull { q -> o[q].obj()?.str("token")?.takeIf { it.startsWith("http") }?.let { MediaCand(it, q.toIntOrNull() ?: 0, false) } }
+    }
+
+    // ── Player iframe (HQporner → mydaddy.cc …): read the iframe page with the site as Referer ──
+
+    @Volatile private var lastIframe: String? = null
+
+    internal fun playerIframe(html: String, page: String): String? {
+        val home = Sites.baseDomain(Uri.parse(page).host ?: "")
+        return Regex("""<iframe[^>]+src=["']((?:https?:)?//[^"']+)["']""").findAll(html).map { it.groupValues[1] }
+            .map { if (it.startsWith("//")) "https:$it" else it }
+            .firstOrNull { u ->
+                val h = Sites.baseDomain(Uri.parse(u).host ?: "")
+                h != home && !bad(u) && (u.contains("/video/") || u.contains("embed") || u.contains("player"))
+            }
+    }
+
+    private suspend fun iframe(page: String, html: String): List<MediaCand> {
+        val src = playerIframe(html, page) ?: return emptyList()
+        lastIframe = src
+        return generic(Sites.get(src, referer = page))
+    }
+
+    // ── Generic: <source src>, jwplayer/fluid "file", KVS-like video_url, HLS links in the page ──
+
+    internal fun generic(html: String): List<MediaCand> {
+        val out = ArrayList<MediaCand>()
+        Regex("""<source[^>]+>""").findAll(html).forEach { tag ->
+            val t = tag.value
+            val src = Regex("""src=["']([^"']+)["']""").find(t)?.groupValues?.get(1) ?: return@forEach
+            val u = clean(src)
+            if (!(u.contains(".mp4") || u.contains(".m3u8") || u.contains("get_file"))) return@forEach
+            val q = Regex("""(?:size|res|label|title|data-res|data-quality)=["']([^"']+)["']""").find(t)?.groupValues?.get(1)?.let { height(it) } ?: height(u)
+            out += MediaCand(u, q, u.contains(".m3u8"))
+        }
+        Regex("""["']?(?:file|src|videoUrl|video_url|contentUrl)["']?\s*:\s*["']((?:https?:)?\\?/\\?/[^"']+?\.(?:mp4|m3u8)[^"']*)["']""").findAll(html).forEach {
+            val u = clean(it.groupValues[1])
+            out += MediaCand(u, height(u), u.contains(".m3u8"))
+        }
+        if (out.isEmpty()) Regex("""https?:\\?/\\?/[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]*)?""").find(html)?.let { out += MediaCand(clean(it.value), 0, true) }
+        return out.distinctBy { it.url }
+    }
+
+    /** A media request the web page made (sniffed in the web player) → a candidate, or null when it isn't the video. */
+    fun sniffed(url: String): MediaCand? {
+        val l = url.lowercase().substringBefore('#')
+        val path = l.substringBefore('?')
+        if (bad(l)) return null
+        return when {
+            path.endsWith(".m3u8") -> MediaCand(url, height(path), true)
+            path.endsWith(".mp4") || path.contains(".mp4/") || path.contains("/get_file/") -> MediaCand(url, height(path), false)
+            else -> null
+        }
+    }
+
+    /** Best of what the page loaded, as a playable link for the native player. */
+    fun fromSniffed(cands: List<MediaCand>, page: String): SiteMedia? {
+        val hls = cands.filter { it.hls }
+        // the first HLS playlist a player loads is its master; segments' own playlists come after
+        val best = if (hls.isNotEmpty()) hls.first() else pick(cands) ?: return null
+        return SiteMedia(best.url, headersFor(best.url, page), best.quality, best.hls)
+    }
+}

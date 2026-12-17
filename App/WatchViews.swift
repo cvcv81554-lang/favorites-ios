@@ -159,6 +159,7 @@ struct WatchHomeView: View {
                     revisitRow
                     statsCard
                     recentRow
+                    SitesWatchHomeRows()   // «فلانة من المواقع» (App/SitesViews.swift)
                     if !shelves.notInLib.isEmpty {
                         NavigationLink { WatchGridView(title: "مو في مكتبتك", items: shelves.notInLib, note: "أعمال لممثلاتك ما سجلتها — اضغط مطوّل وأضفها لمكتبتك").themedScreen() } label: {
                             HStack { Image(systemName: "tray.and.arrow.down"); Text("\(shelves.notInLib.count) عمل لممثلاتك مو في مكتبتك"); Spacer(); Image(systemName: "chevron.forward") }
@@ -916,6 +917,7 @@ struct WatchItemView: View {
     @State private var cast: [String] = []
     @State private var didAuto = false
     @State private var momentsTick = 0
+    @State private var sitesChoice = false   // «من المواقع»: سؤال التشغيل
 
     var body: some View {
         let g = WatchLink.work(item)
@@ -929,10 +931,6 @@ struct WatchItemView: View {
                 missingCast
                 if !desc.isEmpty { Text(desc).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(8).padding(.horizontal, 16) }
                 sourceOptions.padding(.horizontal, 16)
-                if !item.performerIds.isEmpty && item.performerIds.allSatisfy({ model.performer($0)?.isMinor == false }) {
-                    SiteLookup(title: item.title, people: item.performerIds.compactMap { model.performer($0)?.name })
-                        .id(item.key).padding(.horizontal, 16)
-                }
                 streamsSection.padding(.horizontal, 16)
             }.padding(.bottom, 30)
         }
@@ -946,6 +944,8 @@ struct WatchItemView: View {
         .fullScreenCover(item: $playing) { p in
             if p.native { FullVideoView(url: p.url, title: p.title) } else { PlayerView(play: p) }
         }
+        // «من المواقع» (App/SitesViews.swift): سؤال التشغيل عند زر التشغيل
+        .sitesPlayChoice($sitesChoice, query: SitesQuery.forWatch(item, model: model)) { start(from: 0) }
         .task { await load() }
     }
 
@@ -958,13 +958,8 @@ struct WatchItemView: View {
                 Label("جدّد الروابط", systemImage: "arrow.clockwise")
             }.disabled(streams == nil)
             Spacer()
-            if !item.performerIds.isEmpty && item.performerIds.allSatisfy({ model.performer($0)?.isMinor == false }) {
-                Menu {
-                    ForEach(["Pornhub", "RedTube", "YouPorn"], id: \.self) { name in
-                        if let url = siteSearch(name) { Link("ابحث في \(name)", destination: url) }
-                    }
-                } label: { Label("من المواقع", systemImage: "safari") }
-            }
+            // «من المواقع» (App/SitesViews.swift) — يختفي لو البوابة ما سمحت
+            SitesLinkButton(query: SitesQuery.forWatch(item, model: model), title: "من المواقع")
         }.font(Theme.font(14, .semibold)).foregroundStyle(Theme.gold)
     }
 
@@ -1036,7 +1031,8 @@ struct WatchItemView: View {
                 .buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
                 .disabled(pr.streamURL.isEmpty && best == nil)
             } else if local == nil {
-                Button { start(from: 0) } label: {
+                // «من المواقع»: يسأل «ريل ديبريد والإضافات / من المواقع» لو البوابة تسمح بالمواقع
+                Button { if SitesQuery.forWatch(item, model: model) != nil { sitesChoice = true } else { start(from: 0) } } label: {
                     HStack {
                         if streams == nil { ProgressView().tint(.black) } else { Image(systemName: "play.fill") }
                         Text(playLabel(best))

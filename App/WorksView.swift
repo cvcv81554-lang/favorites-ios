@@ -356,6 +356,7 @@ struct WorkSheetView: View {
             } else {
                 NavigationLink(value: Route.watchWork(g.key)) { Label("شاهد عبر إضافاتك", systemImage: "play.tv").font(Theme.font(14, .semibold)) }.buttonStyle(.borderless)
             }
+            SitesLinkButton(query: SitesQuery.forWork(g))   // «من المواقع» (App/SitesViews.swift) — الخيار الثاني جنب الإضافات
             if TVSync.shared.canPlayOnTV {   // التلفزيون يدوّر الرابط بنفسه
                 TVPlayButton(style: .row, send: { await TVSync.shared.playWorkOnTV(key: g.key) })
             }

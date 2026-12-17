@@ -74,7 +74,8 @@ token page), PIN lock, Android TV home "Play Next", in-app updater.
 - TV site parsers and the web player are **unverified against the live sites** (our sandbox can't reach them): selectors may
   need fixing per site; the owner reports results.
 - TV not ported yet: downloads, moments, skip-intro; adding new works from the TV.
-- iPhone has no «من المواقع» yet (the TV has it).
+- «من المواقع» exists on both apps (TV `sites/` + `ui/sites/`, iPhone `FavCore/Sites.swift` + `App/Sites*.swift`, same logic —
+  change both): direct mp4/HLS link from the page plays in the app's player, else the site's page; per-site status chips.
 - TV APK is signed with a public dev key (`tv/app/debug.keystore`) — owner said it's fine.
 - Reviews welcome: correctness, memory on a 2 GB TV, focus/Back traps, sync edge cases vs `tv/SYNC.md`, RTL text.
 

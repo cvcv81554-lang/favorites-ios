@@ -48,12 +48,14 @@ object SiteFeed {
         val q = SiteQuery(title = "", performers = listOf(name))
         val nameWords = Match.words(name)
         val hits = running.withPermit {
-            runCatching { Sites.searchAll(q, only = Sites.homeSet) }.getOrDefault(emptyList())
+            // a site that just failed (blocked / unreachable) isn't asked again for every row
+            val only = Sites.homeSet.filterNot { Sites.recentlyFailed(it) }.toSet()
+            if (only.isEmpty()) emptyList() else runCatching { Sites.searchAll(q, only = only) }.getOrDefault(emptyList())
         }.filter { h ->
             // only her works: every word of the name in the title or the site's performer list
             val w = Match.words(h.title + " " + h.names.joinToString(" ")).toSet()
             nameWords.isNotEmpty() && nameWords.all { it in w }
-        }.take(20)
+        }.sortedByDescending { it.durSec >= 300 }.take(20)
         gate.withLock {
             cache[key] = Entry(System.currentTimeMillis(), hits)
             while (cache.size > 40) cache.remove(cache.keys.first())
