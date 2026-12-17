@@ -258,7 +258,7 @@ public enum StashDB {
         let t = ymd(now), since = String(format: "%04d-%02d-%02d", t.0 - 22, t.1, min(t.2, 28))
         var gotYoung = false
         for page in 1...3 {
-            guard let d = try? await q("query($d:String!,$p:Int!){queryPerformers(input:{gender:FEMALE,birthdate:{value:$d,modifier:GREATER_THAN},sort:DEBUT,direction:DESC,page:$p,per_page:40}){performers{\(fields)}}}",
+            guard let d = try? await q("query($d:Date!,$p:Int!){queryPerformers(input:{gender:FEMALE,birthdate:{value:$d,modifier:GREATER_THAN},sort:DEBUT,direction:DESC,page:$p,per_page:40}){performers{\(fields)}}}",
                                        ["d": .string(since), "p": .int(Int64(page))]) else { break }
             let l = d["queryPerformers"]?["performers"]; absorb(l, lane: "young"); gotYoung = true
             if (l?.array?.count ?? 0) < 40 { break }
@@ -571,6 +571,8 @@ public struct DualProfile: Sendable {
     public var info: JSONObject = [:], images: [String] = [], works: [JSONObject] = [], errors: [String] = [], sources: [String] = []
     public var stashIds: [String] = [], pdbIds: [String] = [], minor = false
     public var attrs: JSONObject = [:]   // بيانات وصفية بصيغة StashDB (لتحليل الذوق)
+    /// من أي سجل جات كل صورة: url ⇒ "s:<id>" / "t:<id>" (لمراجعة البيانات).
+    public var imageSrc: [String: String] = [:]
 }
 
 /// يجلب من كل سجلاتها في المصدرين: المعلومات ⇒ بوابة +18 (لكل السجلات) ⇒ ثم كل الأعمال وكل الصور، مدمجة بلا تكرار.
@@ -605,8 +607,11 @@ public func fetchBoth(stashIds sIds: [String], pdbIds tIds: [String], maxPages: 
     for id in tp.keys { do { works = mergeWorks(works, try await TPDB.scenes(id, maxPages: maxPages)).list } catch { out.errors.append("أعمال ThePornDB: \(error.localizedDescription)") } }
     out.works = works
     var imgs: [String] = []
-    for p in ([sMain].compactMap { $0 } + Array(sp.values)) { for u in StashDB.images(p) where !imgs.contains(u) { imgs.append(u) } }
-    for p in ([tMain].compactMap { $0 } + Array(tp.values)) { for u in TPDB.images(p) where !imgs.contains(u) { imgs.append(u) } }
+    // السجل الأساسي أولًا، ومصدر كل صورة يُحفظ (صورة من سجل مو لها تنكشف في «مراجعة البيانات»)
+    let sOrder = sIds.filter { sp[$0] != nil } + sp.keys.filter { !sIds.contains($0) }.sorted()
+    let tOrder = tIds.filter { tp[$0] != nil } + tp.keys.filter { !tIds.contains($0) }.sorted()
+    for id in sOrder { for u in StashDB.images(sp[id]) where !imgs.contains(u) { imgs.append(u); out.imageSrc[u] = "s:" + id } }
+    for id in tOrder { for u in TPDB.images(tp[id]) where !imgs.contains(u) { imgs.append(u); out.imageSrc[u] = "t:" + id } }
     out.images = imgs; out.stashIds = Array(sp.keys); out.pdbIds = Array(tp.keys)
     return out
 }

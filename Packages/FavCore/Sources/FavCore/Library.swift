@@ -37,6 +37,12 @@ public func mergePerformers(_ a: Performer, _ b: Performer) -> Performer? {
         var l = uniq(strings(k)); if k == "photos" { l = Array(l.prefix(60)) }
         r[k] = .array(l.map { .string($0) })
     }
+    // مراجعة البيانات: قوائم الوسوم تتجمع، ومصدر الصور يتكامل (الموجود في a يبقى)
+    for k in ["notHer", "herIds", "reviewOk"] where a.raw[k] != nil || b.raw[k] != nil { r[k] = .array(uniq(strings(k)).map { .string($0) }) }
+    if a.raw["photoSrc"] != nil || b.raw["photoSrc"] != nil {
+        let src = b.photoSources.merging(a.photoSources) { _, y in y }
+        r["photoSrc"] = .object(src.mapValues { .string($0) })
+    }
     r["stashIds"] = .array(uniq(a.stashIds + b.stashIds).map { .string($0) })
     r["pdbIds"] = .array(uniq(a.pdbIds + b.pdbIds).map { .string($0) })
     r["works"] = .array(mergeWorks(a.works, b.works).list.map { .object($0) })

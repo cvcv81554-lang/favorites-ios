@@ -36,6 +36,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.Performer
+import com.favlib.tv.data.ReviewCounts
 import com.favlib.tv.data.WatchProgress
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.LibFilter
@@ -72,6 +73,7 @@ private class StatsData(
     val ratingBuckets: List<Pair<String, Int>>,
     val studios: List<StudioRow>,
     val watchers: List<Watcher>,
+    val review: ReviewCounts.Counts,
 )
 
 private fun computeStats(x: LibIndex): StatsData {
@@ -104,6 +106,7 @@ private fun computeStats(x: LibIndex): StatsData {
         ratingBuckets = buckets,
         studios = studios,
         watchers = watchers,
+        review = ReviewCounts.of(s.performers),
     )
 }
 
@@ -161,6 +164,16 @@ fun StatsScreen(nav: AppNav) {
         if (d.watchers.isNotEmpty()) item(key = "watchers") {
             Shelf("الأكثر مشاهدة", d.watchers, { it.p.id }, subtitle = "حسب الأعمال اللي شفتها") { w ->
                 PerformerCard(w.p, { nav.performer(w.p.id) }, Modifier.focusKey(mem, "w:${w.p.id}"), subtitle = "شفت ${Fmt.works(w.seen)}")
+            }
+        }
+        // «مراجعة البيانات»: counts only — the fixes are made on the phone.
+        if (d.review.total > 0) item(key = "review") {
+            Panel("مراجعة البيانات (من الجوال)", Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 16.dp).fillMaxWidth().focusKey(mem, "review"), onClick = { }) {
+                val max = maxOf(d.review.photos, d.review.identity, d.review.career, 1)
+                BarRow("الصور", d.review.photos.toFloat() / max, "${n(d.review.photos)} ممثلة", labelWidth = 80)
+                BarRow("الهوية", d.review.identity.toFloat() / max, "${n(d.review.identity)} ممثلة", labelWidth = 80)
+                BarRow("المسيرة", d.review.career.toFloat() / max, "${n(d.review.career)} ممثلة", labelWidth = 80)
+                Text("صلّحها من الجوال: الأدوات ← مراجعة البيانات", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
             }
         }
         item(key = "watchDone") {
