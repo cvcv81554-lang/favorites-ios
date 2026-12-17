@@ -58,6 +58,9 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.Work
+import com.favlib.tv.ui.countdownLabel
+import com.favlib.tv.ui.daysUntilDate
+import com.favlib.tv.ui.minutes
 import com.favlib.tv.ui.theme.Fav
 
 /** Layout constants for a 960x540 dp TV canvas (5% overscan safe area = 48 x 27 dp). */
@@ -129,7 +132,7 @@ fun PerformerCard(
     }
 }
 
-/** Landscape work card: poster 16:9 with a status badge, title, studio · date. */
+/** Landscape work card: poster 16:9 with a status badge (countdown when upcoming), my rating, length, title, studio · date, optional cast line. */
 @Composable
 fun WorkCard(
     w: Work,
@@ -137,6 +140,8 @@ fun WorkCard(
     modifier: Modifier = Modifier,
     width: Dp = Dims.workW,
     today: String = "",
+    /** Performer names (third line); "" = no line. */
+    cast: String = "",
 ) {
     val h = width * 0.5625f
     Card(
@@ -152,12 +157,28 @@ fun WorkCard(
             val upcoming = w.upc || (today.isNotEmpty() && w.date > today)
             when {
                 w.seen -> Badge(Icons.Filled.CheckCircle, "شفته", Fav.ok, Modifier.align(Alignment.TopStart).padding(6.dp))
-                upcoming -> Badge(Icons.Filled.Event, if (w.d.isNotEmpty()) Fmt.date(w.d) else "قادم", Fav.text, Modifier.align(Alignment.TopStart).padding(6.dp))
+                upcoming -> {
+                    val days = if (today.isNotEmpty()) daysUntilDate(w.d, today) else null
+                    val label = when {
+                        days != null && days >= 0 -> countdownLabel(days)
+                        w.d.isNotEmpty() -> Fmt.date(w.d)
+                        else -> "قادم"
+                    }
+                    Badge(Icons.Filled.Event, label, Fav.text, Modifier.align(Alignment.TopStart).padding(6.dp))
+                }
                 w.q -> Badge(Icons.Filled.Bookmark, "للمشاهدة", Fav.text, Modifier.align(Alignment.TopStart).padding(6.dp))
             }
-            if (w.du > 0) {
+            if (w.r > 0) {
+                Stars(
+                    w.r.toDouble(), 12.dp,
+                    Modifier.align(Alignment.BottomStart).padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+            if (w.minutes > 0) {
                 Text(
-                    Fmt.duration(w.du),
+                    Fmt.duration(w.minutes * 60),
                     style = MaterialTheme.typography.labelMedium,
                     color = Fav.text,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
@@ -172,6 +193,9 @@ fun WorkCard(
                 Fmt.meta(w.s, Fmt.workDate(w)),
                 style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            if (cast.isNotEmpty()) {
+                Text(cast, style = MaterialTheme.typography.bodySmall, color = Fav.gold.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

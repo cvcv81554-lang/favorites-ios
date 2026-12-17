@@ -110,9 +110,11 @@ struct PerformerShelf: View {
 struct WorkRow: View {
     @Environment(AppModel.self) private var model
     let g: FavCore.WorkGroup
+    /// التاريخ كامل («26 نوفمبر 2026») بدل السنة (قائمة الأعمال).
+    var fullDate = false
     var meta: String {
         var parts: [String] = [g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، "), g.s]
-        if !g.date.isEmpty { parts.append(String(g.date.prefix(4))) }
+        if !g.date.isEmpty { parts.append(fullDate ? workDateLabel(g) : String(g.date.prefix(4))) }
         if g.du > 0 { parts.append("\(g.du) د") }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -135,7 +137,7 @@ struct WorkRow: View {
             VStack(alignment: .trailing, spacing: 4) {
                 if g.r > 0 { Stars(value: Double(g.r), size: 9) }
                 if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok) } else if g.q { Image(systemName: "bookmark.fill").foregroundStyle(Theme.gold) }
-                if let d = daysUntil(g.d), d >= 0, g.isUpcoming() { Text(d == 0 ? "اليوم" : "بعد \(d) يوم").font(Theme.font(11)).foregroundStyle(Theme.copper) }
+                if let d = daysUntil(g.d), d >= 0, g.isUpcoming() { Text(countdownLabel(d)).font(Theme.font(11, .semibold)).foregroundStyle(Theme.copper).lineLimit(1) }
             }
         }
         .padding(.vertical, 3)

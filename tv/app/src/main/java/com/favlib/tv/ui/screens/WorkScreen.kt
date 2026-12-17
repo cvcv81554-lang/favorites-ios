@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -30,6 +31,10 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +50,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
@@ -52,6 +60,14 @@ import com.favlib.tv.data.WatchItem
 import com.favlib.tv.data.Work
 import com.favlib.tv.player.PlayRequest
 import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.WorkBrowser
+import com.favlib.tv.ui.countdownLabel
+import com.favlib.tv.ui.daysUntilDate
+import com.favlib.tv.ui.minutes
+import com.favlib.tv.ui.rememberDerived
+import com.favlib.tv.ui.similarWorks
+import com.favlib.tv.ui.studioWorks
+import com.favlib.tv.ui.watch.TrailerHero
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavButton
@@ -63,14 +79,26 @@ import com.favlib.tv.ui.components.PerformerCard
 import com.favlib.tv.ui.components.Shelf
 import com.favlib.tv.ui.components.StarPickerDialog
 import com.favlib.tv.ui.components.Stars
+import com.favlib.tv.ui.components.WorkCard
 import com.favlib.tv.ui.components.bringIntoViewOnFocus
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.watch.WatchApi
+import com.favlib.tv.watch.WatchLocalPrefs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/** Rows under the work, computed off the main thread once per snapshot. */
+private class WorkExtras(
+    val similar: List<Work>,
+    val studio: List<Work>,
+    /** Unseen released works per performer of this work. */
+    val unseen: Map<String, Int>,
+    val browser: WorkBrowser,
+)
 
 private sealed interface PlayState {
     data object Idle : PlayState
@@ -97,6 +125,36 @@ fun WorkScreen(key: String, nav: AppNav) {
     val cast = remember(snap, key) { w.who.mapNotNull { Graph.library.performer(it) } }
     val today = remember { Fmt.today() }
     val upcoming = w.upc || (w.date.isNotEmpty() && w.date > today)
+    val extras by rememberDerived(snap, key) { x ->
+        val all = x.snap.works
+        val sim = similarWorks(w, all, x.today)
+        WorkExtras(
+            similar = sim,
+            studio = studioWorks(w, all, excluding = sim.map { it.key }.toSet(), limit = 10),
+            unseen = w.who.associateWith { id -> x.worksOf(id).count { !it.seen && x.released(it) } },
+            browser = WorkBrowser.of(x),
+        )
+    }
+    // the trailer, muted and looping behind the header: after ~1.5 s while the top of the page is on screen
+    val trailerOn by WatchLocalPrefs.trailerHero.collectAsState()
+    val trailer = w.tr.takeIf { it.startsWith("https://") } ?: ""
+    val listState = rememberLazyListState()
+    val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+    var heroOn by remember(key) { mutableStateOf(false) }
+    var resumed by remember { mutableStateOf(0) }
+    LaunchedEffect(trailer, trailerOn, atTop, resumed) {
+        if (trailer.isEmpty() || !trailerOn || !atTop) { heroOn = false; return@LaunchedEffect }
+        if (!heroOn) { delay(1_500); heroOn = true }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_STOP) heroOn = false
+            if (e == Lifecycle.Event.ON_START) resumed++
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     val mem = rememberFocusMemory()
     val firstFocus = remember { FocusRequester() }
     var play by remember { mutableStateOf<PlayState>(PlayState.Idle) }
@@ -123,15 +181,16 @@ fun WorkScreen(key: String, nav: AppNav) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(Modifier.fillMaxSize()) {
         // Backdrop at the end side, blended into the background.
-        if (w.p.isNotEmpty()) {
+        if (w.p.isNotEmpty() || heroOn) {
             Box(Modifier.align(Alignment.TopEnd).width(520.dp).height(300.dp)) {
-                FavImage(w.p, 520.dp, 300.dp, Modifier.fillMaxSize(), alignment = Alignment.Center)
+                if (w.p.isNotEmpty()) FavImage(w.p, 520.dp, 300.dp, Modifier.fillMaxSize(), alignment = Alignment.Center)
+                if (heroOn) TrailerHero(trailer, Modifier.fillMaxSize())
                 val edge = if (rtl) listOf(Color.Transparent, Fav.bg.copy(alpha = 0.6f), Fav.bg) else listOf(Fav.bg, Fav.bg.copy(alpha = 0.6f), Color.Transparent)
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(edge)))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Fav.bg))))
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 48.dp)) {
             item(key = "header") {
                 Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 36.dp).width(560.dp)) {
                     if (w.s.isNotEmpty()) Text(w.s, style = MaterialTheme.typography.titleSmall, color = Fav.muted)
@@ -141,11 +200,21 @@ fun WorkScreen(key: String, nav: AppNav) {
                     )
                     Spacer(Modifier.height(10.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (upcoming) InfoChip(if (w.d.isNotEmpty()) "ينزل ${Fmt.date(w.d)}" else "قادم", icon = Icons.Filled.Event)
-                        else if (Fmt.workDate(w).isNotEmpty()) InfoChip(Fmt.workDate(w))
-                        if (w.du > 0) InfoChip(Fmt.duration(w.du))
+                        if (upcoming) {
+                            val days = daysUntilDate(w.d, today)
+                            InfoChip(
+                                when {
+                                    days != null && days in 0..1 -> countdownLabel(days)
+                                    days != null && days > 1 -> "ينزل ${Fmt.date(w.d)} · ${countdownLabel(days)}"
+                                    w.d.isNotEmpty() -> "ينزل ${Fmt.date(w.d)}"
+                                    else -> "قادم"
+                                },
+                                icon = Icons.Filled.Event,
+                            )
+                        } else if (Fmt.workDate(w).isNotEmpty()) InfoChip(Fmt.workDate(w))
+                        if (w.minutes > 0) InfoChip(Fmt.duration(w.minutes * 60))
                         if (w.seen) InfoChip(if (w.wd.isNotEmpty()) "شفته ${Fmt.date(w.wd)}" else "شفته", icon = Icons.Filled.CheckCircle)
-                        for (t in w.tg.take(5)) InfoChip(t)
+                        for (t in w.tg.take(8)) InfoChip("#$t")
                     }
                     if (w.r > 0) {
                         Spacer(Modifier.height(10.dp))
@@ -213,8 +282,22 @@ fun WorkScreen(key: String, nav: AppNav) {
                 Shelf("الممثلات", cast, { it.id }) { p ->
                     PerformerCard(
                         p, { nav.performer(p.id) }, Modifier.focusKey(mem, "p:${p.id}"),
-                        subtitle = ageAt(p.birth, w.d)?.let { "عمرها فيه $it" },
+                        subtitle = listOfNotNull(
+                            ageAt(p.birth, w.d)?.let { "عمرها فيه $it" },
+                            extras?.unseen?.get(p.id)?.takeIf { it > 0 }?.let { "لها $it ما شفتها" },
+                        ).joinToString(" · ").ifEmpty { null },
                     )
+                }
+            }
+            val ex = extras
+            if (ex != null && ex.similar.isNotEmpty()) item(key = "similar") {
+                Shelf("أعمال قريبة منه", ex.similar, { it.key }) { o ->
+                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "sim:${o.key}"), today = today, cast = ex.browser.cast(o))
+                }
+            }
+            if (ex != null && ex.studio.isNotEmpty()) item(key = "studio") {
+                Shelf("المزيد من ${w.s}", ex.studio, { it.key }) { o ->
+                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "st:${o.key}"), today = today, cast = ex.browser.cast(o))
                 }
             }
             item(key = "space") { Spacer(Modifier.fillMaxWidth().size(1.dp)) }

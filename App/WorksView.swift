@@ -1,183 +1,332 @@
 import SwiftUI
 import FavCore
 
-/// الأعمال: موحّدة عبر الممثلات، بتبويبات: لك / الأحدث / للمشاهدة / القادمة / شاهدتها / الأعلى تقييمًا / يومياتي / حسب الممثلة / الاستوديوهات.
+/// الأعمال: أقسام (الأحدث، ما شفتها، جديد مفضلاتي، القادمة، للمشاهدة…) + فلاتر (استوديو، ممثلة، وسم، مدة) + ترتيب وتجميع بالأسبوع/الشهر.
+/// الفهرس يُبنى في الخلفية مرة لكل نسخة من المكتبة (FavCore.WorkBrowser)، فالبحث والتصفية سريعة حتى مع مكتبة كبيرة.
 struct WorksView: View {
     @Environment(AppModel.self) private var model
-    @State private var tab = Tab.forYou
-    @State private var importingWorks = false
-    @State private var limit = 600
-    @AppStorage("works_order") private var sortMode = 0
+    /// القسم الحالي: قيمة WorkShelf أو «x:» + Extra.
+    @AppStorage("works_tab") private var tabRaw = WorkShelf.latest.rawValue
+    @AppStorage("works_order") private var sortRaw = 0
+    @AppStorage("works_group") private var groupRaw = 0
     @State private var query = ""
+    @State private var studio = ""
+    @State private var performerId = ""
+    @State private var tag = ""
+    @State private var length = WorkLength.any
+    @State private var browser: WorkBrowser?
+    @State private var built = 0
+    @State private var result = WorkBrowseResult.empty
+    @State private var limit = Self.page
     @State private var selecting = false
     @State private var selected = Set<String>()
     @State private var evening = false
+    @State private var importingWorks = false
+    @State private var facetSheet: FacetKind?
 
-    enum Tab: String, CaseIterable, Identifiable {
-        case favorites = "المفضّلة", unseen = "ما شفتها", toRate = "بانتظار تقييمي", forYou = "لك", fresh = "الجديد", missed = "فاتتك", latest = "الأحدث", queue = "للمشاهدة", upcoming = "القادمة", seen = "شاهدتها", top = "الأعلى تقييمًا", series = "السلاسل", movies = "الأفلام", diary = "يومياتي", byPerformer = "حسب الممثلة", studios = "الاستوديوهات"
+    static let page = 300
+    static let primary: [WorkShelf] = [.latest, .unseen, .fromFavs, .upcoming, .queue]
+    static let secondary: [WorkShelf] = [.top, .seen, .favorites, .toRate]
+
+    /// صفحات خاصة (مو قائمة مصفّاة) — باقية من قبل في «المزيد».
+    enum Extra: String, CaseIterable, Identifiable {
+        case forYou, fresh, missed, series, movies, byPerformer, studios
         var id: String { rawValue }
-    }
-
-    func matches(_ g: FavCore.WorkGroup, _ q: String) -> Bool {
-        if q.isEmpty { return true }
-        if norm(g.t).contains(q) || norm(g.s).contains(q) || g.date.hasPrefix(q) { return true }
-        return g.who.contains(where: { norm($0.name).contains(q) || norm($0.aliases).contains(q) }) || g.tg.contains(where: { norm($0).contains(q) })
-    }
-
-    func items(_ all: [FavCore.WorkGroup]) -> [FavCore.WorkGroup] {
-        let q = norm(query)
-        var l = all.filter { g in
-            if !matches(g, q) { return false }
-            switch tab {
-            case .favorites: return g.fav
-            case .unseen: return !g.seen && !g.isUpcoming()
-            case .toRate: return g.seen && g.r == 0
-            case .latest: return !g.isUpcoming()
-            case .queue: return g.q && !g.seen
-            case .upcoming: return g.isUpcoming()
-            case .seen, .diary: return g.seen
-            case .top: return g.r > 0
-            default: return true
+        var title: String {
+            switch self {
+            case .forYou: return "لك"
+            case .fresh: return "الجديد"
+            case .missed: return "فاتتك"
+            case .series: return "السلاسل"
+            case .movies: return "الأفلام"
+            case .byPerformer: return "حسب الممثلة"
+            case .studios: return "الاستوديوهات"
             }
         }
-        if sortMode == 1 { return l.sorted { $0.r == $1.r ? $0.date > $1.date : $0.r > $1.r } }
-        if sortMode == 2 { return l.sorted { ($0.du > 0 ? $0.du : Int.max) < ($1.du > 0 ? $1.du : Int.max) } }
-        if sortMode == 3 { return l.sorted { $0.du > $1.du } }
-        switch tab {
-        case .upcoming: l.sort { $0.date < $1.date }
-        case .seen, .diary, .toRate: l.sort { $0.wd > $1.wd }
-        case .top: l.sort { $0.r == $1.r ? $0.date > $1.date : $0.r > $1.r }
-        default: l.sort { $0.date > $1.date }
-        }
-        return l
+    }
+    enum FacetKind: String, Identifiable { case studio, performer, tag; var id: String { rawValue } }
+    struct RunKey: Hashable { let n: Int; let f: WorkFilter }
+
+    var extra: Extra? { tabRaw.hasPrefix("x:") ? Extra(rawValue: String(tabRaw.dropFirst(2))) : nil }
+    var shelf: WorkShelf { WorkShelf(rawValue: tabRaw) ?? .latest }
+    /// البحث يشتغل دايم على القائمة (حتى من صفحة خاصة ⇒ «الأحدث»).
+    var showsList: Bool { extra == nil || !query.isEmpty }
+
+    var filter: WorkFilter {
+        var f = WorkFilter()
+        f.shelf = extra == nil ? shelf : .latest
+        f.query = query; f.studio = studio; f.performerId = performerId; f.tag = tag; f.length = length
+        f.sort = WorkSort(rawValue: sortRaw) ?? .smart
+        f.grouping = WorkGrouping(rawValue: groupRaw) ?? .none
+        return f
     }
 
     var body: some View {
-        let all = model.works
         VStack(spacing: 0) {
-            ChipRow {
-                // 4 تبويبات أساسية ظاهرة، والباقي في «المزيد» بدل 13 شريحة أغلبها مخفي على الجنب
-                ForEach(Self.primary) { t in Chip(text: t.rawValue, on: tab == t) { tab = t } }
-                Menu {
-                    ForEach(Tab.allCases.filter { !Self.primary.contains($0) }) { t in
-                        Button { Haptic.select(); tab = t } label: { if tab == t { Label(t.rawValue, systemImage: "checkmark") } else { Text(t.rawValue) } }
-                    }
-                } label: {
-                    let secondary = !Self.primary.contains(tab)
-                    HStack(spacing: 4) { Text(secondary ? tab.rawValue : "المزيد"); Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)) }
-                        .font(Theme.font(13, secondary ? .semibold : .regular))
-                        .padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(secondary ? Theme.gold.opacity(0.18) : Theme.surface, in: Capsule())
-                        .overlay(Capsule().stroke(secondary ? Theme.gold : Theme.line))
-                        .foregroundStyle(.primary)
-                }
-            }
-            header(all)
-            content(all)
+            shelvesRow
+            if showsList { facetsRow }
+            content
         }
         .background(Theme.bg)
         .navigationTitle("الأعمال")
-        .onChange(of: tab) { _, _ in limit = 600 }
-        .onChange(of: query) { _, _ in limit = 600 }
-        .searchable(text: $query, prompt: "عنوان، استوديو، ممثلة، وسم…")
+        .searchable(text: $query, prompt: "عنوان، استوديو، ممثلة، وسم، تاريخ…")
         .refreshable { model.toast = await model.refreshAllWorks(link: true) }
         .toolbar {
             Button { Task { model.toast = await model.refreshAllWorks(link: true) } } label: {
                 model.worksUpdating ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.triangle.2.circlepath"))
             }.disabled(model.worksUpdating)
             Button { evening = true } label: { Image(systemName: "moon.stars.fill") }
-            Button(selecting ? "تم" : "تحديد") { selecting.toggle(); selected = [] }
+            if showsList { Button(selecting ? "تم" : "تحديد") { selecting.toggle(); selected = [] } }
         }
         .sheet(isPresented: $evening) { NavigationStack { EveningView() } }
+        .sheet(item: $facetSheet) { k in NavigationStack { facetPicker(k) }.presentationDetents([.medium, .large]) }
         .safeAreaInset(edge: .bottom) { if selecting && !selected.isEmpty { bulkBar } }
         .sheet(isPresented: $importingWorks) { NavigationStack { ImportView().themedScreen() } }
-        .overlay { if all.isEmpty { EmptyStateView(icon: "film", title: "لا أعمال بعد", message: "تظهر هنا أعمال ممثلاتك بعد الاستيراد أو التحديث من المصدرين.", actionTitle: model.performers.isEmpty ? "استورد نسخة احتياطية" : nil) { importingWorks = true } } }
-    }
-
-    static let primary: [Tab] = [.forYou, .unseen, .latest, .queue, .favorites]
-
-    /// أرقام تفتح قائمتها، والأصفار ما تنعرض.
-    func header(_ all: [FavCore.WorkGroup]) -> some View {
-        let seen = all.filter { $0.seen && !$0.isUpcoming() }.count, released = all.filter { !$0.isUpcoming() }.count
-        let pct = released == 0 ? "—" : "\(safeInt((Double(seen) / Double(released) * 100).rounded()))٪"
-        let queued = all.filter { $0.q && !$0.seen }.count, upcoming = all.filter { $0.isUpcoming() }.count
-        func tile(_ v: String, _ l: String, _ t: Tab) -> some View {
-            Button { Haptic.select(); tab = t } label: { StatTile(value: v, label: l) }.buttonStyle(PressScale())
+        .overlay { if model.works.isEmpty { EmptyStateView(icon: "film", title: "لا أعمال بعد", message: "تظهر هنا أعمال ممثلاتك بعد الاستيراد أو التحديث من المصدرين.", actionTitle: model.performers.isEmpty ? "استورد نسخة احتياطية" : nil) { importingWorks = true } } }
+        // الفهرس: مرة لكل تعديل في المكتبة (وكل يوم جديد عشان «القادمة»)، في الخلفية
+        .task(id: "\(model.revision)|\(model.works.count)|\(todayStr())") {
+            let ws = model.works
+            let b = await Task.detached(priority: .userInitiated) { WorkBrowser(ws) }.value
+            if Task.isCancelled { return }
+            browser = b; built += 1
         }
-        return HStack(spacing: 8) {
-            tile("\(all.count)", "عمل", .latest)
-            if seen > 0 { tile(pct, "شاهدت", .seen) }
-            if queued > 0 { tile("\(queued)", "للمشاهدة", .queue) }
-            if upcoming > 0 { tile("\(upcoming)", "قادم", .upcoming) }
-        }.padding(.horizontal, 16).padding(.vertical, 6)
+        .task(id: RunKey(n: built, f: filter)) {
+            guard let b = browser else { return }
+            let f = filter
+            if !f.query.isEmpty { try? await Task.sleep(nanoseconds: 120_000_000); if Task.isCancelled { return } }   // كتابة سريعة ⇒ حساب واحد
+            let r = await Task.detached(priority: .userInitiated) { b.run(f) }.value
+            if Task.isCancelled { return }
+            result = r
+        }
+        .onChange(of: filter) { _, _ in limit = Self.page }
+        .onChange(of: tabRaw) { _, _ in selected = [] }
     }
 
-    @ViewBuilder func content(_ all: [FavCore.WorkGroup]) -> some View {
-        switch query.isEmpty ? tab : .latest {
-        case .forYou: ForYouList()
-        case .fresh: FreshView(embedded: true)
-        case .missed: MissedWorksView(embedded: true)
-        case .series: SeriesListView(embedded: true)
-        case .movies: MoviesView(embedded: true)
-        case .byPerformer: ByPerformerList()
-        case .studios: StudiosList()
-        case .diary: DiaryList(works: items(all))
-        default:
-            List {
-                let l = items(all)
-                if l.isEmpty && !all.isEmpty {
-                    Text(query.isEmpty ? "ما فيه أعمال بهالقسم الحين" : "ما لقينا شي، جرّب اسم ثاني أو غيّر القسم").foregroundStyle(Theme.muted)
+    // MARK: الأقسام والفلاتر
+
+    func shelfLabel(_ s: WorkShelf) -> String {
+        let n = browser?.counts[s] ?? 0
+        return n > 0 ? "\(s.title) \(n)" : s.title
+    }
+    @ViewBuilder func checked(_ t: String, _ on: Bool) -> some View {
+        if on { Label(t, systemImage: "checkmark") } else { Text(t) }
+    }
+
+    var shelvesRow: some View {
+        ChipRow {
+            ForEach(Self.primary, id: \.self) { s in Chip(text: shelfLabel(s), on: extra == nil && shelf == s) { tabRaw = s.rawValue } }
+            Menu {
+                Section { ForEach(Self.secondary, id: \.self) { s in Button { Haptic.select(); tabRaw = s.rawValue } label: { checked(shelfLabel(s), extra == nil && shelf == s) } } }
+                Section { ForEach(Extra.allCases) { x in Button { Haptic.select(); tabRaw = "x:" + x.rawValue } label: { checked(x.title, extra == x) } } }
+            } label: {
+                let inMore = extra != nil || Self.secondary.contains(shelf)
+                pill(extra?.title ?? (inMore ? shelf.title : "المزيد"), on: inMore, icon: nil)
+            }
+        }
+    }
+
+    var performerName: String? { performerId.isEmpty ? nil : (model.performer(performerId)?.name ?? browser?.performers.first { $0.id == performerId }?.label) }
+
+    var facetsRow: some View {
+        let f = filter
+        return ChipRow {
+            Button { facetSheet = .performer } label: { pill(performerName ?? "الممثلة", on: !performerId.isEmpty, icon: "person") }.buttonStyle(PressScale())
+            Button { facetSheet = .studio } label: { pill(studio.isEmpty ? "الاستوديو" : studio, on: !studio.isEmpty, icon: "building.2") }.buttonStyle(PressScale())
+            Button { facetSheet = .tag } label: { pill(tag.isEmpty ? "الوسم" : "#\(tag)", on: !tag.isEmpty, icon: "number") }.buttonStyle(PressScale())
+            Menu {
+                Picker("المدة", selection: $length) { ForEach(WorkLength.allCases, id: \.self) { Text($0.title).tag($0) } }
+            } label: { pill(length == .any ? "المدة" : length.title, on: length != .any, icon: "clock") }
+            Menu {
+                Picker("الترتيب", selection: $sortRaw) { ForEach(WorkSort.allCases, id: \.self) { Text($0.title).tag($0.rawValue) } }
+            } label: { pill(f.sort.title, on: f.sort != .smart, icon: "arrow.up.arrow.down") }
+            if f.canGroup {
+                Menu {
+                    Picker("التجميع", selection: $groupRaw) { ForEach(WorkGrouping.allCases, id: \.self) { Text($0.title).tag($0.rawValue) } }
+                } label: { pill(f.grouping == .none ? "تجميع" : f.grouping.title, on: f.grouping != .none, icon: "calendar") }
+            }
+            if f.hasFacets {
+                Button { Haptic.select(); studio = ""; performerId = ""; tag = ""; length = .any } label: { pill("مسح الفلاتر", on: false, icon: "xmark", chevron: false) }.buttonStyle(PressScale())
+            }
+        }
+    }
+
+    /// شكل الرقاقة نفسه (Chip) لكن كعنوان لقائمة أو زر.
+    func pill(_ t: String, on: Bool, icon: String?, chevron: Bool = true) -> some View {
+        HStack(spacing: 4) {
+            if let icon { Image(systemName: icon).font(.system(size: 11)) }
+            Text(t).font(Theme.font(13, on ? .semibold : .regular)).lineLimit(1)
+            if chevron { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(on ? Theme.gold.opacity(0.22) : Theme.surface, in: Capsule())
+        .overlay(Capsule().stroke(on ? Theme.gold : Theme.line))
+        .foregroundStyle(.primary)
+    }
+
+    @ViewBuilder func facetPicker(_ k: FacetKind) -> some View {
+        switch k {
+        case .studio:
+            WorkFacetPicker(title: "الاستوديو", facets: browser?.studios ?? [], isOn: { $0.id == studio.lowercased().trimmingCharacters(in: .whitespaces) }) { studio = $0?.label ?? "" }
+        case .performer:
+            WorkFacetPicker(title: "الممثلة", facets: browser?.performers ?? [], isOn: { $0.id == performerId }, avatars: true) { performerId = $0?.id ?? "" }
+        case .tag:
+            WorkFacetPicker(title: "الوسم", facets: browser?.tags ?? [], isOn: { $0.id == tag.lowercased().trimmingCharacters(in: .whitespaces) }) { tag = $0?.label ?? "" }
+        }
+    }
+
+    // MARK: المحتوى
+
+    @ViewBuilder var content: some View {
+        if let x = extra, query.isEmpty {
+            switch x {
+            case .forYou: ForYouList()
+            case .fresh: FreshView(embedded: true)
+            case .missed: MissedWorksView(embedded: true)
+            case .series: SeriesListView(embedded: true)
+            case .movies: MoviesView(embedded: true)
+            case .byPerformer: ByPerformerList()
+            case .studios: StudiosList()
+            }
+        } else if browser == nil && !model.works.isEmpty {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            worksList
+        }
+    }
+
+    var emptyText: String {
+        if !query.isEmpty { return "ما لقينا شي، جرّب كلمة ثانية أو «ابحث في الكل»" }
+        if filter.hasFacets { return "ما فيه أعمال بهالفلاتر — جرّب تمسح وحدة منها" }
+        switch shelf {
+        case .upcoming: return "ما فيه إصدارات قادمة الحين"
+        case .queue: return "قائمة المشاهدة فاضية — اسحب أي عمل لليسار وأضفه"
+        case .fromFavs: return "شفت كل أعمال مفضلاتك — كفو"
+        case .toRate: return "قيّمت كل اللي شفته"
+        default: return "ما فيه أعمال بهالقسم الحين"
+        }
+    }
+
+    var worksList: some View {
+        let r = result
+        let secs = clipSections(r.sections, to: limit)
+        return List {
+            summary(r)
+            if r.items.isEmpty && !model.works.isEmpty {
+                Text(emptyText).font(Theme.font(14)).foregroundStyle(Theme.muted).listRowBackground(Color.clear)
+            }
+            ForEach(secs) { s in
+                if s.title.isEmpty {
+                    ForEach(s.items) { g in row(g) }
                 } else {
-                    HStack {
-                        Text("\(l.count) عمل").font(Theme.font(13, .semibold)).foregroundStyle(Theme.gold)
-                        Spacer()
-                        Picker("الترتيب", selection: $sortMode) {
-                            Text("ترتيب القسم").tag(0)
-                            Text("الأعلى تقييم").tag(1)
-                            Text("الأقصر أول").tag(2)
-                            Text("الأطول أول").tag(3)
-                        }.pickerStyle(.menu)
+                    Section {
+                        ForEach(s.items) { g in row(g) }
+                    } header: {
+                        HStack {
+                            Text(s.title).font(Theme.font(14, .bold)).foregroundStyle(Theme.gold)
+                            Spacer()
+                            Text("\(s.total)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        }
                     }
                 }
-                ForEach(l.prefix(limit)) { g in row(g) }
-                if l.count > limit {
-                    Button { limit += 600 } label: {
-                        Label("اعرض أكثر (\(l.count - limit) باقي)", systemImage: "arrow.down.circle").frame(maxWidth: .infinity)
-                    }.listRowBackground(Color.clear)
+            }
+            if r.items.count > limit {
+                Button { limit += Self.page } label: {
+                    Label("اعرض أكثر (\(r.items.count - limit) باقي)", systemImage: "arrow.down.circle").frame(maxWidth: .infinity)
                 }
-            }.scrollContentBackground(.hidden)
-        }
+                .listRowBackground(Color.clear)
+                .onAppear { limit += Self.page }   // تحميل تلقائي عند آخر القائمة
+            }
+        }.scrollContentBackground(.hidden)
+    }
+
+    func summary(_ r: WorkBrowseResult) -> some View {
+        HStack(spacing: 8) {
+            Text("\(r.items.count) عمل").font(Theme.font(13, .semibold)).foregroundStyle(Theme.gold)
+            if r.minutes >= 60 { Text("\(r.minutes / 60) ساعة").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            if !query.isEmpty && (extra != nil || shelf != .latest || filter.hasFacets) {
+                Button("ابحث في الكل") { tabRaw = WorkShelf.latest.rawValue; studio = ""; performerId = ""; tag = ""; length = .any }
+                    .font(Theme.font(12, .semibold)).buttonStyle(.borderless)
+            }
+            Spacer()
+            if selecting && !r.items.isEmpty {
+                let all = r.items.allSatisfy { selected.contains($0.key) }
+                Button(all ? "إلغاء التحديد" : "تحديد الكل (\(r.items.count))") {
+                    if all { selected = [] } else { selected = Set(r.items.map(\.key)) }
+                }.font(Theme.font(12, .semibold)).buttonStyle(.borderless)
+            }
+        }.listRowBackground(Color.clear)
     }
 
     @ViewBuilder func row(_ g: FavCore.WorkGroup) -> some View {
         if selecting {
             Button { if selected.contains(g.key) { selected.remove(g.key) } else { selected.insert(g.key) } } label: {
-                HStack { Image(systemName: selected.contains(g.key) ? "checkmark.circle.fill" : "circle").foregroundStyle(Theme.gold); WorkRow(g: g) }
+                HStack { Image(systemName: selected.contains(g.key) ? "checkmark.circle.fill" : "circle").foregroundStyle(Theme.gold); WorkRow(g: g, fullDate: true) }
             }.buttonStyle(.plain).listRowBackground(Theme.surface)
         } else {
-            NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface).workSwipes(g, model)
+            NavigationLink(value: Route.work(g.key)) { WorkRow(g: g, fullDate: true) }.listRowBackground(Theme.surface).workSwipes(g, model)
         }
     }
 
     var bulkBar: some View {
         HStack(spacing: 14) {
-            Text("\(selected.count)").font(Theme.font(15, .bold))
-            Button("شاهدتها") { bulk { $0["w"] = 1; $0["wd"] = .string(todayStr()); $0["q"] = nil } }
-            Button("للمشاهدة") { bulk { $0["q"] = 1 } }
-            Menu("تقييم") { ForEach(1...5, id: \.self) { r in Button("\(r) ★") { bulk { $0["r"] = .int(Int64(r)) } } } }
+            Text("\(selected.count)").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold)
+            Button("شاهدتها") { bulk("علّمت \(selected.count) شاهدتها") { $0["w"] = 1; $0["wd"] = .string(todayStr()); $0["q"] = nil } }
+            Button("للمشاهدة") { bulk("أضفت \(selected.count) للمشاهدة") { $0["q"] = 1 } }
+            Menu("تقييم") { ForEach(1...5, id: \.self) { r in Button("\(r) ★") { bulk("قيّمت \(selected.count)") { $0["r"] = .int(Int64(r)) } } } }
             Spacer()
-            Button("إلغاء المشاهدة") { bulk { $0["w"] = nil; $0["wd"] = nil } }
+            Menu {
+                Button("مفضّلة") { bulk("أضفت \(selected.count) للمفضّلة") { $0["fav"] = 1 } }
+                Button("شيلها من للمشاهدة") { bulk("شلت \(selected.count) من للمشاهدة") { $0["q"] = nil } }
+                Button("إلغاء المشاهدة", role: .destructive) { bulk("ألغيت مشاهدة \(selected.count)") { $0["w"] = nil; $0["wd"] = nil } }
+            } label: { Image(systemName: "ellipsis.circle").font(.system(size: 20)) }
         }.font(Theme.font(14)).padding(14).background(.ultraThinMaterial)
     }
 
     /// تعديل جماعي: كل نسخ العمل عند كل ممثلاته، بحفظ واحد.
-    func bulk(_ fn: @escaping (inout JSONObject) -> Void) {
+    func bulk(_ msg: String, _ fn: @escaping (inout JSONObject) -> Void) {
         var lib = Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var changed = Set<String>()
         for g in model.works where selected.contains(g.key) {
             for p in applyToGroup(g, in: lib, fn) { lib[p.id] = p; changed.insert(p.id) }
         }
         model.save(changed.compactMap { lib[$0] }); selected = []; selecting = false
+        Haptic.tap(); model.toast = msg
+    }
+}
+
+/// اختيار استوديو / ممثلة / وسم، مع بحث وعدد الأعمال.
+struct WorkFacetPicker: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let facets: [WorkFacet]
+    let isOn: (WorkFacet) -> Bool
+    var avatars = false
+    let pick: (WorkFacet?) -> Void
+    @State private var q = ""
+    var body: some View {
+        let n = norm(q)
+        let l = n.isEmpty ? facets : facets.filter { norm($0.label).contains(n) }
+        List {
+            Button { pick(nil); dismiss() } label: {
+                HStack { Text("الكل"); Spacer(); if !facets.contains(where: isOn) { Image(systemName: "checkmark").foregroundStyle(Theme.gold) } }
+            }.listRowBackground(Theme.surface)
+            ForEach(l.prefix(500)) { f in
+                Button { Haptic.select(); pick(f); dismiss() } label: {
+                    HStack(spacing: 10) {
+                        if avatars, let p = model.performer(f.id) { Avatar(p: p, size: 32) }
+                        Text(f.label).lineLimit(1)
+                        Spacer()
+                        Text("\(f.count)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        if isOn(f) { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
+                    }
+                }.foregroundStyle(.primary).listRowBackground(Theme.surface)
+            }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "دوّر")
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("إغلاق") { dismiss() } }
     }
 }
 
@@ -278,12 +427,21 @@ struct FilteredWorksView: View {
     }
 }
 
-/// ورقة العمل: المشاهدة وتاريخها، للمشاهدة، قادم، التقييم ومعاييره، أنصح به، مفضل، ملاحظة، قوائم الأعمال، الممثلات، والإعلان.
+/// ما تحتاجه صفحة العمل من المكتبة كاملة (يُحسب في الخلفية مرة لكل تعديل).
+struct WorkPageData: Sendable {
+    var similar: [FavCore.WorkGroup] = []
+    var studio: [FavCore.WorkGroup] = []
+    var counts: [String: PerformerWorkCount] = [:]
+}
+
+/// صفحة العمل: الإعلان، التشغيل، أزرار سريعة (شاهدته، للمشاهدة، مفضّل)، الممثلات بصورهن، التقييم ومعاييره، ملاحظة، قوائم،
+/// السلسلة، أعمال قريبة، المزيد من الاستوديو، والوسوم.
 struct WorkSheetView: View {
     @Environment(AppModel.self) private var model
     let key: String
     @State private var note = ""
     @State private var playing = false
+    @State private var page = WorkPageData()
 
     var g: FavCore.WorkGroup? { model.works.first { $0.key == key } }
 
@@ -291,6 +449,8 @@ struct WorkSheetView: View {
         if let g {
             List {
                 infoSection(g)
+                quickSection(g)
+                if !g.who.isEmpty { performersSection(g) }
                 stateSection(g)
                 ratingSection(g)
                 Section("ملاحظة") {
@@ -298,7 +458,6 @@ struct WorkSheetView: View {
                     Button("حفظ الملاحظة") { apply { $0["n"] = .string(note) } }
                 }
                 if !model.wlists.isEmpty { listsSection(g) }
-                Section("الممثلات") { ForEach(g.who) { p in NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 36); Text(p.name); Spacer(); if let a = ageAtWork(birth: p.birth, workDate: g.d) { Text("كان عمرها \(a)").font(Theme.font(12)).foregroundStyle(Theme.muted) } } } } }
                 if let ft = model.derived.today.firstTime[g.key], !ft.isEmpty {
                     Section("جديد عليها") { ForEach(ft.indices, id: \.self) { i in Label("أول مرة لـ\(ft[i].performer) في #\(ft[i].tag)", systemImage: "sparkle").font(Theme.font(13)) } }
                 }
@@ -311,36 +470,102 @@ struct WorkSheetView: View {
                         if !ser.missing.isEmpty { Text("ناقص: " + ser.missing.map(String.init).joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.gold) }
                     }
                 }
-                let rel = relatedWorks(g)
-                if !rel.isEmpty {
-                    Section("أعمال قريبة منه") {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(alignment: .top, spacing: 10) { ForEach(rel, id: \.key) { r in NavigationLink(value: Route.work(r.key)) { WorkCard(g: r) }.buttonStyle(.plain) } }
-                        }.listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-                    }
-                }
+                if !page.similar.isEmpty { worksShelf("أعمال قريبة منه", page.similar) }
+                if !page.studio.isEmpty { worksShelf("المزيد من \(g.s)", page.studio) }
                 if !g.s.isEmpty || !g.tg.isEmpty {
                     Section("استكشف") {
                         if !g.s.isEmpty { NavigationLink(value: Route.studio(g.s)) { Label("صفحة \(g.s)", systemImage: "building.2") } }
-                        ForEach(g.tg.prefix(6), id: \.self) { t in NavigationLink(value: Route.tag(t)) { Text("#\(t)") } }
+                        if !g.tg.isEmpty {
+                            FlowLayout(spacing: 6) {
+                                ForEach(g.tg.prefix(24), id: \.self) { t in
+                                    NavigationLink(value: Route.tag(t)) {
+                                        Text("#\(t)").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5)
+                                            .background(Theme.bg, in: Capsule()).overlay(Capsule().stroke(Theme.line))
+                                    }.buttonStyle(.borderless).foregroundStyle(.primary)
+                                }
+                            }.padding(.vertical, 4)
+                        }
                     }
                 }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle("العمل").navigationBarTitleDisplayMode(.inline)
             .onAppear { note = g.n }
+            .task(id: "\(key)|\(model.revision)") {
+                let all = model.works, cur = g
+                let d = await Task.detached(priority: .userInitiated) { () -> WorkPageData in
+                    let sim = similarWorks(cur, in: all)
+                    let st = studioWorks(cur, in: all, excluding: Set(sim.map(\.key)), limit: 10)
+                    let ids = Set(cur.who.map(\.id))
+                    var c: [String: PerformerWorkCount] = [:]
+                    for x in worksPerPerformer(all) where ids.contains(x.id) { c[x.id] = x }
+                    return WorkPageData(similar: sim, studio: st, counts: c)
+                }.value
+                if !Task.isCancelled { page = d }
+            }
             .fullScreenCover(isPresented: $playing) { FullVideoView(url: g.tr, title: g.t) }
         } else { EmptyStateView(icon: "film", title: "العمل غير موجود", message: "") }
     }
 
-    /// أعمال قريبة: نفس الممثلات أولًا، ثم نفس الاستوديو والوسوم المشتركة.
-    func relatedWorks(_ g: FavCore.WorkGroup) -> [FavCore.WorkGroup] {
-        let ids = Set(g.who.map(\.id)), tags = Set(g.tg.map(norm)), st = norm(g.s)
-        return model.works.filter { $0.key != g.key && !$0.isUpcoming() }.map { o -> (FavCore.WorkGroup, Double) in
-            let shareP = Double(o.who.filter { ids.contains($0.id) }.count) * 3
-            let shareT = Double(o.tg.filter { tags.contains(norm($0)) }.count) * 0.6
-            return (o, shareP + shareT + (norm(o.s) == st && !st.isEmpty ? 1.2 : 0) + (o.seen ? -0.5 : 0))
-        }.filter { $0.1 >= 2 }.sorted { $0.1 > $1.1 }.prefix(10).map(\.0)
+    /// أزرار كبيرة للحالات اللي تتغير كثير.
+    func quickSection(_ g: FavCore.WorkGroup) -> some View {
+        Section {
+            HStack(spacing: 10) {
+                if !g.isUpcoming() || g.seen {
+                    quick(g.seen ? "شاهدته" : "شاهدته؟", g.seen ? "checkmark.circle.fill" : "checkmark.circle", g.seen, Theme.ok) { QuickEdit.toggleSeen(model, g) }
+                }
+                if !g.seen || g.q {
+                    quick(g.q ? "بالقائمة" : "للمشاهدة", g.q ? "bookmark.fill" : "bookmark", g.q, Theme.gold) { QuickEdit.toggleQueue(model, g) }
+                }
+                quick("مفضّل", g.fav ? "heart.fill" : "heart", g.fav, Theme.rose) { Haptic.tap(); apply { $0["fav"] = g.fav ? nil : 1 } }
+            }
+        }
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+    }
+    func quick(_ t: String, _ icon: String, _ on: Bool, _ tint: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                Text(t).font(Theme.font(12.5, .semibold)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 10)
+            .foregroundStyle(on ? tint : Color.primary)
+            .background(on ? tint.opacity(0.16) : Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? tint.opacity(0.6) : Theme.line))
+        }.buttonStyle(.borderless)
+    }
+
+    /// الممثلات بصورهن: عمرها وقت العمل، وكم عمل لها ما شفته.
+    func performersSection(_ g: FavCore.WorkGroup) -> some View {
+        Section("الممثلات") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(g.who) { p in
+                        NavigationLink(value: Route.performer(p.id)) {
+                            VStack(spacing: 4) {
+                                Avatar(p: p, size: 76)
+                                Text(p.name).font(Theme.font(12.5, .semibold)).lineLimit(1)
+                                if let a = ageAtWork(birth: p.birth, workDate: g.d) { Text("كان عمرها \(a)").font(Theme.font(11)).foregroundStyle(Theme.muted) }
+                                if let c = page.counts[p.id], c.unseen > 0 { Text("لها \(c.unseen) ما شفتها").font(Theme.font(10.5, .semibold)).foregroundStyle(Theme.gold).lineLimit(1) }
+                            }.frame(width: 100)
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.vertical, 4)
+            }.listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+        }
+    }
+
+    func worksShelf(_ title: String, _ l: [FavCore.WorkGroup]) -> some View {
+        Section(title) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(l, id: \.key) { r in
+                        NavigationLink(value: Route.work(r.key)) { WorkCard(g: r, caption: r.r > 0 ? "تقييمك \(r.r) ★" : "") }.buttonStyle(.plain)
+                    }
+                }
+            }.listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+        }
     }
 
     func infoSection(_ g: FavCore.WorkGroup) -> some View {
@@ -350,7 +575,10 @@ struct WorkSheetView: View {
                 else { PhotoView(ref: g.p, whole: true) }
             }.frame(height: 200).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 14)).listRowInsets(EdgeInsets())
             Text(g.t).font(Theme.font(19, .bold))
-            Text([g.s, g.date, g.du > 0 ? "\(g.du) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
+            Text([g.s, workDateLabel(g), g.du > 0 ? "\(g.du) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
+            if g.isUpcoming(), let d = daysUntilDate(g.d), d >= 0 {
+                Label(countdownLabel(d), systemImage: "calendar.badge.clock").font(Theme.font(13, .semibold)).foregroundStyle(Theme.copper)
+            }
             if let av = WatchAvail.shared.map[g.key] {
                 NavigationLink(value: Route.watchItem(av.item)) { Label("شغّل الحين" + (WatchAvail.shared.label(g.key).map { $0 == "متاح" ? "" : " · \($0)" } ?? ""), systemImage: "play.fill").font(Theme.font(14, .bold)) }.buttonStyle(.borderless).tint(Theme.ok)
             } else {
@@ -373,13 +601,11 @@ struct WorkSheetView: View {
     }
 
     func stateSection(_ g: FavCore.WorkGroup) -> some View {
+        // شاهدته / للمشاهدة / مفضّل صارت أزرار فوق (quickSection)
         Section("حالتي") {
-            Toggle("شاهدته", isOn: bind({ $0.seen }) { on, w in if on { w["w"] = 1; w["wd"] = .string(todayStr()); w["q"] = nil } else { w["w"] = nil; w["wd"] = nil } })
-            if g.seen { Text("تاريخ المشاهدة: \(g.wd)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-            Toggle("للمشاهدة", isOn: bind({ $0.q }) { on, w in w["q"] = on ? 1 : nil })
+            if g.seen, !g.wd.isEmpty { Text("شاهدته \(workDateLabel(g.wd).isEmpty ? g.wd : workDateLabel(g.wd))").font(Theme.font(13)).foregroundStyle(Theme.muted) }
             Toggle("قادم", isOn: bind({ $0.upc }) { on, w in w["upc"] = on ? 1 : nil })
             Toggle("أنصح به", isOn: bind({ $0.rec }) { on, w in w["rec"] = on ? 1 : nil })
-            Toggle("مفضل", isOn: bind({ $0.fav }) { on, w in w["fav"] = on ? 1 : nil })
         }
     }
 

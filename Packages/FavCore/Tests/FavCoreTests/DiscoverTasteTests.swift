@@ -42,7 +42,7 @@ final class DiscoverTasteTests: XCTestCase {
     }
 
     func testStudioReasonFromRatedWorks() {
-        let w: [JSONValue] = (0..<4).map { i in .object(["t": .string("Scene \(i)"), "s": "Studio X", "r": .int(5), "w": .int(1), "d": "2024-01-0\(i + 1)"]) }
+        let w: [JSONValue] = (0..<4).map { i in .object(["t": .string("Scene \(i)"), "s": "Studio X", "r": .int(5), "w": .int(1), "d": .string("2024-01-0\(i + 1)")]) }
         let lib = [perf("a", rating: 4, works: w)]
         let m = buildTasteModel(TasteInputs(performers: lib, works: groupWorks(lib), feats: [:], now: now))
         XCTAssertGreaterThan(m.traits["st:studio x"]?.weight ?? 0, 0.3)
