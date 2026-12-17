@@ -82,11 +82,12 @@ enum AddonClient {
     }
     struct Timed: Sendable { let addon: String; let ok: Bool; let ms: Double; let metas: [AddonMeta] }
     /// نفس [metas] مع قياس الوقت والنجاح (لصحة الإضافات).
-    static func timedMetas(_ addon: String, _ url: String) async -> Timed {
+    /// [type]: نوع الكتالوج — يصير نوع العنصر إذا الإضافة ما كتبته (وإلا يُطلب الرابط بنوع غلط وما يجي شي).
+    static func timedMetas(_ addon: String, _ url: String, type: String = "movie") async -> Timed {
         let t0 = Date()
         do {
             let v = try await json(url)
-            return Timed(addon: addon, ok: true, ms: Date().timeIntervalSince(t0) * 1000, metas: (v["metas"]?.array ?? []).compactMap(AddonMeta.init))
+            return Timed(addon: addon, ok: true, ms: Date().timeIntervalSince(t0) * 1000, metas: (v["metas"]?.array ?? []).compactMap { AddonMeta($0, defaultType: type) })
         } catch { return Timed(addon: addon, ok: false, ms: 0, metas: []) }
     }
 }

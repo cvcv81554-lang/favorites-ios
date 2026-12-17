@@ -98,10 +98,12 @@ struct RDJob: Codable, Hashable, Identifiable {
     // MARK: الحل
 
     /// يجهز رابط تشغيل مباشر لتورنت. [keepIfDownloading]: لو مو جاهز، يخليه ينزل (وإلا يحذفه).
-    func resolve(hash: String, filenameHint: String = "", item: WatchItem? = nil, keepIfDownloading: Bool = true, auto: Bool = false) async -> RDResult {
+    /// [fileIdx]: رقم الملف من الإضافة (حزمة فيها أكثر من عمل) — كل ملف مهمة لحاله (المفتاح rdJobKey).
+    func resolve(hash: String, fileIdx: Int? = nil, filenameHint: String = "", item: WatchItem? = nil, keepIfDownloading: Bool = true, auto: Bool = false) async -> RDResult {
         guard enabled else { return .failed("بدون مفتاح") }
+        let jk = rdJobKey(hash, fileIdx: fileIdx)
         do {
-            var id = jobs[hash]?.id ?? ""
+            var id = jobs[jk]?.id ?? ""
             if !id.isEmpty, let st = try? await info(id), st.code == 404 { id = "" }
             if id.isEmpty {
                 let (j, code) = try await call("POST", "/torrents/addMagnet", form: ["magnet": "magnet:?xt=urn:btih:\(hash)"])
@@ -109,7 +111,7 @@ struct RDJob: Codable, Hashable, Identifiable {
                 if code == 401 || code == 403 { keyState = 2; return .failed("مفتاح الريل ديبريد غير صالح") }
                 guard let newId = j?["id"]?.text, !newId.isEmpty else { return .failed("ما قبل التورنت (\(code))") }
                 id = newId
-                jobs[hash] = RDJob(id: id, hash: hash, itemKey: item?.key ?? "", title: item?.title ?? "", added: Date().timeIntervalSince1970, auto: auto, item: item)
+                jobs[jk] = RDJob(id: id, hash: jk, itemKey: item?.key ?? "", title: item?.title ?? "", added: Date().timeIntervalSince1970, auto: auto, item: item)
                 save()
             }
             var st = try await info(id)
@@ -118,9 +120,9 @@ struct RDJob: Codable, Hashable, Identifiable {
                 for _ in 0..<6 where st.files.isEmpty && st.status == "magnet_conversion" {
                     try? await Task.sleep(nanoseconds: 700_000_000); st = try await info(id)
                 }
-                if let f = pickVideoFile(st.files, hint: filenameHint) {
+                if let f = pickVideoFile(st.files, hint: filenameHint, fileIdx: fileIdx) {
                     let (_, sc) = try await call("POST", "/torrents/selectFiles/\(id)", form: ["files": "\(f.id)"])
-                    if sc == 451 { await delete(hash); return .blocked }
+                    if sc == 451 { await delete(jk); return .blocked }
                     st = try await info(id)
                 }
             }
@@ -128,15 +130,15 @@ struct RDJob: Codable, Hashable, Identifiable {
             case "downloaded":
                 guard let link = st.links.first else { return .failed("بدون رابط") }
                 let (u, uc) = try await call("POST", "/unrestrict/link", form: ["link": link])
-                if uc == 451 { await delete(hash); return .blocked }
+                if uc == 451 { await delete(jk); return .blocked }
                 guard let dl = u?["download"]?.text, !dl.isEmpty else { return .failed("فك الرابط فشل (\(uc))") }
-                if var jb = jobs[hash] { jb.done = true; jb.progress = 1; jobs[hash] = jb; save() }
+                if var jb = jobs[jk] { jb.done = true; jb.progress = 1; jobs[jk] = jb; save() }
                 return .ready(url: dl, filename: u?["filename"]?.text ?? "", size: Int64(u?["filesize"]?.number ?? 0))
             case "magnet_error", "error", "virus", "dead":
-                await delete(hash); return .failed("التورنت ميت")
+                await delete(jk); return .failed("التورنت ميت")
             default:
-                if !keepIfDownloading { await delete(hash); return .downloading(id: id, progress: st.progress, speed: st.speed, status: st.status) }
-                if var jb = jobs[hash] { jb.progress = st.progress / 100; jobs[hash] = jb; save() }
+                if !keepIfDownloading { await delete(jk); return .downloading(id: id, progress: st.progress, speed: st.speed, status: st.status) }
+                if var jb = jobs[jk] { jb.progress = st.progress / 100; jobs[jk] = jb; save() }
                 return .downloading(id: id, progress: st.progress, speed: st.speed, status: st.status)
             }
         } catch {
@@ -160,6 +162,7 @@ struct RDJob: Codable, Hashable, Identifiable {
         return i
     }
 
+    /// [hash]: مفتاح المهمة (rdJobKey) — للتورنت بملف وحيد هو الهاش نفسه.
     func delete(_ hash: String) async {
         guard let j = jobs[hash] else { return }
         _ = try? await call("DELETE", "/torrents/delete/\(j.id)")
@@ -179,7 +182,7 @@ struct RDJob: Codable, Hashable, Identifiable {
             let streams = await WatchFeed.shared.streams(it, AddonStore.shared)
             guard let s = streams.first(where: { torrentHash(infoHash: $0.infoHash, url: $0.url) != nil }),
                   let h = torrentHash(infoHash: s.infoHash, url: s.url) else { continue }
-            let r = await resolve(hash: h, filenameHint: s.filename, item: it, keepIfDownloading: true, auto: true)
+            let r = await resolve(hash: h, fileIdx: s.fileIdx, filenameHint: s.filename, item: it, keepIfDownloading: true, auto: true)
             if case .blocked = r { continue }
             sent += 1
         }

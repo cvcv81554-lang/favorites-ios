@@ -49,13 +49,42 @@ public func rdKeyCandidates(fromAddonURL url: String) -> [String] {
 public func torrentHash(infoHash: String, url: String) -> String? {
     let h = infoHash.trimmingCharacters(in: .whitespaces).lowercased()
     if h.count == 40, h.range(of: #"^[0-9a-f]{40}$"#, options: .regularExpression) != nil { return h }
+    if h.count == 32, let hex = base32ToHex(h) { return hex }
     let ns = url as NSString
+    // magnet بصيغة base32 (32 حرف): xt=urn:btih:XXXXXXXX…
+    if let re = try? NSRegularExpression(pattern: #"btih:([A-Za-z2-7]{32})(?:[^A-Za-z2-7]|$)"#),
+       let m = re.firstMatch(in: url, range: NSRange(location: 0, length: ns.length)),
+       let hex = base32ToHex(ns.substring(with: m.range(at: 1))) { return hex }
     if let re = try? NSRegularExpression(pattern: #"(?:^|[^0-9A-Fa-f])([0-9A-Fa-f]{40})(?:[^0-9A-Fa-f]|$)"#),
        let m = re.firstMatch(in: url, range: NSRange(location: 0, length: ns.length)) {
         return ns.substring(with: m.range(at: 1)).lowercased()
     }
     return nil
 }
+
+/// هاش base32 (32 حرف) → hex (40 خانة). nil إذا فيه حرف غريب.
+public func base32ToHex(_ s: String) -> String? {
+    let alphabet = Array("abcdefghijklmnopqrstuvwxyz234567")
+    let chars = Array(s.lowercased())
+    guard chars.count == 32 else { return nil }
+    var bits = 0, value = 0
+    var out = ""
+    for c in chars {
+        guard let i = alphabet.firstIndex(of: c) else { return nil }
+        value = (value << 5) | i; bits += 5
+        if bits >= 8 { bits -= 8; out += String(format: "%02x", (value >> bits) & 0xff) }
+        value &= (1 << bits) - 1
+    }
+    return out.count == 40 ? out : nil
+}
+
+/// مفتاح مهمة الريل ديبريد: نفس التورنت بملف ثاني (حزمة فيها أكثر من عمل) = مهمة ثانية.
+public func rdJobKey(_ hash: String, fileIdx: Int?) -> String {
+    guard let fileIdx else { return hash }
+    return hash + "#" + String(fileIdx)
+}
+/// الهاش الخام من مفتاح المهمة.
+public func rdHash(fromJobKey k: String) -> String { String(k.split(separator: "#").first ?? Substring(k)) }
 
 public struct DebridFile: Sendable, Hashable {
     public let id: Int
@@ -64,8 +93,21 @@ public struct DebridFile: Sendable, Hashable {
     public init(id: Int, path: String, bytes: Int64) { self.id = id; self.path = path; self.bytes = bytes }
 }
 
-/// يختار ملف الفيديو: نفس اسم الملف المطلوب إن وُجد، وإلا الأكبر.
-public func pickVideoFile(_ files: [DebridFile], hint: String = "") -> DebridFile? {
+/// يختار ملف الفيديو: رقم الملف من الإضافة (fileIdx — ملفات الريل ديبريد تبدأ من 1 بنفس ترتيب التورنت)،
+/// ثم نفس اسم الملف المطلوب، وإلا الأكبر.
+public func pickVideoFile(_ files: [DebridFile], hint: String = "", fileIdx: Int? = nil) -> DebridFile? {
+    func isVideo(_ f: DebridFile) -> Bool {
+        let e = (f.path as NSString).pathExtension.lowercased()
+        return ["mp4", "mkv", "avi", "wmv", "mov", "m4v", "ts", "webm", "flv", "mpg", "mpeg"].contains(e)
+    }
+    if let fileIdx, let f = files.first(where: { $0.id == fileIdx + 1 }), isVideo(f) {
+        // تأكد بالاسم إذا عندنا اسم: رقم غلط (إضافة تعدّ من 1) ما يشغّل عمل ثاني
+        let h = normTitle((hint as NSString).deletingPathExtension)
+        let fn = normTitle(((f.path as NSString).lastPathComponent as NSString).deletingPathExtension)
+        if hint.isEmpty || h == fn { return f }
+        if let byName = files.first(where: { normTitle((($0.path as NSString).lastPathComponent as NSString).deletingPathExtension) == h }) { return byName }
+        return f
+    }
     let vids = files.filter { f in
         let e = (f.path as NSString).pathExtension.lowercased()
         return ["mp4", "mkv", "avi", "wmv", "mov", "m4v", "ts", "webm", "flv", "mpg", "mpeg"].contains(e) && !f.path.lowercased().contains("sample")

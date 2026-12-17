@@ -62,7 +62,8 @@ struct SceneMatch: Codable {
         for pv in s["performers"]?.array ?? [] {
             guard let p = pv["performer"], let pid = p["id"]?.text else { continue }
             if p["gender"]?.string == "MALE" { continue }
-            if let lp = m.performers.first(where: { $0.stashIds.contains(pid) }) { mine.append(lp.id) } else { unknown.append(p["name"]?.text ?? "") }
+            // 18+: القاصر ما تنربط أبدًا
+            if let lp = m.performers.first(where: { $0.stashIds.contains(pid) }) { if !lp.isMinor { mine.append(lp.id) } } else { unknown.append(p["name"]?.text ?? "") }
         }
         let date = (s["release_date"] ?? s["date"])?.text ?? ""
         let img = bestImage(s["images"], wide: true)
@@ -117,7 +118,9 @@ struct SceneMatch: Codable {
         let mins = seconds / 60
         var cands: [FavCore.WorkGroup] = []
         for p in item.performerIds { for g in snap.worksBy[p] ?? [] where g.du > 0 && abs(Double(g.du) - mins) <= 1 && !cands.contains(where: { $0.key == g.key }) { cands.append(g) } }
-        if !item.date.isEmpty { cands = cands.filter { $0.d.isEmpty || $0.d.prefix(7) == item.date.prefix(7) } }
+        // المدة وحدها تخدع (مشاهد كثيرة بنفس الطول): لازم نفس الشهر كمان
+        guard !item.date.isEmpty else { return nil }
+        cands = cands.filter { !$0.d.isEmpty && $0.d.prefix(7) == item.date.prefix(7) }
         return cands.count == 1 ? cands[0] : nil
     }
 }

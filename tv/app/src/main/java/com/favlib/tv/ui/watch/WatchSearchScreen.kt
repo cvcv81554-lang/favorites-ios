@@ -69,6 +69,8 @@ import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.WatchFeed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Text search across all add-ons. Shows your performers' results first, with a switch to everything. */
@@ -95,7 +97,10 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         if (submitted.isNotBlank() && hasAddons) {
             searching = true
             try {
-                result = WatchFeed.search(submitted)
+                // results as they come (the slowest add-on does not hold the screen)
+                result = WatchFeed.search(submitted) { part ->
+                    withContext(Dispatchers.Main) { if (searching && (result?.all?.size ?: 0) < part.all.size) result = part }
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 result = WatchFeed.SearchResult(emptyList(), emptyList())

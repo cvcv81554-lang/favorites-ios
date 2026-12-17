@@ -40,7 +40,7 @@ import FavCore
         var found: [WatchItem] = []
         for p in batch {
             if Task.isCancelled { break }
-            let metas = await WatchFeed.shared.search(p.name, AddonStore.shared)
+            let metas = await WatchFeed.shared.searchAll(watchPerformerQueries(name: p.name, aliases: p.aliases), AddonStore.shared)
             let items = await WatchIndex.shared.build(metas, all: false).filter { $0.performerIds.contains(p.id) }
             found += items
         }

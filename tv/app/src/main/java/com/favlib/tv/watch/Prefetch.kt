@@ -113,10 +113,11 @@ object Prefetch {
         val hash = top.hash ?: return@withPermit
         // only links the add-on marks as ready on the debrid: an uncached one would start a download
         if (!top.cached) return@withPermit
-        val added = !RealDebrid.hasJob(hash)
+        val jobKey = rdJobKey(hash, top.fileIdx)
+        val added = !RealDebrid.hasJob(jobKey)
         // not cancelled half-way: a magnet added to the account is always followed through (or removed by RD.resolve)
         val r = withContext(NonCancellable) {
-            withTimeoutOrNull(15_000L) { RealDebrid.resolve(hash, top.filename, keepIfDownloading = false) }
+            withTimeoutOrNull(15_000L) { RealDebrid.resolve(hash, top.filename, keepIfDownloading = false, fileIdx = top.fileIdx) }
         }
         if (r is RDResult.Ready) {
             prune()
@@ -125,7 +126,7 @@ object Prefetch {
             ready[item.key] = Ready(
                 itemKey = item.key, streamId = top.id, url = r.url, headers = top.headers, addon = top.addon,
                 label = label, filename = r.filename.ifEmpty { top.filename }, bytes = if (r.size > 0) r.size else top.bytes,
-                sig = LinkSig.of(top), at = System.currentTimeMillis(), hash = hash, added = added,
+                sig = LinkSig.of(top), at = System.currentTimeMillis(), hash = jobKey, added = added,
             )
             publish()
             // expire on time even if nothing asks for it again (frees the RD torrent when unused)

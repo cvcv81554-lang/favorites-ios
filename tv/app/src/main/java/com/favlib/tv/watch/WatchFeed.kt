@@ -61,16 +61,31 @@ class WatchSnapshot(val lib: LibrarySnapshot, val fixes: Map<String, WatchFix>) 
 
     private class Row(val m: AddonMeta, val ids: List<String>, val date: String, val studio: String, val g: Work?, val base: String)
 
-    /** Turns add-on results into works: only those with one of your performers (unless [all]), duplicates merged. */
-    fun items(metas: List<AddonMeta>, all: Boolean = false): List<WatchItem> {
+    /**
+     * Turns add-on results into works: only those with one of your performers (unless [all]), duplicates merged.
+     * [target]: a library work searched by name — a result with the same title (tolerant but strict) is linked to it and
+     * its performers even when the title does not name her (most add-ons write «Studio - Title» only).
+     */
+    fun items(metas: List<AddonMeta>, all: Boolean = false, target: Work? = null): List<WatchItem> {
         // pass 1: performers, date, studio and library link per result
         val rows = ArrayList<Row>()
         val studiosByBase = HashMap<String, MutableSet<String>>()
-        for (m in metas) {
+        val targetIds = target?.who?.filter { id -> perf[id]?.let { !isMinorBirth(it.birth) } == true } ?: emptyList()
+        val targetNames = targetIds.mapNotNull { perf[it]?.name }
+        for (m in dedupMetas(metas)) {
             // an empty fix (cleared on the phone or TV) means "no fix"
             val fix = fixes[m.id]?.takeUnless { it.add.isEmpty() && it.exclude.isEmpty() && it.work == null && !it.hidden }
             if (fix?.hidden == true) continue
             val ids = matcher.match(m.name, m.cast).toMutableList()
+            var hitTarget = false
+            if (target != null && targetIds.isNotEmpty() && fix?.work == null && watchTitlesMatch(target.t, m.name, target.s, targetNames)) {
+                // a cast list without any of her = not this work
+                val castIds = if (m.cast.isEmpty()) targetIds else ids
+                if (castIds.any { it in targetIds }) {
+                    hitTarget = true
+                    for (a in targetIds) if (a !in ids) ids.add(a)
+                }
+            }
             if (fix != null) {
                 ids.removeAll { it in fix.exclude }
                 for (a in fix.add) if (a !in ids) ids.add(a)
@@ -82,11 +97,12 @@ class WatchSnapshot(val lib: LibrarySnapshot, val fixes: Map<String, WatchFix>) 
             val firstNames = ids.mapNotNull { id -> perf[id]?.let { normTitle(it.name).split(' ').firstOrNull() ?: "" } }.toSet()
             if (normTitle(guessed) in firstNames) guessed = ""
             var g: Work? = fix?.work?.let { works[it] }
+            if (g == null && hitTarget && target != null) g = works[target.key] ?: target
             if (g == null) {
                 val cands = ArrayList<Work>()
                 val seen = HashSet<String>()
                 for (id in ids) for (x in worksBy[id].orEmpty()) if (seen.add(x.key)) cands.add(x)
-                g = matchLibraryWork(m.name, date, ids, cands, guessed)
+                g = matchLibraryWork(m.name, date, ids, cands, guessed) { id -> perf[id]?.name }
             }
             val base = watchDedupKey(m.name, date, ids)
             if (g == null && guessed.isNotEmpty()) studiosByBase.getOrPut(base) { HashSet() }.add(norm(guessed))
@@ -193,6 +209,8 @@ object WatchFeed {
 
     /** Call once with any context: enables the small disk cache of the feed (fast start on a weak TV). */
     fun attach(ctx: Context) {
+        // which video codecs this TV decodes (links it cannot play go last)
+        scope.launch { DeviceCodecs.detect() }
         LinkMemory.attach(ctx)
         Prefetch.attach(ctx)
         WatchLocalPrefs.attach(ctx)
@@ -266,14 +284,15 @@ object WatchFeed {
                 if (enabled.isEmpty()) { _message.value = ""; return@withContext }
                 _loading.value = true
                 Addons.refresh(enabled)
-                val jobs = ArrayList<Pair<String, String>>()
+                val jobs = ArrayList<Triple<String, String, String>>()
                 for (e in enabled) {
                     val m = Addons.manifest(e.url) ?: continue
-                    for (c in m.catalogs.filter { !it.searchRequired }.take(12)) jobs.add(Pair(e.url, addonCatalogURL(addonBase(e.url), c)))
+                    // browse catalogs only (those that require genre / search answer an error without it)
+                    for (c in m.catalogs.filter { it.browsable }.take(12)) jobs.add(Triple(e.url, addonCatalogURL(addonBase(e.url), c), c.type))
                 }
-                val res = boundedMap(jobs.take(48), 6) { AddonClient.timedMetas(it.first, it.second) }
+                val res = boundedMap(jobs.take(48), 6) { AddonClient.timedMetas(it.first, it.second, it.third) }
                 for (r in res) AddonHealth.record(r.addon, r.ok, r.ms)
-                val all = res.flatMap { it.metas }
+                val all = dedupMetas(res.flatMap { it.metas })
                 if (all.isEmpty()) {
                     _message.value = if (res.none { it.ok }) "إضافاتك ما ردت — تأكد من النت وجرّب «حدّث»" else ""
                     return@withContext
@@ -290,30 +309,40 @@ object WatchFeed {
         }
     }
 
-    /** Raw search in every add-on catalog that supports search (cached 30 min). */
-    suspend fun searchMetas(q: String): List<AddonMeta> = withContext(cpu) {
+    /**
+     * Raw search in every search catalog of every add-on (all types), with the second page when the catalog
+     * supports skip (cached 30 min). [onPartial]: results as they arrive (never waits for the slowest add-on).
+     */
+    suspend fun searchMetas(q: String, onPartial: (suspend (List<AddonMeta>) -> Unit)? = null): List<AddonMeta> = withContext(cpu) {
         val enabled = Addons.enabled()
         val term = norm(q)
         if (term.isEmpty()) return@withContext emptyList()
         val k = term + "|" + enabled.map { it.url }.hashCode()
-        searches[k]?.let { if (now() - it.first < SEARCH_TTL) return@withContext it.second }
+        searches[k]?.let { if (now() - it.first < SEARCH_TTL) { onPartial?.invoke(it.second); return@withContext it.second } }
         if (enabled.isEmpty()) return@withContext emptyList()
         Addons.refresh(enabled)
         val jobs = ArrayList<Pair<String, AddonCatalog>>()
         for (e in enabled) {
             val m = Addons.manifest(e.url) ?: continue
-            for (c in m.catalogs) if (c.searchable) jobs.add(e.url to c)
+            for (c in m.catalogs) if (c.searchUsable) jobs.add(e.url to c)
         }
+        val acc = ArrayList<AddonMeta>()
+        val accLock = Mutex()
         val res = boundedMap(jobs.take(48), 6) { (url, catalog) ->
             val base = addonBase(url)
-            val first = AddonClient.timedMetas(url, addonCatalogURL(base, catalog, search = q.trim()))
-            if (!first.ok || !catalog.supportsSkip || first.metas.size < 20) first else {
-                val next = AddonClient.timedMetas(url, addonCatalogURL(base, catalog, search = q.trim(), skip = first.metas.size))
+            val first = AddonClient.timedMetas(url, addonCatalogURL(base, catalog, search = q.trim()), catalog.type)
+            val r = if (!first.ok || !catalog.supportsSkip || first.metas.size < 20) first else {
+                val next = AddonClient.timedMetas(url, addonCatalogURL(base, catalog, search = q.trim(), skip = first.metas.size), catalog.type)
                 AddonClient.Timed(url, true, first.ms + next.ms, (first.metas + next.metas).distinctBy { it.id })
             }
+            if (onPartial != null && r.metas.isNotEmpty()) {
+                val sofar = accLock.withLock { acc.addAll(r.metas); dedupMetas(acc) }
+                onPartial.invoke(sofar)
+            }
+            r
         }
         for (r in res) AddonHealth.record(r.addon, r.ok, r.ms)
-        val all = res.flatMap { it.metas }
+        val all = dedupMetas(res.flatMap { it.metas })
         if (all.isNotEmpty()) {
             prune(searches, SEARCH_TTL, MAX_SEARCHES)
             searches[k] = Pair(now(), all)
@@ -328,22 +357,34 @@ object WatchFeed {
         val all: List<WatchItem>,
     )
 
-    /** Text search across add-ons. */
-    suspend fun search(q: String): SearchResult = withContext(cpu) {
-        val found = searchMetas(q)
+    private fun shapeSearch(found: List<AddonMeta>, q: String): SearchResult {
         val s = snapshot()
         val everything = s.items(found, all = true)
-        val nq = normTitle(q)
+        val nq = normTitle(watchFold(q))
         val mine = if (nq.isEmpty()) emptyList() else s.items(found + metas, all = false).filter { x ->
-            normTitle(x.title + " " + x.metas.joinToString(" ") { m -> m.name }).contains(nq) ||
+            normTitle(watchFold(x.title + " " + x.metas.joinToString(" ") { m -> m.name })).contains(nq) ||
                 x.performerIds.any { id ->
-                    val pn = s.perf[id]?.let { p -> normTitle(p.name) } ?: ""
+                    val pn = s.perf[id]?.let { p -> normTitle(watchFold(p.name)) } ?: ""
                     pn.isNotEmpty() && (pn.contains(nq) || nq.contains(pn))
                 }
         }
-        WatchCache.putAll(everything)
-        WatchCache.putAll(mine)
-        SearchResult(mine, everything)
+        return SearchResult(mine, everything)
+    }
+
+    /** Text search across add-ons. [onPartial]: results so far (at most every ~0.8 s) while slower add-ons answer. */
+    suspend fun search(q: String, onPartial: (suspend (SearchResult) -> Unit)? = null): SearchResult = withContext(cpu) {
+        var lastAt = 0L
+        val found = if (onPartial == null) searchMetas(q) else searchMetas(q) { part ->
+            val t = now()
+            if (t - lastAt > 800L) {
+                lastAt = t
+                onPartial(shapeSearch(part, q))
+            }
+        }
+        val r = shapeSearch(found, q)
+        WatchCache.putAll(r.all)
+        WatchCache.putAll(r.mine)
+        r
     }
 
     /** Add-on results for one performer (newest first). Searches her name (and first alias). */
@@ -355,10 +396,15 @@ object WatchFeed {
         val hit = perfMetas[performerId]
         val found: List<AddonMeta> = if (hit != null && now() - hit.first < FEED_TTL) hit.second else {
             val l = searchGate.withPermit {
-                val acc = ArrayList(searchMetas(p.name))
-                val alt = p.aliases.split(',').firstOrNull()?.trim()?.removePrefix("=")?.trim() ?: ""
-                if (alt.length >= 5) acc.addAll(searchMetas(alt))
-                acc
+                val acc = ArrayList<AddonMeta>()
+                for (q in watchPerformerQueries(p.name, p.aliases)) acc.addAll(searchMetas(q))
+                // results that name nobody: ask the add-on for their cast (more exact than the title)
+                val m = snapshot().matcher
+                val unknown = acc.filter { it.cast.isEmpty() && m.match(it.name, emptyList()).isEmpty() }
+                if (unknown.isEmpty()) dedupMetas(acc) else {
+                    val filled = withCast(unknown).associateBy { it.type + "|" + it.id }
+                    dedupMetas(acc.map { filled[it.type + "|" + it.id] ?: it })
+                }
             }
             // an empty answer is cached too (no re-search on every visit), but not one from a dead network
             if (l.isNotEmpty() || searches.containsKey(norm(p.name))) {
@@ -381,11 +427,35 @@ object WatchFeed {
             forPerformer(pid).firstOrNull { it.workKey == work.key }?.let { return@withContext it }
         }
         if (normTitle(work.t).length >= 4) {
-            val found = ArrayList(searchMetas(work.t))
-            if (work.s.isNotEmpty()) found.addAll(searchMetas(work.s + " " + work.t))
-            snapshot().items(found).firstOrNull { it.workKey == work.key }?.let { WatchCache.put(it); return@withContext it }
+            val s = snapshot()
+            val names = work.who.mapNotNull { id -> s.perf[id]?.takeIf { !isMinorBirth(it.birth) }?.name }
+            val found = ArrayList<AddonMeta>()
+            for (q in watchWorkQueries(work.t, work.s, names)) {
+                found.addAll(searchMetas(q))
+                s.items(found, target = work).firstOrNull { it.workKey == work.key }?.let { WatchCache.put(it); return@withContext it }
+            }
         }
         null
+    }
+
+    private val castMemo = ConcurrentHashMap<String, List<String>>()
+
+    /** Full meta (/meta) — the cast above all — for results without a cast list (at most [limit], memo per session). */
+    suspend fun withCast(metas: List<AddonMeta>, limit: Int = 12): List<AddonMeta> = withContext(cpu) {
+        val enabled = Addons.enabled()
+        val need = metas.filter { it.cast.isEmpty() && !castMemo.containsKey(it.type + "|" + it.id) }.take(limit)
+        boundedMap(need, 4) { m ->
+            val e = enabled.firstOrNull { Addons.manifest(it.url)?.supports("meta", m.type, m.id) == true } ?: return@boundedMap
+            val c = try {
+                AddonMeta.parse(AddonClient.json(addonMetaURL(addonBase(e.url), m.type, m.id)).obj()?.get("meta"))?.cast ?: emptyList()
+            } catch (ce: CancellationException) { throw ce } catch (ex: Exception) { emptyList() }
+            castMemo[m.type + "|" + m.id] = c
+        }
+        if (castMemo.size > 600) castMemo.clear()
+        metas.map { m ->
+            val c = if (m.cast.isEmpty()) castMemo[m.type + "|" + m.id] else null
+            if (c.isNullOrEmpty()) m else m.copy(cast = c)
+        }
     }
 
     /** Streams cached for this item (ordered), or null. */
