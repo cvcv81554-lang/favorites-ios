@@ -30,10 +30,24 @@ enum HomeBlock: String, CaseIterable, Identifiable {
         case .added: return "أُضيفت حديثًا"
         }
     }
-    /// الترتيب المحفوظ، وما أُضيف لاحقًا يلحق بآخره.
+    /// الترتيب الافتراضي حسب الأهمية: تكمل، الجديد، القادم، ما فاتك، ثم المناسبات والمقترحات، والباقي تحت.
+    static let curated: [HomeBlock] = [
+        .continueWatch, .fresh, .upcoming, .missed, .returned, .memories, .birthdays, .suggestions, .added,
+        .news, .because, .mixes, .studioMonth, .recent, .topRated, .dreams, .myTop, .challenge, .insight, .toRate,
+    ]
+    /// مطفأة افتراضيًا حتى تبقى الرئيسية نظيفة — تقدر تشغّلها من «رتّب الرئيسية».
+    static let quietByDefault: Set<HomeBlock> = [.recent, .topRated, .dreams, .myTop, .challenge, .insight, .toRate]
+
+    /// المخفية: المحفوظة، وإذا ما رتّبت الرئيسية قبل (المفتاح غير موجود) فالافتراضية الهادئة.
+    static func hidden(_ raw: String) -> Set<HomeBlock> {
+        if raw.isEmpty && UserDefaults.standard.object(forKey: "home_hidden") == nil { return quietByDefault }
+        return Set(raw.split(separator: ",").compactMap { HomeBlock(rawValue: String($0)) })
+    }
+
+    /// الترتيب المحفوظ، وما أُضيف لاحقًا يلحق بآخره (بترتيب الأهمية).
     static func ordered(_ raw: String) -> [HomeBlock] {
         let saved = raw.split(separator: ",").compactMap { HomeBlock(rawValue: String($0)) }
-        let rest = allCases.filter { !saved.contains($0) }
+        let rest = curated.filter { !saved.contains($0) } + allCases.filter { !saved.contains($0) && !curated.contains($0) }
         // «أكمل المشاهدة» الجديدة تظهر أول الرئيسية حتى لو عندك ترتيب محفوظ
         return (rest.contains(.continueWatch) ? [.continueWatch] : []) + saved + rest.filter { $0 != .continueWatch }
     }
@@ -52,14 +66,14 @@ struct HomeLayoutEditor: View {
                 ForEach(order) { b in
                     Toggle(b.title, isOn: Binding(get: { !hidden.contains(b) }, set: { on in if on { hidden.remove(b) } else { hidden.insert(b) } }))
                 }.onMove { order.move(fromOffsets: $0, toOffset: $1) }
-                Section { Button("الترتيب الافتراضي") { order = HomeBlock.allCases; hidden = [] } }
+                Section { Button("الترتيب الافتراضي") { order = HomeBlock.curated; hidden = HomeBlock.quietByDefault } }
             }
             .environment(\.editMode, .constant(.active))
             .navigationTitle("رتّب الرئيسية").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { save(); dismiss() } } }
             .onAppear {
                 order = HomeBlock.ordered(orderRaw)
-                hidden = Set(hiddenRaw.split(separator: ",").compactMap { HomeBlock(rawValue: String($0)) })
+                hidden = HomeBlock.hidden(hiddenRaw)
             }
         }
     }
