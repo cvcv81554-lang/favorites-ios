@@ -312,7 +312,7 @@ public func cleanGoogleNews(_ items: [FeedItem]) -> [FeedItem] {
 /// من يُسأل عنها في Google News هذه المرة: المتابَعات (مفضلة أو 3.5+) الأقدم فحصًا، كل واحدة مرة كل [every] ثانية، [max] في المرة.
 public func googleNewsTargets(_ lib: [Performer], checked: [String: Double], now: Double = Date().timeIntervalSince1970,
                               every: Double = 12 * 3600, max: Int = 10) -> [Performer] {
-    let ok = lib.filter { !$0.isMinor && ($0.fav || $0.rating >= 3.5) && googleNewsURL($0) != nil && now - (checked[$0.id] ?? 0) >= every }
+    let ok = lib.filter { !$0.isMinor && ($0.fav || $0.rating >= 3.5) && googleNewsURL($0) != nil && (checked[$0.id].map { now - $0 >= every } ?? true) }
     return Array(ok.sorted { (checked[$0.id] ?? 0, $1.rating) < (checked[$1.id] ?? 0, $0.rating) }.prefix(max))
 }
 

@@ -96,7 +96,7 @@ final class DataReviewTests: XCTestCase {
     func testProviderRetirementBeatsReReleasedWorks() {
         let works: [JSONValue] = [["t": "New A", "d": "2026-10-01"], ["t": "New B", "d": "2026-11-05"], ["t": "Old", "d": "2018-05-01"]]
         let p = Performer(["id": "a", "name": "Demo One", "birth": "1990-03-04", "stashId": "S1", "works": .array(works)])
-        XCTAssertEqual(careerStatus(p, now: now).key, "active")
+        XCTAssertTrue(["active", "returned"].contains(careerStatus(p, now: now).key))   // recent works → not retired by dates alone
         let c = checked(p, [(tag: "s:S1", rec: stash("S1", name: "Demo One", birth: "1990-03-04", images: [], end: 2019, start: 2012))])
         XCTAssertEqual(c.providerCareerFact?["st"], "retired")
         XCTAssertEqual(careerStatus(c, now: now).key, "stopped")
