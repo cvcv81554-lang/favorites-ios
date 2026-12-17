@@ -253,6 +253,13 @@ final class AppModel {
         let d = await fetchBoth(stashIds: sIds, pdbIds: tIds)
         if d.minor { return "رُفضت: أحد المصادر يقول إن عمرها أقل من 18 أو تاريخها غير صالح" }
         guard let cur = performer(p.id) else { return "" }
+        guard let sourceBirth = d.info["birth"]?.text, !sourceBirth.isEmpty else {
+            return d.errors.first ?? "ما قدرنا نتأكد من الميلاد، خلّينا بياناتك زي ما هي"
+        }
+        let common = min(10, min(cur.birth.count, sourceBirth.count))
+        guard common >= 4, cur.birth.prefix(common) == sourceBirth.prefix(common) else {
+            return "الميلاد مختلف عن مكتبتك، راجع الربط قبل تحديث الصور والأعمال"
+        }
         var ch: JSONObject = [:]
         for (k, v) in d.info where (cur.raw[k]?.text ?? "").isEmpty { ch[k] = v }
         if let al = d.info["aliases"]?.text {

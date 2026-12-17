@@ -928,6 +928,11 @@ struct WatchItemView: View {
                 moments
                 missingCast
                 if !desc.isEmpty { Text(desc).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(8).padding(.horizontal, 16) }
+                sourceOptions.padding(.horizontal, 16)
+                if !item.performerIds.isEmpty && item.performerIds.allSatisfy({ model.performer($0)?.isMinor == false }) {
+                    SiteLookup(title: item.title, people: item.performerIds.compactMap { model.performer($0)?.name })
+                        .id(item.key).padding(.horizontal, 16)
+                }
                 streamsSection.padding(.horizontal, 16)
             }.padding(.bottom, 30)
         }
@@ -942,6 +947,35 @@ struct WatchItemView: View {
             if p.native { FullVideoView(url: p.url, title: p.title) } else { PlayerView(play: p) }
         }
         .task { await load() }
+    }
+
+    @ViewBuilder private var sourceOptions: some View {
+        HStack {
+            Button {
+                streams = nil
+                Task { streams = await WatchFeed.shared.streams(item, store, force: true) }
+            } label: {
+                Label("جدّد الروابط", systemImage: "arrow.clockwise")
+            }.disabled(streams == nil)
+            Spacer()
+            if !item.performerIds.isEmpty && item.performerIds.allSatisfy({ model.performer($0)?.isMinor == false }) {
+                Menu {
+                    ForEach(["Pornhub", "RedTube", "YouPorn"], id: \.self) { name in
+                        if let url = siteSearch(name) { Link("ابحث في \(name)", destination: url) }
+                    }
+                } label: { Label("من المواقع", systemImage: "safari") }
+            }
+        }.font(Theme.font(14, .semibold)).foregroundStyle(Theme.gold)
+    }
+
+    private func siteSearch(_ name: String) -> URL? {
+        let base = name == "Pornhub" ? "https://www.pornhub.com/video/search" :
+            (name == "RedTube" ? "https://www.redtube.com/" : "https://www.youporn.com/search/")
+        var u = URLComponents(string: base)
+        let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, !title.contains("://") else { return nil }
+        u?.queryItems = [URLQueryItem(name: name == "YouPorn" ? "query" : "search", value: String(title.prefix(120)))]
+        return u?.url
     }
 
     func hero(_ g: FavCore.WorkGroup?) -> some View {
@@ -1142,7 +1176,7 @@ struct WatchItemView: View {
                     StreamRow(s: s, addon: addonNames[s.addon] ?? "", why: s.id == streams.first?.id ? streamWhy(s) : nil) { play(s, from: 0) } native: { play(s, from: 0, native: true) }
                     Divider()
                 }
-                Button { Task { self.streams = nil; self.streams = await WatchFeed.shared.streams(item, store, force: true) } } label: { Label("حدّث الروابط", systemImage: "arrow.clockwise") }.font(Theme.font(12.5))
+
             }
         }
         .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
@@ -1478,5 +1512,76 @@ struct WatchStatsView: View {
     }
     func stat(_ v: String, _ l: String) -> some View {
         VStack(spacing: 2) { Text(v).font(Theme.font(17, .bold)).foregroundStyle(Theme.gold); Text(l).font(Theme.font(10.5)).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity)
+    }
+}
+
+private struct SiteLookup: View {
+    let title: String
+    let people: [String]
+    @State private var attempt = 0
+    @State private var busy = false
+    @State private var results: [Answer] = []
+    struct Answer: Sendable {
+        let site: String
+        let urls: [URL]?
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { attempt += 1 } label: {
+                Label(busy ? "أدوّر لك…" : "دوّر بالعنوان في ٣ مواقع", systemImage: "magnifyingglass")
+            }.disabled(busy)
+            ForEach(results, id: \.site) { answer in
+                if let urls = answer.urls {
+                    if urls.isEmpty { Text("\(answer.site) · ما لقيت تطابق كافي").foregroundStyle(Theme.muted) }
+                    ForEach(Array(urls.enumerated()), id: \.offset) { i, url in
+                        Link("افتح \(answer.site) · خيار \(i + 1)", destination: url).foregroundStyle(Theme.gold)
+                    }
+                } else { Text("\(answer.site) · ما ردّ، جرّب البحث اليدوي").foregroundStyle(Theme.muted) }
+            }
+        }.font(Theme.font(13, .semibold))
+        .task(id: attempt) {
+            guard attempt > 0 else { return }
+            busy = true
+            defer { busy = false }
+            let query = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty, !query.contains("://"), !query.contains("@"), query.count <= 160 else { return }
+            let names = people
+            results = []
+            let answers = await boundedMap(["Pornhub", "RedTube", "Eporner"], limit: 3) { site in
+                await Self.find(site, query, names)
+            }
+            if !Task.isCancelled { results = answers }
+        }
+    }
+    nonisolated static func find(_ site: String, _ query: String, _ names: [String]) async -> Answer {
+        let base: String
+        switch site {
+        case "Pornhub": base = "https://www.pornhub.com/webmasters/search"
+        case "RedTube": base = "https://api.redtube.com/?data=redtube.Videos.searchVideos&output=json"
+        default: base = "https://www.eporner.com/api/v2/video/search/?per_page=30&format=json"
+        }
+        let failed = Answer(site: site, urls: nil)
+        guard var parts = URLComponents(string: base) else { return failed }
+        parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: site == "Eporner" ? "query" : "search", value: query)]
+        guard let url = parts.url else { return failed }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        request.httpShouldHandleCookies = false
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count < 4_194_304,
+              let root = try? JSONValue.parse(data), let videos = root["videos"]?.array else { return failed }
+        var urls: [URL] = []
+        for row in videos.prefix(40) {
+            let v = row["video"]?.object ?? row.object ?? [:]
+            let cast = v["pornstars"]?.array?.compactMap { $0["pornstar_name"]?.text } ?? []
+            guard let t = v["title"]?.text, siteTitleMatches(query, result: t, people: names, cast: cast),
+                  let id = (v["video_id"] ?? v["id"])?.text, id.range(of: #"^[A-Za-z0-9_-]{1,80}$"#, options: .regularExpression) != nil else { continue }
+            let path = site == "Pornhub" ? "https://www.pornhub.com/view_video.php?viewkey=\(id)" :
+                (site == "RedTube" ? "https://www.redtube.com/\(id)" : "https://www.eporner.com/embed/\(id)/")
+            if let u = URL(string: path), !urls.contains(u) { urls.append(u) }
+            if urls.count == 3 { break }
+        }
+        return Answer(site: site, urls: urls)
     }
 }

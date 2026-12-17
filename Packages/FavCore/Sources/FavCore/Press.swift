@@ -110,7 +110,7 @@ func wordsPadded(_ s: String) -> String {
 
 /// أسماء صالحة للمطابقة: كلمتان على الأقل و6 أحرف فأكثر (الاسم الواحد القصير يلتبس بكلمات عادية).
 public func matchableNames(_ p: Performer) -> [String] {
-    let all = [p.name] + p.aliases.components(separatedBy: ",")
+    let all = [p.name] + p.aliases.components(separatedBy: CharacterSet(charactersIn: ",،;"))
     var out: [String] = []
     for n in all {
         let w = wordsPadded(n).trimmingCharacters(in: .whitespaces)
@@ -137,7 +137,8 @@ public let pressCategoryNames: [String: String] = ["interview": "مقابلة", 
 /// يطابق الأخبار مع ممثلاتك (بالاسم الكامل أو اسم فني كامل). القاصر لا تُطابق أبدًا.
 public func matchPress(_ items: [FeedItem], lib: [Performer], since: String) -> [(FeedItem, Performer)] {
     let follow = lib.filter { !$0.isMinor && ($0.fav || $0.rating >= 3.5) }
-    let names = follow.map { ($0, matchableNames($0)) }.filter { !$0.1.isEmpty }
+    let owners = Dictionary(grouping: lib.filter { !$0.isMinor }.flatMap { matchableNames($0) }, by: { $0 })
+    let names = follow.map { ($0, matchableNames($0).filter { owners[$0]?.count == 1 }) }.filter { !$0.1.isEmpty }
     var out: [(FeedItem, Performer)] = []
     for it in items where it.date.isEmpty || it.date >= since {
         let text = wordsPadded(it.title + " " + it.summary)

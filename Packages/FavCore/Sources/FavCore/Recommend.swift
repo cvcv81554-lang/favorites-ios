@@ -90,6 +90,12 @@ public func hybridRecommend(pool: [RecCand], lib: [Performer], works: [WorkGroup
         let fit = den > 0 ? num / den : -1
         let score = fit >= 0 ? 0.8 * fit + 0.2 * s.c.score : 0.5 * s.c.score
         var why = s.why
+        if let known = s.c.withSeeds.compactMap({ g.alias[$0] }).sorted().first,
+           let p = lib.first(where: { "p:" + $0.id == known && ($0.fav || $0.rating >= 4) }) {
+            why.insert("اشتغلت مع " + p.name + " من مفضلاتك", at: 0)
+        }
+        if why.isEmpty { why = s.c.reasons }
+        if why.isEmpty { why = [s.id.hasPrefix("tp:") ? "اقتراح جديد من ThePornDB" : "اقتراح جديد من StashDB"] }
         if graph >= 0.5 && s.c.withSeeds.isEmpty { why.append("قريبة من شبكة مفضلاتك (عبر من عملن معهن)") }
         let conf = min(1, s.confidence + (graph > 0 ? 0.25 : 0))
         return Scored(c: s.c, score: score, confidence: conf, why: why, diff: s.diff, match: fit)

@@ -14,7 +14,7 @@ final class DiscoverState {
     var loading = false
     /// يزيد مع كل تفاعل محفوظ (حفظ/إخفاء/تعلّم) — لإعادة حساب الترتيب في الخلفية.
     /// إصدار طريقة الجمع — رفعه يعيد جمع المرشحات تلقائيًا بعد تحديث التطبيق.
-    static let version = 2
+    static let version = 4
     var revision = 0
     var loaded = false
     /// مرات ظهور كل مرشحة (n) وآخر ظهور (t) — لتبريد التكرار.
@@ -74,7 +74,7 @@ final class DiscoverState {
         guard !loading else { return }
         loading = true; defer { loading = false }
         // بيانات مفضلاتك أولًا (بدونها يبقى ملف الذوق فارغًا وتختفي كل النسب) — تُجلب تلقائيًا الآن
-        let favLinked = m.performers.filter { ($0.fav || $0.rating >= 4) && (!$0.stashIds.isEmpty || !$0.pdbIds.isEmpty) }
+        let favLinked = m.performers.filter { !$0.isMinor && ($0.fav || $0.rating >= 4) && (!$0.stashIds.isEmpty || !$0.pdbIds.isEmpty) }
         if favLinked.contains(where: { m.feats[$0.id] == nil }) {
             msg = "جلب بيانات مفضلاتك…"
             _ = await m.refreshAttributes(limit: 40)
@@ -87,25 +87,51 @@ final class DiscoverState {
         if !rest.isEmpty { for k in 0..<min(8, rest.count) { seeds.append(rest[(cursor + k) % rest.count]) }; cursor = (cursor + 8) % rest.count }
         var cc: [String: Int] = [:]; for p in m.performers where !p.country.isEmpty { cc[p.country.uppercased(), default: 0] += 1 }
         do {
-            let got = try await StashDB.recPoolFull(seeds: seeds, countries: cc.sorted { $0.value > $1.value }.map(\.key)) { x in Task { @MainActor in self.msg = x } }
-            var l = got.cands
+            let hasStash = !Keychain.get(APIKeyName.stash.rawValue).isEmpty
+            let hasTP = !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty
+            guard hasStash || hasTP else { msg = "اربط StashDB أو ThePornDB من الإعدادات"; return }
+            var l: [RecCand] = []
             var cache = m.store.kv("cand_attrs")?.object ?? [:]
-            for (id, d) in got.attrs { cache[id] = .object(d) }
-            // ThePornDB (مصدر ثانٍ): وجوه من أحدث الإصدارات
-            msg = "أحدث الإصدارات في ThePornDB…"
-            for c in await TPDB.recentPerformers(pages: 2) where !l.contains(where: { norm($0.name) == norm(c.name) }) { l.append(c) }
-            // ThePornDB: من عملن مع مفضلاتك هناك (يُدمج بالاسم مع StashDB) — أولًا مفضلاتك غير الموجودة في StashDB
-            let tpSeeds = m.performers.filter { ($0.fav || $0.rating >= 4) && !$0.pdbIds.isEmpty }
-            let tpOrder = tpSeeds.filter { $0.stashIds.isEmpty } + tpSeeds.filter { !$0.stashIds.isEmpty }.shuffled()
+            var missing: [String] = []
+            if hasStash {
+                do {
+                    let result = try await StashDB.recPoolFull(seeds: seeds, countries: cc.sorted { $0.value > $1.value }.map(\.key)) { x in Task { @MainActor in if self.loading { self.msg = x } } }
+                    l = result.cands.filter { $0.adult && $0.country.uppercased() != "JP" }
+                    for (id, d) in result.attrs { cache[id] = .object(d) }
+                } catch { missing.append("StashDB") }
+            }
             var tpUsed = 0
-            for p in tpOrder.prefix(10) {
-                guard let t = p.pdbIds.first, let co = try? await TPDB.coStars(t) else { continue }
-                tpUsed += 1
-                for (id, v) in co {
-                    if let i = l.firstIndex(where: { norm($0.name) == norm(v.0) }) { l[i].withSeeds.insert(p.stashIds.first ?? p.id); continue }
-                    var c = RecCand(id: "tp:\(id)", name: v.0); c.withSeeds.insert(p.stashIds.first ?? p.id); c.lanes.insert("tpdb"); l.append(c)
+            if hasTP {
+                msg = "أجمع ترشيحات ThePornDB…"
+                var remote = await TPDB.recentPerformers(pages: 2)
+                let linked = favLinked.filter { !$0.pdbIds.isEmpty && !$0.isMinor }.sorted { seedWeight($0) > seedWeight($1) }
+                let seedsTP = linked.prefix(8).compactMap { p -> (String, String)? in
+                    guard let id = p.pdbIds.first else { return nil }
+                    return (id, p.stashIds.first ?? p.id)
+                }
+                let batches = await boundedMap(seedsTP, limit: 3) { seed in
+                    await Self.related(seed.0, seed: seed.1)
+                }
+                tpUsed = batches.filter { !$0.isEmpty }.count
+                remote += batches.flatMap { $0 }
+                if remote.isEmpty { missing.append("ThePornDB") }
+                var positions = Dictionary(l.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+                var identities: [String: Int] = [:]
+                for (i, c) in l.enumerated() where c.birth.count == 10 { identities[norm(c.name) + "|" + c.birth] = i }
+                for c in remote where c.adult && c.country.uppercased() != "JP" {
+                    let identity = norm(c.name) + "|" + c.birth
+                    if let i = positions[c.id] ?? identities[identity] {
+                        l[i].withSeeds.formUnion(c.withSeeds)
+                        l[i].lanes.formUnion(c.lanes)
+                    } else {
+                        positions[c.id] = l.count
+                        if c.birth.count == 10 { identities[identity] = l.count }
+                        l.append(c)
+                    }
                 }
             }
+            try Task.checkCancellation()
+            guard !l.isEmpty else { msg = "ما وصلنا ترشيحات موثّقة. تأكد من اتصال المصادر وجرّب التحديث"; return }
             // دمج مع المجموعة السابقة (تتطور بدل أن تُستبدل) — آخر 45 يومًا، حتى 900 مرشحة
             let now = Date().timeIntervalSince1970
             let fresh = Set(l.map(\.id))
@@ -118,14 +144,19 @@ final class DiscoverState {
             // خصائص ThePornDB للأقرب ممن لا خصائص لهن (حتى 25)
             msg = "تحليل المرشحات…"
             let ranked = rankRecs(pool, m.performers, hidden: hidden)
-            var n = 0
-            for c in ranked where c.id.hasPrefix("tp:") && cache[c.id] == nil {
-                if n >= 60 { break }
-                if let tp = try? await TPDB.performer(String(c.id.dropFirst(3))) {
-                    let d = tpdbAsStash(tp)
-                    if adultOk(["birth": d["birth_date"] ?? .null]) { cache[c.id] = .object(d) } else { hidden.insert(c.id) }
-                }
-                n += 1
+            let targets = ranked.filter { hasTP && $0.id.hasPrefix("tp:") && cache[$0.id] == nil }.prefix(18)
+            let profiles = await boundedMap(Array(targets), limit: 3) { c -> (String, JSONObject?) in
+                guard !Task.isCancelled, let tp = try? await TPDB.performer(String(c.id.dropFirst(3))) else { return (c.id, nil) }
+                let d = tpdbAsStash(tp)
+                guard "tp:" + (tp["id"]?.text ?? "") == c.id, let birth = d["birth_date"]?.text, !birth.isEmpty else { return (c.id, nil) }
+                if !adultOk(["birth": .string(birth)]) || birthAgreement(c.birth, birth) == false { return (c.id, [:]) }
+                return (c.id, d)
+            }
+            try Task.checkCancellation()
+            for (id, attributes) in profiles {
+                guard let d = attributes else { continue }
+                if d.isEmpty { hidden.insert(id); pool.removeAll { $0.id == id } }
+                else { cache[id] = .object(d) }
             }
             let keep = Set(pool.map(\.id))
             cache = cache.filter { keep.contains($0.key) }
@@ -141,12 +172,45 @@ final class DiscoverState {
             diag = ["favs": m.performers.filter { $0.fav || $0.rating >= 4 }.count, "favData": favLinked.filter { m.feats[$0.id] != nil }.count,
                     "favLinked": favLinked.count, "stashSeeds": seeds.count, "tpdbSeeds": tpUsed, "pool": pool.count,
                     "analyzed": pool.filter { candFeats[$0.id] != nil }.count]
-            msg = ""
-        } catch { msg = error.localizedDescription }
+            m.derived.refresh(m, force: true)
+            msg = missing.isEmpty ? "" : "ما وصلنا تحديث من " + missing.joined(separator: " و")
+        } catch { msg = "توقّف التحديث، جرّب مرة ثانية" }
     }
 
     /// 18–21: نتحقق من تاريخ الميلاد في ThePornDB أيضًا. اختلاف التاريخين ⇒ تُستبعد من القسم؛ تطابقهما ⇒ «مؤكد من مصدرين».
     /// (kv: young_verify = {id: "2" مؤكد | "1" مصدر واحد | "x" متعارض}). البوابة الأساسية لا تتغير.
+    // Use dates supplied with the cast before admitting anyone to the pool.
+    nonisolated static func related(_ id: String, seed: String) async -> [RecCand] {
+        guard let key = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+              let page = try? await TPDB.get("/performers/\(key)/scenes?page=1&per_page=50") else { return [] }
+        var result: [String: RecCand] = [:]
+        var missing = Set<String>()
+        for scene in page["data"]?.array ?? [] {
+            for person in scene["performers"]?.array ?? [] {
+                let p = person["parent"]?.object ?? person.object ?? [:]
+                let extras = p["extras"]?.object ?? person["extras"]?.object ?? person["extra"]?.object ?? [:]
+                guard let other = p["id"]?.text, !other.isEmpty, other != id else { continue }
+                let gender = extras["gender"]?.text.lowercased() ?? ""
+                let birth = extras["birthday"]?.text ?? ""
+                if !birth.isEmpty && !adultOk(["birth": .string(birth)]) { continue }
+                if gender.isEmpty || (gender == "female" && birth.isEmpty) { missing.insert(other); continue }
+                guard gender == "female", let name = p["name"]?.text, !name.isEmpty else { continue }
+                var c = RecCand(id: "tp:" + other, name: name, birth: birth,
+                                country: extras["birthplace_code"]?.text ?? "", image: p["image"]?.text ?? "")
+                c.withSeeds.insert(seed)
+                c.lanes.insert("tpdb")
+                result[other] = c
+            }
+        }
+        for other in missing.sorted().filter({ result[$0] == nil }).prefix(3) {
+            guard var c = await TPDB.verifiedProfile(other) else { continue }
+            c.withSeeds.insert(seed)
+            c.lanes.insert("tpdb")
+            result[other] = c
+        }
+        return Array(result.values)
+    }
+
     @MainActor func verifyYoung(_ m: AppModel) async {
         var v = (m.store.kv("young_verify")?.object ?? [:]).compactMapValues { $0.string }
         let young = pool.filter { $0.young18to21 && !$0.id.hasPrefix("tp:") && v[$0.id] == nil }.prefix(30)
@@ -239,7 +303,7 @@ struct DiscoverView: View {
         .task {
             // تحديث تلقائي كل 12 ساعة — وفورًا أول مرة بعد تحديث التطبيق (المرشحات القديمة جُمعت بلا بذور ThePornDB ولا تحقق 18–21)
             let stale = Date().timeIntervalSince1970 - st.at > 12 * 3600 || (model.store.kv("rec_ver")?.number ?? 0) < Double(DiscoverState.version)
-            if stale && !st.loading && !Keychain.get(APIKeyName.stash.rawValue).isEmpty { await st.refresh(model) }
+            if stale && !st.loading && (!Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty) { await st.refresh(model) }
         }
         .refreshable { await st.refresh(model) }
         .sheet(isPresented: $showFilter) { NavigationStack { DiscoverFilterView(countries: countryList) } }
@@ -304,7 +368,7 @@ struct DiscoverView: View {
             NavigationLink(value: Route.young) {
                 HStack { Text("18–21 الآن").font(Theme.font(17, .bold)); Text("(تاريخ كامل موثّق)").font(Theme.font(11)).foregroundStyle(Theme.muted); Spacer(); Text("الكل").font(Theme.font(13)); Image(systemName: "chevron.forward").font(.system(size: 12)) }
             }.buttonStyle(.plain).padding(.horizontal, 16)
-            if l.isEmpty { Text("لا مطابقات 70٪+ بين 18 و21 حاليًا — تتجدد تلقائيًا.").font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
+            if l.isEmpty { Text("ما فيه ترشيحات بتاريخ كامل تطابق فلاترك الحين.").font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
             else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) { ForEach(l.prefix(12)) { s in NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(.plain) } }.padding(.horizontal, 16)
@@ -362,7 +426,7 @@ struct CandCard: View {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 140, height: 186).clipShape(RoundedRectangle(cornerRadius: 14))
             Text(s.c.name).font(Theme.font(13.5, .semibold)).lineLimit(1)
             Text("\(s.match < 0 ? "—" : "\(Int((s.match * 100).rounded()))٪ تطابق") · \(s.c.country)").font(Theme.font(11)).foregroundStyle(Theme.gold)
-            if let w = s.why.first { Text(w).font(Theme.font(10.5)).foregroundStyle(Theme.muted).lineLimit(2) }
+            if let w = s.why.first ?? s.c.reasons.first { Text(w).font(Theme.font(10.5)).foregroundStyle(Theme.muted).lineLimit(2) }
         }.frame(width: 140)
     }
 }

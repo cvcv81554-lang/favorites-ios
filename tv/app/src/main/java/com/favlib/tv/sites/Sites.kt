@@ -6,6 +6,8 @@ import com.favlib.tv.watch.AddonClient
 import com.favlib.tv.watch.fetchText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,14 +150,24 @@ object Sites {
         val text = q.text()
         if (text.isBlank()) return@coroutineScope emptyList()
         val defs = all.filter { it.id in _enabled.value && (only == null || it.id in only) }
+        val slots = Semaphore(4)
+        val alternate = q.title.trim().take(120)
         defs.map { def ->
             async(Dispatchers.IO) {
-                val hits = withTimeoutOrNull(12_000) { runCatching { search(def, text) }.getOrElse { e ->
+                var failure = 0
+                val hits = slots.withPermit { withTimeoutOrNull(12_000) { try {
+                    val initial = search(def, text)
+                    if (initial.isEmpty() && alternate.length >= 6 && alternate != text) search(def, alternate)
+                    else initial
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) {
+                    failure = -1
                     Log.w(TAG, "search failed site=${def.id} cause=${e.javaClass.simpleName}")
                     emptyList()
-                } } ?: emptyList()
-                withContext(Dispatchers.Main) { onSite(def.id, hits.size) }
-                hits
+                } } ?: run { failure = -2; emptyList() } }
+                    .filterNot { Match.isExcluded(it.title) }.distinctBy { it.page }
+                withContext(Dispatchers.Main) { onSite(def.id, if (failure < 0) failure else hits.size) }
+                hits.take(40)
             }
         }.awaitAll().flatten()
             .filterNot { Match.isExcluded(it.title) }
@@ -176,8 +188,10 @@ object Sites {
         val res = fetchText(AddonClient.http, req, maxBytes = 4L * 1024 * 1024)
         if (res.code !in 200..299) {
             Log.w(TAG, "search http site=${def.id} code=${res.code}")
-            return emptyList()
+            throw java.io.IOException("HTTP ${res.code}")
         }
+        if (def.official && json(res.body).obj()?.arr("videos") == null)
+            throw java.io.IOException("Invalid video response")
         return when (def.kind) {
             SiteKind.EPORNER_API -> parseEporner(def, res.body)
             SiteKind.PORNHUB_API -> parsePornhub(def, res.body)

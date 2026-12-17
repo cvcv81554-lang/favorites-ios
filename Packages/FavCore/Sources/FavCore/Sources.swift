@@ -373,6 +373,7 @@ public enum TPDB {
     /// وتاريخ غير موجود ⇒ لا تُقترح حتى تُجلب خصائصها ويُتحقق منها.
     public static func recentPerformers(pages: Int = 2) async -> [RecCand] {
         var byId: [String: RecCand] = [:]
+        var incomplete = Set<String>()
         for page in 1...max(1, pages) {
             guard let d = try? await get("/scenes?page=\(page)&per_page=50&orderBy=recently_released") else { break }
             for sc in (d["data"]?.array ?? []).compactMap({ $0.object }) {
@@ -381,9 +382,10 @@ public enum TPDB {
                     let ex = par?["extras"]?.object ?? x["extras"]?.object ?? x["extra"]?.object ?? [:]
                     guard (ex["gender"]?.text ?? "").lowercased() == "female" else { continue }
                     let birth = ex["birthday"]?.text ?? ""
-                    guard !birth.isEmpty, adultOk(["birth": .string(birth)]) else { continue }
                     let id = (par?["id"] ?? x["id"])?.text ?? ""
                     guard !id.isEmpty else { continue }
+                    if birth.isEmpty { incomplete.insert(id); continue }
+                    guard adultOk(["birth": .string(birth)]) else { continue }
                     var c = byId["tp:" + id] ?? RecCand(id: "tp:" + id, name: (par?["name"] ?? x["name"])?.text ?? "", birth: birth,
                                                          country: (ex["birthplace_code"]?.text).flatMap { $0.count == 2 ? $0 : nil } ?? "",
                                                          image: ((par?["image"] ?? x["image"]) ?? (par?["thumbnail"] ?? x["thumbnail"]))?.text ?? "",
@@ -393,7 +395,23 @@ public enum TPDB {
                 }
             }
         }
+        let ids = incomplete.filter { byId["tp:" + $0] == nil }.sorted().prefix(12)
+        let recovered = await boundedMap(Array(ids), limit: 3) { id in await verifiedProfile(id) }
+        for var c in recovered.compactMap({ $0 }) {
+            c.lanes.insert("tpdbnew")
+            byId[c.id] = c
+        }
         return Array(byId.values)
+    }
+
+    public static func verifiedProfile(_ id: String) async -> RecCand? {
+        guard !Task.isCancelled, let p = try? await performer(id), p["id"]?.text == id,
+              let name = p["name"]?.text, !name.isEmpty,
+              let extras = p["extras"]?.object, extras["gender"]?.text.lowercased() == "female",
+              let birth = extras["birthday"]?.text, adultOk(["birth": .string(birth)]) else { return nil }
+        let country = extras["birthplace_code"]?.text ?? ""
+        guard country.uppercased() != "JP" else { return nil }
+        return RecCand(id: "tp:" + id, name: name, birth: birth, country: country, image: p["image"]?.text ?? "")
     }
 
     public static func performer(_ id: String) async throws -> JSONObject? {
@@ -518,11 +536,11 @@ public func samePerson(_ a: Candidate, _ b: Candidate) -> Bool {
     let na = namesOf(a.name, a.aliases), nb = namesOf(b.name, b.aliases)
     if na.isDisjoint(with: nb) { return false }
     let fa = fullDate(a.birth), fb = fullDate(b.birth)
-    if !fa.isEmpty && !fb.isEmpty { return fa == fb }
+    if !fa.isEmpty && !fb.isEmpty { return fa == fb && a.adult && b.adult }
     let ya = matches(a.birth, #"^\d{4}"#) ? String(a.birth.prefix(4)) : "", yb = matches(b.birth, #"^\d{4}"#) ? String(b.birth.prefix(4)) : ""
     let ca = a.country.trimmingCharacters(in: .whitespaces).uppercased(), cb = b.country.trimmingCharacters(in: .whitespaces).uppercased()
     let countryOk = ca.isEmpty || cb.isEmpty || ca == cb || ca.count != cb.count
-    if !ya.isEmpty && !yb.isEmpty && ya != yb { return false }
+    guard !ya.isEmpty, ya == yb, a.adult, b.adult else { return false }
     if !countryOk { return false }
     if norm(a.name) == norm(b.name) { return true }
     func distinctive(_ n: String) -> Bool { n.split(separator: " ").count >= 2 }
@@ -562,6 +580,11 @@ public func fetchBoth(stashIds sIds: [String], pdbIds tIds: [String], maxPages: 
     let births = sp.values.map { $0["birth_date"]?.text ?? "" } + tp.values.map { $0["extras"]?["birthday"]?.text ?? "" }
     // البوابة: أي سجل يقول أقل من 18 أو تاريخ غير صالح ⇒ رفض كامل قبل أي صورة أو عمل
     if births.filter({ !$0.isEmpty }).contains(where: { !adultOk(["birth": .string($0)]) }) { out.minor = true; return out }
+    let confirmed = Set(births.map { fullDate($0) }.filter { !$0.isEmpty })
+    if confirmed.count > 1 || Set(births.filter { !$0.isEmpty }.map { String($0.prefix(4)) }).count > 1 {
+        out.errors.append("تواريخ الميلاد متعارضة بين المصادر، تأكد من الربط")
+        return out
+    }
     let sMain = sIds.first.flatMap { sp[$0] } ?? sp.values.first, tMain = tIds.first.flatMap { tp[$0] } ?? tp.values.first
     if let b = births.first(where: { !$0.isEmpty }) { out.info["birth"] = .string(b) }
     let country = ([sMain?["country"]] + sp.values.map { $0["country"] } + [tMain?["extras"]?["nationality"], tMain?["extras"]?["birthplace_code"]]).compactMap { $0?.text }.first { !$0.isEmpty }

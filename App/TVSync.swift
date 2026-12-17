@@ -248,11 +248,17 @@ struct TVWorkOut: Encodable, Sendable {
 struct TVListOut: Encodable, Sendable { var id: String; var name: String }
 
 /// الجزء اللي يُحسب منه `rev` (ترتيب ثابت + مفاتيح مرتبة).
+private struct TVSuggestion: Encodable, Sendable, Hashable {
+    let id, name, birth, image, why: String
+    let young: Bool
+}
+
 private struct TVLibraryCore: Encodable {
     let performers: [TVPerformerOut]
     let works: [TVWorkOut]
     let studios: [String]
     let lists: [TVListOut]
+    let suggestions: [TVSuggestion]
 }
 
 private struct TVLibraryOut: Encodable {
@@ -262,6 +268,7 @@ private struct TVLibraryOut: Encodable {
     let works: [TVWorkOut]
     let studios: [String]
     let lists: [TVListOut]
+    let suggestions: [TVSuggestion]
 }
 
 private struct TVLibraryIn: Decodable {
@@ -374,7 +381,7 @@ private struct TVLibraryBuilt: Sendable {
 }
 
 private enum TVBuild {
-    static func library(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], studios: [String], lists: [JSONObject]) -> TVLibraryBuilt? {
+    static func library(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], studios: [String], lists: [JSONObject], suggestions: [TVSuggestion]) -> TVLibraryBuilt? {
         var refs = Set<String>()
         func note(_ r: String) { if r.hasPrefix("file:") { refs.insert(r) } }
         let perf: [TVPerformerOut] = ps.filter { !$0.isMinor && !$0.id.isEmpty }.sorted { $0.id < $1.id }.map { p in
@@ -416,12 +423,12 @@ private enum TVBuild {
         }
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard let core = try? enc.encode(TVLibraryCore(performers: perf, works: works, studios: studios, lists: ls)) else { return nil }
+        guard let core = try? enc.encode(TVLibraryCore(performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions)) else { return nil }
         let digest = Array(SHA256.hash(data: core))
         var rev: Int64 = 0
         for b in digest.prefix(8) { rev = (rev << 8) | Int64(b) }
         if rev == 0 { rev = 1 }   // 0 عند التلفزيون = «ما عندي مكتبة»
-        let out = TVLibraryOut(rev: rev, generatedAt: Int64(Date().timeIntervalSince1970 * 1000), performers: perf, works: works, studios: studios, lists: ls)
+        let out = TVLibraryOut(rev: rev, generatedAt: Int64(Date().timeIntervalSince1970 * 1000), performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions)
         guard let json = try? enc.encode(out) else { return nil }
         return TVLibraryBuilt(rev: rev, json: json, fileRefs: refs)
     }
@@ -877,13 +884,44 @@ private enum TVBuild {
     }
 
     /// لقطة المكتبة — تُبنى في الخلفية، ومحفوظة ما دامت المكتبة ما تغيّرت.
+    private func suggestions(_ m: AppModel) -> [TVSuggestion] {
+        var seen = Set<String>()
+        var young = 0, other = 0
+        var result: [TVSuggestion] = []
+        for s in m.derived.scored {
+            if young >= 20 && other >= 40 { break }
+            let c = s.c
+            guard !m.discover.hidden.contains(c.id), m.discover.youngVerify[c.id] != "x",
+                  c.country.uppercased() != "JP", !c.name.isEmpty, c.adult, seen.insert(c.id).inserted else { continue }
+            let verified = c.young18to21
+            if verified { if young >= 20 { continue }; young += 1 }
+            else { if other >= 40 { continue }; other += 1 }
+            var image = ""
+            if let u = URLComponents(string: c.image), u.scheme == "https", u.host != nil,
+               u.query == nil, u.fragment == nil, u.user == nil, u.password == nil { image = c.image }
+            let reason = (s.why + c.reasons).prefix(2).joined(separator: " · ")
+            result.append(TVSuggestion(id: c.id, name: c.name, birth: c.birth, image: image,
+                                       why: String(reason.prefix(200)), young: verified))
+        }
+        return result
+    }
+
+    private func suggestionStamp(_ m: AppModel) -> Int {
+        var h = Hasher()
+        h.combine(m.discover.revision)
+        h.combine(m.derived.scored.count)
+        for item in m.derived.scored.prefix(60) { h.combine(item.id); h.combine(item.why) }
+        return h.finalize()
+    }
+
     private func library(_ m: AppModel) async -> TVLibraryBuilt? {
         let studios = (m.store.kv("my_studios")?.array ?? []).compactMap(\.string)
-        var hs = Hasher(); hs.combine(m.revision); hs.combine(studios)
+        var hs = Hasher(); hs.combine(m.revision); hs.combine(studios); hs.combine(suggestionStamp(m))
         let key = hs.finalize()
         if let c = libCache, c.key == key { return c.built }
         let ps = m.performers, ws = m.works, feats = m.feats, lists = m.lists
-        let built = await Task.detached(priority: .utility) { TVBuild.library(ps, ws, feats, studios: studios, lists: lists) }.value
+        let picks = suggestions(m)
+        let built = await Task.detached(priority: .utility) { TVBuild.library(ps, ws, feats, studios: studios, lists: lists, suggestions: picks) }.value
         if let built { libCache = (key, built) }
         return built
     }
@@ -926,6 +964,7 @@ private enum TVBuild {
     private func localSig(_ m: AppModel) -> Int {
         var h = Hasher()
         h.combine(m.revision)
+        h.combine(suggestionStamp(m))
         h.combine((m.store.kv("my_studios")?.array ?? []).compactMap(\.string))
         let hist = WatchHistory.shared.entries
         h.combine(hist.count)
@@ -1002,6 +1041,7 @@ private enum TVBuild {
     private func liveSig(_ m: AppModel) -> Int {
         var h = Hasher()
         h.combine(m.revision)
+        h.combine(suggestionStamp(m))
         h.combine((m.store.kv("my_studios")?.array ?? []).compactMap(\.string))
         h.combine(AddonStore.shared.entries)
         h.combine(RealDebrid.shared.key)

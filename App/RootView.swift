@@ -76,6 +76,7 @@ struct HomeView: View {
                 if let star = Self.starOfDay(ps, skip: skip) { hero(star) }
                 else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320) }
                 todayHeader(t)
+                HomeShortlist()
                 shortcuts
                 ForEach(HomeBlock.ordered(orderRaw).filter { !hidden.contains($0) }) { blk in block(blk, t, ps) }
                 Button { editing = true } label: { Label("رتّب الرئيسية", systemImage: "slider.horizontal.3").font(Theme.font(13, .semibold)) }
@@ -351,6 +352,38 @@ struct HomeView: View {
                 Text("إصدارات قادمة لمفضلاتك").font(Theme.font(17, .bold))
                 ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
             }.padding(.horizontal, 16)
+        }
+    }
+}
+
+private struct HomeShortlist: View {
+    @Environment(AppModel.self) private var model
+    @State private var picks: [FavCore.WorkGroup] = []
+    @State private var offset = 0
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !picks.isEmpty {
+                let work = picks[offset % picks.count]
+                HStack {
+                    Text(work.q ? "من قائمتك" : "من مفضلاتك · ما شفته").font(Theme.font(16, .bold))
+                    Spacer()
+                    if picks.count > 1 {
+                        Button { offset = (offset + 1) % picks.count } label: {
+                            Label("اختيار ثاني", systemImage: "shuffle").font(Theme.font(13, .semibold))
+                        }.foregroundStyle(Theme.gold)
+                    }
+                }
+                NavigationLink(value: Route.work(work.key)) { WorkRow(g: work) }.buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .task(id: model.revision) {
+            let all = model.works
+            let result = await Task.detached(priority: .utility) {
+                let ready = all.filter { !$0.seen && !$0.isUpcoming() && ($0.q || $0.who.contains(where: \.fav)) }
+                return Array(ready.sorted { $0.q == $1.q ? $0.date > $1.date : $0.q }.prefix(20))
+            }.value
+            if !Task.isCancelled { picks = result; offset = 0 }
         }
     }
 }

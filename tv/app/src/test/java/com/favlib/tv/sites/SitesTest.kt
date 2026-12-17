@@ -8,6 +8,16 @@ import org.junit.Test
 class SitesTest {
     private fun def(id: String) = Sites.all.first { it.id == id }
 
+    @Test fun newsRequiresUniqueAdultAlias() {
+        val p = com.favlib.tv.data.Performer(id = "a", name = "Test Alpha", aliases = "Other Name،Test Beta", birth = "1990-02-01")
+        val news = listOf(com.favlib.tv.ui.news.NewsItem("Test Beta wins award", "demo", 0L, "sample"))
+        fun matches(vararg people: com.favlib.tv.data.Performer) =
+            com.favlib.tv.ui.news.NewsRepo.matches(news, people.toList())
+        assertEquals("a", matches(p)["demo"]?.single()?.id)
+        assertTrue(matches(p, p.copy(id = "b")).isEmpty())
+        assertTrue(matches(p.copy(birth = "")).isEmpty())
+    }
+
     @Test fun clockParsesAllForms() {
         assertEquals(754, Match.clock("12:34"))
         assertEquals(3723, Match.clock("1:02:03"))

@@ -57,6 +57,8 @@ extension AppModel {
             guard let cur = performer(r.id) else { return }
             // الأخبار: ما تغيّر في ملفها الرسمي منذ آخر تحديث (أول مرة = أساس للمقارنة فقط)
             if let d = r.profile {
+                guard let birth = d["birth_date"]?.text, birthAgreement(cur.birth, birth) != false,
+                      String(cur.birth.prefix(4)) == String(birth.prefix(4)) else { failed += 1; return }
                 let snap = profileSnapshot(d, images: r.images)
                 if let old = snaps[cur.id]?.object {
                     for (k, txt) in profileChanges(old: old, new: snap) { log.append(newsLogEntry(performerId: cur.id, kind: k, text: txt)); news += 1 }
@@ -114,7 +116,11 @@ extension AppModel {
                 }
             }
             for await (src, d, err) in g {
-                if let d { items += parseFeed(d, source: src.name) } else { failed.append(looksBlocked(err) ? "\(src.name) محجوب على شبكتك" : "\(src.name) لم يستجب") }
+                if let d {
+                    let parsed = parseFeed(d, source: src.name)
+                    if parsed.isEmpty { failed.append("\(src.name) ما رجّع أخبار") }
+                    items += parsed
+                } else { failed.append(looksBlocked(err) ? "\(src.name) محجوب على شبكتك" : "\(src.name) لم يستجب") }
             }
         }
         let since = todayStr(Calendar.current.date(byAdding: .day, value: -60, to: Date()) ?? Date())
@@ -145,9 +151,9 @@ extension AppModel {
             if imgFix { try? store.setKV("works_img_ver", .double(2)) }
             if !m.contains("لا أعمال جديدة") && !m.hasPrefix("لا ممثلات") { toast = m }
         }
-        if now - (store.kv("press_at")?.number ?? 0) > 6 * 3600 { _ = await refreshPress() }
+        if now - (store.kv("press_at")?.number ?? 0) > 30 * 60 { _ = await refreshPress() }
         if discover.pool.isEmpty { discover.load(store) }
-        if now - discover.at > 12 * 3600, !Keychain.get(APIKeyName.stash.rawValue).isEmpty, !discover.loading {
+        if now - discover.at > 12 * 3600, (!Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty), !discover.loading {
             await discover.refresh(self)
         }
         // مقاطع حسابات مفضلاتك (X وانستقرام): مرة كل ساعة على الأكثر، وكل حساب كل 6 ساعات
@@ -208,6 +214,16 @@ struct NewsView: View {
         .accessibilityIdentifier("news.list")
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("آخر الأخبار")
+        .task {
+            guard !DemoData.enabled else { return }
+            while !Task.isCancelled {
+                if Date().timeIntervalSince1970 - (model.store.kv("press_at")?.number ?? 0) > 1800 {
+                    let result = await model.refreshPress()
+                    msg = result.added > 0 ? "وصلك تحديث جديد من الصحافة" : result.note
+                }
+                do { try await Task.sleep(nanoseconds: 1_800_000_000_000) } catch { break }
+            }
+        }
         .refreshable { await refreshAll() }
     }
 

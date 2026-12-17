@@ -58,6 +58,12 @@ data class Work(
 data class NamedList(val id: String, val name: String = "")
 
 @Serializable
+data class Suggestion(
+    val id: String, val name: String, val birth: String,
+    val image: String = "", val why: String = "", val young: Boolean = false,
+)
+
+@Serializable
 data class LibrarySnapshot(
     val rev: Long = 0,
     val generatedAt: Long = 0,
@@ -65,6 +71,7 @@ data class LibrarySnapshot(
     val works: List<Work> = emptyList(),
     val studios: List<String> = emptyList(),
     val lists: List<NamedList> = emptyList(),
+    val suggestions: List<Suggestion> = emptyList(),
 )
 
 @Serializable

@@ -1,5 +1,7 @@
 package com.favlib.tv.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +10,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,9 +118,35 @@ fun DiscoverScreen(nav: AppNav) {
     val none = remember { FocusRequester() }
     val first = remember { FocusRequester() }
     val d = data
+    val today = java.time.LocalDate.now()
+    val suggestions = remember(snap, today) {
+        snap.suggestions.asSequence().filter { it.id.isNotBlank() && !com.favlib.tv.watch.isMinorBirth(it.birth, today) }
+            .distinctBy { it.id }.take(60).toList()
+    }
+    val young = remember(suggestions, today) {
+        suggestions.filter { pick ->
+            pick.young && pick.birth.length == 10 && runCatching {
+                java.time.Period.between(java.time.LocalDate.parse(pick.birth), today).years in 18..21
+            }.getOrDefault(false)
+        }
+    }
+    var detail by remember(snap) { mutableStateOf<com.favlib.tv.data.Suggestion?>(null) }
+    detail?.let { choice ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { detail = null }) {
+            Box(Modifier.background(com.favlib.tv.ui.theme.Fav.surface)) {
+                androidx.compose.foundation.layout.Column(Modifier.padding(24.dp)) {
+                    androidx.tv.material3.Text(choice.name, color = com.favlib.tv.ui.theme.Fav.text)
+                    androidx.tv.material3.Text(choice.why, color = com.favlib.tv.ui.theme.Fav.gold)
+                    androidx.tv.material3.Text(if (choice.id.startsWith("tp:")) "ThePornDB" else "StashDB", color = com.favlib.tv.ui.theme.Fav.muted)
+                    com.favlib.tv.ui.components.FavButton("رجوع", { detail = null })
+                }
+            }
+        }
+    }
     // First card of the first shelf gets the initial focus.
     val firstKey = d?.let {
         when {
+            suggestions.isNotEmpty() -> "pick:" + suggestions.first().id
             it.longAgo.isNotEmpty() -> "la:${it.longAgo[0].p.id}"
             it.favUnseen.isNotEmpty() -> "fu:${it.favUnseen[0].key}"
             it.studios.isNotEmpty() -> "st:${it.studios[0].key}"
@@ -125,12 +155,12 @@ fun DiscoverScreen(nav: AppNav) {
             else -> null
         }
     }
-    InitialFocus(mem, if (d != null && d.isEmpty) none else first, ready = d != null)
+    InitialFocus(mem, if (d != null && d.isEmpty && suggestions.isEmpty()) none else first, ready = d != null)
     val perfMod = { key: String ->
         Modifier.focusKey(mem, key).then(if (key == firstKey) Modifier.focusRequester(first) else Modifier)
     }
 
-    if (d != null && d.isEmpty) {
+    if (d != null && d.isEmpty && suggestions.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyState(
                 Icons.Filled.Explore, "ما فيه شي نقترحه للحين",
@@ -142,7 +172,16 @@ fun DiscoverScreen(nav: AppNav) {
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
-        item(key = "title") { ScreenTitle("اكتشف", subtitle = "من مكتبتك") }
+        item(key = "title") { ScreenTitle("اكتشف", subtitle = if (suggestions.isEmpty()) "حدّث اكتشف بالجوال وزامن عشان توصلك الترشيحات" else "من ذوقك ومفضلاتك") }
+        if (d != null) for ((prefix, list) in listOf("pick:" to suggestions, "young:" to young)) {
+            if (list.isNotEmpty()) item(key = prefix) {
+                Shelf(if (prefix == "pick:") "مرشّحات لك" else "18–21 · ميلاد موثّق", list, { it.id }, subtitle = "اضغط لمعرفة السبب") { choice ->
+                    val p = Performer(id = choice.id, name = choice.name, birth = choice.birth,
+                        photos = listOf(choice.image).filter { it.startsWith("https://") })
+                    PerformerCard(p, { detail = choice }, perfMod(prefix + choice.id), subtitle = choice.why)
+                }
+            }
+        }
         if (d == null) {
             item(key = "sk") { SkeletonShelf(Dims.perfW, Dims.perfW * 1.5f) }
         } else {

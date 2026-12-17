@@ -73,6 +73,7 @@ class PerformerMatcher(ps: List<Performer>) {
         val castToks = cast.map { tokens(it) }.filter { it.isNotEmpty() }
         val ids = ArrayList<String>()
         for (h in hits(tokens(title))) {
+            if (castToks.isNotEmpty()) break
             if (h.pat.id in ids) continue
             // a name that is part of a longer cast name ("Anna Bell" inside "Anna Bell Peaks") is not her
             if (castToks.any { it.size > h.pat.tokens.size && containsRun(it, h.pat.tokens) }) continue
