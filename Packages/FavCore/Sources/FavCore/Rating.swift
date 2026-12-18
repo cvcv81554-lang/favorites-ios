@@ -212,7 +212,9 @@ public func mostChangedCriteria(_ hist: [RatingEntry]) -> [(key: String, changes
         for k in Set(a.criteria.keys).union(b.criteria.keys) where a.criteria[k] != b.criteria[k] { n[k, default: 0] += 1 }
         for k in Set(a.body.keys).union(b.body.keys) where a.body[k] != b.body[k] { n[k, default: 0] += 1 }
     }
-    return n.map { ($0.key, $0.value) }.sorted { $0.changes != $1.changes ? $0.changes > $1.changes : $0.key < $1.key }
+    var l: [(key: String, changes: Int)] = n.map { x in (key: x.key, changes: x.value) }
+    l.sort { x, y in x.changes != y.changes ? x.changes > y.changes : x.key < y.key }
+    return l
 }
 
 /// اسم المعيار بالعربي لأي مفتاح من الـ16.

@@ -264,9 +264,23 @@ public func worksAnalytics(_ pid: String, _ works: [WorkGroup]) -> WorksAnalytic
         if !g.s.isEmpty { st[g.s, default: []].append(g.stars) }
         if let y = Int(g.date.prefix(4)) { yr[y, default: []].append(g.stars) }
     }
-    a.studios = st.filter { $0.value.count >= 2 }.map { ($0.key, $0.value.reduce(0, +) / Double($0.value.count), $0.value.count) }.sorted { $0.avg != $1.avg ? $0.avg > $1.avg : $0.n > $1.n }
-    a.years = yr.map { ($0.key, $0.value.reduce(0, +) / Double($0.value.count), $0.value.count) }.sorted { $0.year < $1.year }
-    a.bestYear = a.years.filter { $0.n >= 2 }.max { $0.avg != $1.avg ? $0.avg < $1.avg : $0.year < $1.year }?.year
+    var studios: [(name: String, avg: Double, n: Int)] = []
+    for (k, v) in st where v.count >= 2 {
+        let avg: Double = v.reduce(0, +) / Double(v.count)
+        studios.append((name: k, avg: avg, n: v.count))
+    }
+    studios.sort { x, y in x.avg != y.avg ? x.avg > y.avg : x.n > y.n }
+    a.studios = studios
+    var years: [(year: Int, avg: Double, n: Int)] = []
+    for (k, v) in yr {
+        let avg: Double = v.reduce(0, +) / Double(v.count)
+        years.append((year: k, avg: avg, n: v.count))
+    }
+    years.sort { x, y in x.year < y.year }
+    a.years = years
+    var best: (year: Int, avg: Double)?
+    for y in years where y.n >= 2 { if best == nil || y.avg > best!.avg || (y.avg == best!.avg && y.year > best!.year) { best = (y.year, y.avg) } }
+    a.bestYear = best?.year
     return a
 }
 
@@ -428,9 +442,14 @@ public func ratingStats(_ lib: [Performer], comparisons: Int = 0, needsReview: I
         }
         if let first = h.first(where: { $0.rating > 0 }), let last = h.last, last.rating > 0, h.count >= 2 { deltas.append((p.id, last.rating - first.rating)) }
     }
-    s.monthly = months.map { ($0.key, $0.value.0 / Double($0.value.1), $0.value.1) }.sorted { $0.month < $1.month }
-    s.improved = deltas.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(10).map { ($0.0, $0.1) }
-    s.declined = deltas.filter { $0.1 < 0 }.sorted { $0.1 < $1.1 }.prefix(10).map { ($0.0, $0.1) }
+    var monthly: [(month: String, avg: Double, n: Int)] = []
+    for (k, v) in months { let avg: Double = v.0 / Double(v.1); monthly.append((month: k, avg: avg, n: v.1)) }
+    monthly.sort { x, y in x.month < y.month }
+    s.monthly = monthly
+    let up: [(String, Double)] = deltas.filter { $0.1 > 0 }.sorted { x, y in x.1 > y.1 }
+    let down: [(String, Double)] = deltas.filter { $0.1 < 0 }.sorted { x, y in x.1 < y.1 }
+    s.improved = up.prefix(10).map { x in (id: x.0, delta: x.1) }
+    s.declined = down.prefix(10).map { x in (id: x.0, delta: x.1) }
     return s
 }
 
@@ -452,7 +471,8 @@ public func criteriaInfluence(_ lib: [Performer], minN: Int = 5) -> [(key: Strin
         guard sxx > 0, syy > 0 else { continue }
         out.append((k, sxy / (sxx * syy).squareRoot(), pts.count))
     }
-    return out.sorted { $0.1 > $1.1 }
+    let sorted: [(String, Double, Int)] = out.sorted { x, y in x.1 > y.1 }
+    return sorted.map { x in (key: x.0, r: x.1, n: x.2) }
 }
 
 /// أقوى معاييرك عند أعلى [top] ممثلات (متوسط المعيار عندهن مقابل متوسطه عند الكل).
@@ -466,7 +486,8 @@ public func topCriteriaTraits(_ lib: [Performer], top: Int = 10) -> [(key: Strin
         guard a.count >= 2, b.count >= 3 else { continue }
         out.append((k, a.reduce(0, +) / Double(a.count), b.reduce(0, +) / Double(b.count)))
     }
-    return out.sorted { ($0.1 - $0.2) > ($1.1 - $1.2) }
+    let sorted: [(String, Double, Double)] = out.sorted { x, y in (x.1 - x.2) > (y.1 - y.2) }
+    return sorted.map { x in (key: x.0, topAvg: x.1, allAvg: x.2) }
 }
 
 /// أقرب ممثلات لها في تقييماتك (المعايير المشتركة ≥4، المسافة المتوسطة).
@@ -479,5 +500,6 @@ public func similarByRatings(_ p: Performer, _ lib: [Performer], limit: Int = 5)
         for (k, v) in mine { let x = criterionValue(o, k); if x > 0 { d += abs(x - v); n += 1 } }
         if n >= 4 { out.append((o.id, d / Double(n), n)) }
     }
-    return Array(out.sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.2 > $1.2 }.prefix(limit))
+    let sorted: [(String, Double, Int)] = out.sorted { x, y in x.1 != y.1 ? x.1 < y.1 : x.2 > y.2 }
+    return sorted.prefix(limit).map { x in (id: x.0, distance: x.1, shared: x.2) }
 }

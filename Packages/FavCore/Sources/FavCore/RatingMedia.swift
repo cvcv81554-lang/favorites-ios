@@ -404,7 +404,8 @@ public func selectGallery(items: [MediaItem], analyses: [String: MediaAnalysis],
     }
     g.photos = picked
     let pinV = videos.filter { pinnedIds.contains($0.0.id) }.map { GalleryPick(item: $0.0, pinned: true) }
-    g.videos = pinV + videos.filter { !pinnedIds.contains($0.0.id) }.sorted { $0.1 > $1.1 }.prefix(max(0, settings.videos - pinV.count)).map { GalleryPick(item: $0.0) }
+    let restV: [(MediaItem, Double)] = videos.filter { !pinnedIds.contains($0.0.id) }.sorted { x, y in x.1 > y.1 }
+    g.videos = pinV + restV.prefix(max(0, settings.videos - pinV.count)).map { x in GalleryPick(item: x.0) }
     return g
 }
 
