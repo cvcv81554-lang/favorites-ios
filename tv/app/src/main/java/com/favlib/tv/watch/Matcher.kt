@@ -8,7 +8,11 @@ import java.util.Locale
 // Port of FavCore/WatchMatch.swift + guessStudio (App/WatchCore.swift).
 // Strict performer matching: a wrong link is worse than a missing one.
 
-class PerformerMatcher(ps: List<Performer>) {
+/**
+ * [strictAliases] (site results): a one-word alias counts only when forced with «=» — titles on video sites are noisy
+ * and a lone nickname matches far too many strangers.
+ */
+class PerformerMatcher(ps: List<Performer>, strictAliases: Boolean = false) {
     data class Pat(val id: String, val tokens: List<String>, val letters: Int)
     internal data class Hit(val start: Int, val end: Int, val pat: Pat)
     private class Cand(val pat: Pat, val primary: Boolean, val strong: Boolean)
@@ -28,6 +32,7 @@ class PerformerMatcher(ps: List<Performer>) {
                 val s = raw.trim()
                 val toks = tokens(s)
                 if (toks.isEmpty()) continue
+                if (strictAliases && i > 0 && toks.size == 1 && !s.startsWith("=")) continue
                 val strong = s.startsWith("=") || acceptable(toks, primary = i == 0)
                 // the primary name is kept even when weak (for exact cast matches)
                 if (!(strong || (i == 0 && toks.joinToString("").length >= 3))) continue
@@ -88,6 +93,31 @@ class PerformerMatcher(ps: List<Performer>) {
                 ?: (if (c.size == 1) byGlued[c[0]] else null)
                 ?: castOnly[key]
             if (pat != null && pat.id !in ids) ids.add(pat.id)
+        }
+        return ids
+    }
+
+    /**
+     * Site results: every library performer in the video, from the site's own performer list (exact names) AND the title.
+     * A title name that is part of a longer listed name («Lily» in «Lily Rader») is not her, and in a title without
+     * capitals a one-word name followed by an unknown word is treated as the first half of someone else's name.
+     */
+    fun matchSite(title: String, cast: List<String>): List<String> {
+        val castToks = cast.map { tokens(it) }.filter { it.isNotEmpty() }
+        val ids = ArrayList<String>()
+        for (c in castToks) {
+            if (castToks.any { o -> o.size > c.size && containsRun(o, c) }) continue
+            val pat = byFirst[c[0]]?.firstOrNull { it.tokens == c }
+                ?: (if (c.size == 1) byGlued[c[0]] else null)
+                ?: castOnly[c.joinToString(" ")]
+            if (pat != null && pat.id !in ids) ids.add(pat.id)
+        }
+        val rt = rich(title)
+        val noCase = rt.count { it.cap } <= 1
+        for (h in hits(rt.map { it.low })) {
+            if (h.pat.id in ids || !plausible(h, rt, noCase)) continue
+            if (castToks.any { it.size > h.pat.tokens.size && containsRun(it, h.pat.tokens) }) continue
+            ids.add(h.pat.id)
         }
         return ids
     }
@@ -169,14 +199,14 @@ class PerformerMatcher(ps: List<Performer>) {
          * A one-word name («Jessa») inside a longer name of another performer («Jessa Rhodes», «Anna Jessa») is not her:
          * rejected when a common first name stands right before it, or a capitalised non-common word right after (space only).
          */
-        internal fun plausible(h: Hit, rt: List<Tok>): Boolean {
+        internal fun plausible(h: Hit, rt: List<Tok>, noCase: Boolean = false): Boolean {
             if (h.pat.tokens.size != 1 || h.end - h.start != 1 || rt.size < 2 || h.start >= rt.size) return true
             fun spaceOnly(g: String) = g.isNotEmpty() && g.all { it == ' ' || it == '\u00A0' }
             val i = h.start
             if (i > 0 && spaceOnly(rt[i - 1].gapAfter) && rt[i - 1].low in firstNames) return false
             if (i + 1 < rt.size && spaceOnly(rt[i].gapAfter)) {
                 val n = rt[i + 1]
-                if (n.cap && n.low !in commonWords && n.low !in titleWords) return false
+                if ((n.cap || noCase) && n.low.any { it.isLetter() } && n.low !in commonWords && n.low !in titleWords) return false
             }
             return true
         }

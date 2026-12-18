@@ -194,4 +194,24 @@ class SitesTest {
         assertTrue(Extract.sniffed("https://cdn.x/hls/master.m3u8?t=1")!!.hls)
         assertEquals(null, Extract.sniffed("https://cdn.x/app.js"))
     }
+
+    @Test fun performerPageMustReallyBeHers() {
+        val url = "https://www.porntrex.com/models/mia-malkova/"
+        assertTrue(Sites.isHerPage(url, "<html><head><title>Mia Malkova Porn Videos</title></head>", "Mia Malkova"))
+        assertTrue(Sites.isHerPage(url, "<title>Models</title><h1 class=\"t\"><span>Mia</span> <span>Malkova</span></h1>", "Mia Malkova"))
+        // redirected to search / home
+        assertFalse(Sites.isHerPage("https://www.porntrex.com/search/", "<title>Mia Malkova</title>", "Mia Malkova"))
+        // a look-alike page, or no name on it
+        assertFalse(Sites.isHerPage(url, "<title>Mia Malkovich videos</title>", "Mia Malkova"))
+        assertFalse(Sites.isHerPage(url, "<title>Popular videos</title>", "Mia Malkova"))
+        // one-word names are never credited from a page
+        assertFalse(Sites.isHerPage("https://x.com/models/jessa/", "<title>Jessa</title>", "Jessa"))
+    }
+
+    @Test fun stepsOnlyAskPagesThatExist() {
+        assertEquals(listOf(1, 2, 3, 4), Sites.steps(def("eporner")))
+        assertEquals(listOf(0, 1), Sites.steps(def("hqporner")))
+        assertEquals(listOf(1), Sites.steps(def("xvideos")))
+        assertEquals(1, Sites.pages(def("spankbang")))
+    }
 }

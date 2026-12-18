@@ -1,0 +1,38 @@
+package com.favlib.tv.ui.sites
+
+import com.favlib.tv.sites.SiteHit
+import com.favlib.tv.sites.Sites
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SiteFeedTest {
+    private fun def(id: String) = Sites.all.first { it.id == id }
+    private fun hit(title: String, names: List<String> = emptyList(), site: String = "eporner", dur: Int = 0) =
+        SiteHit(def(site), title, "https://x/" + title.hashCode() + site, durSec = dur, names = names)
+
+    @Test fun searchNamesSkipLoneNicknames() {
+        assertEquals(listOf("Lily Larimar", "Lily", "Larimar Lily"), siteNames("Lily Larimar", "Lil, =Lily, Lily L, Larimar Lily"))
+        assertEquals(listOf("Mia Malkova"), siteNames("Mia Malkova", "Mia, mia malkova"))
+    }
+
+    @Test fun onlyHerWorksAreKept() {
+        val her = SiteFeed.herMatcher("Mia Malkova", "Mia M, =Malko")
+        assertTrue(SiteFeed.isHers(her, hit("Mia Malkova at the beach")))
+        assertTrue(SiteFeed.isHers(her, hit("Beach day", names = listOf("Mia Malkova"))))
+        assertTrue(SiteFeed.isHers(her, hit("Malko rides")))
+        assertFalse(SiteFeed.isHers(her, hit("Mia gets wild")))
+        assertFalse(SiteFeed.isHers(her, hit("Mia Khalifa and friends")))
+        assertFalse(SiteFeed.isHers(her, hit("Some other girl", names = listOf("Mia Malkovich"))))
+    }
+
+    @Test fun orderPutsFullVideosFirstAndSitesTakeTurns() {
+        val a1 = hit("a1", site = "eporner", dur = 100)
+        val a2 = hit("a2", site = "eporner", dur = 900)
+        val b1 = hit("b1", site = "pornhub", dur = 1200)
+        val wide = SiteFeed.order(listOf(a1, a2, b1), wide = true, limit = 10)
+        assertEquals(listOf(a2, b1, a1), wide)
+        assertEquals(2, SiteFeed.order(listOf(a1, a2, b1), wide = false, limit = 2).size)
+    }
+}

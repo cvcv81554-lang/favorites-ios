@@ -117,6 +117,7 @@ import com.favlib.tv.watch.canPlay
 import com.favlib.tv.watch.httpsRef
 import com.favlib.tv.watch.isMinorBirth
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -197,12 +198,14 @@ fun WatchBrowseScreen(nav: AppNav) {
     val perfAddon = remember { mutableStateMapOf<String, List<WatchItem>>() }
     val perfSites = remember { mutableStateMapOf<String, List<SiteHit>>() }
     val wideDone = remember { HashSet<String>() }   // performers already searched on ALL sites (the «من المواقع» tab)
+    val deepDone = remember { HashSet<String>() }   // … and their following result pages
     val wanted = when (tab) {
         BrowseTab.Performers -> f.performers.take(4)
         BrowseTab.Sites -> f.performers.ifEmpty { favIds }.take(6)
         else -> emptyList()
     }
-    LaunchedEffect(wanted, hasAddons) {
+    LaunchedEffect(wanted, hasAddons, tab) {
+        val firstPass = ArrayList<kotlinx.coroutines.Job>()
         for (pid in wanted) {
             val perf = adults.firstOrNull { it.id == pid } ?: continue
             val name = perf.name
@@ -211,12 +214,27 @@ fun WatchBrowseScreen(nav: AppNav) {
                 WatchCache.putAll(l)
                 perfAddon[pid] = l
             }
+            // site results stream in as each site answers (at most ~1.5 updates a second; marked done only when complete)
             val wide = tab == BrowseTab.Sites
-            if (pid !in perfSites || (wide && pid !in wideDone)) launch {
-                if (wide) wideDone.add(pid)
-                perfSites[pid] = runCatching {
-                    com.favlib.tv.ui.sites.SiteFeed.forPerformer(name, wide = tab == BrowseTab.Sites, limit = if (tab == BrowseTab.Sites) Int.MAX_VALUE else 20, aliases = perf.aliases)
-                }.getOrDefault(emptyList())
+            if (pid !in perfSites || (wide && pid !in wideDone)) firstPass += launch {
+                try {
+                    com.favlib.tv.ui.sites.SiteFeed.stream(name, wide = wide, limit = if (wide) Int.MAX_VALUE else 20, aliases = perf.aliases)
+                        .collect { perfSites[pid] = it; kotlinx.coroutines.delay(700) }
+                    if (wide) wideDone.add(pid)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (pid !in perfSites) perfSites[pid] = emptyList() }
+            }
+        }
+        // «من المواقع»: once every first page is in, the following result pages, one performer at a time
+        if (tab == BrowseTab.Sites) {
+            firstPass.joinAll()
+            for (pid in wanted) {
+                if (pid in deepDone) continue
+                val perf = adults.firstOrNull { it.id == pid } ?: continue
+                try {
+                    com.favlib.tv.ui.sites.SiteFeed.stream(perf.name, wide = true, limit = Int.MAX_VALUE, aliases = perf.aliases, deep = true)
+                        .collect { perfSites[pid] = it; kotlinx.coroutines.delay(1_000) }
+                    deepDone.add(pid)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { }
             }
         }
     }
@@ -456,10 +474,21 @@ private class BrowseData(
         )
     }
 
-    private fun site(h: SiteHit, pid: String) = BrowseEntry(
-        id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = listOf(pid), sources = setOf(BrowseSrc.SITE),
-        match = h.score.coerceIn(0.0, 1.0), poster = h.thumb, page = h.page, siteName = h.site.name,
-    )
+    /** Every library performer in a site video (site cast list + title, whole names; one-word aliases only when forced). */
+    private val siteMatcher by lazy { com.favlib.tv.watch.PerformerMatcher(lib.performers, strictAliases = true) }
+
+    /**
+     * A site result found for [pid]: dropped when she isn't really in it (or a minor of the library is); otherwise it
+     * carries every library performer in it, [pid] first, so the card can name them all.
+     */
+    private fun site(h: SiteHit, pid: String): BrowseEntry? {
+        val ids = siteMatcher.matchSite(h.title, h.names)
+        if (pid !in ids || ids.any { it in minors }) return null
+        return BrowseEntry(
+            id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = listOf(pid) + ids.filter { it != pid },
+            sources = setOf(BrowseSrc.SITE), match = h.score.coerceIn(0.0, 1.0), poster = h.thumb, page = h.page, siteName = h.site.name,
+        )
+    }
 
     private fun ranked(l: List<BrowseEntry>): List<BrowseEntry> = l.mapIndexed { i, e -> e.copy(match = maxOf(e.match, 1.0 - i.toDouble() / maxOf(1, l.size))) }
 
@@ -492,7 +521,7 @@ private class BrowseData(
                     works.filter { w -> released(w) && w.who.any { it in ids } }.map { work(it) },
                     feed.filter { x -> okItem(x) && x.performerIds.any { it in ids } }.map { item(it) },
                     picked.flatMap { perfAddon[it].orEmpty() }.filter { okItem(it) }.map { item(it) },
-                    picked.flatMap { pid -> perfSites[pid].orEmpty().map { site(it, pid) } },
+                    picked.flatMap { pid -> perfSites[pid].orEmpty().mapNotNull { site(it, pid) } },
                 ))
             }
             BrowseTab.Studios -> Browse.merge(listOf(
@@ -505,7 +534,7 @@ private class BrowseData(
             ))
             BrowseTab.Sites -> {
                 val ids = picked.ifEmpty { favIds }.take(6)
-                Browse.merge(ids.map { pid -> perfSites[pid].orEmpty().map { site(it, pid) } })
+                Browse.merge(ids.map { pid -> perfSites[pid].orEmpty().mapNotNull { site(it, pid) } })
             }
             BrowseTab.Watchlist -> Browse.merge(listOf(
                 queue.filter { okItem(it) }.map { item(it) },
@@ -601,7 +630,13 @@ internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit,
             Row(Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (e.cached) Pill("جاهز", bg = Fav.gold, fg = Color.Black)
                 if (e.quality > 0) Pill(Browse.qualityLabel(e.quality), bg = Color(0xB3000000))
-                if (BrowseSrc.SITE in e.sources) Pill(e.siteName.ifEmpty { "موقع" }, bg = Color(0xB3000000))
+                if (BrowseSrc.SITE in e.sources) {
+                    // «Eporner · Ana, Mia»: the site and every one of my performers in the video
+                    val label = remember(e.siteName, e.performerIds) {
+                        Browse.siteLabel(e.siteName, e.performerIds.mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() })
+                    }
+                    Pill(isolate(label), bg = Color(0xB3000000))
+                }
             }
             if (e.durSec > 0) {
                 Pill(fmtTime(e.durSec.toDouble()), bg = Color(0xB3000000), modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))

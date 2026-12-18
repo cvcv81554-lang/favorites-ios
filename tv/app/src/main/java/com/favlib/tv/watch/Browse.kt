@@ -142,6 +142,12 @@ object Browse {
         else -> BrowseFilter()
     }
 
+    /** Site card label: «Eporner · Ana, Mia» — the site, then every library performer found in the video. */
+    fun siteLabel(site: String, names: List<String>): String {
+        val who = names.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ")
+        return listOf(site.trim().ifEmpty { "موقع" }, who).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
     fun qualityLabel(q: Int): String = when {
         q >= 2160 -> "4K"
         q > 0 -> "${q}p"

@@ -194,9 +194,14 @@ object Sites {
     private val _health = MutableStateFlow<Map<String, SiteResult>>(emptyMap())
     val health: StateFlow<Map<String, SiteResult>> = _health
 
+    /** Small disk cache for the per-performer site results ([com.favlib.tv.ui.sites.SiteFeed]). */
+    @Volatile var cacheDir: java.io.File? = null
+        private set
+
     fun init(ctx: Context) {
         if (prefs != null) return
         val p = ctx.applicationContext.getSharedPreferences("sites", Context.MODE_PRIVATE)
+        cacheDir = java.io.File(ctx.applicationContext.cacheDir, "sitefeed")
         prefs = p
         p.getStringSet("off", null)?.let { off -> _enabled.value = all.map { it.id }.toSet() - off }
     }
@@ -290,13 +295,13 @@ object Sites {
 
     // ── search ────────────────────────────────────────────────────────────────────
 
+    /** Shared by every search in the app (rows, tabs, works), so a busy screen can't open dozens of requests. */
+    private val searchSlots = Semaphore(4)
+
     /**
      * Searches every enabled site in parallel (4 at a time, 18 s per site): each tries the query [SiteQuery.variants]
      * until a strong match turns up; performer-only queries try the site's performer page first.
      */
-    /** Shared by every search in the app (rows, tabs, works), so a busy screen can't open dozens of requests. */
-    private val searchSlots = Semaphore(4)
-
     suspend fun searchAll(
         q: SiteQuery,
         only: Set<String>? = null,
@@ -306,31 +311,44 @@ object Sites {
         val variants = q.variants()
         if (variants.isEmpty()) return@coroutineScope emptyList()
         val defs = all.filter { it.id in _enabled.value && (only == null || it.id in only) }
-        val slots = searchSlots
         defs.map { def ->
             async(Dispatchers.IO) {
-                var failure: SiteState? = null
-                val found = slots.withPermit {
-                    withTimeoutOrNull(if (deep) 30_000 else 18_000) {
-                        try { searchSite(def, q, variants, deep) }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) {
-                            failure = classify(e)
-                            Log.w(TAG, "search failed site=${def.id} cause=${e.javaClass.simpleName}")
-                            emptyList()
-                        }
-                    } ?: run { failure = SiteState.TIMEOUT; emptyList() }
-                }
-                val hits = found.filterNot { Match.isExcluded(it.title) }.distinctBy { it.page }
-                val r = SiteResult(failure ?: if (hits.isEmpty()) SiteState.EMPTY else SiteState.OK, hits.size)
-                note(def.id, r)
-                withContext(Dispatchers.Main) { onSite(def.id, r) }
+                val (hits, state) = guarded(def, if (deep) 30_000 else 18_000) { searchSite(def, q, variants, deep) }
+                withContext(Dispatchers.Main) { onSite(def.id, SiteResult(state ?: SiteState.EMPTY, hits.size)) }
                 hits.take(if (deep) 200 else 60)
             }
         }.awaitAll().flatten()
             .map { it.copy(score = Match.score(q, it)) }
             .distinctBy { it.page }
             .let { Match.rank(it) }
+    }
+
+    /**
+     * One request to one site through the app-wide slots, with a timeout: failures become a [SiteState] and the site's
+     * health is noted. [skipFailed]: a site that failed recently is not asked (state null, nothing noted) — checked when
+     * the slot is free, so queued requests for a site that just went down are dropped too.
+     */
+    internal suspend fun guarded(
+        def: SiteDef,
+        timeoutMs: Long,
+        skipFailed: Boolean = false,
+        block: suspend () -> List<SiteHit>,
+    ): Pair<List<SiteHit>, SiteState?> = searchSlots.withPermit {
+        if (skipFailed && recentlyFailed(def.id)) return@withPermit emptyList<SiteHit>() to null
+        var failure: SiteState? = null
+        val found = withTimeoutOrNull(timeoutMs) {
+            try { block() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                failure = classify(e)
+                Log.w(TAG, "search failed site=${def.id} cause=${e.javaClass.simpleName}")
+                emptyList()
+            }
+        } ?: run { failure = SiteState.TIMEOUT; emptyList() }
+        val hits = found.filterNot { Match.isExcluded(it.title) }.distinctBy { it.page }
+        val state = failure ?: if (hits.isEmpty()) SiteState.EMPTY else SiteState.OK
+        note(def.id, SiteResult(state, hits.size))
+        hits to state
     }
 
     internal fun classify(e: Throwable): SiteState = when (e) {
@@ -345,25 +363,16 @@ object Sites {
         var firstError: Exception? = null
         // her own page on the site: every video there is hers even when the title doesn't say so
         if (q.performerOnly && def.performer.isNotEmpty()) {
-            val name = q.performers.first { it.isNotBlank() }.trim()
-            val slug = Match.words(name).joinToString("-")
-            if (slug.isNotEmpty()) {
-                try {
-                    val res = getFinal(def.performer.replace("{slug}", slug))
-                    val hits = parseHtml(def, res.body)
-                    // credit her only if the site didn't redirect away from her page and the name isn't a lone word
-                    val sure = res.url.lowercase().contains(slug) && Match.words(name).size >= 2
-                    out += if (sure) hits.map { it.copy(names = (it.names + name).distinct()) } else hits
-                } catch (e: CancellationException) { throw e } catch (e: Exception) { firstError = e }
-            }
+            try { out += performerPage(def, q.performers.first { it.isNotBlank() }.trim()) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { firstError = e }
             if (out.size >= 8 && !deep) return out
         }
         for ((i, v) in variants.withIndex()) {
             try {
                 val hits = search(def, v)
                 out += hits
-                // «كل الأعمال»: more result pages while the site keeps returning full pages
-                if (deep && q.performerOnly && hits.size >= 20) {
+                // «كل الأعمال»: more result pages while the site keeps returning full pages (only where the URL has pages)
+                if (deep && q.performerOnly && hits.size >= 20 && pages(def) > 1) {
                     var pg = 2
                     while (pg <= 4) {
                         val more = try { search(def, v, page = pg) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
@@ -385,6 +394,57 @@ object Sites {
         return out
     }
 
+    /**
+     * Her page on the site ("/pornstars/first-last"). Its videos are credited to her (her name added to [SiteHit.names])
+     * only when the page really is hers ([isHerPage]); a missing page (404, redirect) is just "nothing here" and does not
+     * count as the site failing. Blocks and network errors are thrown.
+     */
+    internal suspend fun performerPage(def: SiteDef, name: String): List<SiteHit> {
+        val slug = Match.words(name).joinToString("-")
+        if (def.performer.isEmpty() || slug.isEmpty()) return emptyList()
+        val res = try { getFinal(def.performer.replace("{slug}", slug)) }
+        catch (e: SiteBlocked) { throw e }
+        catch (e: IOException) { if (classify(e) == SiteState.OFFLINE || e is SocketTimeoutException) throw e else return emptyList() }
+        val hits = parsePage(def, res.body)
+        return if (isHerPage(res.url, res.body, name)) hits.map { it.copy(names = (it.names + name).distinct()) } else hits
+    }
+
+    /**
+     * The performer page we asked for, not a redirect to search / the home page or a look-alike: the final URL still has
+     * her slug, her name has two words or more, and the page's <title> or first <h1> has her whole name in order.
+     */
+    internal fun isHerPage(finalUrl: String, body: String, name: String): Boolean {
+        val nw = Match.words(name)
+        if (nw.size < 2 || !finalUrl.lowercase().contains(nw.joinToString("-"))) return false
+        val head = body.take(200_000)
+        val title = RE_TITLE.find(head)?.groupValues?.get(1).orEmpty()
+        val h1 = RE_H1.find(head)?.groupValues?.get(1)?.replace(RE_TAGS, " ").orEmpty()
+        return listOf(title, h1).any { t -> containsRun(Match.words(unescape(t)), nw) }
+    }
+
+    private fun containsRun(a: List<String>, r: List<String>): Boolean {
+        if (r.isEmpty() || r.size > a.size) return false
+        for (i in 0..(a.size - r.size)) if (a.subList(i, i + r.size) == r) return true
+        return false
+    }
+
+    private val RE_TITLE = Regex("""(?is)<title[^>]*>(.*?)</title>""")
+    private val RE_H1 = Regex("""(?is)<h1[^>]*>(.*?)</h1>""")
+    private val RE_TAGS = Regex("<[^>]+>")
+
+    /** How many result pages a site's search URL can give (HTML search URLs without {p} have only one). */
+    internal fun pages(def: SiteDef): Int = if (def.search.contains("{p}")) 4 else 1
+
+    /**
+     * The steps of a performer search on one site, in order: 0 = her performer page (where the site has one),
+     * 1…n = search result pages for her name.
+     */
+    internal fun steps(def: SiteDef): List<Int> = (if (def.performer.isNotEmpty()) listOf(0) else emptyList()) + (1..pages(def))
+
+    /** One step of [steps] for [name]. */
+    internal suspend fun performerStep(def: SiteDef, name: String, step: Int): List<SiteHit> =
+        if (step == 0) performerPage(def, name) else search(def, name, page = step)
+
     /** Free search by text (used when the query box is edited). */
     suspend fun search(def: SiteDef, text: String, page: Int = 1): List<SiteHit> {
         val enc = URLEncoder.encode(text, "UTF-8")
@@ -400,9 +460,13 @@ object Sites {
             SiteKind.EPORNER_API -> parseEporner(def, body)
             SiteKind.PORNHUB_API -> parsePornhub(def, body)
             SiteKind.REDTUBE_API -> parseRedtube(def, body)
-            SiteKind.HTML -> if (def.id == "xhamster") parseXhamster(def, body).ifEmpty { parseHtml(def, body) } else parseHtml(def, body)
+            SiteKind.HTML -> parsePage(def, body)
         }
     }
+
+    /** An HTML page of the site (search, performer page). */
+    internal fun parsePage(def: SiteDef, body: String): List<SiteHit> =
+        if (def.id == "xhamster") parseXhamster(def, body).ifEmpty { parseHtml(def, body) } else parseHtml(def, body)
 
     // ── parsers (lenient: field names checked against the documented APIs, unknown fields ignored) ──
 
@@ -458,8 +522,7 @@ object Sites {
      */
     internal fun parseXhamster(def: SiteDef, body: String): List<SiteHit> {
         val text = body.replace("\\/", "/")
-        val rx = Regex(""""pageURL"\s*:\s*"(https://[^"]*xhamster[0-9]*\.[a-z]+/videos/[^"]+)"""")
-        val ms = rx.findAll(text).toList()
+        val ms = RE_XH_PAGE.findAll(text).toList()
         val out = ArrayList<SiteHit>()
         val seen = HashSet<String>()
         for ((i, m) in ms.withIndex()) {
@@ -469,14 +532,23 @@ object Sites {
             val to = (if (i + 1 < ms.size) ms[i + 1].range.first else m.range.last + 1500).coerceAtMost(text.length)
             val win = text.substring(from, to)
             val at = m.range.first - from
-            val title = nearest(win, at, Regex(""""title"\s*:\s*"((?:[^"\\]|\\.){4,200})""""))?.let { jsonUnescape(it) } ?: slugTitle(url)
-            val dur = nearest(win, at, Regex(""""duration"\s*:\s*(\d{1,5})"""))?.toIntOrNull() ?: 0
-            val thumb = nearest(win, at, Regex(""""thumbURL"\s*:\s*"(https://[^"]+)"""")) ?: ""
+            val title = nearest(win, at, RE_XH_TITLE)?.let { jsonUnescape(it) } ?: slugTitle(url)
+            val dur = nearest(win, at, RE_XH_DUR)?.toIntOrNull() ?: 0
+            val thumb = nearest(win, at, RE_XH_THUMB) ?: ""
             out += SiteHit(def, unescape(title), url, thumb, dur)
             if (out.size >= 40) break
         }
         return out
     }
+
+    private val RE_XH_PAGE = Regex(""""pageURL"\s*:\s*"(https://[^"]*xhamster[0-9]*\.[a-z]+/videos/[^"]+)"""")
+    private val RE_XH_TITLE = Regex(""""title"\s*:\s*"((?:[^"\\]|\\.){4,200})"""")
+    private val RE_XH_DUR = Regex(""""duration"\s*:\s*(\d{1,5})""")
+    private val RE_XH_THUMB = Regex(""""thumbURL"\s*:\s*"(https://[^"]+)"""")
+    private val RE_TITLE_ATTR = Regex("""title="([^"]{6,250})"""")
+    private val RE_ALT_ATTR = Regex("""alt="([^"]{6,250})"""")
+    private val RE_THUMB = Regex("""(?:data-src|data-original|data-thumb_url|data-mediumthumb|data-poster|data-thumbnail|poster|src)="((?:https?:)?//[^"]+\.(?:jpe?g|webp|png)[^"]*)"""")
+    private val linkRx = java.util.concurrent.ConcurrentHashMap<String, Regex>()
 
     /** Group 1 of the match closest to [at] (a JSON object's fields sit around its "pageURL"). */
     private fun nearest(win: String, at: Int, rx: Regex): String? =
@@ -487,7 +559,7 @@ object Sites {
      * the previous link and the next one, so a title or thumbnail never leaks from the neighbouring video.
      */
     internal fun parseHtml(def: SiteDef, body: String): List<SiteHit> {
-        val rx = Regex(def.link)
+        val rx = linkRx.getOrPut(def.id + "|" + def.link) { Regex(def.link) }
         val all = rx.findAll(body).toList()
         // first occurrence of every distinct link marks where its block starts
         val starts = ArrayList<MatchResult>()
@@ -510,10 +582,10 @@ object Sites {
                 body.substring(s, e.coerceAtMost(body.length))
             }
             val title = attr(tag, "title") ?: attr(tag, "aria-label")
-                ?: Regex("""title="([^"]{6,250})"""").find(block)?.groupValues?.get(1)
-                ?: Regex("""alt="([^"]{6,250})"""").find(block)?.groupValues?.get(1)
+                ?: RE_TITLE_ATTR.find(block)?.groupValues?.get(1)
+                ?: RE_ALT_ATTR.find(block)?.groupValues?.get(1)
                 ?: slugTitle(url)
-            val thumbRx = Regex("""(?:data-src|data-original|data-thumb_url|data-mediumthumb|data-poster|data-thumbnail|poster|src)="((?:https?:)?//[^"]+\.(?:jpe?g|webp|png)[^"]*)"""")
+            val thumbRx = RE_THUMB
             val thumb = thumbRx.find(block)?.groupValues?.get(1) ?: thumbRx.findAll(before).lastOrNull()?.groupValues?.get(1) ?: ""
             out += SiteHit(def, unescape(title), url, https(thumb), Match.durationIn(block))
             if (out.size >= 40) break

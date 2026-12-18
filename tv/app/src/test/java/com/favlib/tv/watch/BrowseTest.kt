@@ -125,4 +125,10 @@ class BrowseTest {
         val m = mapOf("duos" to BrowseFilter(performers = listOf("a", "b"), allPerformers = true))
         assertEquals(m, Browse.decodeFilters(Browse.encodeFilters(m)))
     }
+
+    @Test fun siteLabelNamesEveryPerformer() {
+        assertEquals("Eporner · Ana, Mia", Browse.siteLabel("Eporner", listOf("Ana", "Mia")))
+        assertEquals("XNXX · Ana", Browse.siteLabel("XNXX", listOf("Ana", " Ana ", "")))
+        assertEquals("موقع", Browse.siteLabel("", emptyList()))
+    }
 }

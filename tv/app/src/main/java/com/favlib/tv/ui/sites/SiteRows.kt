@@ -1,9 +1,29 @@
 package com.favlib.tv.ui.sites
 
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.async
+import android.util.Log
+import com.favlib.tv.data.Performer
+import com.favlib.tv.sites.SiteDef
 import com.favlib.tv.sites.SitePlay
+import com.favlib.tv.sites.SiteState
+import com.favlib.tv.watch.PerformerMatcher
+import com.favlib.tv.watch.normTitle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,47 +58,219 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
-/** Per-performer site results for the watch home, cached 30 min (a TV visit opens many rows). */
+/**
+ * Per-performer site results (watch rows, «ممثلاتي», the «من المواقع» tab).
+ *
+ * Work is split in small slices — one name (her name or an alias) × one site × one step ([Sites.steps]: her performer
+ * page, then result pages) — so results stream in as each site answers, every slice is cached (memory + a small disk
+ * file per performer, [TTL]) and the same request is never sent twice at once. Only her works are kept: the site's
+ * performer list or the title must have her name / alias as whole words ([herMatcher]).
+ * All requests go through the app-wide slots in [Sites.guarded]; no extra threads.
+ */
 object SiteFeed {
-    private class Entry(val at: Long, val hits: List<SiteHit>)
-    private val cache = LinkedHashMap<String, Entry>()
+    private const val TAG = "FavSiteFeed"
+    internal const val TTL = 6 * 3_600_000L
+    /** A result page this full probably has a next one. */
+    private const val FULL_PAGE = 20
+    private const val FAST_MS = 12_000L
+    private const val DEEP_MS = 20_000L
+
+    @Serializable
+    internal data class CHit(val s: String, val t: String, val p: String, val th: String = "", val d: Int = 0,
+                             val n: List<String> = emptyList(), val sc: Double = 0.0)
+
+    /** One slice: when it was fetched, how many results the site gave (before filtering), and the ones that are hers. */
+    @Serializable
+    internal data class Slice(val at: Long, val raw: Int, val hits: List<CHit>)
+
+    /** Everything cached for one performer (her name + aliases), saved as one small file. */
+    private class Perf(val key: String) {
+        val slices = HashMap<String, Slice>()
+        @Volatile var dirty = false
+        @Synchronized fun get(k: String, now: Long): Slice? = slices[k]?.takeIf { now - it.at < TTL }
+        @Synchronized fun put(k: String, v: Slice) { slices[k] = v; dirty = true }
+        @Synchronized fun snapshot(): Map<String, Slice> = HashMap(slices)
+    }
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+    private val mapSer = MapSerializer(String.serializer(), Slice.serializer())
+    private val mem = object : LinkedHashMap<String, Perf>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Perf>?) = size > 12
+    }
     private val gate = Mutex()
-    private val running = kotlinx.coroutines.sync.Semaphore(1)   // one performer searched at a time
+    private val inflight = ConcurrentHashMap<String, CompletableDeferred<Slice?>>()
+    /** Two performers at a time (their slices still share the app's 4 request slots). */
+    private val running = Semaphore(2)
 
     /**
-     * [wide]: all enabled sites (the «من المواقع» tab), up to [limit], sites interleaved so one site doesn't fill the list;
-     * otherwise the light home set (performer rows).
+     * Her works on the sites. [wide]: every enabled site (the «من المواقع» tab), else the light home set.
+     * [deep]: after the first pages, the next result pages too (only for [wide]). [onUpdate] gets the growing list
+     * every time a site answers (called from background threads; see [stream]).
      */
-    suspend fun forPerformer(name: String, wide: Boolean = false, limit: Int = 20, aliases: String = ""): List<SiteHit> {
-        // her name and every usable alias, searched together (each site lists her under different names)
+    suspend fun forPerformer(
+        name: String,
+        wide: Boolean = false,
+        limit: Int = 20,
+        aliases: String = "",
+        deep: Boolean = false,
+        onUpdate: ((List<SiteHit>) -> Unit)? = null,
+    ): List<SiteHit> {
         val names = siteNames(name, aliases)
-        val key = (if (wide) "w|" else "") + names.joinToString("|") { it.lowercase() }
         if (names.isEmpty()) return emptyList()
-        gate.withLock { cache[key]?.let { if (System.currentTimeMillis() - it.at < 30 * 60_000) return it.hits } }
-        val nameWords = names.map { Match.words(it) }.filter { it.isNotEmpty() }
-        val pool = if (wide) Sites.all.map { it.id }.filter { it in Sites.enabled.value } else Sites.homeSet.toList()
-        val found = running.withPermit {
-            // names one after another (not all at once): the TV has little memory and few threads
-            val acc = ArrayList<SiteHit>()
-            for (n in names) {
-                // a site that just failed (blocked / unreachable) isn't asked again for every row
-                val only = pool.filterNot { Sites.recentlyFailed(it) }.toSet()
-                if (only.isEmpty()) break
-                acc += runCatching { Sites.searchAll(SiteQuery(title = "", performers = listOf(n)), only = only, deep = wide) }.getOrDefault(emptyList())
+        val key = names.joinToString("|") { normTitle(it) }
+        val her = herMatcher(name, aliases)
+        val pool = Sites.all.filter { it.id in Sites.enabled.value && (wide || it.id in Sites.homeSet) }
+        if (pool.isEmpty()) return emptyList()
+        val perf = perf(key)
+        val acc = LinkedHashMap<String, SiteHit>()
+        fun assemble(): List<SiteHit> = synchronized(acc) { acc.values.toList() }.let { order(it, wide, limit) }
+        fun add(sl: Slice?) {
+            if (sl == null || sl.hits.isEmpty()) return
+            var fresh = 0
+            synchronized(acc) {
+                for (c in sl.hits) {
+                    if (c.p in acc) continue
+                    val h = toHit(c) ?: continue
+                    acc[c.p] = h
+                    fresh++
+                }
             }
-            acc
+            if (fresh > 0) onUpdate?.invoke(assemble())
         }
-        val hits = found.distinctBy { it.page }.filter { h ->
-            // only her works: every word of one of her names in the title or the site's performer list
-            val w = Match.words(h.title + " " + h.names.joinToString(" ")).toSet()
-            nameWords.any { ws -> ws.all { it in w } }
-        }.sortedByDescending { it.durSec >= 300 }.let { if (wide) interleave(it) else it }.take(limit).also { SitePlay.note(it) }
-        gate.withLock {
-            cache[key] = Entry(System.currentTimeMillis(), hits)
-            while (cache.size > 40) cache.remove(cache.keys.first())
+        val now = System.currentTimeMillis()
+        try {
+            running.withPermit {
+                coroutineScope {
+                    for (n in names) for (def in pool) launch(Dispatchers.IO) {
+                        try { pass(perf, def, n, her, deep && wide, now) { add(it) } }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { Log.w(TAG, "slice failed site=${def.id} cause=${e.javaClass.simpleName}") }
+                    }
+                }
+            }
+        } finally {
+            save(perf)   // what arrived is kept even when the screen was left
         }
-        return hits
+        return assemble().also { SitePlay.note(it) }
     }
+
+    /** One name on one site: the first pass, then (deep) the following result pages while they come back full. */
+    private suspend fun pass(perf: Perf, def: SiteDef, n: String, her: PerformerMatcher, deep: Boolean, now: Long, add: (Slice?) -> Unit) {
+        val steps = Sites.steps(def)
+        // first pass: her page, and the first result page when her page gave little
+        val first = slice(perf, def, steps[0], n, her, FAST_MS, now)
+        add(first)
+        if (steps[0] == 0 && steps.size > 1 && (first?.raw ?: 0) < 8) add(slice(perf, def, 1, n, her, FAST_MS, now))
+        if (!deep) return
+        // «كل الأعمال»: the following pages while the site keeps returning full pages
+        var prev: Slice? = null
+        for (st in steps) {
+            if (st >= 2 && (prev == null || prev.raw < FULL_PAGE)) break
+            val sl = slice(perf, def, st, n, her, DEEP_MS, now)
+            add(sl)
+            if (st >= 1) prev = sl
+        }
+    }
+
+    /** [forPerformer] as a flow: the growing list (conflated — a slow collector only gets the newest), then the final one. */
+    fun stream(name: String, wide: Boolean = false, limit: Int = 20, aliases: String = "", deep: Boolean = false): Flow<List<SiteHit>> =
+        channelFlow {
+            val last = forPerformer(name, wide, limit, aliases, deep) { trySend(it) }
+            send(last)
+        }.flowOn(Dispatchers.Default).conflate()
+
+    /** Full videos first; in the wide list sites take turns so one site doesn't fill the screen. */
+    internal fun order(hits: List<SiteHit>, wide: Boolean, limit: Int): List<SiteHit> =
+        hits.sortedByDescending { it.durSec >= 300 }.let { if (wide) interleave(it) else it }.take(limit)
+
+    /** Her own matcher: her name and usable aliases (one-word aliases only when forced with «=»). */
+    internal fun herMatcher(name: String, aliases: String) =
+        PerformerMatcher(listOf(Performer(id = HER, name = name, aliases = aliases)), strictAliases = true)
+
+    internal const val HER = "her"
+
+    /** True when [h] is really hers: her name / alias as whole words in the site's performer list or the title. */
+    internal fun isHers(her: PerformerMatcher, h: SiteHit): Boolean = HER in her.matchSite(h.title, h.names)
+
+    private fun sliceKey(def: SiteDef, step: Int, name: String) = def.id + "|" + step + "|" + normTitle(name)
+
+    private suspend fun slice(perf: Perf, def: SiteDef, step: Int, name: String, her: PerformerMatcher, timeout: Long, now: Long): Slice? {
+        val k = sliceKey(def, step, name)
+        perf.get(k, now)?.let { return it }
+        val fk = perf.key + "#" + k
+        val mine = CompletableDeferred<Slice?>()
+        inflight.putIfAbsent(fk, mine)?.let { return it.await() }   // the same request is already on its way
+        try {
+            val (raw, state) = Sites.guarded(def, timeout, skipFailed = true) { Sites.performerStep(def, name, step) }
+            val q = SiteQuery(title = "", performers = listOf(name))
+            val sl = if (state == SiteState.OK || state == SiteState.EMPTY)
+                Slice(System.currentTimeMillis(), raw.size, raw.filter { isHers(her, it) }.take(200).map { chit(it, Match.score(q, it)) })
+            else null   // failures and skipped sites are not cached
+            if (sl != null) perf.put(k, sl)
+            mine.complete(sl)
+            return sl
+        } catch (e: Throwable) {
+            mine.complete(null)
+            throw e
+        } finally {
+            inflight.remove(fk, mine)
+        }
+    }
+
+    private fun chit(h: SiteHit, score: Double) = CHit(h.site.id, h.title, h.page, h.thumb, h.durSec, h.names, score)
+
+    private fun toHit(c: CHit): SiteHit? {
+        val def = Sites.all.firstOrNull { it.id == c.s } ?: return null
+        return SiteHit(def, c.t, c.p, c.th, c.d, c.n, c.sc)
+    }
+
+    // ── memory + disk ──────────────────────────────────────────────────────────────────────────────
+
+    private suspend fun perf(key: String): Perf {
+        gate.withLock { mem[key]?.let { return it } }
+        val loaded = withContext(Dispatchers.IO) { load(key) }
+        return gate.withLock { mem.getOrPut(key) { loaded } }
+    }
+
+    private fun file(key: String): java.io.File? = Sites.cacheDir?.let { java.io.File(it, sha1(key) + ".json") }
+
+    private fun load(key: String): Perf {
+        val p = Perf(key)
+        val f = file(key) ?: return p
+        if (!f.isFile) return p
+        try {
+            val now = System.currentTimeMillis()
+            val m = json.decodeFromString(mapSer, f.readText())
+            synchronized(p) { for ((k, v) in m) if (now - v.at < TTL) p.slices[k] = v }
+        } catch (e: Exception) {
+            Log.w(TAG, "cache read failed: ${e.javaClass.simpleName}")
+            f.delete()
+        }
+        return p
+    }
+
+    private suspend fun save(p: Perf) {
+        if (!p.dirty) return
+        p.dirty = false
+        withContext(Dispatchers.IO + NonCancellable) {
+            try {
+                val dir = Sites.cacheDir ?: return@withContext
+                dir.mkdirs()
+                val f = file(p.key) ?: return@withContext
+                val now = System.currentTimeMillis()
+                val tmp = java.io.File(dir, f.name + ".tmp")
+                tmp.writeText(json.encodeToString(mapSer, p.snapshot().filterValues { now - it.at < TTL }))
+                if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+                // keep the folder small: the 60 newest performers
+                dir.listFiles()?.filter { it.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }?.drop(60)?.forEach { it.delete() }
+            } catch (e: Exception) {
+                Log.w(TAG, "cache write failed: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun sha1(s: String): String =
+        java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 }
 
 /** The name plus her usable aliases (no one-word nicknames unless forced with «=»), at most 5. */
@@ -89,7 +281,8 @@ internal fun siteNames(name: String, aliases: String): List<String> {
     for (raw in aliases.split(Regex("[,،;/|\\n]"))) {
         val a = raw.trim(); val forced = a.startsWith("="); val v = if (forced) a.drop(1).trim() else a
         val toks = com.favlib.tv.watch.PerformerMatcher.tokens(v)
-        if (toks.isNotEmpty() && (forced || com.favlib.tv.watch.PerformerMatcher.acceptable(toks, primary = false))) add(v)
+        // one-word aliases only when forced: a lone nickname finds mostly other women
+        if (toks.isNotEmpty() && (forced || (toks.size >= 2 && com.favlib.tv.watch.PerformerMatcher.acceptable(toks, primary = false)))) add(v)
         if (out.size >= 5) break
     }
     return out.values.toList()
