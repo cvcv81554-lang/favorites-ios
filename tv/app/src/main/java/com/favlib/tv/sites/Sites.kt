@@ -445,6 +445,15 @@ object Sites {
     internal suspend fun performerStep(def: SiteDef, name: String, step: Int): List<SiteHit> =
         if (step == 0) performerPage(def, name) else search(def, name, page = step)
 
+    /**
+     * Free search on one site through the app-wide slots (same limit as every site search), with a timeout.
+     * Errors are thrown so the caller can say why ([classify]); a timeout is a SocketTimeoutException, not a cancellation.
+     */
+    suspend fun searchLimited(def: SiteDef, text: String, page: Int = 1, timeoutMs: Long = 20_000): List<SiteHit> =
+        searchSlots.withPermit {
+            withTimeoutOrNull(timeoutMs) { search(def, text, page) } ?: throw SocketTimeoutException("site search timeout")
+        }
+
     /** Free search by text (used when the query box is edited). */
     suspend fun search(def: SiteDef, text: String, page: Int = 1): List<SiteHit> {
         val enc = URLEncoder.encode(text, "UTF-8")

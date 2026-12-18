@@ -389,7 +389,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                     return@launch
                 }
                 // parsing a result page is not light: off the main thread (the shared IO pool, no new threads)
-                val got = withContext(Dispatchers.IO) { com.favlib.tv.sites.Sites.search(d, text, page = pg) }
+                val got = withContext(Dispatchers.IO) { com.favlib.tv.sites.Sites.searchLimited(d, text, page = pg) }
                 val today = java.time.LocalDate.now()
                 val entries = withContext(Dispatchers.Default) {
                     got.asSequence()
@@ -517,11 +517,11 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
         }
     }.orEmpty()
     return withContext(Dispatchers.Default) {
-        val m = com.favlib.tv.watch.PerformerMatcher(named)
+        val m = com.favlib.tv.watch.PerformerMatcher(named, strictAliases = true)   // same rule as the site cards
         hits.asSequence()
             .distinctBy { it.page }
             .mapNotNull { h ->
-                val who = com.favlib.tv.watch.siteHitPerformers(h.title, h.names, named, m) ?: return@mapNotNull null
+                val who = com.favlib.tv.watch.siteHitPerformers(h.title, h.names, named, m, fallbackAll = false) ?: return@mapNotNull null   // only hits that really name her (owner: no works of others)
                 com.favlib.tv.watch.BrowseEntry(
                     id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
                     sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), match = h.score, poster = h.thumb, page = h.page,
