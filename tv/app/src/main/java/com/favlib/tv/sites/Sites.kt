@@ -207,10 +207,10 @@ object Sites {
             "https://archive.org/advancedsearch.php?q=mediatype%3Amovies%20AND%20title%3A%22{q}%22&fl%5B%5D=identifier&fl%5B%5D=title&rows=25&page={p}&output=json",
             official = true, browse = "https://archive.org/search?query={q}&and%5B%5D=mediatype%3Amovies", domains = listOf("archive.org")),
         SiteDef("youjizz", "YouJizz", SiteKind.HTML, "https://www.youjizz.com/search/{qd}-{p}.html",
-            link = """href="((?:https?://(?:www\.)?youjizz\.com)?/videos/[^"/?#]*-[0-9]+\.html)""",
+            link = """href="((?:https?://(?:www\.)?youjizz\.com)?/videos/[^"/?#]*-[0-9]+\.html)"""",
             base = "https://www.youjizz.com", domains = listOf("youjizz.com")),
         SiteDef("nuvid", "Nuvid", SiteKind.HTML, "https://www.nuvid.com/search/{qd}",
-            link = """href="((?:https?://(?:www\.)?nuvid\.com)?/video/[0-9]+(?:/[^"?#]*)?)""",
+            link = """href="((?:https?://(?:www\.)?nuvid\.com)?/video/[0-9]+(?:/[^"?#]*)?)"""",
             base = "https://www.nuvid.com", domains = listOf("nuvid.com"),
             alt = listOf("https://www.nuvid.com/search?keyword={q}")),
     )
@@ -373,7 +373,10 @@ object Sites {
     /** True when the site failed in the last 15 minutes (the home rows don't ask it again). */
     fun recentlyFailed(id: String): Boolean {
         val r = _health.value[id] ?: return false
-        return r.failed && System.currentTimeMillis() - r.at < 15 * 60_000
+        // A 404 for one alias is not evidence the entire site is unavailable.
+        if (r.state == SiteState.ERROR) return false
+        val cooldown = if (r.state == SiteState.TIMEOUT) 30_000 else 15 * 60_000
+        return r.failed && System.currentTimeMillis() - r.at < cooldown
     }
 
     // ── HTTP: own client with an in-memory cookie jar (age cookies, session cookies a media link may need) ──
@@ -667,7 +670,6 @@ object Sites {
      */
     private suspend fun searchHtml(def: SiteDef, text: String, page: Int): List<SiteHit> {
         val forms = searchForms(def, page)
-        val known = workingForm[def.id] != null
         val notes = ArrayList<String>()
         var firstErr: IOException? = null
         var readPages = 0
@@ -694,11 +696,11 @@ object Sites {
                 readPages++
                 notes += info.append(" links=").append(hits.size).toString()
                 if (hits.isNotEmpty()) {
-                    if (i > 0 || !known) workingForm[def.id] = form
+                    workingForm[def.id] = form
                     return hits
                 }
-                // a real «no results» page and a layout we can't read look the same: ask the next forms — unless one worked
-                // before, or they were all asked in the last 30 minutes (an empty search then costs one request)
+                // a real «no results» page and a layout we can't read look the same: ask the next forms — unless already probed
+                // in the last 30 minutes (an empty search then costs one request)
                 if (i == 0 && !exploreGate.allow(def.id, System.currentTimeMillis())) break
             }
         } finally {
@@ -805,7 +807,7 @@ object Sites {
         return out
     }
 
-    private val RE_XH_PAGE = Regex(""""pageURL"\s*:\s*"(https://[^"]*xhamster[0-9]*\.[a-z]+)?/videos/[^"]+)"""")
+    private val RE_XH_PAGE = Regex(""""pageURL"\s*:\s*"(https://[^"]*xhamster[0-9]*\.[a-z]+/videos/[^"]+)"""")
     private val RE_XH_TITLE = Regex(""""title"\s*:\s*"((?:[^"\\]|\\.){4,200})"""")
     private val RE_XH_DUR = Regex(""""duration"\s*:\s*(\d{1,5})""")
     private val RE_XH_THUMB = Regex(""""thumbURL"\s*:\s*"(https://[^"]+)"""")
@@ -824,20 +826,19 @@ object Sites {
      */
     internal fun parseHtml(def: SiteDef, body: String, at: String = ""): List<SiteHit> {
         val rx = linkRx.getOrPut(def.id + "|" + def.link) {
-            Regex(def.link.replace("href=\"", """\bhref\s*=\s*["']""").replace(")\"", """)["'?#]""")
-                .replace("[^\"", "[^\"'"), RegexOption.IGNORE_CASE)
+            val path = def.link.removePrefix("href=\"").removeSuffix("\"").replace("[^\"", "[^\"'")
+            Regex("""\bhref\s*=\s*["']$path["'?#]""", RegexOption.IGNORE_CASE)
         }
         // relative links belong to the page they were read on (a mirror the search was redirected to)
         val origin = Capture.host(at).takeIf { it.isNotEmpty() && byHost(it)?.id == def.id }?.let { "https://$it" } ?: def.base
-        val brand = baseDomain(Capture.host(def.base)).substringBefore('.')
         val source = if ("\\/" in body) body.replace("\\/", "/") else body
         val all = rx.findAll(source).filter { m ->
             val u = m.groupValues[1]
             if (u.trimEnd('/').substringAfterLast('/') in LISTING) return@filter false
-            if (!u.startsWith("http")) return@filter true
+            if (!u.startsWith("http", true)) return@filter u.startsWith("/") && !u.startsWith("//")
             // an absolute link: only the site's own domains / mirrors (never an ad or a partner site's video)
             val d = baseDomain(Capture.host(u))
-            d in def.domains || (brand.length >= 4 && d.startsWith(brand)) || byHost(Capture.host(u))?.id == def.id
+            d in def.domains || byHost(Capture.host(u))?.id == def.id
         }.take(800).toList()
         // first occurrence of every distinct link marks where its block starts
         val starts = ArrayList<MatchResult>()
@@ -846,7 +847,7 @@ object Sites {
         val out = ArrayList<SiteHit>()
         for ((i, m) in starts.withIndex()) {
             val path = m.groupValues[1]
-            val url = if (path.startsWith("http")) path else origin + path
+            val url = if (path.startsWith("http", true)) path else origin + path
             val prevEnd = if (i > 0) starts[i - 1].range.last + 1 else 0
             val nextStart = if (i + 1 < starts.size) starts[i + 1].range.first else source.length
             // the block runs from this link to the next video's link; a little markup before it is used for the

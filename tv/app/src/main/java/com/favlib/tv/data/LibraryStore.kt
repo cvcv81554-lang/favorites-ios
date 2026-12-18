@@ -29,7 +29,7 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
     // ---- lookups (index rebuilt lazily whenever the snapshot instance changes) ----
 
     // A name lookup must never traverse or sort the works on the UI thread.
-    private class Index(val snap: LibrarySnapshot) {
+    internal class Index(val snap: LibrarySnapshot) {
         val performers by lazy { snap.performers.associateBy { it.id } }
         val works by lazy { snap.works.associateBy { it.key } }
         private val byPerformer by lazy {

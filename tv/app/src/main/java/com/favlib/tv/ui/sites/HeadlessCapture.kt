@@ -354,17 +354,16 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
         if (destroyed) return
         destroyed = true
         if (active === this) active = null
-        runCatching {
-            view.stopLoading()
-            view.webChromeClient = null
-            view.webViewClient = WebViewClient()
-            view.removeJavascriptInterface("FavCap")
-            (view.parent as? ViewGroup)?.removeView(view)
-            if (!rendererGone) view.loadUrl("about:blank")
-            view.onPause()
-            view.removeAllViews()
-            view.destroy()
+        // A dead renderer must not be asked to navigate or evaluate more JS.
+        // Detach and release even if another cleanup step failed.
+        runCatching { (view.parent as? ViewGroup)?.removeView(view) }
+        if (!rendererGone) {
+            runCatching { view.stopLoading() }
+            runCatching { view.webChromeClient = null }
+            runCatching { view.removeJavascriptInterface("FavCap") }
+            runCatching { view.onPause() }
         }
+        runCatching { view.destroy() }
         found.clear()
     }
 

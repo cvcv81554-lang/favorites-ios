@@ -121,7 +121,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         siteHits = null
         siteStart = System.currentTimeMillis()
         if (submitted.isBlank() || siteId in enabled) return@LaunchedEffect
-        siteHits = searchSites(lib, submitted)
+        searchSites(lib, submitted) { siteHits = it }
     }
     // «المواقع» → one chosen site: free text, page by page («المزيد»); "" = every site (the search above)
     val siteOrder = remember(enabled) { com.favlib.tv.sites.Sites.all.filter { it.id in enabled } }
@@ -598,30 +598,27 @@ private fun searchLibrary(lib: com.favlib.tv.data.LibrarySnapshot, q: String): L
  * or no named performer, means no site search at all). Each result carries only the named performers it is about;
  * results whose cast names none of them are left out.
  */
-private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: String): List<com.favlib.tv.watch.BrowseEntry> {
+private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: String,
+    publish: (List<com.favlib.tv.watch.BrowseEntry>) -> Unit) {
     val today = java.time.LocalDate.now()
     val named = withContext(Dispatchers.Default) { com.favlib.tv.watch.performersNamedIn(q, lib.performers) }
     // same gate as every site search: a named performer of the library, all confirmed adults
-    if (named.isEmpty() || named.any { com.favlib.tv.watch.isMinorBirth(it.birth, today) }) return emptyList()
+    if (named.isEmpty() || named.any { com.favlib.tv.watch.isMinorBirth(it.birth, today) }) return publish(emptyList())
     val nq = com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(q))
     val person = named.singleOrNull()
     val onlyName = person != null && com.favlib.tv.ui.sites.siteNames(person.name, person.aliases).any {
         com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(it)) == nq
     }
-    // a cancellation (new search / screen left) is rethrown: runCatching turned it into «nothing found» on the next search
-    val hits = if (onlyName && person != null) {
-        com.favlib.tv.ui.sites.SiteFeed.forPerformer(person.name, wide = true, limit = Int.MAX_VALUE, aliases = person.aliases)
-    } else quietly {
-        kotlinx.coroutines.withTimeoutOrNull(25_000) {
-            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = if (onlyName) "" else q, performers = named.map { it.name }))
-        }
-    }.orEmpty()
-    return withContext(Dispatchers.Default) {
-        val m = com.favlib.tv.watch.PerformerMatcher(named, strictAliases = true)   // same rule as the site cards
+    val m = withContext(Dispatchers.Default) { com.favlib.tv.watch.PerformerMatcher(lib.performers, strictAliases = true) }
+    val blocked = lib.performers.filter { com.favlib.tv.watch.isMinorBirth(it.birth, today) }.map { it.id }.toSet()
+    suspend fun entries(hits: List<com.favlib.tv.sites.SiteHit>) = withContext(Dispatchers.Default) {
         hits.asSequence()
             .distinctBy { it.page }
             .mapNotNull { h ->
-                val who = com.favlib.tv.watch.siteHitPerformers(h.title, h.names, named, m, fallbackAll = false) ?: return@mapNotNull null   // only hits that really name her (owner: no works of others)
+                val ids = m.matchSite(h.title, h.names)
+                if (ids.any { it in blocked }) return@mapNotNull null
+                val who = ids.filter { id -> named.any { it.id == id } }
+                if (who.isEmpty()) return@mapNotNull null
                 com.favlib.tv.watch.BrowseEntry(
                     id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
                     sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), match = h.score, poster = h.thumb, page = h.page,
@@ -630,5 +627,14 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
             }
             .take(120)
             .toList()
+    }
+    if (onlyName && person != null) {
+        com.favlib.tv.ui.sites.SiteFeed.stream(person.name, wide = true, limit = Int.MAX_VALUE, aliases = person.aliases)
+            .collect { publish(entries(it)) }
+    } else {
+        val hits = quietly {
+            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = q, performers = named.map { it.name }))
+        }.orEmpty()
+        publish(entries(hits))
     }
 }
