@@ -1381,7 +1381,7 @@ struct WatchItemView: View {
         defer { siteBusy = false }
         let hits = await SitesNet.searchAll(q, sites: SitesPrefs.shared.enabled)
         if WatchBrowse.pick(hasPlayableStream: false, bestSiteScore: hits.first?.score) == .site, let h = hits.first {
-            sitePlay = SitePlayItem(page: h.page, title: h.title)
+            sitePlay = SitePlayItem(page: h.page, title: h.title, thumb: h.thumb)
         } else { sitesQ = q }
     }
 

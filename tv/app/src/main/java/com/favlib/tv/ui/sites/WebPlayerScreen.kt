@@ -110,11 +110,14 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
         if (d > 60 && t > 20 && now - lastHist > 10_000) {
             lastHist = now
             val hit = SitePlay.hit(page)
+            val key = SitePlay.historyKey(page)
+            val old = runCatching { com.favlib.tv.data.Graph.watch.history.value[key]?.item }.getOrNull()
             val item = com.favlib.tv.data.WatchItem(
-                key = SitePlay.historyKey(page),
-                title = title.ifBlank { hit?.title.orEmpty() },
-                poster = hit?.thumb.orEmpty(),
-                studio = hit?.site?.name.orEmpty(),
+                key = key,
+                title = title.ifBlank { hit?.title ?: old?.title.orEmpty() },
+                // resumed from «كمّل المشاهدة» after a restart: keep the poster saved the first time
+                poster = hit?.thumb?.takeIf { it.isNotBlank() } ?: old?.poster.orEmpty(),
+                studio = hit?.site?.name ?: old?.studio.orEmpty(),
             )
             runCatching {
                 com.favlib.tv.data.Graph.watch.saveProgress(

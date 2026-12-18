@@ -54,7 +54,7 @@ struct SitePlayerView: View {
                 }
             case .native:
                 if let media {
-                    SiteAVPlayer(media: media, page: current.page, extraCookies: cookies, historyPage: item.page, title: item.title) { playerFailed() }
+                    SiteAVPlayer(media: media, page: current.page, extraCookies: cookies, historyPage: item.page, title: item.title, poster: item.thumb) { playerFailed() }
                         .id(media.url)
                         .ignoresSafeArea()
                 }
@@ -69,7 +69,7 @@ struct SitePlayerView: View {
         .task(id: taskKey) {
             if !started {
                 started = true
-                tries = [item] + SitePlayQueue.alternatives(item.page).map { SitePlayItem(page: $0.page, title: $0.title) }
+                tries = [item] + SitePlayQueue.alternatives(item.page).map { SitePlayItem(page: $0.page, title: $0.title, thumb: $0.thumb) }
                 if item.browse || !SitesPrefs.shared.preferNative || SiteCapture.isBrowsePage(item.page) { mode = .web; return }
             }
             if mode == .resolving { await capture() }
@@ -194,6 +194,7 @@ struct SiteAVPlayer: UIViewControllerRepresentable {
     /// للسجل («كمّل المشاهدة»): صفحة العمل اللي اختاره المستخدم وعنوانه.
     var historyPage = ""
     var title = ""
+    var poster = ""
     let onFail: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -246,12 +247,15 @@ struct SiteAVPlayer: UIViewControllerRepresentable {
         }
         c.timeObs = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak player] t in
             guard let d = player?.currentItem?.duration.seconds, d.isFinite else { return }
-            let hp = historyPage.isEmpty ? page : historyPage, ttl = title
+            let hp = historyPage.isEmpty ? page : historyPage, ttl = title, pic = poster
             MainActor.assumeIsolated {
                 SitesPrefs.shared.savePosition(page, t.seconds, dur: d)
                 // يطلع في «كمّل المشاهدة» ويتزامن مع التلفزيون (المفتاح site:<الصفحة>)
                 if d > 60, t.seconds > 20 {
-                    let it = WatchItem(key: "site:" + hp, title: ttl, date: "", poster: "", performerIds: [], metas: [], workKey: nil)
+                    // الصورة: صورة العمل من نتائج الموقع، أو اللي انحفظت أول مرة (لو رجع من «كمّل المشاهدة»)
+                    let old = WatchHistory.shared.entry("site:" + hp)?.item
+                    let img = pic.isEmpty ? (old?.poster ?? "") : pic
+                    let it = WatchItem(key: "site:" + hp, title: ttl.isEmpty ? (old?.title ?? "") : ttl, date: "", poster: img, performerIds: [], metas: [], workKey: nil)
                     WatchHistory.shared.progress(it, pos: t.seconds, len: d, stream: nil)
                 }
             }

@@ -247,6 +247,7 @@ object SitePlay {
 
     /** Called by a results screen for a work search (performer rows are different videos, so they aren't offered). */
     @Synchronized fun offer(q: SiteQuery, hits: List<SiteHit>) {
+        note(hits)
         if (q.title.isBlank() || hits.size < 2) return
         lists.removeAll { l -> l.firstOrNull()?.page == hits.first().page }
         lists.add(0, hits.take(60))
@@ -257,10 +258,16 @@ object SitePlay {
     fun historyKey(page: String) = "site:" + page
     fun pageOf(key: String): String? = if (key.startsWith("site:")) key.removePrefix("site:").takeIf { it.startsWith("http") } else null
 
+    /** Every hit shown anywhere (performer rows, the sites tab…), so the player knows its thumbnail for «كمّل المشاهدة». */
+    private val seen = object : LinkedHashMap<String, SiteHit>(256, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, SiteHit>?) = size > 800
+    }
+    @Synchronized fun note(hits: List<SiteHit>) { for (h in hits) if (h.page.isNotEmpty()) seen[h.page] = h }
+
     /** The hit for [page] from the last result lists (for its thumbnail / title), or null. */
     @Synchronized fun hit(page: String): SiteHit? {
         for (l in lists.asReversed()) l.firstOrNull { it.page == page }?.let { return it }
-        return null
+        return seen[page]
     }
 
     @Synchronized fun alternatives(page: String): List<SiteHit> {

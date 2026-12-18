@@ -127,7 +127,7 @@ enum BrowseBuild {
     func play(_ e: BrowseEntry, _ m: AppModel) {
         // عمل شُغّل من موقع (في «كمّل»): يرجع لمشغّل المواقع من نفس الصفحة
         if let k = e.itemKey, k.hasPrefix("site:") {
-            sitePlay = SitePlayItem(page: String(k.dropFirst(5)), title: e.title); return
+            sitePlay = SitePlayItem(page: String(k.dropFirst(5)), title: e.title, thumb: e.poster); return
         }
         if Self.askEveryTime { ask = e; return }
         Task { await auto(e, m) }
@@ -169,7 +169,7 @@ enum BrowseBuild {
 
     func auto(_ e: BrowseEntry, _ m: AppModel) async {
         guard busy == nil else { return }
-        if e.itemKey == nil && e.workKey == nil, let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title); return }
+        if e.itemKey == nil && e.workKey == nil, let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title, thumb: e.poster); return }
         busy = e.id
         defer { busy = nil }
         let it = await item(e, m)
@@ -177,11 +177,11 @@ enum BrowseBuild {
             let s = await WatchFeed.shared.streams(it, AddonStore.shared)
             if s.contains(where: { canPlay($0) }) { pushItem = it; return }
         }
-        if let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title); return }
+        if let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title, thumb: e.poster); return }
         guard let q = siteQuery(e, m) else { openPage(e, it); return }
         let hits = await SitesNet.searchAll(q, sites: SitesPrefs.shared.enabled)
         switch WatchBrowse.pick(hasPlayableStream: false, bestSiteScore: hits.first?.score) {
-        case .site: if let h = hits.first { sitePlay = SitePlayItem(page: h.page, title: h.title) }
+        case .site: if let h = hits.first { sitePlay = SitePlayItem(page: h.page, title: h.title, thumb: h.thumb) }
         default: m.flash("ما لقيت رابط أكيد — اختر من المواقع"); pushSites = q
         }
     }
@@ -194,7 +194,7 @@ enum BrowseBuild {
     }
 
     func sites(_ e: BrowseEntry, _ m: AppModel) {
-        if let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title); return }
+        if let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title, thumb: e.poster); return }
         if let q = siteQuery(e, m) { pushSites = q } else { m.flash("ما أدوّر في المواقع لعمل ممثلاته مو مؤكد عمرهن") }
     }
 

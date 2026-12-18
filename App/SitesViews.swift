@@ -48,6 +48,8 @@ struct SitePlayItem: Identifiable, Hashable {
     let title: String
     /// صفحة بحث الموقع (تصفّح بنفسك): تفتح بالمتصفح مباشرة.
     var browse = false
+    /// صورة العمل (لـ«كمّل المشاهدة»).
+    var thumb = ""
     var id: String { page }
 }
 
@@ -69,7 +71,7 @@ struct SitesResultsView: View {
                     if hits.isEmpty && !active.isEmpty { empty }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 16) {
                         ForEach(hits) { h in
-                            Button { playing = SitePlayItem(page: h.page, title: h.title) } label: { SiteHitCard(h: h) }.buttonStyle(.plain)
+                            Button { playing = SitePlayItem(page: h.page, title: h.title, thumb: h.thumb) } label: { SiteHitCard(h: h) }.buttonStyle(.plain)
                         }
                     }
                     browse(active)
@@ -218,7 +220,7 @@ struct SitePerformerRow: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(hits) { h in
-                                Button { playing = SitePlayItem(page: h.page, title: h.title) } label: { SiteHitCard(h: h, width: 190) }.buttonStyle(.plain)
+                                Button { playing = SitePlayItem(page: h.page, title: h.title, thumb: h.thumb) } label: { SiteHitCard(h: h, width: 190) }.buttonStyle(.plain)
                             }
                         }
                     }

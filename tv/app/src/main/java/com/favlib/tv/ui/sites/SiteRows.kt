@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.sites
 
+import com.favlib.tv.sites.SitePlay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -60,7 +61,7 @@ object SiteFeed {
             // only her works: every word of the name in the title or the site's performer list
             val w = Match.words(h.title + " " + h.names.joinToString(" ")).toSet()
             nameWords.isNotEmpty() && nameWords.all { it in w }
-        }.sortedByDescending { it.durSec >= 300 }.let { if (wide) interleave(it) else it }.take(limit)
+        }.sortedByDescending { it.durSec >= 300 }.let { if (wide) interleave(it) else it }.take(limit).also { SitePlay.note(it) }
         gate.withLock {
             cache[key] = Entry(System.currentTimeMillis(), hits)
             while (cache.size > 40) cache.remove(cache.keys.first())
