@@ -173,6 +173,7 @@ struct PerformerScreen: View {
     }
 
     @ViewBuilder func ratingCards(_ p: Performer) -> some View {
+        RatingProfileCards(p: p)
         if !p.criteriaValues.isEmpty {
             Card {
                 Text("المعايير").font(Theme.font(15, .semibold))

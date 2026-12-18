@@ -195,6 +195,7 @@ enum Route: Hashable {
     case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics, gallery
     case careerStatus, missed, movies, directors, director(String), fresh, taste, race, series, watch, watchSearch(String), watchPerformer(String), watchWork(String), watchItem(WatchItem), records, studioMonth, debuts, worldMap, tvSync
     case sites(SiteQuery)   // «من المواقع» (App/SitesViews.swift)
+    case rate(String), ratingHub, ratingHistory(String), ratingEras(String)   // نظام التقييم 2.0 (App/RatingStudio.swift، App/RatingHub.swift)
 }
 
 /// وجهات التنقل الموحدة.
@@ -275,6 +276,10 @@ struct RouteView: View {
                 if it.key.hasPrefix("site:") { SitePlayerView(item: SitePlayItem(page: String(it.key.dropFirst(5)), title: it.title, thumb: it.poster)) }   // من «كمّل المشاهدة»
                 else { WatchItemView(item: it) }
             case .sites(let q): SitesResultsView(query: q)   // «من المواقع»
+            case .rate(let id): RatingStudioView(pid: id)
+            case .ratingHub: RatingHubView()
+            case .ratingHistory(let id): RatingHistoryView(pid: id)
+            case .ratingEras(let id): RatingErasView(pid: id)
         }
     }
 }

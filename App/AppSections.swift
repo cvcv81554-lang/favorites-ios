@@ -86,6 +86,7 @@ struct AppSection: Identifiable {
             .init("series", "السلاسل (أجزاء الأعمال)", "square.stack.3d.up", .library, keys: "سلسلة اجزاء part جزء", route: .series),
             .init("movies", "الأفلام الكاملة", "film.stack", .library, keys: "افلام فيلم كامل dvd", route: .movies),
             .init("top", "ترتيبي", "list.number", .library, keys: "ترتيب افضل قائمة توب", route: .topList),
+            .init("rating", "التقييم", "star.leadinghalf.filled", .library, keys: "تقييم جلسات قارن مقارنة مراجعة ثقة احصائيات ترتيب معايير", route: .ratingHub),
             .init("compare", "مقارنة", "rectangle.split.3x1", .library, keys: "قارن", route: .compare([])),
             .init("pairs", "الثنائيات", "person.2", .library, keys: "ثنائي مشترك", route: .pairings),
             .init("bracket", "البطولة", "trophy", .library, keys: "تحدي مواجهة", route: .bracket),

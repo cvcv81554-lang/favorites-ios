@@ -1,0 +1,655 @@
+import SwiftUI
+import AVKit
+import WebKit
+import FavCore
+
+// صفحة التقييم (نظام التقييم 2.0): المعايير الـ16 وحدة ورا وحدة، فوق كل معيار معرضه، وتحته النجوم والملاحظة.
+// كل تغيير ينحفظ لحاله (AppModel.applyRating)، والجلسة ترجع لنفس المعيار لو طلعت.
+
+struct RatingStudioView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let pid: String
+    /// جلسة «معيار واحد»: نعرض هذا المعيار بس.
+    var only: String? = nil
+    /// بعد الملخص (الجلسات تنتقل للممثلة اللي بعدها).
+    var onFinish: (() -> Void)? = nil
+
+    @State private var idx = 0
+    @State private var start: RatingEntry?
+    @State private var reveal: Set<String> = []
+    @State private var ratedNow: Set<String> = []
+    @State private var noteKey: String?
+    @State private var noteText = ""
+    @State private var used: Set<String> = []
+    @State private var showSummary = false
+    @State private var showReview = false
+    @State private var appeared = false
+    private var engine: RatingMediaEngine { RatingMediaEngine.shared }
+
+    var settings: RatingSettings { engine.settings(model) }
+    var steps: [String] {
+        if let only { return [only] }
+        return settings.bodyDetails ? ratingCriteriaOrder : ratingCriteriaOrder.filter { !isBodyDetail($0) }
+    }
+
+    var body: some View {
+        Group {
+            if let p = model.performer(pid), !p.isMinor {
+                if showSummary { summary(p) } else { page(p) }
+            } else {
+                EmptyStateView(icon: "person.crop.circle.badge.exclamationmark", title: "ما لقيت الممثلة", message: "")
+            }
+        }
+        .background(Theme.bg)
+        .navigationTitle("تقييم الممثلة")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard !appeared, let p = model.performer(pid) else { return }
+            appeared = true
+            start = p.ratingSnapshot()
+            if only == nil, let k = model.store.kv("rt_resume")?[pid]?.string, let i = steps.firstIndex(of: k) { idx = i }
+        }
+        .sheet(isPresented: $showReview) { if let p = model.performer(pid) { MediaReviewSheet(p: p).environment(model) } }
+    }
+
+    // MARK: الصفحة
+
+    func page(_ p: Performer) -> some View {
+        let k = steps[min(idx, steps.count - 1)]
+        return ScrollView {
+            VStack(spacing: 14) {
+                header(p)
+                stepDots(p)
+                VStack(spacing: 4) {
+                    Text("المعيار \(idx + 1) من \(steps.count)").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                    Text(criterionLabel(k)).font(Theme.font(24, .bold))
+                    if isBodyDetail(k) { Text("من تفاصيل الجسم").font(Theme.font(11.5)).foregroundStyle(Theme.gold) }
+                }
+                CriterionGalleryView(p: p, criterion: k, next: idx + 1 < steps.count ? steps[idx + 1] : nil, used: $used, showReview: $showReview)
+                    .id(p.id + "|" + k)
+                ratingCard(p, k)
+                navRow(p, k)
+            }
+            .padding(.horizontal, 14).padding(.bottom, 30)
+        }
+        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+            // سحب أفقي بين المعايير (من خارج المعرض). RTL: السحب لليسار = التالي
+            guard abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
+            if v.translation.width < 0 { go(p, +1) } else { go(p, -1) }
+        })
+    }
+
+    func header(_ p: Performer) -> some View {
+        let done = p.ratedCriteriaCount, total = settings.bodyDetails ? 16 : 8
+        let pct = Int((Double(min(done, total)) / Double(total) * 100).rounded())
+        let conf = model.ratingConfidence(p)
+        return Card {
+            HStack(spacing: 12) {
+                PhotoView(ref: p.cover, smart: true).frame(width: 54, height: 66).clipShape(RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(p.name).font(Theme.font(19, .bold)).lineLimit(1)
+                    if settings.hidePrevious && !reveal.contains("__all") && ratedNow.isEmpty {
+                        Button { reveal.insert("__all") } label: { Text("أظهر تقييمها الحالي").font(Theme.font(12)) }.buttonStyle(.borderless)
+                    } else {
+                        HStack(spacing: 6) { Stars(value: p.rating, size: 14); Text(p.rating > 0 ? p.rating.formatted() : "بدون").font(Theme.font(13, .semibold)) }
+                    }
+                }
+                Spacer()
+            }
+            HStack {
+                Text("اكتمال التقييم").font(Theme.font(12.5)); Spacer(); Text("\(pct)%").font(Theme.font(12.5, .semibold))
+            }
+            ProgressView(value: Double(pct) / 100).tint(Theme.gold)
+            if settings.showConfidence {
+                ConfidenceChip(conf: conf)
+            }
+        }
+    }
+
+    func stepDots(_ p: Performer) -> some View {
+        ScrollViewReader { sp in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, k in
+                        let v = criterionValue(p, k) > 0 || (k == "body" && !p.bodyValues.isEmpty)
+                        Button { withAnimation(.snappy) { idx = i }; saveResume(k) } label: {
+                            Text(criterionLabel(k)).font(Theme.font(11, i == idx ? .bold : .regular))
+                                .padding(.horizontal, 9).padding(.vertical, 5)
+                                .background(i == idx ? Theme.gold.opacity(0.3) : (v ? Theme.ok.opacity(0.15) : Theme.surface), in: Capsule())
+                                .overlay(Capsule().stroke(i == idx ? Theme.gold : Theme.line))
+                        }.buttonStyle(.plain).id(i)
+                    }
+                }.padding(.horizontal, 2)
+            }
+            .onChange(of: idx) { _, i in withAnimation { sp.scrollTo(i, anchor: .center) } }
+        }
+    }
+
+    func ratingCard(_ p: Performer, _ k: String) -> some View {
+        let derivedBody = k == "body" && !p.bodyValues.isEmpty
+        let saved = derivedBody ? (p.criteriaValues["body"] ?? 0) : criterionValue(p, k)
+        let hasOld = (start.map { criterionOf($0, k) } ?? 0) > 0
+        let hidden = settings.hidePrevious && hasOld && !ratedNow.contains(k) && !reveal.contains(k) && !reveal.contains("__all")
+        let shown = hidden ? 0 : saved
+        return Card {
+            HStack {
+                Text("تقييمك").font(Theme.font(15, .semibold))
+                Spacer()
+                if hidden {
+                    Button("أظهر التقييم السابق") { reveal.insert(k) }.font(Theme.font(12)).buttonStyle(.borderless)
+                } else if hasOld, let old = start.map({ criterionOf($0, k) }), old != saved {
+                    Text("كان \(old.formatted())").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                }
+            }
+            HStack {
+                Spacer()
+                if derivedBody {
+                    VStack(spacing: 4) {
+                        Stars(value: saved, size: 30)
+                        Text("متوسط تفاصيل الجسم: \(saved.formatted()) / 5").font(Theme.font(13)).foregroundStyle(Theme.muted)
+                    }
+                } else {
+                    BigStarPicker(value: shown) { v in setValue(p, k, v) }
+                }
+                Spacer()
+            }
+            if !derivedBody { Text(shown > 0 ? "\(shown.formatted()) / 5" : "بدون تقييم").font(Theme.font(14, .semibold)).frame(maxWidth: .infinity) }
+            if k == "body" && settings.bodyDetails, only == nil, let i = steps.firstIndex(of: "face") {
+                Button { withAnimation { idx = i }; saveResume("face") } label: {
+                    Label("تفاصيل تقييم الجسم", systemImage: "figure.stand").frame(maxWidth: .infinity)
+                }.buttonStyle(.bordered).tint(Theme.gold)
+            }
+            HStack {
+                Button { noteKey = k; noteText = p.criterionNotes[k] ?? "" } label: {
+                    Label(p.criterionNotes[k].map { $0.isEmpty ? "إضافة ملاحظة" : "ملاحظتك: " + $0 } ?? "إضافة ملاحظة", systemImage: "note.text").font(Theme.font(12.5)).lineLimit(1)
+                }.buttonStyle(.borderless)
+                Spacer()
+                if saved > 0 && !derivedBody { Button("امسح", role: .destructive) { setValue(p, k, 0) }.font(Theme.font(12)).buttonStyle(.borderless) }
+            }
+        }
+        .alert("ملاحظة على \(criterionLabel(k))", isPresented: Binding(get: { noteKey == k }, set: { if !$0 { noteKey = nil } })) {
+            TextField("ملاحظتك", text: $noteText)
+            Button("حفظ") { saveNote(p, k, noteText); noteKey = nil }
+            Button("إلغاء", role: .cancel) { noteKey = nil }
+        }
+    }
+
+    func navRow(_ p: Performer, _ k: String) -> some View {
+        HStack(spacing: 10) {
+            Button { go(p, -1) } label: { Label("السابق", systemImage: "chevron.right").frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(idx == 0)
+            Button { go(p, +1) } label: { Text("تخطّي").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+            Button { go(p, +1) } label: { Label(idx + 1 >= steps.count ? "الملخص" : "التالي", systemImage: "chevron.left").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).tint(Theme.gold)
+        }.font(Theme.font(14, .semibold))
+    }
+
+    // MARK: الملخص
+
+    func summary(_ p: Performer) -> some View {
+        let s = start ?? RatingEntry(t: 0, source: .base, rating: 0)
+        let changed = steps.filter { criterionOf(s, $0) != criterionValue(p, $0) && !($0 == "body" && !p.bodyValues.isEmpty && criterionOf(s, $0) == (p.criteriaValues["body"] ?? 0)) }
+        let conf = model.ratingConfidence(p)
+        return ScrollView {
+            VStack(spacing: 14) {
+                Card {
+                    Text("الملخص").font(Theme.font(20, .bold))
+                    HStack(spacing: 20) {
+                        VStack { Text("قبل").font(Theme.font(12)).foregroundStyle(Theme.muted); Stars(value: s.rating, size: 16); Text(s.rating > 0 ? s.rating.formatted() : "—").font(Theme.font(15, .bold)) }
+                        Image(systemName: "arrow.left").foregroundStyle(Theme.gold)
+                        VStack { Text("الحين").font(Theme.font(12)).foregroundStyle(Theme.muted); Stars(value: p.rating, size: 16); Text(p.rating > 0 ? p.rating.formatted() : "—").font(Theme.font(15, .bold)) }
+                    }.frame(maxWidth: .infinity)
+                    if p.ratingIsManual, let m = p.criteriaMean { Text("التقييم العام يدوي، ومتوسط معاييرها \(m.formatted())").font(Theme.font(12)).foregroundStyle(Theme.gold) }
+                    ConfidenceChip(conf: conf)
+                }
+                Card {
+                    Text(changed.isEmpty ? "ما تغيّر شي" : "اللي تغيّر (\(changed.count))").font(Theme.font(15, .semibold))
+                    ForEach(changed, id: \.self) { k in
+                        HStack {
+                            Text(criterionLabel(k)).font(Theme.font(13.5))
+                            Spacer()
+                            Text("\(fmt(criterionOf(s, k))) ← \(fmt(criterionValue(p, k)))").font(Theme.font(13, .semibold)).environment(\.layoutDirection, .leftToRight)
+                        }
+                    }
+                }
+                HStack(spacing: 10) {
+                    Button { showSummary = false; idx = 0 } label: { Text("راجع المعايير").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                    Button {
+                        model.clearResume(pid)
+                        if let onFinish { onFinish() } else { dismiss() }
+                    } label: { Text(onFinish == nil ? "تم" : "التالية").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).tint(Theme.gold)
+                }.font(Theme.font(15, .semibold))
+                if model.performer(pid)?.ratingHistory.count ?? 0 > 1 {
+                    Button("تراجع عن آخر تعديل") { if model.undoLastRating(pid) { Haptic.tap() } }.font(Theme.font(13)).buttonStyle(.borderless)
+                }
+            }.padding(14)
+        }
+    }
+
+    func fmt(_ v: Double) -> String { v > 0 ? v.formatted() : "—" }
+
+    // MARK: الأفعال
+
+    func criterionOf(_ e: RatingEntry, _ k: String) -> Double { e.criteria[k] ?? e.body[k] ?? 0 }
+
+    func setValue(_ p: Performer, _ k: String, _ v: Double) {
+        let src: RatingSource = onFinish != nil ? .session : .detail
+        if isBodyDetail(k) {
+            var b = p.bodyValues; b[k] = v > 0 ? v : nil
+            model.applyRating(p, RatingChange(body: b), source: src)
+        } else {
+            var c = p.criteriaValues; c[k] = v > 0 ? v : nil
+            model.applyRating(p, RatingChange(criteria: c), source: src)
+        }
+        ratedNow.insert(k)
+        if v > 0 { Haptic.success() }
+        if v > 0, settings.autoNext {
+            Task { try? await Task.sleep(nanoseconds: 450_000_000); if let cur = model.performer(pid), steps[safe: idx] == k { go(cur, +1) } }
+        }
+    }
+
+    func saveNote(_ p: Performer, _ k: String, _ t: String) {
+        var n = p.criterionNotes; n[k] = t
+        model.applyRating(p, RatingChange(notes: n), source: onFinish != nil ? .session : .detail)
+    }
+
+    func go(_ p: Performer, _ d: Int) {
+        let n = idx + d
+        if n >= steps.count { withAnimation { showSummary = true }; return }
+        guard n >= 0 else { return }
+        withAnimation(.snappy) { idx = n }
+        saveResume(steps[n])
+    }
+
+    func saveResume(_ k: String) {
+        guard only == nil else { return }
+        var o = model.store.kv("rt_resume")?.object ?? [:]
+        o[pid] = .string(k)
+        if o.count > 200 { o = Dictionary(uniqueKeysWithValues: o.prefix(200).map { ($0.key, $0.value) }) }
+        try? model.store.setKV("rt_resume", .object(o))
+    }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+extension AppModel {
+    func clearResume(_ pid: String) {
+        guard var o = store.kv("rt_resume")?.object, o[pid] != nil else { return }
+        o[pid] = nil; try? store.setKV("rt_resume", .object(o))
+    }
+    /// كل المقارنات المحفوظة.
+    var ratingComparisons: [Comparison] { comparisons(store.kv("rt_cmp")) }
+    /// درجة الثقة لممثلة (مع المقارنات والتناقض).
+    func ratingConfidence(_ p: Performer) -> RatingConfidence {
+        let cmp = ratingComparisons
+        let n = cmp.filter { $0.a == p.id || $0.b == p.id }.count
+        let contra = n >= 3 ? contradictions(cmp, ratings: Dictionary(performers.map { ($0.id, $0.rating) }, uniquingKeysWith: { a, _ in a }))[p.id] != nil : false
+        return ratingConfidenceScore(p, works: works, comparisons: n, contradiction: contra)
+    }
+}
+
+/// شارة الثقة مع شرح الأسباب لما تضغط.
+struct ConfidenceChip: View {
+    let conf: RatingConfidence
+    @State private var open = false
+    var color: Color { conf.score >= 75 ? Theme.ok : conf.score >= 50 ? Theme.gold : Theme.rose }
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "gauge.with.dots.needle.50percent")
+                Text("الثقة \(conf.score)% · \(conf.level)").font(Theme.font(12, .semibold))
+                Image(systemName: "info.circle").font(.system(size: 11))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(color.opacity(0.18), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $open) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("ليش الثقة \(conf.score)%؟").font(Theme.font(15, .bold))
+                if conf.reasons.isEmpty { Text("تقييمك كامل وحديث ومتسق.").font(Theme.font(13)) }
+                ForEach(conf.reasons, id: \.self) { r in Label(r, systemImage: "circle.fill").font(Theme.font(13)).labelStyle(DotLabel()) }
+                Text("الثقة ما تغيّر نجومها، بس توضح كم تقييمك مبني على بيانات.").font(Theme.font(11)).foregroundStyle(Theme.muted)
+            }
+            .padding(16).frame(minWidth: 260).presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+struct DotLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) { Circle().frame(width: 5, height: 5).foregroundStyle(Theme.gold); configuration.title }
+    }
+}
+
+/// نجوم كبيرة بأنصاف (ضغط على نص النجمة = نص).
+struct BigStarPicker: View {
+    let value: Double; let onChange: (Double) -> Void
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<5, id: \.self) { i in
+                Image(systemName: value - Double(i) >= 1 ? "star.fill" : value - Double(i) >= 0.5 ? "star.leadinghalf.filled" : "star")
+                    .font(.system(size: 36)).foregroundStyle(Theme.gold)
+                    .contentTransition(.symbolEffect(.replace)).animation(.snappy, value: value)
+                    .overlay(HStack(spacing: 0) {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { Haptic.select(); onChange(Double(i) + 0.5) }
+                        Color.clear.contentShape(Rectangle()).onTapGesture { Haptic.select(); onChange(Double(i) + 1) }
+                    })
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement()
+        .accessibilityLabel("التقييم \(value.formatted()) من 5")
+        .accessibilityAdjustableAction { d in
+            switch d { case .increment: onChange(min(5, value + 0.5)); case .decrement: onChange(max(0, value - 0.5)); @unknown default: break }
+        }
+    }
+}
+
+// MARK: - معرض المعيار
+
+struct CriterionGalleryView: View {
+    @Environment(AppModel.self) private var model
+    let p: Performer
+    let criterion: String
+    let next: String?
+    @Binding var used: Set<String>
+    @Binding var showReview: Bool
+
+    @State private var page = 0
+    @State private var tab = 0
+    @State private var paused = false
+    @State private var viewed: Set<String> = []
+    @State private var full: Int?
+    @State private var info: GalleryPick?
+    @State private var refresh = 0
+    private var engine: RatingMediaEngine { RatingMediaEngine.shared }
+
+    var body: some View {
+        let st = engine.settings(model)
+        let _ = engine.revision + refresh
+        let g = engine.gallery(p, criterion: criterion, model: model, used: used)
+        let photos = g.photos, videos = g.videos
+        VStack(spacing: 8) {
+            if !videos.isEmpty {
+                Picker("", selection: $tab) { Text("الصور (\(photos.count))").tag(0); Text("المقاطع (\(videos.count))").tag(1) }.pickerStyle(.segmented)
+            }
+            if tab == 1 && !videos.isEmpty {
+                VideoPane(videos: videos, settings: st)
+            } else if photos.isEmpty {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 18).fill(Theme.surface)
+                    VStack(spacing: 8) {
+                        if engine.collecting.contains(p.id) || engine.analyzingCount > 0 { ProgressView(); Text("أجمع الصور وأرتّبها…").font(Theme.font(13)) }
+                        else { Image(systemName: "photo.on.rectangle.angled").font(.system(size: 30)).foregroundStyle(Theme.muted); Text("ما لقيت صور موثوقة لهذا المعيار").font(Theme.font(13)) }
+                        Text("تقدر تقيّمه بدون صور").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    }
+                }.frame(height: 220)
+            } else {
+                photoPager(photos, st)
+                controls(photos, st)
+            }
+            let note = galleryNote(g, settings: st)
+            if !note.isEmpty { Text(note).font(Theme.font(11.5)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading) }
+            if !g.review.isEmpty {
+                Button { showReview = true } label: { Label("مراجع تحتاج مراجعة (\(g.review.count))", systemImage: "questionmark.square.dashed").font(Theme.font(12.5)) }.buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .task(id: p.id + "|" + criterion) {
+            page = 0
+            await engine.prepare(p, model: model)
+            await engine.analyze(p, criterion: criterion, model: model)
+            // المعيار اللي بعده يتجهز بالخلفية
+            if st.prefetch, let next { await engine.analyze(p, criterion: next, model: model, limit: 12) }
+        }
+        .onDisappear {
+            engine.markSeen(Array(viewed), pid: p.id, model: model)
+            used.formUnion(viewed)
+        }
+        .fullScreenCover(item: Binding(get: { full.map { FullIdx(i: $0) } }, set: { full = $0?.i })) { f in
+            RatingPhotoViewer(photos: photos, start: f.i).environment(model)
+        }
+        .sheet(item: $info) { x in MediaInfoSheet(pick: x).presentationDetents([.medium]) }
+    }
+
+    struct FullIdx: Identifiable { let i: Int; var id: Int { i } }
+
+    func photoPager(_ photos: [GalleryPick], _ st: RatingSettings) -> some View {
+        ZStack(alignment: .bottom) {
+            TabView(selection: $page) {
+                ForEach(Array(photos.enumerated()), id: \.element.id) { i, x in
+                    Group {
+                        if abs(i - page) <= 1 { PhotoView(ref: x.item.url, fit: true, trusted: true).background(Color.black) } else { Color.black }
+                    }
+                    .tag(i)
+                    .onTapGesture { full = i }
+                    .onAppear { viewed.insert(x.item.id) }
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: 440)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .animation(.easeInOut(duration: 0.35), value: page)
+            HStack(spacing: 8) {
+                if photos[safe: page]?.pinned == true { Image(systemName: "pin.fill").foregroundStyle(Theme.gold) }
+                if st.showSource, let x = photos[safe: page] { Text(x.item.date.isEmpty ? x.item.sourceLabel : x.item.sourceLabel + " · " + String(x.item.date.prefix(7))).lineLimit(1) }
+                Spacer()
+                Text("\(min(page + 1, photos.count))/\(photos.count)").environment(\.layoutDirection, .leftToRight)
+                if st.slideSeconds > 0 {
+                    Button { paused.toggle() } label: { Image(systemName: paused ? "play.fill" : "pause.fill") }.buttonStyle(.plain)
+                }
+            }
+            .font(Theme.font(12, .semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(.black.opacity(0.45), in: Capsule()).padding(10)
+        }
+        .task(id: "\(page)|\(paused)|\(photos.count)|\(st.slideSeconds)") {
+            guard st.slideSeconds > 0, !paused, photos.count > 1 else { return }
+            // الصورة اللي بعدها تتحمّل قبل ما نخفي الحالية
+            if let nx = photos[safe: (page + 1) % photos.count] { _ = await ImageLoader.load(nx.item.url, px: 1000, store: model.store, priority: .low) }
+            try? await Task.sleep(nanoseconds: UInt64(st.slideSeconds * 1_000_000_000))
+            if Task.isCancelled { return }
+            page = (page + 1) % photos.count
+        }
+    }
+
+    func controls(_ photos: [GalleryPick], _ st: RatingSettings) -> some View {
+        let cur = photos[safe: page]
+        return HStack(spacing: 8) {
+            Button {
+                engine.markSeen(photos.map(\.item.id), pid: p.id, model: model)
+                used.formUnion(photos.map(\.item.id))
+                page = 0; refresh += 1; Haptic.tap()
+            } label: { Label("غيّر الصور", systemImage: "arrow.triangle.2.circlepath") }
+            if let cur {
+                if cur.pinned {
+                    Button { engine.unpin(cur.item, criterion: criterion, p, model: model) } label: { Label("ألغِ التثبيت", systemImage: "pin.slash") }
+                } else {
+                    Button { engine.pin(cur.item, criterion: criterion, p, model: model); Haptic.success() } label: { Label("ثبّت", systemImage: "pin") }
+                }
+                Menu {
+                    ForEach(MediaFeedbackKind.allCases, id: \.self) { k in
+                        Button(k.label, role: k == .notHer || k == .never ? .destructive : nil) {
+                            engine.exclude(cur.item, k, criterion: criterion, p, model: model)
+                            model.flash("انستبعدت: \(k.label)") { engine.restore(cur.item.id, p, model: model) }
+                        }
+                    }
+                } label: { Label("استبعد", systemImage: "eye.slash") }
+                Button { info = cur } label: { Image(systemName: "info.circle") }
+            }
+            Spacer()
+            Menu {
+                Button("حدّث المعرض من المصادر") { Task { await engine.prepare(p, model: model, force: true); await engine.analyze(p, criterion: criterion, model: model) } }
+            } label: { Image(systemName: "ellipsis.circle") }
+        }
+        .font(Theme.font(12.5)).labelStyle(.titleAndIcon).buttonStyle(.bordered).controlSize(.small)
+    }
+}
+
+/// عارض صور المعرض: ملء الشاشة، تكبير بإصبعين، والحجم الأصلي.
+struct RatingPhotoViewer: View {
+    @Environment(\.dismiss) private var dismiss
+    let photos: [GalleryPick]; let start: Int
+    @State private var i = 0
+    @State private var scale: CGFloat = 1
+    @State private var whole = true
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            TabView(selection: $i) {
+                ForEach(Array(photos.enumerated()), id: \.element.id) { k, x in
+                    Group { if abs(k - i) <= 1 { PhotoView(ref: x.item.url, fit: whole, trusted: true) } else { Color.black } }
+                        .scaleEffect(scale)
+                        .gesture(MagnificationGesture().onChanged { scale = max(1, min(5, $0)) }.onEnded { _ in if scale < 1.1 { withAnimation { scale = 1 } } })
+                        .onTapGesture(count: 2) { withAnimation { scale = scale > 1 ? 1 : 2.5 } }
+                        .tag(k)
+                }
+            }.tabViewStyle(.page(indexDisplayMode: .never))
+            HStack {
+                Button { dismiss() } label: { Image(systemName: "xmark").padding(12).background(.ultraThinMaterial, in: Circle()) }
+                Spacer()
+                VStack(spacing: 2) {
+                    Text("\(min(i + 1, photos.count))/\(photos.count)").font(Theme.font(13, .semibold))
+                    if let x = photos[safe: i] { Text(x.item.origin.isEmpty ? x.item.sourceLabel : x.item.origin).font(Theme.font(11)).lineLimit(1) }
+                }.foregroundStyle(.white)
+                Spacer()
+                Button { whole.toggle(); scale = 1 } label: { Image(systemName: whole ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left").padding(12).background(.ultraThinMaterial, in: Circle()) }
+            }.padding()
+        }
+        .onAppear { i = start }
+        .onChange(of: i) { _, _ in scale = 1 }
+    }
+}
+
+struct MediaInfoSheet: View {
+    let pick: GalleryPick
+    var body: some View {
+        List {
+            Section("المصدر") {
+                Text(pick.item.origin.isEmpty ? pick.item.sourceLabel : pick.item.origin)
+                if !pick.item.date.isEmpty { LabeledContent("التاريخ", value: pick.item.date) }
+                if !pick.item.title.isEmpty { LabeledContent("العنوان", value: pick.item.title) }
+                if !pick.item.types.isEmpty { LabeledContent("تصنيف المصدر", value: pick.item.types.joined(separator: "، ")) }
+                if pick.pinned { Label("مثبتة في هذا المعيار", systemImage: "pin.fill") }
+            }
+            if let a = pick.analysis {
+                Section("تحليل الجهاز (ترتيب وجودة بس)") {
+                    LabeledContent("الإطار", value: ["face": "وجه", "half": "نص جسم", "full": "جسم كامل", "none": "—"][a.frame] ?? a.frame)
+                    LabeledContent("الوجوه", value: "\(a.faces)")
+                    if a.yaw != "-" { LabeledContent("زاوية الوجه", value: ["F": "أمامي", "T": "ثلاثة أرباع", "P": "جانبي"][a.yaw] ?? a.yaw) }
+                    LabeledContent("الدقة", value: "\(a.w)×\(a.h)")
+                    LabeledContent("الوضوح", value: a.blurry ? "مغبّشة" : "واضحة")
+                    LabeledContent("الإضاءة", value: a.dark ? "معتمة" : a.blownOut ? "قوية زيادة" : "مناسبة")
+                }
+            }
+        }
+    }
+}
+
+// MARK: - المقاطع
+
+struct VideoPane: View {
+    let videos: [GalleryPick]
+    let settings: RatingSettings
+    @State private var i = 0
+    var body: some View {
+        VStack(spacing: 8) {
+            if let v = videos[safe: i] {
+                Group {
+                    if v.item.kind == .youtube, let id = v.item.id.split(separator: ":").last.map(String.init) {
+                        YouTubeEmbed(videoId: id, autoplay: settings.autoplay, muted: settings.muted)
+                    } else if let u = URL(string: v.item.url) {
+                        TrailerPlayer(url: u, autoplay: settings.autoplay, muted: settings.muted)
+                    }
+                }
+                .id(v.id)   // مشغّل واحد بس، ويتبدّل مع المقطع
+                .frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 16)).background(Color.black, in: RoundedRectangle(cornerRadius: 16))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(v.item.title.isEmpty ? v.item.sourceLabel : v.item.title).font(Theme.font(13, .semibold)).lineLimit(2)
+                    Text([v.item.origin, v.item.duration > 0 ? durationText(v.item.duration) : "", v.item.date].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    Button { i = max(0, i - 1) } label: { Label("السابق", systemImage: "chevron.right") }.disabled(i == 0)
+                    Spacer()
+                    Text("\(i + 1)/\(videos.count)").font(Theme.font(12)).environment(\.layoutDirection, .leftToRight)
+                    Spacer()
+                    Button { i = min(videos.count - 1, i + 1) } label: { Label("التالي", systemImage: "chevron.left") }.disabled(i + 1 >= videos.count)
+                }.buttonStyle(.bordered).controlSize(.small).font(Theme.font(12.5))
+            }
+        }
+    }
+    func durationText(_ s: Int) -> String { String(format: "%d:%02d", s / 60, s % 60) }
+}
+
+/// معاينة عمل (AVPlayer) — تنوقف أول ما تطلع من الصفحة.
+struct TrailerPlayer: View {
+    let url: URL; let autoplay: Bool; let muted: Bool
+    @State private var player: AVPlayer?
+    var body: some View {
+        VideoPlayer(player: player)
+            .onAppear {
+                let p = AVPlayer(url: url); p.isMuted = muted
+                player = p
+                if autoplay { p.play() }
+            }
+            .onDisappear { player?.pause(); player?.replaceCurrentItem(with: nil); player = nil }
+    }
+}
+
+/// مشغّل يوتيوب الرسمي (تضمين) داخل التطبيق.
+struct YouTubeEmbed: UIViewRepresentable {
+    let videoId: String; let autoplay: Bool; let muted: Bool
+    func makeUIView(context: Context) -> WKWebView {
+        let c = WKWebViewConfiguration()
+        c.allowsInlineMediaPlayback = true
+        c.mediaTypesRequiringUserActionForPlayback = autoplay ? [] : .all
+        let w = WKWebView(frame: .zero, configuration: c)
+        w.isOpaque = false; w.backgroundColor = .black; w.scrollView.isScrollEnabled = false
+        let q = "playsinline=1&rel=0&modestbranding=1" + (autoplay ? "&autoplay=1" : "") + (muted ? "&mute=1" : "")
+        if let u = URL(string: "https://www.youtube-nocookie.com/embed/\(videoId)?\(q)") { w.load(URLRequest(url: u)) }
+        return w
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: ()) { uiView.stopLoading(); uiView.loadHTMLString("", baseURL: nil) }
+}
+
+// MARK: - مراجع تحتاج مراجعة
+
+struct MediaReviewSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let p: Performer
+    private var engine: RatingMediaEngine { RatingMediaEngine.shared }
+    var body: some View {
+        let _ = engine.revision
+        let cur = model.performer(p.id) ?? p
+        let fb = cur.mediaFeedback
+        let items = (engine.items[p.id] ?? []).filter { !$0.verified && !fb.confirmed.contains($0.id) && fb.excluded[$0.id] == nil }
+        NavigationStack {
+            List {
+                Section {
+                    Text("مراجع ما قدرنا نتأكد إنها لها (مثلًا الاسم يطابق بس). حماية العمر تنطبق عليها بعد التأكيد.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                }
+                ForEach(items) { m in
+                    HStack(spacing: 12) {
+                        PhotoView(ref: m.thumb.isEmpty ? m.url : m.thumb, trusted: true).frame(width: 70, height: 88).clipShape(RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(m.title.isEmpty ? m.sourceLabel : m.title).font(Theme.font(13)).lineLimit(2)
+                            Text(m.origin).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                            HStack {
+                                Button("هذي لها") { engine.confirm(m.id, cur, model: model) }.buttonStyle(.bordered).tint(Theme.ok)
+                                Button("مو لها") { engine.exclude(m, .notHer, criterion: "", cur, model: model) }.buttonStyle(.bordered).tint(Theme.rose)
+                            }.controlSize(.small).font(Theme.font(12))
+                        }
+                    }
+                }
+                if items.isEmpty { Text("ما فيه مراجع تحتاج مراجعة").foregroundStyle(Theme.muted) }
+            }
+            .navigationTitle("مراجع تحتاج مراجعة").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
+        }
+    }
+}

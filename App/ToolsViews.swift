@@ -11,7 +11,8 @@ struct ToolsView: View {
             NavigationLink(value: Route.bracket) { Label("البطولة الإقصائية", systemImage: "trophy") }
             NavigationLink { DuelView().themedScreen() } label: { Label("المواجهة (Elo)", systemImage: "bolt.fill") }
             NavigationLink { TiersView().themedScreen() } label: { Label("المستويات S·A·B·C·D", systemImage: "list.number") }
-            NavigationLink { RatingSessionView().themedScreen() } label: { Label("جلسة تقييم", systemImage: "star.leadinghalf.filled") }
+            NavigationLink(value: Route.ratingHub) { Label("التقييم: جلسات، قارن، مراجعة، إحصائيات", systemImage: "star.leadinghalf.filled") }
+            NavigationLink { RatingSessionView().themedScreen() } label: { Label("جلسة تقييم سريعة (نجوم)", systemImage: "star") }
             NavigationLink { AchievementsView().themedScreen() } label: { Label("الإنجازات", systemImage: "trophy.fill") }
             NavigationLink { EveningView().themedScreen() } label: { Label("مزاج الليلة (سهرة)", systemImage: "moon.stars.fill") }
             NavigationLink { CompletenessView().themedScreen() } label: { Label("اكتمال المكتبة", systemImage: "checkmark.seal") }

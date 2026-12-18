@@ -645,6 +645,10 @@ struct CandidateScreen: View {
                         HStack { Text("تقييمك المتوقع").font(Theme.font(15, .semibold)); Spacer(); ConfidenceBadge(value: pred.confidence) }
                         HStack { Stars(value: pred.rating, size: 14); Text(String(format: "%.1f", pred.rating)).font(Theme.font(15, .bold)) }
                         ForEach(pred.reasons, id: \.self) { Text("• \($0)").font(Theme.font(12.5)) }
+                        if pred.neighbors.count > 1 {
+                            Text("الأقرب لها في مكتبتك: " + pred.neighbors.prefix(3).map { "\($0.0.name) (\($0.0.rating.formatted())★)" }.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        }
+                        if pred.confidence < 0.4 { Text("التوقع مبدئي: بياناتها أو تقييماتك المشابهة قليلة.").font(Theme.font(11.5)).foregroundStyle(Theme.rose) }
                     }
                 }
                 HStack(spacing: 10) {
