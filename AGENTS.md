@@ -54,7 +54,9 @@ Read this first. It is the shared brief for every AI assistant working on this r
 4. **Keep data compatible:** backup format, UserDefaults/SharedPreferences keys, sync JSON fields. Add fields, don't rename/remove.
 5. **Don't break what works.** Read the connected code before changing it; keep diffs minimal.
 6. Video sites: official APIs are preferred (Eporner v2, Pornhub-network webmaster APIs); reading public search pages is allowed
-   (owner's decision, 2026-12-12). Playback happens in the site's own page/player. No torrent-indexer scraping.
+   (owner's decision, 2026-12-12). Playback happens **inside the app's own player** (owner, 2026-12-18): the page loads in an
+   invisible WebView that captures the media link its player loads (headless capture), then the native player plays it with the
+   page's Referer/UA/cookies. The site's page opens only when the user picks «افتح صفحة الموقع». No torrent-indexer scraping.
 7. Don't use StremThru. Don't log into the owner's accounts; passwords are typed by him.
 8. UI: Gulf Arabic copy, RTL, the app's own components and theme (wine/gold dark theme on TV: `ui/theme/Theme.kt`,
    `ui/components/*`; on iOS the existing DesignKit/Components). No emoji as icons. On TV: gold focus, readable at 3 m.
@@ -75,7 +77,9 @@ token page), PIN lock, Android TV home "Play Next", in-app updater.
   need fixing per site; the owner reports results.
 - TV not ported yet: downloads, moments, skip-intro; adding new works from the TV.
 - «من المواقع» exists on both apps (TV `sites/` + `ui/sites/`, iPhone `FavCore/Sites.swift` + `App/Sites*.swift`, same logic —
-  change both): direct mp4/HLS link from the page plays in the app's player, else the site's page; per-site status chips.
+  change both): per-site extractor (≤3 s) or headless capture (TV `ui/sites/HeadlessCapture.kt`, iOS `App/SitesCapture.swift`,
+  ranking in TV `sites/Capture.kt` / FavCore `SiteCapture`) → app player; a failed result moves to the same work on the next site
+  (up to 3); clear Gulf-Arabic reasons (blocked/VPN, no video, verification). Per-site status chips.
 - TV APK is signed with a public dev key (`tv/app/debug.keystore`) — owner said it's fine.
 - Reviews welcome: correctness, memory on a 2 GB TV, focus/Back traps, sync edge cases vs `tv/SYNC.md`, RTL text.
 

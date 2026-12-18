@@ -48,6 +48,8 @@ struct SiteMedia: Hashable, Sendable {
     let headers: [String: String]
     let quality: Int
     let hls: Bool
+    /// التقطه المتصفح المخفي: كوكيز صفحته تروح مع الطلب (SiteAVPlayer.extraCookies).
+    var web = false
     var label: String { quality > 0 ? "\(quality)p" : (hls ? "تلقائي" : "") }
 }
 
@@ -191,8 +193,21 @@ enum SitesNet {
         let watch = SiteExtract.watchURL(page)
         do {
             let html = try await get(watch, referer: def.base + "/")
-            var cands: [SiteMediaCand] = []
-            var referer = watch
+            let (cands, referer) = try await candidates(def, watch: watch, html: html)
+            guard let best = SiteExtract.pick(cands), let url = URL(string: SiteExtract.absolute(best.url, page: watch)) else { return nil }
+            return SiteMedia(url: url, headers: headers(referer: referer), quality: best.quality, hls: best.hls)
+        } catch {
+            DiagLog.shared.info("sites: extract failed \(def.id) \(classify(error).rawValue)")
+            return nil
+        }
+    }
+
+    /// محلّل الموقع نفسه على HTML الصفحة (اللي قريناه، أو الصفحة الحيّة من المتصفح المخفي)، وبعده العام.
+    static func candidates(_ def: SiteDef?, watch: String, html: String) async throws -> (cands: [SiteMediaCand], referer: String) {
+        var cands: [SiteMediaCand] = []
+        var referer = watch
+        guard let def else { return (SiteExtract.generic(html), referer) }
+        do {
             switch def.media {
             case .eporner:
                 if let p = SiteExtract.epornerParams(html), let u = SiteExtract.epornerXhrURL(vid: p.vid, hash: p.hash) {
@@ -220,13 +235,9 @@ enum SitesNet {
                 }
             case .generic: break
             }
-            if cands.isEmpty { cands = SiteExtract.generic(html) }
-            guard let best = SiteExtract.pick(cands), let url = URL(string: SiteExtract.absolute(best.url, page: watch)) else { return nil }
-            return SiteMedia(url: url, headers: headers(referer: referer), quality: best.quality, hls: best.hls)
-        } catch {
-            DiagLog.shared.info("sites: extract failed \(def.id) \(classify(error).rawValue)")
-            return nil
         }
+        if cands.isEmpty { cands = SiteExtract.generic(html) }
+        return (cands, referer)
     }
 
     static func rx1Public(_ pattern: String, _ s: String) -> String? {
@@ -259,5 +270,23 @@ actor SitesRowCache {
         cache[key] = (Date(), Array(hits))
         if cache.count > 40, let oldest = cache.min(by: { $0.value.0 < $1.value.0 })?.key { cache.removeValue(forKey: oldest) }
         return Array(hits)
+    }
+}
+
+/// قوائم النتائج اللي انعرضت (بالذاكرة فقط)، عشان لين فشلت نتيجة ننتقل لنفس العمل في موقع ثاني.
+@MainActor enum SitePlayQueue {
+    private static var lists: [[SiteHit]] = []
+
+    /// من شاشة نتايج عمل (صف الممثلة فيديوهات مختلفة، ما ينعرض).
+    static func offer(_ q: SiteQuery, _ hits: [SiteHit]) {
+        guard !q.title.trimmingCharacters(in: .whitespaces).isEmpty, hits.count >= 2 else { return }
+        lists.removeAll { $0.first?.page == hits.first?.page }
+        lists.insert(Array(hits.prefix(60)), at: 0)
+        if lists.count > 6 { lists.removeLast(lists.count - 6) }
+    }
+
+    static func alternatives(_ page: String) -> [SiteHit] {
+        for l in lists { if let h = l.first(where: { $0.page == page }) { return SiteCapture.alternatives(h, in: l) } }
+        return []
     }
 }

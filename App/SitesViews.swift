@@ -39,7 +39,7 @@ enum SitesQuery {
         hits = nil
         perSite = [:]
         let found = await SitesNet.searchAll(q, sites: sites, deep: q.performerOnly) { [weak self] id, r in self?.perSite[id] = r }
-        if !Task.isCancelled { hits = Array(found.prefix(200)) }
+        if !Task.isCancelled { hits = Array(found.prefix(200)); SitePlayQueue.offer(q, found) }
     }
 }
 
