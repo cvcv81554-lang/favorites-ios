@@ -167,7 +167,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
         }
         if (list != null) {
             items(list, key = { it.page }) { h ->
-                HitCard(h, { nav.web(h.page, h.title) }, (if (h == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "hit:${h.page}"))
+                HitCard(h, { nav.web(h.page, h.title) }, (if (h == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "hit:${h.page}")) { nav.web(it.page, it.title) }
             }
             // Manual fallback: open each site's own search page in the browser mode.
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -191,11 +191,18 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
 internal fun stateLabel(r: SiteResult): String = com.favlib.tv.sites.Sites.stateLabel(r)
 
 @Composable
-internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier) {
+internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, onChoice: ((SiteHit) -> Unit)? = null) {
+    var showChoices by remember(h.page) { mutableStateOf(false) }
+    if (showChoices) SourcePicker(h, { showChoices = false }) { chosen ->
+        showChoices = false
+        com.favlib.tv.sites.SitePlay.select(h, chosen)
+        if (chosen.page == h.page) onClick() else onChoice?.invoke(chosen)
+    }
     val w = Dims.card16x9
     val ht = w * 0.5625f
     Card(
         onClick = onClick,
+        onLongClick = if (h.others.isNotEmpty() && onChoice != null) ({ showChoices = true }) else null,
         modifier = modifier.width(w),
         shape = CardDefaults.shape(CardShape),
         colors = CardDefaults.colors(containerColor = Fav.surface, contentColor = Fav.text, focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text),
@@ -205,7 +212,7 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier) {
         Box {
             FavImage(h.thumb, w, ht, Modifier.size(w, ht))
             Text(
-                h.site.name, style = MaterialTheme.typography.labelMedium, color = Color.White,
+                (h.site.name + if (h.others.isEmpty()) "" else " +${h.others.size}"), style = MaterialTheme.typography.labelMedium, color = Color.White,
                 modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
                     .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
             )
@@ -228,5 +235,28 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier) {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun SourcePicker(h: SiteHit, dismiss: () -> Unit, choose: (SiteHit) -> Unit) {
+    val first = remember { FocusRequester() }
+    val options = (listOf(h) + h.others).filter { it.site.id in Sites.enabled.value }
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
+        Column(Modifier.width(440.dp).background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("اختر موقع التشغيل", color = Fav.text, style = MaterialTheme.typography.titleLarge)
+            Text(h.title, maxLines = 2, color = Fav.muted)
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(6.dp)) {
+                items(options, key = { it.page }) { option ->
+                    val px = com.favlib.tv.sites.SourceChoice.pixels(option.title)
+                    val label = option.site.name + (if (px > 0) " · ${px}p" else "") + (if (option == h) " · المقترح" else "")
+                    FavButton(label, { choose(option) }, if (option == h) Modifier.focusRequester(first) else Modifier, dense = true)
+                }
+            }
+            FavButton("رجوع", dismiss, dense = true)
+        }
+        LaunchedEffect(Unit) { delay(60); first.tryFocus() }
     }
 }

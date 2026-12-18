@@ -136,6 +136,14 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     LaunchedEffect(note) { if (note.isNotEmpty()) { delay(6_000); note = "" } }
     val cur = tries[idx.coerceIn(0, tries.size - 1)]
     var lastHist by remember(page) { mutableLongStateOf(0L) }
+    var attemptStart by remember(cur.first, idx) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    var recorded by remember(cur.first, idx) { mutableStateOf(false) }
+    fun mark(ok: Boolean, height: Int = 0) {
+        if (recorded) return
+        val id = Sites.byHost(siteHost(cur.first))?.id ?: return
+        recorded = true
+        com.favlib.tv.sites.SourceChoice.record(id, ok, android.os.SystemClock.elapsedRealtime() - attemptStart, height)
+    }
     fun savePos(t: Double, d: Double) {
         if (d > 60 && t > 20) Sites.savePosition(cur.first, if (t > d - 45) 0.0 else t)
         // Site plays also go to watch history (key "site:<page>") so they show in «كمّل المشاهدة» and sync to the phone.
@@ -170,6 +178,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     }
 
     fun next(f: CaptureFail) {
+        mark(false)
         logFail(f)
         if (idx + 1 < tries.size) {
             idx++
@@ -194,6 +203,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             if (m != null) Box(Modifier.fillMaxSize()) {
                 key(m.url) {
                     SiteVideoPlayer(m, cur.first, cur.second,
+                        onStarted = { mark(true, it) },
                         onFail = { why ->
                             playerError = why
                             val rest = queue.drop(1)
@@ -216,7 +226,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                 SitePlay.alternatives(page, max = 8).filter { it.page !in tried }.map { it.page to it.title }
             }
             FailedStage(nav, cur.first, fail, tries.size, hasOther = more.isNotEmpty(),
-                onRetry = { idx = 0; skipQuick = false; queue = emptyList(); note = ""; round++; mode = SiteMode.Resolving },
+                onRetry = { attemptStart = android.os.SystemClock.elapsedRealtime(); recorded = false; idx = 0; skipQuick = false; queue = emptyList(); note = ""; round++; mode = SiteMode.Resolving },
                 onOther = {
                     more.firstOrNull()?.let { nx ->
                         tries = tries + nx; idx = tries.size - 1

@@ -430,15 +430,34 @@ object SitePlay {
     private val seen = object : LinkedHashMap<String, SiteHit>(256, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, SiteHit>?) = size > 800
     }
-    @Synchronized fun note(hits: List<SiteHit>) { for (h in hits) if (h.page.isNotEmpty()) seen[h.page] = h }
+    @Synchronized fun note(hits: List<SiteHit>) {
+        val grouped = hits.filter { it.others.isNotEmpty() }
+        SourceChoice.count(hits)
+        for (h in grouped) SourceChoice.count(h.others)
+        for (h in hits) if (h.page.isNotEmpty()) seen[h.page] = h
+    }
+
+    @Synchronized fun options(page: String): List<SiteHit> {
+        val h = seen[page] ?: hit(page) ?: return emptyList()
+        return (listOf(h) + h.others).filter { it.site.id in Sites.enabled.value }
+    }
+
+    /** Register only the explicitly chosen work, not the full performer feed. */
+    @Synchronized fun select(h: SiteHit, choice: SiteHit) {
+        val group = (listOf(h) + h.others).distinctBy { it.page }
+        seen[choice.page] = choice.copy(others = group.filter { it.page != choice.page }.map { it.copy(others = emptyList()) })
+    }
 
     /** The hit for [page] from the last result lists (for its thumbnail / title), or null. */
     @Synchronized fun hit(page: String): SiteHit? {
-        for (l in lists.asReversed()) l.firstOrNull { it.page == page }?.let { return it }
+        seen[page]?.let { return it }
+        for (l in lists) l.firstOrNull { it.page == page }?.let { return it }
         return seen[page]
     }
 
     @Synchronized fun alternatives(page: String, max: Int = Capture.MAX_TRIES - 1): List<SiteHit> {
+        val group = options(page).filter { it.page != page }
+        if (group.isNotEmpty()) return group.take(max.coerceAtLeast(0))
         for (l in lists) {
             val h = l.firstOrNull { it.page == page } ?: continue
             return Capture.alternatives(h, l.filter { it.site.id in Sites.enabled.value }, max)

@@ -80,6 +80,7 @@ internal fun SiteVideoPlayer(
     page: String,
     title: String,
     onFail: (String) -> Unit,
+    onStarted: (Int) -> Unit,
     onPosition: (t: Double, dur: Double) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -101,6 +102,7 @@ internal fun SiteVideoPlayer(
 
     DisposableEffect(player) {
         var started = false
+        var counted = false
         val l = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 val status = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
@@ -113,12 +115,21 @@ internal fun SiteVideoPlayer(
                     ready = true
                     val d = player.duration
                     // a captured link that is a short clip is an ad / preview, not the video
-                    if (media.web && d != C.TIME_UNSET && d in 1L..45_000L) { fail("short"); return }
+                    val expected = com.favlib.tv.sites.SitePlay.hit(page)?.durSec ?: 0
+                    if (media.web && d != C.TIME_UNSET && d in 1L..45_000L && expected !in 1..45) {
+                        fail("preview"); return
+                    }
                     val at = Sites.position(page)
                     if (at > 30 && (d == C.TIME_UNSET || at * 1000 < d - 60_000)) player.seekTo((at * 1000).toLong())
                 }
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { paused = !isPlaying && !player.playWhenReady }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                paused = !isPlaying && !player.playWhenReady
+                if (isPlaying && ready && !failed && !counted) {
+                    counted = true
+                    onStarted(player.videoSize.height)
+                }
+            }
         }
         player.addListener(l)
         player.prepare()
