@@ -63,9 +63,14 @@ fun manualSiteAllowed(q: String, performers: List<Performer>, today: java.time.L
  * confirmed adult (the result is left out). Results naming nobody of the library are kept with no names.
  */
 fun manualHitPerformers(title: String, cast: List<String>, library: List<Performer>, matcher: PerformerMatcher, today: java.time.LocalDate = java.time.LocalDate.now()): List<String>? {
-    val ids = siteHitPerformers(title, cast, library, matcher, fallbackAll = false) ?: return emptyList()
     val byId = library.associateBy { it.id }
-    if (ids.any { id -> byId[id]?.let { isMinorBirth(it.birth, today) } != false }) return null
+    fun notAdult(id: String) = byId[id]?.let { isMinorBirth(it.birth, today) } != false
+    // 18+ first, over the cast AND the title: the names below come from the cast alone when it names someone,
+    // so a title naming a performer who is not a confirmed adult would slip through
+    val cleanCast = cast.map { it.trim() }.filter { it.isNotEmpty() }
+    if (matcher.match(title).any(::notAdult) || matcher.match("", cleanCast).any(::notAdult)) return null
+    val ids = siteHitPerformers(title, cast, library, matcher, fallbackAll = false) ?: return emptyList()
+    if (ids.any(::notAdult)) return null
     return ids
 }
 

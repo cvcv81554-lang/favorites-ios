@@ -157,6 +157,9 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
                     // the page's own server moved it (3xx): a filter page = blocked; another domain = a mirror / geo site.
                     // (Ad jumps are script navigations, not server redirects — those stay blocked below.)
                     if (Capture.looksLikeBlockHost(host)) { blockRedirect = true; return true }
+                    // only while the page itself is loading: once it is up, a hop to another domain is an ad click-out
+                    // (/out?… → 302 → ad server), whose video must never be taken for the work
+                    if (committed()) return true
                     synchronized(allowed) { allowed.add(d) }
                     moved = d
                     return false

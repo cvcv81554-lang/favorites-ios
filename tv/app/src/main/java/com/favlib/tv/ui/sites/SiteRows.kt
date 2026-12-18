@@ -138,6 +138,14 @@ object SiteFeed {
             if (fresh > 0) onUpdate?.invoke(assemble())
         }
         val now = System.currentTimeMillis()
+        // everything already cached (Back, another row of the same performer): no waiting for a turn behind the
+        // searches that are running (the «من المواقع» tab can keep both turns busy for minutes)
+        val allCached = withContext(Dispatchers.Default) {
+            var ok = true
+            for (n in names) for (def in pool) if (!cachedPass(perf, def, n, deep && wide, now) { add(it) }) ok = false
+            ok
+        }
+        if (allCached) return assemble().also { SitePlay.note(it) }
         try {
             running.withPermit {
                 coroutineScope {
@@ -152,6 +160,27 @@ object SiteFeed {
             save(perf)   // what arrived is kept even when the screen was left
         }
         return assemble().also { SitePlay.note(it) }
+    }
+
+    /**
+     * [pass] from the cache only: adds what is there and says whether nothing more would be asked. A site that failed
+     * recently counts as done ([Sites.guarded] would skip it anyway).
+     */
+    private fun cachedPass(perf: Perf, def: SiteDef, n: String, deep: Boolean, now: Long, add: (Slice?) -> Unit): Boolean {
+        val skip = Sites.recentlyFailed(def.id)
+        val steps = Sites.steps(def)
+        val first = perf.get(sliceKey(def, steps[0], n), now) ?: return skip
+        add(first)
+        if (steps[0] == 0 && steps.size > 1 && first.raw < 8) add(perf.get(sliceKey(def, 1, n), now) ?: return skip)
+        if (!deep) return true
+        var prev: Slice? = null
+        for (st in steps) {
+            if (st >= 2 && (prev == null || prev.raw < FULL_PAGE)) break
+            val sl = perf.get(sliceKey(def, st, n), now) ?: return skip
+            add(sl)
+            if (st >= 1) prev = sl
+        }
+        return true
     }
 
     /** One name on one site: the first pass, then (deep) the following result pages while they come back full. */
@@ -220,6 +249,8 @@ object SiteFeed {
     private fun chit(h: SiteHit, score: Double) = CHit(h.site.id, h.title, h.page, h.thumb, h.durSec, h.names, score)
 
     private fun toHit(c: CHit): SiteHit? {
+        // the disk cache outlives rule updates: the house rule is checked again on the way out
+        if (Match.isExcluded(c.t)) return null
         val def = Sites.all.firstOrNull { it.id == c.s } ?: return null
         return SiteHit(def, c.t, c.p, c.th, c.d, c.n, c.sc)
     }

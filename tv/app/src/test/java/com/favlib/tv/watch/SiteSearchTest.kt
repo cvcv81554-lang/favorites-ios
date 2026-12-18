@@ -62,6 +62,8 @@ class ManualSiteSearchTest {
         assertEquals(listOf("mira"), manualHitPerformers("Mira Delacroix at the beach", emptyList(), lib, m))
         // a result naming a performer without a confirmed adult birth date is left out
         assertNull(manualHitPerformers("Lumi Vantar at the beach", emptyList(), lib, m))
+        // … also when the cast names only an adult and the title names her
+        assertNull(manualHitPerformers("Mira Delacroix and Lumi Vantar", listOf("Mira Delacroix"), lib, m))
     }
 
     @Test

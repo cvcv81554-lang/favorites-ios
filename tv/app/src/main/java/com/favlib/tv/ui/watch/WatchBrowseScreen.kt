@@ -126,7 +126,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -481,7 +483,7 @@ private class BrowseData(
     }
 
     /** Every library performer in a site video (site cast list + title, whole names; one-word aliases only when forced). */
-    private val siteMatcher by lazy { com.favlib.tv.watch.PerformerMatcher(lib.performers, strictAliases = true) }
+    private val siteMatcher by lazy { SiteMatcherMemo.of(lib.performers) }
 
     /**
      * A site result found for [pid]: dropped when she isn't really in it (or a minor of the library is); otherwise it
@@ -851,6 +853,18 @@ private class HeldKeyThrottle(private val minMs: Long = 90L) {
     }
 }
 
+/**
+ * The site-card matcher for one library (built once per library, not on every rebuild: site results stream in and
+ * the tab is rebuilt ~1.5×/s while they do; the matcher is read-only once built).
+ */
+private object SiteMatcherMemo {
+    @Volatile private var last: Pair<List<Performer>, com.favlib.tv.watch.PerformerMatcher>? = null
+    fun of(ps: List<Performer>): com.favlib.tv.watch.PerformerMatcher {
+        last?.let { if (it.first === ps) return it.second }
+        return com.favlib.tv.watch.PerformerMatcher(ps, strictAliases = true).also { last = ps to it }
+    }
+}
+
 /** A tab's entries, tagged with the tab they were built for (identity equality on purpose: cheap keys). */
 private class TabEntries(val tab: BrowseTab?, val list: List<BrowseEntry>)
 
@@ -874,6 +888,8 @@ private class PanelFacets(
 private object BrowseFetch {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val siteTurn = Mutex()
+    /** First passes: two performers at a time, in the order asked (like [com.favlib.tv.ui.sites.SiteFeed]). */
+    private val siteFirst = Semaphore(2)
     private const val TTL_MS = 30 * 60_000L
     private const val MAX_PERFORMERS = 16
 
@@ -902,22 +918,29 @@ private object BrowseFetch {
             val tag = (if (sitesTab) "w:" else "s:") + pid
             // results stream in as each site answers (SiteFeed runs at most 2 performers at once); the screen is
             // updated at most ~1.5 times a second; «done» only when the search really finished
+            // first pages already in (an earlier visit), their following pages not yet (that pass was skipped)
+            if (sitesTab && pid in wide && pid !in deep) deepPass(p)
             if (needsSites(pid, sitesTab) && pid in wanted && inFlight.add(tag)) scope.launch {
                 var complete = false
                 try {
-                    var last: List<SiteHit>? = null
-                    var pushed = 0L
-                    try {
-                        com.favlib.tv.ui.sites.SiteFeed.stream(p.name, wide = sitesTab, limit = if (sitesTab) Int.MAX_VALUE else 20, aliases = p.aliases)
-                            .collect { l ->
-                                last = l
-                                val now = SystemClock.elapsedRealtime()
-                                if (now - pushed >= 700) { pushed = now; publish(pid, l, sitesTab) }
-                            }
-                        complete = true
-                    } catch (e: CancellationException) { throw e } catch (e: Exception) { }
-                    last?.let { publish(pid, it, sitesTab) }
-                    if (complete && sitesTab) wide.add(pid)
+                    // her turn: skipped when the screen no longer wants her (another tab's performers / screen left);
+                    // not marked done, so she is searched when asked again
+                    siteFirst.withPermit {
+                        if (pid !in wanted) return@withPermit
+                        var last: List<SiteHit>? = null
+                        var pushed = 0L
+                        try {
+                            com.favlib.tv.ui.sites.SiteFeed.stream(p.name, wide = sitesTab, limit = if (sitesTab) Int.MAX_VALUE else 20, aliases = p.aliases)
+                                .collect { l ->
+                                    last = l
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (now - pushed >= 700) { pushed = now; publish(pid, l, sitesTab) }
+                                }
+                            complete = true
+                        } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+                        last?.let { publish(pid, it, sitesTab) }
+                        if (complete && sitesTab) wide.add(pid)
+                    }
                 } finally { inFlight.remove(tag) }
                 if (complete && sitesTab) deepPass(p)
             }
