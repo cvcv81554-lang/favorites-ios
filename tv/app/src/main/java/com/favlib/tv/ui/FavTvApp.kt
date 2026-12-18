@@ -101,7 +101,6 @@ import com.favlib.tv.ui.screens.WelcomeScreen
 import com.favlib.tv.ui.screens.WorkScreen
 import com.favlib.tv.ui.screens.WorksScreen
 import com.favlib.tv.ui.theme.Fav
-import com.favlib.tv.ui.watch.WatchHomeScreen
 import com.favlib.tv.ui.watch.WatchItemScreen
 import com.favlib.tv.ui.watch.WatchSearchScreen
 import kotlinx.coroutines.flow.first
@@ -315,7 +314,7 @@ private fun MainShell() {
                 "${Routes.WORKS}?tab={tab}",
                 arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = -1 }),
             ) { e -> WorksScreen(nav, e.arguments?.getInt("tab") ?: -1) }
-            composable(Routes.WATCH) { WatchHomeScreen(nav) }
+            composable(Routes.WATCH) { com.favlib.tv.ui.watch.WatchBrowseScreen(nav) }
             composable(
                 "${Routes.CLIPS}?start={start}",
                 arguments = listOf(navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null }),

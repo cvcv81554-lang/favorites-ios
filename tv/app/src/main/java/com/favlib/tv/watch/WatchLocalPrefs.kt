@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.asStateFlow
 object WatchLocalPrefs {
     private const val FILE = "watch_local"
     private const val K_TRAILER = "trailer_hero"
+    private const val K_ASK = "ask_source"
+    private const val K_VIEWS = "browse_views"
+    private const val K_TAB = "browse_tab"
 
     @Volatile private var sp: SharedPreferences? = null
     private val _trailerHero = MutableStateFlow(true)
@@ -17,12 +20,38 @@ object WatchLocalPrefs {
     /** Play the work's trailer muted behind the item page (default on). */
     val trailerHero: StateFlow<Boolean> = _trailerHero.asStateFlow()
 
+    private val _askSource = MutableStateFlow(false)
+    private val _views = MutableStateFlow<List<SavedView>>(emptyList())
+
+    /** «اسألني كل مرة»: show the source choice before playing (off = one tap plays the best source). */
+    val askSource: StateFlow<Boolean> = _askSource.asStateFlow()
+
+    /** Saved browser views (name + tab + filters), newest first. */
+    val views: StateFlow<List<SavedView>> = _views.asStateFlow()
+
     fun attach(ctx: Context) {
         if (sp != null) return
         val p = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         sp = p
         _trailerHero.value = p.getBoolean(K_TRAILER, true)
+        _askSource.value = p.getBoolean(K_ASK, false)
+        _views.value = Browse.decodeViews(p.getString(K_VIEWS, null))
     }
+
+    fun setAskSource(on: Boolean) {
+        _askSource.value = on
+        sp?.edit()?.putBoolean(K_ASK, on)?.apply()
+    }
+
+    fun setViews(v: List<SavedView>) {
+        _views.value = v
+        sp?.edit()?.putString(K_VIEWS, Browse.encodeViews(v))?.apply()
+    }
+
+    /** Last browser tab (the screen opens where you left it). */
+    var lastTab: String
+        get() = sp?.getString(K_TAB, null) ?: BrowseTab.ForYou.id
+        set(v) { sp?.edit()?.putString(K_TAB, v)?.apply() }
 
     fun setTrailerHero(on: Boolean) {
         _trailerHero.value = on

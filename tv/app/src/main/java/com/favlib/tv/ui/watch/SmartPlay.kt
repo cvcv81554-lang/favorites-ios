@@ -1,0 +1,234 @@
+package com.favlib.tv.ui.watch
+
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.BookmarkRemove
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RemoveDone
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.favlib.tv.data.Graph
+import com.favlib.tv.data.WatchItem
+import com.favlib.tv.player.PlayRequest
+import com.favlib.tv.sites.SiteQuery
+import com.favlib.tv.sites.Sites
+import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.tryFocus
+import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.watch.Addons
+import com.favlib.tv.watch.Browse
+import com.favlib.tv.watch.BrowseEntry
+import com.favlib.tv.watch.WatchApi
+import com.favlib.tv.watch.WatchCache
+import com.favlib.tv.watch.WatchFeed
+import com.favlib.tv.watch.WatchLocalPrefs
+import com.favlib.tv.watch.canPlay
+import com.favlib.tv.watch.isMinorBirth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * One-tap play: a link that works (Real-Debrid / add-on stream) first, else the best site match when it is a
+ * strong one, else the site results to choose from. «اسألني كل مرة» (off by default) brings back the old question.
+ */
+class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, private val ctx: Context) {
+    /** Entry id being resolved (its card shows a spinner). */
+    var busy by mutableStateOf<String?>(null)
+        private set
+    var ask by mutableStateOf<BrowseEntry?>(null)
+    var menu by mutableStateOf<BrowseEntry?>(null)
+
+    fun play(e: BrowseEntry) {
+        if (WatchLocalPrefs.askSource.value) { ask = e; return }
+        auto(e)
+    }
+
+    private fun toast(t: String) = Toast.makeText(ctx.applicationContext, t, Toast.LENGTH_SHORT).show()
+
+    /** The add-on item for an entry: known, or searched for its library work (≤ 8 s). */
+    private suspend fun item(e: BrowseEntry): WatchItem? {
+        e.itemKey?.let { k -> WatchCache.get(k)?.let { return it } }
+        val wk = e.workKey ?: return null
+        if (Addons.enabled().isEmpty()) return null
+        val w = runCatching { Graph.library.work(wk) }.getOrNull() ?: return null
+        return runCatching { withTimeoutOrNull(8_000) { WatchApi.findForWork(w) } }.getOrNull()
+    }
+
+    private suspend fun hasStream(item: WatchItem): Boolean {
+        if (WatchFeed.cachedStreams(item.key)?.any { canPlay(it) } == true) return true
+        return runCatching {
+            withTimeoutOrNull(12_000) { WatchFeed.streams(item).first { l -> l.any { canPlay(it) } } } != null
+        }.getOrDefault(false)
+    }
+
+    /** Site query for an entry; null when a performer is not a confirmed adult (no site search then). */
+    fun siteQuery(e: BrowseEntry): SiteQuery? {
+        val ps = e.performerIds.map { id -> runCatching { Graph.library.performer(id) }.getOrNull() }
+        if (ps.isEmpty() || ps.any { it == null || isMinorBirth(it.birth) }) return null
+        val w = e.workKey?.let { k -> runCatching { Graph.library.work(k) }.getOrNull() }
+        return com.favlib.tv.ui.sites.siteQueryFor(e.title.ifBlank { w?.t.orEmpty() }, ps.mapNotNull { it?.name }, e.studio.ifBlank { w?.s.orEmpty() }, w?.du ?: (e.durSec / 60))
+    }
+
+    fun auto(e: BrowseEntry) {
+        if (busy != null) return
+        val direct = e.page
+        if (e.itemKey == null && e.workKey == null && direct != null) { nav.web(direct, e.title); return }
+        busy = e.id
+        scope.launch {
+            try {
+                val found = item(e)
+                if (found != null && hasStream(found)) {
+                    WatchCache.put(found)
+                    nav.play(PlayRequest(itemKey = found.key))
+                    return@launch
+                }
+                val page = e.page
+                if (page != null) { nav.web(page, e.title); return@launch }
+                val q = siteQuery(e)
+                if (q == null) { openPage(e, found); return@launch }
+                val hits = runCatching { withTimeoutOrNull(22_000) { Sites.searchAll(q) } }.getOrNull().orEmpty()
+                val best = hits.firstOrNull()
+                when (Browse.pick(false, best?.score)) {
+                    Browse.Pick.SITE -> nav.web(best!!.page, best.title)
+                    else -> { toast("ما لقيت رابط أكيد — اختر من المواقع"); nav.sites(q) }
+                }
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    /** «من ريل ديبريد والإضافات»: the item page with every link. */
+    fun addons(e: BrowseEntry) {
+        if (busy != null) return
+        busy = e.id
+        scope.launch {
+            try {
+                val found = item(e)
+                if (found != null) { WatchCache.put(found); nav.watchItem(found.key) } else { toast("ما لقيته في إضافاتك"); openPage(e, null) }
+            } finally { busy = null }
+        }
+    }
+
+    fun sites(e: BrowseEntry) {
+        val page = e.page
+        if (page != null) { nav.web(page, e.title); return }
+        val q = siteQuery(e)
+        if (q != null) nav.sites(q) else toast("ما أدوّر في المواقع لعمل ممثلاته مو مؤكد عمرهن")
+    }
+
+    fun openPage(e: BrowseEntry, found: WatchItem?) {
+        val wk = e.workKey
+        val ik = e.itemKey
+        val page = e.page
+        when {
+            wk != null -> nav.work(wk)
+            found != null -> { WatchCache.put(found); nav.watchItem(found.key) }
+            ik != null && WatchCache.get(ik) != null -> nav.watchItem(ik)
+            page != null -> nav.web(page, e.title)
+        }
+    }
+
+    fun toggleQueue(e: BrowseEntry) {
+        val wk = e.workKey
+        val item = e.itemKey?.let { WatchCache.get(it) }
+        when {
+            item != null -> Graph.watch.toggleQueue(item)
+            wk != null -> Graph.library.setWorkQueued(wk, !e.queued)
+            else -> toast("نتايج المواقع ما تنضاف للقائمة")
+        }
+    }
+
+    fun toggleSeen(e: BrowseEntry) {
+        val wk = e.workKey
+        val item = e.itemKey?.let { WatchCache.get(it) }
+        when {
+            wk != null -> Graph.library.setWorkSeen(wk, !e.seen)
+            item != null -> Graph.watch.markDone(item, !e.seen)
+            else -> toast("نتايج المواقع ما تتعلّم")
+        }
+    }
+}
+
+@Composable
+fun rememberSmartPlay(nav: AppNav): SmartPlay {
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    return remember(nav) { SmartPlay(nav, scope, ctx) }
+}
+
+/** The question («اسألني كل مرة») and the per-card menu (long-press / menu key). */
+@Composable
+fun SmartPlayDialogs(sp: SmartPlay, inQueue: (BrowseEntry) -> Boolean) {
+    sp.ask?.let { e ->
+        com.favlib.tv.ui.sites.SourceChoiceDialog(
+            title = e.title,
+            onRd = { sp.ask = null; sp.auto(e.copy(page = null)) },
+            onSites = { sp.ask = null; sp.sites(e) },
+            onDismiss = { sp.ask = null },
+        )
+    }
+    sp.menu?.let { e -> EntryMenu(e, sp, inQueue(e)) }
+}
+
+@Composable
+private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
+    val first = remember { FocusRequester() }
+    fun close() { sp.menu = null }
+    Dialog(onDismissRequest = { close() }) {
+        Column(
+            Modifier.width(520.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(e.title.ifBlank { "بدون عنوان" }, style = MaterialTheme.typography.titleLarge, color = Fav.text, maxLines = 2)
+            Spacer(Modifier.height(4.dp))
+            val w = Modifier.width(440.dp)
+            FavButton("شغّل أفضل مصدر", { close(); sp.auto(e) }, w.focusRequester(first), icon = Icons.Filled.PlayArrow, primary = true)
+            if (e.page == null || e.workKey != null || e.itemKey != null) {
+                FavButton("من ريل ديبريد والإضافات", { close(); sp.addons(e) }, w, icon = Icons.Filled.Bolt, sub = "كل الروابط واختر بنفسك")
+            }
+            FavButton("من المواقع", { close(); sp.sites(e) }, w, icon = Icons.Filled.Language, sub = if (e.page != null) "افتح الصفحة" else "النتايج الأقرب أول")
+            if (e.page == null) {
+                FavButton(if (queued) "شيله من «للمشاهدة»" else "أضفه لـ«للمشاهدة»", { close(); sp.toggleQueue(e) }, w,
+                    icon = if (queued) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd)
+                FavButton(if (e.seen) "ما شفته" else "علّمه شفته", { close(); sp.toggleSeen(e) }, w,
+                    icon = if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle)
+            }
+            FavButton("صفحة العمل", { close(); sp.openPage(e, null) }, w, icon = Icons.Filled.Info)
+        }
+    }
+    LaunchedEffect(Unit) { delay(60); first.tryFocus() }
+}

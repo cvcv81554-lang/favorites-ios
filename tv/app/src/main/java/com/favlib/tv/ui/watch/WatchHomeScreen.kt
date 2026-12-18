@@ -316,7 +316,7 @@ private fun InfoLine(t: String) {
 
 /** Compact call to action above the library rows when no add-on is set up yet. */
 @Composable
-private fun NoAddons(nav: AppNav, focus: FocusRequester) {
+internal fun NoAddons(nav: AppNav, focus: FocusRequester) {
     Row(
         Modifier
             .padding(horizontal = Dims.padH)
