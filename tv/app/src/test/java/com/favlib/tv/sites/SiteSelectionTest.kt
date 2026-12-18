@@ -11,18 +11,24 @@ class SiteSelectionTest {
         assertFalse("xvideos" in old)
         assertTrue("eporner" in old)
         assertTrue(old.intersect(Sites.optional).isEmpty())
-        val selected = setOf("nuvid", "archive")
-        assertEquals(selected, Sites.selection(selected + "gone", setOf("archive")))
+        val selected = setOf("nuvid", "goodporn")
+        assertEquals(selected, Sites.selection(selected + setOf("archive", "dailymotion"), setOf("goodporn")))
         assertTrue(Sites.selection(emptySet(), emptySet()).isEmpty())
         assertEquals(Sites.all.size, Sites.all.distinctBy { it.id }.size)
     }
 
-    @Test fun publicCatalogsRejectInvalidIdsAndDuplicateRows() {
-        val dm = Sites.parseExtra(site("dailymotion"), """{"list":[{"id":"abc","title":"Interview","duration":65},{"id":"abc","title":"Other"},{"id":"../bad","title":"Skip"}]}""").single()
-        assertEquals(65, dm.durSec)
-        assertEquals("https://www.dailymotion.com/video/abc", dm.page)
-        val ia = Sites.parseExtra(site("archive"), """{"response":{"docs":[{"identifier":"demo_01","title":"Interview"}]}}""").single()
-        assertEquals("https://archive.org/details/demo_01", ia.page)
+    @Test fun replacementSitesStayOptInAndParseOnlyTheirOwnLinks() {
+        assertEquals(setOf("youjizz", "nuvid", "goodporn", "pornhits"), Sites.optional)
+        assertTrue(Sites.selection(setOf("dailymotion", "archive"), emptySet()).isEmpty())
+        for (id in listOf("goodporn", "pornhits")) {
+            val d = site(id)
+            assertEquals(d.base + "/search/example-artist/", d.browseUrl("example artist"))
+            assertEquals(d.base + "/search/?q=example+artist", Sites.fill(d.alt.single(), "example artist", 1))
+            val html = """<a href="/videos/345/studio-demo/">Demo</a>
+                <a href="/videos/345/studio-demo/">Duplicate</a>
+                <a href="https://foreign.example/videos/123/other-demo/">Ad</a>"""
+            assertEquals(d.base + "/videos/345/studio-demo/", Sites.parseHtml(d, html).single().page)
+        }
     }
 
     @Test fun publicSearchCards() {

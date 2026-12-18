@@ -122,7 +122,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                             else -> "${s.name} · " + stateLabel(r)
                         }
                         FavChip(
-                            label, selected = on, onClick = { Sites.setEnabled(s.id, !on) },
+                            if (s.id in Sites.optional) "$label · تجريبي" else label, selected = on, onClick = { Sites.setEnabled(s.id, !on) },
                             modifier = (if (s == Sites.all.first()) Modifier.focusRequester(chipsFocus) else Modifier).focusKey(mem, "site:${s.id}"),
                             icon = if (s.official) Icons.Filled.Verified else null,
                         )

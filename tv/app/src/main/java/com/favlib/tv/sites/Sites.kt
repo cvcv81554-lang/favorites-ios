@@ -43,7 +43,7 @@ import javax.net.ssl.SSLException
  * from the markup between one link and the next). Playback: a direct mp4/HLS link read from the video's
  * page ([Extract]) plays in the app's own player; otherwise the site's page plays in the web player.
  */
-enum class SiteKind { EPORNER_API, PORNHUB_API, REDTUBE_API, DAILYMOTION, ARCHIVE, HTML }
+enum class SiteKind { EPORNER_API, PORNHUB_API, REDTUBE_API, HTML }
 
 /** How the video's own page is read for a direct media link (see [Extract]). */
 enum class SiteMediaKind { EPORNER, PH_NETWORK, XVIDEOS, SPANKBANG, XHAMSTER, KVS, FOURTUBE, IFRAME, GENERIC }
@@ -200,12 +200,12 @@ object Sites {
                 "https://www.pornhat.com/search/{qd}/?mode=async&function=get_block&block_id=list_videos_videos_list_search_result&q={q}&from_videos=1",
                 "https://www.pornhat.com/?q={q}&from_videos=1",
             )),
-        SiteDef("dailymotion", "Dailymotion", SiteKind.DAILYMOTION,
-            "https://api.dailymotion.com/videos?search={q}&fields=id,title,duration,thumbnail_360_url&limit=25&page={p}",
-            official = true, browse = "https://www.dailymotion.com/search/{q}/videos", domains = listOf("dailymotion.com")),
-        SiteDef("archive", "Internet Archive", SiteKind.ARCHIVE,
-            "https://archive.org/advancedsearch.php?q=mediatype%3Amovies%20AND%20title%3A%22{q}%22&fl%5B%5D=identifier&fl%5B%5D=title&rows=25&page={p}&output=json",
-            official = true, browse = "https://archive.org/search?query={q}&and%5B%5D=mediatype%3Amovies", domains = listOf("archive.org")),
+        SiteDef("goodporn", "GoodPorn", SiteKind.HTML, "https://goodporn.to/search/{qd}/",
+            link = KVS_LINK, base = "https://goodporn.to", media = SiteMediaKind.KVS,
+            domains = listOf("goodporn.to"), alt = listOf("https://goodporn.to/search/?q={q}")),
+        SiteDef("pornhits", "PornHits", SiteKind.HTML, "https://www.pornhits.com/search/{qd}/",
+            link = KVS_LINK, base = "https://www.pornhits.com", media = SiteMediaKind.KVS,
+            domains = listOf("pornhits.com"), alt = listOf("https://www.pornhits.com/search/?q={q}")),
         SiteDef("youjizz", "YouJizz", SiteKind.HTML, "https://www.youjizz.com/search/{qd}-{p}.html",
             link = """href="((?:https?://(?:www\.)?youjizz\.com)?/videos/[^"/?#]*-[0-9]+\.html)"""",
             base = "https://www.youjizz.com", domains = listOf("youjizz.com")),
@@ -215,8 +215,7 @@ object Sites {
             alt = listOf("https://www.nuvid.com/search?keyword={q}")),
     )
 
-    val optional = setOf("dailymotion", "archive", "youjizz", "nuvid")
-    val experimental = setOf("youjizz", "nuvid")
+    val optional = setOf("goodporn", "pornhits", "youjizz", "nuvid")
     private val ids = all.map { it.id }.toSet()
     internal fun selection(saved: Set<String>?, off: Set<String>): Set<String> =
         saved?.intersect(ids) ?: (ids - optional - off)
@@ -633,7 +632,7 @@ object Sites {
         checkCode(res)
         if (res.code !in 200..299) throw IOException("HTTP ${res.code}")
         val body = res.body
-        if (def.official && def.kind !in setOf(SiteKind.DAILYMOTION, SiteKind.ARCHIVE) && json(body).obj()?.get("videos") == null) {
+        if (def.official && json(body).obj()?.get("videos") == null) {
             // the APIs answer "no videos" with an error object; anything else is not the API
             if (body.contains("\"code\"") || body.contains("No Videos", ignoreCase = true) || body.contains("\"count\"")) return emptyList()
             throw IOException("Invalid video response")
@@ -642,7 +641,6 @@ object Sites {
             SiteKind.EPORNER_API -> parseEporner(def, body)
             SiteKind.PORNHUB_API -> parsePornhub(def, body)
             SiteKind.REDTUBE_API -> parseRedtube(def, body)
-            SiteKind.DAILYMOTION, SiteKind.ARCHIVE -> parseExtra(def, body)
             SiteKind.HTML -> parsePage(def, body, res.url)
         }
     }
@@ -723,24 +721,6 @@ object Sites {
     internal fun JsonElement?.obj(): JsonObject? = this as? JsonObject
     internal fun JsonObject.str(k: String): String = (this[k] as? JsonPrimitive)?.contentOrNull ?: ""
     internal fun JsonObject.arr(k: String): JsonArray? = this[k] as? JsonArray
-
-    internal fun parseExtra(def: SiteDef, body: String): List<SiteHit> {
-        val root = json(body).obj() ?: throw IOException("Invalid catalog")
-        val dm = def.kind == SiteKind.DAILYMOTION
-        val rows = (if (dm) root.arr("list") else root["response"].obj()?.arr("docs"))
-            ?: throw IOException("Missing results")
-        val valid = Regex("[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,159}")
-        return rows.mapNotNull { row ->
-            val v = row.obj() ?: return@mapNotNull null
-            val id = v.str(if (dm) "id" else "identifier")
-            val title = v.str("title").trim()
-            if (!valid.matches(id) || title.isBlank() || Match.isExcluded(title)) return@mapNotNull null
-            if (dm) SiteHit(def, title, "https://www.dailymotion.com/video/$id",
-                v.str("thumbnail_360_url").takeIf { it.startsWith("https://") }.orEmpty(),
-                v.str("duration").toIntOrNull() ?: 0)
-            else SiteHit(def, title, "https://archive.org/details/$id", "https://archive.org/services/img/$id")
-        }.distinctBy { it.page }
-    }
 
     internal fun parseEporner(def: SiteDef, body: String): List<SiteHit> {
         val vids = json(body).obj()?.arr("videos") ?: return emptyList()

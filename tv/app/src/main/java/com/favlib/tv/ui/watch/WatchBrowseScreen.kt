@@ -1121,11 +1121,7 @@ private fun SiteManager(enabled: Set<String>, close: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(Sites.all, key = { it.id }) { site ->
                     val on = site.id in draft
-                    val hint = when (site.id) {
-                        in Sites.experimental -> " · تجريبي"
-                        in Sites.optional -> " · مقابلات وأرشيف"
-                        else -> ""
-                    }
+                    val hint = if (site.id in Sites.optional) " · تجريبي" else ""
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         FavChip(site.name + hint, on, { draft = if (on) draft - site.id else draft + site.id },
                             modifier = if (site == Sites.all.first()) Modifier.focusRequester(first) else Modifier,
