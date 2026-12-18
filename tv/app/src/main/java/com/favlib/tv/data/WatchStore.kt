@@ -71,7 +71,8 @@ class WatchStore(
     override fun saveProgress(p: WatchProgress) {
         if (p.item.key.isEmpty()) return
         synchronized(lock) {
-            _history.value = _history.value + (p.item.key to p.copy(updated = nowSeconds()))
+            // capped here too (like the merge): a TV that never syncs must not grow history.json without end
+            _history.value = Merge.capHistory(_history.value + (p.item.key to p.copy(updated = nowSeconds())))
         }
         historySaver.schedule()
         val key = p.item.key
@@ -91,7 +92,7 @@ class WatchStore(
             val old = _history.value[item.key]
             val next = old?.copy(item = item, done = done, updated = nowSeconds())
                 ?: WatchProgress(item = item, done = done, updated = nowSeconds())
-            _history.value = _history.value + (item.key to next)
+            _history.value = Merge.capHistory(_history.value + (item.key to next))
         }
         historySaver.schedule()
         progressThrottle.reset(item.key)

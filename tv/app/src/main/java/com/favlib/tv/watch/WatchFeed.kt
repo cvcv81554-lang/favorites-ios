@@ -317,7 +317,7 @@ object WatchFeed {
         val enabled = Addons.enabled()
         val term = norm(q)
         if (term.isEmpty()) return@withContext emptyList()
-        val k = term + "|" + enabled.map { it.url }.hashCode()
+        val k = searchKey(term, enabled)
         searches[k]?.let { if (now() - it.first < SEARCH_TTL) { onPartial?.invoke(it.second); return@withContext it.second } }
         if (enabled.isEmpty()) return@withContext emptyList()
         Addons.refresh(enabled)
@@ -343,11 +343,21 @@ object WatchFeed {
         }
         for (r in res) AddonHealth.record(r.addon, r.ok, r.ms)
         val all = dedupMetas(res.flatMap { it.metas })
-        if (all.isNotEmpty()) {
+        // an empty answer from add-ons that did answer is cached too (no new search on every visit); a dead network is not
+        if (all.isNotEmpty() || res.any { it.ok }) {
             prune(searches, SEARCH_TTL, MAX_SEARCHES)
             searches[k] = Pair(now(), all)
         }
         all
+    }
+
+    private fun searchKey(term: String, enabled: List<com.favlib.tv.data.AddonEntry>): String =
+        term + "|" + enabled.map { it.url }.hashCode()
+
+    /** At least one of [queries] got a real answer (cached, maybe empty) from the add-ons. */
+    private fun answered(queries: List<String>): Boolean {
+        val enabled = Addons.enabled()
+        return queries.any { q -> norm(q).let { t -> t.isNotEmpty() && searches.containsKey(searchKey(t, enabled)) } }
     }
 
     class SearchResult(
@@ -395,9 +405,10 @@ object WatchFeed {
         if (Addons.enabled().isEmpty()) return@withContext emptyList()
         val hit = perfMetas[performerId]
         val found: List<AddonMeta> = if (hit != null && now() - hit.first < FEED_TTL) hit.second else {
+            val queries = watchPerformerQueries(p.name, p.aliases)
             val l = searchGate.withPermit {
                 val acc = ArrayList<AddonMeta>()
-                for (q in watchPerformerQueries(p.name, p.aliases)) acc.addAll(searchMetas(q))
+                for (q in queries) acc.addAll(searchMetas(q))
                 // results that name nobody: ask the add-on for their cast (more exact than the title)
                 val m = snapshot().matcher
                 val unknown = acc.filter { it.cast.isEmpty() && m.match(it.name, emptyList()).isEmpty() }
@@ -407,7 +418,8 @@ object WatchFeed {
                 }
             }
             // an empty answer is cached too (no re-search on every visit), but not one from a dead network
-            if (l.isNotEmpty() || searches.containsKey(norm(p.name))) {
+            // (the old check looked for a search key without its add-on suffix, so empty answers were never kept)
+            if (l.isNotEmpty() || answered(queries)) {
                 prune(perfMetas, FEED_TTL, MAX_PERFORMERS)
                 perfMetas[performerId] = Pair(now(), l)
             }
@@ -458,11 +470,29 @@ object WatchFeed {
         }
     }
 
+    /** Ordered copies of cached lists (the browse grid asks for every card on each rebuild): raw list → order, ~3 s. */
+    private class Ordered(val raw: List<AddonStream>, val at: Long, val list: List<AddonStream>)
+    private val orderedMemo = ConcurrentHashMap<String, Ordered>()
+
     /** Streams cached for this item (ordered), or null. */
     fun cachedStreams(key: String): List<AddonStream>? {
         val hit = streamCache[key] ?: return null
+        val t = now()
+        if (t - hit.first >= STREAM_TTL) return null
+        val m = orderedMemo[key]
+        if (m != null && m.raw === hit.second && t - m.at < 3_000L) return m.list
+        val l = orderStreams(hit.second)
+        if (orderedMemo.size > 2 * MAX_STREAMS) orderedMemo.clear()
+        orderedMemo[key] = Ordered(hit.second, t, l)
+        return l
+    }
+
+    /** (any playable link, any link ready on the debrid) for a cached list, without ordering it; null = nothing cached. */
+    fun cachedStreamFlags(key: String): Pair<Boolean, Boolean>? {
+        val hit = streamCache[key] ?: return null
         if (now() - hit.first >= STREAM_TTL) return null
-        return orderStreams(hit.second)
+        val ok = hit.second.filter { canPlay(it) }
+        return Pair(ok.isNotEmpty(), ok.any { it.cached })
     }
 
     /**
@@ -500,6 +530,7 @@ object WatchFeed {
                             for (s in r) if (seen.add(s.url.ifEmpty { s.id })) all.add(s)
                             val partial = ArrayList(all)
                             // partial lists stay valid ~90 s (the player opens right after the item screen closes)
+                            if (!streamCache.containsKey(item.key)) prune(streamCache, STREAM_TTL, MAX_STREAMS)
                             partialStreams.add(item.key)
                             streamCache[item.key] = Pair(now() - STREAM_TTL + PARTIAL_TTL, partial)
                             send(orderStreams(partial))

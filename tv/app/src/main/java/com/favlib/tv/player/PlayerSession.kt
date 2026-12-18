@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
@@ -45,8 +44,12 @@ import com.favlib.tv.watch.fmtBytes
 import com.favlib.tv.watch.qualityLabel
 import com.favlib.tv.watch.rdJobKey
 import com.favlib.tv.watch.resLabel
+import com.favlib.tv.data.FavLog
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
@@ -74,10 +77,11 @@ internal object PlayerFactory {
         val renderers = DefaultRenderersFactory(ctx)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-        // bigger buffer + 8 s refill after a stall (fewer stop-start cycles on slow Real-Debrid links); still bounded for a ~2 GB TV
+        // bigger buffer + 8 s refill after a stall (fewer stop-start cycles on slow Real-Debrid links); the bytes follow
+        // the app heap (the buffer lives there): 96 MB on a 192 MB heap was an OutOfMemoryError while playing
         val load = DefaultLoadControl.Builder()
             .setBufferDurationsMs(30_000, 90_000, 3_000, 8_000)
-            .setTargetBufferBytes(96 * 1024 * 1024)
+            .setTargetBufferBytes(bufferTargetBytes(Runtime.getRuntime().maxMemory()))
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         return ExoPlayer.Builder(ctx, renderers)
@@ -87,13 +91,13 @@ internal object PlayerFactory {
             .build()
     }
 
-    fun source(url: String, headers: Map<String, String>): MediaSource {
+    /** [mime]: HLS / DASH from the probe (content type); else from the URL. */
+    fun source(url: String, headers: Map<String, String>, mime: String? = null): MediaSource {
         val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value ?: AddonClient.UA
         val props = headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
         val ds = OkHttpDataSource.Factory(http).setUserAgent(ua).setDefaultRequestProperties(props)
         val b = MediaItem.Builder().setUri(url)
-        val path = url.substringBefore('?').lowercase()
-        if (path.endsWith(".m3u8") || path.endsWith(".m3u")) b.setMimeType(MimeTypes.APPLICATION_M3U8)
+        (mime ?: streamMime(url))?.let { b.setMimeType(it) }
         return DefaultMediaSourceFactory(ds).createMediaSource(b.build())
     }
 }
@@ -129,11 +133,28 @@ internal class TrackOpt(val group: TrackGroup, val index: Int, val label: String
  * All on the main thread; network calls suspend.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, private val request: PlayRequest) : Player.Listener {
+internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val request: PlayRequest) : Player.Listener {
     init {
         // never two video players at once (the item page trailer)
         HeroPlayback.releaseAll()
     }
+
+    /**
+     * The session's own jobs: a child of the screen scope (cancelled with it and in [close]), supervised, and an
+     * unexpected exception in one of them (bad add-on data, a library call) ends in the «didn't work» card
+     * instead of taking the whole app down.
+     */
+    private val scope: CoroutineScope = CoroutineScope(
+        outer.coroutineContext + SupervisorJob(outer.coroutineContext[Job]) + CoroutineExceptionHandler { _, e ->
+            FavLog.w("player: ${e.javaClass.simpleName}", e)
+            if (!released) {
+                try {
+                    addReason("خطأ داخلي")
+                    fail()
+                } catch (_: Throwable) { }
+            }
+        },
+    )
 
     val player: ExoPlayer = PlayerFactory.build(ctx)
 
@@ -247,6 +268,8 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     private var linkRecorded = false
     private var viaRd = false
     private var nowTicks = 0
+    /** Candidate whose expired RD link was already refreshed once in this session. */
+    private var refreshedKey: String? = null
 
     private fun now() = SystemClock.elapsedRealtime()
 
@@ -313,6 +336,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         ticker?.cancel()
         streamsJob?.cancel()
         flowJob?.cancel()
+        scope.cancel()
         player.removeListener(this)
         player.release()
     }
@@ -495,7 +519,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
             if (tryAddon) {
                 status = if (tried == 0) "أتأكد إن الرابط جاهز…" else "أجرب الرابط ${i + 1} من ${cands.size}…"
                 when (val r = probeOf(c).await()) {
-                    is StreamProbe.Result.Ok -> { viaRd = false; startPlayback(i, r.url, 20_000L); return }
+                    is StreamProbe.Result.Ok -> { viaRd = false; startPlayback(i, r.url, 20_000L, mime = r.mime); return }
                     is StreamProbe.Result.Unknown -> { viaRd = false; startPlayback(i, c.url, 60_000L); return }
                     is StreamProbe.Result.NotReady -> { caching = true; AddonHealth.play(c.addon, false); addReason("مو جاهز على الديبريد") }
                     is StreamProbe.Result.Http -> {
@@ -531,7 +555,8 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         fail()
     }
 
-    private fun startPlayback(idx: Int, url: String, patience: Long, last: Boolean = false) {
+    private fun startPlayback(idx: Int, url: String, patience: Long, last: Boolean = false, mime: String? = null) {
+        if (released) return
         val c = cands.getOrNull(idx) ?: run { fail(); return }
         index = idx
         nextIdx = idx + 1
@@ -550,7 +575,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         durationMs = 0L
         positionMs = startMs
         try {
-            player.setMediaSource(PlayerFactory.source(url, c.headers), startMs)
+            player.setMediaSource(PlayerFactory.source(url, c.headers, mime), startMs)
             player.prepare()
             player.playWhenReady = !bg
             phase = Phase.Playing
@@ -561,6 +586,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     }
 
     private fun fail(noLinks: Boolean = false) {
+        if (released) return
         player.stop()
         if (noLinks) addReason("ما لقيت روابط تشتغل")
         phase = Phase.Failed
@@ -568,8 +594,8 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     }
 
     /** Error / stall while playing ⇒ the next link. */
-    private fun failover(placeholder: Boolean, why: String) {
-        if (phase != Phase.Playing) return
+    private fun failover(placeholder: Boolean, why: String, expired: Boolean = false) {
+        if (phase != Phase.Playing || released) return
         AddonHealth.play(playAddon, false)
         val cur = cands.getOrNull(index)
         if (!placeholder && !linkRecorded) LinkMemory.fail(cur?.sig)
@@ -578,6 +604,12 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         if (playedOK) startMs = player.currentPosition.coerceAtLeast(0L)
         player.stop()
         tried += 1
+        // an RD link that expired after playing: unrestrict the same file again (same quality, same place) once
+        if (expired && playedOK && cur != null && cur.hash.isNotEmpty() && RealDebrid.enabled && refreshedKey != cur.key) {
+            refreshedKey = cur.key
+            runBegin(index)
+            return
+        }
         if (inLastResort || (nextIdx >= cands.size && streamsDone)) { fail(); return }
         toast = if (placeholder) "مو جاهز على الديبريد — أجرب رابط ثاني" else "الرابط ما اشتغل — أجرب رابط ثاني"
         runBegin(nextIdx)
@@ -591,8 +623,8 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         scope.launch {
             try {
                 val r = RealDebrid.resolve(c.hash, c.filename, true, fileIdx = c.fileIdx)
-                // the user moved on (next link / other candidate) while this poll ran
-                if (phase != Phase.RdWaiting || waitIdx != idx) return@launch
+                // the user moved on (next link / other candidate) or left while this poll ran
+                if (released || phase != Phase.RdWaiting || waitIdx != idx) return@launch
                 when (r) {
                     is RDResult.Ready -> {
                         rdFails = 0
@@ -738,6 +770,9 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     fun upNextNow() {
         val n = next ?: return
         upNext = false
+        // moving on from the end card = this one is finished (short videos may still be under 90 %)
+        save()
+        checkFinish(force = true)
         playNext(n)
     }
 
@@ -869,6 +904,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
     }
 
     fun playNext(n: WatchItem) {
+        if (released) return
         countdown = 0
         item = n
         WatchCache.put(n)
@@ -885,6 +921,7 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         reasons = emptyMap()
         retryIn = 0
         waitIdx = -1
+        refreshedKey = null
         upNext = false
         upNextLeft = 0
         upNextDismissed = false
@@ -921,8 +958,9 @@ internal class PlayerSession(ctx: Context, private val scope: CoroutineScope, pr
         val http = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: 0
         val why = playErrorReason(error.errorCode, http)
         // a link that expired after playing a while (RD / host links have a life): fresh links, same place
-        if (playedOK && (http == 403 || http == 404 || http == 410)) toast = "الرابط انتهى — أجيب رابط جديد"
-        failover(false, why)
+        val expired = isExpiredHttp(http)
+        if (playedOK && expired) toast = "الرابط انتهى — أجيب رابط جديد"
+        failover(false, why, expired = expired)
     }
 
     override fun onTracksChanged(tracks: Tracks) {

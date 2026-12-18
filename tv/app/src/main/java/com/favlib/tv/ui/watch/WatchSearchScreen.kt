@@ -244,7 +244,8 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         ) {
             if (src != "addons") {
                 val list = if (src == "library") libHits else siteHits.orEmpty()
-                items(list, key = { it.id }) { e ->
+                // lazy grids crash on a repeated key
+                items(list.distinctBy { it.id }, key = { it.id }) { e ->
                     BrowseCard(e, onClick = { smart.play(e) }, onMenu = { smart.menu = e }, busy = smart.busy == e.id, modifier = Modifier.focusKey(mem, "e:" + e.id))
                 }
             } else items(shown, key = { it.key }) { item ->
@@ -328,24 +329,36 @@ private fun searchLibrary(lib: com.favlib.tv.data.LibrarySnapshot, q: String): L
 }
 
 /**
- * The video sites for a search. Only when the text names a performer of the library and every named one is a
- * confirmed adult (a blocked or unknown birth date, or no named performer, means no site search at all).
+ * The video sites for a search. Only when the text names a performer of the library (whole words, see
+ * [com.favlib.tv.watch.performersNamedIn]) and every named one is a confirmed adult (a blocked or unknown birth date,
+ * or no named performer, means no site search at all). Each result carries only the named performers it is about;
+ * results whose cast names none of them are left out.
  */
 private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: String): List<com.favlib.tv.watch.BrowseEntry> {
-    val nq = com.favlib.tv.watch.normTitle(q)
     val today = java.time.LocalDate.now()
-    val named = lib.performers.filter { p -> p.name.isNotBlank() && com.favlib.tv.watch.normTitle(p.name).let { it.isNotEmpty() && (nq.contains(it) || it == nq) } }
+    val named = withContext(Dispatchers.Default) { com.favlib.tv.watch.performersNamedIn(q, lib.performers) }
     // same gate as every site search: a named performer of the library, all confirmed adults
     if (named.isEmpty() || named.any { com.favlib.tv.watch.isMinorBirth(it.birth, today) }) return emptyList()
-    val hits = runCatching {
+    val nq = com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(q))
+    val onlyName = named.size == 1 && com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(named.first().name)) == nq
+    // a cancellation (new search / screen left) is rethrown: runCatching turned it into «nothing found» on the next search
+    val hits = quietly {
         kotlinx.coroutines.withTimeoutOrNull(25_000) {
-            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = if (named.isNotEmpty() && com.favlib.tv.watch.normTitle(named.first().name) == nq) "" else q, performers = named.map { it.name }))
+            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = if (onlyName) "" else q, performers = named.map { it.name }))
         }
-    }.getOrNull().orEmpty()
-    return hits.take(120).map { h ->
-        com.favlib.tv.watch.BrowseEntry(
-            id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = named.map { it.id },
-            sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), match = h.score, poster = h.thumb, page = h.page,
-        )
+    }.orEmpty()
+    return withContext(Dispatchers.Default) {
+        val m = com.favlib.tv.watch.PerformerMatcher(named)
+        hits.asSequence()
+            .distinctBy { it.page }
+            .mapNotNull { h ->
+                val who = com.favlib.tv.watch.siteHitPerformers(h.title, h.names, named, m) ?: return@mapNotNull null
+                com.favlib.tv.watch.BrowseEntry(
+                    id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
+                    sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), match = h.score, poster = h.thumb, page = h.page,
+                )
+            }
+            .take(120)
+            .toList()
     }
 }

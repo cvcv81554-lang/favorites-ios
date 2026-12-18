@@ -17,7 +17,8 @@ import kotlin.coroutines.resume
  */
 object StreamProbe {
     sealed class Result {
-        data class Ok(val url: String) : Result()
+        /** [mime]: HLS / DASH when the server or the URL says so (Media3 needs it for playlists without «.m3u8»). */
+        data class Ok(val url: String, val mime: String? = null) : Result()
         object NotReady : Result()
         data class Http(val code: Int) : Result()
         /** Could not tell (timeout / network): let the player try it with more patience. */
@@ -68,19 +69,15 @@ object StreamProbe {
 
     private fun analyse(h: Response, url: String): Result {
         val final = h.request.url.toString().ifEmpty { url }
-        if (h.code >= 400) return Result.Http(h.code)
         var total = 0L
         val cr = h.header("Content-Range")
         if (cr != null) total = cr.substringAfterLast('/').trim().toLongOrNull() ?: 0L
         else if (h.code == 200) total = h.body?.contentLength() ?: 0L
-        val low = final.lowercase()
-        if (low.contains("caching") || low.contains("placeholder") || low.contains("not_cached") || low.contains("notcached")) return Result.NotReady
-        val type = (h.header("Content-Type") ?: "").lowercase()
-        // playlists (HLS / DASH) are small by nature
-        if (type.contains("mpegurl") || type.contains("dash+xml") || isPlaylistUrl(final)) return Result.Ok(final)
-        if (type.contains("text/html") || type.contains("json")) return if (total in 1 until 2_000_000) Result.Http(415) else Result.Unknown
-        // a whole work is far bigger than 40 MB; smaller = the waiting clip
-        if (total in 1 until 40_000_000) return Result.NotReady
-        return Result.Ok(final)
+        return when (val v = probeVerdict(h.code, final, h.header("Content-Type"), total)) {
+            is ProbeVerdict.Ok -> Result.Ok(v.url, v.mime)
+            is ProbeVerdict.Http -> Result.Http(v.code)
+            ProbeVerdict.NotReady -> Result.NotReady
+            ProbeVerdict.Unknown -> Result.Unknown
+        }
     }
 }

@@ -112,7 +112,11 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     LaunchedEffect(itemKey, reload) {
         WatchFeed.attach(ctx)
         streamsDone = false
-        WatchFeed.streams(item, force = reload > 0).collect { streams = it }
+        try {
+            WatchFeed.streams(item, force = reload > 0).collect { streams = it }
+        } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+        }
         streamsDone = true
     }
     LaunchedEffect(itemKey) { details = WatchFeed.details(item) }
@@ -302,11 +306,14 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
             items(playable, key = { "s:" + it.id }) { s ->
                 StreamRow(s, onClick = { play(if (resumable && pr != null) pr.pos else -1.0, s.id) })
             }
-            if (streamsDone) {
-                item(key = "refresh") {
-                    Row(Modifier.padding(horizontal = Dims.padH)) {
-                        FavButton("حدّث الروابط", { reload += 1 }, icon = Icons.Filled.Refresh)
-                    }
+            // always there: removing the focused button while it reloads left the remote with nothing focused
+            item(key = "refresh") {
+                Row(Modifier.padding(horizontal = Dims.padH)) {
+                    FavButton(
+                        if (streamsDone) "حدّث الروابط" else "أحدّث الروابط…",
+                        { if (streamsDone) reload += 1 },
+                        icon = Icons.Filled.Refresh,
+                    )
                 }
             }
         }
