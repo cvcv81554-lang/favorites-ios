@@ -254,19 +254,26 @@ actor SitesRowCache {
     private var running = 0
 
     /// [limit] 20 لصفوف الممثلات؛ تبويب «من المواقع» يطلب أكثر، والمواقع متداخلة عشان ما يغطّي موقع واحد الكل.
-    func hits(for name: String, sites: [SiteDef], limit: Int = 20) async -> [SiteHit] {
-        let key = "\(limit)|" + name.trimmingCharacters(in: .whitespaces).lowercased()
+    /// يدوّر بكل أسمائها مرة وحدة (كل موقع يكتبها باسم)، ويدمج النتائج.
+    func hits(for name: String, aliases: String = "", sites: [SiteDef], limit: Int = 20) async -> [SiteHit] {
+        let names = siteSearchNames(name: name, aliases: aliases)
+        let key = "\(limit)|" + names.joined(separator: "|").lowercased()
         guard !key.isEmpty else { return [] }
         if let c = cache[key], Date().timeIntervalSince(c.0) < 30 * 60 { return c.1 }
         while running >= 2 { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return [] } }
         running += 1
-        let q = SiteQuery(title: "", performers: [name])
-        let found = await SitesNet.searchAll(q, sites: sites)
+        let found: [SiteHit] = await withTaskGroup(of: [SiteHit].self) { g in
+            for n in names { g.addTask { await SitesNet.searchAll(SiteQuery(title: "", performers: [n]), sites: sites) } }
+            var all: [SiteHit] = []
+            for await l in g { all += l }
+            return all
+        }
         running -= 1
-        let nameWords = SiteMatch.words(name)
-        let hits = found.filter { h in
+        let nameWords = names.map { SiteMatch.words($0) }.filter { !$0.isEmpty }
+        var pages = Set<String>()
+        let hits = found.filter { pages.insert($0.page).inserted }.filter { h in
             let w = Set(SiteMatch.words(h.title + " " + h.names.joined(separator: " ")))
-            return !nameWords.isEmpty && nameWords.allSatisfy { w.contains($0) }
+            return nameWords.contains { ws in ws.allSatisfy { w.contains($0) } }
         }.sorted { ($0.durSec >= 300 ? 1 : 0) > ($1.durSec >= 300 ? 1 : 0) }
         var bySite: [String: [SiteHit]] = [:]; var order: [String] = []
         for h in hits { if bySite[h.siteId] == nil { order.append(h.siteId) }; bySite[h.siteId, default: []].append(h) }

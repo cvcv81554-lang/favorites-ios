@@ -204,7 +204,8 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
     LaunchedEffect(wanted, hasAddons) {
         for (pid in wanted) {
-            val name = adults.firstOrNull { it.id == pid }?.name ?: continue
+            val perf = adults.firstOrNull { it.id == pid } ?: continue
+            val name = perf.name
             if (tab == BrowseTab.Performers && hasAddons && pid !in perfAddon) launch {
                 val l = runCatching { withTimeoutOrNull(25_000) { WatchFeed.forPerformer(pid) } }.getOrNull().orEmpty()
                 WatchCache.putAll(l)
@@ -214,7 +215,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             if (pid !in perfSites || (wide && pid !in wideDone)) launch {
                 if (wide) wideDone.add(pid)
                 perfSites[pid] = runCatching {
-                    com.favlib.tv.ui.sites.SiteFeed.forPerformer(name, wide = tab == BrowseTab.Sites, limit = if (tab == BrowseTab.Sites) 60 else 20)
+                    com.favlib.tv.ui.sites.SiteFeed.forPerformer(name, wide = tab == BrowseTab.Sites, limit = if (tab == BrowseTab.Sites) 80 else 20, aliases = perf.aliases)
                 }.getOrDefault(emptyList())
             }
         }

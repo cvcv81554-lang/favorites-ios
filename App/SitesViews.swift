@@ -205,6 +205,7 @@ struct SiteHitCard: View {
 /// صف أعمالها من المواقع؛ يختفي لو أقل من 3 نتايج.
 struct SitePerformerRow: View {
     let name: String
+    var aliases = ""
     @State private var hits: [SiteHit]?
     @State private var playing: SitePlayItem?
     var body: some View {
@@ -232,7 +233,7 @@ struct SitePerformerRow: View {
             let prefs = SitesPrefs.shared
             let sites = prefs.enabled.filter { SiteCatalog.homeSet.contains($0.id) && !prefs.recentlyFailed($0.id) }
             guard !sites.isEmpty else { hits = []; return }
-            hits = await SitesRowCache.shared.hits(for: name, sites: sites)
+            hits = await SitesRowCache.shared.hits(for: name, aliases: aliases, sites: sites)
         }
     }
 }
@@ -242,7 +243,7 @@ struct SitesWatchHomeRows: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         let favs = model.performers.filter { $0.fav && !$0.isMinor && !$0.name.isEmpty }.sorted { $0.rating > $1.rating }.prefix(3)
-        ForEach(Array(favs)) { p in SitePerformerRow(name: p.name).padding(.horizontal, 16) }
+        ForEach(Array(favs)) { p in SitePerformerRow(name: p.name, aliases: p.aliases).padding(.horizontal, 16) }
     }
 }
 

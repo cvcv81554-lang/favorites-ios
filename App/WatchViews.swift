@@ -449,7 +449,7 @@ struct WatchHomeView: View {
         guard !sites.isEmpty else { return }
         for pid in wantedSites where siteHits[pid] == nil || (wide && !wideFetched.contains(pid)) {
             guard let p = model.performer(pid), !p.isMinor, !p.name.isEmpty else { continue }
-            let h = await SitesRowCache.shared.hits(for: p.name, sites: sites, limit: wide ? 60 : 20)
+            let h = await SitesRowCache.shared.hits(for: p.name, aliases: p.aliases, sites: sites, limit: wide ? 80 : 20)
             if Task.isCancelled { return }
             siteHits[pid] = h
             if wide { wideFetched.insert(pid) }

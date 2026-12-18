@@ -228,7 +228,7 @@ fun WatchHomeScreen(nav: AppNav) {
                             .filter { it.fav && it.id !in shown && it.name.isNotBlank() && !com.favlib.tv.watch.isMinorBirth(it.birth, today) }
                             .sortedByDescending { it.rating }
                             .take(8)
-                        for (fp in favs) item(key = "sites|" + fp.id) { com.favlib.tv.ui.sites.SitePerformerRow(fp.name, nav, mem) }
+                        for (fp in favs) item(key = "sites|" + fp.id) { com.favlib.tv.ui.sites.SitePerformerRow(fp.name, nav, mem, aliases = fp.aliases) }
                     }
                     if (rows.isEmpty() && plan.isNotEmpty()) {
                         item(key = "none") {

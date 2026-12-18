@@ -30,7 +30,7 @@ struct PerformerScreen: View {
                     switch section {
                     case 1:
                         NavigationLink(value: Route.watchPerformer(p.id)) { Label("شاهد أعمالها عبر إضافاتك", systemImage: "play.tv").font(Theme.font(14, .semibold)) }
-                        if let sq = SitesQuery.forPerformer(p) { SitePerformerRow(name: sq.performers[0]) }   // «فلانة من المواقع» (App/SitesViews.swift)
+                        if let sq = SitesQuery.forPerformer(p) { SitePerformerRow(name: sq.performers[0], aliases: p.aliases) }   // «فلانة من المواقع» (App/SitesViews.swift)
                         worksSection(p)
                     case 2:
                         careerCard(p)

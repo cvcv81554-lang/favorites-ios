@@ -387,6 +387,22 @@ public func watchPerformerQueries(name: String, aliases: String) -> [String] {
     return out.filter { !$0.isEmpty }
 }
 
+/// أسماء البحث في المواقع: الاسم وكل أسمائها الثانية المقبولة (بدون ألقاب كلمة وحدة إلا «=Name»)، لين [max].
+public func siteSearchNames(name: String, aliases: String, max: Int = 5) -> [String] {
+    var out: [String] = [], seen = Set<String>()
+    func add(_ v: String) { let t = v.trimmingCharacters(in: .whitespaces); if !t.isEmpty, seen.insert(normTitle(t)).inserted { out.append(t) } }
+    add(name)
+    for raw in aliases.components(separatedBy: CharacterSet(charactersIn: ",،;/|\n")) {
+        if out.count >= max { break }
+        let a = raw.trimmingCharacters(in: .whitespaces)
+        let forced = a.hasPrefix("=")
+        let v = forced ? String(a.dropFirst()).trimmingCharacters(in: .whitespaces) : a
+        let toks = PerformerMatcher.tokens(v)
+        if !toks.isEmpty, forced || PerformerMatcher.acceptable(toks, primary: false) { add(v) }
+    }
+    return out
+}
+
 /// دمج نتائج من عدة كتالوجات/إضافات: نفس المعرّف ونفس النوع مرة وحدة (الأغنى بيانات يبقى).
 public func dedupMetas(_ l: [AddonMeta]) -> [AddonMeta] {
     var idx: [String: Int] = [:]

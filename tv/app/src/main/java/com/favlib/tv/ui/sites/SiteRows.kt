@@ -1,5 +1,8 @@
 package com.favlib.tv.ui.sites
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import com.favlib.tv.sites.SitePlay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,21 +49,30 @@ object SiteFeed {
      * [wide]: all enabled sites (the «من المواقع» tab), up to [limit], sites interleaved so one site doesn't fill the list;
      * otherwise the light home set (performer rows).
      */
-    suspend fun forPerformer(name: String, wide: Boolean = false, limit: Int = 20): List<SiteHit> {
-        val key = (if (wide) "w|" else "") + name.trim().lowercase()
-        if (key.isEmpty()) return emptyList()
+    suspend fun forPerformer(name: String, wide: Boolean = false, limit: Int = 20, aliases: String = ""): List<SiteHit> {
+        // her name and every usable alias, searched together (each site lists her under different names)
+        val names = siteNames(name, aliases)
+        val key = (if (wide) "w|" else "") + names.joinToString("|") { it.lowercase() }
+        if (names.isEmpty()) return emptyList()
         gate.withLock { cache[key]?.let { if (System.currentTimeMillis() - it.at < 30 * 60_000) return it.hits } }
-        val q = SiteQuery(title = "", performers = listOf(name))
-        val nameWords = Match.words(name)
-        val hits = running.withPermit {
-            // a site that just failed (blocked / unreachable) isn't asked again for every row
-            val pool = if (wide) Sites.all.map { it.id }.filter { it in Sites.enabled.value } else Sites.homeSet.toList()
-            val only = pool.filterNot { Sites.recentlyFailed(it) }.toSet()
-            if (only.isEmpty()) emptyList() else runCatching { Sites.searchAll(q, only = only) }.getOrDefault(emptyList())
-        }.filter { h ->
-            // only her works: every word of the name in the title or the site's performer list
+        val nameWords = names.map { Match.words(it) }.filter { it.isNotEmpty() }
+        val pool = if (wide) Sites.all.map { it.id }.filter { it in Sites.enabled.value } else Sites.homeSet.toList()
+        val found = running.withPermit {
+            coroutineScope {
+                names.map { n ->
+                    async {
+                        // a site that just failed (blocked / unreachable) isn't asked again for every row
+                        val only = pool.filterNot { Sites.recentlyFailed(it) }.toSet()
+                        if (only.isEmpty()) emptyList()
+                        else runCatching { Sites.searchAll(SiteQuery(title = "", performers = listOf(n)), only = only) }.getOrDefault(emptyList())
+                    }
+                }.awaitAll().flatten()
+            }
+        }
+        val hits = found.distinctBy { it.page }.filter { h ->
+            // only her works: every word of one of her names in the title or the site's performer list
             val w = Match.words(h.title + " " + h.names.joinToString(" ")).toSet()
-            nameWords.isNotEmpty() && nameWords.all { it in w }
+            nameWords.any { ws -> ws.all { it in w } }
         }.sortedByDescending { it.durSec >= 300 }.let { if (wide) interleave(it) else it }.take(limit).also { SitePlay.note(it) }
         gate.withLock {
             cache[key] = Entry(System.currentTimeMillis(), hits)
@@ -68,6 +80,20 @@ object SiteFeed {
         }
         return hits
     }
+}
+
+/** The name plus her usable aliases (no one-word nicknames unless forced with «=»), at most 5. */
+internal fun siteNames(name: String, aliases: String): List<String> {
+    val out = LinkedHashMap<String, String>()
+    fun add(v: String) { val t = v.trim(); if (t.isNotEmpty()) out.putIfAbsent(com.favlib.tv.watch.normTitle(t), t) }
+    add(name)
+    for (raw in aliases.split(Regex("[,،;/|\\n]"))) {
+        val a = raw.trim(); val forced = a.startsWith("="); val v = if (forced) a.drop(1).trim() else a
+        val toks = com.favlib.tv.watch.PerformerMatcher.tokens(v)
+        if (toks.isNotEmpty() && (forced || com.favlib.tv.watch.PerformerMatcher.acceptable(toks, primary = false))) add(v)
+        if (out.size >= 5) break
+    }
+    return out.values.toList()
 }
 
 /** Round-robin by site (keeps each site's own order), so the first screen shows several sites. */
@@ -81,9 +107,9 @@ internal fun interleave(hits: List<SiteHit>): List<SiteHit> {
 
 /** «<name> من المواقع»: her works found on the video sites; hidden when nothing is found. */
 @Composable
-fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?) {
+fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: String = "") {
     var hits by remember(name) { mutableStateOf<List<SiteHit>?>(null) }
-    LaunchedEffect(name) { hits = SiteFeed.forPerformer(name) }
+    LaunchedEffect(name, aliases) { hits = SiteFeed.forPerformer(name, aliases = aliases) }
     val list = hits ?: return
     if (list.size < 3) return
     Column {
