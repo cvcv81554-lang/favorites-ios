@@ -454,15 +454,24 @@ private class BrowseData(
         return if (extra == null) e else Browse.merge(listOf(listOf(e, extra.copy(id = e.id)))).first()
     }
 
+    /**
+     * Best playable resolution (0 = unknown) and whether a playable link is ready on Real-Debrid, from the stream
+     * cache. The one place that reads it: swap in a cheaper flag lookup here (runs once per entry per rebuild).
+     */
+    private fun streamInfo(key: String): Pair<Int, Boolean> {
+        val streams = WatchFeed.cachedStreams(key)?.filter { canPlay(it) } ?: return 0 to false
+        return (streams.maxOfOrNull { it.resolution } ?: 0) to streams.any { it.cached }
+    }
+
     fun item(x: WatchItem, match: Double = 0.0): BrowseEntry {
-        val streams = WatchFeed.cachedStreams(x.key)?.filter { canPlay(it) }
-        val cached = x.key in ready || streams?.any { it.cached } == true
+        val (bestRes, rdReady) = streamInfo(x.key)
+        val cached = x.key in ready || rdReady
         val w = x.workKey?.let { worksByKey[it] }
         val pr = history[x.key]
         return BrowseEntry(
             id = x.workKey?.let { "w:$it" } ?: x.key, title = x.title.ifBlank { w?.t.orEmpty() }, date = x.date.ifEmpty { w?.date.orEmpty() },
             durSec = w?.let { it.minutes * 60 }?.takeIf { it > 0 } ?: (pr?.len?.toInt() ?: 0),
-            quality = streams?.maxOfOrNull { it.resolution } ?: 0, performerIds = x.performerIds,
+            quality = bestRes, performerIds = x.performerIds,
             studio = x.studio.ifBlank { w?.s.orEmpty() }, tags = w?.tg.orEmpty(), rating = (w?.r ?: 0).toDouble(),
             seen = pr?.done == true || w?.seen == true, cached = cached, queued = x.key in queueKeys || w?.q == true,
             sources = if (cached) setOf(BrowseSrc.ADDON, BrowseSrc.RD) else setOf(BrowseSrc.ADDON), match = match,
