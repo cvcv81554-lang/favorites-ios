@@ -367,7 +367,7 @@ public func selectGallery(items: [MediaItem], analyses: [String: MediaAnalysis],
             // صورة لسا ما انفحصت ما تنعرض (ما نعرف إذا تناسب المعيار) — إلا لو ثبّتها المستخدم
             guard let a else { if !pinned { g.pendingAnalysis += 1; continue } else { photos.append((m, nil, 2)); continue } }
             if let r = analysisReject(a, prof, m), !pinned { g.rejected[r, default: 0] += 1; continue }
-            var s = relevance(m, a, prof) + (a?.quality ?? 0.4) * 0.6
+            var s = relevance(m, a, prof) + a.quality * 0.6
             if let t = seen[m.id] { s -= now - t < 3 * 86_400_000 ? 0.45 : (now - t < 14 * 86_400_000 ? 0.15 : 0) } else { s += 0.1 }
             if used.contains(m.id) { s -= 0.6 }   // انعرضت في معيار ثاني بنفس الجلسة: الأولوية لغيرها
             if m.source == "library" { s += 0.05 }
