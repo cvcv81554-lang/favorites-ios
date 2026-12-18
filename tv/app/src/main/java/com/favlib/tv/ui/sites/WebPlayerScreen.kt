@@ -128,6 +128,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     var round by remember(page) { mutableIntStateOf(0) }
     var mode by remember(page) { mutableStateOf(if (inApp) SiteMode.Resolving else SiteMode.Web) }
     var queue by remember(page) { mutableStateOf<List<SiteMedia>>(emptyList()) }
+    var playerError by remember(page) { mutableStateOf("") }
     var fromQuick by remember(page) { mutableStateOf(false) }
     var skipQuick by remember(page) { mutableStateOf(false) }
     var fail by remember(page) { mutableStateOf(CaptureFail.NO_VIDEO) }
@@ -161,7 +162,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     /** Every failed try goes to «الأداء والأعطال» with its diag line. */
     fun logFail(f: CaptureFail) {
         val host = siteHost(cur.first)
-        if (f == CaptureFail.PLAYER) Capture.lastDiag = "host=$host · vpn=${HeadlessCapture.vpnText()} · player=failed · " +
+        if (f == CaptureFail.PLAYER) Capture.lastDiag = "host=$host · vpn=${HeadlessCapture.vpnText()} · player=$playerError · " +
             "from=${if (fromQuick) "fetch" else "page"}"
         val name = Sites.byHost(host)?.name ?: host
         com.favlib.tv.diag.Diag.event("site", Capture.failTitle(name, f, AppVpn.state.value == AppVpn.State.On),
@@ -193,7 +194,8 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             if (m != null) Box(Modifier.fillMaxSize()) {
                 key(m.url) {
                     SiteVideoPlayer(m, cur.first, cur.second,
-                        onFail = {
+                        onFail = { why ->
+                            playerError = why
                             val rest = queue.drop(1)
                             when {
                                 rest.isNotEmpty() -> { queue = rest; note = "أجرّب رابط ثاني من نفس الصفحة…" }

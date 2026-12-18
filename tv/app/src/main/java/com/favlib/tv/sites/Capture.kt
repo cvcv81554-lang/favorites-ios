@@ -441,7 +441,7 @@ object SitePlay {
     @Synchronized fun alternatives(page: String, max: Int = Capture.MAX_TRIES - 1): List<SiteHit> {
         for (l in lists) {
             val h = l.firstOrNull { it.page == page } ?: continue
-            return Capture.alternatives(h, l, max)
+            return Capture.alternatives(h, l.filter { it.site.id in Sites.enabled.value }, max)
         }
         return emptyList()
     }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,11 +96,11 @@ object SiteFeed {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val mapSer = MapSerializer(String.serializer(), Slice.serializer())
     private val mem = object : LinkedHashMap<String, Perf>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Perf>?) = size > 12
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Perf>?) = size > 5
     }
     private val gate = Mutex()
     private val inflight = ConcurrentHashMap<String, CompletableDeferred<Slice?>>()
-    /** Two performers at a time (their slices still share the app's 4 request slots). */
+    /** Two performers share the app-wide site request slots. */
     private val running = Semaphore(2)
 
     /**
@@ -115,44 +116,72 @@ object SiteFeed {
         deep: Boolean = false,
         onUpdate: ((List<SiteHit>) -> Unit)? = null,
     ): List<SiteHit> {
-        val names = siteNames(name, aliases)
+        val library = com.favlib.tv.data.Graph.library.snapshot.value.performers
+        val names = safeSiteNames(name, aliases, library)
         if (names.isEmpty()) return emptyList()
-        val key = names.joinToString("|") { normTitle(it) }
-        val her = herMatcher(name, aliases)
-        val pool = Sites.all.filter { it.id in Sites.enabled.value && (wide || it.id in Sites.homeSet) }
+        val today = java.time.LocalDate.now()
+        val blocked = library.filter { com.favlib.tv.watch.isMinorBirth(it.birth, today) }
+        val blockedMatcher = if (blocked.isEmpty()) null else PerformerMatcher(blocked)
+        val key = "v2|" + names.joinToString("|") { normTitle(it) }
+        val her = herMatcher(name, names.drop(1).joinToString(",") { "=$it" })
+        val selected = Sites.enabled.value
+        val pool = Sites.all.filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet || it.id in Sites.optional) }
         if (pool.isEmpty()) return emptyList()
         val perf = perf(key)
         val acc = LinkedHashMap<String, SiteHit>()
-        fun assemble(): List<SiteHit> = synchronized(acc) { acc.values.toList() }.let { order(it, wide, limit) }
-        fun add(sl: Slice?) {
+        val origins = HashMap<String, String>()
+        var lastEmit = 0L
+        fun assemble(): List<SiteHit> = synchronized(acc) {
+            // Alternate the matching queries too: a large first page should not hide later aliases.
+            rotateQueries(acc.values) { origins[it.page] }
+        }.let { order(it, wide, limit) }
+        fun add(sl: Slice?, query: String) {
             if (sl == null || sl.hits.isEmpty()) return
             var fresh = 0
             synchronized(acc) {
                 for (c in sl.hits) {
-                    if (c.p in acc) continue
+                    if (c.p in acc || c.s !in Sites.enabled.value) continue
                     val h = toHit(c) ?: continue
+                    if (blockedMatcher != null && blockedMatcher.matchSite(h.title, h.names).isNotEmpty()) continue
                     acc[c.p] = h
+                    origins[c.p] = query
                     fresh++
                 }
             }
-            if (fresh > 0) onUpdate?.invoke(assemble())
+            if (fresh > 0 && onUpdate != null) {
+                val emit = synchronized(acc) {
+                    val now = System.nanoTime()
+                    (lastEmit == 0L || now - lastEmit >= 500_000_000L).also { if (it) lastEmit = now }
+                }
+                if (emit) onUpdate(assemble())
+            }
         }
         val now = System.currentTimeMillis()
         // everything already cached (Back, another row of the same performer): no waiting for a turn behind the
         // searches that are running (the «من المواقع» tab can keep both turns busy for minutes)
         val allCached = withContext(Dispatchers.Default) {
             var ok = true
-            for (n in names) for (def in pool) if (!cachedPass(perf, def, n, deep && wide, now) { add(it) }) ok = false
+            for (n in names) for (def in pool) if (!cachedPass(perf, def, n, deep && wide, now) { add(it, n) }) ok = false
             ok
         }
         if (allCached) return assemble().also { SitePlay.note(it) }
         try {
             running.withPermit {
+                // Bounded workers, not one IO task for every (alias, site) combination.
                 coroutineScope {
-                    for (n in names) for (def in pool) launch(Dispatchers.IO) {
-                        try { pass(perf, def, n, her, deep && wide, now) { add(it) } }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { Log.w(TAG, "slice failed site=${def.id} cause=${e.javaClass.simpleName}") }
+                    val next = java.util.concurrent.atomic.AtomicInteger()
+                    repeat(2) {
+                        launch(Dispatchers.IO) {
+                            while (true) {
+                                val i = next.getAndIncrement()
+                                val n = names.getOrNull(i / pool.size) ?: break
+                                val def = pool[i % pool.size]
+                                if (def.id !in Sites.enabled.value) continue
+                                try { pass(perf, def, n, her, deep && wide, now) { add(it, n) } }
+                                catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { Log.w(TAG, "slice failed site=${def.id} cause=${e.javaClass.simpleName}") }
+                            }
+                        }
                     }
                 }
             }
@@ -304,7 +333,7 @@ object SiteFeed {
         java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 }
 
-/** The name plus her usable aliases (no one-word nicknames unless forced with «=»), at most 5. */
+/** The name plus her usable aliases (no one-word nicknames unless forced with «=»), deduplicated in library order. */
 internal fun siteNames(name: String, aliases: String): List<String> {
     val out = LinkedHashMap<String, String>()
     fun add(v: String) { val t = v.trim(); if (t.isNotEmpty()) out.putIfAbsent(com.favlib.tv.watch.normTitle(t), t) }
@@ -314,9 +343,35 @@ internal fun siteNames(name: String, aliases: String): List<String> {
         val toks = com.favlib.tv.watch.PerformerMatcher.tokens(v)
         // one-word aliases only when forced: a lone nickname finds mostly other women
         if (toks.isNotEmpty() && (forced || (toks.size >= 2 && com.favlib.tv.watch.PerformerMatcher.acceptable(toks, primary = false)))) add(v)
-        if (out.size >= 5) break
     }
     return out.values.toList()
+}
+
+/** Do not send an ambiguous alias to a source, even if it was explicitly added to a profile. */
+internal fun safeSiteNames(name: String, aliases: String, library: List<Performer>): List<String> {
+    val primary = PerformerMatcher.tokens(name)
+    val owner = library.singleOrNull { PerformerMatcher.tokens(it.name) == primary } ?: return emptyList()
+    if (com.favlib.tv.watch.isMinorBirth(owner.birth, java.time.LocalDate.now())) return emptyList()
+    val candidates = siteNames(name, aliases)
+    if (candidates.size < 2) return candidates
+    val other = HashSet<List<String>>()
+    for (p in library) if (p.id != owner.id) {
+        other.add(PerformerMatcher.tokens(p.name))
+        if (p.aliases.isNotBlank()) for (a in p.aliases.split(Regex("[,،;/|\n]"))) other.add(PerformerMatcher.tokens(a))
+    }
+    return candidates.filterIndexed { index, alias -> index == 0 || PerformerMatcher.tokens(alias) !in other }
+}
+
+internal fun <T> rotateQueries(values: Collection<T>, query: (T) -> String?): List<T> {
+    val lists = values.groupBy(query).values
+    if (lists.size < 2) return values.toList()
+    val merged = ArrayList<T>(values.size)
+    val iterators = lists.map { it.iterator() }.toMutableList()
+    while (iterators.isNotEmpty()) {
+        for (iterator in iterators) merged.add(iterator.next())
+        iterators.removeAll { !it.hasNext() }
+    }
+    return merged
 }
 
 /** Round-robin by site (keeps each site's own order), so the first screen shows several sites. */
@@ -331,10 +386,11 @@ internal fun interleave(hits: List<SiteHit>): List<SiteHit> {
 /** «<name> من المواقع»: her works found on the video sites; hidden when nothing is found. */
 @Composable
 fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: String = "") {
-    var hits by remember(name) { mutableStateOf<List<SiteHit>?>(null) }
-    LaunchedEffect(name, aliases) { hits = SiteFeed.forPerformer(name, aliases = aliases) }
+    val enabled by Sites.enabled.collectAsState()
+    var hits by remember(name, aliases, enabled) { mutableStateOf<List<SiteHit>?>(null) }
+    LaunchedEffect(name, aliases, enabled) { SiteFeed.stream(name, aliases = aliases).collect { hits = it } }
     val list = hits ?: return
-    if (list.size < 3) return
+    if (enabled.isEmpty() || list.isEmpty()) return
     Column {
         Text("$name من المواقع", style = MaterialTheme.typography.titleLarge, color = Fav.text,
             modifier = Modifier.padding(horizontal = Dims.padH))
@@ -344,7 +400,7 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
                 HitCard(h, { nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}"))
             }
             item(key = "all") {
-                FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name))) },
+                FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name), aliases = aliases)) },
                     Modifier.focusKey(mem, "site|$name|all"), icon = Icons.Filled.Language)
             }
         }

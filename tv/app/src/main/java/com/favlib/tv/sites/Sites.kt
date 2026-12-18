@@ -75,7 +75,7 @@ data class SiteDef(
     fun browseUrl(text: String): String {
         val enc = URLEncoder.encode(text, "UTF-8")
         val dashed = URLEncoder.encode(Match.words(text).joinToString("-"), "UTF-8")
-        return browse.ifEmpty { search }.replace("{q}", enc).replace("{qd}", dashed)
+        return browse.ifEmpty { search }.replace("{q}", enc).replace("{qd}", dashed).replace("{p}", "1")
     }
 }
 
@@ -97,6 +97,7 @@ data class SiteQuery(
     val performers: List<String> = emptyList(),
     val studio: String = "",
     val durSec: Int = 0,
+    val aliases: String = "",
 ) {
     fun text(): String {
         val t = title.trim()
@@ -168,14 +169,16 @@ object Sites {
             alt = listOf("https://www.porntrex.com/search/?q={q}")),
         SiteDef("xvideos", "XVideos", SiteKind.HTML, "https://www.xvideos.com/?k={q}",
             link = """href="((?:https://www\.xvideos\.com)?/video\.?[a-z0-9]+/[^"?#]+)"""", base = "https://www.xvideos.com",
-            media = SiteMediaKind.XVIDEOS, domains = listOf("xvideos.com", "xvideos-cdn.com")),
+            media = SiteMediaKind.XVIDEOS, domains = listOf("xvideos.com", "xvideos-cdn.com"),
+            alt = listOf("https://www.xvideos.com/?k={qd}", "https://www.xvideos.com/search/{qd}")),
         SiteDef("xhamster", "xHamster", SiteKind.HTML, "https://xhamster.com/search/{q}",
-            link = """href="(https://(?:[a-z]{2}\.)?xhamster[0-9]*\.[a-z]+/videos/[^"?#]+)"""", base = "https://xhamster.com",
+            link = """href="((?:https://(?:[a-z]{2}\.)?xhamster[0-9]*\.[a-z]+)?/videos/[^"?#]+)"""", base = "https://xhamster.com",
             performer = "https://xhamster.com/pornstars/{slug}", media = SiteMediaKind.XHAMSTER,
             domains = listOf("xhamster.com", "xhamster.desi", "xhamster2.com", "xhamster3.com", "xhamster19.com", "xhcdn.com")),
         SiteDef("xnxx", "XNXX", SiteKind.HTML, "https://www.xnxx.com/search/{q}",
             link = """href="((?:https://www\.xnxx\.com)?/video-[a-z0-9]+/[^"?#]+)"""", base = "https://www.xnxx.com",
-            media = SiteMediaKind.XVIDEOS, domains = listOf("xnxx.com", "xnxx-cdn.com")),
+            media = SiteMediaKind.XVIDEOS, domains = listOf("xnxx.com", "xnxx-cdn.com"),
+            alt = listOf("https://www.xnxx.com/search/{qd}/", "https://www.xnxx.com/search/{q}/0")),
         SiteDef("youporn", "YouPorn", SiteKind.HTML, "https://www.youporn.com/search/?query={q}",
             link = """href="((?:https://www\.youporn\.com)?/watch/[0-9]+/[^"?#]*)"""", base = "https://www.youporn.com",
             performer = "https://www.youporn.com/pornstar/{slug}/", media = SiteMediaKind.PH_NETWORK,
@@ -184,7 +187,7 @@ object Sites {
             link = """href="((?:https://www\.4tube\.com)?/videos/[0-9]+/[^"?#]+)"""", base = "https://www.4tube.com",
             media = SiteMediaKind.FOURTUBE, domains = listOf("4tube.com")),
         SiteDef("tnaflix", "TNAFlix", SiteKind.HTML, "https://www.tnaflix.com/search?what={q}",
-            link = """href="((?:https://www\.tnaflix\.com)?/[a-z0-9-]+/[a-z0-9-]+/video[0-9]+)"""", base = "https://www.tnaflix.com",
+            link = """href="((?:https://www\.tnaflix\.com)?/(?:[^/"?#]+/){0,3}video[0-9]+)"""", base = "https://www.tnaflix.com",
             domains = listOf("tnaflix.com")),
         // KVS: the search form differs between themes / mirrors, so every known form is tried (see [SiteDef.alt]); video
         // links may be /video/, /videos/ or /v/, on the site or a mirror it redirects to ([parseHtml] keeps the site's own)
@@ -197,7 +200,25 @@ object Sites {
                 "https://www.pornhat.com/search/{qd}/?mode=async&function=get_block&block_id=list_videos_videos_list_search_result&q={q}&from_videos=1",
                 "https://www.pornhat.com/?q={q}&from_videos=1",
             )),
+        SiteDef("goodporn", "GoodPorn", SiteKind.HTML, "https://goodporn.to/search/{qd}/",
+            link = KVS_LINK, base = "https://goodporn.to", media = SiteMediaKind.KVS,
+            domains = listOf("goodporn.to"), alt = listOf("https://goodporn.to/search/?q={q}")),
+        SiteDef("pornhits", "PornHits", SiteKind.HTML, "https://www.pornhits.com/search/{qd}/",
+            link = KVS_LINK, base = "https://www.pornhits.com", media = SiteMediaKind.KVS,
+            domains = listOf("pornhits.com"), alt = listOf("https://www.pornhits.com/search/?q={q}")),
+        SiteDef("youjizz", "YouJizz", SiteKind.HTML, "https://www.youjizz.com/search/{qd}-{p}.html",
+            link = """href="((?:https?://(?:www\.)?youjizz\.com)?/videos/[^"/?#]*-[0-9]+\.html)"""",
+            base = "https://www.youjizz.com", domains = listOf("youjizz.com")),
+        SiteDef("nuvid", "Nuvid", SiteKind.HTML, "https://www.nuvid.com/search/{qd}",
+            link = """href="((?:https?://(?:www\.)?nuvid\.com)?/video/[0-9]+(?:/[^"?#]*)?)"""",
+            base = "https://www.nuvid.com", domains = listOf("nuvid.com"),
+            alt = listOf("https://www.nuvid.com/search?keyword={q}")),
     )
+
+    val optional = setOf("goodporn", "pornhits", "youjizz", "nuvid")
+    private val ids = all.map { it.id }.toSet()
+    internal fun selection(saved: Set<String>?, off: Set<String>): Set<String> =
+        saved?.intersect(ids) ?: (ids - optional - off)
 
     /** Light set used for the watch-home performer rows (official APIs + the big sites), to keep the TV fast. */
     val homeSet = setOf("eporner", "pornhub", "redtube", "xvideos", "xnxx", "xhamster", "youporn")
@@ -235,7 +256,7 @@ object Sites {
     }
 
     // ── enabled sites, player choice, health (local prefs) ───────────────────────
-    private val _enabled = MutableStateFlow(all.map { it.id }.toSet())
+    private val _enabled = MutableStateFlow(ids - optional)
     val enabled: StateFlow<Set<String>> = _enabled
     private var prefs: android.content.SharedPreferences? = null
 
@@ -252,13 +273,18 @@ object Sites {
         val p = ctx.applicationContext.getSharedPreferences("sites", Context.MODE_PRIVATE)
         cacheDir = java.io.File(ctx.applicationContext.cacheDir, "sitefeed")
         prefs = p
-        p.getStringSet("off", null)?.let { off -> _enabled.value = all.map { it.id }.toSet() - off }
+        _enabled.value = selection(p.getStringSet("selected", null), p.getStringSet("off", null).orEmpty())
     }
 
     fun setEnabled(id: String, on: Boolean) {
         val now = if (on) _enabled.value + id else _enabled.value - id
-        _enabled.value = now
-        prefs?.edit()?.putStringSet("off", all.map { it.id }.toSet() - now)?.apply()
+        select(now)
+    }
+
+    fun select(requested: Set<String>) {
+        val chosen = requested.intersect(ids)
+        prefs?.edit()?.putStringSet("selected", chosen)?.putStringSet("off", ids - chosen)?.apply()
+        _enabled.value = chosen
     }
 
     /** Last source the user picked in the play choice ("rd" or "sites"), so it gets first focus next time. */
@@ -346,7 +372,10 @@ object Sites {
     /** True when the site failed in the last 15 minutes (the home rows don't ask it again). */
     fun recentlyFailed(id: String): Boolean {
         val r = _health.value[id] ?: return false
-        return r.failed && System.currentTimeMillis() - r.at < 15 * 60_000
+        // A 404 for one alias is not evidence the entire site is unavailable.
+        if (r.state == SiteState.ERROR) return false
+        val cooldown = if (r.state == SiteState.TIMEOUT) 30_000 else 15 * 60_000
+        return r.failed && System.currentTimeMillis() - r.at < cooldown
     }
 
     // ── HTTP: own client with an in-memory cookie jar (age cookies, session cookies a media link may need) ──
@@ -370,7 +399,8 @@ object Sites {
         /** "I'm 18+" cookies for the site's own domain (never sent anywhere else). */
         private fun ageCookies(url: HttpUrl): List<Cookie> {
             val d = baseDomain(url.host)
-            if (byHost(url.host) == null) return emptyList()
+            val def = byHost(url.host) ?: return emptyList()
+            if (def.id in optional) return emptyList()
             return listOf("age_verified", "accessAgeDisclaimerPH", "accessAgeDisclaimerUK", "accessPH", "over18", "agecheck")
                 .filter { n -> store.values.none { it.name == n && it.matches(url) } }
                 .map { n -> Cookie.Builder().name(n).value("1").domain(d).path("/").build() }
@@ -419,10 +449,10 @@ object Sites {
     // ── search ────────────────────────────────────────────────────────────────────
 
     /** Shared by every search in the app (rows, tabs, works), so a busy screen can't open dozens of requests. */
-    private val searchSlots = Semaphore(4)
+    private val searchSlots = Semaphore(2)
 
     /**
-     * Searches every enabled site in parallel (4 at a time, 18 s per site): each tries the query [SiteQuery.variants]
+     * Searches every enabled site in parallel (2 at a time, 18 s per site): each tries the query [SiteQuery.variants]
      * until a strong match turns up; performer-only queries try the site's performer page first.
      */
     suspend fun searchAll(
@@ -458,7 +488,7 @@ object Sites {
         skipFailed: Boolean = false,
         block: suspend () -> List<SiteHit>,
     ): Pair<List<SiteHit>, SiteState?> = searchSlots.withPermit {
-        if (skipFailed && recentlyFailed(def.id)) return@withPermit emptyList<SiteHit>() to null
+        if (def.id !in enabled.value || (skipFailed && recentlyFailed(def.id))) return@withPermit emptyList<SiteHit>() to null
         var failure: SiteState? = null
         var why = ""
         unreadable.remove(def.id)
@@ -472,6 +502,7 @@ object Sites {
                 emptyList()
             }
         } ?: run { failure = SiteState.TIMEOUT; why = "مهلة"; emptyList() }
+        if (def.id !in enabled.value) return@withPermit emptyList<SiteHit>() to null
         val hits = found.filterNot { Match.isExcluded(it.title) }.distinctBy { it.page }
         val state = failure ?: if (hits.isEmpty()) SiteState.EMPTY else SiteState.OK
         note(def.id, SiteResult(state, hits.size, why = why))
@@ -590,6 +621,7 @@ object Sites {
 
     /** Free search by text (used when the query box is edited). */
     suspend fun search(def: SiteDef, text: String, page: Int = 1): List<SiteHit> {
+        if (def.id !in enabled.value) return emptyList()
         if (def.kind == SiteKind.HTML) return searchHtml(def, text, page)
         val url = fill(def.search, text, page)
         val res = try { fetchRaw(url, accept = if (def.official) "application/json" else null) } catch (e: IOException) {
@@ -637,12 +669,12 @@ object Sites {
      */
     private suspend fun searchHtml(def: SiteDef, text: String, page: Int): List<SiteHit> {
         val forms = searchForms(def, page)
-        val known = workingForm[def.id] != null
         val notes = ArrayList<String>()
         var firstErr: IOException? = null
         var readPages = 0
         try {
             for ((i, form) in forms.withIndex()) {
+                if (def.id !in enabled.value) return emptyList()
                 val url = fill(form, text, page)
                 val tag = if (forms.size > 1) "v${(listOf(def.search) + def.alt).indexOf(form) + 1} " else ""
                 val res = try { fetchRaw(url) } catch (e: IOException) {
@@ -663,12 +695,12 @@ object Sites {
                 readPages++
                 notes += info.append(" links=").append(hits.size).toString()
                 if (hits.isNotEmpty()) {
-                    if (i > 0 || !known) workingForm[def.id] = form
+                    workingForm[def.id] = form
                     return hits
                 }
-                // a real «no results» page and a layout we can't read look the same: ask the next forms — unless one worked
-                // before, or they were all asked in the last 30 minutes (an empty search then costs one request)
-                if (known || i == 0 && !exploreGate.allow(def.id, System.currentTimeMillis())) break
+                // a real «no results» page and a layout we can't read look the same: ask the next forms — unless already probed
+                // in the last 30 minutes (an empty search then costs one request)
+                if (i == 0 && !exploreGate.allow(def.id, System.currentTimeMillis())) break
             }
         } finally {
             lastInfo[def.id] = notes.joinToString(" | ")
@@ -774,18 +806,21 @@ object Sites {
      * the previous link and the next one, so a title or thumbnail never leaks from the neighbouring video.
      */
     internal fun parseHtml(def: SiteDef, body: String, at: String = ""): List<SiteHit> {
-        val rx = linkRx.getOrPut(def.id + "|" + def.link) { Regex(def.link) }
+        val rx = linkRx.getOrPut(def.id + "|" + def.link) {
+            val path = def.link.removePrefix("href=\"").removeSuffix("\"").replace("[^\"", "[^\"'")
+            Regex("""\bhref\s*=\s*["']$path["'?#]""", RegexOption.IGNORE_CASE)
+        }
         // relative links belong to the page they were read on (a mirror the search was redirected to)
         val origin = Capture.host(at).takeIf { it.isNotEmpty() && byHost(it)?.id == def.id }?.let { "https://$it" } ?: def.base
-        val brand = baseDomain(Capture.host(def.base)).substringBefore('.')
-        val all = rx.findAll(body).filter { m ->
+        val source = if ("\\/" in body) body.replace("\\/", "/") else body
+        val all = rx.findAll(source).filter { m ->
             val u = m.groupValues[1]
             if (u.trimEnd('/').substringAfterLast('/') in LISTING) return@filter false
-            if (!u.startsWith("http")) return@filter true
+            if (!u.startsWith("http", true)) return@filter u.startsWith("/") && !u.startsWith("//")
             // an absolute link: only the site's own domains / mirrors (never an ad or a partner site's video)
             val d = baseDomain(Capture.host(u))
-            d in def.domains || (brand.length >= 4 && d.startsWith(brand)) || byHost(Capture.host(u))?.id == def.id
-        }.toList()
+            d in def.domains || byHost(Capture.host(u))?.id == def.id
+        }.take(800).toList()
         // first occurrence of every distinct link marks where its block starts
         val starts = ArrayList<MatchResult>()
         val seen = HashSet<String>()
@@ -793,18 +828,18 @@ object Sites {
         val out = ArrayList<SiteHit>()
         for ((i, m) in starts.withIndex()) {
             val path = m.groupValues[1]
-            val url = if (path.startsWith("http")) path else origin + path
+            val url = if (path.startsWith("http", true)) path else origin + path
             val prevEnd = if (i > 0) starts[i - 1].range.last + 1 else 0
-            val nextStart = if (i + 1 < starts.size) starts[i + 1].range.first else body.length
+            val nextStart = if (i + 1 < starts.size) starts[i + 1].range.first else source.length
             // the block runs from this link to the next video's link; a little markup before it is used for the
             // thumbnail only (the previous video's title and duration sit there too)
-            val to = (m.range.last + 1800).coerceAtMost(nextStart).coerceAtLeast(m.range.last + 1).coerceAtMost(body.length)
-            val block = body.substring(m.range.first, to)
-            val before = body.substring((m.range.first - 400).coerceAtLeast(prevEnd).coerceAtMost(m.range.first), m.range.first)
+            val to = (m.range.last + 1800).coerceAtMost(nextStart).coerceAtLeast(m.range.last + 1).coerceAtMost(source.length)
+            val block = source.substring(m.range.first, to)
+            val before = source.substring((m.range.first - 400).coerceAtLeast(prevEnd).coerceAtMost(m.range.first), m.range.first)
             val tag = run {
-                val s = body.lastIndexOf('<', m.range.first).coerceAtLeast(0)
-                val e = body.indexOf('>', m.range.last).let { if (it < 0) body.length else it + 1 }
-                body.substring(s, e.coerceAtMost(body.length))
+                val s = source.lastIndexOf('<', m.range.first).coerceAtLeast(0)
+                val e = source.indexOf('>', m.range.last).let { if (it < 0) source.length else it + 1 }
+                source.substring(s, e.coerceAtMost(source.length))
             }
             val title = attr(tag, "title") ?: attr(tag, "aria-label")
                 ?: RE_TITLE_ATTR.find(block)?.groupValues?.get(1)
