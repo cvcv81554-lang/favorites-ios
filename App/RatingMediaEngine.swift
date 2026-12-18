@@ -267,27 +267,26 @@ final class RatingMediaEngine {
             .prefix(limit)
         guard !todo.isEmpty else { return }
         let store = model.store
-        var it = Array(todo).makeIterator()
+        let list = Array(todo)
+        for m in list { inFlight.insert(m.id) }
+        defer { for m in list { inFlight.remove(m.id) } }
+        var it = list.makeIterator()
         await withTaskGroup(of: (String, String, MediaAnalysis?).self) { g in
+            // بدون لمس خصائص المحرك هنا (الدالة الداخلية مو على الـ MainActor)
             func add() -> Bool {
-                while let m = it.next() {
-                    if hostDown(m.url) || analyses[m.id] != nil || inFlight.contains(m.id) { continue }
-                    inFlight.insert(m.id)
-                    let url = m.url
-                    g.addTask {
-                        guard let img = await ImageLoader.load(url, px: 768, store: store, priority: .low) else { return (m.id, url, nil) }
-                        let a = await Task.detached(priority: .utility) { MediaAnalyzer.analyze(img) }.value
-                        return (m.id, url, a)
-                    }
-                    analyzingCount += 1
-                    return true
+                guard let m = it.next() else { return false }
+                let url = m.url, id = m.id
+                g.addTask {
+                    guard let img = await ImageLoader.load(url, px: 768, store: store, priority: .low) else { return (id, url, nil) }
+                    let a = await Task.detached(priority: .utility) { MediaAnalyzer.analyze(img) }.value
+                    return (id, url, a)
                 }
-                return false
+                return true
             }
-            _ = add(); _ = add()
+            if add() { analyzingCount += 1 }
+            if add() { analyzingCount += 1 }
             while let r = await g.next() {
                 analyzingCount = max(0, analyzingCount - 1)
-                inFlight.remove(r.0)
                 let h = Self.host(r.1)
                 if let a = r.2 {
                     analyses[r.0] = a
@@ -298,12 +297,22 @@ final class RatingMediaEngine {
                     if hostFails[h, default: 0] >= 3 { downUntil[h] = Date().addingTimeInterval(600); hostFails[h] = 0; revision += 1 }
                 }
                 if Task.isCancelled { break }
-                _ = add()
+                // المضيف صار محجوب: نتخطى صوره الباقية
+                var added = false
+                while !added, let peek = nextPending(&it) { if !hostDown(peek.url) { added = true; let url = peek.url, id = peek.id
+                    g.addTask {
+                        guard let img = await ImageLoader.load(url, px: 768, store: store, priority: .low) else { return (id, url, nil) }
+                        let a = await Task.detached(priority: .utility) { MediaAnalyzer.analyze(img) }.value
+                        return (id, url, a)
+                    }
+                    analyzingCount += 1 } }
             }
         }
         analyzingCount = 0
         scheduleSave()
     }
+
+    private func nextPending(_ it: inout IndexingIterator<[MediaItem]>) -> MediaItem? { it.next() }
 
     /// يحلّل كل صورها مرة وحدة (التحليل لكل صورة، مو لكل معيار) — عشان كل معيار يلقى صوره.
     func analyzeAll(_ p: Performer, model: AppModel) async {
