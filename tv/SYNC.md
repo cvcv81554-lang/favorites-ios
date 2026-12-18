@@ -109,6 +109,7 @@ Merge rules (same on both sides):
 Allowed `set` fields:
 - work: `"seen": true|false` (phone sets `w=1, wd=today, q=nil` or removes `w`/`wd`), `"q": true|false`, `"r": 0…5` (0 = remove)
 - performer: `"fav": true|false`, `"rating": 0…5 (step 0.5, 0 = remove)`
+  - Phone (Rating 2.0, Dec 2026): a `rating` edit whose `ts` is older than the performer's `ratingUpdated` on the phone is acknowledged and ignored, so an old TV edit can't overwrite a newer phone rating. Accepted TV ratings go into the phone's rating history (source `tv`). Wire format unchanged; old TVs keep working.
 The phone applies edits in `ts` order to every record of the work group (same as its quick-edit path), saves, and reports their ids in the next `/v1/state` call (`appliedEdits`). It then sends a fresh `/v1/library` because its rev changed.
 
 ## Shared JSON shapes (must match iOS Codable)

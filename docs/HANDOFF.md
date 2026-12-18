@@ -53,3 +53,10 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Crash photo: `OutOfMemoryError: pthread_create failed` (out of threads). AddonClient.http now has a Dispatcher (16 calls, 4 per host); every site search goes through one app-wide Semaphore(4); a performer's names are searched one after another; one performer at a time.
 - Crash log adds `threads=… heap=…` and thread-name groups for OOM crashes.
 - Sites tab (`deep`): performer page + up to 4 result pages per site, no early stop, up to 200 per site, no list cap (TV Browse.SITES_CAP 2000, iPhone 3000).
+
+## 2026-12-18 — Claude: Rating 2.0 (phone only) — all 7 phases, not released yet
+- Plan doc: claude.ai artifact «خطة نظام التقييم 2.0». Owner decisions: phone only (TV just syncs), YouTube as an optional extra source, work stills/trailers off by default, work ratings in half stars.
+- Phase 1 core: `rate()` single path with history (coalesced for detail/session only), undo/restore, `rmanual` flag, `ratingUpdated` (TV edits older than it are ignored), body-detail zero bug fixed, edit form no longer overwrites a manual rating silently, half-star work ratings (`WorkGroup.rx`/`stars`, `r` stays the rounded Int; TV still gets Int), backup keeps `my_rank`/`bracket`/rating kv, one-time backup `-before-rating2` at startup, extra source records without a birth date no longer add photos/works, PhotoView no longer shows the previous performer's photo, `adultAtCapture`.
+- Phase 2 media engine, phases 3–7 UI (rating page, hub: sessions/compare/review/stats/taste/settings, performer history/eras/works cards, Discover closest performers).
+- Tests: RatingTests, RatingMediaTests, RatingInsightsTests (FavCore). iOS build green on work/rating. Not tested on a real iPhone yet.
+- Open for the owner: undated photos are accepted only when her career start is ≥ birth year + 19 (otherwise hidden); StashDB image `types`/`date` fields are used when the server provides them (fallback query otherwise).

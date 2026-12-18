@@ -72,6 +72,12 @@ link memory, instant start), clips section, play choice «ريل ديبريد» 
 remote pointer + age-gate handling), «فلانة من المواقع» rows, in-app VPN (WireGuard config pasted from the phone via a
 token page), PIN lock, Android TV home "Play Next", in-app updater.
 
+### Rating 2.0 (phone only, Dec 2026)
+- One write path: `FavCore.rate()` (Rating.swift) via `AppModel.applyRating` (App/RatingActions.swift). Never write `rating`/`criteria`/`bodyD` directly. New optional keys: `ratingUpdated`, `rhist`, `cnotes`, `rmanual`, `rmedia`, `eras`, `eraPin`; kv `rt_cmp`, `rt_sessions`, `rt_settings`, `rt_block`, `rt_review_dismissed` (backed up), `rt_seen`, `rt_resume` (local).
+- Media for rating galleries: FavCore/RatingMedia.swift (selection, age-at-capture, feedback) + App/RatingMediaEngine.swift (collect, Vision analysis, cache). Work stills/trailers are off by default; no face recognition, no beauty scores.
+- Insights (confidence, Bradley-Terry compare, eras, works analytics, review, sessions, stats): FavCore/RatingInsights.swift. Screens: App/RatingStudio.swift, App/RatingHub.swift.
+- The TV only shows the overall rating; nothing new is synced to it.
+
 ## Known gaps / good places to help
 - TV site parsers and the web player are **unverified against the live sites** (our sandbox can't reach them): selectors may
   need fixing per site; the owner reports results.
