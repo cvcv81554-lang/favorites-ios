@@ -74,10 +74,10 @@ internal object PlayerFactory {
         val renderers = DefaultRenderersFactory(ctx)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-        // modest buffer for a ~2 GB TV
+        // bigger buffer + 8 s refill after a stall (fewer stop-start cycles on slow Real-Debrid links); still bounded for a ~2 GB TV
         val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 40_000, 2_000, 4_000)
-            .setTargetBufferBytes(64 * 1024 * 1024)
+            .setBufferDurationsMs(30_000, 90_000, 3_000, 8_000)
+            .setTargetBufferBytes(96 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         return ExoPlayer.Builder(ctx, renderers)

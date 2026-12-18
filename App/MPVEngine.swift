@@ -75,9 +75,11 @@ final class MPVCore: @unchecked Sendable {
                        ("video-rotate", "no"), ("keep-open", "yes"), ("config", "no"), ("audio-display", "no"),
                        ("subs-fallback", "yes"), ("sub-scale-with-window", "yes"),
                        ("volume-max", "200"),
-                       ("cache", "yes"), ("cache-secs", "30"), ("network-timeout", "30"),
-                       ("demuxer-max-bytes", lowMem ? "48MiB" : "96MiB"), ("demuxer-max-back-bytes", lowMem ? "16MiB" : "32MiB"),
-                       ("demuxer-readahead-secs", "20"),
+                       // تخزين أكبر + انتظار ٤ ثواني من البيانات قبل الاستئناف: بدل ما يوقف ويكمل كل ثانية على شبكة بطيئة
+                       ("cache", "yes"), ("cache-secs", "120"), ("network-timeout", "30"),
+                       ("demuxer-max-bytes", lowMem ? "96MiB" : "256MiB"), ("demuxer-max-back-bytes", lowMem ? "24MiB" : "48MiB"),
+                       ("demuxer-readahead-secs", "90"),
+                       ("cache-pause-initial", "yes"), ("cache-pause-wait", "4"),
                        ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"),
                        ("user-agent", MPVCore.defaultUA)] {
             mpv_set_option_string(m, k, v)
