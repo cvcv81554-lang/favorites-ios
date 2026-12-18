@@ -67,3 +67,11 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Failed image loads are no longer cached as results (cache v2); a host failing 3× is paused 10 min with a notice; library photos are analyzed without waiting for the network sources.
 - Photos flagged by Data Review (foreign / shared / face mismatch), URLs found on another library performer, and source records marked wrong/notHer are excluded.
 - Slideshow default 6 s (old saved 3 s default migrates).
+
+## 2026-12-18 — Claude: TV site playback (work/tv-play) — «requests=0», speed, crash safety
+- Root cause of `requests=0 · candidates=0` (xnxx): the page's HTML never arrived and the capture had no way to say so. Confirmed code gaps: SSL errors were not handled (silent), WebView `ERROR_UNKNOWN` network errors (e.g. ERR_EMPTY_RESPONSE) counted as «ما لقيت فيديو», a silently dropped connection just waited out the timer, and main-frame server redirects to another domain were silently cancelled. Likely network cause: ISP block (Saudi) without the VPN.
+- Now: `Capture.verdict(CapSignals)` / `mainError` / `netFail` (pure, `CaptureTest`) → «الموقع محجوب على شبكتك — شغّل VPN التطبيق» (VPN off) / «…جرّب سيرفر VPN ثاني» (VPN on) / new `CaptureFail.AGE_WALL` (ID-check laws in the VPN server's country). Failure screen: «شغّل VPN التطبيق» (connects in place) and an automatic retry once the VPN is up. Diag line adds vpn, net (the app's fetch), commit, err(desc), ssl, moved, renderer.
+- Flow (`WebPlayerScreen.CaptureStage`): `Extract.quick` first (4.5 s head start, parsing off the main thread), then the WebView races it; a site the fetch can't reach (DNS/connect/TLS/reset/filter redirect) fails at once without a WebView.
+- Crash safety: `onRenderProcessGone` handled in the capture and the web player (unhandled, Android kills the app with the renderer); one capture WebView at a time, main thread, full teardown; WebView start failure = a reason. VPN up/down evicts pooled HTTP connections.
+- Extractors: XNXX/XVideos `flv_url`, SpankBang `m3u8_<q>`, xHamster `hls.url`/no AV1, generic og:video / itemprop contentUrl / `<video src>` / escaped script markup, HQporner script-written player path (`ExtractTest`). iPhone untouched.
+- Unverified live (sandbox can't reach the sites): needs the owner's TCL test with VPN off and on.

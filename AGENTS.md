@@ -83,7 +83,7 @@ token page), PIN lock, Android TV home "Play Next", in-app updater.
   need fixing per site; the owner reports results.
 - TV not ported yet: downloads, moments, skip-intro; adding new works from the TV.
 - «من المواقع» exists on both apps (TV `sites/` + `ui/sites/`, iPhone `FavCore/Sites.swift` + `App/Sites*.swift`, same logic —
-  change both): per-site extractor (≤3 s) or headless capture (TV `ui/sites/HeadlessCapture.kt`, iOS `App/SitesCapture.swift`,
+  change both; TV-only since 2026-12-18: extractor gets a 4.5 s head start then races the WebView, unreachable site = no WebView, `Capture.verdict` reasons): per-site extractor or headless capture (TV `ui/sites/HeadlessCapture.kt`, iOS `App/SitesCapture.swift`,
   ranking in TV `sites/Capture.kt` / FavCore `SiteCapture`) → app player; a failed result moves to the same work on the next site
   (up to 3); clear Gulf-Arabic reasons (blocked/VPN, no video, verification). Per-site status chips.
 - TV APK is signed with a public dev key (`tv/app/debug.keystore`) — owner said it's fine.
