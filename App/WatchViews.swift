@@ -128,66 +128,100 @@ struct WatchHomeView: View {
     @State private var q = ""
     @State private var searchFor: String?
     @State private var manage = false
+    // المتصفح: التبويب، فلاتر كل تبويب، العروض المحفوظة، الكروت (تُبنى في الخلفية)
+    @AppStorage("watch_tab") private var tabId = BrowseTab.forYou.rawValue
+    @AppStorage("watch_views") private var viewsData = Data()
+    @AppStorage("watch_ask_source") private var askSource = false
+    @State private var filters: [String: BrowseFilter] = [:]
+    @State private var activeView: String?
+    @State private var base: [BrowseEntry] = []
+    @State private var shown: [BrowseEntry] = []
+    @State private var baseGen = 0
+    @State private var building = true
+    @State private var siteHits: [String: [SiteHit]] = [:]
+    @State private var filtering = false
+    @State private var naming = false
+    @State private var newName = ""
+    @State private var smart = WatchSmartPlay()
+
+    var tab: BrowseTab { BrowseTab.of(tabId) }
+    var filter: BrowseFilter { filters[tab.rawValue] ?? WatchBrowse.defaultFilter(tab) }
+    var views: [WatchSavedView] { WatchBrowse.decode(viewsData) }
+    var filterBinding: Binding<BrowseFilter> { Binding(get: { filter }, set: { setFilter($0) }) }
+    func setFilter(_ f: BrowseFilter) { filters[tab.rawValue] = f; activeView = nil }
+    var adults: [Performer] {
+        model.performers.filter { !$0.isMinor && !$0.name.isEmpty }.sorted { ($0.fav ? 1 : 0, $0.rating) > ($1.fav ? 1 : 0, $1.rating) }
+    }
+    var favIds: [String] { adults.filter { $0.fav || $0.rating >= 4 }.map(\.id) }
+    var names: [String: String] { Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
+    /// الممثلات اللي نجيب نتايجهن من المواقع لهالتبويب.
+    var wantedSites: [String] {
+        switch tab {
+        case .performers: return Array(filter.performers.prefix(4))
+        case .sites: return Array((filter.performers.isEmpty ? favIds : filter.performers).prefix(6))
+        default: return []
+        }
+    }
+    var buildKey: String {
+        [tab.rawValue, "\(index.snap?.sig ?? 0)", "\(feed.items.count)", "\(scan.fresh.count)", "\(hist.rev)", "\(queue.updated)",
+         "\(model.works.count)", filter.performers.joined(separator: ","), "\(siteHits.values.map(\.count).reduce(0, +))",
+         shelves.tonight?.item.key ?? "", "\(shelves.topUnseen.count)"].joined(separator: "|")
+    }
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 26) {
+            LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
                 if store.entries.isEmpty {
-                    EmptyStateView(icon: "play.tv", title: "أضف إضافاتك", message: "استورد ملف إضافات Nuvio (VKTE-addons.json) أو الصق رابط إضافة Stremio — بعدها تشوف أعمال ممثلاتك هنا.", actionTitle: "إدارة الإضافات") { manage = true }
-                        .frame(height: 260)
-                    Button { manage = true } label: { Label("إدارة الإضافات والاستيراد", systemImage: "puzzlepiece.extension") }
-                        .buttonStyle(.borderedProminent).tint(Theme.gold).frame(maxWidth: .infinity)
-                } else {
-                    if incognito { Label("الوضع الخفي شغّال — ما يتسجل شي", systemImage: "eye.slash").font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
-                    if let t = shelves.tonight { TonightHero(pick: t).padding(.horizontal, 16) }
-                    else if !ready { SkeletonHero().padding(.horizontal, 16) }
-                    freshBanner
-                    ContinueWatchingRow()
-                    queueRow
-                    MoodChips(shelves: shelves)
-                    performersRow
-                    if !ready && feed.items.isEmpty { SkeletonRow() } else { newGrid }
-                    ForEach(shelves.complete.uniqued) { c in
-                        WatchRow(title: "تكمّل أعمال \(c.name)", sub: "شفت \(c.seen) من \(c.total) — باقي لك \(c.left.count)", items: c.left)
-                    }
-                    if !shelves.firsts.isEmpty { WatchRow(title: "بداياتهن", sub: "أول عمل متاح لكل وحدة", items: shelves.firsts) }
-                    if !shelves.pairs.isEmpty { WatchRow(title: "ثنائيات من مكتبتك", sub: "أعمال تجمع أكثر من ممثلة عندك", items: shelves.pairs) }
-                    ForEach(shelves.studios.uniqued) { s in WatchRow(title: s.name, sub: "من استوديوهاتك", items: s.items) }
-                    libraryQueueRow
-                    downloadsRow
-                    momentsRow
-                    revisitRow
-                    statsCard
-                    recentRow
-                    SitesWatchHomeRows()   // «فلانة من المواقع» (App/SitesViews.swift)
-                    if !shelves.notInLib.isEmpty {
-                        NavigationLink { WatchGridView(title: "مو في مكتبتك", items: shelves.notInLib, note: "أعمال لممثلاتك ما سجلتها — اضغط مطوّل وأضفها لمكتبتك").themedScreen() } label: {
-                            HStack { Image(systemName: "tray.and.arrow.down"); Text("\(shelves.notInLib.count) عمل لممثلاتك مو في مكتبتك"); Spacer(); Image(systemName: "chevron.forward") }
-                                .font(Theme.font(13.5, .semibold)).padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-                        }.buttonStyle(.plain).padding(.horizontal, 16)
-                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("أضف إضافاتك").font(Theme.font(15, .bold))
+                        Text("استورد ملف إضافات Nuvio (VKTE-addons.json) أو الصق رابط إضافة Stremio — للحين تشوف أعمال مكتبتك والمواقع تحت.").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                        Button { manage = true } label: { Label("إدارة الإضافات والاستيراد", systemImage: "puzzlepiece.extension") }
+                            .buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
+                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 16)
                 }
+                if incognito { Label("الوضع الخفي شغّال — ما يتسجل شي", systemImage: "eye.slash").font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
+                SwiftUI.Section {
+                    tabPicker
+                    if tab == .forYou { forYouExtras }
+                    if tab == .resume { TVNowPlayingBanner() }
+                    statusLine
+                    BrowseGrid(entries: shown, names: names, smart: smart)
+                } header: { browseBar }
             }
             .padding(.vertical, 12)
         }
         .background(Theme.bg)
         .navigationTitle("المشاهدة")
-        .searchable(text: $q, prompt: "ابحث باسم ممثلة أو عمل")
+        .searchable(text: $q, prompt: "ابحث: إضافاتك، مكتبتك، المواقع")
         .onSubmit(of: .search) { let t = q.trimmingCharacters(in: .whitespaces); if !t.isEmpty { searchFor = t } }
-        .navigationDestination(item: $searchFor) { t in WatchResultsView(query: t).themedScreen() }
+        .navigationDestination(item: $searchFor) { t in WatchSearchAllView(query: t).themedScreen() }
         .refreshable { await feed.load(store, force: true); await recompute() }
         .toolbar {
             Menu {
                 Toggle(isOn: $showAll) { Label("اعرض كل الأعمال (مو بس ممثلاتي)", systemImage: "line.3.horizontal.decrease.circle") }
                 Toggle(isOn: $incognito) { Label("الوضع الخفي", systemImage: "eye.slash") }
+                Toggle(isOn: $askSource) { Label("اسألني من وين أشغّل كل مرة", systemImage: "questionmark.circle") }
                 Button { Task { await feed.load(store, force: true); await recompute() } } label: { Label("حدّث", systemImage: "arrow.clockwise") }
                 Button { Task { await scan.run(model, notify: false); await recompute() } } label: { Label("دوّر على جديد ممثلاتك الحين", systemImage: "sparkle.magnifyingglass") }
                 NavigationLink { WatchStatsView().themedScreen() } label: { Label("إحصائيات المشاهدة", systemImage: "chart.bar") }
+                NavigationLink { WatchDownloadsView().themedScreen() } label: { Label("التحميلات", systemImage: "arrow.down.circle") }
                 Button { manage = true } label: { Label("إدارة الإضافات", systemImage: "puzzlepiece.extension") }
-            } label: { Image(systemName: "slider.horizontal.3") }
+            } label: { Image(systemName: "ellipsis.circle") }
         }
         .sheet(isPresented: $manage, onDismiss: { Task { await feed.load(store, force: true); await recompute() } }) { NavigationStack { AddonsManagerView().themedScreen() } }
+        .sheet(isPresented: $filtering) { BrowseFilterSheet(tab: tab, filter: filterBinding, base: base, names: names) }
+        .alert("احفظ هالعرض", isPresented: $naming) {
+            TextField("الاسم", text: $newName)
+            Button("احفظ") {
+                let n = newName.trimmingCharacters(in: .whitespaces)
+                guard !n.isEmpty else { return }
+                viewsData = WatchBrowse.encode(WatchBrowse.save(views, WatchSavedView(name: n, tab: tab, filter: filter)))
+                activeView = n
+            }
+            Button("إلغاء", role: .cancel) {}
+        } message: { Text("يطلع لك فوق كزر — بنفس التبويب والفلاتر والترتيب.") }
         .watchSheets()
+        .watchSmartPlay(smart)
         .task {
             hist.importProgress(model)
             await RealDebrid.shared.discoverKey(store)
@@ -198,8 +232,225 @@ struct WatchHomeView: View {
             await recompute()
             ready = true
         }
+        .task(id: buildKey) { await rebuildEntries() }
+        .task(id: "\(baseGen)|\(filter.hashValue)") {
+            let b = base, f = filter
+            let l = await Task.detached(priority: .userInitiated) { WatchBrowse.apply(b, f) }.value
+            if !Task.isCancelled { shown = l; building = false }
+        }
+        .task(id: tab.rawValue + "|" + wantedSites.joined(separator: ",")) { await fetchSites() }
         .onChange(of: showAll) { Task { await feed.rebuild(); await recompute() } }
         .onChange(of: index.snap?.sig) { Task { await feed.rebuild(); await recompute() } }
+    }
+
+    // MARK: المتصفح
+
+    /// التبويبات + الفلترة + الترتيب + العروض المحفوظة (يثبت فوق وأنت تنزل).
+    var browseBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(BrowseTab.allCases) { t in
+                        Button { tabId = t.rawValue; activeView = nil } label: {
+                            Text(t.title).font(Theme.font(13.5, .semibold)).padding(.horizontal, 13).padding(.vertical, 7)
+                                .background(t == tab ? Theme.gold : Theme.surface, in: Capsule())
+                                .foregroundStyle(t == tab ? .black : .primary)
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal, 16)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    let n = filter.activeCount
+                    Button { filtering = true } label: {
+                        Label(n > 0 ? "فلترة (\(n))" : "فلترة", systemImage: "line.3.horizontal.decrease.circle")
+                            .font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 6)
+                            .background(n > 0 ? Theme.gold.opacity(0.25) : Theme.surface, in: Capsule())
+                    }.buttonStyle(.plain)
+                    Menu {
+                        Picker("الترتيب", selection: Binding(get: { filter.sort }, set: { var f = filter; f.sort = $0; setFilter(f) })) {
+                            ForEach(BrowseSort.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                    } label: {
+                        Label(filter.sort.title, systemImage: "arrow.up.arrow.down").font(Theme.font(12.5, .semibold))
+                            .padding(.horizontal, 11).padding(.vertical, 6).background(Theme.surface, in: Capsule())
+                    }
+                    quickToggle("ما شفته", on: filter.unseen) { var f = filter; f.unseen.toggle(); setFilter(f) }
+                    quickToggle("جاهز", on: filter.cached) { var f = filter; f.cached.toggle(); setFilter(f) }
+                    quickToggle("4K", on: filter.quality >= 2160) { var f = filter; f.quality = f.quality >= 2160 ? 0 : 2160; setFilter(f) }
+                    ForEach(views) { v in
+                        Button {
+                            let t = BrowseTab.of(v.tab); tabId = t.rawValue; filters[t.rawValue] = v.filter; activeView = v.name
+                        } label: {
+                            Label(v.name, systemImage: "bookmark.fill").font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 6)
+                                .background(activeView == v.name ? Theme.gold : Theme.surface, in: Capsule())
+                                .foregroundStyle(activeView == v.name ? .black : .primary)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                viewsData = WatchBrowse.encode(views.filter { $0.name != v.name }); if activeView == v.name { activeView = nil }
+                            } label: { Label("احذف العرض", systemImage: "trash") }
+                        }
+                    }
+                    Button { newName = WatchBrowse.autoName(tab, filter); naming = true } label: {
+                        Label("احفظ العرض", systemImage: "bookmark").font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 6)
+                            .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+                    }.buttonStyle(.plain)
+                }.padding(.horizontal, 16)
+            }
+        }
+        .padding(.vertical, 8)
+        .background(Theme.bg)
+    }
+
+    func quickToggle(_ t: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(t).font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 6)
+                .background(on ? Theme.gold : Theme.surface, in: Capsule()).foregroundStyle(on ? .black : .primary)
+        }.buttonStyle(.plain)
+    }
+
+    /// اختيار داخل التبويب: الممثلات (أكثر من وحدة)، الاستديو، أو الثنائي.
+    @ViewBuilder var tabPicker: some View {
+        switch tab {
+        case .performers, .sites:
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 12) {
+                    ForEach(Array(adults.prefix(60))) { p in
+                        let on = filter.performers.contains(p.id)
+                        Button {
+                            var f = filter
+                            if on { f.performers.removeAll { $0 == p.id } } else { f.performers.append(p.id) }
+                            f.allPerformers = false
+                            setFilter(f)
+                        } label: {
+                            VStack(spacing: 6) {
+                                Avatar(p: p, size: 58).clipShape(Circle()).overlay(Circle().stroke(on ? Theme.gold : Theme.line, lineWidth: on ? 3 : 1))
+                                Text(p.name).font(Theme.font(11, .semibold)).lineLimit(1).frame(width: 70)
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal, 16)
+            }
+            if tab == .performers, filter.performers.count == 1, let id = filter.performers.first {
+                NavigationLink(value: Route.watchPerformer(id)) {
+                    Label("دوّر عنها في كل إضافاتك", systemImage: "sparkle.magnifyingglass").font(Theme.font(12.5, .semibold))
+                }.tint(Theme.gold).padding(.horizontal, 16)
+            }
+        case .studios:
+            let st = WatchBrowse.studios(base, max: 40)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(st, id: \.value) { s in
+                        let on = filter.studio.caseInsensitiveCompare(s.value) == .orderedSame
+                        quickToggle("\(s.value) · \(s.count)", on: on) { var f = filter; f.studio = on ? "" : s.value; setFilter(f) }
+                    }
+                }.padding(.horizontal, 16)
+            }
+        case .duos:
+            let byId = Dictionary(adults.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let ds = WatchBrowse.duos(base, allowed: Set(byId.keys))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(ds, id: \.self) { d in
+                        let on = filter.allPerformers && Set(filter.performers) == [d.a, d.b]
+                        quickToggle("\(byId[d.a]?.name ?? "") و \(byId[d.b]?.name ?? "") · \(d.count)", on: on) {
+                            var f = filter
+                            if on { f.performers = []; f.allPerformers = false } else { f.performers = [d.a, d.b]; f.allPerformers = true }
+                            setFilter(f)
+                        }
+                    }
+                }.padding(.horizontal, 16)
+            }
+        default: EmptyView()
+        }
+    }
+
+    /// «لك»: الترشيح الأول، الجديد من الفحص، لحظاتك وملخص الأسبوع (الباقي صار تبويبات وفلاتر).
+    @ViewBuilder var forYouExtras: some View {
+        if let t = shelves.tonight { TonightHero(pick: t).padding(.horizontal, 16) }
+        else if !ready && !store.entries.isEmpty { SkeletonHero().padding(.horizontal, 16) }
+        freshBanner
+        momentsRow
+        statsCard
+        if !shelves.notInLib.isEmpty {
+            NavigationLink { WatchGridView(title: "مو في مكتبتك", items: shelves.notInLib, note: "أعمال لممثلاتك ما سجلتها — اضغط مطوّل وأضفها لمكتبتك").themedScreen() } label: {
+                HStack { Image(systemName: "tray.and.arrow.down"); Text("\(shelves.notInLib.count) عمل لممثلاتك مو في مكتبتك"); Spacer(); Image(systemName: "chevron.forward") }
+                    .font(Theme.font(13.5, .semibold)).padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+            }.buttonStyle(.plain).padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder var statusLine: some View {
+        HStack {
+            if building && shown.isEmpty { ProgressView().controlSize(.small) }
+            Text(statusText).font(Theme.font(12)).foregroundStyle(Theme.muted)
+            Spacer()
+            if shown.isEmpty && filter.activeCount > 0 && !building {
+                Button("امسح الفلاتر") { var f = WatchBrowse.defaultFilter(tab); f.sort = filter.sort; setFilter(f) }.font(Theme.font(12.5, .semibold)).tint(Theme.gold)
+            }
+        }.padding(.horizontal, 16)
+    }
+
+    var statusText: String {
+        if building && shown.isEmpty { return "أجهّز…" }
+        if shown.isEmpty {
+            if filter.activeCount > 0 { return "ما فيه شي يطابق الفلاتر" }
+            switch tab {
+            case .resume: return "ما فيه شي وقفت في نصه"
+            case .watchlist: return "قائمة «للمشاهدة» فاضية — اضغط مطوّل على أي عمل وأضفه"
+            case .sites: return "أدوّر في المواقع… اختر ممثلة من فوق لو طال"
+            case .duos: return "ما لقيت ثنائيات"
+            default: return "ما فيه شي هنا للحين"
+            }
+        }
+        let n = shown.count >= WatchBrowse.cap ? "\(shown.count)+" : "\(shown.count)"
+        return "\(n) عمل · " + (askSource ? "يسألك قبل التشغيل" : "اضغط وأشغّل لك أفضل مصدر، مطوّل للخيارات")
+    }
+
+    func fetchSites() async {
+        let prefs = SitesPrefs.shared
+        let sites = prefs.enabled.filter { SiteCatalog.homeSet.contains($0.id) && !prefs.recentlyFailed($0.id) }
+        guard !sites.isEmpty else { return }
+        for pid in wantedSites where siteHits[pid] == nil {
+            guard let p = model.performer(pid), !p.isMinor, !p.name.isEmpty else { continue }
+            let h = await SitesRowCache.shared.hits(for: p.name, sites: sites)
+            if Task.isCancelled { return }
+            siteHits[pid] = h
+        }
+    }
+
+    func rebuildEntries() async {
+        var i = BrowseInputs()
+        i.works = model.works
+        var keys = Set<String>()
+        i.feed = (feed.items + scan.fresh + WatchAvail.shared.map.values.map(\.item)).filter { keys.insert($0.key).inserted }
+        i.queue = queue.items
+        let inProg = hist.entries.values.filter { !$0.done && $0.pos >= 20 && $0.remaining > 60 }.sorted { $0.updated > $1.updated }
+        i.resume = Array(inProg.prefix(40).map(\.item))
+        for e in inProg { i.progress[e.item.key] = e.fraction }
+        for e in hist.finished { i.doneItems.insert(e.item.key); if let wk = e.item.workKey { i.doneWorks.insert(wk) } }
+        for (wk, a) in WatchAvail.shared.map where a.q > 0 { i.quality[wk] = a.q }
+        for x in i.feed + i.queue + i.resume {
+            guard let s = feed.cachedStreams(x.key) else { continue }
+            let ok = s.filter { canPlay($0) }
+            if let q = ok.map(\.resolution).max(), q > 0 { i.quality[x.key] = q }
+            if ok.contains(where: \.cached) { i.cached.insert(x.key) }
+        }
+        i.minors = Set(model.performers.filter(\.isMinor).map(\.id))
+        i.favs = favIds
+        var fy: [String] = []
+        if let t = shelves.tonight { fy.append(t.item.key) }
+        fy += shelves.week.map(\.key) + shelves.complete.flatMap { $0.left.map(\.key) } + shelves.topUnseen.map(\.key)
+            + shelves.firsts.map(\.key) + shelves.pairs.map(\.key) + shelves.fourK.map(\.key) + shelves.short.map(\.key)
+        i.forYou = fy
+        i.sites = siteHits
+        let t = tab, picked = filter.performers, input = i
+        let l = await Task.detached(priority: .userInitiated) { BrowseBuild.entries(t, input, picked: picked) }.value
+        guard !Task.isCancelled else { return }
+        base = l
+        baseGen &+= 1
     }
 
     func recompute() async {
@@ -944,7 +1195,11 @@ struct WatchItemView: View {
     @State private var cast: [String] = []
     @State private var didAuto = false
     @State private var momentsTick = 0
-    @State private var sitesChoice = false   // «من المواقع»: سؤال التشغيل
+    @State private var sitesChoice = false   // «من المواقع»: سؤال التشغيل (بس مع «اسألني كل مرة»)
+    @AppStorage("watch_ask_source") private var askSource = false
+    @State private var siteBusy = false
+    @State private var sitePlay: SitePlayItem?
+    @State private var sitesQ: SiteQuery?
 
     var body: some View {
         let g = WatchLink.work(item)
@@ -973,6 +1228,8 @@ struct WatchItemView: View {
         }
         // «من المواقع» (App/SitesViews.swift): سؤال التشغيل عند زر التشغيل
         .sitesPlayChoice($sitesChoice, query: SitesQuery.forWatch(item, model: model)) { start(from: 0) }
+        .fullScreenCover(item: $sitePlay) { p in SitePlayerView(item: p) }
+        .navigationDestination(item: $sitesQ) { q in SitesResultsView(query: q).themedScreen() }
         .task { await load() }
     }
 
@@ -1058,14 +1315,20 @@ struct WatchItemView: View {
                 .buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
                 .disabled(pr.streamURL.isEmpty && best == nil)
             } else if local == nil {
-                // «من المواقع»: يسأل «ريل ديبريد والإضافات / من المواقع» لو البوابة تسمح بالمواقع
-                Button { if SitesQuery.forWatch(item, model: model) != nil { sitesChoice = true } else { start(from: 0) } } label: {
+                // ضغطة وحدة: أفضل رابط؛ ما فيه رابط → أقرب نتيجة من المواقع (لو البوابة تسمح). «اسألني كل مرة» يرجّع السؤال.
+                let sq = SitesQuery.forWatch(item, model: model)
+                let viaSites = best == nil && streams != nil && sq != nil
+                Button {
+                    if askSource, sq != nil { sitesChoice = true }
+                    else if best != nil { start(from: 0) }
+                    else if let sq { Task { await playFromSites(sq) } }
+                } label: {
                     HStack {
-                        if streams == nil { ProgressView().tint(.black) } else { Image(systemName: "play.fill") }
-                        Text(playLabel(best))
+                        if streams == nil || siteBusy { ProgressView().tint(.black) } else { Image(systemName: viaSites ? "globe" : "play.fill") }
+                        Text(viaSites ? (siteBusy ? "أدوّر في المواقع…" : "شغّل من المواقع") : playLabel(best))
                     }.font(Theme.font(16, .bold)).frame(maxWidth: .infinity).padding(.vertical, 12)
                 }
-                .buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black).disabled(best == nil)
+                .buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black).disabled((best == nil && !viaSites) || siteBusy)
             }
             HStack(spacing: 10) {
                 if resumable { smallButton("من البداية", "backward.end.fill") { start(from: 0) }.disabled(best == nil) }
@@ -1076,6 +1339,17 @@ struct WatchItemView: View {
             TVPlayButton(send: { await TVSync.shared.playItemOnTV(item, at: resumable ? (pr?.pos ?? -1) : -1) })
         }
     }
+    /// ما فيه رابط من الإضافات: أقرب نتيجة من المواقع لو التطابق قوي، وإلا النتايج تختار منها.
+    func playFromSites(_ q: SiteQuery) async {
+        guard !siteBusy else { return }
+        siteBusy = true
+        defer { siteBusy = false }
+        let hits = await SitesNet.searchAll(q, sites: SitesPrefs.shared.enabled)
+        if WatchBrowse.pick(hasPlayableStream: false, bestSiteScore: hits.first?.score) == .site, let h = hits.first {
+            sitePlay = SitePlayItem(page: h.page, title: h.title)
+        } else { sitesQ = q }
+    }
+
     func playLabel(_ best: AddonStream?) -> String {
         guard let streams else { return "أجهّز الروابط…" }
         guard let best else { return streams.isEmpty ? "ما فيه روابط" : "ما فيه رابط يشتغل" }

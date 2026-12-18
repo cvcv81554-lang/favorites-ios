@@ -160,6 +160,7 @@ fun WorkScreen(key: String, nav: AppNav) {
     var play by remember { mutableStateOf<PlayState>(PlayState.Idle) }
     var rating by remember { mutableStateOf(false) }
     var choose by remember { mutableStateOf(false) }
+    val smart = com.favlib.tv.ui.watch.rememberSmartPlay(nav)
     val scope = rememberCoroutineScope()
     InitialFocus(mem, firstFocus)
 
@@ -232,8 +233,19 @@ fun WorkScreen(key: String, nav: AppNav) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (!upcoming) {
                             FavButton(
-                                if (play == PlayState.Searching) "يدوّر…" else "شغّل",
-                                { if (play is PlayState.Searching) Unit else choose = true },
+                                if (play == PlayState.Searching || smart.busy != null) "يدوّر…" else "شغّل",
+                                {
+                                    // one tap: the best source (add-on / Real-Debrid link, else the best site match);
+                                    // «اسألني كل مرة» brings back the question
+                                    if (play is PlayState.Searching || smart.busy != null) Unit
+                                    else if (com.favlib.tv.watch.WatchLocalPrefs.askSource.value) choose = true
+                                    else smart.auto(
+                                        com.favlib.tv.watch.BrowseEntry(
+                                            id = "w:" + w.key, title = w.t, date = w.date, durSec = w.minutes * 60,
+                                            performerIds = w.who, studio = w.s, workKey = w.key,
+                                        ),
+                                    )
+                                },
                                 Modifier.focusRequester(firstFocus).focusKey(mem, "play"),
                                 icon = Icons.Filled.PlayArrow, primary = true,
                             )

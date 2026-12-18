@@ -548,6 +548,11 @@ extension WatchFix {
     /// ممثلين كل عنصر من /meta (فاضي = الإضافة ما عندها).
     private var castMemo: [String: [String]] = [:]
     private var streamCache: [String: (Date, [AddonStream])] = [:]
+    /// الروابط اللي جبناها قبل شوي لعنصر (للمتصفح: «جاهز» والجودة) — بدون أي طلب شبكة.
+    func cachedStreams(_ key: String) -> [AddonStream]? {
+        guard let hit = streamCache[key], Date().timeIntervalSince(hit.0) < 1800 else { return nil }
+        return hit.1
+    }
 
     init() {
         if let l = WatchFiles.read("feed.json", [WMeta].self) { metas = l.map(\.meta) }

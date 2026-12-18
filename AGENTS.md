@@ -77,6 +77,8 @@ token page), PIN lock, Android TV home "Play Next", in-app updater.
 - «من المواقع» exists on both apps (TV `sites/` + `ui/sites/`, iPhone `FavCore/Sites.swift` + `App/Sites*.swift`, same logic —
   change both): direct mp4/HLS link from the page plays in the app's player, else the site's page; per-site status chips.
 - TV APK is signed with a public dev key (`tv/app/debug.keystore`) — owner said it's fine.
+- «المشاهدة» is a browser (tabs + grid + filters + saved views + one-tap best source) on both apps; its rules live in
+  FavCore `WatchBrowse.swift` and TV `watch/Browse.kt` (same tests) — change both together.
 - Reviews welcome: correctness, memory on a 2 GB TV, focus/Back traps, sync edge cases vs `tv/SYNC.md`, RTL text.
 
 ## Checks before a PR

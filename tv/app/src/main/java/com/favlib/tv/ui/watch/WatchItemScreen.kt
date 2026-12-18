@@ -164,6 +164,13 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     }
 
     var choose by remember { mutableStateOf<Double?>(null) }
+    val smart = rememberSmartPlay(nav)
+    val entry = remember(item) {
+        com.favlib.tv.watch.BrowseEntry(
+            id = item.key, title = item.title, date = item.date, performerIds = item.performerIds, studio = item.studio,
+            workKey = item.workKey, itemKey = item.key,
+        )
+    }
     choose?.let { at ->
         com.favlib.tv.ui.sites.SourceChoiceDialog(
             title = item.title,
@@ -223,10 +230,14 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                 Column(Modifier.padding(horizontal = Dims.padH), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         val canStart = best != null || !streamsDone || (resumable && pr?.streamURL?.isNotEmpty() == true)
+                        // no add-on link: one tap tries the best site match instead (unless «اسألني كل مرة»)
+                        val viaSites = !canStart && smart.siteQuery(entry) != null
                         val label = when {
                             resumable && pr != null -> "كمّل من ${fmtTime(pr.pos)}"
                             best != null -> "شغّل أفضل رابط"
                             !streamsDone -> "أجهّز الروابط…"
+                            viaSites && smart.busy != null -> "أدوّر في المواقع…"
+                            viaSites -> "شغّل من المواقع"
                             else -> "ما فيه رابط يشتغل"
                         }
                         val sub = listOfNotNull(
@@ -234,10 +245,17 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                             best?.let { qualityLabel(it).ifEmpty { null } },
                         ).joinToString(" · ").ifEmpty { null }
                         FavButton(
-                            label, { choose = if (resumable && pr != null) pr.pos else -1.0 },
+                            label, {
+                                val at = if (resumable && pr != null) pr.pos else -1.0
+                                when {
+                                    WatchLocalPrefs.askSource.value -> { choose = at }
+                                    canStart || instant -> play(at)
+                                    viaSites -> smart.auto(entry)
+                                }
+                            },
                             modifier = Modifier.focusRequester(playFocus),
                             icon = if (instant) Icons.Filled.Bolt else Icons.Filled.PlayArrow,
-                            primary = true, enabled = canStart || instant, sub = sub,
+                            primary = true, enabled = canStart || instant || viaSites, sub = sub,
                         )
                         if (resumable) FavButton("من البداية", { play(0.0) }, icon = Icons.Filled.Replay, enabled = canStart)
                         FavButton(

@@ -60,6 +60,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.minutes
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
@@ -84,13 +85,29 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     var result by remember { mutableStateOf<WatchFeed.SearchResult?>(null) }
     var searching by remember { mutableStateOf(false) }
     var showAll by rememberSaveable { mutableStateOf(false) }
+    // «الإضافات / المكتبة / المواقع»: one search across all three
+    var src by rememberSaveable { mutableStateOf("addons") }
+    var libHits by remember { mutableStateOf<List<com.favlib.tv.watch.BrowseEntry>>(emptyList()) }
+    var siteHits by remember { mutableStateOf<List<com.favlib.tv.watch.BrowseEntry>?>(null) }
+    val lib by Graph.library.snapshot.collectAsState()
+    val smart = rememberSmartPlay(nav)
+    SmartPlayDialogs(smart) { it.queued }
     val history by Graph.watch.history.collectAsState()
     val addons by Graph.watch.addons.collectAsState()
     val hasAddons = addons.any { it.on }
+    LaunchedEffect(hasAddons) { if (!hasAddons && src == "addons") src = "library" }
     val fieldFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val mem = rememberFocusMemory()
 
+    LaunchedEffect(submitted, lib) {
+        libHits = if (submitted.isBlank()) emptyList() else withContext(Dispatchers.Default) { searchLibrary(lib, submitted) }
+    }
+    LaunchedEffect(submitted) {
+        siteHits = null
+        if (submitted.isBlank()) return@LaunchedEffect
+        siteHits = searchSites(lib, submitted)
+    }
     LaunchedEffect(submitted) {
         WatchFeed.attach(ctx)
         result = null
@@ -165,8 +182,10 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         }.distinctBy { it.key }
     }
     val status = when {
+        submitted.isBlank() -> "اكتب اسم ممثلة أو عمل واضغط «ابحث» — أدوّر في إضافاتك ومكتبتك والمواقع"
+        src == "library" -> if (libHits.isEmpty()) "ما لقيت شي في مكتبتك" else "${libHits.size} من مكتبتك"
+        src == "sites" -> when (val sh = siteHits) { null -> "أدوّر في المواقع…"; else -> if (sh.isEmpty()) "ما لقيت شي في المواقع — لازم يكون فيه اسم ممثلة من مكتبتك" else "${sh.size} من المواقع" }
         !hasAddons -> "أضف إضافاتك من جوالك وزامن"
-        submitted.isBlank() -> "اكتب اسم ممثلة أو عمل واضغط «ابحث»"
         searching -> "أدوّر في كل إضافاتك…"
         r == null -> ""
         r.all.isEmpty() -> "ما فيه نتائج لـ«$submitted»"
@@ -205,20 +224,30 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (submitted.isNotBlank()) {
+                FavChip("الإضافات", selected = src == "addons", onClick = { src = "addons" }, modifier = Modifier.focusKey(mem, "src:addons"), secondary = r?.all?.size?.toString())
+                FavChip("المكتبة", selected = src == "library", onClick = { src = "library" }, modifier = Modifier.focusKey(mem, "src:library"), secondary = libHits.size.toString())
+                FavChip("المواقع", selected = src == "sites", onClick = { src = "sites" }, modifier = Modifier.focusKey(mem, "src:sites"), secondary = siteHits?.size?.toString() ?: "…")
+            }
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
-            if (r != null && r.mine.isNotEmpty() && r.all.size > r.mine.size) {
+            if (src == "addons" && r != null && r.mine.isNotEmpty() && r.all.size > r.mine.size) {
                 FavChip("ممثلاتي (${r.mine.size})", selected = !showAll, onClick = { showAll = false }, modifier = Modifier.focusKey(mem, "tab:mine"))
                 FavChip("كل النتائج (${r.all.size})", selected = showAll, onClick = { showAll = true }, modifier = Modifier.focusKey(mem, "tab:all"))
             }
         }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(if (src == "addons") 3 else 4),
             modifier = Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            items(shown, key = { it.key }) { item ->
+            if (src != "addons") {
+                val list = if (src == "library") libHits else siteHits.orEmpty()
+                items(list, key = { it.id }) { e ->
+                    BrowseCard(e, onClick = { smart.play(e) }, onMenu = { smart.menu = e }, busy = smart.busy == e.id, modifier = Modifier.focusKey(mem, "e:" + e.id))
+                }
+            } else items(shown, key = { it.key }) { item ->
                 WatchCard(
                     item = item,
                     modifier = Modifier.focusKey(mem, item.key),
@@ -273,4 +302,50 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: () 
             }
         },
     )
+}
+
+/** Library works whose title, studio or performer names contain every word of [q] (adults only), newest first. */
+private fun searchLibrary(lib: com.favlib.tv.data.LibrarySnapshot, q: String): List<com.favlib.tv.watch.BrowseEntry> {
+    val words = com.favlib.tv.watch.normTitle(q).split(' ').filter { it.isNotEmpty() }
+    if (words.isEmpty()) return emptyList()
+    val today = java.time.LocalDate.now()
+    val names = lib.performers.associate { it.id to it }
+    return lib.works.asSequence()
+        .filter { w -> w.who.none { id -> names[id]?.let { com.favlib.tv.watch.isMinorBirth(it.birth, today) } == true } }
+        .filter { w ->
+            val hay = com.favlib.tv.watch.normTitle(w.t + " " + w.s + " " + w.who.mapNotNull { names[it]?.name }.joinToString(" "))
+            words.all { it in hay }
+        }
+        .sortedByDescending { it.date }
+        .take(com.favlib.tv.watch.Browse.CAP)
+        .map { w ->
+            com.favlib.tv.watch.BrowseEntry(
+                id = "w:" + w.key, title = w.t, date = w.date, durSec = w.minutes * 60, performerIds = w.who, studio = w.s,
+                tags = w.tg, rating = w.r.toDouble(), seen = w.seen, queued = w.q, sources = setOf(com.favlib.tv.watch.BrowseSrc.LIBRARY),
+                poster = w.p, workKey = w.key,
+            )
+        }.toList()
+}
+
+/**
+ * The video sites for a search. Only when the text names a performer of the library and every named one is a
+ * confirmed adult (a blocked or unknown birth date, or no named performer, means no site search at all).
+ */
+private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: String): List<com.favlib.tv.watch.BrowseEntry> {
+    val nq = com.favlib.tv.watch.normTitle(q)
+    val today = java.time.LocalDate.now()
+    val named = lib.performers.filter { p -> p.name.isNotBlank() && com.favlib.tv.watch.normTitle(p.name).let { it.isNotEmpty() && (nq.contains(it) || it == nq) } }
+    // same gate as every site search: a named performer of the library, all confirmed adults
+    if (named.isEmpty() || named.any { com.favlib.tv.watch.isMinorBirth(it.birth, today) }) return emptyList()
+    val hits = runCatching {
+        kotlinx.coroutines.withTimeoutOrNull(25_000) {
+            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = if (named.isNotEmpty() && com.favlib.tv.watch.normTitle(named.first().name) == nq) "" else q, performers = named.map { it.name }))
+        }
+    }.getOrNull().orEmpty()
+    return hits.take(120).map { h ->
+        com.favlib.tv.watch.BrowseEntry(
+            id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = named.map { it.id },
+            sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), match = h.score, poster = h.thumb, page = h.page,
+        )
+    }
 }
