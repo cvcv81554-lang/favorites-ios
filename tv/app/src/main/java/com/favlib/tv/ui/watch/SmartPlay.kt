@@ -224,7 +224,10 @@ fun SmartPlayDialogs(sp: SmartPlay, inQueue: (BrowseEntry) -> Boolean) {
 private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
     val first = remember { FocusRequester() }
     fun close() { sp.menu = null }
-    val options = remember(e.page) { e.page?.let { com.favlib.tv.sites.SitePlay.options(it) }.orEmpty() }
+    val options = remember(e.page, e.siteHit) {
+        e.siteHit?.let { com.favlib.tv.sites.SitePlay.note(listOf(it)) }
+        e.page?.let { com.favlib.tv.sites.SitePlay.options(it) }.orEmpty()
+    }
     var choosing by remember { mutableStateOf(false) }
     if (choosing && options.isNotEmpty()) {
         com.favlib.tv.ui.sites.SourcePicker(options.first(), { choosing = false }) {

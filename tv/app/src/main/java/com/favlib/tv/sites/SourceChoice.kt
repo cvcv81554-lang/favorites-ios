@@ -98,7 +98,7 @@ internal object SourceChoice {
             val bucket = buckets.getOrPut(titleKey(h)) { ArrayList() }
             val group = bucket.firstOrNull { list ->
                 val a = list.first()
-                abs(a.durSec - h.durSec) <= minOf(40, a.durSec / 20) &&
+                a.site.id != h.site.id && abs(a.durSec - h.durSec) <= minOf(40, a.durSec / 20) &&
                     (a.names.isEmpty() || h.names.isEmpty() || a.names.any { x -> h.names.any { x.equals(it, true) } })
             } ?: ArrayList<SiteHit>().also { bucket.add(it); groups.add(it) }
             group.add(h)

@@ -192,6 +192,8 @@ fun WatchBrowseScreen(nav: AppNav) {
     val sourceOrder by SourceChoice.order.collectAsState()
     var manager by rememberSaveable { mutableStateOf(false) }
     if (manager) SiteManager(enabled) { manager = false }
+    var creators by remember { mutableStateOf(false) }
+    if (creators) com.favlib.tv.ui.sites.CreatorScreen(nav, f.performers.firstOrNull()) { creators = false }
     var panel by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     fun setFilter(nf: BrowseFilter) {
@@ -242,12 +244,16 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     // the tab's entries (off the main thread). Bursts of changes (feed pages, prefetch flags, site results) are
     // coalesced: a restarted produceState cancels the wait, so only the last of them is computed.
-    val base by produceState(initialValue = TabEntries(null, emptyList()), tab, lib, history, queue, feed, ready, plan, fetchRev, f.performers, favIds) {
+    val data by produceState<BrowseData?>(null, lib, history, queue, feed, ready, today) {
+        value = withContext(Dispatchers.Default) { BrowseData(lib, history, queue.items, feed, ready, today) }
+    }
+    val base by produceState(initialValue = TabEntries(null, emptyList()), tab, data, plan, fetchRev, f.performers, favIds) {
+        val source = data?.takeIf { it.lib === lib } ?: return@produceState
         if (value.tab == tab) delay(150)
         val addonSnap = BrowseFetch.addon.toMap()
         val sitesSnap = BrowseFetch.sites.toMap()
         val l = withContext(Dispatchers.Default) {
-            BrowseData(lib, history, queue.items, feed, ready, today).entries(tab, plan, addonSnap, sitesSnap, f.performers, favIds)
+            source.entries(tab, plan, addonSnap, sitesSnap, f.performers, favIds)
         }
         value = TabEntries(tab, l)
     }
@@ -361,6 +367,12 @@ fun WatchBrowseScreen(nav: AppNav) {
                 QuickF("month", "آخر شهر", f.date == DateRange.MONTH.id) { f.copy(date = if (f.date == DateRange.MONTH.id) DateRange.ANY.id else DateRange.MONTH.id) },
             )
             LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tab == BrowseTab.Sites) {
+                    item(key = "creator") { FavChip("منصات ممثلاتي", false, { creators = true }, dense = true) }
+                    item(key = "fullOnly") {
+                        FavChip("١٠ دقايق وفوق", full, { SourceChoice.save(sourceOrder, !full) }, dense = true)
+                    }
+                }
                 items(quick, key = { "q:" + it.id }) { q ->
                     FavChip(q.label, selected = q.on, onClick = { setFilter(q.flip()) }, modifier = Modifier.focusKey(mem, "q:" + q.id), dense = true)
                 }
@@ -462,18 +474,18 @@ private class BrowseData(
     val today: LocalDate,
 ) {
     private val minors = lib.performers.filter { isMinorBirth(it.birth, today) }.map { it.id }.toHashSet()
-    private val works = lib.works.filter { w -> w.who.none { it in minors } }
-    private val worksByKey = works.associateBy { it.key }
+    private val works by lazy { lib.works.filter { w -> w.who.none { it in minors } } }
+    private val worksByKey by lazy { works.associateBy { it.key } }
     private val queueKeys = queue.map { it.key }.toHashSet()
     private val doneKeys = HashSet<String>().apply {
         for (h in history.values) if (h.done) (h.item.workKey ?: h.item.key.takeIf { it.startsWith("w:") }?.removePrefix("w:"))?.let { add(it) }
     }
     /** library work key → a known add-on item for it */
-    private val index = HashMap<String, WatchItem>().apply {
+    private val index by lazy { HashMap<String, WatchItem>().apply {
         for (x in feed) x.workKey?.let { putIfAbsent(it, x) }
         for (h in history.values) h.item.workKey?.let { putIfAbsent(it, h.item) }
         for (x in queue) x.workKey?.let { putIfAbsent(it, x) }
-    }
+    } }
     private val todayS = today.toString()
 
     private fun released(w: Work) = !w.upc && (w.date.isEmpty() || w.date <= todayS)
@@ -527,7 +539,7 @@ private class BrowseData(
         if (pid !in ids || ids.any { it in minors }) return null
         return BrowseEntry(
             id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = listOf(pid) + ids.filter { it != pid },
-            sources = setOf(BrowseSrc.SITE), quality = SourceChoice.pixels(h.title), match = h.score.coerceIn(0.0, 1.0), poster = h.thumb, page = h.page, siteName = h.site.name,
+            sources = setOf(BrowseSrc.SITE), quality = SourceChoice.pixels(h.title), match = h.score.coerceIn(0.0, 1.0), poster = h.thumb, page = h.page, siteName = h.site.name, siteHit = h,
         )
     }
 
@@ -682,15 +694,15 @@ private fun TabPicker(
 internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit, busy: Boolean, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(12.dp)
     // «site · names» for site results, «names · date» otherwise
-    val meta = remember(e.id, e.performerIds, e.page, e.quality, e.siteName, e.tags) {
+    val meta = remember(e.id, e.performerIds, e.page, e.quality, e.siteName, e.siteHit) {
         val names = e.performerIds.take(2).mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() }.joinToString(", ")
         if (e.siteName.isNotBlank()) {
-            val more = e.page?.let { com.favlib.tv.sites.SitePlay.options(it).size - 1 } ?: 0
+            val more = e.siteHit?.others?.size ?: 0
             listOf(e.siteName + if (more > 0) " +$more" else "", names)
         } else listOf(names, e.date.take(10))
     }
     Card(
-        onClick = onClick,
+        onClick = { e.siteHit?.let { com.favlib.tv.sites.SitePlay.note(listOf(it)) }; onClick() },
         onLongClick = onMenu,
         modifier = modifier.onPreviewKeyEvent { ev ->
             if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) { onMenu(); true } else false

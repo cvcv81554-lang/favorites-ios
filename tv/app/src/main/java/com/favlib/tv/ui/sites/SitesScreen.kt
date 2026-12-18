@@ -201,7 +201,7 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, onChoi
     val w = Dims.card16x9
     val ht = w * 0.5625f
     Card(
-        onClick = onClick,
+        onClick = { com.favlib.tv.sites.SitePlay.note(listOf(h)); onClick() },
         onLongClick = if (h.others.isNotEmpty() && onChoice != null) ({ showChoices = true }) else null,
         modifier = modifier.width(w),
         shape = CardDefaults.shape(CardShape),
