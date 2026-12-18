@@ -105,7 +105,7 @@ struct LivePortrait: View {
             let i = (cursor + 1) % list.count
             let ref = list[i]
             var image = ImageLoader.cached(ref, px: px, store: model.store)
-            if image == nil { image = await ImageLoader.load(ref, px: px, store: model.store) }
+            if image == nil { image = await ImageLoader.load(ref, px: px, store: model.store, priority: .low) }
             var focus = UnitPoint(x: 0.5, y: 0.3)
             if let image, let f = await FaceFocus.focus(ref, image) { focus = f }
             do { try await Task.sleep(until: due, clock: .continuous) } catch { return }

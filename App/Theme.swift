@@ -134,7 +134,7 @@ struct PhotoView: View {
                     let deadline = ContinuousClock.now.advanced(by: .seconds(1))
                     let local = next.hasPrefix("file:")
                     let safe = next.hasPrefix("https://") && URL(string: next).map(Self.isTrusted) == true
-                    let frame = (local || safe) ? await ImageLoader.load(next, px: px, store: model.store) : nil
+                    let frame = (local || safe) ? await ImageLoader.load(next, px: px, store: model.store, priority: .low) : nil
                     do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
                     guard !Task.isCancelled else { return }
                     guard let frame else { continue }
@@ -209,6 +209,13 @@ enum ImageLoader {
     static let pipeline: ImagePipeline = {
         var c = ImagePipeline.Configuration.withDataCache(name: "com.favlib.images", sizeLimit: 600 << 20)
         c.imageCache = ImageCache(costLimit: 160 << 20, countLimit: 800)
+        // صور ThePornDB/StashDB بطيئة على بعض الشبكات: مهلة أقصر (تفشل وتعيد بدل ما تعلّق)، اتصالات أكثر،
+        // والصور الظاهرة لها أولوية على صور التبديل والتحميل المسبق (priority .low).
+        let conf = DataLoader.defaultConfiguration
+        conf.timeoutIntervalForRequest = 20
+        conf.httpMaximumConnectionsPerHost = 8
+        c.dataLoader = DataLoader(configuration: conf)
+        c.dataLoadingQueue.maxConcurrentOperationCount = 10
         return ImagePipeline(configuration: c)
     }()
 
@@ -218,8 +225,8 @@ enum ImageLoader {
         return steps.first { $0 >= want } ?? 2400
     }
 
-    static func request(_ u: URL, px: CGFloat) -> ImageRequest {
-        ImageRequest(url: u, processors: [ImageProcessors.Resize(size: CGSize(width: px, height: px), unit: .pixels, contentMode: .aspectFill, crop: false, upscale: false)])
+    static func request(_ u: URL, px: CGFloat, priority: ImageRequest.Priority = .normal) -> ImageRequest {
+        ImageRequest(url: u, processors: [ImageProcessors.Resize(size: CGSize(width: px, height: px), unit: .pixels, contentMode: .aspectFill, crop: false, upscale: false)], priority: priority)
     }
 
     static func cached(_ ref: String, px: CGFloat, store: Store) -> UIImage? {
@@ -228,10 +235,15 @@ enum ImageLoader {
         return pipeline.cache.cachedImage(for: request(u, px: px), caches: [.memory])?.image
     }
 
-    static func load(_ ref: String, px: CGFloat, store: Store) async -> UIImage? {
+    static func load(_ ref: String, px: CGFloat, store: Store, priority: ImageRequest.Priority = .high) async -> UIImage? {
         if ref.hasPrefix("file:") { return await LocalImages.load(store.photoURL(ref), max: Int(px)) }
         guard ref.hasPrefix("https://"), let u = URL(string: ref) else { return nil }
-        return try? await pipeline.image(for: request(u, px: px))
+        if let img = try? await pipeline.image(for: request(u, px: px, priority: priority)) { return img }
+        // محاولة ثانية واحدة للصور الظاهرة (شبكة متقطعة)
+        guard priority != .low, !Task.isCancelled else { return nil }
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        guard !Task.isCancelled else { return nil }
+        return try? await pipeline.image(for: request(u, px: px, priority: priority))
     }
 }
 
