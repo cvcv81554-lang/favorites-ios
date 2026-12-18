@@ -51,6 +51,9 @@ struct EditPerformerView: View {
                     }
                 } else {
                     HStack { Text("التقييم"); Spacer(); StarPicker(value: rating) { rating = $0 } }
+                    if let p = existing, !p.criteriaValues.isEmpty {
+                        Text("إطفاء المعايير يمسح معاييرها وتفاصيل جسمها عند الحفظ، ويصير تقييمها بالنجوم بس. تقدر ترجعها من «سجل التقييم».").font(Theme.font(11.5)).foregroundStyle(Theme.rose)
+                    }
                 }
             }
             Section("الصور") {

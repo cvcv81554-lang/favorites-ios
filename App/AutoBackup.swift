@@ -66,9 +66,9 @@ enum AutoBackup {
     /// نسخة وحدة قبل أول تشغيل لنظام التقييم الجديد (حتى لو النسخ التلقائي مطفي)، عشان تقدر ترجع لو صار شي.
     @MainActor static func runBeforeRating2(_ m: AppModel) async {
         guard m.store.kv("rating2_backup") == nil, !m.performers.isEmpty else { return }
-        let before = list().first?.date
-        _ = await run(m)
-        if let d = list().first?.date, d != before { try? m.store.setKV("rating2_backup", .int(nowMs())) }
+        // اسم خاص (ما يغطي نسخة اليوم التلقائية)
+        _ = await run(m, tag: "-before-rating2")
+        if list().contains(where: { $0.url.lastPathComponent.contains("-before-rating2") }) { try? m.store.setKV("rating2_backup", .int(nowMs())) }
     }
 
     @MainActor static func runIfDue(_ m: AppModel) async {
@@ -77,7 +77,7 @@ enum AutoBackup {
     }
 
     /// نسخة الآن. يعيد رسالة للمستخدم.
-    @MainActor static func run(_ m: AppModel) async -> String {
+    @MainActor static func run(_ m: AppModel, tag: String = "") async -> String {
         guard !running else { return "النسخ يعمل الآن…" }
         running = true; defer { running = false }
         let store = m.store, items = store.loadAll(), lists = m.lists, wlists = m.wlists
@@ -95,7 +95,7 @@ enum AutoBackup {
                 let total = check.items.count + check.minorsSkipped + check.invalid
                 guard total == items.count else { return (false, "التحقق فشل: قُرئ \(total) من \(items.count) سجل", 0, nil) }
                 let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate, .withDashSeparatorInDate])
-                let name = prefix + stamp + (encrypt ? ".vkte" : ".json")
+                let name = prefix + stamp + tag + (encrypt ? ".vkte" : ".json")
                 let data = Data(text.utf8)
                 let url = dir.appendingPathComponent(name)
                 try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

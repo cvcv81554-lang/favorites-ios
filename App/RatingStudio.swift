@@ -25,6 +25,7 @@ struct RatingStudioView: View {
     @State private var showSummary = false
     @State private var showReview = false
     @State private var appeared = false
+    @State private var conf = RatingConfidence(score: 0, reasons: [])
     private var engine: RatingMediaEngine { RatingMediaEngine.shared }
 
     var settings: RatingSettings { engine.settings(model) }
@@ -51,6 +52,7 @@ struct RatingStudioView: View {
             if only == nil, let k = model.store.kv("rt_resume")?[pid]?.string, let i = steps.firstIndex(of: k) { idx = i }
         }
         .sheet(isPresented: $showReview) { if let p = model.performer(pid) { MediaReviewSheet(p: p).environment(model) } }
+        .task(id: model.revision) { if let p = model.performer(pid) { conf = await model.ratingConfidenceAsync(p) } }
     }
 
     // MARK: الصفحة
@@ -83,7 +85,6 @@ struct RatingStudioView: View {
     func header(_ p: Performer) -> some View {
         let done = p.ratedCriteriaCount, total = settings.bodyDetails ? 16 : 8
         let pct = Int((Double(min(done, total)) / Double(total) * 100).rounded())
-        let conf = model.ratingConfidence(p)
         return Card {
             HStack(spacing: 12) {
                 PhotoView(ref: p.cover, smart: true).frame(width: 54, height: 66).clipShape(RoundedRectangle(cornerRadius: 12))
@@ -189,7 +190,6 @@ struct RatingStudioView: View {
     func summary(_ p: Performer) -> some View {
         let s = start ?? RatingEntry(t: 0, source: .base, rating: 0)
         let changed = steps.filter { criterionOf(s, $0) != criterionValue(p, $0) && !($0 == "body" && !p.bodyValues.isEmpty && criterionOf(s, $0) == (p.criteriaValues["body"] ?? 0)) }
-        let conf = model.ratingConfidence(p)
         return ScrollView {
             VStack(spacing: 14) {
                 Card {
@@ -281,6 +281,16 @@ extension AppModel {
     }
     /// كل المقارنات المحفوظة.
     var ratingComparisons: [Comparison] { comparisons(store.kv("rt_cmp")) }
+    /// نفسها بالخلفية (للصفحات اللي تتحدث كثير).
+    func ratingConfidenceAsync(_ p: Performer) async -> RatingConfidence {
+        let cmp = ratingComparisons, ps = performers, ws = works
+        return await Task.detached(priority: .userInitiated) {
+            let mine = ws.filter { g in g.who.contains { $0.id == p.id } }
+            let n = cmp.filter { $0.a == p.id || $0.b == p.id }.count
+            let contra = n >= 3 ? contradictions(cmp, ratings: Dictionary(ps.map { ($0.id, $0.rating) }, uniquingKeysWith: { a, _ in a }))[p.id] != nil : false
+            return ratingConfidenceScore(p, works: mine, comparisons: n, contradiction: contra)
+        }.value
+    }
     /// درجة الثقة لممثلة (مع المقارنات والتناقض).
     func ratingConfidence(_ p: Performer) -> RatingConfidence {
         let cmp = ratingComparisons
@@ -627,7 +637,13 @@ struct MediaReviewSheet: View {
         let _ = engine.revision
         let cur = model.performer(p.id) ?? p
         let fb = cur.mediaFeedback
-        let items = (engine.items[p.id] ?? []).filter { !$0.verified && !fb.confirmed.contains($0.id) && fb.excluded[$0.id] == nil }
+        let st = engine.settings(model), subj = MediaSubject(cur)
+        // حماية العمر تنطبق هنا بعد: اللي عمرها وقته ما يثبت إنه 18+ ما يطلع أصلًا
+        let items: [MediaItem] = (engine.items[p.id] ?? []).filter { m in
+            guard !m.verified, !fb.confirmed.contains(m.id), fb.excluded[m.id] == nil else { return false }
+            let r = hardReject(m, subj, fb, criterion: "", settings: st)
+            return r == nil || r == .identity
+        }
         NavigationStack {
             List {
                 Section {

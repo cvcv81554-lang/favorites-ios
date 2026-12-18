@@ -25,6 +25,8 @@ public struct MediaItem: Sendable, Hashable, Identifiable, Codable {
     public var duration = 0
     /// مرتبط بسجلها نفسه (معرّف المصدر أو مكتبتك) — مو بمطابقة الاسم.
     public var verified = true
+    /// التاريخ تاريخ نشر/عرض (مو تصوير): التصوير ممكن يكون قبله، فحماية العمر تحسبه أقدم بسنة.
+    public var releaseDate = false
     /// نص يوضّح من وين (للعرض في «معلومات المصدر»).
     public var origin = ""
 
@@ -301,7 +303,7 @@ public struct MediaSubject: Sendable {
 
 /// يقبل الوسيط قبل التحليل؟ (العمر والهوية والإعدادات والاستبعادات). nil = مقبول.
 public func hardReject(_ m: MediaItem, _ s: MediaSubject, _ fb: MediaFeedback, criterion: String, settings: RatingSettings, blocked: Set<String> = []) -> MediaReject? {
-    if !adultAtCapture(birth: s.birth, date: m.date, careerStart: s.careerStart) { return .age }
+    if !adultAtCapture(birth: s.birth, date: m.releaseDate ? yearEarlier(m.date) : m.date, careerStart: s.careerStart) { return .age }
     if !m.verified && !fb.confirmed.contains(m.id) { return .identity }
     if m.explicitByType { return .explicit }
     if (m.source == "work" || m.source == "trailer") && !settings.workMedia { return .setting }
@@ -409,6 +411,12 @@ public func selectGallery(items: [MediaItem], analyses: [String: MediaAnalysis],
     return g
 }
 
+/// نفس التاريخ قبل سنة (للتواريخ اللي هي نشر مو تصوير).
+public func yearEarlier(_ d: String) -> String {
+    guard let y = Int(d.prefix(4)), d.count >= 4 else { return d }
+    return String(y - 1) + d.dropFirst(4)
+}
+
 /// شرح قصير لنقص المراجع (يظهر تحت المعرض).
 public func galleryNote(_ g: Gallery, settings: RatingSettings) -> String {
     var parts: [String] = []
@@ -485,7 +493,7 @@ enum SiteMatchLite {
 public func youtubeItems(_ hits: [YouTubeHit], names: [String]) -> [MediaItem] {
     hits.filter { youtubeAccept($0, names: names) }.prefix(8).map { h in
         var m = MediaItem(id: "yt:" + h.id, url: "https://www.youtube.com/watch?v=" + h.id, source: "youtube")
-        m.kind = .youtube; m.thumb = "https://i.ytimg.com/vi/\(h.id)/hqdefault.jpg"; m.title = h.title; m.date = h.published
+        m.kind = .youtube; m.thumb = "https://i.ytimg.com/vi/\(h.id)/hqdefault.jpg"; m.title = h.title; m.date = h.published; m.releaseDate = true
         m.duration = h.seconds; m.origin = h.channel.isEmpty ? "يوتيوب" : "يوتيوب · \(h.channel)"
         return m
     }
@@ -567,7 +575,7 @@ public enum RatingMediaCollector {
                 guard safeHttps(.string(img)) else { continue }
                 var m = MediaItem(id: "w:" + stableKey(img), url: img, source: "work")
                 m.title = s["title"]?.text ?? ""
-                m.date = (s["production_date"]?.text).flatMap { $0.isEmpty ? nil : $0 } ?? s["release_date"]?.text ?? ""
+                if let pd = s["production_date"]?.text, !pd.isEmpty { m.date = pd } else { m.date = s["release_date"]?.text ?? ""; m.releaseDate = true }
                 m.origin = "صورة من عملها «\(m.title)» (هي الوحيدة فيه)"
                 out.append(m)
             }
@@ -576,7 +584,7 @@ public enum RatingMediaCollector {
         for w in works where (w["is"]?.string).map(soloIds.contains) == true {
             guard let tr = w["tr"]?.string, tr.hasPrefix("https://") else { continue }
             var m = MediaItem(id: "v:" + stableKey(tr), url: tr, source: "trailer")
-            m.kind = .video; m.title = w["t"]?.text ?? ""; m.date = w["d"]?.text ?? w["y"]?.text ?? ""
+            m.kind = .video; m.title = w["t"]?.text ?? ""; m.date = w["d"]?.text ?? w["y"]?.text ?? ""; m.releaseDate = true
             m.thumb = w["p"]?.text ?? ""; m.duration = (w["du"]?.int ?? 0) * 60
             m.origin = "معاينة عملها «\(m.title)»"
             out.append(m)

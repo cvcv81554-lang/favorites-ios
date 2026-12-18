@@ -128,7 +128,13 @@ public func rate(_ p: Performer, _ ch: RatingChange, source: RatingSource, now: 
     if ch.criteria != nil || ch.body != nil {
         let r = applyRatings(criteria: crit, body: body)
         crit = r.criteria
-        if crit.isEmpty { rating = halfStar(ch.rating ?? 0); manual = false }
+        if crit.isEmpty {
+            // مسحت كل المعايير: يرجع آخر تقييم سريع كان قبلها (بدل ما تصير «بدون تقييم»)، وإلا يبقى الحالي
+            if let r = ch.rating { rating = halfStar(r) }
+            else if let q = p.ratingHistory.last(where: { $0.criteria.isEmpty && $0.body.isEmpty && $0.rating > 0 }) { rating = q.rating }
+            else if before.criteria.isEmpty && before.body.isEmpty { rating = p.rating }
+            manual = false
+        }
         else { rating = r.rating; manual = false }
     } else if let r = ch.rating {
         rating = halfStar(r)
@@ -140,7 +146,8 @@ public func rate(_ p: Performer, _ ch: RatingChange, source: RatingSource, now: 
 
     var hist = p.ratingHistory
     if hist.isEmpty && !before.isEmpty { hist.append(before) }   // الحالة قبل السجل، عشان يقدر يرجع لها
-    if let last = hist.last, last.source == source, source != .restore, source != .undo, source != .base,
+    // بس التقييم التفصيلي والجلسات تنجمع (معيار ورا معيار)؛ السريع والتلفزيون والجماعي كل وحدة سطر (عشان «تراجع» يرجع خطوة وحدة)
+    if let last = hist.last, last.source == source, source == .detail || source == .session,
        now >= last.t, now - last.t < ratingCoalesceMs {
         hist[hist.count - 1] = after
     } else {

@@ -166,7 +166,8 @@ struct CompareRatingView: View {
     @State private var criterion = "beauty"
     @State private var pair: (String, String)?
     @State private var showRanking = false
-    @State private var swapA = 0, swapB = 0
+    @State private var swapA = 0
+    @State private var swapB = 0
     @State private var done = 0
     private var engine: RatingMediaEngine { RatingMediaEngine.shared }
 
@@ -431,13 +432,13 @@ struct RatingStatsView: View {
             return l.filter { bt[$0.id] != nil }.sorted { bt[$0.id]! > bt[$1.id]! }.map { ($0, String(format: "%.0f", 50 + 20 * log(bt[$0.id]!))) }
         case "works":
             let byP = worksByPerformer(model.works)
-            let a = Dictionary(uniqueKeysWithValues: l.map { ($0.id, worksAnalytics($0.id, byP[$0.id] ?? [])) })
+            let a = Dictionary(l.map { ($0.id, worksAnalytics($0.id, byP[$0.id] ?? [])) }, uniquingKeysWith: { x, _ in x })
             return l.filter { (a[$0.id]?.rated ?? 0) >= 2 }.sorted { a[$0.id]!.average > a[$1.id]!.average }.map { ($0, String(format: "%.1f★ (%d)", a[$0.id]!.average, a[$0.id]!.rated)) }
         case "conf":
             let byP = worksByPerformer(model.works), cmp = model.ratingComparisons
             var n: [String: Int] = [:]; for x in cmp { n[x.a, default: 0] += 1; n[x.b, default: 0] += 1 }
             let contra = contradictions(cmp, ratings: Dictionary(l.map { ($0.id, $0.rating) }, uniquingKeysWith: { a, _ in a }))
-            let c = Dictionary(uniqueKeysWithValues: l.filter { $0.rating > 0 }.map { ($0.id, ratingConfidenceScore($0, works: byP[$0.id] ?? [], comparisons: n[$0.id] ?? 0, contradiction: contra[$0.id] != nil).score) })
+            let c = Dictionary(l.filter { $0.rating > 0 }.map { ($0.id, ratingConfidenceScore($0, works: byP[$0.id] ?? [], comparisons: n[$0.id] ?? 0, contradiction: contra[$0.id] != nil).score) }, uniquingKeysWith: { x, _ in x })
             return l.filter { c[$0.id] != nil }.sorted { c[$0.id]! > c[$1.id]! }.map { ($0, "\(c[$0.id]!)%") }
         default:
             return l.filter { criterionValue($0, rankBy) > 0 }.sorted { criterionValue($0, rankBy) > criterionValue($1, rankBy) }.map { ($0, criterionValue($0, rankBy).formatted() + "★") }
@@ -640,7 +641,8 @@ struct RatingHistoryView: View {
 struct RatingErasView: View {
     @Environment(AppModel.self) private var model
     let pid: String
-    @State private var from = 0, to = 0
+    @State private var from = 0
+    @State private var to = 0
     private var engine: RatingMediaEngine { RatingMediaEngine.shared }
     var body: some View {
         let p = model.performer(pid)
@@ -679,14 +681,16 @@ struct RatingErasView: View {
                 }
                 if eras.isEmpty { Text("ما قيّمت فترات للحين").foregroundStyle(Theme.muted) }
             }
-            if let p, let first {
+            if let p, let first, first <= thisYear {
                 Section("أضف فترة") {
-                    let sug = suggestedEras(p).filter { s in !eras.contains { $0.from == s.0 && $0.to == s.1 } }
+                    let sug: [(Int, Int)] = suggestedEras(p).filter { s in !eras.contains { $0.from == s.0 && $0.to == s.1 } }
                     ForEach(sug, id: \.0) { s in
-                        Button("\(s.0 == s.1 ? "\(s.0)" : "\(s.0)–\(s.1)") (من سنوات أعمالها)") { from = s.0; to = s.1 }
+                        Button(eraLabel(s.0, s.1) + " (من سنوات أعمالها)") { from = s.0; to = s.1 }
                     }
-                    Picker("من", selection: $from) { ForEach(first...thisYear, id: \.self) { Text(String($0)).tag($0) } }
-                    Picker("إلى", selection: $to) { ForEach(max(first, from)...thisYear, id: \.self) { Text(String($0)).tag($0) } }
+                    let fromYears: [Int] = Array(first...thisYear)
+                    let toYears: [Int] = Array(min(thisYear, max(first, from))...thisYear)
+                    Picker("من", selection: $from) { ForEach(fromYears, id: \.self) { y in Text(String(y)).tag(y) } }
+                    Picker("إلى", selection: $to) { ForEach(toYears, id: \.self) { y in Text(String(y)).tag(y) } }
                     Button("أضفها وقيّمها") { save(EraRating(from: from, to: max(from, to), rating: 4, t: nowMs())) }.disabled(from < first)
                 }
                 .onAppear { if from == 0 { from = max(first, thisYear - 2); to = thisYear } }
@@ -695,6 +699,7 @@ struct RatingErasView: View {
         .navigationTitle("تقييم الفترات")
         .task { if let p { await engine.prepare(p, model: model) } }
     }
+    func eraLabel(_ a: Int, _ b: Int) -> String { a == b ? String(a) : "\(a)–\(b)" }
     func worksIn(_ e: EraRating) -> Int {
         model.works.filter { g in g.who.contains { $0.id == pid } && (Int(g.date.prefix(4)).map { $0 >= e.from && $0 <= e.to } ?? false) }.count
     }
@@ -724,13 +729,14 @@ struct RatingErasView: View {
 
 // MARK: - بطاقات صفحة الممثلة
 
-/// تقييمها مقابل أعمالها + روابط السجل والفترات.
+/// تقييمها مقابل أعمالها + روابط السجل والفترات. الحسابات بالخلفية (صفحة الممثلة تنرسم كثير).
 struct RatingProfileCards: View {
     @Environment(AppModel.self) private var model
     let p: Performer
+    @State private var a = WorksAnalytics()
+    @State private var conf = RatingConfidence(score: 0, reasons: [])
+    @State private var sim: [(id: String, distance: Double, shared: Int)] = []
     var body: some View {
-        let a = worksAnalytics(p.id, model.works)
-        let conf = model.ratingConfidence(p)
         let st = RatingMediaEngine.shared.settings(model)
         VStack(spacing: 12) {
             Card {
@@ -776,7 +782,6 @@ struct RatingProfileCards: View {
                     }
                 }
             }
-            let sim = similarByRatings(p, model.performers)
             if !sim.isEmpty {
                 Card {
                     Text("الأقرب لها في تقييماتك").font(Theme.font(15, .semibold))
@@ -789,6 +794,12 @@ struct RatingProfileCards: View {
                     }
                 }
             }
+        }
+        .task(id: "\(p.id)|\(model.revision)") {
+            let pp = p, ws = model.works, ps = model.performers
+            conf = await model.ratingConfidenceAsync(pp)
+            let r = await Task.detached(priority: .utility) { (worksAnalytics(pp.id, worksByPerformer(ws)[pp.id] ?? []), similarByRatings(pp, ps)) }.value
+            a = r.0; sim = r.1
         }
     }
 }

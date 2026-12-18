@@ -53,8 +53,26 @@ public func mergePerformers(_ a: Performer, _ b: Performer) -> Performer? {
         if a.criteriaValues.isEmpty != b.criteriaValues.isEmpty { return a.criteriaValues.isEmpty ? b : a }
         return b.rating > a.rating ? b : a
     }()
-    for k in ["criteria", "bodyD", "cnotes", "rmanual", "ratingUpdated", "rhist", "eras"] { r[k] = rs.raw[k] }
+    for k in ["criteria", "bodyD", "rmanual", "ratingUpdated"] { r[k] = rs.raw[k] }
     r["rating"] = rs.rating > 0 ? .double(rs.rating) : .null
+    let other = rs.id == a.id ? b : a
+    // السجلين يتجمعون (حسب الوقت، لين 60)، والملاحظات الناقصة تكتمل من الثاني
+    let hist = (rs.ratingHistory + other.ratingHistory).sorted { $0.t < $1.t }.suffix(ratingHistoryCap)
+    r["rhist"] = hist.isEmpty ? nil : .array(hist.map(\.json))
+    let notes = other.criterionNotes.merging(rs.criterionNotes) { _, x in x }
+    r["cnotes"] = notes.isEmpty ? nil : .object(notes.mapValues { .string($0) })
+    // الفترات: الاثنين، ولو نفس الفترة الأحدث تفوز
+    var eras: [String: EraRating] = [:]
+    for e in a.eras + b.eras { if let o = eras[e.id], o.t >= e.t { continue }; eras[e.id] = e }
+    r["eras"] = eras.isEmpty ? nil : .array(eras.values.sorted { $0.from < $1.from }.map(\.json))
+    // التثبيتات والاستبعادات من الاثنين
+    let fa = a.mediaFeedback, fb = b.mediaFeedback
+    var f = fa
+    for (k, ids) in fb.pins { for id in ids { f.pin(id, k) } }
+    for (id, why) in fb.excluded where f.excluded[id] == nil { f.excluded[id] = why }
+    for (k, ids) in fb.excludedFrom { f.excludedFrom[k] = Array(Set((f.excludedFrom[k] ?? []) + ids)).sorted() }
+    f.hashes = Array(Set(f.hashes + fb.hashes)).sorted(); f.confirmed = Array(Set(f.confirmed + fb.confirmed)).sorted()
+    r["rmedia"] = f.isEmpty ? nil : f.json
     r["fav"] = .bool(a.fav || b.fav)
     r["views"] = .int(Int64(a.views + b.views))
     if a.raw["elo"] != nil || b.raw["elo"] != nil { r["elo"] = .double(max(a.elo, b.elo)) }

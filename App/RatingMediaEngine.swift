@@ -124,7 +124,7 @@ final class RatingMediaEngine {
     private var saveTask: Task<Void, Never>?
     private var collectedAt: [String: Date] = [:]
 
-    static var dir: URL {
+    nonisolated static var dir: URL {
         let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("RatingMedia", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
@@ -148,12 +148,13 @@ final class RatingMediaEngine {
     private func scheduleSave() {
         saveTask?.cancel()
         let snap = analyses
+        let url = Self.dir.appendingPathComponent("analysis.json")
         saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             if Task.isCancelled { return }
             var s = snap
             if s.count > 6000 { s = Dictionary(uniqueKeysWithValues: s.prefix(6000).map { ($0.key, $0.value) }) }
-            if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.dir.appendingPathComponent("analysis.json"), options: .atomic) }
+            if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
         }
     }
 
@@ -166,6 +167,7 @@ final class RatingMediaEngine {
         await loadDisk()
         let pid = p.id
         guard !collecting.contains(pid) else { return }
+        collecting.insert(pid); defer { collecting.remove(pid) }   // من أول سطر: طلبين لنفس الممثلة ما يجمعون مرتين
         if !force, items[pid] != nil, let t = collectedAt[pid], Date().timeIntervalSince(t) < 7 * 86400 { return }
         if !force, items[pid] == nil {
             let f = itemsFile(pid)
@@ -185,7 +187,6 @@ final class RatingMediaEngine {
         items[pid] = merge(library: RatingMediaCollector.library(p), cached: items[pid] ?? [])
         revision += 1
         if st.wifiOnly && !NetPath.shared.wifi { return }
-        collecting.insert(pid); defer { collecting.remove(pid) }
         let names = ([p.name] + p.aliases.components(separatedBy: CharacterSet(charactersIn: ",،;"))).map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.split(separator: " ").count >= 2 }
         let sIds = p.stashIds, tIds = p.pdbIds, works = p.works
         let ytKey = Keychain.get("vkte_yt")

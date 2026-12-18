@@ -8,6 +8,7 @@ import Foundation
 public struct RatingConfidence: Sendable, Equatable {
     public var score: Int
     public var reasons: [String]
+    public init(score: Int, reasons: [String]) { self.score = score; self.reasons = reasons }
     public var level: String {
         score >= 90 ? "عالية جدًا" : score >= 75 ? "عالية" : score >= 50 ? "متوسطة" : score >= 25 ? "منخفضة" : "تحتاج تقييم"
     }
@@ -244,6 +245,7 @@ public struct WorksAnalytics: Sendable {
     public var years: [(year: Int, avg: Double, n: Int)] = []
     public var bestYear: Int?
     public var consistency: String { rated < 3 ? "بيانات قليلة" : spread < 0.6 ? "مرتفع" : spread < 1.1 ? "متوسط" : "منخفض" }
+    public init() {}
 }
 
 public func worksAnalytics(_ pid: String, _ works: [WorkGroup]) -> WorksAnalytics {

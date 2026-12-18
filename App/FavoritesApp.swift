@@ -113,6 +113,7 @@ final class AppModel {
         NetworkWatch.shared.onChange = { [weak self] in self?.networkChanged() }
         NetworkWatch.shared.start()
         WidgetBridge.publish(self)
+        await AutoBackup.runBeforeRating2(self)   // نسخة قبل أي تعديل من نظام التقييم الجديد (مرة وحدة)
         await autoUpdate()
         Task { await socialLoop() }
     }
@@ -121,7 +122,7 @@ final class AppModel {
     /// والتطبيق مفتوح أيضًا: النسخ الاحتياطي التلقائي إن استحق (بعد دقيقة من الفتح حتى لا يبطئ البداية).
     @MainActor func socialLoop() async {
         try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
-        if UIApplication.shared.applicationState == .active { await AutoBackup.runBeforeRating2(self); await AutoBackup.runIfDue(self) }
+        if UIApplication.shared.applicationState == .active { await AutoBackup.runIfDue(self) }
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 5 * 60 * 1_000_000_000)
             guard UIApplication.shared.applicationState == .active else { continue }

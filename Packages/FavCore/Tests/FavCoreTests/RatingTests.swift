@@ -48,6 +48,20 @@ final class RatingTests: XCTestCase {
         XCTAssertEqual(p.criteriaMean, 4)
         XCTAssertEqual(p.rating, 4.5)
     }
+    func testClearingAllCriteriaKeepsEarlierQuickRating() {
+        let p = perf(["rating": 4, "updated": .int(t0 - 1000)])
+        let a = rate(p, RatingChange(criteria: ["beauty": 3]), source: .detail, now: t0)
+        XCTAssertEqual(a.rating, 3)
+        let b = rate(a, RatingChange(criteria: [:]), source: .detail, now: t0 + 1000)
+        XCTAssertEqual(b.rating, 4)   // رجع التقييم السريع اللي كان، مو «بدون تقييم»
+        XCTAssertTrue(b.criteriaValues.isEmpty)
+    }
+    func testQuickRatingsAreSeparateUndoSteps() {
+        let p = perf(["rating": 4, "updated": .int(t0 - 1000)])
+        let a = rate(p, RatingChange(rating: 3), source: .quick, now: t0)
+        let b = rate(a, RatingChange(rating: 2), source: .quick, now: t0 + 60_000)
+        XCTAssertEqual(undoRating(b, now: t0 + 70_000)?.rating, 3)
+    }
     func testNoChangeReturnsSameRecord() {
         let p = perf(["rating": 4])
         XCTAssertEqual(rate(p, RatingChange(rating: 4), source: .quick, now: t0), p)
