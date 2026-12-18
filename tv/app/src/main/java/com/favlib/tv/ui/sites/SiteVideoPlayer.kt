@@ -59,6 +59,7 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.favlib.tv.player.HeroPlayback
 import com.favlib.tv.sites.SiteMedia
 import com.favlib.tv.sites.Sites
 import com.favlib.tv.ui.components.tryFocus
@@ -238,7 +239,9 @@ private fun buildPlayer(ctx: Context, media: SiteMedia): ExoPlayer {
     val item = MediaItem.Builder().setUri(media.url)
     val path = media.url.substringBefore('?').lowercase()
     if (media.hls || path.endsWith(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8)
+    runCatching { HeroPlayback.releaseAll() }   // 2 GB TV: free the home preview decoder first
     return ExoPlayer.Builder(ctx, renderers).setLoadControl(load).build().also {
+        it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setMaxVideoSize(1920, 1080).build()
         it.setMediaSource(DefaultMediaSourceFactory(ds).createMediaSource(item.build()))
     }
 }

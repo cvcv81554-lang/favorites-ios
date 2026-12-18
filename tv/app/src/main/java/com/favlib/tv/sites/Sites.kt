@@ -3,6 +3,7 @@ package com.favlib.tv.sites
 import android.content.Context
 import android.util.Log
 import com.favlib.tv.watch.AddonClient
+import com.favlib.tv.watch.HttpText
 import com.favlib.tv.watch.fetchText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -264,7 +265,11 @@ object Sites {
 
     val http: OkHttpClient by lazy { AddonClient.http.newBuilder().cookieJar(Jar).followRedirects(true).followSslRedirects(true).build() }
 
-    internal suspend fun get(url: String, referer: String? = null, accept: String? = null, maxBytes: Long = 4L * 1024 * 1024): String {
+    internal suspend fun get(url: String, referer: String? = null, accept: String? = null, maxBytes: Long = 4L * 1024 * 1024): String =
+        getFinal(url, referer, accept, maxBytes).body
+
+    /** Like [get], but also returns the final URL after redirects. */
+    internal suspend fun getFinal(url: String, referer: String? = null, accept: String? = null, maxBytes: Long = 4L * 1024 * 1024): HttpText {
         val b = try { Request.Builder().url(url) } catch (e: IllegalArgumentException) { throw IOException("bad url") }
         b.header("User-Agent", DESKTOP_UA).header("Accept-Language", "en-US,en;q=0.8")
         if (referer != null) b.header("Referer", referer)
@@ -273,7 +278,7 @@ object Sites {
         if (res.code == 403 || res.code == 429 || res.code == 451 || res.code == 503) throw SiteBlocked("HTTP ${res.code}")
         if (res.code !in 200..299) throw IOException("HTTP ${res.code}")
         if (looksBlocked(res.body)) throw SiteBlocked("challenge")
-        return res.body
+        return res
     }
 
     /** Bot checks / captchas answered with 200. */
@@ -341,8 +346,11 @@ object Sites {
             val slug = Match.words(name).joinToString("-")
             if (slug.isNotEmpty()) {
                 try {
-                    val hits = parseHtml(def, get(def.performer.replace("{slug}", slug)))
-                    out += hits.map { it.copy(names = (it.names + name).distinct()) }
+                    val res = getFinal(def.performer.replace("{slug}", slug))
+                    val hits = parseHtml(def, res.body)
+                    // credit her only if the site didn't redirect away from her page and the name isn't a lone word
+                    val sure = res.url.lowercase().contains(slug) && Match.words(name).size >= 2
+                    out += if (sure) hits.map { it.copy(names = (it.names + name).distinct()) } else hits
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { firstError = e }
             }
             if (out.size >= 8) return out

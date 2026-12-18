@@ -152,6 +152,13 @@ object EditLogic {
      */
     fun coalesce(pending: List<Edit>, e: Edit): List<Edit> {
         val keys = e.set.keys
-        return pending.filterNot { it.kind == e.kind && it.key == e.key && it.set.keys == keys } + e
+        return dropStale(pending, e.ts).filterNot { it.kind == e.kind && it.key == e.key && it.set.keys == keys } + e
     }
+
+    const val SUGGESTION_TTL_MS = 7L * 24 * 3600 * 1000
+
+    /** Suggestion add/dismiss edits older than 7 days go: an old phone that never acks them mustn't keep them forever. */
+    fun dropStale(pending: List<Edit>, now: Long = System.currentTimeMillis()): List<Edit> =
+        if (pending.none { it.kind == KIND_SUGGESTION && now - it.ts > SUGGESTION_TTL_MS }) pending
+        else pending.filterNot { it.kind == KIND_SUGGESTION && now - it.ts > SUGGESTION_TTL_MS }
 }

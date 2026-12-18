@@ -42,13 +42,14 @@ private class CountryGroup(val country: String, val favCount: Int, val people: L
 private class DiscoverData(
     val today: String,
     val longAgo: List<LongAgo>,
+    val neverTried: List<LongAgo>,
     val favUnseen: List<Work>,
     val studios: List<Work>,
     val studioCount: Int,
     val countries: List<CountryGroup>,
     val unrated: List<Performer>,
 ) {
-    val isEmpty get() = longAgo.isEmpty() && favUnseen.isEmpty() && studios.isEmpty() && countries.isEmpty() && unrated.isEmpty()
+    val isEmpty get() = longAgo.isEmpty() && neverTried.isEmpty() && favUnseen.isEmpty() && studios.isEmpty() && countries.isEmpty() && unrated.isEmpty()
 }
 
 /** Everything here comes from the library itself: no network, no guesses. */
@@ -56,30 +57,34 @@ private fun computeDiscover(x: LibIndex): DiscoverData {
     val s = x.snap
     val cutoff = Fmt.daysAgo(60)
 
-    // Liked performers (fav or 3.5+) with something unseen, whom he hasn't watched for a while.
-    val longAgo = s.performers.asSequence()
+    // Liked performers (fav or 3.5+) with something unseen: watched before but not lately,
+    // or never watched at all (their own shelf, so «آخر مرة قبل …» always means something).
+    val liked = s.performers.asSequence()
         .filter { it.fav || it.rating >= 3.5 }
         .mapNotNull { p ->
             val ws = x.worksOf(p.id)
-            if (ws.none { !it.seen && x.released(it) }) return@mapNotNull null
+            val unseen = ws.count { !it.seen && x.released(it) }
+            if (unseen == 0) return@mapNotNull null
             val last = ws.filter { it.seen }.maxOfOrNull { it.wd } ?: ""
             if (last.isNotEmpty() && last > cutoff) return@mapNotNull null
-            p to last
-        }
-        .sortedWith(compareBy<Pair<Performer, String>> { it.second }.thenByDescending { it.first.rating })
-        .take(24)
-        .map { (p, last) ->
-            val months = if (last.isEmpty()) null else Fmt.monthsSince(last)
-            LongAgo(
-                p,
-                when {
-                    months == null -> "ما شفت لها شي"
-                    months < 1 -> "آخر مرة قبل أسابيع"
-                    else -> "آخر مرة قبل " + Fmt.count(months, "شهر", "شهرين", "شهور", "شهر")
-                },
-            )
+            Triple(p, last, unseen)
         }
         .toList()
+    val longAgo = liked.filter { it.second.isNotEmpty() }
+        .sortedWith(compareBy<Triple<Performer, String, Int>> { it.second }.thenByDescending { it.first.rating })
+        .take(24)
+        .map { (p, last, _) ->
+            val months = Fmt.monthsSince(last)
+            LongAgo(p, when {
+                months == null -> "آخر مرة من زمان"
+                months < 1 -> "آخر مرة قبل أسابيع"
+                else -> "آخر مرة قبل " + Fmt.count(months, "شهر", "شهرين", "شهور", "شهر")
+            })
+        }
+    val neverTried = liked.filter { it.second.isEmpty() }
+        .sortedWith(compareByDescending<Triple<Performer, String, Int>> { it.first.fav }.thenByDescending { it.first.rating }.thenByDescending { it.third })
+        .take(24)
+        .map { (p, _, unseen) -> LongAgo(p, "عندها " + Fmt.works(unseen)) }
 
     val favIds = s.performers.filter { it.fav }.mapTo(HashSet()) { it.id }
     val favUnseen = s.works
@@ -107,7 +112,7 @@ private fun computeDiscover(x: LibIndex): DiscoverData {
 
     val unrated = s.performers.filter { it.rating <= 0.0 }.sortedByDescending { it.added }.take(24)
 
-    return DiscoverData(x.today, longAgo, favUnseen, studios, followed.size, countries, unrated)
+    return DiscoverData(x.today, longAgo, neverTried, favUnseen, studios, followed.size, countries, unrated)
 }
 
 @Composable
@@ -133,6 +138,7 @@ fun DiscoverScreen(nav: AppNav) {
             other.isNotEmpty() -> "pick:" + other.first().id
             young.isNotEmpty() -> "young:" + young.first().id
             it.longAgo.isNotEmpty() -> "la:${it.longAgo[0].p.id}"
+            it.neverTried.isNotEmpty() -> "nt:${it.neverTried[0].p.id}"
             it.favUnseen.isNotEmpty() -> "fu:${it.favUnseen[0].key}"
             it.studios.isNotEmpty() -> "st:${it.studios[0].key}"
             it.countries.isNotEmpty() -> "c:${it.countries[0].country}:${it.countries[0].people[0].id}"
@@ -193,6 +199,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoverShelves(
     if (d.longAgo.isNotEmpty()) item(key = "longAgo") {
         Shelf("ممثلات ما شفت لهن من زمان", d.longAgo, { it.p.id }, subtitle = "عندهن أعمال ما شفتها") { a ->
             PerformerCard(a.p, { nav.performer(a.p.id) }, perfMod("la:${a.p.id}"), subtitle = a.label)
+        }
+    }
+    if (d.neverTried.isNotEmpty()) item(key = "neverTried") {
+        Shelf("ما جربتهن", d.neverTried, { it.p.id }, subtitle = "مفضلات أو تقييمهن عالي، وما شفت لهن شي") { a ->
+            PerformerCard(a.p, { nav.performer(a.p.id) }, perfMod("nt:${a.p.id}"), subtitle = a.label)
         }
     }
     if (d.favUnseen.isNotEmpty()) item(key = "favUnseen") {

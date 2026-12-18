@@ -103,6 +103,9 @@ struct SiteAVPlayer: UIViewControllerRepresentable {
         if !cookies.isEmpty { opts[AVURLAssetHTTPCookiesKey] = cookies }
         let item = AVPlayerItem(asset: AVURLAsset(url: media.url, options: opts))
         let player = AVPlayer(playerItem: item)
+        // صوت وPiP حتى والجوال على الصامت
+        ReelAudio.ensure()
+        try? AVAudioSession.sharedInstance().setActive(true)
         let vc = AVPlayerViewController()
         vc.player = player
         vc.allowsPictureInPicturePlayback = true

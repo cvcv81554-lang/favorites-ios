@@ -254,7 +254,7 @@ struct SitesSettingsView: View {
             Section {
                 Toggle("جرّب مشغّل الآيفون أول", isOn: Binding(get: { prefs.preferNative }, set: { prefs.preferNative = $0 }))
             } footer: { Text("يقرا رابط الفيديو المباشر من صفحة الموقع ويشغّله بمشغّل الآيفون (أوضح، بدون إعلانات، صورة داخل صورة). لو ما ضبط يفتح صفحة الموقع.") }
-            SwiftUI.Section(header: Text("المواقع")) {
+            SwiftUI.Section {
                 ForEach(SiteCatalog.all) { s in
                     Toggle(isOn: Binding(get: { prefs.isOn(s.id) }, set: { prefs.set(s.id, on: $0) })) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -263,7 +263,7 @@ struct SitesSettingsView: View {
                         }
                     }
                 }
-            } footer: { Text("العلامة = واجهة رسمية. الباقي من صفحة البحث العامة للموقع.") }
+            } header: { Text("المواقع") } footer: { Text("العلامة = واجهة رسمية. الباقي من صفحة البحث العامة للموقع.") }
         }
         .navigationTitle("المواقع").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("تم") { dismiss() } }

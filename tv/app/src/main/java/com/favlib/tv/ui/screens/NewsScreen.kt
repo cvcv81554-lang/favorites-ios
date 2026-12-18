@@ -97,7 +97,9 @@ fun NewsScreen(nav: AppNav) {
     }
     val all = stories ?: emptyList()
     val personal = all.filter { it.performers.isNotEmpty() }
-    val base = if (mine) personal else all
+    // ما فيه أخبار عن ممثلاته لكن فيه أخبار عامة: نعرض أخبار المجال مع سطر يوضح، بدل شاشة فاضية.
+    val fallback = mine && who == null && personal.isEmpty() && all.isNotEmpty()
+    val base = if (mine && !fallback) personal else all
     val items = who?.let { id -> base.filter { s -> s.performers.any { it.id == id } } } ?: base
     val people = remember(personal) {
         personal.flatMap { it.performers }.groupingBy { it.id }.eachCount().entries
@@ -149,7 +151,10 @@ fun NewsScreen(nav: AppNav) {
                 }
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted)
             }
-            FavButton(if (mine) "كل أخبار المجال" else "ممثلاتي فقط", { mine = !mine; who = null })
+            // نفس الإجراء ما يتكرر: الحالة الفاضية تحت فيها زرها، وفي «fallback» إحنا أصلًا على أخبار المجال.
+            if (!fallback && items.isNotEmpty()) {
+                FavButton(if (mine) "كل أخبار المجال" else "ممثلاتي فقط", { mine = !mine; who = null })
+            }
             if (unread > 0) {
                 FavButton("علّم الكل مقروء", { scope.launch { NewsRepo.markRead(context, items.flatMap { it.links }) } }, icon = Icons.Filled.DoneAll)
             }
@@ -162,6 +167,12 @@ fun NewsScreen(nav: AppNav) {
             Text(
                 state.error ?: "", style = MaterialTheme.typography.bodySmall, color = Fav.rose,
                 modifier = Modifier.padding(start = Dims.padH, top = 4.dp),
+            )
+        }
+        if (fallback) {
+            Text(
+                "ما فيه أخبار عن ممثلاتك الحين — هذي أخبار المجال", style = MaterialTheme.typography.bodyMedium, color = Fav.gold,
+                modifier = Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp), maxLines = 1,
             )
         }
         if (mine && people.isNotEmpty()) {
@@ -185,8 +196,8 @@ fun NewsScreen(nav: AppNav) {
             items.isEmpty() && all.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyState(
                     Icons.Filled.CloudOff, "ما وصلت أخبار بعد",
-                    state.error ?: "تأكد من الإنترنت وحدّث. لو مصدر محجوب على شبكتك نكمل من الباقي.",
-                    actionLabel = "حدّث الحين", onAction = { refresh(true) },
+                    // زر «حدّث» فوق بنفس السطر وعليه التركيز، فما نكرره هنا.
+                    state.error ?: "تأكد من الإنترنت واضغط «حدّث» فوق. لو مصدر محجوب على شبكتك نكمل من الباقي.",
                 )
             }
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

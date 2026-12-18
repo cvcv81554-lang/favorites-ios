@@ -283,8 +283,9 @@ fun WorkScreen(key: String, nav: AppNav) {
                     PerformerCard(
                         p, { nav.performer(p.id) }, Modifier.focusKey(mem, "p:${p.id}"),
                         subtitle = listOfNotNull(
-                            ageAt(p.birth, w.d)?.let { "عمرها فيه $it" },
-                            extras?.unseen?.get(p.id)?.takeIf { it > 0 }?.let { "لها $it ما شفتها" },
+                            // Short enough for a 124dp card: age in this work · her unseen count.
+                            ageAt(p.birth, w.d)?.let { "$it سنة" },
+                            extras?.unseen?.get(p.id)?.takeIf { it > 0 }?.let { "$it جديدة" },
                         ).joinToString(" · ").ifEmpty { null },
                     )
                 }

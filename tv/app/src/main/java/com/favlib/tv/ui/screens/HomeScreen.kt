@@ -85,6 +85,9 @@ private class HomeData(
     val upcoming: List<Work>,
     val topUnseen: List<Work>,
     val queued: List<Work>,
+    /** Full counts for the quick-action subtitles (the shelves above are capped). */
+    val queuedCount: Int,
+    val favCount: Int,
     val birthdays: List<Pair<Performer, String>>,
     val added: List<Performer>,
     val favs: List<Performer>,
@@ -167,6 +170,8 @@ private fun computeHome(x: LibIndex): HomeData {
         upcoming = s.works.filter { x.upcoming(it) }.sortedBy { it.date.ifEmpty { "9999" } }.take(30),
         topUnseen = topUnseen,
         queued = queued,
+        queuedCount = queuedAll.size,
+        favCount = favIds.size,
         birthdays = birthdays,
         added = s.performers.filter { it.added > 0 }.sortedByDescending { it.added }.take(20),
         favs = s.performers.filter { it.fav }.sortedByDescending { it.rating }.take(30),
@@ -191,7 +196,7 @@ fun HomeScreen(nav: AppNav) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "hero") {
-            if (d == null) Box(Modifier.fillMaxWidth().height(300.dp))
+            if (d == null) Box(Modifier.fillMaxWidth().height(HERO_H))
             else Hero(d, nav, heroFocus, mem)
         }
         if (d != null && snap.works.isNotEmpty()) item(key = "quick") { QuickActions(d, nav, mem) }
@@ -243,28 +248,34 @@ fun HomeScreen(nav: AppNav) {
     }
 }
 
-/** One row of big, clear actions under the hero. */
+/** Hero height: low enough that the first shelf's cards show on landing. */
+private val HERO_H = 240.dp
+
+/** One row of big, clear actions under the hero: same height (each has a short second line), one primary. */
 @Composable
 private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
     Row(
-        Modifier.fillMaxWidth().bringIntoViewOnFocus().padding(horizontal = Dims.padH, vertical = 8.dp),
+        Modifier.fillMaxWidth().bringIntoViewOnFocus()
+            .padding(start = Dims.padH, end = Dims.padH, top = 2.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val pick = d.pick
+        // Every button has a one-line sub, so all four are the same height.
         if (pick != null) {
             FavButton(
                 "اختيار اليوم", { nav.work(pick.key) }, Modifier.focusKey(mem, "todayPick"),
-                icon = Icons.Filled.PlayArrow, primary = true,
-                sub = Fmt.meta(d.pickWhy, pick.t.take(26)),
+                icon = Icons.Filled.PlayArrow, primary = true, sub = d.pickWhy.ifBlank { "عمل لك اليوم" },
             )
         }
         if (d.surprise.isNotEmpty()) {
             FavButton("مفاجأة", { nav.work(d.surprise.random().key) }, Modifier.focusKey(mem, "surprise"),
-                icon = Icons.Filled.Shuffle, sub = "عمل ما شفته")
+                icon = Icons.Filled.Shuffle, primary = pick == null, sub = "عمل ما شفته")
         }
-        FavButton("للمشاهدة", { nav.worksTab(WorksTab.QUEUE) }, Modifier.focusKey(mem, "queue"), icon = Icons.Filled.Bookmark)
-        FavButton("مفضلاتي", { nav.libraryFilter(LibFilter.FAV) }, Modifier.focusKey(mem, "favorites"), icon = Icons.Filled.Favorite)
+        FavButton("للمشاهدة", { nav.worksTab(WorksTab.QUEUE) }, Modifier.focusKey(mem, "queue"), icon = Icons.Filled.Bookmark,
+            sub = if (d.queuedCount > 0) Fmt.works(d.queuedCount) else "القائمة فاضية")
+        FavButton("مفضلاتي", { nav.libraryFilter(LibFilter.FAV) }, Modifier.focusKey(mem, "favorites"), icon = Icons.Filled.Favorite,
+            sub = if (d.favCount > 0) Fmt.count(d.favCount.toLong(), "مفضلة وحدة", "مفضلتين", "مفضلات", "مفضلة") else "ما فيه للحين")
     }
 }
 
@@ -284,11 +295,11 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
         return
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val photoW = 400.dp
-    Box(Modifier.fillMaxWidth().height(300.dp).bringIntoViewOnFocus()) {
+    val photoW = 320.dp
+    Box(Modifier.fillMaxWidth().height(HERO_H).bringIntoViewOnFocus()) {
         // Her photos change slowly (every 4 s) with a crossfade; one photo = just the cover.
         RotatingPortrait(
-            listOf(p.cover) + p.photos, photoW, 300.dp, initials(p.name),
+            listOf(p.cover) + p.photos, photoW, HERO_H, initials(p.name),
             Modifier.align(Alignment.CenterEnd),
             intervalMs = 4000L,
         )
@@ -325,7 +336,7 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
                     style = MaterialTheme.typography.bodyMedium, color = Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FavButton(
                     "افتح ملفها", { nav.performer(p.id) },

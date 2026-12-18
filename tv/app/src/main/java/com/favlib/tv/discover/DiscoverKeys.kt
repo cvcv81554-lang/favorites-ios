@@ -16,6 +16,9 @@ object DiscoverKeys {
     @Volatile private var secrets: SecretStore? = null
     @Volatile private var stash: String = ""
     @Volatile private var tpdb: String = ""
+    private val lock = Any()
+    private var stashFromPhone = false
+    private var tpdbFromPhone = false
     private val _has = MutableStateFlow(Has())
     val has: StateFlow<Has> = _has.asStateFlow()
 
@@ -25,14 +28,21 @@ object DiscoverKeys {
     fun attach(store: SecretStore, scope: CoroutineScope) {
         secrets = store
         scope.launch {
-            stash = store.get(SecretStore.STASHDB_KEY).orEmpty()
-            tpdb = store.get(SecretStore.TPDB_KEY).orEmpty()
-            publish()
+            val s = store.get(SecretStore.STASHDB_KEY).orEmpty()
+            val t = store.get(SecretStore.TPDB_KEY).orEmpty()
+            // a key the phone sent while we were reading is newer: don't overwrite it
+            synchronized(lock) {
+                if (!stashFromPhone) stash = s
+                if (!tpdbFromPhone) tpdb = t
+                publish()
+            }
         }
     }
 
     /** From the phone: null = not sent (keep), "" = removed. Called on the sync thread. */
-    fun fromPhone(stashKey: String?, tpdbKey: String?) {
+    fun fromPhone(stashKey: String?, tpdbKey: String?): Unit = synchronized(lock) {
+        if (stashKey != null) stashFromPhone = true
+        if (tpdbKey != null) tpdbFromPhone = true
         var changed = false
         if (stashKey != null && stashKey.trim() != stash) { stash = stashKey.trim(); secrets?.put(SecretStore.STASHDB_KEY, stash.ifEmpty { null }); changed = true }
         if (tpdbKey != null && tpdbKey.trim() != tpdb) { tpdb = tpdbKey.trim(); secrets?.put(SecretStore.TPDB_KEY, tpdb.ifEmpty { null }); changed = true }

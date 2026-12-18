@@ -54,6 +54,16 @@ fun suggestionAction(s: Suggestion, act: String) {
 /** «ذوقك» card: what he likes and rates lower, with weights (from the phone). */
 @Composable
 fun TasteCard(t: TasteSummary?, modifier: Modifier = Modifier) {
+    // No taste data yet: no empty card. The screen subtitle already says what to do on the phone.
+    if (t == null) return
+    if (!t.sufficient) {
+        // Not enough ratings: one instruction line instead of a ~200 px card for one sentence.
+        Column(modifier.padding(horizontal = Dims.padH).padding(top = 8.dp).fillMaxWidth()) {
+            Text("ذوقك: قيّم 3 ممثلات على الأقل (أو علّمهن مفضلة) عشان نفهمه.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
+            for (e in t.errors) Text(e, style = MaterialTheme.typography.bodySmall, color = Fav.rose, maxLines = 1)
+        }
+        return
+    }
     Column(
         modifier.padding(horizontal = Dims.padH).padding(top = 14.dp).fillMaxWidth()
             .background(Fav.surface, RoundedCornerShape(12.dp)).padding(16.dp),

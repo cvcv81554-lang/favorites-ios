@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -155,7 +156,46 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("المكتبة", subtitle = list?.let { Fmt.count(it.size.toLong(), "ممثلة وحدة", "ممثلتين", "ممثلات", "ممثلة") })
+        // Title row: title + count at the start, view tools (order, photos, search) as a compact group at the end.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            ScreenTitle("المكتبة", Modifier.weight(1f), subtitle = list?.let { Fmt.count(it.size.toLong(), "ممثلة وحدة", "ممثلتين", "ممثلات", "ممثلة") })
+            Row(
+                Modifier.padding(end = Dims.padH, top = Dims.padTop),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // OK cycles the order: easy with a remote, and the chip always says what is applied.
+                FavChip(
+                    sortNames[sort], selected = false,
+                    onClick = {
+                        sort = (sort + 1) % sortNames.size
+                        settings.edit().putInt("library_sort", sort).apply()
+                        toTop()
+                    },
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                )
+                // A view setting, not a filter: never takes the wine «selected» colour.
+                FavChip(
+                    if (rotating) "صور متحركة" else "صور ثابتة", selected = false,
+                    onClick = {
+                        rotating = !rotating
+                        settings.edit().putBoolean("library_photos", rotating).apply()
+                    },
+                    icon = Icons.Filled.Collections,
+                )
+                FavChip(
+                    if (query.isEmpty()) "بحث" else "بحث: ${query.take(12)}",
+                    selected = searching || query.isNotEmpty(),
+                    onClick = {
+                        searching = !searching
+                        if (searching) scope.launch { withFrameNanos { }; padFocus.tryFocus() }
+                    },
+                    modifier = Modifier.focusRequester(searchChipFocus),
+                    icon = Icons.Filled.Search,
+                )
+            }
+        }
+        // Filters only.
         Row(
             Modifier.padding(top = 12.dp).enterAt(chipFocus).horizontalScroll(rememberScrollState())
                 .padding(horizontal = Dims.padH),
@@ -168,34 +208,6 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                     modifier = if (filter == id) Modifier.focusRequester(chipFocus) else Modifier,
                 )
             }
-            // OK cycles the order: easy with a remote, and the chip always says what is applied.
-            FavChip(
-                "الترتيب: ${sortNames[sort]}", selected = sort != LibSort.ADDED,
-                onClick = {
-                    sort = (sort + 1) % sortNames.size
-                    settings.edit().putInt("library_sort", sort).apply()
-                    toTop()
-                },
-                icon = Icons.AutoMirrored.Filled.Sort,
-            )
-            FavChip(
-                "صور متحركة", rotating,
-                onClick = {
-                    rotating = !rotating
-                    settings.edit().putBoolean("library_photos", rotating).apply()
-                },
-                icon = Icons.Filled.Collections,
-            )
-            FavChip(
-                if (query.isEmpty()) "بحث" else "بحث: $query",
-                selected = searching || query.isNotEmpty(),
-                onClick = {
-                    searching = !searching
-                    if (searching) scope.launch { withFrameNanos { }; padFocus.tryFocus() }
-                },
-                modifier = Modifier.focusRequester(searchChipFocus),
-                icon = Icons.Filled.Search,
-            )
         }
         Row(Modifier.fillMaxSize().padding(top = 14.dp)) {
             if (searching) {

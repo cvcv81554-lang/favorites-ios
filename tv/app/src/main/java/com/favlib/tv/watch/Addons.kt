@@ -378,7 +378,8 @@ data class AddonStream(
 
 // ---------- HTTP ----------
 
-class HttpText(val code: Int, val body: String)
+/** [url] = the final URL after redirects. */
+class HttpText(val code: Int, val body: String, val url: String = "")
 
 /** Suspends on an OkHttp call; cancelling the coroutine cancels the call. Body is read off the main thread. */
 internal suspend fun fetchText(client: OkHttpClient, req: Request, maxBytes: Long = 8L * 1024 * 1024): HttpText =
@@ -392,7 +393,7 @@ internal suspend fun fetchText(client: OkHttpClient, req: Request, maxBytes: Lon
 
             override fun onResponse(call: Call, response: Response) {
                 val result = try {
-                    response.use { r -> HttpText(r.code, readLimited(r, maxBytes)) }
+                    response.use { r -> HttpText(r.code, readLimited(r, maxBytes), r.request.url.toString()) }
                 } catch (e: Throwable) {
                     if (cont.isActive) cont.resumeWithException(if (e is IOException) e else IOException(e.toString()))
                     return

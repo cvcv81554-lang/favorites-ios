@@ -101,9 +101,14 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
     }
 
     fun replaceSnapshot(s: LibrarySnapshot) {
-        synchronized(lock) {
+        val pruned = synchronized(lock) {
+            val kept = EditLogic.dropStale(pending)
+            val dropped = kept !== pending
+            pending = kept
             _snapshot.value = EditLogic.applyAll(verified(s), pending)
+            dropped
         }
+        if (pruned) editsSaver.schedule()
         libSaver.schedule()
     }
 
@@ -125,7 +130,7 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
         val loadedLib = libFile.read()
         synchronized(lock) {
             // Keep any edit made before loading finished.
-            pending = (loadedEdits + pending).distinctBy { it.id }
+            pending = EditLogic.dropStale((loadedEdits + pending).distinctBy { it.id })
             val cur = _snapshot.value
             if (loadedLib != null && cur.rev == 0L && cur.performers.isEmpty() && cur.works.isEmpty()) {
                 _snapshot.value = EditLogic.applyAll(verified(loadedLib), pending)

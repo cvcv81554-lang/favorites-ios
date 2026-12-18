@@ -114,10 +114,14 @@ public struct PerformerMatcher: Sendable {
     struct Tok { let low: String; let cap: Bool; let gapAfter: String }
 
     /// كلمات النص: بلا تشكيل (Zoë = Zoe)، الفواصل والنقاط تفصل، والفاصلة العليا تلصق (D'Angelo = DAngelo).
+    /// تُبنى مرة وحدة (كانت تنبني مع كل عنوان).
+    private static let wordRx = try? NSRegularExpression(pattern: #"[\p{L}\p{N}]+"#)
+    private static let dotsRx = try? NSRegularExpression(pattern: #"[._]+"#)
+
     static func rich(_ s: String) -> [Tok] {
         var f = watchFold(s)
-        if !f.contains(" ") { f = f.replacingOccurrences(of: #"[._]+"#, with: " ", options: .regularExpression) }
-        guard let re = try? NSRegularExpression(pattern: #"[\p{L}\p{N}]+"#) else { return [] }
+        if !f.contains(" "), let d = dotsRx { f = d.stringByReplacingMatches(in: f, range: NSRange(location: 0, length: (f as NSString).length), withTemplate: " ") }
+        guard let re = wordRx else { return [] }
         let ns = f as NSString
         let ms = re.matches(in: f, range: NSRange(location: 0, length: ns.length))
         let allCaps = f.rangeOfCharacter(from: .lowercaseLetters) == nil
@@ -271,9 +275,13 @@ public func siteTitleMatches(_ title: String, result: String, people: [String], 
 // MARK: مطابقة عناوين متسامحة (وصحيحة)
 
 /// بلا تشكيل ولا حروف عريضة: «Zoë» = «Zoe».
+private let foldApostropheRx = try? NSRegularExpression(pattern: #"(?<=\p{L})['’`´](?=\p{L})"#)
+private let foldLocale = Locale(identifier: "en_US_POSIX")
+
 public func watchFold(_ s: String) -> String {
-    s.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-        .replacingOccurrences(of: #"(?<=\p{L})['’`´](?=\p{L})"#, with: "", options: .regularExpression)
+    let f = s.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: foldLocale)
+    guard let re = foldApostropheRx else { return f }
+    return re.stringByReplacingMatches(in: f, range: NSRange(location: 0, length: (f as NSString).length), withTemplate: "")
 }
 
 /// رقم المشهد/الجزء من العنوان: «Scene 3»، «Part 2»، «Ep.4»، «#5».

@@ -321,9 +321,10 @@ private struct TVStateOut: Encodable {
     let queue: TVQueueOut
     let fixes: [String: WatchFix]
     let appliedEdits: [String]
-    /// مفاتيح اكتشف (tv/SYNC.md): "" = ما فيه. تُرسل مشفّرة داخل الجولة فقط، ولا تُسجّل أبدًا.
-    var stashdbKey = ""
-    var tpdbKey = ""
+    /// مفاتيح اكتشف (tv/SYNC.md): "" = ما فيه، nil = ما ينرسل (التلفزيون يخلي مفتاحه — مثلًا لو تعذّرت قراءة الـKeychain).
+    /// تُرسل مشفّرة داخل الجولة فقط، ولا تُسجّل أبدًا.
+    var stashdbKey: String?
+    var tpdbKey: String?
     // v2 (nil ⇒ ما ينرسل)
     var clipMarks: [String: TVClipMark]?
     var prefsUpdated: Int64?
@@ -411,10 +412,10 @@ private struct TVLibraryBuilt: Sendable {
 }
 
 private enum TVBuild {
-    static func library(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], studios: [String], lists: [JSONObject], suggestions: [TVSuggestion], taste: TVTaste? = nil) -> TVLibraryBuilt? {
+    static func library(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], studios: [String], lists: [JSONObject], suggestions: [TVSuggestion], taste: TVTaste? = nil, faceOdd: [String: [String]] = [:]) -> TVLibraryBuilt? {
         var refs = Set<String>()
         func note(_ r: String) { if r.hasPrefix("file:") { refs.insert(r) } }
-        let reviewFlagMap = reviewFlags(reviewIssues(ps))   // مراجعة البيانات
+        let reviewFlagMap = reviewFlags(reviewIssues(ps, faceOdd: faceOdd))   // مراجعة البيانات
         let perf: [TVPerformerOut] = ps.filter { !$0.isMinor && !$0.id.isEmpty }.sorted { $0.id < $1.id }.map { p in
             var o = TVPerformerOut()
             o.id = p.id; o.name = p.name; o.aliases = p.aliases; o.rating = p.rating; o.fav = p.fav
@@ -975,19 +976,31 @@ private enum TVBuild {
         o.performers = t.performersUsed; o.works = t.worksUsed; o.sufficient = t.sufficient
         o.hasKeys = !Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty
         o.updated = Int64(m.discover.at * 1000)
-        o.errors = m.discover.errors.prefix(3).map { String($0.prefix(160)) }
+        var seen = Set<String>()
+        o.errors = Array(m.discover.errors.map(Self.discoverErrorCategory).filter { seen.insert($0).inserted }.prefix(3))
         return o
+    }
+
+    /// أخطاء الاكتشاف للتلفزيون: فئات ثابتة بس (النص الخام ممكن فيه تفاصيل الشبكة أو ردّ الخادم).
+    static func discoverErrorCategory(_ e: String) -> String {
+        let src = e.contains("ThePornDB") || e.contains("TPDB") ? "ThePornDB" : e.contains("StashDB") ? "StashDB" : ""
+        guard !src.isEmpty else { return "الاكتشاف: توقّف التحديث" }
+        if e.contains("أضف مفتاح") { return "\(src): ما فيه مفتاح" }
+        if e.contains("غير صالح") || e.contains("401") || e.contains("403") { return "\(src): المفتاح غير صالح" }
+        if e.contains("محجوب") || e.contains("غير متاح على شبكتك") { return "\(src): محجوب على شبكتك" }
+        return "\(src): ما وصل"
     }
 
     private func library(_ m: AppModel) async -> TVLibraryBuilt? {
         let studios = (m.store.kv("my_studios")?.array ?? []).compactMap(\.string)
-        var hs = Hasher(); hs.combine(m.revision); hs.combine(studios); hs.combine(suggestionStamp(m))
+        let faceOdd = loadFaceOdd(m)   // فحص الوجوه — عشان عدد «مراجعة البيانات» في التلفزيون يطابق الجوال
+        var hs = Hasher(); hs.combine(m.revision); hs.combine(studios); hs.combine(suggestionStamp(m)); hs.combine(faceOdd)
         let key = hs.finalize()
         if let c = libCache, c.key == key { return c.built }
         let ps = m.performers, ws = m.works, feats = m.feats, lists = m.lists
         let picks = suggestions(m)
         let taste = tasteOut(m)
-        let built = await Task.detached(priority: .utility) { TVBuild.library(ps, ws, feats, studios: studios, lists: lists, suggestions: picks, taste: taste) }.value
+        let built = await Task.detached(priority: .utility) { TVBuild.library(ps, ws, feats, studios: studios, lists: lists, suggestions: picks, taste: taste, faceOdd: faceOdd) }.value
         if let built { libCache = (key, built) }
         return built
     }
@@ -1024,8 +1037,8 @@ private enum TVBuild {
                    queue: TVQueueOut(updated: WatchQueue.shared.updated, items: WatchQueue.shared.items),
                    fixes: fixesNow(m),
                    appliedEdits: acks)
-        out.stashdbKey = Keychain.get(APIKeyName.stash.rawValue)
-        out.tpdbKey = Keychain.get(APIKeyName.tpdb.rawValue)
+        out.stashdbKey = Keychain.lookup(APIKeyName.stash.rawValue)
+        out.tpdbKey = Keychain.lookup(APIKeyName.tpdb.rawValue)
         return out
     }
 

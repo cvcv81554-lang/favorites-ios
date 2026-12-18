@@ -156,7 +156,7 @@ fun WorkCard(
             FavImage(w.p, width, h, Modifier.size(width, h), alignment = Alignment.Center)
             val upcoming = w.upc || (today.isNotEmpty() && w.date > today)
             when {
-                w.seen -> Badge(Icons.Filled.CheckCircle, "شفته", Fav.ok, Modifier.align(Alignment.TopStart).padding(6.dp))
+                w.seen -> Badge(Icons.Filled.CheckCircle, "شفته", Fav.gold, Modifier.align(Alignment.TopStart).padding(6.dp))
                 upcoming -> {
                     val days = if (today.isNotEmpty()) daysUntilDate(w.d, today) else null
                     val label = when {
@@ -169,11 +169,14 @@ fun WorkCard(
                 w.q -> Badge(Icons.Filled.Bookmark, "للمشاهدة", Fav.text, Modifier.align(Alignment.TopStart).padding(6.dp))
             }
             if (w.r > 0) {
-                Stars(
-                    w.r.toDouble(), 12.dp,
-                    Modifier.align(Alignment.BottomStart).padding(6.dp)
+                // «★ 4.5» pill, same size as the duration pill: tiny stars are unreadable at 10 ft.
+                Text(
+                    "★ " + Fmt.one(w.r.toDouble()),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Fav.gold,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                         .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
             if (w.minutes > 0) {
@@ -258,6 +261,10 @@ fun FavChip(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     onFocused: (() -> Unit)? = null,
+    /** Muted second part after the label, e.g. a count («208»). */
+    secondary: String? = null,
+    /** Less vertical padding, for screens with two chip rows. */
+    dense: Boolean = false,
 ) {
     Surface(
         onClick = onClick,
@@ -273,12 +280,17 @@ fun FavChip(
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     ) {
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = if (dense) 16.dp else 18.dp, vertical = if (dense) 5.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text, style = MaterialTheme.typography.labelLarge)
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            if (!secondary.isNullOrEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Text(secondary, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    color = LocalContentColor.current.copy(alpha = 0.6f))
+            }
         }
     }
 }

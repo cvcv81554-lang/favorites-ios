@@ -43,6 +43,15 @@ enum Keychain {
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return "" }
         return String(decoding: d, as: UTF8.self)
     }
+    /// مثل get، بس يفرّق: "" = المفتاح فعلًا مو موجود، nil = تعذّرت القراءة (الجهاز مقفل مثلًا) — لا تعتبره محذوف.
+    static func lookup(_ k: String) -> String? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: k, kSecReturnData as String: true]
+        var out: AnyObject?
+        let st = SecItemCopyMatching(q as CFDictionary, &out)
+        if st == errSecItemNotFound { return "" }
+        guard st == errSecSuccess, let d = out as? Data else { return nil }
+        return String(decoding: d, as: UTF8.self)
+    }
     static func set(_ k: String, _ v: String) {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: k]
         SecItemDelete(q as CFDictionary)

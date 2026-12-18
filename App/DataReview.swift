@@ -97,18 +97,39 @@ enum DataReviewJob {
 // MARK: - التراجع (آخر إصلاح فقط)
 
 enum ReviewUndo {
+    /// الحقول اللي تغيّرها الإصلاحات — التراجع يرجّع هذي بس، وما يلمس باقي سجلها.
+    static let fields = ["photos", "thumb", "photoSrc", "stashIds", "stashId", "pdbIds", "pdbId", "notHer", "careerManual"]
+    static let ttlMs: Double = 86_400_000
+
     /// يحفظ نسخة السجلات قبل الإصلاح، ومعرّفات المحذوفات (تروح لسلة الاسترجاع المحلية).
-    @MainActor static func remember(_ m: AppModel, before: [Performer], deleted: [String] = []) {
+    /// [after] = السجلات بعد الإصلاح: لو تعدّلت بعدها ما نرجّعها (عشان ما نمسح تعديل أحدث).
+    @MainActor static func remember(_ m: AppModel, before: [Performer], after: [Performer] = [], deleted: [String] = []) {
         guard !before.isEmpty || !deleted.isEmpty else { return }
-        try? m.store.setKV("review_undo", ["at": .double(Date().timeIntervalSince1970 * 1000), "recs": .array(before.map { .object($0.raw) }), "del": .array(deleted.map { .string($0) })])
+        let upd = Dictionary(after.map { ($0.id, JSONValue.int($0.updated)) }, uniquingKeysWith: { a, _ in a })
+        try? m.store.setKV("review_undo", ["at": .double(Date().timeIntervalSince1970 * 1000), "recs": .array(before.map { .object($0.raw) }),
+                                           "upd": .object(upd), "del": .array(deleted.map { .string($0) })])
+    }
+    @MainActor static func current(_ m: AppModel) -> JSONValue? {
+        guard let u = m.store.kv("review_undo"), Date().timeIntervalSince1970 * 1000 - (u["at"]?.number ?? 0) < ttlMs else { return nil }
+        return u
     }
     @MainActor static func available(_ m: AppModel) -> Bool {
-        guard let u = m.store.kv("review_undo") else { return false }
+        guard let u = current(m) else { return false }
         return !(u["recs"]?.array ?? []).isEmpty || !(u["del"]?.array ?? []).isEmpty
     }
     @MainActor static func undo(_ m: AppModel) -> Bool {
-        guard let u = m.store.kv("review_undo") else { return false }
-        let recs = (u["recs"]?.array ?? []).compactMap { $0.object.map { Performer($0).with([:]) } }
+        guard let u = current(m) else { try? m.store.setKV("review_undo", .null); return false }
+        let at = u["at"]?.number ?? 0
+        let upd = u["upd"]?.object ?? [:]
+        let recs: [Performer] = (u["recs"]?.array ?? []).compactMap { v in
+            guard let b = v.object.map({ Performer($0) }), let cur = m.performer(b.id) else { return nil }
+            // تعدّلت بعد الإصلاح؟ نخليها (النسخ القديمة بلا upd: نسمح بدقيقة بعد اللقطة).
+            if let f = upd[b.id]?.number { if Double(cur.updated) > f { return nil } }
+            else if Double(cur.updated) > at + 60_000 { return nil }
+            var ch: JSONObject = [:]
+            for k in fields where cur.raw[k] != b.raw[k] { ch[k] = b.raw[k] ?? .null }
+            return ch.isEmpty ? nil : cur.with(ch)
+        }
         var ok = recs.isEmpty || m.save(recs)
         let del = Set((u["del"]?.array ?? []).compactMap { $0.string })
         if !del.isEmpty {
@@ -225,7 +246,7 @@ struct DataReviewView: View {
         let before = ids.compactMap { model.performer($0) }
         let fixed = before.compactMap { applyReviewFixes($0, safe) }
         guard !fixed.isEmpty else { return }
-        ReviewUndo.remember(model, before: before.filter { b in fixed.contains { $0.id == b.id } })
+        ReviewUndo.remember(model, before: before.filter { b in fixed.contains { $0.id == b.id } }, after: fixed)
         if model.save(fixed) { Haptic.success(); model.toast = "صلّحنا \(fixed.count) ممثلة — تقدر تتراجع" }
         refresh()
     }
@@ -310,7 +331,7 @@ struct ReviewKindView: View {
         let before = Set(list.map(\.performerId)).compactMap { model.performer($0) }
         let fixed = before.compactMap { applyReviewFixes($0, list) }
         guard !fixed.isEmpty else { return }
-        ReviewUndo.remember(model, before: before.filter { b in fixed.contains { $0.id == b.id } })
+        ReviewUndo.remember(model, before: before.filter { b in fixed.contains { $0.id == b.id } }, after: fixed)
         if model.save(fixed) { Haptic.success(); model.toast = "تم — تقدر تتراجع من «مراجعة البيانات»" }
         refresh()
     }
@@ -320,8 +341,9 @@ struct ReviewKindView: View {
         refresh()
     }
     func setManual(_ p: Performer, _ v: String, _ i: ReviewIssue) {
-        ReviewUndo.remember(model, before: [p])
-        model.save(p.with(["careerManual": .string(v)]))
+        let n = p.with(["careerManual": .string(v)])
+        ReviewUndo.remember(model, before: [p], after: [n])
+        model.save(n)
         refresh()
     }
     func remove(_ i: ReviewIssue) {
@@ -392,19 +414,21 @@ struct PerformerReviewView: View {
     func refresh() { issues = reviewIssues(model.performers, faceOdd: loadFaceOdd(model)).filter { $0.performerId == id } }
     func refetch(_ p: Performer) {
         guard let n = refetchVerified(p) else { return }
-        ReviewUndo.remember(model, before: [p])
+        ReviewUndo.remember(model, before: [p], after: [n])
         if model.save(n) { Haptic.success(); model.toast = "رجعت صورها من سجلها المؤكد (\(n.photos.count))" }
     }
     func cover(_ p: Performer, _ ref: String) {
         var l = p.photos.filter { $0 != ref }; l.insert(ref, at: 0)
-        ReviewUndo.remember(model, before: [p])
-        model.save(p.with(["photos": .array(l.map { .string($0) }), "thumb": .string(ref)]))
+        let n = p.with(["photos": .array(l.map { .string($0) }), "thumb": .string(ref)])
+        ReviewUndo.remember(model, before: [p], after: [n])
+        model.save(n)
     }
     func removePhoto(_ p: Performer, _ ref: String) {
         let l = p.photos.filter { $0 != ref }
-        ReviewUndo.remember(model, before: [p])
         var ch: JSONObject = ["photos": .array(l.map { .string($0) })]
         if p.thumb == ref || p.thumb.isEmpty { ch["thumb"] = .string(l.first ?? "") }
-        model.save(p.with(ch))
+        let n = p.with(ch)
+        ReviewUndo.remember(model, before: [p], after: [n])
+        model.save(n)
     }
 }

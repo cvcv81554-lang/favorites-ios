@@ -154,25 +154,27 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
             Fmt.works(it.items.size) + if (h > 0) " · $h ساعة" else ""
         }
         ScreenTitle("الأعمال", subtitle = sub)
-        // shelves (OK switches, like the Library chips: selected = wine, focused = gold)
+        // shelves (OK switches, like the Library chips: selected = wine, focused = gold); counts are muted.
+        // Both rows scroll; the padding sits inside the scroll so the first/last chip never ends at the edge.
         Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState())
                 .padding(horizontal = Dims.padH).enterAt(tabFocus),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for (s in WorkShelf.entries) {
                 val n = b?.counts?.get(s) ?: 0
                 FavChip(
-                    if (n > 0) "${s.title} ($n)" else s.title, shelf == s,
+                    s.title, shelf == s,
                     onClick = { if (shelf != s) { shelfName = s.name; toTop() } },
                     modifier = (if (shelf == s) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "shelf:${s.name}"),
+                    secondary = if (n > 0) n.toString() else null, dense = true,
                 )
             }
         }
         // filters
         Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()).padding(horizontal = Dims.padH),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()).padding(horizontal = Dims.padH),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FavChip(
                 if (query.isEmpty()) "بحث" else "بحث: $query", searching || query.isNotEmpty(),
@@ -180,16 +182,16 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                     searching = !searching
                     if (searching) scope.launch { withFrameNanos { }; padFocus.tryFocus() }
                 },
-                modifier = Modifier.focusRequester(searchChip), icon = Icons.Filled.Search,
+                modifier = Modifier.focusRequester(searchChip), icon = Icons.Filled.Search, dense = true,
             )
-            FavChip(performerLabel.ifEmpty { "الممثلة" }, performerId.isNotEmpty(), onClick = { picking = "performer" }, icon = Icons.Filled.Person)
-            FavChip(studioLabel.ifEmpty { "الاستوديو" }, studio.isNotEmpty(), onClick = { picking = "studio" }, icon = Icons.Filled.MovieFilter)
-            FavChip(if (tag.isEmpty()) "الوسم" else "#$tagLabel", tag.isNotEmpty(), onClick = { picking = "tag" }, icon = Icons.Filled.Tag)
+            FavChip(performerLabel.ifEmpty { "الممثلة" }, performerId.isNotEmpty(), onClick = { picking = "performer" }, icon = Icons.Filled.Person, dense = true)
+            FavChip(studioLabel.ifEmpty { "الاستوديو" }, studio.isNotEmpty(), onClick = { picking = "studio" }, icon = Icons.Filled.MovieFilter, dense = true)
+            FavChip(if (tag.isEmpty()) "الوسم" else "#$tagLabel", tag.isNotEmpty(), onClick = { picking = "tag" }, icon = Icons.Filled.Tag, dense = true)
             FavChip(
                 WorkLength.entries[lengthIx].let { if (it == WorkLength.ANY) "المدة" else it.title }, lengthIx != 0,
-                onClick = { lengthIx = (lengthIx + 1) % WorkLength.entries.size; toTop() }, icon = Icons.Filled.Schedule,
+                onClick = { lengthIx = (lengthIx + 1) % WorkLength.entries.size; toTop() }, icon = Icons.Filled.Schedule, dense = true,
             )
-            FavChip(WorkSort.entries[sortIx].title, sortIx != 0, onClick = { picking = "sort" }, icon = Icons.AutoMirrored.Filled.Sort)
+            FavChip(WorkSort.entries[sortIx].title, sortIx != 0, onClick = { picking = "sort" }, icon = Icons.AutoMirrored.Filled.Sort, dense = true)
             if (f.canGroup) {
                 FavChip(
                     WorkGrouping.entries[groupIx].let { if (it == WorkGrouping.NONE) "تجميع" else it.title }, groupIx != 0,
@@ -198,14 +200,14 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                         prefs.edit().putInt("works_group", groupIx).apply()
                         toTop()
                     },
-                    icon = Icons.Filled.Event,
+                    icon = Icons.Filled.Event, dense = true,
                 )
             }
             if (f.hasFacets || query.isNotEmpty()) {
-                FavChip("مسح", false, onClick = { clearFacets(); toTop() }, icon = Icons.Filled.Close)
+                FavChip("مسح", false, onClick = { clearFacets(); toTop() }, icon = Icons.Filled.Close, dense = true)
             }
         }
-        Row(Modifier.fillMaxSize().padding(top = 12.dp)) {
+        Row(Modifier.fillMaxSize().padding(top = 8.dp)) {
             if (searching) {
                 SearchPad(query, { query = it; toTop() }, Modifier.padding(start = Dims.padH, bottom = 24.dp), firstKey = padFocus)
             }

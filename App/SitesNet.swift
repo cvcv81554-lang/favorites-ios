@@ -77,6 +77,11 @@ enum SitesNet {
     }
 
     static func get(_ urlString: String, referer: String? = nil, json: Bool = false) async throws -> String {
+        try await getFinal(urlString, referer: referer, json: json).body
+    }
+
+    /// مثل get، ويرجّع كمان الرابط النهائي بعد التحويلات.
+    static func getFinal(_ urlString: String, referer: String? = nil, json: Bool = false) async throws -> (body: String, url: URL?) {
         guard let url = URL(string: urlString), let host = url.host else { throw URLError(.badURL) }
         if SiteCatalog.byHost(host) != nil, let store = session.configuration.httpCookieStorage {
             for c in ageCookies(for: host) where !(store.cookies(for: url) ?? []).contains(where: { $0.name == c.name }) { store.setCookie(c) }
@@ -91,7 +96,7 @@ enum SitesNet {
         guard data.count < 5_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
         let body = String(decoding: data, as: UTF8.self)
         if SiteParse.looksBlocked(body) { throw SiteBlockedError() }
-        return body
+        return (body, resp.url)
     }
 
     static func classify(_ e: Error) -> SiteState {
@@ -124,8 +129,12 @@ enum SitesNet {
         var firstError: Error?
         if q.performerOnly, let name = q.performers.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }), let u = def.performerURL(name) {
             do {
-                let hits = SiteParse.html(def, try await get(u.absoluteString))
-                out += hits.map { h in var h = h; if !h.names.contains(name) { h.names.append(name) }; return h }
+                let res = try await getFinal(u.absoluteString)
+                let hits = SiteParse.html(def, res.body)
+                // ننسبها لها بس لو الموقع ما حوّلنا لصفحة ثانية واسمها مو كلمة وحدة
+                let slug = SiteMatch.words(name).joined(separator: "-")
+                let sure = (res.url?.absoluteString.lowercased().contains(slug) ?? false) && SiteMatch.words(name).count >= 2
+                out += sure ? hits.map { h in var h = h; if !h.names.contains(name) { h.names.append(name) }; return h } : hits
             } catch { firstError = error }
             if out.count >= 8 { return out }
         }
