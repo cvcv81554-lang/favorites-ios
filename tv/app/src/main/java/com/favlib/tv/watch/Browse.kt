@@ -119,6 +119,8 @@ data class Facet(val value: String, val count: Int)
 object Browse {
     /** Most cards one tab shows (memory on a 2 GB TV; the grid is lazy but the list is kept). */
     const val CAP = 180   // bounded grid for a ~2 GB TV
+    /** «من المواقع» shows every work found (cards are light: one thumbnail each). */
+    const val SITES_CAP = 2000
     const val MAX_VIEWS = 12
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }

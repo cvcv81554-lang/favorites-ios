@@ -294,6 +294,9 @@ object Sites {
      * Searches every enabled site in parallel (4 at a time, 18 s per site): each tries the query [SiteQuery.variants]
      * until a strong match turns up; performer-only queries try the site's performer page first.
      */
+    /** Shared by every search in the app (rows, tabs, works), so a busy screen can't open dozens of requests. */
+    private val searchSlots = Semaphore(4)
+
     suspend fun searchAll(
         q: SiteQuery,
         only: Set<String>? = null,
@@ -303,12 +306,12 @@ object Sites {
         val variants = q.variants()
         if (variants.isEmpty()) return@coroutineScope emptyList()
         val defs = all.filter { it.id in _enabled.value && (only == null || it.id in only) }
-        val slots = Semaphore(4)
+        val slots = searchSlots
         defs.map { def ->
             async(Dispatchers.IO) {
                 var failure: SiteState? = null
                 val found = slots.withPermit {
-                    withTimeoutOrNull(18_000) {
+                    withTimeoutOrNull(if (deep) 30_000 else 18_000) {
                         try { searchSite(def, q, variants, deep) }
                         catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
@@ -322,7 +325,7 @@ object Sites {
                 val r = SiteResult(failure ?: if (hits.isEmpty()) SiteState.EMPTY else SiteState.OK, hits.size)
                 note(def.id, r)
                 withContext(Dispatchers.Main) { onSite(def.id, r) }
-                hits.take(60)
+                hits.take(if (deep) 200 else 60)
             }
         }.awaitAll().flatten()
             .map { it.copy(score = Match.score(q, it)) }
@@ -353,19 +356,29 @@ object Sites {
                     out += if (sure) hits.map { it.copy(names = (it.names + name).distinct()) } else hits
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { firstError = e }
             }
-            if (out.size >= 8) return out
+            if (out.size >= 8 && !deep) return out
         }
         for ((i, v) in variants.withIndex()) {
             try {
                 val hits = search(def, v)
                 out += hits
-                if (deep && q.performerOnly && def.kind != SiteKind.HTML && hits.size >= 20) out += search(def, v, page = 2)
+                // «كل الأعمال»: more result pages while the site keeps returning full pages
+                if (deep && q.performerOnly && hits.size >= 20) {
+                    var pg = 2
+                    while (pg <= 4) {
+                        val more = try { search(def, v, page = pg) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+                        val fresh = more.filter { m -> out.none { it.page == m.page } }
+                        out += fresh
+                        if (more.size < 20 || fresh.isEmpty()) break
+                        pg++
+                    }
+                }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 if (firstError == null) firstError = e
                 if (e is SiteBlocked || classify(e) == SiteState.OFFLINE) break   // the next query won't do better
             }
             val best = out.maxOfOrNull { Match.score(q, it) } ?: 0.0
-            if (best >= 0.62 || (q.performerOnly && out.size >= 10)) break
+            if (!deep && (best >= 0.62 || (q.performerOnly && out.size >= 10))) break
             if (i >= 2) break
         }
         if (out.isEmpty()) firstError?.let { throw it }

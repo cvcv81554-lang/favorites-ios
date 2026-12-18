@@ -138,20 +138,28 @@ enum SitesNet {
                 let sure = (res.url?.absoluteString.lowercased().contains(slug) ?? false) && SiteMatch.words(name).count >= 2
                 out += sure ? hits.map { h in var h = h; if !h.names.contains(name) { h.names.append(name) }; return h } : hits
             } catch { firstError = error }
-            if out.count >= 8 { return out }
+            if out.count >= 8 && !deep { return out }
         }
         for (i, v) in q.variants().enumerated() {
             do {
                 let hits = try await search(def, v)
                 out += hits
-                if deep && q.performerOnly && def.kind != .html && hits.count >= 20 { out += try await search(def, v, page: 2) }
+                // «كل الأعمال»: صفحات نتايج زيادة ما دام الموقع يرجّع صفحات كاملة
+                if deep && q.performerOnly && hits.count >= 20 {
+                    for pg in 2...4 {
+                        let more = (try? await search(def, v, page: pg)) ?? []
+                        let fresh = more.filter { m in !out.contains { $0.page == m.page } }
+                        out += fresh
+                        if more.count < 20 || fresh.isEmpty { break }
+                    }
+                }
             } catch {
                 if firstError == nil { firstError = error }
                 let st = classify(error)
                 if st == .blocked || st == .offline { break }
             }
             let best = out.map { SiteMatch.score(q, $0) }.max() ?? 0
-            if best >= 0.62 || (q.performerOnly && out.count >= 10) || i >= 2 { break }
+            if (!deep && (best >= 0.62 || (q.performerOnly && out.count >= 10))) || i >= 2 { break }
         }
         if out.isEmpty, let firstError { throw firstError }
         return out
@@ -169,7 +177,7 @@ enum SitesNet {
             hits = hits.filter { !SiteMatch.isExcluded($0.title) && seen.insert($0.page).inserted }
             let r = SiteResult(state ?? (hits.isEmpty ? .empty : .ok), count: hits.count)
             await MainActor.run { SitesPrefs.shared.health[def.id] = r; onSite(def.id, r) }
-            return Array(hits.prefix(60))
+            return Array(hits.prefix(deep ? 200 : 60))
         }
         var seen = Set<String>()
         let scored = groups.flatMap { $0 }.map { h -> SiteHit in var h = h; h.score = SiteMatch.score(q, h); return h }
@@ -255,18 +263,18 @@ actor SitesRowCache {
 
     /// [limit] 20 لصفوف الممثلات؛ تبويب «من المواقع» يطلب أكثر، والمواقع متداخلة عشان ما يغطّي موقع واحد الكل.
     /// يدوّر بكل أسمائها مرة وحدة (كل موقع يكتبها باسم)، ويدمج النتائج.
-    func hits(for name: String, aliases: String = "", sites: [SiteDef], limit: Int = 20) async -> [SiteHit] {
+    func hits(for name: String, aliases: String = "", sites: [SiteDef], limit: Int = 20, deep: Bool = false) async -> [SiteHit] {
         let names = siteSearchNames(name: name, aliases: aliases)
-        let key = "\(limit)|" + names.joined(separator: "|").lowercased()
+        let key = "\(limit)|\(deep)|" + names.joined(separator: "|").lowercased()
         guard !key.isEmpty else { return [] }
         if let c = cache[key], Date().timeIntervalSince(c.0) < 30 * 60 { return c.1 }
         while running >= 2 { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return [] } }
         running += 1
-        let found: [SiteHit] = await withTaskGroup(of: [SiteHit].self) { g in
-            for n in names { g.addTask { await SitesNet.searchAll(SiteQuery(title: "", performers: [n]), sites: sites) } }
-            var all: [SiteHit] = []
-            for await l in g { all += l }
-            return all
+        // الأسماء وحدة ورا الثانية (مو كلها مرة وحدة) عشان ما ينضغط الجهاز
+        var found: [SiteHit] = []
+        for n in names {
+            if Task.isCancelled { break }
+            found += await SitesNet.searchAll(SiteQuery(title: "", performers: [n]), sites: sites, deep: deep)
         }
         running -= 1
         let nameWords = names.map { SiteMatch.words($0) }.filter { !$0.isEmpty }

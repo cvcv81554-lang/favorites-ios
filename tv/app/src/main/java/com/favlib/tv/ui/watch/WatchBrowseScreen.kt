@@ -215,7 +215,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             if (pid !in perfSites || (wide && pid !in wideDone)) launch {
                 if (wide) wideDone.add(pid)
                 perfSites[pid] = runCatching {
-                    com.favlib.tv.ui.sites.SiteFeed.forPerformer(name, wide = tab == BrowseTab.Sites, limit = if (tab == BrowseTab.Sites) 80 else 20, aliases = perf.aliases)
+                    com.favlib.tv.ui.sites.SiteFeed.forPerformer(name, wide = tab == BrowseTab.Sites, limit = if (tab == BrowseTab.Sites) Int.MAX_VALUE else 20, aliases = perf.aliases)
                 }.getOrDefault(emptyList())
             }
         }
@@ -229,9 +229,9 @@ fun WatchBrowseScreen(nav: AppNav) {
         }
     }
     var computing by remember { mutableStateOf(true) }
-    val shown by produceState(initialValue = emptyList<BrowseEntry>(), base, f) {
+    val shown by produceState(initialValue = emptyList<BrowseEntry>(), base, f, tab) {
         computing = true
-        value = withContext(Dispatchers.Default) { Browse.apply(base, f, today) }
+        value = withContext(Dispatchers.Default) { Browse.apply(base, f, today, cap = if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP) }
         computing = false
     }
 
@@ -345,7 +345,7 @@ fun WatchBrowseScreen(nav: AppNav) {
         val status = when {
             computing && shown.isEmpty() -> "أجهّز…"
             shown.isEmpty() -> emptyText(tab, f)
-            else -> "${shown.size}${if (shown.size >= Browse.CAP) "+" else ""} عمل" + (if (askEvery) " · يسألك قبل التشغيل" else " · اضغط وأشغّل لك أفضل مصدر، مطوّل للخيارات")
+            else -> "${shown.size}${if (shown.size >= (if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP)) "+" else ""} عمل" + (if (askEvery) " · يسألك قبل التشغيل" else " · اضغط وأشغّل لك أفضل مصدر، مطوّل للخيارات")
         }
         Text(status, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp))
         if (shown.isEmpty() && f.activeCount > 0 && !computing) {

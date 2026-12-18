@@ -419,6 +419,8 @@ object AddonClient {
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
         .connectionPool(ConnectionPool(6, 2, TimeUnit.MINUTES))
+        // the TV ran out of threads (pthread_create OOM) with many searches at once: cap parallel calls
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 16; maxRequestsPerHost = 4 })
         .retryOnConnectionFailure(true)
         .build()
 

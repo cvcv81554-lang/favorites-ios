@@ -265,9 +265,9 @@ struct WatchHomeView: View {
             ready = true
         }
         .task(id: buildKey) { await rebuildEntries() }
-        .task(id: "\(baseGen)|\(filter.hashValue)") {
-            let b = base, f = filter
-            let l = await Task.detached(priority: .userInitiated) { WatchBrowse.apply(b, f) }.value
+        .task(id: "\(baseGen)|\(filter.hashValue)|\(tab.rawValue)") {
+            let b = base, f = filter, cap = tab == .sites ? 3000 : WatchBrowse.cap   // «من المواقع»: كل الأعمال
+            let l = await Task.detached(priority: .userInitiated) { WatchBrowse.apply(b, f, cap: cap) }.value
             if !Task.isCancelled { shown = l; building = false }
         }
         .task(id: tab.rawValue + "|" + wantedSites.joined(separator: ",")) { await fetchSites() }
@@ -449,7 +449,7 @@ struct WatchHomeView: View {
         guard !sites.isEmpty else { return }
         for pid in wantedSites where siteHits[pid] == nil || (wide && !wideFetched.contains(pid)) {
             guard let p = model.performer(pid), !p.isMinor, !p.name.isEmpty else { continue }
-            let h = await SitesRowCache.shared.hits(for: p.name, aliases: p.aliases, sites: sites, limit: wide ? 80 : 20)
+            let h = await SitesRowCache.shared.hits(for: p.name, aliases: p.aliases, sites: sites, limit: wide ? .max : 20, deep: wide)
             if Task.isCancelled { return }
             siteHits[pid] = h
             if wide { wideFetched.insert(pid) }

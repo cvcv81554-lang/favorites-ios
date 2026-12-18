@@ -43,7 +43,7 @@ object SiteFeed {
     private class Entry(val at: Long, val hits: List<SiteHit>)
     private val cache = LinkedHashMap<String, Entry>()
     private val gate = Mutex()
-    private val running = kotlinx.coroutines.sync.Semaphore(2)   // at most two performers searched at once
+    private val running = kotlinx.coroutines.sync.Semaphore(1)   // one performer searched at a time
 
     /**
      * [wide]: all enabled sites (the «من المواقع» tab), up to [limit], sites interleaved so one site doesn't fill the list;
@@ -58,16 +58,15 @@ object SiteFeed {
         val nameWords = names.map { Match.words(it) }.filter { it.isNotEmpty() }
         val pool = if (wide) Sites.all.map { it.id }.filter { it in Sites.enabled.value } else Sites.homeSet.toList()
         val found = running.withPermit {
-            coroutineScope {
-                names.map { n ->
-                    async {
-                        // a site that just failed (blocked / unreachable) isn't asked again for every row
-                        val only = pool.filterNot { Sites.recentlyFailed(it) }.toSet()
-                        if (only.isEmpty()) emptyList()
-                        else runCatching { Sites.searchAll(SiteQuery(title = "", performers = listOf(n)), only = only) }.getOrDefault(emptyList())
-                    }
-                }.awaitAll().flatten()
+            // names one after another (not all at once): the TV has little memory and few threads
+            val acc = ArrayList<SiteHit>()
+            for (n in names) {
+                // a site that just failed (blocked / unreachable) isn't asked again for every row
+                val only = pool.filterNot { Sites.recentlyFailed(it) }.toSet()
+                if (only.isEmpty()) break
+                acc += runCatching { Sites.searchAll(SiteQuery(title = "", performers = listOf(n)), only = only, deep = wide) }.getOrDefault(emptyList())
             }
+            acc
         }
         val hits = found.distinctBy { it.page }.filter { h ->
             // only her works: every word of one of her names in the title or the site's performer list

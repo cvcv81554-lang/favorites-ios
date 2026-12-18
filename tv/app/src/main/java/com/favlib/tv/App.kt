@@ -10,7 +10,16 @@ class App : Application() {
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
-                val txt = (java.time.LocalDateTime.now().toString() + " [" + t.name + "]\n" + e.stackTraceToString()).take(4000)
+                var txt = java.time.LocalDateTime.now().toString() + " [" + t.name + "]\n"
+                if (e is OutOfMemoryError) runCatching {
+                    // which threads filled the process: name groups with counts
+                    val all = Thread.getAllStackTraces().keys
+                    val groups = all.groupingBy { it.name.replace(Regex("[-#\\s]*\\d+$"), "") }.eachCount()
+                        .entries.sortedByDescending { it.value }.take(8).joinToString(" · ") { "${it.key}=${it.value}" }
+                    val rt = Runtime.getRuntime()
+                    txt += "threads=${all.size} · heap=${(rt.totalMemory() - rt.freeMemory()) / 1048576}MB/${rt.maxMemory() / 1048576}MB\n$groups\n"
+                }
+                txt = (txt + e.stackTraceToString()).take(4000)
                 java.io.File(filesDir, "last_crash.txt").writeText(txt)
             }
             prev?.uncaughtException(t, e)
