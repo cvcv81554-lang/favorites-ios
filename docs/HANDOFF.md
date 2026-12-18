@@ -60,3 +60,10 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Phase 2 media engine, phases 3–7 UI (rating page, hub: sessions/compare/review/stats/taste/settings, performer history/eras/works cards, Discover closest performers).
 - Tests: RatingTests, RatingMediaTests, RatingInsightsTests (FavCore). iOS build green on work/rating. Not tested on a real iPhone yet.
 - Open for the owner: undated photos are accepted only when her career start is ≥ birth year + 19 (otherwise hidden); StashDB image `types`/`date` fields are used when the server provides them (fallback query otherwise).
+
+## 2026-12-18 — Claude: Rating 2.0 fix after owner's first test (3.0.189 → next)
+- Owner: photos repeat, don't change per criterion, mostly wrong, slideshow too fast, nothing works without VPN.
+- Galleries now show only analyzed photos whose framing fits the criterion (no person / group / wrong frame rejected); photos used in another criterion pushed back; all photos analyzed once.
+- Failed image loads are no longer cached as results (cache v2); a host failing 3× is paused 10 min with a notice; library photos are analyzed without waiting for the network sources.
+- Photos flagged by Data Review (foreign / shared / face mismatch), URLs found on another library performer, and source records marked wrong/notHer are excluded.
+- Slideshow default 6 s (old saved 3 s default migrates).
