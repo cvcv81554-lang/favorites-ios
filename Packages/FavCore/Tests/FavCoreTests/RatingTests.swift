@@ -145,7 +145,7 @@ final class RatingTests: XCTestCase {
         let g = groupWorks([p]).first!
         XCTAssertEqual(g.stars, 3.5)
         XCTAssertEqual(g.r, 4)   // للمقارنات القديمة
-        var old = WorkGroup(key: "x"); old.r = 5
+        var old = FavCore.WorkGroup(key: "x"); old.r = 5
         XCTAssertEqual(old.stars, 5)
     }
 

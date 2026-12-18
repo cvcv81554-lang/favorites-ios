@@ -90,9 +90,9 @@ final class RatingInsightsTests: XCTestCase {
     }
 
     // MARK: تحليلات الأعمال والمراجعة
-    func works(_ pid: String, _ rs: [Double], studio: String = "S") -> [WorkGroup] {
+    func works(_ pid: String, _ rs: [Double], studio: String = "S") -> [FavCore.WorkGroup] {
         let who = p(pid, 4)
-        return rs.enumerated().map { i, r in var g = WorkGroup(key: "w\(i)"); g.rx = r; g.r = Int(r.rounded()); g.seen = true; g.s = studio; g.d = "20\(10 + i)-01-01"; g.who = [who]; return g }
+        return rs.enumerated().map { i, r in var g = FavCore.WorkGroup(key: "w\(i)"); g.rx = r; g.r = Int(r.rounded()); g.seen = true; g.s = studio; g.d = "20\(10 + i)-01-01"; g.who = [who]; return g }
     }
     func testWorksAnalytics() {
         let a = worksAnalytics("a", works("a", [5, 4.5, 2, 4]))
