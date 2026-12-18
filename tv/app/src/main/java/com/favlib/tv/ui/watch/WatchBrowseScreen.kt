@@ -287,6 +287,7 @@ fun WatchBrowseScreen(nav: AppNav) {
         if (res.resultCode == Activity.RESULT_OK && heard != null) nav.watchSearch(heard)
     }
     fun listen() { runCatching { voice.launch(voiceIntentAr()) } }
+    val capN = if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP
 
     Column(
         Modifier
@@ -319,7 +320,6 @@ fun WatchBrowseScreen(nav: AppNav) {
             if (hasAddons) FavButton("", { refreshTick += 1 }, Modifier.focusKey(mem, "refresh"), icon = Icons.Filled.Refresh, dense = true)
         }
         // 2: filter (n) · sort (current value) · quick toggles · saved views · the short count
-        val capN = if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP
         Row(
             Modifier.fillMaxWidth().padding(start = Space.rail, end = Space.free, top = Space.s),
             verticalAlignment = Alignment.CenterVertically,
