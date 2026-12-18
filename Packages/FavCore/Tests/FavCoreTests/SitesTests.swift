@@ -117,3 +117,57 @@ final class SitesTests: XCTestCase {
         XCTAssertEqual(SiteExtract.watchURL("https://embed.redtube.com/?id=123"), "https://www.redtube.com/123")
     }
 }
+
+/// الالتقاط الخفي — نفس اختبارات التلفزيون (CaptureTest.kt).
+final class SiteCaptureTests: XCTestCase {
+    func def(_ id: String) -> SiteDef { SiteCatalog.def(id)! }
+
+    func testKindsAdsHeights() {
+        XCTAssertEqual(SiteCapture.kind("https://cdn.x.com/hls/abc/master.m3u8?t=1"), .hls)
+        XCTAssertEqual(SiteCapture.kind("https://cdn.x.com/v/manifest.mpd"), .dash)
+        XCTAssertEqual(SiteCapture.kind("https://x.com/get_file/1/abc/123/123.mp4/"), .file)
+        XCTAssertNil(SiteCapture.kind("https://cdn.x.com/hls/seg-1.ts"))
+        XCTAssertNil(SiteCapture.candidate("https://ads.exoclick.com/v/clip.mp4", .net))
+        XCTAssertNil(SiteCapture.candidate("https://cdn.x.com/videopreview/abc.mp4", .net))
+        XCTAssertNotNil(SiteCapture.candidate("https://cdn.x.com/videos/abc_1080p.mp4", .net))
+        XCTAssertEqual(SiteCapture.height("https://c/abc/720p.mp4"), 720)
+        XCTAssertEqual(SiteCapture.height("https://c/abc_1080.mp4"), 1080)
+        XCTAssertEqual(SiteCapture.height("https://c/480/index.m3u8"), 480)
+        XCTAssertEqual(SiteCapture.height("https://c/videos/123456/clip.mp4"), 0)
+    }
+
+    func testRank() {
+        var ad = SiteCapture.candidate("https://cdn.x.com/a/clip.mp4", .video, seq: 1)!; ad.dur = 15
+        let main = SiteCapture.candidate("https://cdn.x.com/v/index.m3u8", .net, seq: 2)!
+        let k4 = SiteCapture.candidate("https://cdn.x.com/v/2160p.mp4", .config, seq: 3)!
+        let hd = SiteCapture.candidate("https://cdn.x.com/v/1080p.mp4", .config, seq: 4)!
+        let r = SiteCapture.rank([ad, main, k4, hd])
+        XCTAssertEqual(r.first?.url, hd.url)
+        XCTAssertEqual(r.last?.url, ad.url)
+        var playing = main; playing.src = .video; playing.dur = 1800
+        XCTAssertEqual(SiteCapture.rank([ad, playing, hd]).first?.url, main.url)
+        let variant = SiteCapture.candidate("https://cdn.x.com/v/chunk.m3u8", .net, seq: 0)!
+        let master = SiteCapture.candidate("https://cdn.x.com/v/master.m3u8", .net, seq: 1)!
+        XCTAssertEqual(SiteCapture.rank([variant, master]).first?.url, master.url)
+    }
+
+    func testReadyClassifyBrowse() {
+        let hls = SiteCapture.candidate("https://cdn.x.com/v/master.m3u8", .net)!
+        XCTAssertFalse(SiteCapture.ready([hls], sinceFirstGood: 0.5, elapsed: 3))
+        XCTAssertTrue(SiteCapture.ready([hls], sinceFirstGood: 2, elapsed: 5))
+        XCTAssertEqual(SiteCapture.classifyPage(title: "Just a moment...", text: ""), .challenge)
+        XCTAssertEqual(SiteCapture.classifyPage(title: "", text: "عذراً، الموقع المطلوب غير متاح"), .blocked)
+        XCTAssertNil(SiteCapture.classifyPage(title: "Golden Hour", text: "Related videos"))
+        XCTAssertTrue(SiteCapture.isBrowsePage(def("xvideos").browseURL("golden hour")!.absoluteString))
+        XCTAssertTrue(SiteCapture.isBrowsePage(def("eporner").browseURL("golden hour")!.absoluteString))
+        XCTAssertFalse(SiteCapture.isBrowsePage("https://www.eporner.com/embed/abc123/"))
+    }
+
+    func testAlternatives() {
+        let a = SiteHit(siteId: "eporner", title: "Golden Hour", page: "https://e/1", durSec: 1800, score: 0.9)
+        let b = SiteHit(siteId: "eporner", title: "Golden Hour", page: "https://e/2", durSec: 1790, score: 0.85)
+        let c = SiteHit(siteId: "xvideos", title: "Golden Hour", page: "https://x/1", durSec: 1810, score: 0.8)
+        let d = SiteHit(siteId: "xnxx", title: "Other", page: "https://n/1", durSec: 300, score: 0.8)
+        XCTAssertEqual(SiteCapture.alternatives(a, in: [a, b, c, d]).map(\.page), ["https://x/1", "https://e/2"])
+    }
+}

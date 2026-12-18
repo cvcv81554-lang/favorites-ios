@@ -3,45 +3,77 @@ import WebKit
 import AVKit
 import FavCore
 
-/// تشغيل فيديو من موقع: أول شي رابط مباشر من صفحة الموقع بمشغّل الآيفون (AVPlayer مع ترويسات الموقع)،
-/// ولو ما فيه أو فشل ⇒ صفحة الموقع نفسها (WKWebView). وأثناء صفحة الموقع، أول ما يحمّل مشغّلها الفيديو يظهر زر
-/// «شغّله بمشغّل الآيفون».
+/// تشغيل فيديو من موقع داخل التطبيق:
+/// 1. المستخرج السريع ياخذ ٣ ثواني، وبنفس الوقت الصفحة تنفتح بمتصفح مخفي يرصد الرابط اللي يحمّله مشغّلها (لحد ٢٠ ث).
+/// 2. المتصفح ينقفل والرابط يشتغل بمشغّل الآيفون (AVPlayer مع ترويسات الصفحة وكوكيزها).
+/// 3. لو فشل: الرابط اللي بعده، ثم نفس العمل من موقع ثاني (لحد ٣ نتايج) مع رسالة قصيرة.
+/// 4. ما زبط شي ⇒ السبب بكلام واضح، وصفحة الموقع ما تنفتح إلا لو اخترت «افتح صفحة الموقع».
 struct SitePlayerView: View {
     let item: SitePlayItem
     @Environment(\.dismiss) private var dismiss
     @State private var mode = Mode.resolving
-    @State private var media: SiteMedia?
+    @State private var started = false
+    @State private var tries: [SitePlayItem] = []
+    @State private var idx = 0
+    @State private var round = 0
+    @State private var queue: [SiteMedia] = []
+    @State private var cookies: [HTTPCookie] = []
+    @State private var fromQuick = false
+    @State private var skipQuick = false
+    @State private var fail = SiteCaptureFail.noVideo
+    @State private var capturer: SiteCapturer?
+    @State private var progress = "أفتح الصفحة…"
     @State private var note = ""
     @State private var sniffed: [SiteMediaCand] = []
-    enum Mode { case resolving, native, web }
+    enum Mode { case resolving, native, failed, web }
 
-    var host: String { (URL(string: item.page)?.host ?? "").replacingOccurrences(of: "www.", with: "") }
+    var current: SitePlayItem { tries.indices.contains(idx) ? tries[idx] : item }
+    var media: SiteMedia? { queue.first }
+    var host: String { (URL(string: current.page)?.host ?? "").replacingOccurrences(of: "www.", with: "") }
+    var taskKey: String { "\(mode == .resolving)|\(idx)|\(round)" }
 
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             switch mode {
             case .resolving:
-                VStack(spacing: 10) {
-                    ProgressView().tint(.white)
-                    Text("أجهّز الفيديو من \(host)…").font(Theme.font(15, .semibold)).foregroundStyle(.white)
-                    if !item.title.isEmpty { Text(item.title).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                ZStack {
+                    if let capturer { SiteCaptureHost(capturer: capturer).ignoresSafeArea() }
+                    // غطاء: الصفحة ما تنشاف ولا تنسمع (فيديوهاتها مكتومة)
+                    Color.black.ignoresSafeArea()
+                    VStack(spacing: 10) {
+                        ProgressView().tint(.white)
+                        Text("أجهّز الفيديو من \(host)…").font(Theme.font(15, .semibold)).foregroundStyle(.white)
+                        if !current.title.isEmpty { Text(current.title).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
+                        Text(progress + (tries.count > 1 ? " · نتيجة \(idx + 1) من \(tries.count)" : ""))
+                            .font(Theme.font(12.5)).foregroundStyle(Theme.gold)
+                        Button { capturer?.destroy(); mode = .web } label: {
+                            Label("افتح صفحة الموقع", systemImage: "globe").font(Theme.font(12.5, .semibold))
+                        }.tint(.white.opacity(0.8)).padding(.top, 6)
+                    }.padding(.horizontal, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             case .native:
                 if let media {
-                    SiteAVPlayer(media: media, page: item.page) {
-                        note = "ما اشتغل بمشغّل الآيفون — فتحت صفحة الموقع"
-                        self.media = nil
-                        mode = .web
-                    }.ignoresSafeArea()
+                    SiteAVPlayer(media: media, page: current.page, extraCookies: cookies) { playerFailed() }
+                        .id(media.url)
+                        .ignoresSafeArea()
                 }
+            case .failed:
+                failedView
             case .web:
-                SiteWebView(page: item.page, sniffed: $sniffed).padding(.top, 52).ignoresSafeArea(edges: .bottom)
+                SiteWebView(page: current.page, sniffed: $sniffed).padding(.top, 52).ignoresSafeArea(edges: .bottom)
             }
             topBar
         }
         .preferredColorScheme(.dark)
-        .task { await start() }
+        .task(id: taskKey) {
+            if !started {
+                started = true
+                tries = [item] + SitePlayQueue.alternatives(item.page).map { SitePlayItem(page: $0.page, title: $0.title) }
+                if item.browse || !SitesPrefs.shared.preferNative || SiteCapture.isBrowsePage(item.page) { mode = .web; return }
+            }
+            if mode == .resolving { await capture() }
+        }
         .task(id: note) {
             guard !note.isEmpty else { return }
             try? await Task.sleep(nanoseconds: 6_000_000_000)
@@ -49,10 +81,25 @@ struct SitePlayerView: View {
         }
     }
 
+    var failedView: some View {
+        VStack(spacing: 14) {
+            Image(systemName: fail == .blocked ? "wifi.exclamationmark" : "play.slash").font(.system(size: 34)).foregroundStyle(Theme.gold)
+            Text(SiteCapture.message(fail)).font(Theme.font(15, .semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
+            Text(host + (tries.count > 1 ? " · جرّبت \(tries.count) نتايج من مواقع مختلفة" : "")).font(Theme.font(12)).foregroundStyle(.white.opacity(0.65))
+            Button {
+                idx = 0; skipQuick = false; queue = []; note = ""; round += 1; mode = .resolving
+            } label: {
+                Text("جرّب مرة ثانية").font(Theme.font(14, .semibold)).padding(.horizontal, 22).padding(.vertical, 10)
+                    .background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+            }
+            Button { mode = .web } label: { Label("افتح صفحة الموقع", systemImage: "globe").font(Theme.font(13, .semibold)) }.tint(.white)
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     var topBar: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                Button { dismiss() } label: {
+                Button { capturer?.destroy(); dismiss() } label: {
                     Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).padding(10).background(.ultraThinMaterial, in: Circle())
                 }.accessibilityLabel("إغلاق")
                 VStack(alignment: .leading, spacing: 1) {
@@ -62,7 +109,8 @@ struct SitePlayerView: View {
                 Spacer()
                 if mode == .web, let c = SiteExtract.fromSniffed(sniffed), let u = URL(string: c.url) {
                     Button {
-                        media = SiteMedia(url: u, headers: SitesNet.headers(referer: item.page), quality: c.quality, hls: c.hls)
+                        queue = [SiteMedia(url: u, headers: SitesNet.headers(referer: current.page), quality: c.quality, hls: c.hls)]
+                        cookies = []; fromQuick = false
                         mode = .native
                     } label: {
                         Label("شغّله بمشغّل الآيفون", systemImage: "play.rectangle.fill").font(Theme.font(12.5, .semibold))
@@ -72,34 +120,82 @@ struct SitePlayerView: View {
             }
             if !note.isEmpty {
                 Text(note).font(Theme.font(12.5, .semibold)).padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+                    .background(Theme.gold, in: Capsule()).foregroundStyle(.black).multilineTextAlignment(.center)
             }
         }
         .padding(.horizontal, 12).padding(.top, 4)
         .opacity(mode == .native && note.isEmpty ? 0.85 : 1)
     }
 
-    func start() async {
-        let prefs = SitesPrefs.shared
-        guard !item.browse, prefs.preferNative, SiteCatalog.byHost(URL(string: item.page)?.host ?? "") != nil else { mode = .web; return }
-        if let m = await SitesNet.resolve(item.page) { media = m; mode = .native }
-        else { note = "ما لقيت رابط مباشر — فتحت صفحة الموقع"; mode = .web }
+    /// الرابط ما اشتغل: اللي بعده من نفس الصفحة، أو التقاط الصفحة نفسها (لو كان من المستخرج)، أو النتيجة اللي بعدها.
+    @MainActor func playerFailed() {
+        let rest = Array(queue.dropFirst())
+        if !rest.isEmpty { queue = rest; note = "أجرّب رابط ثاني من نفس الصفحة…" }
+        else if fromQuick { fromQuick = false; skipQuick = true; queue = []; round += 1; mode = .resolving }
+        else { next(.player) }
+    }
+
+    @MainActor func next(_ f: SiteCaptureFail) {
+        if idx + 1 < tries.count {
+            idx += 1
+            DiagLog.shared.info("FavSites: try next n=\(idx + 1) host=\(host) after=\(f.rawValue)")
+            note = SiteCapture.message(f) + " — أجرّب نتيجة ثانية (\(idx + 1) من \(tries.count))"
+            skipQuick = false; queue = []; mode = .resolving
+        } else { fail = f; mode = .failed }
+    }
+
+    @MainActor final class QuickBox { var done = false; var value: SiteMedia? }
+
+    @MainActor func capture() async {
+        let page = current.page
+        let cap = SiteCapturer(page: page)
+        capturer = cap
+        progress = cap.progress
+        defer { cap.destroy(); if capturer === cap { capturer = nil } }
+        let box = QuickBox()
+        let quick: Task<Void, Never>? = (!skipQuick && SiteCatalog.byHost(URL(string: page)?.host ?? "") != nil)
+            ? Task { @MainActor in box.value = await SitesNet.resolve(page); box.done = true } : nil
+        if quick == nil { box.done = true }
+        let capTask = Task { @MainActor in await cap.run() }
+        let ticker = Task { @MainActor in
+            while !Task.isCancelled { progress = cap.progress; try? await Task.sleep(nanoseconds: 500_000_000) }
+        }
+        defer { ticker.cancel(); quick?.cancel() }
+        let t0 = Date()
+        while !box.done && Date().timeIntervalSince(t0) < SiteCapture.quick && !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        if Task.isCancelled { capTask.cancel(); return }
+        if let m = box.value {
+            DiagLog.shared.info("FavSites: extractor ok host=\(host)")
+            capTask.cancel()
+            queue = [m]; cookies = []; fromQuick = true; mode = .native
+            return
+        }
+        let r = await withTaskCancellationHandler { await capTask.value } onCancel: { capTask.cancel() }
+        if Task.isCancelled { return }
+        if !r.media.isEmpty { queue = r.media; cookies = r.cookies; fromQuick = false; mode = .native }
+        else { next(r.fail ?? .noVideo) }
     }
 }
 
 // MARK: مشغّل الآيفون
 
 /// AVPlayerViewController (صورة داخل صورة وAirPlay) مع ترويسات الموقع وكوكيز جلسته، ويكمل من آخر مكان.
+/// رابط ما جهز خلال ٢٠ ث، أو مقطع ملتقط أقصر من ٤٥ ث (إعلان) ⇒ onFail.
 struct SiteAVPlayer: UIViewControllerRepresentable {
     let media: SiteMedia
     let page: String
+    /// كوكيز صفحة الموقع من المتصفح المخفي (فوق كوكيز جلسة البحث).
+    var extraCookies: [HTTPCookie] = []
     let onFail: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         var opts: [String: Any] = ["AVURLAssetHTTPHeaderFieldsKey": media.headers]
-        let cookies = SitesNet.cookies(for: media.url)
+        var cookies = SitesNet.cookies(for: media.url)
+        for c in extraCookies { cookies.removeAll { $0.name == c.name && $0.domain == c.domain }; cookies.append(c) }
         if !cookies.isEmpty { opts[AVURLAssetHTTPCookiesKey] = cookies }
         let item = AVPlayerItem(asset: AVURLAsset(url: media.url, options: opts))
         let player = AVPlayer(playerItem: item)
@@ -114,16 +210,33 @@ struct SiteAVPlayer: UIViewControllerRepresentable {
         c.page = page
         let start = SitesPrefs.shared.position(page)
         let fail = onFail
+        let web = media.web
+        let host = media.url.host ?? ""
         c.status = item.observe(\.status, options: [.new]) { it, _ in
             DispatchQueue.main.async {
                 if it.status == .failed {
-                    if !c.failed { c.failed = true; fail() }
+                    if !c.failed {
+                        c.failed = true
+                        DiagLog.shared.info("FavSites: player fail host=\(host) why=failed")
+                        fail()
+                    }
                 } else if it.status == .readyToPlay && !c.started {
                     c.started = true
                     let d = it.duration.seconds
+                    if web && d.isFinite && d > 0 && d <= 45 && !c.failed {
+                        c.failed = true
+                        DiagLog.shared.info("FavSites: player fail host=\(host) why=short")
+                        fail(); return
+                    }
                     if start > 30 && (!d.isFinite || start < d - 60) { player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
                 }
             }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+            guard c.player != nil, !c.started, !c.failed else { return }
+            c.failed = true
+            DiagLog.shared.info("FavSites: player fail host=\(host) why=stall")
+            fail()
         }
         c.timeObs = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak player] t in
             guard let d = player?.currentItem?.duration.seconds, d.isFinite else { return }

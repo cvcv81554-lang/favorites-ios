@@ -24,6 +24,8 @@ data class SiteMedia(
     /** Height in lines (0 = unknown); an HLS master counts as adaptive. */
     val quality: Int = 0,
     val hls: Boolean = false,
+    /** Captured from the page in a WebView: the WebView's cookies go with every request (see SiteVideoPlayer). */
+    val web: Boolean = false,
 ) {
     val label: String get() = when {
         hls && quality == 0 -> "تلقائي"
@@ -70,7 +72,20 @@ object Extract {
         val watch = watchUrl(page)
         try {
             val html = Sites.get(watch, referer = def.base + "/")
-            val cands = when (def.media) {
+            val cands = candidates(def, watch, html)
+            val best = pick(cands) ?: return@withTimeoutOrNull null
+            val url = absolute(best.url, watch)
+            SiteMedia(url, headersFor(url, if (def.media == SiteMediaKind.IFRAME) lastIframe ?: watch else watch), best.quality, best.hls)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Log.w(TAG, "extract failed site=${def.id} cause=${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    /** The site's own parser over a page's HTML (read by us, or the live page from the capture WebView), then generic. */
+    internal suspend fun candidates(def: SiteDef?, watch: String, html: String): List<MediaCand> {
+        if (def == null) return generic(html)
+        return when (def.media) {
                 SiteMediaKind.EPORNER -> eporner(watch, html)
                 SiteMediaKind.PH_NETWORK -> phNetwork(watch, html)
                 SiteMediaKind.XVIDEOS -> xvideos(html)
@@ -81,13 +96,6 @@ object Extract {
                 SiteMediaKind.IFRAME -> iframe(watch, html)
                 SiteMediaKind.GENERIC -> emptyList()
             }.ifEmpty { generic(html) }
-            val best = pick(cands) ?: return@withTimeoutOrNull null
-            val url = absolute(best.url, watch)
-            SiteMedia(url, headersFor(url, if (def.media == SiteMediaKind.IFRAME) lastIframe ?: watch else watch), best.quality, best.hls)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            Log.w(TAG, "extract failed site=${def.id} cause=${e.javaClass.simpleName}")
-            null
-        }
     }
 
     /** Headers the CDN wants: the page as Referer/Origin, the UA the page was read with, the site's cookies. */

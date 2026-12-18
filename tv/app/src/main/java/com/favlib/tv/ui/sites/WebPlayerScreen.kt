@@ -51,7 +51,21 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import android.util.Log
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.favlib.tv.sites.Capture
+import com.favlib.tv.sites.CaptureFail
 import com.favlib.tv.sites.Extract
+import com.favlib.tv.sites.SitePlay
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.tryFocus
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import com.favlib.tv.sites.MediaCand
 import com.favlib.tv.sites.SiteMedia
 import com.favlib.tv.sites.Sites
@@ -60,49 +74,160 @@ import com.favlib.tv.ui.theme.Fav
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
-private enum class SiteMode { Resolving, Native, Web }
+private enum class SiteMode { Resolving, Native, Failed, Web }
 
 /**
- * Plays a site video. First tries the app's own player with a direct link read from the page ([Extract]);
- * when there is none (or it fails) the site's page opens in the remote-driven web player below.
- * While the page plays, links its player loads are noticed and ▲ moves to the app's player.
+ * Plays a site video inside the app.
+ * 1. The per-site extractor gets [Capture.QUICK_MS]; meanwhile the page loads in an invisible WebView ([HeadlessCapture])
+ *    that records the link its own player loads (up to [Capture.TIMEOUT_MS], progress on screen, Back cancels).
+ * 2. The WebView is destroyed and the link plays in the app's player ([SiteVideoPlayer], the page's headers + cookies).
+ * 3. A link that fails → the next captured link → the same work on the next site (up to [Capture.MAX_TRIES] results).
+ * 4. Nothing works → a clear reason with «جرّب مرة ثانية» / «افتح صفحة الموقع»; the site's page only opens when picked.
+ * Search pages («تصفّح بنفسك») and the «المشغّل: صفحة الموقع» setting open the page directly.
  */
 @Composable
 fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     remember { Sites.init(ctx); true }
-    val tryNative = remember(page) { Sites.preferNative && Extract.supports(page) }
-    var mode by remember(page) { mutableStateOf(if (tryNative) SiteMode.Resolving else SiteMode.Web) }
-    var media by remember(page) { mutableStateOf<SiteMedia?>(null) }
+    // the picked result, then up to two more of the same work (other sites first)
+    val tries = remember(page) { listOf(page to title) + SitePlay.alternatives(page).map { it.page to it.title } }
+    val inApp = remember(page) { Sites.preferNative && !Capture.isBrowsePage(page) }
+    var idx by remember(page) { mutableIntStateOf(0) }
+    var round by remember(page) { mutableIntStateOf(0) }
+    var mode by remember(page) { mutableStateOf(if (inApp) SiteMode.Resolving else SiteMode.Web) }
+    var queue by remember(page) { mutableStateOf<List<SiteMedia>>(emptyList()) }
+    var fromQuick by remember(page) { mutableStateOf(false) }
+    var skipQuick by remember(page) { mutableStateOf(false) }
+    var fail by remember(page) { mutableStateOf(CaptureFail.NO_VIDEO) }
     var note by remember(page) { mutableStateOf("") }
-    fun savePos(t: Double, d: Double) { if (d > 60 && t > 20) Sites.savePosition(page, if (t > d - 45) 0.0 else t) }
+    LaunchedEffect(note) { if (note.isNotEmpty()) { delay(6_000); note = "" } }
+    val cur = tries[idx.coerceIn(0, tries.size - 1)]
+    fun savePos(t: Double, d: Double) { if (d > 60 && t > 20) Sites.savePosition(cur.first, if (t > d - 45) 0.0 else t) }
+
+    fun next(f: CaptureFail) {
+        if (idx + 1 < tries.size) {
+            idx++
+            Log.i("FavSites", "try next n=${idx + 1} host=${siteHost(tries[idx].first)} after=$f")
+            note = Capture.message(f) + " — أجرّب نتيجة ثانية (${idx + 1} من ${tries.size})"
+            skipQuick = false; queue = emptyList(); round++; mode = SiteMode.Resolving
+        } else { fail = f; mode = SiteMode.Failed }
+    }
 
     when (mode) {
-        SiteMode.Resolving -> {
-            BackHandler { nav.back() }
-            LaunchedEffect(page) {
-                val m = Extract.resolve(page)
-                if (m != null) { media = m; mode = SiteMode.Native }
-                else { note = "ما لقيت رابط مباشر — فتحت صفحة الموقع"; mode = SiteMode.Web }
-            }
-            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("أجهّز الفيديو من ${siteHost(page)}…", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                    if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("رجوع للإلغاء", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
-                }
-            }
+        SiteMode.Resolving -> key(cur.first, round) {
+            CaptureStage(cur.first, cur.second, step = if (tries.size > 1) "نتيجة ${idx + 1} من ${tries.size}" else "", note = note,
+                quick = !skipQuick,
+                onDone = { list, quick -> queue = list; fromQuick = quick; mode = SiteMode.Native },
+                onFail = { f -> next(f) },
+                onOpenPage = { note = ""; mode = SiteMode.Web },
+                onCancel = { nav.back() })
         }
         SiteMode.Native -> {
             BackHandler { nav.back() }
-            val m = media
-            if (m != null) {
-                SiteVideoPlayer(m, page, title,
-                    onFail = { note = "ما اشتغل بمشغّل التطبيق — فتحت صفحة الموقع"; media = null; mode = SiteMode.Web },
-                    onPosition = { t, d -> savePos(t, d) })
-            } else LaunchedEffect(Unit) { mode = SiteMode.Web }
+            val m = queue.firstOrNull()
+            if (m != null) Box(Modifier.fillMaxSize()) {
+                key(m.url) {
+                    SiteVideoPlayer(m, cur.first, cur.second,
+                        onFail = {
+                            val rest = queue.drop(1)
+                            when {
+                                rest.isNotEmpty() -> { queue = rest; note = "أجرّب رابط ثاني من نفس الصفحة…" }
+                                // the extractor's link didn't play: capture what the page's own player loads
+                                fromQuick -> { fromQuick = false; skipQuick = true; round++; mode = SiteMode.Resolving }
+                                else -> next(CaptureFail.PLAYER)
+                            }
+                        },
+                        onPosition = { t, d -> savePos(t, d) })
+                }
+                if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
+            } else LaunchedEffect(Unit) { next(CaptureFail.NO_VIDEO) }
         }
-        SiteMode.Web -> WebPage(nav, page, title, note) { m -> media = m; note = ""; mode = SiteMode.Native }
+        SiteMode.Failed -> FailedStage(nav, cur.first, fail, tries.size,
+            onRetry = { idx = 0; skipQuick = false; queue = emptyList(); note = ""; round++; mode = SiteMode.Resolving },
+            onOpenPage = { mode = SiteMode.Web })
+        SiteMode.Web -> WebPage(nav, cur.first, cur.second, "") { m -> queue = listOf(m); fromQuick = false; note = ""; mode = SiteMode.Native }
+    }
+}
+
+@Composable
+private fun NoteChip(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text, style = MaterialTheme.typography.labelLarge, color = Color.Black,
+        modifier = modifier.padding(top = 20.dp).background(Fav.gold, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
+    )
+}
+
+/** The invisible capture WebView behind a full-screen «أجهّز الفيديو…» cover with progress and a way out. */
+@Composable
+private fun CaptureStage(
+    page: String, title: String, step: String, note: String, quick: Boolean,
+    onDone: (List<SiteMedia>, Boolean) -> Unit, onFail: (CaptureFail) -> Unit, onOpenPage: () -> Unit, onCancel: () -> Unit,
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cap = remember(page) { HeadlessCapture(ctx, page) }
+    DisposableEffect(cap) { onDispose { cap.destroy() } }
+    var progress by remember { mutableStateOf("أفتح الصفحة…") }
+    var secs by remember { mutableIntStateOf(0) }
+    val focus = remember { FocusRequester() }
+    BackHandler { onCancel() }
+    LaunchedEffect(cap) {
+        coroutineScope {
+            val q = if (quick && Extract.supports(page)) async { withTimeoutOrNull(Capture.QUICK_MS) { Extract.resolve(page) } } else null
+            val c = async { cap.run() }
+            val ticker = launch { val t0 = System.currentTimeMillis(); while (true) { delay(500); progress = cap.progress; secs = ((System.currentTimeMillis() - t0) / 1000).toInt() } }
+            val qm = q?.await()
+            if (qm != null) {
+                Log.i("FavSites", "extractor ok host=${siteHost(page)}")
+                c.cancel(); ticker.cancel()
+                onDone(listOf(qm), true)
+                return@coroutineScope
+            }
+            val r = c.await()
+            ticker.cancel()
+            if (r.media.isNotEmpty()) onDone(r.media, false) else onFail(r.fail ?: CaptureFail.NO_VIDEO)
+        }
+    }
+    LaunchedEffect(Unit) { delay(120); focus.tryFocus() }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { cap.view })
+        // opaque cover: the page is never seen or heard (its videos are muted)
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("أجهّز الفيديو من ${siteHost(page)}…", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(progress + (if (secs >= 3) "  ·  $secs ث" else "") + (if (step.isNotEmpty()) "  ·  $step" else ""),
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FavButton("إلغاء", onCancel, Modifier.focusRequester(focus))
+                    FavButton("افتح صفحة الموقع", onOpenPage, icon = Icons.Filled.Language)
+                }
+                Text("رجوع للإلغاء", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
+            }
+        }
+        if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
+    }
+}
+
+/** Nothing played: the reason in plain words, and the choices (the site's page only when picked here). */
+@Composable
+private fun FailedStage(nav: AppNav, page: String, fail: CaptureFail, tried: Int, onRetry: () -> Unit, onOpenPage: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    BackHandler { nav.back() }
+    LaunchedEffect(Unit) { delay(120); focus.tryFocus() }
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(Capture.message(fail), style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text(siteHost(page) + if (tried > 1) "  ·  جرّبت $tried نتايج من مواقع مختلفة" else "",
+                style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FavButton("جرّب مرة ثانية", onRetry, Modifier.focusRequester(focus), primary = true)
+                if (fail == CaptureFail.BLOCKED) FavButton("إعدادات الـVPN", { nav.vpn() })
+                FavButton("افتح صفحة الموقع", onOpenPage, icon = Icons.Filled.Language)
+                FavButton("رجوع", { nav.back() })
+            }
+        }
     }
 }
 
@@ -294,7 +419,7 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
 }
 
 /** A finger tap at (x, y) — what OK does in browse mode. */
-private fun tap(w: WebView, x: Float, y: Float) {
+internal fun tap(w: WebView, x: Float, y: Float) {
     val t = android.os.SystemClock.uptimeMillis()
     val down = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, x, y, 0)
     val up = android.view.MotionEvent.obtain(t, t + 60, android.view.MotionEvent.ACTION_UP, x, y, 0)
@@ -375,7 +500,7 @@ private fun setup(w: WebView, page: String, sniffed: MutableList<MediaCand>, onL
 private val allowed: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
 /** Common "I'm 18+" cookies, set before the page loads so most age gates never show (harmless elsewhere). */
-private fun presetAgeCookies(page: String) {
+internal fun presetAgeCookies(page: String) {
     val host = Uri.parse(page).host ?: return
     val cm = CookieManager.getInstance()
     val origin = "https://" + baseDomain(host)

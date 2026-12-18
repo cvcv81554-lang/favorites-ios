@@ -91,6 +91,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
     }
     LaunchedEffect(hits) {
         val h = hits ?: return@LaunchedEffect
+        com.favlib.tv.sites.SitePlay.offer(q, h)   // a result that fails moves to the next one of the same work
         delay(120)
         if (!mem.restore()) { if (h.isNotEmpty()) first.tryFocus() else chipsFocus.tryFocus() }
     }

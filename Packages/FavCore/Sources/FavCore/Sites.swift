@@ -745,3 +745,180 @@ public enum SiteExtract {
     /// أفضل ما حمّلته الصفحة: أول قائمة HLS (الرئيسية) وإلا أفضل mp4.
     public static func fromSniffed(_ cands: [SiteMediaCand]) -> SiteMediaCand? { cands.first(where: \.hls) ?? pick(cands) }
 }
+
+// MARK: الالتقاط الخفي (نفس منطق التلفزيون: tv/.../sites/Capture.kt)
+
+/// وين انرصد الرابط: طلب شبكة من الصفحة، مصدر <video> نفسه، إعدادات المشغّل، HTML الصفحة الحيّة، أو المستخرج السريع.
+public enum SiteCapSrc: String, Sendable { case net, video, config, html, extractor }
+public enum SiteCapKind: String, Sendable { case hls, dash, file }
+/// ليش ما فيه فيديو.
+public enum SiteCaptureFail: String, Sendable { case blocked, challenge, noVideo, player }
+
+public struct SiteCaptured: Hashable, Sendable {
+    public var url: String
+    public var src: SiteCapSrc
+    public var kind: SiteCapKind
+    public var quality: Int
+    /// الصفحة (أو إطار المشغّل) اللي طلبت الرابط — تروح Referer.
+    public var referer: String
+    /// مدة الـ<video> اللي يشغّل هالرابط (0 = مجهولة).
+    public var dur: Double
+    public var seq: Int
+    public init(url: String, src: SiteCapSrc, kind: SiteCapKind, quality: Int = 0, referer: String = "", dur: Double = 0, seq: Int = 0) {
+        self.url = url; self.src = src; self.kind = kind; self.quality = quality; self.referer = referer; self.dur = dur; self.seq = seq
+    }
+}
+
+/// صفحة الموقع تنفتح بمتصفح مخفي، وكل رابط فيديو تلمسه ينرصد؛ هنا نختار اللي يشغّله مشغّل الآيفون.
+public enum SiteCapture {
+    public static let timeout: Double = 20
+    public static let quick: Double = 3
+    public static let settle: Double = 1.8
+    public static let maxTries = 3
+
+    public static func message(_ f: SiteCaptureFail) -> String {
+        switch f {
+        case .blocked: return "محجوب على شبكتك — شغّل الـ VPN وجرّب مرة ثانية"
+        case .challenge: return "الموقع طلب تحقق — افتح صفحة الموقع وكمّل التحقق"
+        case .noVideo: return "ما لقيت فيديو في الصفحة"
+        case .player: return "الفيديو ما اشتغل بمشغّل الآيفون"
+        }
+    }
+
+    static let adHosts = ["doubleclick", "googlesyndication", "googleads", "exoclick", "exosrv", "trafficjunky", "trafficstars", "tsyndicate",
+                          "juicyads", "magsrv", "realsrv", "adnxs", "popads", "propeller", "adsterra", "adspyglass", "a-ads", "adtng",
+                          "clickadu", "hilltopads", "ero-advertising", "plugrush", "adxpremium", "imasdk", "vast.", "adserver", "adsco.re"]
+    static let adWords = ["preview", "thumb", "/tn/", "sprite", "teaser", "trailer", "/ads/", "/ad/", "advert", "vast", "vpaid", "preroll",
+                          "pre-roll", "midroll", "banner", "promo", "creative", "_small.mp4", "/previews/", "videopreview", "intro.mp4",
+                          "loading.mp4", "blank.mp4", "silence", "/sample", "storyboard"]
+
+    public static func host(_ u: String) -> String { (URL(string: u)?.host ?? "").lowercased() }
+
+    public static func isAd(_ u: String) -> Bool {
+        let l = u.lowercased()
+        let h = host(l)
+        if adHosts.contains(where: { h.contains($0) }) { return true }
+        let path = (URL(string: l)?.path ?? l).lowercased()
+        return adWords.contains { path.contains($0) }
+    }
+
+    public static func kind(_ u: String) -> SiteCapKind? {
+        let l = u.lowercased().components(separatedBy: "#")[0]
+        guard l.hasPrefix("http") else { return nil }
+        let path = l.components(separatedBy: "?")[0]
+        let q = l.contains("?") ? l.components(separatedBy: "?").dropFirst().joined(separator: "?") : ""
+        if path.hasSuffix(".m3u8") || path.contains(".m3u8/") || q.contains("format=m3u8") { return .hls }
+        if path.hasSuffix(".mpd") { return .dash }
+        if rx1(#"\.(mp4|m4v|webm|mov)(/|$)"#, path) != nil || path.contains("/get_file/") { return .file }
+        return nil
+    }
+
+    static let heights: Set<Int> = [144, 240, 360, 480, 540, 576, 720, 1080, 1440, 2160]
+
+    public static func height(_ u: String, label: String = "") -> Int {
+        for s in [label, u.components(separatedBy: "?")[0]] where !s.isEmpty {
+            for m in rxAll(#"(?i)(\d{3,4})p"#, s) { if let v = Int(m.groups[1]), heights.contains(v) { return v } }
+            if rx1(#"(?i)\b(4k)\b"#, s) != nil { return 2160 }
+            for m in rxAll(#"(?i)(?:^|[/_\-.=x]|hd)(\d{3,4})(?=[/_\-.]|$)"#, s).reversed() { if let v = Int(m.groups[1]), heights.contains(v) { return v } }
+        }
+        return 0
+    }
+
+    /// رابط رصده المتصفح → مرشّح، أو nil (إعلان، معاينة، صورة، مقطع HLS، مو فيديو).
+    public static func candidate(_ url: String, _ src: SiteCapSrc, seq: Int = 0, referer: String = "", label: String = "") -> SiteCaptured? {
+        let u = url.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\\/", with: "/").replacingOccurrences(of: "&amp;", with: "&")
+        guard u.count <= 4000, !isAd(u), let k = kind(u) else { return nil }
+        return SiteCaptured(url: u, src: src, kind: k, quality: height(u, label: label), referer: referer, seq: seq)
+    }
+
+    /// أعلى = أفضل؛ ≤ 1080p، الـHLS الرئيسي ≈ 800، واللي يشغّله مشغّل الصفحة فعلًا يفوز.
+    public static func score(_ c: SiteCaptured, all: [SiteCaptured] = []) -> Int {
+        var s: Int
+        if (1...SiteExtract.maxHeight).contains(c.quality) { s = c.quality + (c.kind == .file ? 1 : 0) }
+        else if c.quality > SiteExtract.maxHeight { s = 200 }
+        else { s = c.kind != .file ? 800 : 420 }
+        if c.kind == .hls && c.quality == 0 {
+            let l = c.url.lowercased()
+            if l.contains("master") || l.contains("playlist") || l.contains("index.m3u8") { s += 40 }
+            if let first = all.filter({ $0.kind == .hls }).min(by: { $0.seq < $1.seq }), first.url == c.url { s += 30 }
+        }
+        switch c.src {
+        case .video: s += 60
+        case .config, .html, .extractor: s += 25
+        case .net: break
+        }
+        if c.dur > 0.5 && c.dur <= 45 { s -= 2000 }
+        else if c.dur > 120 { s += c.src == .video ? 300 : 150 }
+        return s
+    }
+
+    public static func rank(_ list: [SiteCaptured]) -> [SiteCaptured] {
+        var order: [String] = []
+        var merged: [String: SiteCaptured] = [:]
+        for c in list {
+            let key = c.url.components(separatedBy: "#")[0]
+            if var old = merged[key] {
+                if score(c) > score(old) { old.src = c.src }
+                old.quality = max(old.quality, c.quality)
+                if old.referer.isEmpty { old.referer = c.referer }
+                old.dur = max(old.dur, c.dur)
+                old.seq = min(old.seq, c.seq)
+                merged[key] = old
+            } else { merged[key] = c; order.append(key) }
+        }
+        let all = order.compactMap { merged[$0] }
+        return all.enumerated().sorted { a, b in
+            let sa = score(a.element, all: all), sb = score(b.element, all: all)
+            return sa != sb ? sa > sb : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    /// نوقف الحين؟ مشغّل الصفحة يشغّل فيديو طويل، أو رابط زين انتظر [settle].
+    public static func ready(_ list: [SiteCaptured], sinceFirstGood: Double, elapsed: Double) -> Bool {
+        if list.contains(where: { $0.dur > 60 && $0.src == .video }) { return true }
+        let good = list.contains { $0.kind != .file || $0.quality > 0 || $0.src != .net || $0.dur > 60 }
+        if good { return sinceFirstGood >= settle }
+        return !list.isEmpty && elapsed >= 9
+    }
+
+    public static func classifyPage(title: String, text: String) -> SiteCaptureFail? {
+        let t = (title + " " + String(text.prefix(3000))).lowercased()
+        if ["just a moment", "cf-chl", "challenge-platform", "verify you are human", "are you a robot", "captcha",
+            "checking your browser", "attention required", "ddos-guard"].contains(where: { t.contains($0) }) { return .challenge }
+        if ["محجوب", "تم حجب", "غير متاح في بلدك", "الموقع المطلوب غير متاح", "access denied", "not available in your country",
+            "blocked in your country", "unavailable in your region", "legal reasons"].contains(where: { t.contains($0) }) { return .blocked }
+        return nil
+    }
+
+    public static func looksLikeBlockHost(_ host: String) -> Bool {
+        let h = host.lowercased()
+        return h.hasSuffix(".gov.sa") || (h.hasSuffix(".sa") && (h.contains("block") || h.contains("filter"))) ||
+            ["blocked", "block.", "filter", "netsweeper", "fortiguard", "websense"].contains { h.contains($0) }
+    }
+
+    /// صفحة بحث الموقع («تصفّح بنفسك») تنفتح صفحة، ما تنلتقط.
+    public static func isBrowsePage(_ url: String) -> Bool {
+        let u = url.lowercased().replacingOccurrences(of: "://www.", with: "://")
+        for d in SiteCatalog.all {
+            for t in [d.browse, d.search] where !t.isEmpty && !t.contains("/api") && !t.contains("webmasters") {
+                let prefix = t.lowercased().replacingOccurrences(of: "://www.", with: "://").components(separatedBy: "{")[0]
+                if prefix.count > 12 && u.hasPrefix(prefix) { return true }
+            }
+        }
+        return false
+    }
+
+    /// لين فشلت نتيجة: لحد [max] نتايج غالبًا نفس العمل (قريبة بالدرجة والمدة)، من مواقع ثانية أول.
+    public static func alternatives(_ h: SiteHit, in list: [SiteHit], max: Int = maxTries - 1) -> [SiteHit] {
+        let floor = Swift.max(0.35, h.score - 0.2)
+        let ok = list.filter { o in
+            o.page != h.page && o.score >= floor &&
+                (h.durSec <= 0 || o.durSec <= 0 || Double(abs(o.durSec - h.durSec)) / Double(h.durSec) < 0.35)
+        }
+        var out: [SiteHit] = []
+        var sites: Set<String> = [h.siteId]
+        for o in ok where out.count < max && sites.insert(o.siteId).inserted { out.append(o) }
+        for o in ok where out.count < max && !out.contains(o) { out.append(o) }
+        return out
+    }
+}

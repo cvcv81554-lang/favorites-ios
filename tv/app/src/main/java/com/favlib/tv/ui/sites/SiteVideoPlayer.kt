@@ -60,6 +60,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.player.HeroPlayback
+import com.favlib.tv.sites.Capture
 import com.favlib.tv.sites.SiteMedia
 import com.favlib.tv.sites.Sites
 import com.favlib.tv.ui.components.tryFocus
@@ -89,20 +90,28 @@ internal fun SiteVideoPlayer(
     var buffering by remember { mutableStateOf(true) }
     var overlayAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val focus = remember { FocusRequester() }
+    var ready by remember(player) { mutableStateOf(false) }
+    var failed by remember(player) { mutableStateOf(false) }
+    fun fail(why: String) {
+        if (failed) return
+        failed = true
+        android.util.Log.i("FavSites", "player fail host=${siteHost(media.url)} why=$why")
+        onFail()
+    }
 
     DisposableEffect(player) {
-        var failed = false
         var started = false
         val l = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) {
-                if (!failed) { failed = true; onFail() }
-            }
+            override fun onPlayerError(error: PlaybackException) { fail(error.errorCodeName) }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY && !started) {
                     started = true
-                    val at = Sites.position(page)
+                    ready = true
                     val d = player.duration
+                    // a captured link that is a short clip is an ad / preview, not the video
+                    if (media.web && d != C.TIME_UNSET && d in 1L..45_000L) { fail("short"); return }
+                    val at = Sites.position(page)
                     if (at > 30 && (d == C.TIME_UNSET || at * 1000 < d - 60_000)) player.seekTo((at * 1000).toLong())
                 }
             }
@@ -130,6 +139,7 @@ internal fun SiteVideoPlayer(
         focus.tryFocus()
         var ticks = 0
         while (true) {
+            if (!ready && ticks >= 25) fail("stall")       // never got ready (a link that hangs)
             t = player.currentPosition / 1000.0
             dur = if (player.duration > 0) player.duration / 1000.0 else 0.0
             if (++ticks % 15 == 0) onPosition(t, dur)
@@ -232,13 +242,22 @@ private fun buildPlayer(ctx: Context, media: SiteMedia): ExoPlayer {
         .build()
     val ua = media.headers["User-Agent"] ?: Sites.DESKTOP_UA
     // the site's client: its cookie jar answers the CDN's cookies; our headers ride on every segment request
-    val http = Sites.http.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
+    val hb = Sites.http.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+    // a link captured in the WebView: its session cookies (CookieManager, per request host) join the jar's
+    if (media.web) hb.addNetworkInterceptor { chain ->
+        val req = chain.request()
+        val wc = runCatching { android.webkit.CookieManager.getInstance().getCookie(req.url.toString()) }.getOrNull()
+        if (wc.isNullOrBlank()) chain.proceed(req)
+        else chain.proceed(req.newBuilder().header("Cookie", Capture.mergeCookies(req.header("Cookie"), wc)).build())
+    }
+    val http = hb.build()
     val ds = OkHttpDataSource.Factory(http).setUserAgent(ua)
         .setDefaultRequestProperties(media.headers.filterKeys { !it.equals("User-Agent", true) && !it.equals("Cookie", true) })
     val item = MediaItem.Builder().setUri(media.url)
     val path = media.url.substringBefore('?').lowercase()
     if (media.hls || path.endsWith(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8)
+    else if (path.endsWith(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD)
     runCatching { HeroPlayback.releaseAll() }   // 2 GB TV: free the home preview decoder first
     return ExoPlayer.Builder(ctx, renderers).setLoadControl(load).build().also {
         it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setMaxVideoSize(1920, 1080).build()
