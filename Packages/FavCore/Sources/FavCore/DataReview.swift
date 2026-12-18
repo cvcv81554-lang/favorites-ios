@@ -94,6 +94,11 @@ struct CheckedRecord {
     let images: [String]
 }
 
+/// سجلات المصدر اللي آخر فحص قال إنها مو لها، أو فكّيت ربطها ("s:<id>" / "t:<id>") — معارض التقييم ما تاخذ منها صور.
+public func wrongRecordTags(_ p: Performer) -> Set<String> {
+    Set(checkedRecords(p).filter { !$0.ok && !p.herIds.contains($0.tag) }.map(\.tag)).union(p.notHer)
+}
+
 func checkedRecords(_ p: Performer) -> [CheckedRecord] {
     (p.raw["photoCheck"]?["recs"]?.array ?? []).compactMap { v in
         guard let o = v.object, let tag = o["r"]?.string, !tag.isEmpty else { return nil }

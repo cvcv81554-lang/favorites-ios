@@ -392,14 +392,18 @@ struct CriterionGalleryView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 18).fill(Theme.surface)
                     VStack(spacing: 8) {
-                        if engine.collecting.contains(p.id) || engine.analyzingCount > 0 { ProgressView(); Text("أجمع الصور وأرتّبها…").font(Theme.font(13)) }
-                        else { Image(systemName: "photo.on.rectangle.angled").font(.system(size: 30)).foregroundStyle(Theme.muted); Text("ما لقيت صور موثوقة لهذا المعيار").font(Theme.font(13)) }
+                        if g.pendingAnalysis > 0 || engine.analyzingCount > 0 || (engine.collecting.contains(p.id) && g.candidates == 0) { ProgressView(); Text("أجمع الصور وأفحص اللي يناسب «\(criterionLabel(criterion))»…").font(Theme.font(13)) }
+                        else { Image(systemName: "photo.on.rectangle.angled").font(.system(size: 30)).foregroundStyle(Theme.muted); Text("ما لقيت صور تناسب هذا المعيار").font(Theme.font(13)) }
                         Text("تقدر تقيّمه بدون صور").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                     }
                 }.frame(height: 220)
             } else {
                 photoPager(photos, st)
                 controls(photos, st)
+            }
+            if engine.sourcesUnreachable(p.id) {
+                Label("ما قدرت أوصل لـ StashDB وThePornDB (غالبًا محجوبة بدون VPN). أعرض صور مكتبتك المحفوظة بس، وأرجع أحاول بعد شوي.", systemImage: "wifi.exclamationmark")
+                    .font(Theme.font(11.5)).foregroundStyle(Theme.gold).frame(maxWidth: .infinity, alignment: .leading)
             }
             let note = galleryNote(g, settings: st)
             if !note.isEmpty { Text(note).font(Theme.font(11.5)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading) }
@@ -409,10 +413,16 @@ struct CriterionGalleryView: View {
         }
         .task(id: p.id + "|" + criterion) {
             page = 0
-            await engine.prepare(p, model: model)
+            // المصادر تتجمع بالخلفية؛ صور مكتبتك تنفحص بدون ما نستنى النت (بدون VPN ممكن المصادر تتأخر لين تفشل)
+            let prep = Task { await engine.prepare(p, model: model) }
+            for _ in 0..<50 where engine.items[p.id] == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+            if engine.flagged[p.id] == nil { await engine.refreshFlags(p, model: model) }
             await engine.analyze(p, criterion: criterion, model: model)
-            // المعيار اللي بعده يتجهز بالخلفية
+            await prep.value
+            await engine.analyze(p, criterion: criterion, model: model)
+            // المعيار اللي بعده، وبعدين باقي صورها
             if st.prefetch, let next { await engine.analyze(p, criterion: next, model: model, limit: 12) }
+            await engine.analyzeAll(p, model: model)
         }
         .onDisappear {
             engine.markSeen(Array(viewed), pid: p.id, model: model)

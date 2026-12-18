@@ -70,7 +70,7 @@ public struct MediaAnalysis: Sendable, Codable, Equatable {
     public var dh = ""
     public var dhm = ""
     public var w = 0, h = 0
-    public static let version = 1
+    public static let version = 2   // 2: النسخة الأولى كانت تحفظ فشل التحميل (بدون VPN) كنتيجة — تنعاد
     public init() {}
 
     public var hash: UInt64? { UInt64(dh, radix: 16) }
@@ -228,7 +228,7 @@ public func sameImage(_ a: MediaAnalysis, _ b: MediaAnalysis, limit: Int = 6) ->
 public struct RatingSettings: Sendable, Equatable {
     public var photos = 10              // 8…12
     public var videos = 4               // 3…5
-    public var slideSeconds = 3.0       // 0 = بدون تغيير تلقائي
+    public var slideSeconds = 6.0       // 0 = بدون تغيير تلقائي
     public var autoplay = false
     public var muted = true
     /// صور ومعاينات الأعمال (فيها مشاهد صريحة) — مطفية من البداية بطلب المالك.
@@ -250,6 +250,8 @@ public struct RatingSettings: Sendable, Equatable {
         guard let o = v?.object else { return }
         photos = max(4, min(20, o["ph"]?.int ?? photos)); videos = max(0, min(8, o["vd"]?.int ?? videos))
         slideSeconds = max(0, min(10, o["ss"]?.number ?? slideSeconds))
+        // الإصدار الأول كان يحفظ 3 ثواني كافتراضي بمجرد فتح الإعدادات: نعتبره الافتراضي الجديد
+        if (o["v"]?.int ?? 1) < 2 && slideSeconds == 3 { slideSeconds = 6 }
         autoplay = o["ap"]?.bool ?? autoplay; muted = o["mu"]?.bool ?? muted
         workMedia = o["wm"]?.bool ?? workMedia; youtube = o["yt"]?.bool ?? youtube; wifiOnly = o["wf"]?.bool ?? wifiOnly
         hidePrevious = o["hp"]?.bool ?? hidePrevious; autoNext = o["an"]?.bool ?? autoNext; bodyDetails = o["bd"]?.bool ?? bodyDetails
@@ -257,7 +259,7 @@ public struct RatingSettings: Sendable, Equatable {
         detailed = o["dt"]?.bool ?? detailed; prefetch = o["pf"]?.bool ?? prefetch; cacheMB = max(50, min(2000, o["cm"]?.int ?? cacheMB))
     }
     public var json: JSONValue {
-        .object(["ph": .int(Int64(photos)), "vd": .int(Int64(videos)), "ss": .double(slideSeconds), "ap": .bool(autoplay), "mu": .bool(muted),
+        .object(["v": .int(2), "ph": .int(Int64(photos)), "vd": .int(Int64(videos)), "ss": .double(slideSeconds), "ap": .bool(autoplay), "mu": .bool(muted),
                  "wm": .bool(workMedia), "yt": .bool(youtube), "wf": .bool(wifiOnly), "hp": .bool(hidePrevious), "an": .bool(autoNext),
                  "bd": .bool(bodyDetails), "sc": .bool(showConfidence), "sr": .bool(showReview), "so": .bool(showSource),
                  "dt": .bool(detailed), "pf": .bool(prefetch), "cm": .int(Int64(cacheMB))])
@@ -267,7 +269,7 @@ public struct RatingSettings: Sendable, Equatable {
 // MARK: الاختيار
 
 /// سبب رفض وسيط (للإحصاء والشرح).
-public enum MediaReject: String, Sendable { case age, identity, explicit, excluded, group, noFace, quality, duplicate, setting }
+public enum MediaReject: String, Sendable { case age, identity, explicit, excluded, group, noFace, quality, duplicate, setting, frame, flagged }
 
 public struct GalleryPick: Sendable, Identifiable, Equatable {
     public var item: MediaItem
@@ -330,11 +332,14 @@ public func relevance(_ m: MediaItem, _ a: MediaAnalysis?, _ prof: CriterionProf
 /// التحليل يرفض الوسيط لهذا المعيار؟
 public func analysisReject(_ a: MediaAnalysis, _ prof: CriterionProfile, _ m: MediaItem) -> MediaReject? {
     guard a.ok else { return .quality }
-    // صورة فيها أكثر من شخص: ما نعرف مين صاحبتها (صورة مكتبتك تبقى لو الوجه الأكبر واضح)
-    if a.people > 1 && !(m.source == "library" && a.faces == 1) { return .group }
+    // ما فيها شخص أصلًا (شعار، نص، منظر)
+    if a.faces == 0 && a.people == 0 { return .noFace }
+    // صورة فيها أكثر من شخص: ما نعرف مين صاحبتها
+    if a.people > 1 || a.faces > 1 { return .group }
     if prof.needFace && (a.faces == 0 || a.faceSize < prof.minFace) { return .noFace }
     if a.blurry && a.sharp > 0 { return .quality }
-    if prof.frames == ["full"] && a.frame != "full" && a.frame != "none" { return .noFace }   // معايير الجسم الكامل
+    // الإطار لازم يناسب المعيار (وجه للوجه، جسم كامل للقوام والأرجل…) — هذا اللي يخلي كل معيار له صوره
+    if !prof.frames.contains(a.frame) { return .frame }
     return nil
 }
 
@@ -358,11 +363,13 @@ public func selectGallery(items: [MediaItem], analyses: [String: MediaAnalysis],
         if let a, let h = a.hash, exHashes.contains(where: { hamming($0, h) <= 6 }) { g.rejected[.excluded, default: 0] += 1; continue }
         if m.kind == .photo {
             if feedback.excluded[m.id] == MediaFeedbackKind.lowQuality.rawValue { continue }
-            if let a, let r = analysisReject(a, prof, m), !(feedback.pins[criterion] ?? []).contains(m.id) { g.rejected[r, default: 0] += 1; continue }
-            if a == nil { g.pendingAnalysis += 1 }
+            let pinned = (feedback.pins[criterion] ?? []).contains(m.id)
+            // صورة لسا ما انفحصت ما تنعرض (ما نعرف إذا تناسب المعيار) — إلا لو ثبّتها المستخدم
+            guard let a else { if !pinned { g.pendingAnalysis += 1; continue } else { photos.append((m, nil, 2)); continue } }
+            if let r = analysisReject(a, prof, m), !pinned { g.rejected[r, default: 0] += 1; continue }
             var s = relevance(m, a, prof) + (a?.quality ?? 0.4) * 0.6
             if let t = seen[m.id] { s -= now - t < 3 * 86_400_000 ? 0.45 : (now - t < 14 * 86_400_000 ? 0.15 : 0) } else { s += 0.1 }
-            if used.contains(m.id) { s -= 0.25 }
+            if used.contains(m.id) { s -= 0.6 }   // انعرضت في معيار ثاني بنفس الجلسة: الأولوية لغيرها
             if m.source == "library" { s += 0.05 }
             photos.append((m, a, s))
         } else {
@@ -420,9 +427,11 @@ public func yearEarlier(_ d: String) -> String {
 /// شرح قصير لنقص المراجع (يظهر تحت المعرض).
 public func galleryNote(_ g: Gallery, settings: RatingSettings) -> String {
     var parts: [String] = []
-    if g.photos.count < settings.photos { parts.append("لقيت \(g.photos.count) صورة موثوقة لهذا المعيار") }
+    if g.pendingAnalysis > 0 { parts.append("أفحص \(g.pendingAnalysis) صورة بعد…") }
+    if g.photos.count < settings.photos && g.pendingAnalysis == 0 { parts.append("لقيت \(g.photos.count) صورة تناسب هذا المعيار") }
     if let n = g.rejected[.age], n > 0 { parts.append("\(n) ما انعرضت لأن تاريخها ما يثبت إن عمرها كان 18+") }
     if let n = g.rejected[.setting], n > 0, !settings.workMedia { parts.append("صور ومعاينات الأعمال مطفية من الإعدادات") }
+    if let n = g.rejected[.flagged], n > 0 { parts.append("\(n) مستبعدة لأن «مراجعة البيانات» تقول مو لها أو عند ممثلة ثانية") }
     if !g.review.isEmpty { parts.append("\(g.review.count) تحتاج مراجعة") }
     return parts.joined(separator: " · ")
 }

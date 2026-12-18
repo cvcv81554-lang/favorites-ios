@@ -11,6 +11,12 @@ final class RatingMediaTests: XCTestCase {
         m.date = date; m.types = types; m.verified = verified
         return m
     }
+    /// تحليل «وجه واضح» لكل صورة (بصمات مختلفة).
+    func faces(_ ids: [String]) -> [String: MediaAnalysis] {
+        var out: [String: MediaAnalysis] = [:]
+        for (i, id) in ids.enumerated() { out[id] = ana(frame: "face", dh: UInt64(0x9E37_79B9_7F4A_7C15) &* UInt64(i + 1)) }
+        return out
+    }
     func ana(frame: String, faces: Int = 1, people: Int = 1, faceSize: Double = 0.3, sharp: Double = 800, dh: UInt64, yaw: String = "F") -> MediaAnalysis {
         var a = MediaAnalysis(); a.frame = frame; a.faces = faces; a.people = people; a.faceSize = faceSize; a.sharp = sharp
         a.w = 1200; a.h = 1600; a.dh = String(dh, radix: 16); a.dhm = String(~dh, radix: 16); a.yaw = yaw
@@ -26,7 +32,8 @@ final class RatingMediaTests: XCTestCase {
             photo("nude", types: ["nude"]),
             photo("work", source: "work"),               // صور الأعمال مطفية
         ]
-        let g = selectGallery(items: items, analyses: [:], subject: subj, feedback: MediaFeedback(), criterion: "beauty", settings: st)
+        let an = faces(items.map(\.id))
+        let g = selectGallery(items: items, analyses: an, subject: subj, feedback: MediaFeedback(), criterion: "beauty", settings: st)
         XCTAssertEqual(g.photos.map(\.id), ["ok"])
         XCTAssertEqual(g.rejected[.age], 2)
         XCTAssertEqual(g.rejected[.identity], 1)
@@ -34,12 +41,12 @@ final class RatingMediaTests: XCTestCase {
         XCTAssertEqual(g.rejected[.explicit], 1)
         XCTAssertEqual(g.rejected[.setting], 1)
         var on = st; on.workMedia = true
-        XCTAssertTrue(selectGallery(items: items, analyses: [:], subject: subj, feedback: MediaFeedback(), criterion: "beauty", settings: on).photos.contains { $0.id == "work" })
+        XCTAssertTrue(selectGallery(items: items, analyses: an, subject: subj, feedback: MediaFeedback(), criterion: "beauty", settings: on).photos.contains { $0.id == "work" })
     }
 
     func testUndatedAcceptedWhenCareerStartedAfter18() {
         let s = MediaSubject(id: "p", birth: "1990-01-01", careerStart: 2012)
-        let g = selectGallery(items: [photo("u", date: "")], analyses: [:], subject: s, feedback: MediaFeedback(), criterion: "beauty", settings: st)
+        let g = selectGallery(items: [photo("u", date: "")], analyses: faces(["u"]), subject: s, feedback: MediaFeedback(), criterion: "beauty", settings: st)
         XCTAssertEqual(g.photos.count, 1)
     }
 
@@ -73,12 +80,13 @@ final class RatingMediaTests: XCTestCase {
         fb.exclude("c", .notForCriterion, criterion: "beauty")
         fb.exclude("d", .notHer, criterion: "beauty", hash: "ff")
         let items = ["a", "b", "c", "d"].map { photo($0) }
-        let g = selectGallery(items: items, analyses: [:], subject: subj, feedback: fb, criterion: "beauty", settings: st)
+        let an = faces(["a", "b", "c", "d"])
+        let g = selectGallery(items: items, analyses: an, subject: subj, feedback: fb, criterion: "beauty", settings: st)
         XCTAssertEqual(g.photos.first?.id, "b")
         XCTAssertTrue(g.photos.first!.pinned)
         XCTAssertFalse(g.photos.contains { $0.id == "c" || $0.id == "d" })
         // «مو مناسب للمعيار» يخص معياره بس
-        let other = selectGallery(items: items, analyses: [:], subject: subj, feedback: fb, criterion: "hair", settings: st)
+        let other = selectGallery(items: items, analyses: an, subject: subj, feedback: fb, criterion: "hair", settings: st)
         XCTAssertTrue(other.photos.contains { $0.id == "c" })
         XCTAssertFalse(other.photos.contains { $0.id == "d" })
         // نفس الصورة «مو لها» من مصدر ثاني ما ترجع (بالبصمة)
@@ -96,13 +104,30 @@ final class RatingMediaTests: XCTestCase {
         // 3 صور من نفس الجلسة (نفس التاريخ) وصورة من جلسة ثانية: الثانية تطلع بين أول اثنين
         let items = [photo("s1", date: "2021-02-02"), photo("s2", date: "2021-02-02"), photo("s3", date: "2021-02-02"), photo("x", date: "2019-07-07")]
         var one = st; one.photos = 2
-        let g = selectGallery(items: items, analyses: [:], subject: subj, feedback: MediaFeedback(), criterion: "beauty", settings: one)
+        let g = selectGallery(items: items, analyses: faces(items.map(\.id)), subject: subj, feedback: MediaFeedback(), criterion: "beauty", settings: one)
         XCTAssertTrue(g.photos.contains { $0.id == "x" })
         // اللي انعرض أمس ينزل
         let now: Int64 = 1_800_000_000_000
         let seen = ["x": now - 86_400_000]
-        let g2 = selectGallery(items: [photo("x"), photo("y")], analyses: [:], subject: subj, feedback: MediaFeedback(), criterion: "beauty", settings: one, seen: seen, now: now)
+        let g2 = selectGallery(items: [photo("x"), photo("y")], analyses: faces(["x", "y"]), subject: subj, feedback: MediaFeedback(), criterion: "beauty", settings: one, seen: seen, now: now)
         XCTAssertEqual(g2.photos.first?.id, "y")
+    }
+
+    func testUncheckedPhotosWaitAndFrameMustFit() {
+        let items = [photo("a"), photo("b")]
+        let g = selectGallery(items: items, analyses: [:], subject: subj, feedback: MediaFeedback(), criterion: "beauty", settings: st)
+        XCTAssertTrue(g.photos.isEmpty)          // ما انفحصت ⇒ ما تنعرض
+        XCTAssertEqual(g.pendingAnalysis, 2)
+        var fb = MediaFeedback(); fb.pin("a", "beauty")
+        XCTAssertEqual(selectGallery(items: items, analyses: [:], subject: subj, feedback: fb, criterion: "beauty", settings: st).photos.map(\.id), ["a"])   // المثبتة تبقى
+        // صورة جسم كامل ما تطلع للوجه، وصورة وجه ما تطلع للأرجل، وصورة بدون شخص ما تطلع أبدًا
+        var none = ana(frame: "none", faces: 0, people: 0, dh: 7)
+        none.faceSize = 0
+        let an = ["a": ana(frame: "full", faceSize: 0.06, dh: 1), "b": ana(frame: "face", dh: 2), "c": none]
+        let all = items + [photo("c")]
+        XCTAssertEqual(selectGallery(items: all, analyses: an, subject: subj, feedback: MediaFeedback(), criterion: "face", settings: st).photos.map(\.id), ["b"])
+        XCTAssertEqual(selectGallery(items: all, analyses: an, subject: subj, feedback: MediaFeedback(), criterion: "legs", settings: st).photos.map(\.id), ["a"])
+        XCTAssertEqual(selectGallery(items: all, analyses: an, subject: subj, feedback: MediaFeedback(), criterion: "perf", settings: st).photos.count, 2)
     }
 
     func testVideosOnlyForCriteriaThatWantThem() {
@@ -132,6 +157,8 @@ final class RatingMediaTests: XCTestCase {
         var s = RatingSettings(); s.photos = 12; s.workMedia = true; s.slideSeconds = 5; s.youtube = false
         XCTAssertEqual(RatingSettings(s.json), s)
         XCTAssertFalse(RatingSettings().workMedia)   // مطفية من البداية
+        XCTAssertEqual(RatingSettings().slideSeconds, 6)
+        XCTAssertEqual(RatingSettings(["ss": 3]).slideSeconds, 6)   // حفظ قديم للافتراضي ⇒ الجديد
     }
 
     func testCriteriaOrderCoversAll16Once() {

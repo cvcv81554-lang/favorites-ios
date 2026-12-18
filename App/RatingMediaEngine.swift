@@ -186,9 +186,12 @@ final class RatingMediaEngine {
         let st = settings(model)
         items[pid] = merge(library: RatingMediaCollector.library(p), cached: items[pid] ?? [])
         revision += 1
+        // صور مكتبتك تنفحص فورًا (ما تستنى المصادر — بدون VPN ممكن تاخذ وقت لين تفشل)
+        Task { await self.refreshFlags(p, model: model); await self.analyzeAll(p, model: model) }
         if st.wifiOnly && !NetPath.shared.wifi { return }
         let names = ([p.name] + p.aliases.components(separatedBy: CharacterSet(charactersIn: ",،;"))).map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.split(separator: " ").count >= 2 }
-        let sIds = p.stashIds, tIds = p.pdbIds, works = p.works
+        let wrong = wrongRecordTags(p)
+        let sIds = p.stashIds.filter { !wrong.contains("s:" + $0) }, tIds = p.pdbIds.filter { !wrong.contains("t:" + $0) }, works = p.works
         let ytKey = Keychain.get("vkte_yt")
         async let s = RatingMediaCollector.stash(sIds)
         async let t = RatingMediaCollector.tpdb(tIds)
@@ -220,18 +223,44 @@ final class RatingMediaEngine {
         let blk = model.store.kv("rt_block")
         let blockedIds = Set((blk?["ids"]?.array ?? []).compactMap { $0.string })
         let blockedH = (blk?["h"]?.array ?? []).compactMap { $0.string.flatMap { UInt64($0, radix: 16) } }
-        return selectGallery(items: items[p.id] ?? [], analyses: analyses, subject: subject(p), feedback: p.mediaFeedback,
+        let bad = flagged[p.id] ?? []
+        var g = selectGallery(items: (items[p.id] ?? []).filter { !bad.contains($0.url) }, analyses: analyses, subject: subject(p), feedback: p.mediaFeedback,
                              criterion: criterion, settings: settings(model), seen: seen(p.id, model), used: used,
                              blocked: blockedIds, blockedHashes: blockedH)
+        let nBad = (items[p.id] ?? []).filter { bad.contains($0.url) }.count
+        if nBad > 0 { g.rejected[.flagged] = nBad }
+        // صور ما قدرنا نحمّلها (المصدر محجوب) ما تنعدّ «باقي تنفحص»
+        let down = (items[p.id] ?? []).filter { $0.kind == .photo && analyses[$0.id] == nil && hostDown($0.url) }.count
+        g.pendingAnalysis = max(0, g.pendingAnalysis - down)
+        return g
     }
 
-    /// يحلّل أهم الصور اللي ما تحللت لهذا المعيار (الأقرب للمطلوب أول). صورتين بالمرة.
+    /// مضيف فشل تحميل صوره (غالبًا محجوب بدون VPN) ⇒ نوقف نحاول فيه 10 دقايق.
+    private var hostFails: [String: Int] = [:]
+    private(set) var downUntil: [String: Date] = [:]
+    private var inFlight: Set<String> = []
+    /// صور «مراجعة البيانات» قالت إنها مو لها أو عند ممثلة ثانية (لكل ممثلة).
+    private(set) var flagged: [String: Set<String>] = [:]
+
+    static func host(_ u: String) -> String { u.hasPrefix("file:") ? "local" : (URL(string: u)?.host ?? "") }
+    func hostDown(_ u: String) -> Bool { let h = Self.host(u); return h != "local" && (downUntil[h].map { $0 > Date() } ?? false) }
+    /// فيه مصدر ما نقدر نوصله الحين؟
+    func sourcesUnreachable(_ pid: String) -> Bool {
+        (items[pid] ?? []).contains { $0.source != "library" && hostDown($0.url) }
+            || (items[pid] ?? []).contains { $0.source == "library" && $0.url.hasPrefix("https://") && hostDown($0.url) }
+    }
+
+    /// يحلّل الصور اللي ما تحللت (الأقرب للمعيار أول، وصور الجهاز قبل اللي تحتاج نت). صورتين بالمرة.
+    /// فشل التحميل (نت/حجب) ما ينحفظ كنتيجة: نرجع نحاول بعدين.
     func analyze(_ p: Performer, criterion: String, model: AppModel, limit: Int = 24) async {
         let st = settings(model)
         let prof = CriterionProfile.of(criterion)
         let fb = p.mediaFeedback, subj = subject(p)
-        let todo = (items[p.id] ?? []).filter { $0.kind == .photo && analyses[$0.id] == nil && hardReject($0, subj, fb, criterion: criterion, settings: st) == nil }
+        let todo = (items[p.id] ?? []).filter { $0.kind == .photo && analyses[$0.id] == nil && !inFlight.contains($0.id) && !hostDown($0.url)
+                && hardReject($0, subj, fb, criterion: criterion, settings: st) == nil }
             .sorted { a, b in
+                let la = a.url.hasPrefix("file:") ? 1 : 0, lb = b.url.hasPrefix("file:") ? 1 : 0
+                if la != lb { return la > lb }
                 let ra = prof.types.isDisjoint(with: a.types) ? 0 : 1, rb = prof.types.isDisjoint(with: b.types) ? 0 : 1
                 return ra != rb ? ra > rb : (a.source == "library" && b.source != "library")
             }
@@ -239,30 +268,63 @@ final class RatingMediaEngine {
         guard !todo.isEmpty else { return }
         let store = model.store
         var it = Array(todo).makeIterator()
-        await withTaskGroup(of: (String, MediaAnalysis?).self) { g in
+        await withTaskGroup(of: (String, String, MediaAnalysis?).self) { g in
             func add() -> Bool {
-                guard let m = it.next() else { return false }
-                let url = m.url
-                g.addTask {
-                    guard let img = await ImageLoader.load(url, px: 768, store: store, priority: .low) else { return (m.id, nil) }
-                    let a = await Task.detached(priority: .utility) { MediaAnalyzer.analyze(img) }.value
-                    return (m.id, a)
+                while let m = it.next() {
+                    if hostDown(m.url) || analyses[m.id] != nil || inFlight.contains(m.id) { continue }
+                    inFlight.insert(m.id)
+                    let url = m.url
+                    g.addTask {
+                        guard let img = await ImageLoader.load(url, px: 768, store: store, priority: .low) else { return (m.id, url, nil) }
+                        let a = await Task.detached(priority: .utility) { MediaAnalyzer.analyze(img) }.value
+                        return (m.id, url, a)
+                    }
+                    analyzingCount += 1
+                    return true
                 }
-                return true
+                return false
             }
             _ = add(); _ = add()
-            analyzingCount += 2
-            while let (id, a) = await g.next() {
+            while let r = await g.next() {
                 analyzingCount = max(0, analyzingCount - 1)
-                var x = a ?? MediaAnalysis(); if a == nil { x.ok = false }
-                analyses[id] = x
-                revision += 1
+                inFlight.remove(r.0)
+                let h = Self.host(r.1)
+                if let a = r.2 {
+                    analyses[r.0] = a
+                    hostFails[h] = 0
+                    revision += 1
+                } else if h != "local" {
+                    hostFails[h, default: 0] += 1
+                    if hostFails[h, default: 0] >= 3 { downUntil[h] = Date().addingTimeInterval(600); hostFails[h] = 0; revision += 1 }
+                }
                 if Task.isCancelled { break }
-                if add() { analyzingCount += 1 }
+                _ = add()
             }
         }
         analyzingCount = 0
         scheduleSave()
+    }
+
+    /// يحلّل كل صورها مرة وحدة (التحليل لكل صورة، مو لكل معيار) — عشان كل معيار يلقى صوره.
+    func analyzeAll(_ p: Performer, model: AppModel) async {
+        await analyze(p, criterion: "", model: model, limit: 150)
+    }
+
+    /// يحسب صور «مراجعة البيانات» الغلط لها (بالخلفية).
+    func refreshFlags(_ p: Performer, model: AppModel) async {
+        let lib = model.performers, odd = loadFaceOdd(model), pid = p.id
+        let bad: Set<String> = await Task.detached(priority: .utility) {
+            var s = Set<String>()
+            for i in reviewIssues(lib, faceOdd: odd) where i.performerId == pid && !i.photo.isEmpty {
+                if i.kind == .foreignPhoto || i.kind == .sharedPhoto || i.kind == .faceMismatch { s.insert(i.photo) }
+            }
+            // صورة من المصدر موجودة عند ممثلة ثانية بمكتبتك ومو عندها ⇒ غالبًا مو لها
+            let mine = Set(lib.first { $0.id == pid }?.photos ?? [])
+            for o in lib where o.id != pid { for u in o.photos where u.hasPrefix("https://") && !mine.contains(u) { s.insert(u) } }
+            return s
+        }.value
+        flagged[pid] = bad
+        revision += 1
     }
 
     // MARK: اللي انعرض (محلي: kv rt_seen)
