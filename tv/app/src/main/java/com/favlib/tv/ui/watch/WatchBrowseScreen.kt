@@ -603,8 +603,10 @@ private fun TabPicker(
 @Composable
 internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit, busy: Boolean, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(12.dp)
-    val sub = remember(e.id) {
-        val names = e.performerIds.take(2).mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() }.joinToString(" · ")
+    val sub = remember(e.id, e.performerIds) {
+        // site cards name their performers in the site pill already
+        val names = if (!e.siteName.isNullOrEmpty()) "" else
+            e.performerIds.take(2).mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() }.joinToString(" · ")
         listOf(isolate(names), e.date.take(10)).filter { it.isNotBlank() }.joinToString(" · ")
     }
     Card(
