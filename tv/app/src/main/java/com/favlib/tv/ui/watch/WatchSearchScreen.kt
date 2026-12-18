@@ -418,7 +418,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                     com.favlib.tv.sites.SiteState.BLOCKED -> "${d.name} حجب البحث — جرّب VPN التطبيق"
                     com.favlib.tv.sites.SiteState.OFFLINE -> "ما وصلت لـ${d.name} — جرّب VPN التطبيق"
                     com.favlib.tv.sites.SiteState.TIMEOUT -> "${d.name} ما رد في وقته — جرّب مرة ثانية"
-                    else -> "${d.name} رد بشي ما فهمته"
+                    else -> "${d.name} رد بشي ما فهمته (${com.favlib.tv.sites.Sites.shortWhy(e)})"
                 }
             } finally {
                 if (g == gen) {

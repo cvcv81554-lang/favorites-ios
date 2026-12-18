@@ -53,7 +53,12 @@ data class CapSignals(
     val requests: Int = 0,
     val probe: NetFail? = null,
     val safeBrowsing: Boolean = false,
+    /** What the app's own fetch read in the page's text (an age / ID wall, a block page), when the page itself didn't say. */
+    val probePage: CaptureFail? = null,
 )
+
+/** The choices on the failure screen, in the order shown (the first one gets focus). */
+enum class FailAction { CONNECT_VPN, RETRY, OTHER_SITE, VPN_SETTINGS, OPEN_PAGE, BACK }
 
 object Capture {
     /** Whole capture (load + age gate + play click + settle). */
@@ -73,14 +78,73 @@ object Capture {
     /** Short technical summary of the last failed capture (hosts and counts only) — shown small on the failure screen. */
     @Volatile var lastDiag: String = ""
 
-    /** The reason in the owner's words; [vpnOn] changes the advice for a site that can't be reached. */
-    fun message(f: CaptureFail, vpnOn: Boolean = false): String = when (f) {
-        CaptureFail.BLOCKED -> if (vpnOn) "الموقع ما فتح حتى مع الـVPN — جرّب سيرفر VPN ثاني أو بعدين"
-            else "الموقع محجوب على شبكتك — شغّل VPN التطبيق وأعيد المحاولة"
-        CaptureFail.CHALLENGE -> "الموقع طلب تحقق — افتح صفحة الموقع وكمّل التحقق"
+    /** The reason and what to do, in one line (the note chip while the next result is tried). */
+    fun message(f: CaptureFail, vpnOn: Boolean = false): String = reason(f, vpnOn) + " — " + advice(f, vpnOn)
+
+    /** The reason alone, short (the failure screen's title). */
+    fun reason(f: CaptureFail, vpnOn: Boolean = false): String = when (f) {
+        CaptureFail.BLOCKED -> if (vpnOn) "الموقع ما فتح حتى مع الـVPN" else "الموقع محجوب على شبكتك"
+        CaptureFail.CHALLENGE -> "الموقع طلب تحقق"
         CaptureFail.NO_VIDEO -> "ما لقيت فيديو في الصفحة"
         CaptureFail.PLAYER -> "الفيديو ما اشتغل بمشغّل التطبيق"
-        CaptureFail.AGE_WALL -> "الموقع يطلب توثيق العمر بالهوية في بلد سيرفر الـVPN — غيّر السيرفر لبلد ثاني"
+        CaptureFail.AGE_WALL -> "الموقع يطلب توثيق العمر بالهوية"
+    }
+
+    /** One short line of what to do. [hasConf] = VPN settings exist on the TV. */
+    fun advice(f: CaptureFail, vpnOn: Boolean = false, hasConf: Boolean = true): String = when (f) {
+        CaptureFail.BLOCKED -> when {
+            vpnOn -> "جرّب سيرفر VPN ثاني، أو جرّب بعدين"
+            !hasConf -> "ما فيه إعدادات VPN في التلفزيون — أرسلها من الجوال من «إعدادات الـVPN»"
+            else -> "شغّل VPN التطبيق وأعيد المحاولة"
+        }
+        CaptureFail.CHALLENGE -> "افتح صفحة الموقع وكمّل التحقق، بعدين ارجع وجرّب"
+        CaptureFail.NO_VIDEO -> "الصفحة فتحت بس مشغّلها ما طلّع الفيديو — جرّب مرة ثانية أو موقع ثاني"
+        CaptureFail.PLAYER -> "الرابط وصل بس ما اشتغل — جرّب مرة ثانية أو افتح صفحة الموقع"
+        CaptureFail.AGE_WALL -> "هذا قانون بلد سيرفر الـVPN — غيّر السيرفر لبلد ثاني"
+    }
+
+    /** The failure screen's buttons, the most useful first. */
+    fun failActions(f: CaptureFail, vpnOn: Boolean, vpnBusy: Boolean, canConnect: Boolean, hasOther: Boolean): List<FailAction> {
+        val net = f == CaptureFail.BLOCKED || f == CaptureFail.AGE_WALL
+        val out = ArrayList<FailAction>()
+        if (f == CaptureFail.BLOCKED && canConnect && !vpnOn && !vpnBusy) out += FailAction.CONNECT_VPN
+        if (f == CaptureFail.CHALLENGE) out += FailAction.OPEN_PAGE
+        out += FailAction.RETRY
+        if (hasOther) out += FailAction.OTHER_SITE
+        if (net) out += FailAction.VPN_SETTINGS
+        if (FailAction.OPEN_PAGE !in out) out += FailAction.OPEN_PAGE
+        out += FailAction.BACK
+        return out
+    }
+
+    fun actionLabel(a: FailAction): String = when (a) {
+        FailAction.CONNECT_VPN -> "شغّل VPN التطبيق"
+        FailAction.RETRY -> "جرّب مرة ثانية"
+        FailAction.OTHER_SITE -> "جرّب موقع ثاني"
+        FailAction.VPN_SETTINGS -> "إعدادات الـVPN"
+        FailAction.OPEN_PAGE -> "افتح صفحة الموقع"
+        FailAction.BACK -> "رجوع"
+    }
+
+    /** Diag event title: "RedTube: ما لقيت فيديو في الصفحة". */
+    fun failTitle(site: String, f: CaptureFail, vpnOn: Boolean = false): String = "$site: " + reason(f, vpnOn)
+
+    /**
+     * The diag line ("a=1 · b=2 · …") as short lines for the support box: whole key=value parts, at most [width] characters
+     * a line (a part longer than that gets a line of its own), at most [maxLines] lines (the rest joins the last one).
+     */
+    fun diagLines(diag: String, width: Int = 64, maxLines: Int = 4): List<String> {
+        val parts = diag.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+        val lines = ArrayList<String>()
+        var cur = StringBuilder()
+        for (p in parts) {
+            if (cur.isNotEmpty() && cur.length + 3 + p.length > width) { lines += cur.toString(); cur = StringBuilder() }
+            if (cur.isNotEmpty()) cur.append("  ")
+            cur.append(p)
+        }
+        if (cur.isNotEmpty()) lines += cur.toString()
+        if (lines.size <= maxLines) return lines
+        return lines.take(maxLines - 1) + lines.drop(maxLines - 1).joinToString("  ")
     }
 
     // ── why the page itself failed (WebView callbacks / the app's fetch → a reason) ──
@@ -126,6 +190,8 @@ object Capture {
         // the page's HTML never arrived (no sub-resource at all): silent drop / reset by the network, or the fetch failed too
         !s.committed && s.requests == 0 -> CaptureFail.BLOCKED
         s.probe?.unreachable == true && s.requests == 0 -> CaptureFail.BLOCKED
+        // the WebView's page said nothing, but the page the app read is an ID / age wall or a block page
+        s.probePage != null -> s.probePage
         else -> CaptureFail.NO_VIDEO
     }
 
@@ -261,7 +327,8 @@ object Capture {
         // ID / age-verification laws (UK, France, some US states …) where the VPN server is: no video without an ID check
         if (listOf("verify your age with", "age verification is required", "government-issued", "government issued id",
                 "facial age estimation", "yoti", "verifymy", "allpasstrust", "go.cam", "not available in your state",
-                "your state has", "age assurance").any { t.contains(it) }) return CaptureFail.AGE_WALL
+                "your state has", "age assurance", "elected officials", "verify your age before", "made the difficult decision",
+                "suspend access", "age verification law").any { t.contains(it) }) return CaptureFail.AGE_WALL
         return null
     }
 
@@ -318,6 +385,7 @@ object Capture {
      * other sites first (a blocked site would fail again).
      */
     fun alternatives(h: SiteHit, list: List<SiteHit>, max: Int = MAX_TRIES - 1): List<SiteHit> {
+        if (max <= 0) return emptyList()
         val floor = maxOf(0.35, h.score - 0.2)
         val ok = list.filter { it.page != h.page && it.score >= floor }.filter { o ->
             h.durSec <= 0 || o.durSec <= 0 || kotlin.math.abs(o.durSec - h.durSec).toDouble() / h.durSec < 0.35
@@ -359,10 +427,10 @@ object SitePlay {
         return seen[page]
     }
 
-    @Synchronized fun alternatives(page: String): List<SiteHit> {
+    @Synchronized fun alternatives(page: String, max: Int = Capture.MAX_TRIES - 1): List<SiteHit> {
         for (l in lists) {
             val h = l.firstOrNull { it.page == page } ?: continue
-            return Capture.alternatives(h, l)
+            return Capture.alternatives(h, l, max)
         }
         return emptyList()
     }

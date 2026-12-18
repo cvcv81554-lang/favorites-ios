@@ -2,6 +2,7 @@ package com.favlib.tv.sites
 
 import android.content.Context
 import android.util.Log
+import com.favlib.tv.diag.Diag
 import com.favlib.tv.watch.AddonClient
 import com.favlib.tv.watch.HttpText
 import com.favlib.tv.watch.fetchText
@@ -64,6 +65,12 @@ data class SiteDef(
     val media: SiteMediaKind = SiteMediaKind.GENERIC,
     /** Registrable domains of this site (mirrors, embed and player hosts) — the web player may move between them. */
     val domains: List<String> = emptyList(),
+    /**
+     * HTML only: other forms of the site's search URL ({q}, {qd}), tried in order when [search] answers 404 / an error /
+     * a page without one result link (KVS sites change theirs between themes and mirrors). The form that worked is
+     * remembered for the session.
+     */
+    val alt: List<String> = emptyList(),
 ) {
     fun browseUrl(text: String): String {
         val enc = URLEncoder.encode(text, "UTF-8")
@@ -119,7 +126,13 @@ data class SiteQuery(
 /** How one site answered (chips on the results screen, health for the home rows). */
 enum class SiteState { OK, EMPTY, BLOCKED, OFFLINE, TIMEOUT, ERROR }
 
-data class SiteResult(val state: SiteState, val count: Int = 0, val at: Long = System.currentTimeMillis()) {
+data class SiteResult(
+    val state: SiteState,
+    val count: Int = 0,
+    val at: Long = System.currentTimeMillis(),
+    /** Short reason of a failure for the chip («404», «مهلة»…), "" = none. */
+    val why: String = "",
+) {
     val failed: Boolean get() = state == SiteState.BLOCKED || state == SiteState.OFFLINE || state == SiteState.TIMEOUT || state == SiteState.ERROR
 }
 
@@ -151,7 +164,8 @@ object Sites {
             domains = listOf("hqporner.com", "mydaddy.cc", "bigcdn.cc")),
         SiteDef("porntrex", "PornTrex", SiteKind.HTML, "https://www.porntrex.com/search/{qd}/",
             link = """href="((?:https://www\.porntrex\.com)?/video/[0-9]+/[^"?#]+)"""", base = "https://www.porntrex.com",
-            performer = "https://www.porntrex.com/models/{slug}/", media = SiteMediaKind.KVS, domains = listOf("porntrex.com")),
+            performer = "https://www.porntrex.com/models/{slug}/", media = SiteMediaKind.KVS, domains = listOf("porntrex.com"),
+            alt = listOf("https://www.porntrex.com/search/?q={q}")),
         SiteDef("xvideos", "XVideos", SiteKind.HTML, "https://www.xvideos.com/?k={q}",
             link = """href="((?:https://www\.xvideos\.com)?/video\.?[a-z0-9]+/[^"?#]+)"""", base = "https://www.xvideos.com",
             media = SiteMediaKind.XVIDEOS, domains = listOf("xvideos.com", "xvideos-cdn.com")),
@@ -172,9 +186,17 @@ object Sites {
         SiteDef("tnaflix", "TNAFlix", SiteKind.HTML, "https://www.tnaflix.com/search?what={q}",
             link = """href="((?:https://www\.tnaflix\.com)?/[a-z0-9-]+/[a-z0-9-]+/video[0-9]+)"""", base = "https://www.tnaflix.com",
             domains = listOf("tnaflix.com")),
+        // KVS: the search form differs between themes / mirrors, so every known form is tried (see [SiteDef.alt]); video
+        // links may be /video/, /videos/ or /v/, on the site or a mirror it redirects to ([parseHtml] keeps the site's own)
         SiteDef("pornhat", "PornHat", SiteKind.HTML, "https://www.pornhat.com/search/{qd}/",
-            link = """href="((?:https://www\.pornhat\.com)?/video/[^"?#]+)"""", base = "https://www.pornhat.com",
-            media = SiteMediaKind.KVS, domains = listOf("pornhat.com")),
+            link = KVS_LINK, base = "https://www.pornhat.com",
+            media = SiteMediaKind.KVS, domains = listOf("pornhat.com"),
+            alt = listOf(
+                "https://www.pornhat.com/search/?q={q}",
+                "https://www.pornhat.com/search/{q}/",
+                "https://www.pornhat.com/search/{qd}/?mode=async&function=get_block&block_id=list_videos_videos_list_search_result&q={q}&from_videos=1",
+                "https://www.pornhat.com/?q={q}&from_videos=1",
+            )),
     )
 
     /** Light set used for the watch-home performer rows (official APIs + the big sites), to keep the TV fast. */
@@ -183,6 +205,33 @@ object Sites {
     fun byHost(host: String): SiteDef? {
         val d = baseDomain(host)
         return all.firstOrNull { s -> s.domains.any { it == d } || baseDomain(s.base.substringAfter("://")) == d }
+            ?: mirrors[d]?.let { id -> all.firstOrNull { it.id == id } }
+    }
+
+    /** KVS video links: /video/, /videos/ or /v/ + a numeric id (and slug) or a dashed slug, on any host ([parseHtml] filters). */
+    internal const val KVS_LINK =
+        """href="((?:https?://[^/"]+)?/(?:videos?|v)/(?:[0-9]{2,}(?:/[^"?#/]+)?|[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+)/?)""""
+
+    /** Listing pages a broad link pattern also matches (/videos/most-popular/): never a video. */
+    private val LISTING = setOf("most-popular", "top-rated", "most-viewed", "most-commented", "most-favourited", "most-favorited",
+        "being-watched", "latest-updates", "new-videos", "longest-videos", "random-videos", "hd-videos", "top-videos")
+
+    /**
+     * Mirror domains learned this session: a site's own search request was redirected there by its server (not a filter
+     * page, and the name carries the site's brand, e.g. pornhat.com → pornhat.one). At most 20, memory only.
+     */
+    private val mirrors = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    internal fun noteMirror(def: SiteDef, finalUrl: String): Boolean {
+        val h = Capture.host(finalUrl)
+        if (h.isEmpty() || Capture.looksLikeBlockHost(h)) return false
+        val d = baseDomain(h)
+        val own = baseDomain(Capture.host(def.base))
+        if (d == own || d in def.domains || mirrors[d] == def.id) return false
+        val brand = own.substringBefore('.')
+        if (brand.length < 4 || !d.startsWith(brand) || mirrors.size >= 20) return false
+        mirrors[d] = def.id
+        return true
     }
 
     // ── enabled sites, player choice, health (local prefs) ───────────────────────
@@ -230,6 +279,70 @@ object Sites {
 
     private fun note(id: String, r: SiteResult) { _health.value = _health.value + (id to r) }
 
+    /** The last answer noted for a site (with its short reason). */
+    fun lastResult(id: String): SiteResult? = _health.value[id]
+
+    // ── why a search failed (diag «الأداء والأعطال» + the chip) ─────────────────
+
+    /** What the last search request of each site got: "code=200 final=host/path bytes=… links=0 …" (no query string). */
+    private val lastInfo = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Sites whose last search read pages but found no result link in any of them (a layout we can't read). */
+    private val unreadable = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** One search diag per site per 10 minutes. */
+    private val diagGate = RateGate(10 * 60_000L)
+
+    /** Short reason for the chip: «404», «مهلة», «تحقق»… */
+    fun shortWhy(e: Throwable): String {
+        val m = e.message.orEmpty()
+        Regex("""HTTP (\d{3})""").find(m)?.let { return it.groupValues[1] }
+        return when {
+            e is SiteBlocked -> if (m.contains("challenge")) "تحقق" else "حجب"
+            e is UnknownHostException -> "DNS"
+            e is ConnectException -> "اتصال"
+            e is SSLException -> "شهادة"
+            e is SocketTimeoutException -> "مهلة"
+            m.contains("Invalid video response") -> "رد غريب"
+            m.contains("bad url") -> "رابط"
+            e is IOException -> "شبكة"
+            else -> "قراءة"
+        }
+    }
+
+    /** Short state on a site's chip: «12», «ما لقى», «تعذّر · 404»… */
+    fun stateLabel(r: SiteResult): String {
+        val base = when (r.state) {
+            SiteState.OK -> return r.count.toString()
+            SiteState.EMPTY -> return "ما لقى"
+            SiteState.BLOCKED -> "حاجب البحث"
+            SiteState.OFFLINE -> "ما يفتح"
+            SiteState.TIMEOUT -> return "تأخّر"
+            SiteState.ERROR -> "تعذّر"
+        }
+        return if (r.why.isEmpty()) base else "$base · ${r.why}"
+    }
+
+    /** The diag title's reason, in the owner's words. */
+    internal fun searchReason(state: SiteState, why: String): String = when (state) {
+        SiteState.BLOCKED -> "الموقع حاجب البحث" + if (why.isNotEmpty()) " ($why)" else ""
+        SiteState.OFFLINE -> "ما وصلت للموقع" + if (why.isNotEmpty()) " ($why)" else ""
+        SiteState.TIMEOUT -> "الموقع ما رد في وقته"
+        SiteState.ERROR -> "رد بخطأ" + if (why.isNotEmpty()) " $why" else ""
+        SiteState.EMPTY -> "فتحت الصفحة بس ما قريت منها نتايج"
+        SiteState.OK -> "تمام"
+    }
+
+    /** "host/path" of a URL without its query string or fragment (safe for logs). */
+    internal fun hostPath(url: String): String {
+        val h = Capture.host(url)
+        val path = url.substringAfter("://", "").substringAfter('/', "").substringBefore('?').substringBefore('#')
+        return (h + "/" + path).trimEnd('/').take(90)
+    }
+
+    private fun logSearch(def: SiteDef, state: SiteState, why: String) {
+        if (!diagGate.allow(def.id, System.currentTimeMillis())) return
+        Diag.event("search", "${def.name}: " + searchReason(state, why), lastInfo[def.id].orEmpty())
+    }
+
     /** True when the site failed in the last 15 minutes (the home rows don't ask it again). */
     fun recentlyFailed(id: String): Boolean {
         val r = _health.value[id] ?: return false
@@ -275,15 +388,25 @@ object Sites {
 
     /** Like [get], but also returns the final URL after redirects. */
     internal suspend fun getFinal(url: String, referer: String? = null, accept: String? = null, maxBytes: Long = 4L * 1024 * 1024): HttpText {
+        val res = fetchRaw(url, referer, accept, maxBytes)
+        checkCode(res)
+        if (res.code !in 200..299) throw IOException("HTTP ${res.code}")
+        return res
+    }
+
+    /** The request as it came back (any HTTP code); only network errors are thrown. */
+    internal suspend fun fetchRaw(url: String, referer: String? = null, accept: String? = null, maxBytes: Long = 4L * 1024 * 1024): HttpText {
         val b = try { Request.Builder().url(url) } catch (e: IllegalArgumentException) { throw IOException("bad url") }
         b.header("User-Agent", DESKTOP_UA).header("Accept-Language", "en-US,en;q=0.8")
         if (referer != null) b.header("Referer", referer)
         if (accept != null) b.header("Accept", accept)
-        val res = fetchText(http, b.build(), maxBytes)
+        return fetchText(http, b.build(), maxBytes)
+    }
+
+    /** Throws [SiteBlocked] for a refusal (403/429/451/503, a bot check answered with 200). */
+    internal fun checkCode(res: HttpText) {
         if (res.code == 403 || res.code == 429 || res.code == 451 || res.code == 503) throw SiteBlocked("HTTP ${res.code}")
-        if (res.code !in 200..299) throw IOException("HTTP ${res.code}")
-        if (looksBlocked(res.body)) throw SiteBlocked("challenge")
-        return res
+        if (res.code in 200..299 && looksBlocked(res.body)) throw SiteBlocked("challenge")
     }
 
     /** Bot checks / captchas answered with 200. */
@@ -314,7 +437,8 @@ object Sites {
         defs.map { def ->
             async(Dispatchers.IO) {
                 val (hits, state) = guarded(def, if (deep) 30_000 else 18_000) { searchSite(def, q, variants, deep) }
-                withContext(Dispatchers.Main) { onSite(def.id, SiteResult(state ?: SiteState.EMPTY, hits.size)) }
+                val r = lastResult(def.id)?.takeIf { it.state == (state ?: SiteState.EMPTY) && it.count == hits.size }
+                withContext(Dispatchers.Main) { onSite(def.id, r ?: SiteResult(state ?: SiteState.EMPTY, hits.size)) }
                 hits.take(if (deep) 200 else 60)
             }
         }.awaitAll().flatten()
@@ -336,18 +460,23 @@ object Sites {
     ): Pair<List<SiteHit>, SiteState?> = searchSlots.withPermit {
         if (skipFailed && recentlyFailed(def.id)) return@withPermit emptyList<SiteHit>() to null
         var failure: SiteState? = null
+        var why = ""
+        unreadable.remove(def.id)
         val found = withTimeoutOrNull(timeoutMs) {
             try { block() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 failure = classify(e)
-                Log.w(TAG, "search failed site=${def.id} cause=${e.javaClass.simpleName}")
+                why = shortWhy(e)
+                Log.w(TAG, "search failed site=${def.id} cause=${e.javaClass.simpleName} why=$why")
                 emptyList()
             }
-        } ?: run { failure = SiteState.TIMEOUT; emptyList() }
+        } ?: run { failure = SiteState.TIMEOUT; why = "مهلة"; emptyList() }
         val hits = found.filterNot { Match.isExcluded(it.title) }.distinctBy { it.page }
         val state = failure ?: if (hits.isEmpty()) SiteState.EMPTY else SiteState.OK
-        note(def.id, SiteResult(state, hits.size))
+        note(def.id, SiteResult(state, hits.size, why = why))
+        if (failure != null) logSearch(def, state, why)
+        else if (hits.isEmpty() && def.id in unreadable) logSearch(def, SiteState.EMPTY, "")
         hits to state
     }
 
@@ -405,7 +534,7 @@ object Sites {
         val res = try { getFinal(def.performer.replace("{slug}", slug)) }
         catch (e: SiteBlocked) { throw e }
         catch (e: IOException) { if (classify(e) == SiteState.OFFLINE || e is SocketTimeoutException) throw e else return emptyList() }
-        val hits = parsePage(def, res.body)
+        val hits = parsePage(def, res.body, res.url)
         return if (isHerPage(res.url, res.body, name)) hits.map { it.copy(names = (it.names + name).distinct()) } else hits
     }
 
@@ -451,15 +580,26 @@ object Sites {
      */
     suspend fun searchLimited(def: SiteDef, text: String, page: Int = 1, timeoutMs: Long = 20_000): List<SiteHit> =
         searchSlots.withPermit {
-            withTimeoutOrNull(timeoutMs) { search(def, text, page) } ?: throw SocketTimeoutException("site search timeout")
+            try {
+                withTimeoutOrNull(timeoutMs) { search(def, text, page) } ?: throw SocketTimeoutException("site search timeout")
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                logSearch(def, classify(e), shortWhy(e))
+                throw e
+            }
         }
 
     /** Free search by text (used when the query box is edited). */
     suspend fun search(def: SiteDef, text: String, page: Int = 1): List<SiteHit> {
-        val enc = URLEncoder.encode(text, "UTF-8")
-        val dashed = Match.words(text).joinToString("-").ifEmpty { enc }
-        val url = def.search.replace("{q}", enc).replace("{qd}", URLEncoder.encode(dashed, "UTF-8")).replace("{p}", page.toString())
-        val body = get(url, accept = if (def.official) "application/json" else null)
+        if (def.kind == SiteKind.HTML) return searchHtml(def, text, page)
+        val url = fill(def.search, text, page)
+        val res = try { fetchRaw(url, accept = if (def.official) "application/json" else null) } catch (e: IOException) {
+            lastInfo[def.id] = "final=${hostPath(url)} net=${e.javaClass.simpleName}"
+            throw e
+        }
+        lastInfo[def.id] = "code=${res.code} final=${hostPath(res.url.ifEmpty { url })} bytes=${res.body.length}"
+        checkCode(res)
+        if (res.code !in 200..299) throw IOException("HTTP ${res.code}")
+        val body = res.body
         if (def.official && json(body).obj()?.get("videos") == null) {
             // the APIs answer "no videos" with an error object; anything else is not the API
             if (body.contains("\"code\"") || body.contains("No Videos", ignoreCase = true) || body.contains("\"count\"")) return emptyList()
@@ -469,13 +609,79 @@ object Sites {
             SiteKind.EPORNER_API -> parseEporner(def, body)
             SiteKind.PORNHUB_API -> parsePornhub(def, body)
             SiteKind.REDTUBE_API -> parseRedtube(def, body)
-            SiteKind.HTML -> parsePage(def, body)
+            SiteKind.HTML -> parsePage(def, body, res.url)
         }
     }
 
-    /** An HTML page of the site (search, performer page). */
-    internal fun parsePage(def: SiteDef, body: String): List<SiteHit> =
-        if (def.id == "xhamster") parseXhamster(def, body).ifEmpty { parseHtml(def, body) } else parseHtml(def, body)
+    internal fun fill(template: String, text: String, page: Int): String {
+        val enc = URLEncoder.encode(text, "UTF-8")
+        val dashed = Match.words(text).joinToString("-").ifEmpty { enc }
+        return template.replace("{q}", enc).replace("{qd}", URLEncoder.encode(dashed, "UTF-8")).replace("{p}", page.toString())
+    }
+
+    /** The search URL forms of an HTML site in the order they are tried: the one that worked last first. */
+    internal fun searchForms(def: SiteDef, page: Int, working: String? = workingForm[def.id]): List<String> {
+        val forms = (listOf(def.search) + def.alt).filter { page == 1 || it.contains("{p}") }
+        return if (working != null && working in forms) listOf(working) + (forms - working) else forms
+    }
+
+    private val exploreGate = RateGate(30 * 60_000L)
+
+    /** The form of each site's search URL that last gave results (session only). */
+    private val workingForm = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * An HTML site's search: its URL forms in turn ([searchForms]) — the next one when a form answers 404 / 5xx or a page
+     * without a result link. Once a form worked, the others are only tried on an error. Refusals, network errors and
+     * timeouts end it at once (another form won't do better). What each form got goes to [lastInfo].
+     */
+    private suspend fun searchHtml(def: SiteDef, text: String, page: Int): List<SiteHit> {
+        val forms = searchForms(def, page)
+        val known = workingForm[def.id] != null
+        val notes = ArrayList<String>()
+        var firstErr: IOException? = null
+        var readPages = 0
+        try {
+            for ((i, form) in forms.withIndex()) {
+                val url = fill(form, text, page)
+                val tag = if (forms.size > 1) "v${(listOf(def.search) + def.alt).indexOf(form) + 1} " else ""
+                val res = try { fetchRaw(url) } catch (e: IOException) {
+                    notes += tag + "final=${hostPath(url)} net=${e.javaClass.simpleName}"
+                    throw e
+                }
+                val at = res.url.ifEmpty { url }
+                val info = StringBuilder(tag).append("code=").append(res.code).append(" final=").append(hostPath(at))
+                    .append(" bytes=").append(res.body.length)
+                try { checkCode(res) } catch (e: SiteBlocked) { notes += info.append(" blocked").toString(); throw e }
+                if (res.code !in 200..299) {
+                    notes += info.toString()
+                    if (firstErr == null) firstErr = IOException("HTTP ${res.code}")
+                    continue
+                }
+                if (noteMirror(def, at)) info.append(" mirror")
+                val hits = parsePage(def, res.body, at)
+                readPages++
+                notes += info.append(" links=").append(hits.size).toString()
+                if (hits.isNotEmpty()) {
+                    if (i > 0 || !known) workingForm[def.id] = form
+                    return hits
+                }
+                // a real «no results» page and a layout we can't read look the same: ask the next forms — unless one worked
+                // before, or they were all asked in the last 30 minutes (an empty search then costs one request)
+                if (known || i == 0 && !exploreGate.allow(def.id, System.currentTimeMillis())) break
+            }
+        } finally {
+            lastInfo[def.id] = notes.joinToString(" | ")
+        }
+        if (readPages == 0) firstErr?.let { throw it }
+        if (readPages > 0 && notes.any { it.contains("links=0") && (Regex("""bytes=(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() ?: 0) > 40_000 })
+            unreadable.add(def.id)
+        return emptyList()
+    }
+
+    /** An HTML page of the site (search, performer page); [at] = the URL it was read from (relative links, mirrors). */
+    internal fun parsePage(def: SiteDef, body: String, at: String = ""): List<SiteHit> =
+        if (def.id == "xhamster") parseXhamster(def, body).ifEmpty { parseHtml(def, body, at) } else parseHtml(def, body, at)
 
     // ── parsers (lenient: field names checked against the documented APIs, unknown fields ignored) ──
 
@@ -567,9 +773,19 @@ object Sites {
      * Video links matched by the site's URL pattern. Each result's details are read only from the markup between
      * the previous link and the next one, so a title or thumbnail never leaks from the neighbouring video.
      */
-    internal fun parseHtml(def: SiteDef, body: String): List<SiteHit> {
+    internal fun parseHtml(def: SiteDef, body: String, at: String = ""): List<SiteHit> {
         val rx = linkRx.getOrPut(def.id + "|" + def.link) { Regex(def.link) }
-        val all = rx.findAll(body).toList()
+        // relative links belong to the page they were read on (a mirror the search was redirected to)
+        val origin = Capture.host(at).takeIf { it.isNotEmpty() && byHost(it)?.id == def.id }?.let { "https://$it" } ?: def.base
+        val brand = baseDomain(Capture.host(def.base)).substringBefore('.')
+        val all = rx.findAll(body).filter { m ->
+            val u = m.groupValues[1]
+            if (u.trimEnd('/').substringAfterLast('/') in LISTING) return@filter false
+            if (!u.startsWith("http")) return@filter true
+            // an absolute link: only the site's own domains / mirrors (never an ad or a partner site's video)
+            val d = baseDomain(Capture.host(u))
+            d in def.domains || (brand.length >= 4 && d.startsWith(brand)) || byHost(Capture.host(u))?.id == def.id
+        }.toList()
         // first occurrence of every distinct link marks where its block starts
         val starts = ArrayList<MatchResult>()
         val seen = HashSet<String>()
@@ -577,7 +793,7 @@ object Sites {
         val out = ArrayList<SiteHit>()
         for ((i, m) in starts.withIndex()) {
             val path = m.groupValues[1]
-            val url = if (path.startsWith("http")) path else def.base + path
+            val url = if (path.startsWith("http")) path else origin + path
             val prevEnd = if (i > 0) starts[i - 1].range.last + 1 else 0
             val nextStart = if (i + 1 < starts.size) starts[i + 1].range.first else body.length
             // the block runs from this link to the next video's link; a little markup before it is used for the
@@ -763,5 +979,16 @@ object Match {
         score >= 0.6 -> "تطابق قوي"
         score >= 0.35 -> "ممكن يكون هو"
         else -> ""
+    }
+}
+
+/** At most one event per key per [windowMs] (pure; thread-safe). */
+class RateGate(private val windowMs: Long) {
+    private val last = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun allow(key: String, now: Long): Boolean {
+        val prev = last[key]
+        if (prev != null && now - prev < windowMs) return false
+        last[key] = now
+        return true
     }
 }

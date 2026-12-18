@@ -27,6 +27,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
+import com.favlib.tv.sites.FailAction
+import com.favlib.tv.ui.components.InfoChip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
@@ -96,7 +119,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     remember { Sites.init(ctx); true }
     // the picked result, then up to two more of the same work (other sites first)
-    val tries = remember(page) { listOf(page to title) + SitePlay.alternatives(page).map { it.page to it.title } }
+    var tries by remember(page) { mutableStateOf(listOf(page to title) + SitePlay.alternatives(page).map { it.page to it.title }) }
     val inApp = remember(page) { Sites.preferNative && !Capture.isBrowsePage(page) }
     var idx by remember(page) { mutableIntStateOf(0) }
     var round by remember(page) { mutableIntStateOf(0) }
@@ -132,7 +155,18 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
         }
     }
 
+    /** Every failed try goes to «الأداء والأعطال» with its diag line. */
+    fun logFail(f: CaptureFail) {
+        val host = siteHost(cur.first)
+        if (f == CaptureFail.PLAYER) Capture.lastDiag = "host=$host · vpn=${HeadlessCapture.vpnText()} · player=failed · " +
+            "from=${if (fromQuick) "fetch" else "page"}"
+        val name = Sites.byHost(host)?.name ?: host
+        com.favlib.tv.diag.Diag.event("site", Capture.failTitle(name, f, AppVpn.state.value == AppVpn.State.On),
+            Capture.lastDiag.ifEmpty { "host=$host · vpn=${HeadlessCapture.vpnText()}" })
+    }
+
     fun next(f: CaptureFail) {
+        logFail(f)
         if (idx + 1 < tries.size) {
             idx++
             Log.i("FavSites", "try next n=${idx + 1} host=${siteHost(tries[idx].first)} after=$f")
@@ -170,9 +204,22 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                 if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
             } else LaunchedEffect(Unit) { next(CaptureFail.NO_VIDEO) }
         }
-        SiteMode.Failed -> FailedStage(nav, cur.first, fail, tries.size,
-            onRetry = { idx = 0; skipQuick = false; queue = emptyList(); note = ""; round++; mode = SiteMode.Resolving },
-            onOpenPage = { mode = SiteMode.Web })
+        SiteMode.Failed -> {
+            // more results of the same work that weren't tried yet («جرّب موقع ثاني»)
+            val more = remember(tries) {
+                val tried = tries.map { it.first }.toSet()
+                SitePlay.alternatives(page, max = 8).filter { it.page !in tried }.map { it.page to it.title }
+            }
+            FailedStage(nav, cur.first, fail, tries.size, hasOther = more.isNotEmpty(),
+                onRetry = { idx = 0; skipQuick = false; queue = emptyList(); note = ""; round++; mode = SiteMode.Resolving },
+                onOther = {
+                    more.firstOrNull()?.let { nx ->
+                        tries = tries + nx; idx = tries.size - 1
+                        skipQuick = false; queue = emptyList(); note = ""; round++; mode = SiteMode.Resolving
+                    }
+                },
+                onOpenPage = { mode = SiteMode.Web })
+        }
         SiteMode.Web -> WebPage(nav, cur.first, cur.second, "") { m -> queue = listOf(m); fromQuick = false; note = ""; mode = SiteMode.Native }
     }
 }
@@ -189,7 +236,8 @@ private fun NoteChip(text: String, modifier: Modifier = Modifier) {
  * Finds the video link: the per-site extractor (the app's own fetch, no WebView) first; the invisible capture WebView
  * only opens when the extractor hasn't answered in [Capture.QUICK_MS] (then both race), found nothing, or was refused.
  * A site the extractor can't reach at all (DNS / connect / TLS / reset / sent off-site) fails at once as «محجوب» —
- * the WebView would take the same route. Full-screen «أجهّز الفيديو…» cover with progress and a way out.
+ * the WebView would take the same route. An embed that loads but shows no video is followed by the video's full page
+ * once ([Extract.capturePages]). Full-screen cover: the site, the work, three steps, the time, and a way out.
  */
 @Composable
 private fun CaptureStage(
@@ -202,12 +250,20 @@ private fun CaptureStage(
     val holder = remember { arrayOfNulls<HeadlessCapture>(1) }
     DisposableEffect(Unit) { onDispose { holder[0]?.destroy(); holder[0] = null } }
     var progress by remember { mutableStateOf("أقرأ صفحة الفيديو…") }
+    var stage by remember { mutableIntStateOf(0) }
     var secs by remember { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
     BackHandler { onCancel() }
     LaunchedEffect(Unit) {
+        Capture.lastDiag = ""      // never show the previous try's details
         val t0 = System.currentTimeMillis()
-        val ticker = launch { while (true) { delay(500); cap?.let { progress = it.progress }; secs = ((System.currentTimeMillis() - t0) / 1000).toInt() } }
+        val ticker = launch {
+            while (true) {
+                delay(500)
+                cap?.let { progress = it.progress; stage = it.stage }
+                secs = ((System.currentTimeMillis() - t0) / 1000).toInt()
+            }
+        }
         try {
             coroutineScope {
                 val q = if (quick && Extract.supports(page)) async { Extract.quick(page) } else null
@@ -225,39 +281,52 @@ private fun CaptureStage(
                         onFail(CaptureFail.BLOCKED); return@coroutineScope
                     }
                 }
-                // WebView can fail to start (its package updating / missing): a reason, not a crash
-                val c = try { HeadlessCapture(ctx, page) } catch (e: Exception) {
-                    Log.w("FavSites", "capture webview failed cause=${e.javaClass.simpleName}")
-                    Capture.lastDiag = "host=${siteHost(page)} · vpn=${HeadlessCapture.vpnText()} · net=${qr?.diag ?: "-"} · webview=${e.javaClass.simpleName}"
-                    q?.cancel(); onFail(CaptureFail.NO_VIDEO); return@coroutineScope
-                }
-                holder[0] = c; cap = c
-                qr?.let { c.hint(it) }
-                val capJob = async {
-                    try { c.run() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                        Log.w("FavSites", "capture error cause=${e.javaClass.simpleName}")
-                        CaptureResult(emptyList(), CaptureFail.NO_VIDEO)
+                var lastFail = CaptureFail.NO_VIDEO
+                val pages = Extract.capturePages(page)
+                for ((pi, p) in pages.withIndex()) {
+                    if (pi > 0) {
+                        holder[0]?.destroy(); holder[0] = null; cap = null
+                        progress = "أجرّب صفحة الفيديو الكاملة…"; stage = 0
+                        Log.i("FavSites", "capture next page host=${siteHost(p)}")
                     }
-                }
-                if (q != null && qr == null) {
-                    // the extractor may still answer while the page loads: whichever gives a link first
-                    val first: Any = select { q.onAwait { it }; capJob.onAwait { it } }
-                    if (first is Extract.Quick) {
-                        val m = first.media
-                        if (m != null) {
-                            Log.i("FavSites", "extractor ok host=${siteHost(page)} ms=${first.ms} (raced)")
-                            capJob.cancel(); onDone(listOf(m), true); return@coroutineScope
+                    // WebView can fail to start (its package updating / missing): a reason, not a crash
+                    val c = try { HeadlessCapture(ctx, p) } catch (e: Exception) {
+                        Log.w("FavSites", "capture webview failed cause=${e.javaClass.simpleName}")
+                        Capture.lastDiag = "host=${siteHost(page)} · vpn=${HeadlessCapture.vpnText()} · net=${qr?.diag ?: "-"} · webview=${e.javaClass.simpleName}"
+                        q?.cancel(); onFail(CaptureFail.NO_VIDEO); return@coroutineScope
+                    }
+                    holder[0] = c; cap = c
+                    qr?.let { c.hint(it) }
+                    val capJob = async {
+                        try { c.run() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                            Log.w("FavSites", "capture error cause=${e.javaClass.simpleName}")
+                            CaptureResult(emptyList(), CaptureFail.NO_VIDEO)
                         }
-                        c.hint(first)
                     }
+                    if (q != null && qr == null) {
+                        // the extractor may still answer while the page loads: whichever gives a link first
+                        val first: Any = select { q.onAwait { it }; capJob.onAwait { it } }
+                        if (first is Extract.Quick) {
+                            qr = first
+                            val m = first.media
+                            if (m != null) {
+                                Log.i("FavSites", "extractor ok host=${siteHost(page)} ms=${first.ms} (raced)")
+                                capJob.cancel(); onDone(listOf(m), true); return@coroutineScope
+                            }
+                            c.hint(first)
+                        }
+                    }
+                    val r = capJob.await()
+                    if (r.media.isNotEmpty()) { q?.cancel(); onDone(r.media, false); return@coroutineScope }
+                    lastFail = r.fail ?: CaptureFail.NO_VIDEO
+                    // blocked / challenge / ID wall: the other page of the same site would say the same
+                    if (lastFail != CaptureFail.NO_VIDEO) break
                 }
-                val r = capJob.await()
-                if (r.media.isNotEmpty()) { q?.cancel(); onDone(r.media, false); return@coroutineScope }
                 // the page gave nothing: a late extractor answer still counts
                 val late = q?.let { withTimeoutOrNull(3_000) { it.await() } }?.media
                 if (late != null) { onDone(listOf(late), true); return@coroutineScope }
                 q?.cancel()
-                onFail(r.fail ?: CaptureFail.NO_VIDEO)
+                onFail(lastFail)
             }
         } finally { ticker.cancel() }
     }
@@ -273,31 +342,69 @@ private fun CaptureStage(
             }
         }
         // opaque cover: the page is never seen or heard (its videos are muted)
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("أجهّز الفيديو من ${siteHost(page)}…", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(progress + (if (secs >= 3) "  ·  $secs ث" else "") + (if (step.isNotEmpty()) "  ·  $step" else ""),
-                    style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
-                Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxSize().background(Fav.bg), contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = 640.dp).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Language, null, tint = Fav.gold, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(siteName(page), style = MaterialTheme.typography.labelLarge, color = Fav.gold)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(title.ifBlank { "أجهّز الفيديو" }, style = MaterialTheme.typography.headlineSmall, color = Fav.text,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(26.dp))
+                Steps(listOf("أفتح الصفحة", "أدوّر على الفيديو", "أجهّزه للمشغّل"), stage)
+                Spacer(Modifier.height(16.dp))
+                Text(progress + (if (secs >= 3) "  ·  $secs ث" else ""), style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                if (step.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    InfoChip(step)
+                }
+                Spacer(Modifier.height(24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FavButton("إلغاء", onCancel, Modifier.focusRequester(focus))
                     FavButton("افتح صفحة الموقع", onOpenPage, icon = Icons.Filled.Language)
                 }
-                Text("رجوع للإلغاء", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
             }
         }
         if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
     }
 }
 
+/** Three steps with dots: done and current in gold, the rest dimmed. */
+@Composable
+private fun Steps(labels: List<String>, current: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        labels.forEachIndexed { i, label ->
+            if (i > 0) Box(Modifier.width(34.dp).height(2.dp).background(if (i <= current) Fav.gold.copy(alpha = 0.7f) else Fav.line))
+            val done = i < current
+            val now = i == current
+            Box(
+                Modifier.size(12.dp)
+                    .background(if (done || now) Fav.gold else Color.Transparent, CircleShape)
+                    .border(2.dp, if (done || now) Fav.gold else Fav.muted.copy(alpha = 0.5f), CircleShape),
+            )
+            Text(label, style = MaterialTheme.typography.labelLarge,
+                color = when { now -> Fav.text; done -> Fav.gold; else -> Fav.muted.copy(alpha = 0.7f) })
+        }
+    }
+}
+
+/** The site's name for a page («RedTube»), or its host. */
+private fun siteName(page: String): String = siteHost(page).let { h -> Sites.byHost(h)?.name ?: h }
+
 /**
- * Nothing played: the reason in plain words, and the choices (the site's page only when picked here).
+ * Nothing played: an icon, the reason in one line, what to do in one line, the choices (the most useful first and
+ * focused; the site's page only when picked here), and a small «تفاصيل للدعم» box with the technical line, wrapped and
+ * left-to-right, readable in a photo. The failure is already in «الأداء والأعطال».
  * A blocked site: «شغّل VPN التطبيق» connects right here (when Android already allowed the VPN), and the moment the VPN
  * is up — here or from the VPN screen — it tries again by itself.
  */
 @Composable
-private fun FailedStage(nav: AppNav, page: String, fail: CaptureFail, tried: Int, onRetry: () -> Unit, onOpenPage: () -> Unit) {
+private fun FailedStage(
+    nav: AppNav, page: String, fail: CaptureFail, tried: Int, hasOther: Boolean,
+    onRetry: () -> Unit, onOther: () -> Unit, onOpenPage: () -> Unit,
+) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val focus = remember { FocusRequester() }
     val vpn by AppVpn.state.collectAsState()
@@ -306,33 +413,118 @@ private fun FailedStage(nav: AppNav, page: String, fail: CaptureFail, tried: Int
     val canConnect = remember(hasConf) { hasConf && runCatching { AppVpn.consentIntent(ctx) == null }.getOrDefault(false) }
     val scope = rememberCoroutineScope()
     val netFail = fail == CaptureFail.BLOCKED || fail == CaptureFail.AGE_WALL
+    val vpnOn = vpn == AppVpn.State.On
+    val diag = remember { Capture.lastDiag }
     BackHandler { nav.back() }
-    LaunchedEffect(Unit) { delay(120); focus.tryFocus() }
+    LaunchedEffect(Unit) { delay(150); focus.tryFocus() }
     LaunchedEffect(vpn) {
         if (netFail && vpn == AppVpn.State.On && vpnAtFail != AppVpn.State.On) { delay(1_200); onRetry() }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(Capture.message(fail, vpn == AppVpn.State.On), style = MaterialTheme.typography.titleLarge, color = Color.White)
-            when {
-                netFail && vpn == AppVpn.State.Connecting -> Text("يتصل الـVPN… أول ما يتصل أعيد المحاولة لحالي",
-                    style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
-                netFail && vpn == AppVpn.State.Error -> Text(AppVpn.message.value.ifBlank { "الـVPN ما اتصل" },
-                    style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
-                fail == CaptureFail.BLOCKED && vpn != AppVpn.State.On && !hasConf -> Text("ما فيه إعدادات VPN في التلفزيون للحين — افتح «إعدادات الـVPN» وأرسلها من الجوال",
-                    style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.75f))
+    val actions = Capture.failActions(fail, vpnOn, vpn == AppVpn.State.Connecting, canConnect, hasOther)
+    fun act(a: FailAction) = when (a) {
+        FailAction.CONNECT_VPN -> { scope.launch { AppVpn.connect(ctx) }; Unit }
+        FailAction.RETRY -> onRetry()
+        FailAction.OTHER_SITE -> onOther()
+        FailAction.VPN_SETTINGS -> nav.vpn()
+        FailAction.OPEN_PAGE -> onOpenPage()
+        FailAction.BACK -> nav.back()
+    }
+    fun icon(a: FailAction) = when (a) {
+        FailAction.CONNECT_VPN -> Icons.Filled.VpnKey
+        FailAction.RETRY -> Icons.Filled.Refresh
+        FailAction.OTHER_SITE -> Icons.Filled.SkipNext
+        FailAction.VPN_SETTINGS -> Icons.Filled.Settings
+        FailAction.OPEN_PAGE -> Icons.Filled.Language
+        FailAction.BACK -> null
+    }
+    @Composable
+    fun ActionRow(list: List<FailAction>, focusFirst: Boolean) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            list.forEachIndexed { i, a ->
+                FavButton(Capture.actionLabel(a), { act(a) }, if (focusFirst && i == 0) Modifier.focusRequester(focus) else Modifier,
+                    icon = icon(a), primary = focusFirst && i == 0)
             }
-            if (Capture.lastDiag.isNotEmpty()) Text("تفاصيل (صوّرها وأرسلها): " + Capture.lastDiag, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
-            Text(siteHost(page) + if (tried > 1) "  ·  جرّبت $tried نتايج من مواقع مختلفة" else "",
-                style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
+        }
+    }
+    val vpnLine = when {
+        netFail && vpn == AppVpn.State.Connecting -> "يتصل الـVPN… أول ما يتصل أعيد المحاولة لحالي"
+        netFail && vpn == AppVpn.State.Error -> AppVpn.message.value.ifBlank { "الـVPN ما اتصل" }
+        else -> ""
+    }
+    Box(Modifier.fillMaxSize().background(Fav.bg), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 820.dp).fillMaxWidth(0.86f)
+                .background(Fav.surface, RoundedCornerShape(20.dp)).border(1.dp, Fav.line, RoundedCornerShape(20.dp))
+                .padding(horizontal = 32.dp, vertical = 28.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(60.dp).background(Fav.gold.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(failIcon(fail), null, tint = Fav.gold, modifier = Modifier.size(32.dp))
+                }
+                Spacer(Modifier.width(20.dp))
+                Column {
+                    Text(Capture.reason(fail, vpnOn), style = MaterialTheme.typography.headlineSmall, color = Fav.text)
+                    Spacer(Modifier.height(4.dp))
+                    Text(Capture.advice(fail, vpnOn, hasConf), style = MaterialTheme.typography.bodyLarge, color = Fav.muted, maxLines = 2)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfoChip(siteName(page), icon = Icons.Filled.Language)
+                if (tried > 1) InfoChip("جرّبت $tried نتايج")
+                InfoChip(if (vpnOn) "VPN شغّال" else "VPN طافي", icon = Icons.Filled.VpnKey)
+            }
+            if (vpnLine.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(vpnLine, style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+            }
+            Spacer(Modifier.height(22.dp))
+            // the first three are the useful ones; the rest on a second, quieter row
+            ActionRow(actions.take(3), focusFirst = true)
+            if (actions.size > 3) {
+                Spacer(Modifier.height(10.dp))
+                ActionRow(actions.drop(3), focusFirst = false)
+            }
+            Spacer(Modifier.height(22.dp))
+            SupportBox(diag)
+        }
+    }
+}
+
+private fun failIcon(f: CaptureFail) = when (f) {
+    CaptureFail.BLOCKED -> Icons.Filled.WifiOff
+    CaptureFail.CHALLENGE -> Icons.Filled.VerifiedUser
+    CaptureFail.NO_VIDEO -> Icons.Filled.VideocamOff
+    CaptureFail.PLAYER -> Icons.Filled.ErrorOutline
+    CaptureFail.AGE_WALL -> Icons.Filled.Public
+}
+
+/** «تفاصيل للدعم»: the technical line, dimmed, as short left-to-right lines (whole key=value parts), still photographable. */
+@Composable
+private fun SupportBox(diag: String) {
+    Column(
+        Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Info, null, tint = Fav.muted, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("تفاصيل للدعم", style = MaterialTheme.typography.labelMedium, color = Fav.muted)
+            Spacer(Modifier.weight(1f))
+            Icon(Icons.Filled.CheckCircle, null, tint = Fav.ok.copy(alpha = 0.8f), modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("انحفظ في «الأداء والأعطال»", style = MaterialTheme.typography.labelMedium, color = Fav.muted)
+        }
+        if (diag.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            val offerConnect = fail == CaptureFail.BLOCKED && canConnect && vpn != AppVpn.State.On && vpn != AppVpn.State.Connecting
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (offerConnect) FavButton("شغّل VPN التطبيق", { scope.launch { AppVpn.connect(ctx) } }, Modifier.focusRequester(focus), primary = true)
-                FavButton("جرّب مرة ثانية", onRetry, if (offerConnect) Modifier else Modifier.focusRequester(focus), primary = !offerConnect)
-                if (netFail) FavButton("إعدادات الـVPN", { nav.vpn() })
-                FavButton("افتح صفحة الموقع", onOpenPage, icon = Icons.Filled.Language)
-                FavButton("رجوع", { nav.back() })
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(Modifier.fillMaxWidth()) {
+                    for (line in Capture.diagLines(diag)) {
+                        Text(line, color = Fav.muted.copy(alpha = 0.9f), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp,
+                                textDirection = TextDirection.Ltr))
+                    }
+                }
             }
         }
     }

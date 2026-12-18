@@ -82,6 +82,8 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
     @Volatile private var lastTitle = ""
     @Volatile private var probe: NetFail? = null
     @Volatile private var probeDiag = ""
+    @Volatile private var probeTrace = ""
+    @Volatile private var probePage: CaptureFail? = null
     @Volatile private var probeAt = 0L
     @Volatile var currentUrl: String = page
         private set
@@ -89,6 +91,9 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
 
     /** Progress line for the overlay. */
     @Volatile var progress: String = "أفتح الصفحة…"
+        private set
+    /** 0 = opening the page, 1 = looking for the video in it, 2 = found, getting it ready (the overlay's steps). */
+    @Volatile var stage: Int = 0
         private set
 
     init {
@@ -104,6 +109,8 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
     fun hint(q: Extract.Quick) {
         probe = q.net
         probeDiag = q.diag + "/" + (q.ms / 100) / 10.0 + "s"
+        probeTrace = q.trace
+        probePage = q.pageFail
         probeAt = System.currentTimeMillis()
     }
 
@@ -267,9 +274,11 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
             progress = when {
                 loadedAt == 0L && !committed() && el > 8_000 -> "الموقع ما رد للحين…"
                 loadedAt == 0L -> "أفتح الصفحة…"
+                found.isEmpty() && tapped > 0 -> "أضغط تشغيل في مشغّل الصفحة…"
                 found.isEmpty() -> "أدوّر على الفيديو في الصفحة…"
                 else -> "لقيت الفيديو — أجهّزه…"
             }
+            stage = when { found.isNotEmpty() -> 2; loadedAt > 0L || committed() -> 1; else -> 0 }
             // keep the page muted and pressing play; read its videos and page text
             val raw = js(CAPTURE_JS + ";window.__favCapTick&&__favCapTick($tick,${found.isNotEmpty()});window.__favCapState?__favCapState():'{}'")
             val st = parseState(raw)
@@ -290,9 +299,10 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
                 readHtml()
             }
             // nothing plays yet: a real tap in the player area (players that only start on a user gesture)
-            if (!destroyed && found.isEmpty() && loadedAt > 0 && (tick == 9 || tick == 16) && tapped < 2 && view.width > 0) {
+            // (embed players often show only a poster until clicked: the middle of the player, then a little higher)
+            if (!destroyed && found.isEmpty() && loadedAt > 0 && (tick == 6 || tick == 11 || tick == 17) && tapped < 3 && view.width > 0) {
                 tapped++
-                tap(view, view.width / 2f, view.height * 0.4f)
+                tap(view, view.width / 2f, view.height * (if (tapped == 2) 0.4f else 0.5f))
             }
             if (found.isNotEmpty() && firstGood == 0L) firstGood = now
             if (found.isNotEmpty() && Capture.ready(found, now - firstGood, el)) break
@@ -301,14 +311,16 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
         if (ranked.isEmpty()) {
             val f = if (rendererGone) CaptureFail.NO_VIDEO else Capture.verdict(CapSignals(
                 mainErr = mainErr, mainErrDesc = mainErrDesc, ssl = sslErr, blockRedirect = blockRedirect, httpCode = httpCode,
-                pageFail = pageFail, committed = committed(), requests = requests.get(), probe = probe, safeBrowsing = safeBrowsing))
+                pageFail = pageFail, committed = committed(), requests = requests.get(), probe = probe, safeBrowsing = safeBrowsing,
+                probePage = probePage))
             val secs = (System.currentTimeMillis() - t0) / 1000
             val diag = "host=$host · vpn=${vpnText()} · net=${probeDiag.ifEmpty { "-" }} · loaded=${loadedAt > 0} · commit=${committed()} · " +
                 "err=$mainErr${if (mainErrDesc.isNotEmpty()) "($mainErrDesc)" else ""}" +
                 (if (sslErr) " · ssl=bad" else "") + (if (safeBrowsing) " · safebrowsing" else "") +
                 (if (rendererGone) " · renderer=gone" else "") + (if (moved.isNotEmpty()) " · moved=$moved" else "") +
                 " · http=$httpCode · requests=${requests.get()} · candidates=${found.size} · ${secs}s · " +
-                "page=${runCatching { Uri.parse(currentUrl).host }.getOrNull().orEmpty()} · title=${lastTitle.take(40)}"
+                "page=${runCatching { Uri.parse(currentUrl).host }.getOrNull().orEmpty()} · title=${lastTitle.take(40)}" +
+                (if (probeTrace.isNotEmpty()) " · fetch=$probeTrace" else "")
             Capture.lastDiag = diag
             Log.i(TAG, "capture fail reason=$f $diag")
             return CaptureResult(emptyList(), f)
@@ -384,7 +396,8 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
 
         /** Diag line when the app's own fetch already showed the site can't be reached (no WebView was opened). */
         fun quickDiag(page: String, q: Extract.Quick) =
-            "host=${siteHost(page)} · vpn=${vpnText()} · net=${q.diag}/${(q.ms / 100) / 10.0}s · webview=no"
+            "host=${siteHost(page)} · vpn=${vpnText()} · net=${q.diag}/${(q.ms / 100) / 10.0}s · webview=no" +
+                (if (q.trace.isNotEmpty()) " · fetch=${q.trace}" else "")
     }
 }
 
@@ -433,7 +446,8 @@ internal const val CAPTURE_JS = """
     for(var i=0;i<els.length;i++){ var t=(els[i].innerText||els[i].value||'').trim().toLowerCase();
       if(t.length>0 && t.length<70){ for(var j=0;j<words.length;j++){ if(t.indexOf(words[j])>=0 && t.indexOf('exit')<0 && t.indexOf('leave')<0 && t.indexOf('under')<0){ try{ els[i].click(); }catch(e){} return; } } } } }
   function playButton(){ var sel=['.fp-play','.vjs-big-play-button','.jw-display-icon-container','.jw-icon-display','.play-button','.big-play','.fluid_initial_play',
-      '.mgp_playIcon','.xplayer-start-button','[class*=play-btn]','[class*=playBtn]','[class*=play_button]','[aria-label*=Play]','[title*=Play]'];
+      '.mgp_playIcon','.mgp_bigPlay','.xplayer-start-button','[class*=play-btn]','[class*=playBtn]','[class*=play_button]','[class*=bigPlay]',
+      '[class*=big-play]','[class*=playIcon]','button[class*=play]','[aria-label*=Play]','[aria-label*=play]','[title*=Play]'];
     for(var i=0;i<sel.length;i++){ var e=document.querySelector(sel[i]); if(e){ try{ e.click(); }catch(x){} return true; } } return false; }
   var clicked=0, promoted=false;
   window.__favCapTick=function(n, have){

@@ -184,14 +184,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
 }
 
 /** Short state shown on a site's chip. */
-internal fun stateLabel(r: SiteResult): String = when (r.state) {
-    SiteState.OK -> r.count.toString()
-    SiteState.EMPTY -> "ما لقى"
-    SiteState.BLOCKED -> "حاجب البحث"
-    SiteState.OFFLINE -> "ما يفتح"
-    SiteState.TIMEOUT -> "تأخّر"
-    SiteState.ERROR -> "تعذّر"
-}
+internal fun stateLabel(r: SiteResult): String = com.favlib.tv.sites.Sites.stateLabel(r)
 
 @Composable
 internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier) {

@@ -52,17 +52,50 @@ object Extract {
     const val MAX_HEIGHT = 1080
 
     /** Site page (or its embed) → the page that carries the player data. */
-    fun watchUrl(page: String): String {
-        val u = Uri.parse(page)
-        val host = (u.host ?: "").lowercase()
-        val path = u.path ?: ""
-        Regex("""^/embed/([A-Za-z0-9]+)""").find(path)?.let { m ->
+    fun watchUrl(page: String): String = watchPage(page)
+
+    /**
+     * Embed page → the video's own page (pure, no android types). The search APIs hand out embeds: Eporner
+     * (`/embed/ID/` → `/video-ID/`), Pornhub (`/embed/ID` → `view_video.php?viewkey=ID`), RedTube
+     * (`embed.redtube.com/?id=N` → `www.redtube.com/N`, as yt-dlp reads it). YouPorn and SpankBang embeds are mapped too
+     * (`/embed/N` → `/watch/N/`, `/ID/embed/` → `/ID/video/`). Anything else is returned as it is.
+     */
+    fun watchPage(page: String): String {
+        val host = Capture.host(page)
+        if (host.isEmpty()) return page
+        val rest = page.substringAfter("://").substringAfter('/', "")
+        val path = "/" + rest.substringBefore('?').substringBefore('#')
+        val query = rest.substringAfter('?', "").substringBefore('#')
+        val base = Sites.baseDomain(host)
+        RE_EMBED.find(path)?.let { m ->
             val id = m.groupValues[1]
-            if (host.endsWith("eporner.com")) return "https://www.eporner.com/video-$id/"
-            if (host.endsWith("pornhub.com")) return "https://www.pornhub.com/view_video.php?viewkey=$id"
+            when (base) {
+                "eporner.com" -> return "https://www.eporner.com/video-$id/"
+                "pornhub.com", "pornhub.org" -> return "https://www.$base/view_video.php?viewkey=$id"
+                "youporn.com" -> if (id.all(Char::isDigit)) return "https://www.youporn.com/watch/$id/"
+                "redtube.com" -> if (id.all(Char::isDigit)) return "https://www.redtube.com/$id"
+            }
         }
-        if (host == "embed.redtube.com") u.getQueryParameter("id")?.let { if (it.all(Char::isDigit)) return "https://www.redtube.com/$it" }
+        if (host == "embed.redtube.com") {
+            val id = query.split('&').firstOrNull { it.startsWith("id=") }?.removePrefix("id=").orEmpty()
+            if (id.isNotEmpty() && id.all(Char::isDigit)) return "https://www.redtube.com/$id"
+        }
+        if (base == "spankbang.com") RE_SB_EMBED.find(path)?.let { return "https://spankbang.com/${it.groupValues[1]}/video/" }
         return page
+    }
+
+    private val RE_EMBED = Regex("""^/embed/([A-Za-z0-9]+)""")
+    private val RE_SB_EMBED = Regex("""^/([a-z0-9]{3,10})/embed/?$""")
+
+    /**
+     * The pages the capture WebView tries, in order (the second only when the first loaded but showed no video).
+     * RedTube's embed player waits for a click and asks almost nothing (owner's diag: 9 requests, no link), so its full
+     * video page goes first; other embeds are lighter and go first, the full page is the fallback.
+     */
+    fun capturePages(page: String): List<String> {
+        val watch = watchPage(page)
+        if (watch == page) return listOf(page)
+        return if (Sites.baseDomain(Capture.host(page)) == "redtube.com") listOf(watch, page) else listOf(page, watch)
     }
 
     fun supports(page: String): Boolean = Uri.parse(page).host?.let { Sites.byHost(it) } != null
@@ -74,61 +107,122 @@ object Extract {
      * What the app's own fetch of the page gave: a playable link, or why not. [net] = the route to the site failed
      * (DNS / connect / TLS / reset / timeout / HTTP block / challenge / redirected off the site), null = the page was read
      * (then [media] == null means the parsers found nothing in it). [ms] = how long it took.
+     * [trace] = what each step got, for the diag line ("www.redtube.com/123 200 312KB ph(defs=0) gen=0 title=…").
+     * [pageFail] = the page read is an age / ID wall or a block page (its text says so).
      */
-    class Quick(val media: SiteMedia?, val net: NetFail?, val ms: Long, val cands: Int = 0) {
+    class Quick(
+        val media: SiteMedia?, val net: NetFail?, val ms: Long, val cands: Int = 0,
+        val trace: String = "", val pageFail: CaptureFail? = null,
+    ) {
         /** Short form for the diag line. */
         val diag: String get() = when { media != null -> "ok"; net != null -> net.name.lowercase(); else -> "none($cands)" }
     }
 
-    /** Like [resolve], with the reason. Parsing runs off the main thread (pages are up to a few MB). */
+    /**
+     * Like [resolve], with the reason. Parsing runs off the main thread (pages are up to a few MB).
+     * Reads the video's own page ([watchPage]) and, when that gives no link, the embed it came from.
+     */
     suspend fun quick(page: String, limitMs: Long = 15_000): Quick {
         val t0 = System.currentTimeMillis()
         fun ms() = System.currentTimeMillis() - t0
         val host = Uri.parse(page).host ?: return Quick(null, null, 0)
-        val def = Sites.byHost(host) ?: return Quick(null, null, 0)
-        val watch = watchUrl(page)
+        val def = Sites.byHost(host) ?: return Quick(null, null, 0, trace = "no-extractor")
+        val urls = listOf(watchUrl(page), page).distinct()
+        val trace = ArrayList<String>()
+        var pageFail: CaptureFail? = null
+        var total = 0
         return withTimeoutOrNull(limitMs) {
             withContext(Dispatchers.IO) {
-                try {
-                    val res = Sites.getFinal(watch, referer = def.base + "/")
-                    val finalHost = Uri.parse(res.url).host ?: host
-                    // the network sent the page to a filter page (another domain that isn't a filter = a mirror: read it)
-                    if (Sites.byHost(finalHost) == null && Capture.looksLikeBlockHost(finalHost)) {
-                        Log.w(TAG, "extract off-site site=${def.id} to=${Sites.baseDomain(finalHost)}")
-                        return@withContext Quick(null, NetFail.OFF_SITE, ms())
+                for (watch in urls) {
+                    try {
+                        val res = Sites.fetchRaw(watch, referer = def.base + "/")
+                        val finalHost = Uri.parse(res.url).host ?: host
+                        val step = StringBuilder(Sites.hostPath(res.url.ifEmpty { watch })).append(' ').append(res.code)
+                            .append(' ').append(res.body.length / 1024).append("KB")
+                        // the network sent the page to a filter page (another domain that isn't a filter = a mirror: read it)
+                        if (Sites.byHost(finalHost) == null && Capture.looksLikeBlockHost(finalHost)) {
+                            Log.w(TAG, "extract off-site site=${def.id} to=${Sites.baseDomain(finalHost)}")
+                            trace += "$step off-site"
+                            return@withContext Quick(null, NetFail.OFF_SITE, ms(), trace = trace.joinToString(" | "))
+                        }
+                        Sites.checkCode(res)   // 403/429/451/503 and challenges → the route is refused (thrown)
+                        if (res.code !in 200..299) { trace += step.toString(); continue }   // 404 on the full page: try the embed
+                        val title = pageTitle(res.body)
+                        val text = if (res.body.length < 400_000) pageText(res.body) else ""
+                        // a tiny national block page answered with 200
+                        val pf = Capture.classifyPage(title, text)
+                        if (res.body.length < 20_000 && pf == CaptureFail.BLOCKED) {
+                            trace += "$step block-page"
+                            return@withContext Quick(null, NetFail.HTTP_BLOCK, ms(), trace = trace.joinToString(" | "))
+                        }
+                        val at = res.url.ifEmpty { watch }
+                        val t = StringBuilder()
+                        val cands = candidates(def, at, res.body, t)
+                        total += cands.size
+                        step.append(' ').append(t)
+                        if (title.isNotEmpty()) step.append(" title=").append(title.take(30))
+                        trace += step.toString()
+                        val best = pick(cands)
+                        if (best == null) {
+                            if (pf != null && pageFail == null) pageFail = pf
+                            continue
+                        }
+                        val url = absolute(best.url, at)
+                        val ref = if (def.media == SiteMediaKind.IFRAME) lastIframe ?: at else at
+                        return@withContext Quick(SiteMedia(url, headersFor(url, ref), best.quality, best.hls), null, ms(), cands.size,
+                            trace.joinToString(" | "))
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        val f = Capture.netFail(e)
+                        Log.w(TAG, "extract failed site=${def.id} cause=${e.javaClass.simpleName} net=$f")
+                        trace += Sites.hostPath(watch) + " " + f.name.lowercase()
+                        // a refused or dead route won't answer for the embed either
+                        if (f != NetFail.OTHER) return@withContext Quick(null, f, ms(), trace = trace.joinToString(" | "))
                     }
-                    // a tiny national block page answered with 200
-                    if (res.body.length < 20_000 && Capture.classifyPage("", res.body) == CaptureFail.BLOCKED)
-                        return@withContext Quick(null, NetFail.HTTP_BLOCK, ms())
-                    val at = res.url.ifEmpty { watch }
-                    val cands = candidates(def, at, res.body)
-                    val best = pick(cands) ?: return@withContext Quick(null, null, ms(), cands.size)
-                    val url = absolute(best.url, at)
-                    val ref = if (def.media == SiteMediaKind.IFRAME) lastIframe ?: at else at
-                    Quick(SiteMedia(url, headersFor(url, ref), best.quality, best.hls), null, ms(), cands.size)
-                } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    val f = Capture.netFail(e)
-                    Log.w(TAG, "extract failed site=${def.id} cause=${e.javaClass.simpleName} net=$f")
-                    Quick(null, f, ms())
                 }
+                Quick(null, null, ms(), total, trace.joinToString(" | "), pageFail)
             }
-        } ?: Quick(null, NetFail.TIMEOUT, ms())
+        } ?: Quick(null, NetFail.TIMEOUT, ms(), trace = (trace + "timeout").joinToString(" | "))
+    }
+
+    private val RE_PAGE_TITLE = Regex("""(?is)<title[^>]*>(.*?)</title>""")
+    private val RE_SCRIPTS = Regex("""(?is)<(script|style|noscript)[^>]*>.*?</\1>""")
+    private val RE_ANY_TAG = Regex("""(?s)<[^>]+>""")
+
+    internal fun pageTitle(html: String): String =
+        RE_PAGE_TITLE.find(html.take(200_000))?.groupValues?.get(1)?.let { Sites.unescape(it) }.orEmpty().take(80)
+
+    /** The page's visible text, roughly (scripts and tags dropped), first 3000 characters: for [Capture.classifyPage]. */
+    internal fun pageText(html: String): String {
+        val body = html.substringAfter("<body", html)
+        return Sites.unescape(body.take(300_000).replace(RE_SCRIPTS, " ").replace(RE_ANY_TAG, " ")).take(3000)
     }
 
     /** The site's own parser over a page's HTML (read by us, or the live page from the capture WebView), then generic. */
-    internal suspend fun candidates(def: SiteDef?, watch: String, html: String): List<MediaCand> {
-        if (def == null) return generic(html)
-        return when (def.media) {
-                SiteMediaKind.EPORNER -> eporner(watch, html)
-                SiteMediaKind.PH_NETWORK -> phNetwork(watch, html)
-                SiteMediaKind.XVIDEOS -> xvideos(html)
-                SiteMediaKind.SPANKBANG -> spankbang(html)
-                SiteMediaKind.XHAMSTER -> xhamster(html)
-                SiteMediaKind.KVS -> kvs(html)
-                SiteMediaKind.FOURTUBE -> fourtube(watch, html)
-                SiteMediaKind.IFRAME -> iframe(watch, html)
-                SiteMediaKind.GENERIC -> emptyList()
-            }.ifEmpty { generic(html) }
+    internal suspend fun candidates(def: SiteDef?, watch: String, html: String, trace: StringBuilder? = null): List<MediaCand> {
+        if (def == null) {
+            val gen = generic(html)
+            trace?.append("gen=")?.append(gen.size)
+            return gen
+        }
+        val own = when (def.media) {
+            SiteMediaKind.EPORNER -> eporner(watch, html)
+            SiteMediaKind.PH_NETWORK -> phNetwork(watch, html, trace)
+            SiteMediaKind.XVIDEOS -> xvideos(html)
+            SiteMediaKind.SPANKBANG -> spankbang(html)
+            SiteMediaKind.XHAMSTER -> xhamster(html)
+            SiteMediaKind.KVS -> kvs(html)
+            SiteMediaKind.FOURTUBE -> fourtube(watch, html)
+            SiteMediaKind.IFRAME -> iframe(watch, html)
+            SiteMediaKind.GENERIC -> emptyList()
+        }
+        if (trace != null && def.media != SiteMediaKind.GENERIC) {
+            if (trace.isNotEmpty()) trace.append(' ')
+            trace.append(def.media.name.lowercase()).append('=').append(own.size)
+        }
+        if (own.isNotEmpty()) return own
+        val gen = generic(html)
+        if (trace != null) trace.append(if (trace.isEmpty()) "gen=" else " gen=").append(gen.size)
+        return gen
     }
 
     /** Headers the CDN wants: the page as Referer/Origin, the UA the page was read with, the site's cookies. */
@@ -255,27 +349,36 @@ object Extract {
             val format = o.str("format").lowercase()
             val q = (o["quality"] as? JsonPrimitive)?.contentOrNull?.let { height(it) } ?: 0
             val hls = format == "hls" || u.contains(".m3u8")
+            // a link to the site's media API ("/media/hls?s=…", "get_media?s=…") answers with a JSON list, not a video:
+            // every "hls" entry without a playlist link is one (RedTube; yt-dlp fetches it as JSON the same way)
+            val viaApi = !u.contains(".m3u8") && (u.contains("get_media") || u.contains("/media/mp4") || u.contains("/media/hls"))
             if (o["quality"] is JsonArray || (o["remote"] as? JsonPrimitive)?.contentOrNull == "true" ||
-                (!hls && q == 0 && (u.contains("get_media") || u.contains("/media/mp4") || u.contains("/media/hls")))) remote += u
+                (format == "hls" && !u.contains(".m3u8")) || (viaApi && q == 0)) remote += u
             else direct += MediaCand(u, q, hls)
         }
         return direct to remote
     }
 
-    private suspend fun phNetwork(page: String, html: String): List<MediaCand> {
+    private suspend fun phNetwork(page: String, html: String, trace: StringBuilder? = null): List<MediaCand> {
         var defs = mediaDefinitions(html)
         if (defs == null && page.contains("youporn.com")) {
             Regex("""/watch/(\d+)""").find(page)?.groupValues?.get(1)?.let { id ->
                 defs = Sites.json(Sites.get("https://www.youporn.com/api/video/media_definitions/$id/", referer = page, accept = "application/json")) as? JsonArray
             }
         }
-        val list = defs ?: return emptyList()
+        val list = defs
+        if (list == null) { trace?.append("defs=none"); return emptyList() }
         val (direct, remote) = phEntries(list)
         val out = ArrayList(direct)
-        for (r in remote.take(2)) {
-            val body = runCatching { Sites.get(absolute(r, page), referer = page, accept = "application/json") }.getOrNull() ?: continue
-            (Sites.json(body) as? JsonArray)?.let { out += phEntries(it).first }
+        val codes = ArrayList<String>()
+        for (r in remote.take(3)) {
+            val res = runCatching { Sites.fetchRaw(absolute(r, page), referer = page, accept = "application/json") }.getOrNull()
+            if (res == null) { codes += "x"; continue }
+            val got = (Sites.json(res.body) as? JsonArray)?.let { phEntries(it).first }.orEmpty()
+            codes += "${res.code}:${got.size}"
+            out += got
         }
+        trace?.append("defs=${list.size} direct=${direct.size}")?.append(if (codes.isEmpty()) "" else " remote=" + codes.joinToString(","))
         return out
     }
 
