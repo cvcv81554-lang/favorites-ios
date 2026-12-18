@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.LinkOff
@@ -50,6 +51,7 @@ import androidx.tv.material3.Text
 import com.favlib.tv.BuildConfig
 import com.favlib.tv.data.Graph
 import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.diagnostics
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.Fmt
@@ -146,7 +148,11 @@ fun SettingsScreen(nav: AppNav) {
                     onInstall = { f -> Updater.install(context, f) },
                 )
                 Spacer(Modifier.height(8.dp))
-                FavButton("VPN للتطبيق", { nav.vpn() }, Modifier.focusKey(mem, "vpn"), icon = Icons.Filled.VpnKey)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FavButton("VPN للتطبيق", { nav.vpn() }, Modifier.focusKey(mem, "vpn"), icon = Icons.Filled.VpnKey)
+                    // Crashes, freezes, low-memory kills and slow starts, with a log to send from the phone.
+                    FavButton("الأداء والأعطال", { nav.diagnostics() }, Modifier.focusKey(mem, "diag"), icon = Icons.Filled.Speed)
+                }
                 // Last crash (if any): shown so the owner can photograph it for a fix.
                 val crashFile = remember { java.io.File(context.filesDir, "last_crash.txt") }
                 var crash by remember { mutableStateOf(runCatching { if (crashFile.exists()) crashFile.readText() else "" }.getOrDefault("")) }

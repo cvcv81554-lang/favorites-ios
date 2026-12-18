@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -173,6 +174,8 @@ class FavNav(private val nc: NavHostController) : AppNav {
     override fun sites(q: com.favlib.tv.sites.SiteQuery) =
         nc.navigate("sites/${Uri.encode(navJson.encodeToString(com.favlib.tv.sites.SiteQuery.serializer(), q))}")
     override fun vpn() = nc.navigate("vpn")
+    /** «الأداء والأعطال» (from Settings). */
+    fun diagnostics() = nc.navigate("diag")
     override fun web(url: String, title: String) = nc.navigate("web/${enc(url)}/${enc(title)}")
     override fun play(req: PlayRequest) {
         val page = com.favlib.tv.sites.SitePlay.pageOf(req.itemKey)
@@ -201,6 +204,8 @@ fun AppNav.worksTab(tab: Int) { if (this is FavNav) worksTab(tab) else works() }
 fun AppNav.libraryFilter(filter: Int) { if (this is FavNav) libraryFilter(filter) else library() }
 /** Opens the clips section, optionally at one clip. */
 fun AppNav.openClips(start: String? = null) { if (this is FavNav) openClips(start) }
+/** Opens «الأداء والأعطال». */
+fun AppNav.diagnostics() { if (this is FavNav) diagnostics() }
 
 /**
  * A play request waiting for the shell: from the phone (RemoteBus.play) or a «Play Next» deep link
@@ -248,6 +253,7 @@ fun FavTvApp() {
     Box(Modifier.fillMaxSize().background(Fav.bg)) {
         CompositionLocalProvider(LocalPhotoEpoch provides photoRevision) {
             if (!unlocked) {
+                SideEffect { com.favlib.tv.diag.Diag.screen = "القفل" }
                 LockScreen(pin) { Session.unlocked = true; unlocked = true }
             } else {
                 Gate()
@@ -266,6 +272,7 @@ private fun Gate() {
     if ((paired && hasLibrary) || ((browseAnyway || DemoLaunch.active) && hasLibrary)) {
         MainShell()
     } else {
+        SideEffect { com.favlib.tv.diag.Diag.screen = "الربط" }
         WelcomeScreen(hasLibrary = hasLibrary, onBrowse = { browseAnyway = true })
     }
 }
@@ -293,6 +300,8 @@ private fun MainShell() {
     val entry by nc.currentBackStackEntryAsState()
     val base = Routes.base(entry?.destination?.route)
     val showRail = base in Routes.top
+    // «الأداء والأعطال»: every event keeps the screen it happened on.
+    SideEffect { com.favlib.tv.diag.Diag.screen = com.favlib.tv.diag.DiagRules.screenName(base) }
     val railFocus = remember { FocusRequester() }
     var railHasFocus by remember { mutableStateOf(false) }
     var remoteMsg by remember { mutableStateOf("") }
@@ -343,6 +352,7 @@ private fun MainShell() {
                 WatchSearchScreen(e.arguments?.getString("q").orEmpty().trim(), nav)
             }
             composable("vpn") { com.favlib.tv.ui.vpn.VpnScreen(nav) }
+            composable("diag") { com.favlib.tv.ui.screens.DiagnosticsScreen(nav) }
             composable("sites/{q}", arguments = listOf(navArgument("q") { type = NavType.StringType })) { e ->
                 val raw = e.arguments?.getString("q").orEmpty()
                 val q = remember(raw) { runCatching { navJson.decodeFromString(com.favlib.tv.sites.SiteQuery.serializer(), raw) }.getOrNull() }
