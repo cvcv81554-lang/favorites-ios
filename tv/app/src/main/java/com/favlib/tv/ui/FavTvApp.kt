@@ -176,7 +176,15 @@ class FavNav(private val nc: NavHostController) : AppNav {
     override fun vpn() = nc.navigate("vpn")
     /** «الأداء والأعطال» (from Settings). */
     fun diagnostics() = nc.navigate("diag")
-    override fun web(url: String, title: String) = nc.navigate("web/${enc(url)}/${enc(title)}")
+    override fun web(url: String, title: String) {
+        val sites = com.favlib.tv.sites.Sites
+        val def = sites.byHost(android.net.Uri.parse(url).host.orEmpty())
+        if (def != null && def.id !in sites.enabled.value) {
+            android.widget.Toast.makeText(nc.context, "الموقع مقفّل من إدارة المواقع", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        nc.navigate("web/${enc(url)}/${enc(title)}")
+    }
     override fun play(req: PlayRequest) {
         val page = com.favlib.tv.sites.SitePlay.pageOf(req.itemKey)
         if (page != null) { web(page, siteTitle(req.itemKey)); return }

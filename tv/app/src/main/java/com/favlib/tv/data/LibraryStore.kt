@@ -28,35 +28,28 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
 
     // ---- lookups (index rebuilt lazily whenever the snapshot instance changes) ----
 
-    private class Index(
-        val snap: LibrarySnapshot,
-        val performers: Map<String, Performer>,
-        val works: Map<String, Work>,
-        val byPerformer: Map<String, List<Work>>,
-    )
-
-    @Volatile private var index: Index? = null
-
-    private fun idx(): Index {
-        val s = _snapshot.value
-        val cur = index
-        if (cur != null && cur.snap === s) return cur
-        val byPerformer = HashMap<String, MutableList<Work>>()
-        for (w in s.works) for (pid in w.who) byPerformer.getOrPut(pid) { ArrayList() }.add(w)
-        val built = Index(
-            snap = s,
-            performers = s.performers.associateBy { it.id },
-            works = s.works.associateBy { it.key },
-            byPerformer = byPerformer.mapValues { (_, list) -> list.sortedByDescending { it.date } },
-        )
-        index = built
-        return built
+    // A name lookup must never traverse or sort the works on the UI thread.
+    private class Index(val snap: LibrarySnapshot) {
+        val performers by lazy { snap.performers.associateBy { it.id } }
+        val works by lazy { snap.works.associateBy { it.key } }
+        private val byPerformer by lazy {
+            val groups = HashMap<String, MutableList<Work>>()
+            for (w in snap.works) for (pid in w.who) groups.getOrPut(pid) { ArrayList() }.add(w)
+            groups.mapValues { (_, list) -> lazy { list.sortedByDescending { it.date } } }
+        }
+        fun worksOf(id: String): List<Work> = byPerformer[id]?.value.orEmpty()
     }
+
+    @Synchronized private fun idx(): Index {
+        val s = _snapshot.value
+        return index?.takeIf { it.snap === s } ?: Index(s).also { index = it }
+    }
+    private var index: Index? = null
 
     override fun performer(id: String): Performer? = idx().performers[id]
     override fun work(key: String): Work? = idx().works[key]
     /** Works featuring the performer, newest first. */
-    override fun worksOf(performerId: String): List<Work> = idx().byPerformer[performerId] ?: emptyList()
+    override fun worksOf(performerId: String): List<Work> = idx().worksOf(performerId)
 
     // ---- TV edits ----
 

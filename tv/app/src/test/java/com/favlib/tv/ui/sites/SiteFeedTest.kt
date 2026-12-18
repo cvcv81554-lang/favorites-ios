@@ -12,6 +12,12 @@ class SiteFeedTest {
     private fun hit(title: String, names: List<String> = emptyList(), site: String = "eporner", dur: Int = 0) =
         SiteHit(def(site), title, "https://x/" + title.hashCode() + site, durSec = dur, names = names)
 
+    @Test fun aliasesPastFiveAreIncludedOnce() {
+        val names = siteNames("Example Artist", "First Artist، Second Artist; Third Artist|Fourth Artist, Fifth Artist, Sixth Artist, sixth artist")
+        assertEquals(7, names.size)
+        assertEquals("Sixth Artist", names.last())
+    }
+
     @Test fun searchNamesSkipLoneNicknames() {
         assertEquals(listOf("Lily Larimar", "Lily", "Larimar Lily"), siteNames("Lily Larimar", "Lil, =Lily, Lily L, Larimar Lily"))
         assertEquals(listOf("Mia Malkova"), siteNames("Mia Malkova", "Mia, mia malkova"))

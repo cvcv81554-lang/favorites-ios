@@ -115,23 +115,22 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     var siteRetry by remember { mutableStateOf(0) }
     var siteStart by remember { mutableStateOf(0L) }
     val health by com.favlib.tv.sites.Sites.health.collectAsState()
-    LaunchedEffect(submitted, siteRetry) {
+    val enabled by com.favlib.tv.sites.Sites.enabled.collectAsState()
+    var siteId by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(submitted, siteRetry, enabled, siteId, lib) {
         siteHits = null
         siteStart = System.currentTimeMillis()
-        if (submitted.isBlank()) return@LaunchedEffect
+        if (submitted.isBlank() || siteId in enabled) return@LaunchedEffect
         siteHits = searchSites(lib, submitted)
     }
     // «المواقع» → one chosen site: free text, page by page («المزيد»); "" = every site (the search above)
-    var siteId by rememberSaveable { mutableStateOf("") }
-    val siteDef = com.favlib.tv.sites.Sites.all.firstOrNull { it.id == siteId }
+    val siteOrder = remember(enabled) { com.favlib.tv.sites.Sites.all.filter { it.id in enabled } }
+    val siteDef = siteOrder.firstOrNull { it.id == siteId }
     val manualScope = rememberCoroutineScope()
     val manual = remember { ManualSiteSearch(manualScope) }
-    val siteOrder = remember {
-        val on = com.favlib.tv.sites.Sites.enabled.value
-        com.favlib.tv.sites.Sites.all.sortedBy { if (it.id in on) 0 else 1 }
-    }
-    LaunchedEffect(submitted, siteId) {
-        val d = com.favlib.tv.sites.Sites.all.firstOrNull { it.id == siteId }
+    LaunchedEffect(submitted, siteId, enabled, lib) {
+        val d = siteDef
+        if (d == null && siteId.isNotBlank()) siteId = ""
         if (d == null || submitted.isBlank()) manual.clear() else manual.start(d, submitted, lib)
     }
     // shown once a site failed on this search, and kept (a chip that vanished while focused left the remote with nothing)
@@ -471,7 +470,19 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                     return@launch
                 }
                 // parsing a result page is not light: off the main thread (the shared IO pool, no new threads)
-                val got = withContext(Dispatchers.IO) { com.favlib.tv.sites.Sites.searchLimited(d, text, page = pg) }
+                val got = withContext(Dispatchers.IO) {
+                    val named = com.favlib.tv.watch.performersNamedIn(text, library.performers, m).singleOrNull()
+                    val queries = named?.let { com.favlib.tv.ui.sites.siteNames(it.name, it.aliases) }
+                        ?.takeIf { names -> names.any { it.equals(text, ignoreCase = true) } } ?: listOf(text)
+                    val found = ArrayList<com.favlib.tv.sites.SiteHit>()
+                    for (query in queries) {
+                        if (d.id !in com.favlib.tv.sites.Sites.enabled.value) break
+                        try { found += com.favlib.tv.sites.Sites.searchLimited(d, query, page = pg) }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { if (found.isEmpty()) throw e else break }
+                    }
+                    found
+                }
                 val today = java.time.LocalDate.now()
                 val entries = withContext(Dispatchers.Default) {
                     got.asSequence()
@@ -593,9 +604,14 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
     // same gate as every site search: a named performer of the library, all confirmed adults
     if (named.isEmpty() || named.any { com.favlib.tv.watch.isMinorBirth(it.birth, today) }) return emptyList()
     val nq = com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(q))
-    val onlyName = named.size == 1 && com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(named.first().name)) == nq
+    val person = named.singleOrNull()
+    val onlyName = person != null && com.favlib.tv.ui.sites.siteNames(person.name, person.aliases).any {
+        com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(it)) == nq
+    }
     // a cancellation (new search / screen left) is rethrown: runCatching turned it into «nothing found» on the next search
-    val hits = quietly {
+    val hits = if (onlyName && person != null) {
+        com.favlib.tv.ui.sites.SiteFeed.forPerformer(person.name, wide = true, limit = Int.MAX_VALUE, aliases = person.aliases)
+    } else quietly {
         kotlinx.coroutines.withTimeoutOrNull(25_000) {
             com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = if (onlyName) "" else q, performers = named.map { it.name }))
         }

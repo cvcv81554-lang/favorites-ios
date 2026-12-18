@@ -95,6 +95,8 @@ import com.favlib.tv.data.WatchItem
 import com.favlib.tv.data.WatchProgress
 import com.favlib.tv.data.Work
 import com.favlib.tv.sites.SiteHit
+import com.favlib.tv.sites.Sites
+import kotlinx.coroutines.cancelChildren
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
@@ -183,6 +185,9 @@ fun WatchBrowseScreen(nav: AppNav) {
     val filters = remember(filtersJson) { Browse.decodeFilters(filtersJson) }
     val f = filters[tab.id] ?: Browse.defaultFilter(tab)
     var activeView by rememberSaveable { mutableStateOf<String?>(null) }
+    val enabled by Sites.enabled.collectAsState()
+    var manager by rememberSaveable { mutableStateOf(false) }
+    if (manager) SiteManager(enabled) { manager = false }
     var panel by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     fun setFilter(nf: BrowseFilter) {
@@ -224,7 +229,8 @@ fun WatchBrowseScreen(nav: AppNav) {
         BrowseTab.Sites -> f.performers.ifEmpty { favIds }.take(6)
         else -> null      // other tabs keep what was asked (searches go on in the background)
     }
-    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick) {
+    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick, enabled) {
+        BrowseFetch.configure(enabled, lib)
         val ids = wantedIds ?: return@LaunchedEffect
         BrowseFetch.want(ids.mapNotNull { byId[it] }, sitesTab = tab == BrowseTab.Sites, addons = tab == BrowseTab.Performers && hasAddons)
     }
@@ -244,9 +250,9 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
     // Back from a work page / the player: the last list of this tab + filters is on screen from the first frame,
     // so the grid keeps its scroll position and focus lands on the card you left
-    val shownKey = tab.id + "|" + f
+    val shownKey = tab.id + "|" + f + "|" + enabled
     var computing by remember { mutableStateOf(true) }
-    val shown by produceState(initialValue = BrowseFetch.lastShown(shownKey), base, f, tab) {
+    val rawShown by produceState(initialValue = BrowseFetch.lastShown(shownKey), base, f, tab, enabled) {
         computing = true
         if (base.tab != tab) {   // the new tab's entries are on the way (no other tab's cards meanwhile)
             value = BrowseFetch.lastShown(shownKey)
@@ -267,6 +273,10 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     // focus: back on the card you left, else the current tab
     val mem = rememberFocusMemory()
+    val shown = remember(rawShown, enabled) {
+        val allowed = Sites.all.filter { it.id in enabled }.map { it.name }.toSet()
+        rawShown.filter { it.siteName.isNullOrBlank() || it.siteName in allowed }
+    }
     val tabFocus = remember { FocusRequester() }
     val setupFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -327,6 +337,8 @@ fun WatchBrowseScreen(nav: AppNav) {
         ) {
             val n = f.activeCount
             FavButton(if (n > 0) "فلترة ($n)" else "فلترة", { panel = true }, Modifier.focusKey(mem, "filter"), icon = Icons.Filled.FilterList, dense = true)
+            if (tab == BrowseTab.Sites) FavButton("إدارة المواقع (${enabled.size})", { manager = true },
+                Modifier.focusKey(mem, "manageSites"), icon = Icons.Filled.Language, dense = true)
             val sort = BrowseSort.of(f.sort)
             FavButton(
                 "الترتيب: " + sort.title, { setFilter(f.copy(sort = BrowseSort.values()[(sort.ordinal + 1) % BrowseSort.values().size].id)) },
@@ -366,6 +378,9 @@ fun WatchBrowseScreen(nav: AppNav) {
         }
         val gridPad = PaddingValues(start = Space.rail, end = Space.free, top = Space.m, bottom = Space.xxxl)
         when {
+            tab == BrowseTab.Sites && enabled.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                FavButton("المواقع مقفّلة — اختر مواقعك", { manager = true }, dense = true)
+            }
             shown.isEmpty() && computing -> GridSkeleton(Modifier.fillMaxWidth().weight(1f).padding(gridPad))
             shown.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 val e = emptyInfo(tab, f)
@@ -911,6 +926,28 @@ private class PanelFacets(
  * Main thread only.
  */
 private object BrowseFetch {
+    private val siteScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var selection: Set<String>? = null
+    private var library = java.lang.ref.WeakReference<LibrarySnapshot>(null)
+    private var generation = 0
+    fun configure(enabled: Set<String>, lib: LibrarySnapshot) {
+        if (selection == enabled && library.get() === lib) return
+        selection = enabled
+        library = java.lang.ref.WeakReference(lib)
+        stopSites()
+        sites.clear()
+        wide.clear()
+        deep.clear()
+        shownList = emptyList()
+        rev++
+    }
+
+    private fun stopSites() {
+        generation++
+        siteScope.coroutineContext.cancelChildren()
+        inFlight.removeAll { !it.startsWith("a:") }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val siteTurn = Mutex()
     /** First passes: two performers at a time, in the order asked (like [com.favlib.tv.ui.sites.SiteFeed]). */
@@ -930,7 +967,9 @@ private object BrowseFetch {
     private var wanted: Set<String> = emptySet()
 
     fun want(perfs: List<Performer>, sitesTab: Boolean, addons: Boolean) {
-        wanted = perfs.map { it.id }.toSet()
+        val next = perfs.map { it.id }.toSet()
+        if (next != wanted) stopSites()
+        wanted = next
         prune()
         for (p in perfs) {
             val pid = p.id
@@ -940,12 +979,13 @@ private object BrowseFetch {
                     if (l != null) { WatchCache.putAll(l); addon[pid] = l; done(pid) }
                 } finally { inFlight.remove("a:$pid") }
             }
-            val tag = (if (sitesTab) "w:" else "s:") + pid
+            if (Sites.enabled.value.isEmpty()) continue
+            val tag = generation.toString() + (if (sitesTab) "w:" else "s:") + pid
             // results stream in as each site answers (SiteFeed runs at most 2 performers at once); the screen is
             // updated at most ~1.5 times a second; «done» only when the search really finished
             // first pages already in (an earlier visit), their following pages not yet (that pass was skipped)
             if (sitesTab && pid in wide && pid !in deep) deepPass(p)
-            if (needsSites(pid, sitesTab) && pid in wanted && inFlight.add(tag)) scope.launch {
+            if (needsSites(pid, sitesTab) && pid in wanted && inFlight.add(tag)) siteScope.launch {
                 var complete = false
                 try {
                     // her turn: skipped when the screen no longer wants her (another tab's performers / screen left);
@@ -980,8 +1020,9 @@ private object BrowseFetch {
     /** «من المواقع»: the following result pages, one performer at a time, after her first pages are in. */
     private fun deepPass(p: Performer) {
         val pid = p.id
-        if (pid in deep || !inFlight.add("d:$pid")) return
-        scope.launch {
+        val tag = "d:$generation:$pid"
+        if (pid in deep || !inFlight.add(tag)) return
+        siteScope.launch {
             try {
                 siteTurn.withLock {
                     if (pid !in wanted || pid in deep) return@withLock
@@ -998,7 +1039,7 @@ private object BrowseFetch {
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { }
                     last?.let { publish(pid, it, true) }
                 }
-            } finally { inFlight.remove("d:$pid") }
+            } finally { inFlight.remove(tag) }
         }
     }
 
@@ -1010,7 +1051,7 @@ private object BrowseFetch {
     fun keepShown(key: String, l: List<BrowseEntry>) { shownKey = key; shownList = l }
 
     /** The screen is gone: searches not started yet are skipped (the running one finishes and is kept). */
-    fun leave() { wanted = emptySet() }
+    fun leave() { wanted = emptySet(); stopSites() }
 
     /** «حدّث»: add-on results are fetched again on the next visit of a tab that needs them. */
     fun refreshAddons() { addon.clear(); rev++ }
@@ -1032,4 +1073,42 @@ private object BrowseFetch {
 }
 
 /** One quick filter toggle in the browser's second row. */
+@Composable
+private fun SiteManager(enabled: Set<String>, close: () -> Unit) {
+    var draft by remember(enabled) { mutableStateOf(enabled) }
+    val first = remember { FocusRequester() }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.width(540.dp).fillMaxHeight().background(Fav.surface, RoundedCornerShape(20.dp)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("إدارة المواقع · اختر موقع أو أكثر", style = FavType.section, color = Fav.text)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FavButton("الكل", { draft = Sites.all.map { it.id }.toSet() }, dense = true)
+                FavButton("إلغاء التحديد", { draft = emptySet() }, dense = true)
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(Sites.all, key = { it.id }) { site ->
+                    val on = site.id in draft
+                    val hint = when (site.id) {
+                        in Sites.experimental -> " · تجريبي"
+                        in Sites.optional -> " · مقابلات وأرشيف"
+                        else -> ""
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FavChip(site.name + hint, on, { draft = if (on) draft - site.id else draft + site.id },
+                            modifier = if (site == Sites.all.first()) Modifier.focusRequester(first) else Modifier,
+                            secondary = if (on) "شغّال" else "مقفّل", dense = true)
+                        FavButton("هذا بس", { draft = setOf(site.id) }, dense = true)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FavButton("احفظ (${draft.size})", { Sites.select(draft); close() }, primary = true, dense = true)
+                FavButton("إلغاء", close, dense = true)
+            }
+        }
+        LaunchedEffect(Unit) { delay(60); first.tryFocus() }
+    }
+}
+
 private class QuickF(val id: String, val label: String, val on: Boolean, val flip: () -> BrowseFilter)

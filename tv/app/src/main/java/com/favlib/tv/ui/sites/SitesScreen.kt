@@ -77,7 +77,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
     remember { Sites.init(ctx); true }
     val enabled by Sites.enabled.collectAsState()
     var round by remember { mutableIntStateOf(0) }
-    var hits by remember(q) { mutableStateOf<List<SiteHit>?>(null) }
+    var hits by remember(q, enabled) { mutableStateOf<List<SiteHit>?>(null) }
     val perSite = remember(q) { mutableStateMapOf<String, SiteResult>() }
     var native by remember { mutableStateOf(Sites.preferNative) }
     val mem = rememberFocusMemory()
@@ -87,9 +87,13 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
     LaunchedEffect(q, enabled, round) {
         hits = null
         perSite.clear()
-        hits = Sites.searchAll(q, deep = q.performerOnly) { id, r -> perSite[id] = r }
+        if (q.performerOnly && q.performers.size == 1) {
+            SiteFeed.stream(q.performers.single(), wide = true, limit = Int.MAX_VALUE, aliases = q.aliases, deep = true)
+                .collect { hits = it }
+            for (id in enabled) Sites.lastResult(id)?.let { perSite[id] = it }
+        } else hits = Sites.searchAll(q, deep = q.performerOnly) { id, r -> perSite[id] = r }
     }
-    LaunchedEffect(hits) {
+    LaunchedEffect(hits?.isEmpty()) {
         val h = hits ?: return@LaunchedEffect
         com.favlib.tv.sites.SitePlay.offer(q, h)   // a result that fails moves to the next one of the same work
         delay(120)
