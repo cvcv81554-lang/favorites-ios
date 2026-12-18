@@ -83,6 +83,8 @@ data class BrowseEntry(
     val page: String? = null,
     /** 0–1 watched, 0 = not started. */
     val progress: Double = 0.0,
+    /** Site name for site results (shown on the card). */
+    val siteName: String = "",
 )
 
 /** The filter bar. Stored in saved views: add fields with defaults, never rename (old views must still load). */
@@ -196,6 +198,7 @@ object Browse {
         itemKey = a.itemKey ?: b.itemKey,
         page = a.page ?: b.page,
         progress = maxOf(a.progress, b.progress),
+        siteName = a.siteName.ifEmpty { b.siteName },
     )
 
     /** Filters, sorts and caps. [today] decides the date ranges. Stable: equal keys keep their input order. */

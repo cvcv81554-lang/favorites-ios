@@ -196,6 +196,7 @@ fun WatchBrowseScreen(nav: AppNav) {
     // per-performer results from the add-ons and the sites (fetched when a tab needs them)
     val perfAddon = remember { mutableStateMapOf<String, List<WatchItem>>() }
     val perfSites = remember { mutableStateMapOf<String, List<SiteHit>>() }
+    val wideDone = remember { HashSet<String>() }   // performers already searched on ALL sites (the «من المواقع» tab)
     val wanted = when (tab) {
         BrowseTab.Performers -> f.performers.take(4)
         BrowseTab.Sites -> f.performers.ifEmpty { favIds }.take(6)
@@ -209,8 +210,12 @@ fun WatchBrowseScreen(nav: AppNav) {
                 WatchCache.putAll(l)
                 perfAddon[pid] = l
             }
-            if (pid !in perfSites) launch {
-                perfSites[pid] = runCatching { com.favlib.tv.ui.sites.SiteFeed.forPerformer(name) }.getOrDefault(emptyList())
+            val wide = tab == BrowseTab.Sites
+            if (pid !in perfSites || (wide && pid !in wideDone)) launch {
+                if (wide) wideDone.add(pid)
+                perfSites[pid] = runCatching {
+                    com.favlib.tv.ui.sites.SiteFeed.forPerformer(name, wide = tab == BrowseTab.Sites, limit = if (tab == BrowseTab.Sites) 60 else 20)
+                }.getOrDefault(emptyList())
             }
         }
     }
@@ -452,7 +457,7 @@ private class BrowseData(
 
     private fun site(h: SiteHit, pid: String) = BrowseEntry(
         id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = listOf(pid), sources = setOf(BrowseSrc.SITE),
-        match = h.score.coerceIn(0.0, 1.0), poster = h.thumb, page = h.page,
+        match = h.score.coerceIn(0.0, 1.0), poster = h.thumb, page = h.page, siteName = h.site.name,
     )
 
     private fun ranked(l: List<BrowseEntry>): List<BrowseEntry> = l.mapIndexed { i, e -> e.copy(match = maxOf(e.match, 1.0 - i.toDouble() / maxOf(1, l.size))) }
@@ -595,7 +600,7 @@ internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit,
             Row(Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (e.cached) Pill("جاهز", bg = Fav.gold, fg = Color.Black)
                 if (e.quality > 0) Pill(Browse.qualityLabel(e.quality), bg = Color(0xB3000000))
-                if (BrowseSrc.SITE in e.sources && e.itemKey == null && e.workKey == null) Pill("موقع", bg = Color(0xB3000000))
+                if (BrowseSrc.SITE in e.sources) Pill(e.siteName.ifEmpty { "موقع" }, bg = Color(0xB3000000))
             }
             if (e.durSec > 0) {
                 Pill(fmtTime(e.durSec.toDouble()), bg = Color(0xB3000000), modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))

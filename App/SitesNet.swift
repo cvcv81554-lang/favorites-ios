@@ -253,8 +253,9 @@ actor SitesRowCache {
     private var cache: [String: (Date, [SiteHit])] = [:]
     private var running = 0
 
-    func hits(for name: String, sites: [SiteDef]) async -> [SiteHit] {
-        let key = name.trimmingCharacters(in: .whitespaces).lowercased()
+    /// [limit] 20 لصفوف الممثلات؛ تبويب «من المواقع» يطلب أكثر، والمواقع متداخلة عشان ما يغطّي موقع واحد الكل.
+    func hits(for name: String, sites: [SiteDef], limit: Int = 20) async -> [SiteHit] {
+        let key = "\(limit)|" + name.trimmingCharacters(in: .whitespaces).lowercased()
         guard !key.isEmpty else { return [] }
         if let c = cache[key], Date().timeIntervalSince(c.0) < 30 * 60 { return c.1 }
         while running >= 2 { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return [] } }
@@ -266,10 +267,16 @@ actor SitesRowCache {
         let hits = found.filter { h in
             let w = Set(SiteMatch.words(h.title + " " + h.names.joined(separator: " ")))
             return !nameWords.isEmpty && nameWords.allSatisfy { w.contains($0) }
-        }.sorted { ($0.durSec >= 300 ? 1 : 0) > ($1.durSec >= 300 ? 1 : 0) }.prefix(20)
-        cache[key] = (Date(), Array(hits))
+        }.sorted { ($0.durSec >= 300 ? 1 : 0) > ($1.durSec >= 300 ? 1 : 0) }
+        var bySite: [String: [SiteHit]] = [:]; var order: [String] = []
+        for h in hits { if bySite[h.siteId] == nil { order.append(h.siteId) }; bySite[h.siteId, default: []].append(h) }
+        var mixed: [SiteHit] = []
+        var i = 0
+        while mixed.count < min(limit, hits.count) { for s in order where i < (bySite[s]?.count ?? 0) { mixed.append(bySite[s]![i]) }; i += 1; if i > hits.count { break } }
+        let picked = Array(mixed.prefix(limit))
+        cache[key] = (Date(), picked)
         if cache.count > 40, let oldest = cache.min(by: { $0.value.0 < $1.value.0 })?.key { cache.removeValue(forKey: oldest) }
-        return Array(hits)
+        return picked
     }
 }
 

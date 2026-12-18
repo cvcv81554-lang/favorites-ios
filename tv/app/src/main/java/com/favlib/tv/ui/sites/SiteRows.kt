@@ -41,27 +41,41 @@ object SiteFeed {
     private val gate = Mutex()
     private val running = kotlinx.coroutines.sync.Semaphore(2)   // at most two performers searched at once
 
-    suspend fun forPerformer(name: String): List<SiteHit> {
-        val key = name.trim().lowercase()
+    /**
+     * [wide]: all enabled sites (the «من المواقع» tab), up to [limit], sites interleaved so one site doesn't fill the list;
+     * otherwise the light home set (performer rows).
+     */
+    suspend fun forPerformer(name: String, wide: Boolean = false, limit: Int = 20): List<SiteHit> {
+        val key = (if (wide) "w|" else "") + name.trim().lowercase()
         if (key.isEmpty()) return emptyList()
         gate.withLock { cache[key]?.let { if (System.currentTimeMillis() - it.at < 30 * 60_000) return it.hits } }
         val q = SiteQuery(title = "", performers = listOf(name))
         val nameWords = Match.words(name)
         val hits = running.withPermit {
             // a site that just failed (blocked / unreachable) isn't asked again for every row
-            val only = Sites.homeSet.filterNot { Sites.recentlyFailed(it) }.toSet()
+            val pool = if (wide) Sites.all.map { it.id }.filter { it in Sites.enabled.value } else Sites.homeSet.toList()
+            val only = pool.filterNot { Sites.recentlyFailed(it) }.toSet()
             if (only.isEmpty()) emptyList() else runCatching { Sites.searchAll(q, only = only) }.getOrDefault(emptyList())
         }.filter { h ->
             // only her works: every word of the name in the title or the site's performer list
             val w = Match.words(h.title + " " + h.names.joinToString(" ")).toSet()
             nameWords.isNotEmpty() && nameWords.all { it in w }
-        }.sortedByDescending { it.durSec >= 300 }.take(20)
+        }.sortedByDescending { it.durSec >= 300 }.let { if (wide) interleave(it) else it }.take(limit)
         gate.withLock {
             cache[key] = Entry(System.currentTimeMillis(), hits)
             while (cache.size > 40) cache.remove(cache.keys.first())
         }
         return hits
     }
+}
+
+/** Round-robin by site (keeps each site's own order), so the first screen shows several sites. */
+internal fun interleave(hits: List<SiteHit>): List<SiteHit> {
+    val bySite = LinkedHashMap<String, ArrayDeque<SiteHit>>()
+    for (h in hits) bySite.getOrPut(h.site.id) { ArrayDeque() }.addLast(h)
+    val out = ArrayList<SiteHit>(hits.size)
+    while (bySite.values.any { it.isNotEmpty() }) for (q in bySite.values) q.removeFirstOrNull()?.let { out.add(it) }
+    return out
 }
 
 /** «<name> من المواقع»: her works found on the video sites; hidden when nothing is found. */

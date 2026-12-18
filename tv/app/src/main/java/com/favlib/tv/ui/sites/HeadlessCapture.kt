@@ -53,6 +53,8 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
     @Volatile private var httpCode = 0
     @Volatile private var blockRedirect = false
     @Volatile private var loadedAt = 0L
+    @Volatile private var mainErr = 0          // WebView error code of the page itself (0 = none)
+    @Volatile private var lastTitle = ""
     @Volatile var currentUrl: String = page
         private set
     private var destroyed = false
@@ -133,6 +135,7 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
+                mainErr = error.errorCode
                 netFail = when (error.errorCode) {
                     ERROR_HOST_LOOKUP, ERROR_CONNECT, ERROR_TIMEOUT, ERROR_FAILED_SSL_HANDSHAKE, ERROR_IO, ERROR_PROXY_AUTHENTICATION,
                     ERROR_REDIRECT_LOOP -> CaptureFail.BLOCKED
@@ -162,7 +165,10 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
         var pageFail: CaptureFail? = null
         var tick = 0
         var tapped = 0
-        while (System.currentTimeMillis() - t0 < Capture.TIMEOUT_MS) {
+        // a slow network may take long just to deliver the page: wait up to 40 s for it, then the normal window
+        while (System.currentTimeMillis() - t0 < Capture.TIMEOUT_MS ||
+            (loadedAt == 0L && netFail == null && System.currentTimeMillis() - t0 < 40_000L) ||
+            (loadedAt > 0L && found.isEmpty() && System.currentTimeMillis() - loadedAt < 12_000L && System.currentTimeMillis() - t0 < 45_000L)) {
             delay(600)
             tick++
             val now = System.currentTimeMillis()
@@ -175,6 +181,7 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
                 for (v in st.videos) if (v.src.startsWith("http")) {
                     Capture.candidate(v.src, CapSrc.VIDEO, seq.incrementAndGet())?.let { add(it.copy(dur = v.dur)) }
                 }
+                lastTitle = st.title
                 pageFail = Capture.classifyPage(st.title, st.text)
                 // Cloudflare often solves itself in a few seconds; a block page doesn't
                 if (pageFail == CaptureFail.BLOCKED && found.isEmpty() && now - t0 > 4_000) break
@@ -202,7 +209,8 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
                 httpCode == 429 || httpCode == 503 -> CaptureFail.CHALLENGE
                 else -> CaptureFail.NO_VIDEO
             }
-            val diag = "host=$host · http=$httpCode · requests=${seq.get()} · candidates=${found.size} · page=${runCatching { android.net.Uri.parse(currentUrl).host }.getOrNull().orEmpty()}"
+            val secs = (System.currentTimeMillis() - t0) / 1000
+            val diag = "host=$host · loaded=${loadedAt > 0} · err=$mainErr · http=$httpCode · requests=${seq.get()} · candidates=${found.size} · ${secs}s · page=${runCatching { android.net.Uri.parse(currentUrl).host }.getOrNull().orEmpty()} · title=${lastTitle.take(40)}"
             Capture.lastDiag = diag
             Log.i(TAG, "capture fail reason=$f $diag")
             return CaptureResult(emptyList(), f)

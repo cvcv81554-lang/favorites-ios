@@ -255,7 +255,7 @@ struct BrowseCard: View {
                     HStack(spacing: 4) {
                         if e.cached { badge("جاهز", bg: Theme.gold, fg: .black) }
                         if e.quality > 0 { badge(WatchBrowse.qualityLabel(e.quality)) }
-                        if e.sources.contains(.site) && e.itemKey == nil && e.workKey == nil { badge("موقع") }
+                        if e.sources.contains(.site), let p = e.page, let sid = SiteCatalog.byHost(URL(string: p)?.host ?? "")?.name ?? Optional("موقع") { badge(sid) }
                     }.padding(6)
                 }
                 .overlay(alignment: .topTrailing) {

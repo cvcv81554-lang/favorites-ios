@@ -139,6 +139,7 @@ struct WatchHomeView: View {
     @State private var baseGen = 0
     @State private var building = true
     @State private var siteHits: [String: [SiteHit]] = [:]
+    @State private var wideFetched: Set<String> = []   // ممثلات انبحث عنهن في كل المواقع (تبويب المواقع)
     @State private var filtering = false
     @State private var naming = false
     @State private var newName = ""
@@ -442,13 +443,16 @@ struct WatchHomeView: View {
 
     func fetchSites() async {
         let prefs = SitesPrefs.shared
-        let sites = prefs.enabled.filter { SiteCatalog.homeSet.contains($0.id) && !prefs.recentlyFailed($0.id) }
+        // تبويب «من المواقع»: كل المواقع المفعّلة (مو بس الخفيفة)، ولين 60 عمل لكل ممثلة
+        let wide = tab == .sites
+        let sites = prefs.enabled.filter { (wide || SiteCatalog.homeSet.contains($0.id)) && !prefs.recentlyFailed($0.id) }
         guard !sites.isEmpty else { return }
-        for pid in wantedSites where siteHits[pid] == nil {
+        for pid in wantedSites where siteHits[pid] == nil || (wide && !wideFetched.contains(pid)) {
             guard let p = model.performer(pid), !p.isMinor, !p.name.isEmpty else { continue }
-            let h = await SitesRowCache.shared.hits(for: p.name, sites: sites)
+            let h = await SitesRowCache.shared.hits(for: p.name, sites: sites, limit: wide ? 60 : 20)
             if Task.isCancelled { return }
             siteHits[pid] = h
+            if wide { wideFetched.insert(pid) }
         }
     }
 
