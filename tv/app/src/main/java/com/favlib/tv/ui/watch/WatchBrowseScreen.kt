@@ -97,6 +97,7 @@ import com.favlib.tv.data.WatchProgress
 import com.favlib.tv.data.Work
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.sites.Sites
+import com.favlib.tv.sites.SourceChoice
 import kotlinx.coroutines.cancelChildren
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
@@ -187,8 +188,12 @@ fun WatchBrowseScreen(nav: AppNav) {
     val f = filters[tab.id] ?: Browse.defaultFilter(tab)
     var activeView by rememberSaveable { mutableStateOf<String?>(null) }
     val enabled by Sites.enabled.collectAsState()
+    val full by SourceChoice.full.collectAsState()
+    val sourceOrder by SourceChoice.order.collectAsState()
     var manager by rememberSaveable { mutableStateOf(false) }
     if (manager) SiteManager(enabled) { manager = false }
+    var creators by remember { mutableStateOf(false) }
+    if (creators) com.favlib.tv.ui.sites.CreatorScreen(nav, f.performers.firstOrNull()) { creators = false }
     var panel by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     fun setFilter(nf: BrowseFilter) {
@@ -229,8 +234,8 @@ fun WatchBrowseScreen(nav: AppNav) {
         BrowseTab.Sites -> f.performers.ifEmpty { favIds }.take(6)
         else -> null
     }
-    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick, enabled) {
-        BrowseFetch.configure(enabled, lib)
+    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick, enabled, full, sourceOrder) {
+        BrowseFetch.configure(enabled, lib, full, sourceOrder)
         val ids = wantedIds ?: run { BrowseFetch.leave(); return@LaunchedEffect }
         BrowseFetch.want(ids.mapNotNull { byId[it] }, sitesTab = tab == BrowseTab.Sites, addons = tab == BrowseTab.Performers && hasAddons)
     }
@@ -239,18 +244,22 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     // the tab's entries (off the main thread). Bursts of changes (feed pages, prefetch flags, site results) are
     // coalesced: a restarted produceState cancels the wait, so only the last of them is computed.
-    val base by produceState(initialValue = TabEntries(null, emptyList()), tab, lib, history, queue, feed, ready, plan, fetchRev, f.performers, favIds) {
+    val data by produceState<BrowseData?>(null, lib, history, queue, feed, ready, today) {
+        value = withContext(Dispatchers.Default) { BrowseData(lib, history, queue.items, feed, ready, today) }
+    }
+    val base by produceState(initialValue = TabEntries(null, emptyList()), tab, data, plan, fetchRev, f.performers, favIds) {
+        val source = data?.takeIf { it.lib === lib } ?: return@produceState
         if (value.tab == tab) delay(150)
         val addonSnap = BrowseFetch.addon.toMap()
         val sitesSnap = BrowseFetch.sites.toMap()
         val l = withContext(Dispatchers.Default) {
-            BrowseData(lib, history, queue.items, feed, ready, today).entries(tab, plan, addonSnap, sitesSnap, f.performers, favIds)
+            source.entries(tab, plan, addonSnap, sitesSnap, f.performers, favIds)
         }
         value = TabEntries(tab, l)
     }
     // Back from a work page / the player: the last list of this tab + filters is on screen from the first frame,
     // so the grid keeps its scroll position and focus lands on the card you left
-    val shownKey = tab.id + "|" + f + "|" + enabled
+    val shownKey = tab.id + "|" + f + "|" + enabled + "|" + full + "|" + sourceOrder
     var computing by remember { mutableStateOf(true) }
     val rawShown by produceState(initialValue = BrowseFetch.lastShown(shownKey), base, f, tab, enabled) {
         computing = true
@@ -273,9 +282,9 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     // focus: back on the card you left, else the current tab
     val mem = rememberFocusMemory()
-    val shown = remember(rawShown, enabled) {
+    val shown = remember(rawShown, enabled, full) {
         val allowed = Sites.all.filter { it.id in enabled }.map { it.name }.toSet()
-        rawShown.filter { it.siteName.isNullOrBlank() || it.siteName in allowed }
+        rawShown.filter { it.siteName.isBlank() || (it.siteName in allowed && (!full || it.durSec >= 600)) }
     }
     val tabFocus = remember { FocusRequester() }
     val setupFocus = remember { FocusRequester() }
@@ -358,6 +367,12 @@ fun WatchBrowseScreen(nav: AppNav) {
                 QuickF("month", "آخر شهر", f.date == DateRange.MONTH.id) { f.copy(date = if (f.date == DateRange.MONTH.id) DateRange.ANY.id else DateRange.MONTH.id) },
             )
             LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tab == BrowseTab.Sites) {
+                    item(key = "creator") { FavChip("منصات ممثلاتي", false, { creators = true }, dense = true) }
+                    item(key = "fullOnly") {
+                        FavChip("١٠ دقايق وفوق", full, { SourceChoice.save(sourceOrder, !full) }, dense = true)
+                    }
+                }
                 items(quick, key = { "q:" + it.id }) { q ->
                     FavChip(q.label, selected = q.on, onClick = { setFilter(q.flip()) }, modifier = Modifier.focusKey(mem, "q:" + q.id), dense = true)
                 }
@@ -459,18 +474,18 @@ private class BrowseData(
     val today: LocalDate,
 ) {
     private val minors = lib.performers.filter { isMinorBirth(it.birth, today) }.map { it.id }.toHashSet()
-    private val works = lib.works.filter { w -> w.who.none { it in minors } }
-    private val worksByKey = works.associateBy { it.key }
+    private val works by lazy { lib.works.filter { w -> w.who.none { it in minors } } }
+    private val worksByKey by lazy { works.associateBy { it.key } }
     private val queueKeys = queue.map { it.key }.toHashSet()
     private val doneKeys = HashSet<String>().apply {
         for (h in history.values) if (h.done) (h.item.workKey ?: h.item.key.takeIf { it.startsWith("w:") }?.removePrefix("w:"))?.let { add(it) }
     }
     /** library work key → a known add-on item for it */
-    private val index = HashMap<String, WatchItem>().apply {
+    private val index by lazy { HashMap<String, WatchItem>().apply {
         for (x in feed) x.workKey?.let { putIfAbsent(it, x) }
         for (h in history.values) h.item.workKey?.let { putIfAbsent(it, h.item) }
         for (x in queue) x.workKey?.let { putIfAbsent(it, x) }
-    }
+    } }
     private val todayS = today.toString()
 
     private fun released(w: Work) = !w.upc && (w.date.isEmpty() || w.date <= todayS)
@@ -524,7 +539,7 @@ private class BrowseData(
         if (pid !in ids || ids.any { it in minors }) return null
         return BrowseEntry(
             id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = listOf(pid) + ids.filter { it != pid },
-            sources = setOf(BrowseSrc.SITE), match = h.score.coerceIn(0.0, 1.0), poster = h.thumb, page = h.page, siteName = h.site.name,
+            sources = setOf(BrowseSrc.SITE), quality = SourceChoice.pixels(h.title), match = h.score.coerceIn(0.0, 1.0), poster = h.thumb, page = h.page, siteName = h.site.name, siteHit = h,
         )
     }
 
@@ -679,12 +694,15 @@ private fun TabPicker(
 internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit, busy: Boolean, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(12.dp)
     // «site · names» for site results, «names · date» otherwise
-    val meta = remember(e.id, e.performerIds) {
+    val meta = remember(e.id, e.performerIds, e.page, e.quality, e.siteName, e.siteHit) {
         val names = e.performerIds.take(2).mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() }.joinToString(", ")
-        if (!e.siteName.isNullOrEmpty()) listOf(e.siteName.orEmpty(), names) else listOf(names, e.date.take(10))
+        if (e.siteName.isNotBlank()) {
+            val more = e.siteHit?.others?.size ?: 0
+            listOf(e.siteName + if (more > 0) " +$more" else "", names)
+        } else listOf(names, e.date.take(10))
     }
     Card(
-        onClick = onClick,
+        onClick = { e.siteHit?.let { com.favlib.tv.sites.SitePlay.note(listOf(it)) }; onClick() },
         onLongClick = onMenu,
         modifier = modifier.onPreviewKeyEvent { ev ->
             if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) { onMenu(); true } else false
@@ -960,8 +978,12 @@ private object BrowseFetch {
     private var selection: Set<String>? = null
     private var library = java.lang.ref.WeakReference<LibrarySnapshot>(null)
     private var generation = 0
-    fun configure(enabled: Set<String>, lib: LibrarySnapshot) {
-        if (selection == enabled && library.get() === lib) return
+    private var previousOrder: List<String> = emptyList()
+    private var previousFull = false
+    fun configure(enabled: Set<String>, lib: LibrarySnapshot, full: Boolean, order: List<String>) {
+        if (selection == enabled && library.get() === lib && previousOrder == order && full == previousFull) return
+        previousOrder = order
+        previousFull = full
         selection = enabled
         library = java.lang.ref.WeakReference(lib)
         stopSites()
@@ -1107,31 +1129,52 @@ private object BrowseFetch {
 /** One quick filter toggle in the browser's second row. */
 @Composable
 private fun SiteManager(enabled: Set<String>, close: () -> Unit) {
+    var ordered by remember { mutableStateOf(SourceChoice.ordered()) }
+    var full by remember { mutableStateOf(SourceChoice.full.value) }
+    val stats by SourceChoice.stats.collectAsState()
+    val totals by SourceChoice.works.collectAsState()
+    var changed by remember { mutableStateOf(false) }
     var draft by remember(enabled) { mutableStateOf(enabled) }
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(540.dp).fillMaxHeight().background(Fav.surface, RoundedCornerShape(20.dp)).padding(20.dp),
+        Column(Modifier.width(650.dp).fillMaxHeight().background(Fav.surface, RoundedCornerShape(20.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("إدارة المواقع · اختر موقع أو أكثر", style = FavType.section, color = Fav.text)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FavChip("كاملة فقط · ١٠ دقايق وفوق", full, { full = !full }, dense = true)
                 FavButton("الكل", { draft = Sites.all.map { it.id }.toSet() }, dense = true)
                 FavButton("إلغاء التحديد", { draft = emptySet() }, dense = true)
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(Sites.all, key = { it.id }) { site ->
+                items(ordered, key = { it.id }) { site ->
                     val on = site.id in draft
+                    val index = ordered.indexOf(site)
                     val hint = if (site.id in Sites.optional) " · تجريبي" else ""
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FavChip(site.name + hint, on, { draft = if (on) draft - site.id else draft + site.id },
-                            modifier = if (site == Sites.all.first()) Modifier.focusRequester(first) else Modifier,
-                            secondary = if (on) "شغّال" else "مقفّل", dense = true)
-                        FavButton("هذا بس", { draft = setOf(site.id) }, dense = true)
+                    val m = stats[site.id] ?: com.favlib.tv.sites.SiteStats()
+                    val success = if (m.attempts == 0) "ما جرّبته" else "نجح ${100 * m.starts / m.attempts}٪ من ${m.attempts}"
+                    val speed = if (m.starts == 0) "" else " · يبدأ خلال ${m.mean / 100 / 10.0} ث"
+                    fun move(delta: Int) {
+                        val target = (index + delta).coerceIn(0, ordered.lastIndex)
+                        if (target == index) return
+                        ordered = ordered.toMutableList().apply { add(target, removeAt(index)) }
+                        changed = true
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FavChip("${index + 1} · " + site.name + hint, on, { draft = if (on) draft - site.id else draft + site.id },
+                                modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
+                                secondary = if (on) "شغّال" else "مقفّل", dense = true)
+                            FavButton("هذا بس", { draft = setOf(site.id) }, dense = true)
+                            FavButton("قدّم", { move(-1) }, dense = true)
+                            FavButton("أخّر", { move(1) }, dense = true)
+                        }
+                        Text("${totals[site.id] ?: 0} عمل بهالجلسة · $success$speed", color = Fav.muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FavButton("احفظ (${draft.size})", { Sites.select(draft); close() }, primary = true, dense = true)
+                FavButton("احفظ (${draft.size})", { SourceChoice.save(if (changed) ordered.map { it.id } else SourceChoice.order.value, full); Sites.select(draft); close() }, primary = true, dense = true)
                 FavButton("إلغاء", close, dense = true)
             }
         }
