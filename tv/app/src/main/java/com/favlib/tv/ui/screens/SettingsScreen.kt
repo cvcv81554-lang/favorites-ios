@@ -195,6 +195,36 @@ fun SettingsScreen(nav: AppNav) {
             }
         }
 
+        // TV only (not synced): how much «كمّل المشاهدة» / history the TV keeps
+        item(key = "history") {
+            val store = Graph.watch as? com.favlib.tv.data.WatchStore
+            if (store != null) {
+                val cap by store.historyCap.collectAsState()
+                val history by Graph.watch.history.collectAsState()
+                Section("حد سجل المشاهدة", note = "على التلفزيون بس") {
+                    Text(
+                        "كم عمل يحفظ التلفزيون في سجل المشاهدة (الأحدث أول). الحين محفوظ ${history.size}.",
+                        style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (v in com.favlib.tv.data.HistoryCap.OPTIONS) {
+                            com.favlib.tv.ui.components.FavChip(
+                                com.favlib.tv.data.HistoryCap.label(v), selected = cap == v,
+                                onClick = { store.setHistoryCap(v) },
+                                modifier = Modifier.focusKey(mem, "hcap:$v"),
+                            )
+                        }
+                    }
+                    if (cap != com.favlib.tv.data.HistoryCap.UNLIMITED && history.size >= cap) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("وصل للحد: الأقدم ينشال أول بأول.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                    }
+                    Text("لو صغّرت الحد، الأقدم ينشال من التلفزيون على طول.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                }
+            }
+        }
+
         item(key = "lock") {
             Section("قفل التطبيق") {
                 Text(

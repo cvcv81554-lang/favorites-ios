@@ -33,3 +33,44 @@ class SiteSearchTest {
         assertEquals(listOf("mira", "nova"), siteHitPerformers("Beach day", emptyList(), named))
     }
 }
+
+class ManualSiteSearchTest {
+    private val adult = Performer(id = "mira", name = "Mira Delacroix", birth = "1995-01-01")
+    private val unknown = Performer(id = "kid", name = "Lumi Vantar", birth = "")
+    private val lib = listOf(adult, unknown)
+    private val m = PerformerMatcher(lib)
+
+    @Test
+    fun queryText() {
+        assertEquals("beach day 4k", manualSiteText("  beach   day\t4k "))
+        assertEquals("", manualSiteText("   "))
+        assertEquals(100, manualSiteText("a".repeat(300)).length)
+    }
+
+    @Test
+    fun gateOnlyForNotConfirmedAdults() {
+        org.junit.Assert.assertTrue(manualSiteAllowed("beach day", lib, matcher = m))
+        org.junit.Assert.assertTrue(manualSiteAllowed("Mira Delacroix beach", lib, matcher = m))
+        org.junit.Assert.assertFalse(manualSiteAllowed("Lumi Vantar beach", lib, matcher = m))
+    }
+
+    @Test
+    fun resultsKeptWithOrWithoutNames() {
+        assertEquals(emptyList<String>(), manualHitPerformers("Beach day", emptyList(), lib, m))
+        assertEquals(emptyList<String>(), manualHitPerformers("Beach day", listOf("Someone Else"), lib, m))
+        assertEquals(listOf("mira"), manualHitPerformers("Beach day", listOf("Mira Delacroix"), lib, m))
+        assertEquals(listOf("mira"), manualHitPerformers("Mira Delacroix at the beach", emptyList(), lib, m))
+        // a result naming a performer without a confirmed adult birth date is left out
+        assertNull(manualHitPerformers("Lumi Vantar at the beach", emptyList(), lib, m))
+    }
+
+    @Test
+    fun pagesAppendWithoutRepeats() {
+        val (a, more1) = appendPage(listOf("1", "2"), listOf("2", "3")) { it }
+        assertEquals(listOf("1", "2", "3"), a)
+        org.junit.Assert.assertTrue(more1)
+        val (b, more2) = appendPage(a, listOf("1", "3")) { it }
+        assertEquals(a, b)
+        org.junit.Assert.assertFalse(more2)
+    }
+}

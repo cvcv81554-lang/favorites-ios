@@ -20,9 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,6 +40,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -71,6 +75,7 @@ import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.WatchFeed
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -107,6 +112,19 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         siteHits = null
         if (submitted.isBlank()) return@LaunchedEffect
         siteHits = searchSites(lib, submitted)
+    }
+    // «المواقع» → one chosen site: free text, page by page («المزيد»); "" = every site (the search above)
+    var siteId by rememberSaveable { mutableStateOf("") }
+    val siteDef = com.favlib.tv.sites.Sites.all.firstOrNull { it.id == siteId }
+    val manualScope = rememberCoroutineScope()
+    val manual = remember { ManualSiteSearch(manualScope) }
+    val siteOrder = remember {
+        val on = com.favlib.tv.sites.Sites.enabled.value
+        com.favlib.tv.sites.Sites.all.sortedBy { if (it.id in on) 0 else 1 }
+    }
+    LaunchedEffect(submitted, siteId) {
+        val d = com.favlib.tv.sites.Sites.all.firstOrNull { it.id == siteId }
+        if (d == null || submitted.isBlank()) manual.clear() else manual.start(d, submitted, lib)
     }
     LaunchedEffect(submitted) {
         WatchFeed.attach(ctx)
@@ -184,7 +202,13 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     val status = when {
         submitted.isBlank() -> "اكتب اسم ممثلة أو عمل واضغط «ابحث» — أدوّر في إضافاتك ومكتبتك والمواقع"
         src == "library" -> if (libHits.isEmpty()) "ما لقيت شي في مكتبتك" else "${libHits.size} من مكتبتك"
-        src == "sites" -> when (val sh = siteHits) { null -> "أدوّر في المواقع…"; else -> if (sh.isEmpty()) "ما لقيت شي في المواقع — لازم يكون فيه اسم ممثلة من مكتبتك" else "${sh.size} من المواقع" }
+        src == "sites" && siteDef != null -> when {
+            manual.hits.isEmpty() && manual.busy -> "أدوّر في ${siteDef.name}…"
+            manual.hits.isEmpty() && manual.note.isNotEmpty() -> manual.note
+            manual.hits.isEmpty() -> "ما لقيت شي في ${siteDef.name}"
+            else -> "${manual.hits.size} من ${siteDef.name}" + if (manual.busy) " · أجيب المزيد…" else ""
+        }
+        src == "sites" -> when (val sh = siteHits) { null -> "أدوّر في المواقع…"; else -> if (sh.isEmpty()) "ما لقيت شي في المواقع — لازم يكون فيه اسم ممثلة من مكتبتك، أو اختر موقع تحت وابحث فيه بحرية" else "${sh.size} من المواقع" }
         !hasAddons -> "أضف إضافاتك من جوالك وزامن"
         searching -> "أدوّر في كل إضافاتك…"
         r == null -> ""
@@ -227,12 +251,26 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             if (submitted.isNotBlank()) {
                 FavChip("الإضافات", selected = src == "addons", onClick = { src = "addons" }, modifier = Modifier.focusKey(mem, "src:addons"), secondary = r?.all?.size?.toString())
                 FavChip("المكتبة", selected = src == "library", onClick = { src = "library" }, modifier = Modifier.focusKey(mem, "src:library"), secondary = libHits.size.toString())
-                FavChip("المواقع", selected = src == "sites", onClick = { src = "sites" }, modifier = Modifier.focusKey(mem, "src:sites"), secondary = siteHits?.size?.toString() ?: "…")
+                FavChip("المواقع", selected = src == "sites", onClick = { src = "sites" }, modifier = Modifier.focusKey(mem, "src:sites"), secondary = if (siteDef != null) manual.hits.size.toString() else siteHits?.size?.toString() ?: "…")
             }
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
             if (src == "addons" && r != null && r.mine.isNotEmpty() && r.all.size > r.mine.size) {
                 FavChip("ممثلاتي (${r.mine.size})", selected = !showAll, onClick = { showAll = false }, modifier = Modifier.focusKey(mem, "tab:mine"))
                 FavChip("كل النتائج (${r.all.size})", selected = showAll, onClick = { showAll = true }, modifier = Modifier.focusKey(mem, "tab:all"))
+            }
+        }
+        if (src == "sites" && submitted.isNotBlank()) {
+            // the site picker: «كل المواقع» or one site to search freely
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "site:all") {
+                    FavChip("كل المواقع", selected = siteDef == null, onClick = { siteId = "" }, modifier = Modifier.focusKey(mem, "pick:all"))
+                }
+                items(siteOrder, key = { "site:" + it.id }) { d ->
+                    FavChip(d.name, selected = d.id == siteId, onClick = { siteId = d.id }, modifier = Modifier.focusKey(mem, "pick:" + d.id))
+                }
             }
         }
         LazyVerticalGrid(
@@ -243,10 +281,33 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             if (src != "addons") {
-                val list = if (src == "library") libHits else siteHits.orEmpty()
+                val oneSite = src == "sites" && siteDef != null
+                val list = when {
+                    src == "library" -> libHits
+                    oneSite -> manual.hits
+                    else -> siteHits.orEmpty()
+                }
                 // lazy grids crash on a repeated key
                 items(list.distinctBy { it.id }, key = { it.id }) { e ->
                     BrowseCard(e, onClick = { smart.play(e) }, onMenu = { smart.menu = e }, busy = smart.busy == e.id, modifier = Modifier.focusKey(mem, "e:" + e.id))
+                }
+                // stays once there are results (a button that vanished while focused left the remote with nothing)
+                if (oneSite && list.isNotEmpty()) {
+                    item(key = "more", span = { GridItemSpan(maxLineSpan) }) {
+                        Row {
+                            FavButton(
+                                when {
+                                    manual.busy -> "أجيب الصفحة الجاية…"
+                                    manual.hasMore -> "المزيد"
+                                    else -> "ما فيه أكثر"
+                                },
+                                { manual.more() },
+                                Modifier.focusKey(mem, "more"),
+                                icon = Icons.Filled.Search,
+                                sub = if (!manual.busy && !manual.hasMore && manual.note.isNotEmpty()) manual.note else null,
+                            )
+                        }
+                    }
                 }
             } else items(shown, key = { it.key }) { item ->
                 WatchCard(
@@ -256,6 +317,114 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                     seen = isSeen(item, history),
                     progress = history[item.key],
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Free search on one site, one request at a time (the next page only after the last one answered; a new query or site
+ * cancels it). The last result set is kept for the session, so coming back from the player does not search again.
+ */
+private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineScope) {
+    var hits by mutableStateOf<List<com.favlib.tv.watch.BrowseEntry>>(emptyList())
+        private set
+    var hasMore by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var note by mutableStateOf("")
+        private set
+    private var page = 0
+    private var def: com.favlib.tv.sites.SiteDef? = null
+    private var text = ""
+    private var lib: com.favlib.tv.data.LibrarySnapshot? = null
+    private var matcher: com.favlib.tv.watch.PerformerMatcher? = null
+    private var job: kotlinx.coroutines.Job? = null
+    private var gen = 0
+
+    private class Saved(val key: String, val hits: List<com.favlib.tv.watch.BrowseEntry>, val page: Int, val hasMore: Boolean, val note: String)
+
+    companion object {
+        @Volatile private var last: Saved? = null
+    }
+
+    fun clear() {
+        job?.cancel()
+        gen++
+        hits = emptyList(); hasMore = false; busy = false; note = ""; page = 0; def = null
+    }
+
+    fun start(d: com.favlib.tv.sites.SiteDef, query: String, library: com.favlib.tv.data.LibrarySnapshot) {
+        val t = com.favlib.tv.watch.manualSiteText(query)
+        clear()
+        if (t.isEmpty()) return
+        def = d; text = t; lib = library; matcher = null
+        val saved = last
+        if (saved != null && saved.key == d.id + "|" + t) {
+            hits = saved.hits; page = saved.page; hasMore = saved.hasMore; note = saved.note
+            return
+        }
+        load(1)
+    }
+
+    fun more() {
+        if (busy || !hasMore || def == null) return
+        load(page + 1)
+    }
+
+    private fun load(pg: Int) {
+        val d = def ?: return
+        val library = lib ?: return
+        val g = ++gen
+        busy = true
+        job = scope.launch {
+            try {
+                val m = matcher ?: withContext(Dispatchers.Default) {
+                    com.favlib.tv.watch.PerformerMatcher(library.performers)
+                }.also { matcher = it }
+                // 18+: no search for a text that names a library performer who is not a confirmed adult
+                if (pg == 1 && !withContext(Dispatchers.Default) { com.favlib.tv.watch.manualSiteAllowed(text, library.performers, matcher = m) }) {
+                    note = "ما أدوّر: النص فيه اسم ممثلة عمرها مو مؤكد"
+                    return@launch
+                }
+                // parsing a result page is not light: off the main thread (the shared IO pool, no new threads)
+                val got = withContext(Dispatchers.IO) { com.favlib.tv.sites.Sites.search(d, text, page = pg) }
+                val today = java.time.LocalDate.now()
+                val entries = withContext(Dispatchers.Default) {
+                    got.asSequence()
+                        .filterNot { com.favlib.tv.sites.Match.isExcluded(it.title) }   // house rule: no Japanese content
+                        .distinctBy { it.page }
+                        .mapNotNull { h ->
+                            val who = com.favlib.tv.watch.manualHitPerformers(h.title, h.names, library.performers, m, today) ?: return@mapNotNull null
+                            com.favlib.tv.watch.BrowseEntry(
+                                id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
+                                sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), poster = h.thumb, page = h.page, siteName = h.site.name,
+                            )
+                        }.toList()
+                }
+                if (g != gen) return@launch
+                val (all, fresh) = com.favlib.tv.watch.appendPage(hits, entries) { it.id }
+                hits = all
+                page = pg
+                hasMore = fresh && got.isNotEmpty()
+                note = ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (g != gen) return@launch
+                hasMore = false
+                note = when (com.favlib.tv.sites.Sites.classify(e)) {
+                    com.favlib.tv.sites.SiteState.BLOCKED -> "${d.name} حجب البحث — جرّب VPN التطبيق"
+                    com.favlib.tv.sites.SiteState.OFFLINE -> "ما وصلت لـ${d.name} — جرّب VPN التطبيق"
+                    com.favlib.tv.sites.SiteState.TIMEOUT -> "${d.name} ما رد في وقته — جرّب مرة ثانية"
+                    else -> "${d.name} رد بشي ما فهمته"
+                }
+            } finally {
+                if (g == gen) {
+                    busy = false
+                    last = Saved(d.id + "|" + text, hits, page, hasMore, note)
+                }
             }
         }
     }
@@ -356,6 +525,7 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
                 com.favlib.tv.watch.BrowseEntry(
                     id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
                     sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), match = h.score, poster = h.thumb, page = h.page,
+                    siteName = h.site.name,
                 )
             }
             .take(120)

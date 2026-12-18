@@ -11,6 +11,27 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import java.io.File
 
+/**
+ * «حد سجل المشاهدة» (TV only, never synced): how many history entries the TV keeps, newest by `updated`.
+ * 0 = no limit. The phone keeps its own 250; the wire format does not change (tv/SYNC.md «history»).
+ */
+object HistoryCap {
+    const val DEFAULT = 250
+    const val UNLIMITED = 0
+    val OPTIONS: List<Int> = listOf(250, 500, 1000, 2000, UNLIMITED)
+
+    /** A stored value → a known option (anything unknown or broken = the default). */
+    fun parse(v: Int?): Int = if (v != null && v in OPTIONS) v else DEFAULT
+
+    /** The entry limit for [Merge.capHistory]. */
+    fun limit(v: Int): Int = if (v == UNLIMITED) Int.MAX_VALUE else parse(v)
+
+    fun label(v: Int): String = if (v == UNLIMITED) "بدون حد" else v.toString()
+}
+
+@Serializable
+data class HistoryCapSetting(val max: Int = HistoryCap.DEFAULT)
+
 /** When prefs / add-ons last changed (ms), for the v2 two-way merge (tv/SYNC.md «v2»). 0 = never on this TV. */
 @Serializable
 data class WatchStamps(val prefs: Long = 0, val addons: Long = 0)
@@ -48,6 +69,13 @@ class WatchStore(
     private val addonsFile = JsonFile(File(dir, "addons.json"), ListSerializer(AddonEntry.serializer()))
     private val prefsFile = JsonFile(File(dir, "prefs.json"), WatchPrefs.serializer())
     private val stampsFile = JsonFile(File(dir, "watch_stamps.json"), WatchStamps.serializer())
+    /** New, TV-local file (absent = 250, as before). */
+    private val capFile = JsonFile(File(dir, "history_cap.json"), HistoryCapSetting.serializer())
+
+    private val _historyCap = MutableStateFlow(HistoryCap.DEFAULT)
+    /** «حد سجل المشاهدة»: see [HistoryCap]. */
+    val historyCap: StateFlow<Int> = _historyCap.asStateFlow()
+    private fun cap(h: Map<String, WatchProgress>) = Merge.capHistory(h, HistoryCap.limit(_historyCap.value))
 
     /** Guarded by [lock]. */
     private var stamps = WatchStamps()
@@ -58,6 +86,20 @@ class WatchStore(
     private val addonsSaver = DebouncedSaver(scope, 300, "addons.json") { addonsFile.write(_addons.value) }
     private val prefsSaver = DebouncedSaver(scope, 300, "prefs.json") { prefsFile.write(_prefs.value) }
     private val stampsSaver = DebouncedSaver(scope, 300, "watch_stamps.json") { stampsFile.write(synchronized(lock) { stamps }) }
+    private val capSaver = DebouncedSaver(scope, 300, "history_cap.json") { capFile.write(HistoryCapSetting(_historyCap.value)) }
+
+    /** Sets the TV's history limit; a lower one trims the oldest entries now. */
+    fun setHistoryCap(v: Int) {
+        val c = HistoryCap.parse(v)
+        synchronized(lock) {
+            if (c == _historyCap.value) return
+            _historyCap.value = c
+            val h = cap(_history.value)
+            if (h.size != _history.value.size) _history.value = h
+        }
+        capSaver.schedule()
+        historySaver.schedule()
+    }
 
     // Live sync: progress saves wake the phone at most every 20 s per item while playing; the trailing
     // touch reports the last save of a burst (e.g. the one written when the player closes).
@@ -72,7 +114,7 @@ class WatchStore(
         if (p.item.key.isEmpty()) return
         synchronized(lock) {
             // capped here too (like the merge): a TV that never syncs must not grow history.json without end
-            _history.value = Merge.capHistory(_history.value + (p.item.key to p.copy(updated = nowSeconds())))
+            _history.value = cap(_history.value + (p.item.key to p.copy(updated = nowSeconds())))
         }
         historySaver.schedule()
         val key = p.item.key
@@ -92,7 +134,7 @@ class WatchStore(
             val old = _history.value[item.key]
             val next = old?.copy(item = item, done = done, updated = nowSeconds())
                 ?: WatchProgress(item = item, done = done, updated = nowSeconds())
-            _history.value = Merge.capHistory(_history.value + (item.key to next))
+            _history.value = cap(_history.value + (item.key to next))
         }
         historySaver.schedule()
         progressThrottle.reset(item.key)
@@ -222,8 +264,9 @@ class WatchStore(
                 _rdKey.value = rdKey
                 rdChanged = true
             }
-            // Capped like the phone (newest 250), so neither side sends back what the other trimmed.
-            val h = Merge.capHistory(Merge.history(_history.value, history))
+            // Capped like the phone (newest 250) unless the owner chose a bigger TV limit («حد سجل المشاهدة»); the
+            // phone trims what it gets back to its own 250, so nothing ping-pongs and the wire format is unchanged.
+            val h = cap(Merge.history(_history.value, history))
             if (h != _history.value) {
                 _history.value = h
                 historySaver.schedule()
@@ -263,8 +306,11 @@ class WatchStore(
         val p = prefsFile.read()
         val st = stampsFile.read()
         val rd = secrets.get(SecretStore.RD_KEY) ?: ""
+        // the limit first: history.json may hold more than 250 entries when a bigger limit was chosen
+        val capSetting = capFile.read()
         synchronized(lock) {
-            _history.value = Merge.capHistory(Merge.history(_history.value, h))
+            _historyCap.value = HistoryCap.parse(capSetting?.max)
+            _history.value = cap(Merge.history(_history.value, h))
             if (q != null) _queue.value = Merge.queue(_queue.value, q)
             _fixes.value = Merge.fixes(_fixes.value, f)
             if (a != null && _addons.value.isEmpty()) _addons.value = a
@@ -282,5 +328,6 @@ class WatchStore(
         addonsSaver.flush()
         prefsSaver.flush()
         stampsSaver.flush()
+        capSaver.flush()
     }
 }
