@@ -599,11 +599,18 @@ private fun TabPicker(
     when (tab) {
         BrowseTab.Performers, BrowseTab.Sites -> {
             val list = if (tab == BrowseTab.Sites) adults else remember(adults) { adults.take(60) }
+            val library by Graph.library.snapshot.collectAsState()
+            val aliases by produceState(emptyList<Pair<Performer, List<String>>>(), tab, f.performers, library) {
+                value = if (tab != BrowseTab.Sites) emptyList() else withContext(Dispatchers.Default) {
+                    f.performers.take(6).mapNotNull { id ->
+                        val p = list.firstOrNull { it.id == id } ?: return@mapNotNull null
+                        p to com.favlib.tv.ui.sites.safeSiteNames(p.name, p.aliases, library.performers)
+                    }
+                }
+            }
             LazyRow(pad, contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (tab == BrowseTab.Sites && f.performers.isNotEmpty()) {
-                    val selected = f.performers.take(6).mapNotNull { id -> list.firstOrNull { it.id == id } }
-                    for (p in selected) {
-                        val names = com.favlib.tv.ui.sites.siteNames(p.name, p.aliases)
+                    for ((p, names) in aliases) {
                         if (names.size > 1) item(key = "alias:" + p.id) {
                             var expanded by remember { mutableStateOf(false) }
                             FavChip("أسماء البحث · ${p.name} (${names.size})", expanded, { expanded = true }, dense = true)

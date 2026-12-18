@@ -116,10 +116,14 @@ object SiteFeed {
         deep: Boolean = false,
         onUpdate: ((List<SiteHit>) -> Unit)? = null,
     ): List<SiteHit> {
-        val names = siteNames(name, aliases)
+        val library = com.favlib.tv.data.Graph.library.snapshot.value.performers
+        val names = safeSiteNames(name, aliases, library)
         if (names.isEmpty()) return emptyList()
+        val today = java.time.LocalDate.now()
+        val blocked = library.filter { com.favlib.tv.watch.isMinorBirth(it.birth, today) }
+        val blockedMatcher = if (blocked.isEmpty()) null else PerformerMatcher(blocked)
         val key = "v2|" + names.joinToString("|") { normTitle(it) }
-        val her = herMatcher(name, aliases)
+        val her = herMatcher(name, names.drop(1).joinToString(",") { "=$it" })
         val selected = Sites.enabled.value
         val pool = Sites.all.filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet || it.id in Sites.optional) }
         if (pool.isEmpty()) return emptyList()
@@ -138,6 +142,7 @@ object SiteFeed {
                 for (c in sl.hits) {
                     if (c.p in acc || c.s !in Sites.enabled.value) continue
                     val h = toHit(c) ?: continue
+                    if (blockedMatcher != null && blockedMatcher.matchSite(h.title, h.names).isNotEmpty()) continue
                     acc[c.p] = h
                     origins[c.p] = query
                     fresh++
@@ -340,6 +345,21 @@ internal fun siteNames(name: String, aliases: String): List<String> {
         if (toks.isNotEmpty() && (forced || (toks.size >= 2 && com.favlib.tv.watch.PerformerMatcher.acceptable(toks, primary = false)))) add(v)
     }
     return out.values.toList()
+}
+
+/** Do not send an ambiguous alias to a source, even if it was explicitly added to a profile. */
+internal fun safeSiteNames(name: String, aliases: String, library: List<Performer>): List<String> {
+    val primary = PerformerMatcher.tokens(name)
+    val owner = library.singleOrNull { PerformerMatcher.tokens(it.name) == primary } ?: return emptyList()
+    if (com.favlib.tv.watch.isMinorBirth(owner.birth, java.time.LocalDate.now())) return emptyList()
+    val candidates = siteNames(name, aliases)
+    if (candidates.size < 2) return candidates
+    val other = HashSet<List<String>>()
+    for (p in library) if (p.id != owner.id) {
+        other.add(PerformerMatcher.tokens(p.name))
+        if (p.aliases.isNotBlank()) for (a in p.aliases.split(Regex("[,،;/|\n]"))) other.add(PerformerMatcher.tokens(a))
+    }
+    return candidates.filterIndexed { index, alias -> index == 0 || PerformerMatcher.tokens(alias) !in other }
 }
 
 internal fun <T> rotateQueries(values: Collection<T>, query: (T) -> String?): List<T> {

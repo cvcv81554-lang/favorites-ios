@@ -400,7 +400,8 @@ object Sites {
         /** "I'm 18+" cookies for the site's own domain (never sent anywhere else). */
         private fun ageCookies(url: HttpUrl): List<Cookie> {
             val d = baseDomain(url.host)
-            if (byHost(url.host) == null) return emptyList()
+            val def = byHost(url.host) ?: return emptyList()
+            if (def.id in optional) return emptyList()
             return listOf("age_verified", "accessAgeDisclaimerPH", "accessAgeDisclaimerUK", "accessPH", "over18", "agecheck")
                 .filter { n -> store.values.none { it.name == n && it.matches(url) } }
                 .map { n -> Cookie.Builder().name(n).value("1").domain(d).path("/").build() }

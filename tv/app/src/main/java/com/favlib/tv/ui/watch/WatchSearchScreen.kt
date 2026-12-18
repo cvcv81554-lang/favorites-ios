@@ -239,6 +239,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             manual.hits.isEmpty() -> "ما لقيت شي في ${siteDef.name}"
             else -> "${manual.hits.size} من ${siteDef.name}" + if (manual.busy) " · أجيب المزيد…" else ""
         }
+        src == "sites" && enabled.isEmpty() -> "كل المواقع مقفّلة — فعّلها من المشاهدة ثم من المواقع ثم إدارة المواقع"
         src == "sites" -> when (val sh = siteHits) { null -> "أدوّر في المواقع…"; else -> if (sh.isEmpty()) "ما لقيت شي في المواقع — لازم يكون فيه اسم ممثلة من مكتبتك، أو اختر موقع تحت وابحث فيه بحرية" else "${sh.size} من المواقع" }
         !hasAddons -> "أضف إضافاتك من جوالك وزامن"
         searching -> "أدوّر في كل إضافاتك…"
@@ -472,13 +473,18 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                 // parsing a result page is not light: off the main thread (the shared IO pool, no new threads)
                 val got = withContext(Dispatchers.IO) {
                     val named = com.favlib.tv.watch.performersNamedIn(text, library.performers, m).singleOrNull()
-                    val queries = named?.let { com.favlib.tv.ui.sites.siteNames(it.name, it.aliases) }
+                    val queries = named?.let { com.favlib.tv.ui.sites.safeSiteNames(it.name, it.aliases, library.performers) }
                         ?.takeIf { names -> names.any { it.equals(text, ignoreCase = true) } } ?: listOf(text)
                     val found = ArrayList<com.favlib.tv.sites.SiteHit>()
+                    val strict = named?.let { com.favlib.tv.ui.sites.SiteFeed.herMatcher(it.name, it.aliases) }
+                    val exactPerson = named != null && queries.any { it.equals(named.name, true) }
                     for (query in queries) {
                         if (d.id !in com.favlib.tv.sites.Sites.enabled.value) break
                         if (query != text && !com.favlib.tv.watch.manualSiteAllowed(query, library.performers, matcher = m)) continue
-                        try { found += com.favlib.tv.sites.Sites.searchLimited(d, query, page = pg) }
+                        try {
+                            val rows = com.favlib.tv.sites.Sites.searchLimited(d, query, page = pg)
+                            found += if (exactPerson && strict != null) rows.filter { com.favlib.tv.ui.sites.SiteFeed.isHers(strict, it) } else rows
+                        }
                         catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
                             if (com.favlib.tv.sites.Sites.shortWhy(e) == "404" && query != queries.last()) continue
