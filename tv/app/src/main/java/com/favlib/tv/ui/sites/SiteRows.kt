@@ -100,7 +100,7 @@ object SiteFeed {
     }
     private val gate = Mutex()
     private val inflight = ConcurrentHashMap<String, CompletableDeferred<Slice?>>()
-    /** Two performers at a time (their slices still share the app's 4 request slots). */
+    /** Two performers share the app-wide site request slots. */
     private val running = Semaphore(2)
 
     /**
@@ -118,16 +118,20 @@ object SiteFeed {
     ): List<SiteHit> {
         val names = siteNames(name, aliases)
         if (names.isEmpty()) return emptyList()
-        val key = names.joinToString("|") { normTitle(it) }
+        val key = "v2|" + names.joinToString("|") { normTitle(it) }
         val her = herMatcher(name, aliases)
         val selected = Sites.enabled.value
-        val pool = Sites.all.filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet) }
+        val pool = Sites.all.filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet || it.id in Sites.optional) }
         if (pool.isEmpty()) return emptyList()
         val perf = perf(key)
         val acc = LinkedHashMap<String, SiteHit>()
+        val origins = HashMap<String, String>()
         var lastEmit = 0L
-        fun assemble(): List<SiteHit> = synchronized(acc) { acc.values.toList() }.let { order(it, wide, limit) }
-        fun add(sl: Slice?) {
+        fun assemble(): List<SiteHit> = synchronized(acc) {
+            // Alternate the matching queries too: a large first page should not hide later aliases.
+            rotateQueries(acc.values) { origins[it.page] }
+        }.let { order(it, wide, limit) }
+        fun add(sl: Slice?, query: String) {
             if (sl == null || sl.hits.isEmpty()) return
             var fresh = 0
             synchronized(acc) {
@@ -135,6 +139,7 @@ object SiteFeed {
                     if (c.p in acc || c.s !in Sites.enabled.value) continue
                     val h = toHit(c) ?: continue
                     acc[c.p] = h
+                    origins[c.p] = query
                     fresh++
                 }
             }
@@ -151,7 +156,7 @@ object SiteFeed {
         // searches that are running (the «من المواقع» tab can keep both turns busy for minutes)
         val allCached = withContext(Dispatchers.Default) {
             var ok = true
-            for (n in names) for (def in pool) if (!cachedPass(perf, def, n, deep && wide, now) { add(it) }) ok = false
+            for (n in names) for (def in pool) if (!cachedPass(perf, def, n, deep && wide, now) { add(it, n) }) ok = false
             ok
         }
         if (allCached) return assemble().also { SitePlay.note(it) }
@@ -167,7 +172,7 @@ object SiteFeed {
                                 val n = names.getOrNull(i / pool.size) ?: break
                                 val def = pool[i % pool.size]
                                 if (def.id !in Sites.enabled.value) continue
-                                try { pass(perf, def, n, her, deep && wide, now) { add(it) } }
+                                try { pass(perf, def, n, her, deep && wide, now) { add(it, n) } }
                                 catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { Log.w(TAG, "slice failed site=${def.id} cause=${e.javaClass.simpleName}") }
                             }
@@ -337,6 +342,18 @@ internal fun siteNames(name: String, aliases: String): List<String> {
     return out.values.toList()
 }
 
+internal fun <T> rotateQueries(values: Collection<T>, query: (T) -> String?): List<T> {
+    val lists = values.groupBy(query).values
+    if (lists.size < 2) return values.toList()
+    val merged = ArrayList<T>(values.size)
+    val iterators = lists.map { it.iterator() }.toMutableList()
+    while (iterators.isNotEmpty()) {
+        for (iterator in iterators) merged.add(iterator.next())
+        iterators.removeAll { !it.hasNext() }
+    }
+    return merged
+}
+
 /** Round-robin by site (keeps each site's own order), so the first screen shows several sites. */
 internal fun interleave(hits: List<SiteHit>): List<SiteHit> {
     val bySite = LinkedHashMap<String, ArrayDeque<SiteHit>>()
@@ -353,7 +370,7 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
     var hits by remember(name, aliases, enabled) { mutableStateOf<List<SiteHit>?>(null) }
     LaunchedEffect(name, aliases, enabled) { SiteFeed.stream(name, aliases = aliases).collect { hits = it } }
     val list = hits ?: return
-    if (enabled.isEmpty()) return
+    if (enabled.isEmpty() || list.isEmpty()) return
     Column {
         Text("$name من المواقع", style = MaterialTheme.typography.titleLarge, color = Fav.text,
             modifier = Modifier.padding(horizontal = Dims.padH))

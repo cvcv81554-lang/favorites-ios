@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -221,17 +222,16 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
     val favIds = remember(adults) { adults.filter { it.fav || it.rating >= 4.0 }.map { it.id } }
 
-    // per-performer results from the add-ons and the sites (fetched when a tab needs them; kept for the process,
-    // and never cancelled half way by a tab switch or by leaving the screen — see [BrowseFetch])
+    // Keep finished results, cancel unneeded site searches on tab changes and exit.
     val byId = remember(adults) { adults.associateBy { it.id } }
     val wantedIds = when (tab) {
         BrowseTab.Performers -> f.performers.take(4)
         BrowseTab.Sites -> f.performers.ifEmpty { favIds }.take(6)
-        else -> null      // other tabs keep what was asked (searches go on in the background)
+        else -> null
     }
     LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick, enabled) {
         BrowseFetch.configure(enabled, lib)
-        val ids = wantedIds ?: return@LaunchedEffect
+        val ids = wantedIds ?: run { BrowseFetch.leave(); return@LaunchedEffect }
         BrowseFetch.want(ids.mapNotNull { byId[it] }, sitesTab = tab == BrowseTab.Sites, addons = tab == BrowseTab.Performers && hasAddons)
     }
     DisposableEffect(Unit) { onDispose { BrowseFetch.leave() } }
@@ -598,8 +598,33 @@ private fun TabPicker(
     val rowPad = PaddingValues(start = Space.rail, end = Space.free)
     when (tab) {
         BrowseTab.Performers, BrowseTab.Sites -> {
-            val list = remember(adults) { adults.take(60) }
+            val list = if (tab == BrowseTab.Sites) adults else remember(adults) { adults.take(60) }
             LazyRow(pad, contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tab == BrowseTab.Sites && f.performers.isNotEmpty()) {
+                    val selected = f.performers.take(6).mapNotNull { id -> list.firstOrNull { it.id == id } }
+                    for (p in selected) {
+                        val names = com.favlib.tv.ui.sites.siteNames(p.name, p.aliases)
+                        if (names.size > 1) item(key = "alias:" + p.id) {
+                            var expanded by remember { mutableStateOf(false) }
+                            FavChip("أسماء البحث · ${p.name} (${names.size})", expanded, { expanded = true }, dense = true)
+                            if (expanded) Dialog(onDismissRequest = { expanded = false }) {
+                                Column(Modifier.background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp)) {
+                                    Text(p.name, style = FavType.section, color = Fav.text)
+                                    Text("أدوّر بهالأسماء وأجمع النتايج بدون تكرار", color = Fav.muted)
+                                    val back = remember { FocusRequester() }
+                                    LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(names) { name ->
+                                            Text(name, modifier = Modifier.focusable(), color = Fav.text)
+                                        }
+                                    }
+                                    FavButton("رجوع", { expanded = false }, Modifier.focusRequester(back), dense = true)
+                                    LaunchedEffect(Unit) { delay(60); back.tryFocus() }
+                                }
+                            }
+                        }
+                    }
+                }
                 items(list, key = { it.id }) { p ->
                     val on = p.id in f.performers
                     FavChip(
@@ -919,10 +944,8 @@ private class PanelFacets(
  * Per-performer add-on and site results of the browser, kept for the process: Back from a work page or the
  * player shows them at once instead of searching again (the screen's own state is gone by then).
  *
- * Searches run in an app-level scope, so a tab switch or leaving the screen never cancels one half way — a
- * cancelled site search used to store an empty list (the old code caught the CancellationException) and the
- * performer was then never searched again on that visit. Site searches go one performer at a time in the
- * order asked; when a performer's turn comes and the screen no longer wants her, she is skipped.
+ * Site searches have their own cancellable scope. Keep completed results only; UI changes
+ * invalidate the generation so cancelled jobs cannot remove replacement jobs from inFlight.
  * Main thread only.
  */
 private object BrowseFetch {
@@ -936,6 +959,7 @@ private object BrowseFetch {
         library = java.lang.ref.WeakReference(lib)
         stopSites()
         sites.clear()
+        light.clear()
         wide.clear()
         deep.clear()
         shownList = emptyList()
@@ -960,6 +984,7 @@ private object BrowseFetch {
     /** Bumped on every new result: the screen recomputes once per bump (not on every recomposition). */
     var rev by mutableIntStateOf(0)
         private set
+    private val light = HashSet<String>()
     private val wide = HashSet<String>()            // searched on ALL sites (the «من المواقع» tab)
     private val deep = HashSet<String>()            // … and their following result pages
     private val stamp = HashMap<String, Long>()     // pid → last result time
@@ -1004,7 +1029,7 @@ private object BrowseFetch {
                             complete = true
                         } catch (e: CancellationException) { throw e } catch (e: Exception) { }
                         last?.let { publish(pid, it, sitesTab) }
-                        if (complete && sitesTab) wide.add(pid)
+                        if (complete) { light.add(pid); if (sitesTab) wide.add(pid) }
                     }
                 } finally { inFlight.remove(tag) }
                 if (complete && sitesTab) deepPass(p)
@@ -1050,17 +1075,17 @@ private object BrowseFetch {
     fun lastShown(key: String): List<BrowseEntry> = if (key == shownKey) shownList else emptyList()
     fun keepShown(key: String, l: List<BrowseEntry>) { shownKey = key; shownList = l }
 
-    /** The screen is gone: searches not started yet are skipped (the running one finishes and is kept). */
+    /** Release site workers when the screen is gone. */
     fun leave() { wanted = emptySet(); stopSites() }
 
     /** «حدّث»: add-on results are fetched again on the next visit of a tab that needs them. */
     fun refreshAddons() { addon.clear(); rev++ }
 
-    private fun needsSites(pid: String, sitesTab: Boolean) = if (sitesTab) pid !in wide else pid !in sites
+    private fun needsSites(pid: String, sitesTab: Boolean) = if (sitesTab) pid !in wide else pid !in light
 
     private fun done(pid: String) { stamp[pid] = SystemClock.elapsedRealtime(); rev++ }
 
-    private fun drop(pid: String) { addon.remove(pid); sites.remove(pid); wide.remove(pid); deep.remove(pid); stamp.remove(pid) }
+    private fun drop(pid: String) { addon.remove(pid); sites.remove(pid); light.remove(pid); wide.remove(pid); deep.remove(pid); stamp.remove(pid) }
 
     /** Old results (30 min, like the site cache) go; at most [MAX_PERFORMERS] performers are kept. */
     private fun prune() {

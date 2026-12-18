@@ -413,7 +413,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
     private var job: kotlinx.coroutines.Job? = null
     private var gen = 0
 
-    private class Saved(val key: String, val hits: List<com.favlib.tv.watch.BrowseEntry>, val page: Int, val hasMore: Boolean, val note: String)
+    private class Saved(val version: Long, val key: String, val hits: List<com.favlib.tv.watch.BrowseEntry>, val page: Int, val hasMore: Boolean, val note: String)
 
     companion object {
         @Volatile private var last: Saved? = null
@@ -441,7 +441,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
         if (t.isEmpty()) return
         def = d; text = t; lib = library; matcher = null
         val saved = last
-        if (saved != null && saved.key == d.id + "|" + t) {
+        if (saved != null && saved.version == library.rev && saved.key == d.id + "|" + t) {
             hits = saved.hits; page = saved.page; hasMore = saved.hasMore; note = saved.note
             return
         }
@@ -477,9 +477,13 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                     val found = ArrayList<com.favlib.tv.sites.SiteHit>()
                     for (query in queries) {
                         if (d.id !in com.favlib.tv.sites.Sites.enabled.value) break
+                        if (query != text && !com.favlib.tv.watch.manualSiteAllowed(query, library.performers, matcher = m)) continue
                         try { found += com.favlib.tv.sites.Sites.searchLimited(d, query, page = pg) }
                         catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { if (found.isEmpty()) throw e else break }
+                        catch (e: Exception) {
+                            if (com.favlib.tv.sites.Sites.shortWhy(e) == "404" && query != queries.last()) continue
+                            if (found.isEmpty()) throw e else break
+                        }
                     }
                     found
                 }
@@ -518,7 +522,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
             } finally {
                 if (g == gen) {
                     busy = false
-                    last = Saved(d.id + "|" + text, hits, page, hasMore, note)
+                    if (!refused && !failed && page > 0) last = Saved(library.rev, d.id + "|" + text, hits, page, hasMore, note)
                 }
             }
         }
@@ -610,7 +614,7 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
         com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(it)) == nq
     }
     val m = withContext(Dispatchers.Default) { com.favlib.tv.watch.PerformerMatcher(lib.performers, strictAliases = true) }
-    val blocked = lib.performers.filter { com.favlib.tv.watch.isMinorBirth(it.birth, today) }.map { it.id }.toSet()
+    val blocked = withContext(Dispatchers.Default) { lib.performers.filter { com.favlib.tv.watch.isMinorBirth(it.birth, today) }.map { it.id }.toSet() }
     suspend fun entries(hits: List<com.favlib.tv.sites.SiteHit>) = withContext(Dispatchers.Default) {
         hits.asSequence()
             .distinctBy { it.page }

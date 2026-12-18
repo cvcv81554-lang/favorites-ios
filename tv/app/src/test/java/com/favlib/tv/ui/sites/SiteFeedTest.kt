@@ -12,6 +12,11 @@ class SiteFeedTest {
     private fun hit(title: String, names: List<String> = emptyList(), site: String = "eporner", dur: Int = 0) =
         SiteHit(def(site), title, "https://x/" + title.hashCode() + site, durSec = dur, names = names)
 
+    @Test fun evenAShortAliasListGetsSpaceOnTheFirstScreen() {
+        val rows = listOf("a1", "a2", "a3", "b1", "c1", "c2")
+        assertEquals(listOf("a1", "b1", "c1", "a2", "c2", "a3"), rotateQueries(rows) { it.take(1) })
+    }
+
     @Test fun aliasesPastFiveAreIncludedOnce() {
         val names = siteNames("Example Artist", "First Artist، Second Artist; Third Artist|Fourth Artist, Fifth Artist, Sixth Artist, sixth artist")
         assertEquals(7, names.size)
