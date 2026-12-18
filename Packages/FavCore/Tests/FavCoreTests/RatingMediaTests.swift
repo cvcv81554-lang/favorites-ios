@@ -123,7 +123,7 @@ final class RatingMediaTests: XCTestCase {
         // صورة جسم كامل ما تطلع للوجه، وصورة وجه ما تطلع للأرجل، وصورة بدون شخص ما تطلع أبدًا
         var none = ana(frame: "none", faces: 0, people: 0, dh: 7)
         none.faceSize = 0
-        let an = ["a": ana(frame: "full", faceSize: 0.06, dh: 1), "b": ana(frame: "face", dh: 2), "c": none]
+        let an = ["a": ana(frame: "full", faceSize: 0.06, dh: 0x0F0F_0F0F_0F0F_0F0F), "b": ana(frame: "face", dh: 0xF0F0_F0F0_F0F0_F0F0), "c": none]   // بصمات مختلفة (مو نفس الصورة)
         let all = items + [photo("c")]
         XCTAssertEqual(selectGallery(items: all, analyses: an, subject: subj, feedback: MediaFeedback(), criterion: "face", settings: st).photos.map(\.id), ["b"])
         XCTAssertEqual(selectGallery(items: all, analyses: an, subject: subj, feedback: MediaFeedback(), criterion: "legs", settings: st).photos.map(\.id), ["a"])
