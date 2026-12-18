@@ -48,3 +48,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Site cards show the site name (TV `BrowseEntry.siteName`; iPhone badge from the page host).
 - Site plays keep a picture in «كمّل المشاهدة»: TV `SitePlay.note()` remembers every shown hit; both apps fall back to the poster saved earlier.
 - TV HeadlessCapture waits up to 40 s for a page that hasn't loaded yet, and the diag line now has loaded/err/seconds/title.
+
+## 2026-12-18 — Claude: TV out-of-threads crash, sites tab = all works
+- Crash photo: `OutOfMemoryError: pthread_create failed` (out of threads). AddonClient.http now has a Dispatcher (16 calls, 4 per host); every site search goes through one app-wide Semaphore(4); a performer's names are searched one after another; one performer at a time.
+- Crash log adds `threads=… heap=…` and thread-name groups for OOM crashes.
+- Sites tab (`deep`): performer page + up to 4 result pages per site, no early stop, up to 200 per site, no list cap (TV Browse.SITES_CAP 2000, iPhone 3000).
