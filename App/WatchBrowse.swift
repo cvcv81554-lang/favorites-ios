@@ -125,6 +125,10 @@ enum BrowseBuild {
     static var askEveryTime: Bool { UserDefaults.standard.bool(forKey: "watch_ask_source") }
 
     func play(_ e: BrowseEntry, _ m: AppModel) {
+        // عمل شُغّل من موقع (في «كمّل»): يرجع لمشغّل المواقع من نفس الصفحة
+        if let k = e.itemKey, k.hasPrefix("site:") {
+            sitePlay = SitePlayItem(page: String(k.dropFirst(5)), title: e.title); return
+        }
         if Self.askEveryTime { ask = e; return }
         Task { await auto(e, m) }
     }

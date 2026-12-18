@@ -54,7 +54,7 @@ struct SitePlayerView: View {
                 }
             case .native:
                 if let media {
-                    SiteAVPlayer(media: media, page: current.page, extraCookies: cookies) { playerFailed() }
+                    SiteAVPlayer(media: media, page: current.page, extraCookies: cookies, historyPage: item.page, title: item.title) { playerFailed() }
                         .id(media.url)
                         .ignoresSafeArea()
                 }
@@ -85,6 +85,9 @@ struct SitePlayerView: View {
         VStack(spacing: 14) {
             Image(systemName: fail == .blocked ? "wifi.exclamationmark" : "play.slash").font(.system(size: 34)).foregroundStyle(Theme.gold)
             Text(SiteCapture.message(fail)).font(Theme.font(15, .semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
+            if !SiteCapDiag.last.isEmpty {
+                Text("تفاصيل (صوّرها وأرسلها): " + SiteCapDiag.last).font(Theme.font(11)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center).textSelection(.enabled)
+            }
             Text(host + (tries.count > 1 ? " · جرّبت \(tries.count) نتايج من مواقع مختلفة" : "")).font(Theme.font(12)).foregroundStyle(.white.opacity(0.65))
             Button {
                 idx = 0; skipQuick = false; queue = []; note = ""; round += 1; mode = .resolving
@@ -188,6 +191,9 @@ struct SiteAVPlayer: UIViewControllerRepresentable {
     let page: String
     /// كوكيز صفحة الموقع من المتصفح المخفي (فوق كوكيز جلسة البحث).
     var extraCookies: [HTTPCookie] = []
+    /// للسجل («كمّل المشاهدة»): صفحة العمل اللي اختاره المستخدم وعنوانه.
+    var historyPage = ""
+    var title = ""
     let onFail: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -240,7 +246,15 @@ struct SiteAVPlayer: UIViewControllerRepresentable {
         }
         c.timeObs = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak player] t in
             guard let d = player?.currentItem?.duration.seconds, d.isFinite else { return }
-            MainActor.assumeIsolated { SitesPrefs.shared.savePosition(page, t.seconds, dur: d) }
+            let hp = historyPage.isEmpty ? page : historyPage, ttl = title
+            MainActor.assumeIsolated {
+                SitesPrefs.shared.savePosition(page, t.seconds, dur: d)
+                // يطلع في «كمّل المشاهدة» ويتزامن مع التلفزيون (المفتاح site:<الصفحة>)
+                if d > 60, t.seconds > 20 {
+                    let it = WatchItem(key: "site:" + hp, title: ttl, date: "", poster: "", performerIds: [], metas: [], workKey: nil)
+                    WatchHistory.shared.progress(it, pos: t.seconds, len: d, stream: nil)
+                }
+            }
         }
         player.play()
         return vc

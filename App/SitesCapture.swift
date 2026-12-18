@@ -86,6 +86,14 @@ struct SiteCaptureResult: @unchecked Sendable {
         for c in SitesNet.ageCookies(for: url.host ?? "") {
             await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in store.setCookie(c) { k.resume() } }
         }
+        // لازم تكون داخل نافذة: WKWebView برا النافذة ما يشغّل مؤقتات الصفحة ولا الفيديو، فما يطلع رابط.
+        // نحطها ورا كل شي وشبه شفافة، فما تنشاف.
+        if webView.window == nil,
+           let win = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first {
+            webView.frame = win.bounds
+            webView.alpha = 0.011
+            win.insertSubview(webView, at: 0)
+        }
         webView.load(URLRequest(url: url))
         let t0 = Date()
         var firstGood: Date?
@@ -122,7 +130,12 @@ struct SiteCaptureResult: @unchecked Sendable {
             else if httpCode == 403 || httpCode == 451 { f = .blocked }
             else if httpCode == 429 || httpCode == 503 { f = .challenge }
             else { f = .noVideo }
-            DiagLog.shared.info("FavSites: capture fail host=\(host) reason=\(f.rawValue) http=\(httpCode)")
+            let title = (try? await webView.evaluateJavaScript("document.title")) as? String ?? ""
+            let vids = (try? await webView.evaluateJavaScript("document.querySelectorAll('video').length")) as? Int ?? -1
+            let frames = (try? await webView.evaluateJavaScript("Array.from(document.querySelectorAll('iframe')).map(f=>{try{return new URL(f.src).host}catch(e){return ''}}).filter(Boolean).slice(0,4).join(',')")) as? String ?? ""
+            let d = "host=\(host) · http=\(httpCode) · candidates=\(found.count) · videos=\(vids) · iframes=\(frames) · title=\(String(title.prefix(40)))"
+            SiteCapDiag.last = d
+            DiagLog.shared.info("FavSites: capture fail reason=\(f.rawValue) " + d)
             return SiteCaptureResult(media: [], cookies: [], fail: f)
         }
         let all: [HTTPCookie] = await withCheckedContinuation { k in store.getAllCookies { k.resume(returning: $0) } }
@@ -287,3 +300,7 @@ struct SiteCaptureHost: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { capturer.webView }
     func updateUIView(_ w: WKWebView, context: Context) {}
 }
+
+
+/// آخر محاولة فاشلة (مواقع وأعداد بس، بلا روابط) — تنعرض صغيرة في شاشة الفشل عشان المالك يصوّرها.
+@MainActor enum SiteCapDiag { static var last = "" }

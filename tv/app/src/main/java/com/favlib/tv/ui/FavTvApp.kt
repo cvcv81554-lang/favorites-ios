@@ -164,14 +164,21 @@ class FavNav(private val nc: NavHostController) : AppNav {
     override fun settings() = top(Routes.SETTINGS)
     override fun performer(id: String) = nc.navigate("performer/${enc(id)}")
     override fun work(key: String) = nc.navigate("work/${enc(key)}")
-    override fun watchItem(itemKey: String) = nc.navigate("watchItem/${enc(itemKey)}")
+    override fun watchItem(itemKey: String) {
+        val page = com.favlib.tv.sites.SitePlay.pageOf(itemKey)   // a site play from «كمّل المشاهدة»
+        if (page != null) web(page, siteTitle(itemKey)) else nc.navigate("watchItem/${enc(itemKey)}")
+    }
+    private fun siteTitle(key: String) = runCatching { com.favlib.tv.data.Graph.watch.history.value[key]?.item?.title }.getOrNull().orEmpty()
     override fun watchSearch(query: String) = nc.navigate("watchSearch/${enc(query)}")
     override fun sites(q: com.favlib.tv.sites.SiteQuery) =
         nc.navigate("sites/${Uri.encode(navJson.encodeToString(com.favlib.tv.sites.SiteQuery.serializer(), q))}")
     override fun vpn() = nc.navigate("vpn")
     override fun web(url: String, title: String) = nc.navigate("web/${enc(url)}/${enc(title)}")
-    override fun play(req: PlayRequest) =
+    override fun play(req: PlayRequest) {
+        val page = com.favlib.tv.sites.SitePlay.pageOf(req.itemKey)
+        if (page != null) { web(page, siteTitle(req.itemKey)); return }
         nc.navigate("player/${Uri.encode(navJson.encodeToString(PlayRequest.serializer(), req))}")
+    }
 
     /** Opens the clips player (at [start] when given); an open clips screen is replaced. */
     fun openClips(start: String?) {

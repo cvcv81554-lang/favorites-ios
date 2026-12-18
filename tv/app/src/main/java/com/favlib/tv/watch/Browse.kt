@@ -116,7 +116,7 @@ data class Facet(val value: String, val count: Int)
 
 object Browse {
     /** Most cards one tab shows (memory on a 2 GB TV; the grid is lazy but the list is kept). */
-    const val CAP = 300
+    const val CAP = 180   // bounded grid for a ~2 GB TV
     const val MAX_VIEWS = 12
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -226,7 +226,7 @@ object Browse {
                 (!f.unseen || !e.seen) &&
                 (!f.cached || e.cached)
         }
-        return sort(kept, BrowseSort.of(f.sort)).take(cap)
+        return sort(kept.distinctBy { it.id }, BrowseSort.of(f.sort)).take(cap)   // unique ids: a duplicate key crashes the lazy grid
     }
 
     private fun dateOk(d: String, r: DateRange, today: String, week: String, month: String, year: String): Boolean = when (r) {

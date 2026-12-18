@@ -202,7 +202,9 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
                 httpCode == 429 || httpCode == 503 -> CaptureFail.CHALLENGE
                 else -> CaptureFail.NO_VIDEO
             }
-            Log.i(TAG, "capture fail host=$host reason=$f http=$httpCode")
+            val diag = "host=$host · http=$httpCode · requests=${seq.get()} · candidates=${found.size} · page=${runCatching { android.net.Uri.parse(currentUrl).host }.getOrNull().orEmpty()}"
+            Capture.lastDiag = diag
+            Log.i(TAG, "capture fail reason=$f $diag")
             return CaptureResult(emptyList(), f)
         }
         CookieManager.getInstance().flush()

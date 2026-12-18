@@ -311,6 +311,27 @@ fun WatchBrowseScreen(nav: AppNav) {
                 FavButton("احفظ العرض", { saving = true }, Modifier.focusKey(mem, "save"), icon = Icons.Filled.BookmarkAdd)
             }
         }
+        // 2b: quick toggles — the most used filters one press away (the side panel keeps the full set)
+        LazyRow(
+            contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val quick = listOf(
+                QuickF("unseen", "ما شفته", f.unseen) { f.copy(unseen = !f.unseen) },
+                QuickF("cached", "جاهز في ريل ديبريد", f.cached) { f.copy(cached = !f.cached) },
+                QuickF("rd", "ريل ديبريد", f.source == SourceFilter.RD.id) { f.copy(source = if (f.source == SourceFilter.RD.id) SourceFilter.ALL.id else SourceFilter.RD.id) },
+                QuickF("sites", "المواقع", f.source == SourceFilter.SITES.id) { f.copy(source = if (f.source == SourceFilter.SITES.id) SourceFilter.ALL.id else SourceFilter.SITES.id) },
+                QuickF("hd", "1080 وفوق", f.quality >= 1080) { f.copy(quality = if (f.quality >= 1080) 0 else 1080) },
+                QuickF("4k", "4K", f.quality >= 2160) { f.copy(quality = if (f.quality >= 2160) 0 else 2160) },
+                QuickF("short", "قصير", f.dur == DurRange.SHORT.id) { f.copy(dur = if (f.dur == DurRange.SHORT.id) DurRange.ANY.id else DurRange.SHORT.id) },
+                QuickF("long", "أكثر من ساعة", f.dur == DurRange.XL.id) { f.copy(dur = if (f.dur == DurRange.XL.id) DurRange.ANY.id else DurRange.XL.id) },
+                QuickF("week", "آخر أسبوع", f.date == DateRange.WEEK.id) { f.copy(date = if (f.date == DateRange.WEEK.id) DateRange.ANY.id else DateRange.WEEK.id) },
+                QuickF("month", "آخر شهر", f.date == DateRange.MONTH.id) { f.copy(date = if (f.date == DateRange.MONTH.id) DateRange.ANY.id else DateRange.MONTH.id) },
+            )
+            items(quick, key = { "q:" + it.id }) { q ->
+                FavChip(q.label, selected = q.on, onClick = { setFilter(q.flip()) }, modifier = Modifier.focusKey(mem, "q:" + q.id), dense = true)
+            }
+        }
         // 3: the tab's own picker
         TabPicker(tab, f, adults, base, mem, ::setFilter)
         if (!hasAddons) NoAddons(nav, setupFocus)
@@ -748,3 +769,7 @@ private fun voiceIntentAr(): Intent =
 private fun hasVoice(ctx: Context): Boolean = try {
     ctx.packageManager.queryIntentActivities(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0).isNotEmpty()
 } catch (e: Exception) { false }
+
+
+/** One quick filter toggle in the browser's second row. */
+private class QuickF(val id: String, val label: String, val on: Boolean, val flip: () -> BrowseFilter)

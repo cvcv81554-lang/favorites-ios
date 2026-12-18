@@ -40,6 +40,9 @@ object Capture {
     /** Results tried in a row when one fails (the one picked + 2 more). */
     const val MAX_TRIES = 3
 
+    /** Short technical summary of the last failed capture (hosts and counts only) — shown small on the failure screen. */
+    @Volatile var lastDiag: String = ""
+
     fun message(f: CaptureFail): String = when (f) {
         CaptureFail.BLOCKED -> "محجوب على شبكتك — شغّل الـ VPN وجرّب مرة ثانية"
         CaptureFail.CHALLENGE -> "الموقع طلب تحقق — افتح صفحة الموقع وكمّل التحقق"
@@ -248,6 +251,16 @@ object SitePlay {
         lists.removeAll { l -> l.firstOrNull()?.page == hits.first().page }
         lists.add(0, hits.take(60))
         while (lists.size > 6) lists.removeAt(lists.size - 1)
+    }
+
+    /** Watch-history key for a site page; `site:` items open the site player instead of the add-on player. */
+    fun historyKey(page: String) = "site:" + page
+    fun pageOf(key: String): String? = if (key.startsWith("site:")) key.removePrefix("site:").takeIf { it.startsWith("http") } else null
+
+    /** The hit for [page] from the last result lists (for its thumbnail / title), or null. */
+    @Synchronized fun hit(page: String): SiteHit? {
+        for (l in lists.asReversed()) l.firstOrNull { it.page == page }?.let { return it }
+        return null
     }
 
     @Synchronized fun alternatives(page: String): List<SiteHit> {

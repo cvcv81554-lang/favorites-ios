@@ -147,6 +147,15 @@ fun SettingsScreen(nav: AppNav) {
                 )
                 Spacer(Modifier.height(8.dp))
                 FavButton("VPN للتطبيق", { nav.vpn() }, Modifier.focusKey(mem, "vpn"), icon = Icons.Filled.VpnKey)
+                // Last crash (if any): shown so the owner can photograph it for a fix.
+                val crashFile = remember { java.io.File(context.filesDir, "last_crash.txt") }
+                var crash by remember { mutableStateOf(runCatching { if (crashFile.exists()) crashFile.readText() else "" }.getOrDefault("")) }
+                if (crash.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("آخر خطأ صار في التطبيق (صوّره وأرسله):", style = MaterialTheme.typography.titleSmall, color = Fav.rose)
+                    Text(crash.take(900), style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 14)
+                    FavButton("امسحه", { runCatching { crashFile.delete() }; crash = "" }, Modifier.focusKey(mem, "crash"))
+                }
             }
         }
 

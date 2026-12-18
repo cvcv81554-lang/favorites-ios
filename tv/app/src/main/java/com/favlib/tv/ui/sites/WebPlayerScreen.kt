@@ -102,7 +102,26 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     var note by remember(page) { mutableStateOf("") }
     LaunchedEffect(note) { if (note.isNotEmpty()) { delay(6_000); note = "" } }
     val cur = tries[idx.coerceIn(0, tries.size - 1)]
-    fun savePos(t: Double, d: Double) { if (d > 60 && t > 20) Sites.savePosition(cur.first, if (t > d - 45) 0.0 else t) }
+    var lastHist by remember(page) { mutableLongStateOf(0L) }
+    fun savePos(t: Double, d: Double) {
+        if (d > 60 && t > 20) Sites.savePosition(cur.first, if (t > d - 45) 0.0 else t)
+        // Site plays also go to watch history (key "site:<page>") so they show in «كمّل المشاهدة» and sync to the phone.
+        val now = System.currentTimeMillis()
+        if (d > 60 && t > 20 && now - lastHist > 10_000) {
+            lastHist = now
+            val hit = SitePlay.hit(page)
+            val item = com.favlib.tv.data.WatchItem(
+                key = SitePlay.historyKey(page),
+                title = title.ifBlank { hit?.title.orEmpty() },
+                poster = hit?.thumb.orEmpty(),
+                studio = hit?.site?.name.orEmpty(),
+            )
+            runCatching {
+                com.favlib.tv.data.Graph.watch.saveProgress(
+                    com.favlib.tv.data.WatchProgress(item = item, pos = t, len = d, done = t > d - 45))
+            }
+        }
+    }
 
     fun next(f: CaptureFail) {
         if (idx + 1 < tries.size) {
@@ -218,6 +237,7 @@ private fun FailedStage(nav: AppNav, page: String, fail: CaptureFail, tried: Int
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(Capture.message(fail), style = MaterialTheme.typography.titleLarge, color = Color.White)
+            if (Capture.lastDiag.isNotEmpty()) Text("تفاصيل (صوّرها وأرسلها): " + Capture.lastDiag, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
             Text(siteHost(page) + if (tried > 1) "  ·  جرّبت $tried نتايج من مواقع مختلفة" else "",
                 style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
             Spacer(Modifier.height(8.dp))

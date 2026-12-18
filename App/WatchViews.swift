@@ -168,6 +168,36 @@ struct WatchHomeView: View {
          shelves.tonight?.item.key ?? "", "\(shelves.topUnseen.count)"].joined(separator: "|")
     }
 
+    /// أكثر الفلاتر استخدامًا بضغطة وحدة (الشيت فيه الكل)
+    private var quickFilters: some View {
+        let f = filter
+        let items: [(String, Bool, () -> BrowseFilter)] = [
+            ("ما شفته", f.unseen, { var x = f; x.unseen.toggle(); return x }),
+            ("جاهز في ريل ديبريد", f.cached, { var x = f; x.cached.toggle(); return x }),
+            ("ريل ديبريد", f.source == .rd, { var x = f; x.source = f.source == .rd ? .all : .rd; return x }),
+            ("المواقع", f.source == .sites, { var x = f; x.source = f.source == .sites ? .all : .sites; return x }),
+            ("1080 وفوق", f.quality >= 1080, { var x = f; x.quality = f.quality >= 1080 ? 0 : 1080; return x }),
+            ("4K", f.quality >= 2160, { var x = f; x.quality = f.quality >= 2160 ? 0 : 2160; return x }),
+            ("قصير", f.dur == .short, { var x = f; x.dur = f.dur == .short ? .any : .short; return x }),
+            ("أكثر من ساعة", f.dur == .xl, { var x = f; x.dur = f.dur == .xl ? .any : .xl; return x }),
+            ("آخر أسبوع", f.date == .week, { var x = f; x.date = f.date == .week ? .any : .week; return x }),
+            ("آخر شهر", f.date == .month, { var x = f; x.date = f.date == .month ? .any : .month; return x }),
+        ]
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items.indices, id: \.self) { i in
+                    let it = items[i]
+                    Button { setFilter(it.2()) } label: {
+                        Text(it.0).font(Theme.font(12.5, .semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(it.1 ? Theme.gold : Theme.surface, in: Capsule())
+                            .foregroundStyle(it.1 ? Color.black : Color.white)
+                    }.buttonStyle(.plain)
+                }
+            }.padding(.horizontal, 16)
+        }
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
@@ -182,6 +212,7 @@ struct WatchHomeView: View {
                 if incognito { Label("الوضع الخفي شغّال — ما يتسجل شي", systemImage: "eye.slash").font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
                 SwiftUI.Section {
                     tabPicker
+                    quickFilters
                     if tab == .forYou { forYouExtras }
                     if tab == .resume { TVNowPlayingBanner() }
                     statusLine

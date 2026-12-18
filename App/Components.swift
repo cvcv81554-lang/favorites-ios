@@ -271,7 +271,9 @@ struct RouteView: View {
             case .watchSearch(let q): WatchResultsView(query: q)
             case .watchPerformer(let id): WatchResultsView(performerId: id)
             case .watchWork(let k): WatchResultsView(workKey: k)
-            case .watchItem(let it): WatchItemView(item: it)
+            case .watchItem(let it):
+                if it.key.hasPrefix("site:") { SitePlayerView(item: SitePlayItem(page: String(it.key.dropFirst(5)), title: it.title)) }   // من «كمّل المشاهدة»
+                else { WatchItemView(item: it) }
             case .sites(let q): SitesResultsView(query: q)   // «من المواقع»
         }
     }
