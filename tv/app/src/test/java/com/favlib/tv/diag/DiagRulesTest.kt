@@ -122,19 +122,18 @@ class DiagRulesTest {
 
     @Test
     fun filters() {
-        val F = DiagRules.Filter
-        assertTrue(F.ALL.matches("info"))
-        assertTrue(F.PROBLEMS.matches("freeze"))
-        assertTrue(F.PROBLEMS.matches("site"))
-        assertFalse(F.PROBLEMS.matches("launch"))
-        assertFalse(F.PROBLEMS.matches("info"))
-        assertTrue(F.CRASH.matches("exit"))
-        assertTrue(F.CRASH.matches("anr"))
-        assertFalse(F.CRASH.matches("freeze"))
-        assertTrue(F.FREEZE.matches("anr"))
-        assertTrue(F.SITES.matches("search"))
-        assertTrue(F.LAUNCH.matches("launch"))
-        assertEquals(listOf("الكل", "المشاكل", "الانهيار", "التجمّد", "المواقع", "الفتح"), F.entries.map { it.label })
+        assertTrue(DiagRules.Filter.ALL.matches("info"))
+        assertTrue(DiagRules.Filter.PROBLEMS.matches("freeze"))
+        assertTrue(DiagRules.Filter.PROBLEMS.matches("site"))
+        assertFalse(DiagRules.Filter.PROBLEMS.matches("launch"))
+        assertFalse(DiagRules.Filter.PROBLEMS.matches("info"))
+        assertTrue(DiagRules.Filter.CRASH.matches("exit"))
+        assertTrue(DiagRules.Filter.CRASH.matches("anr"))
+        assertFalse(DiagRules.Filter.CRASH.matches("freeze"))
+        assertTrue(DiagRules.Filter.FREEZE.matches("anr"))
+        assertTrue(DiagRules.Filter.SITES.matches("search"))
+        assertTrue(DiagRules.Filter.LAUNCH.matches("launch"))
+        assertEquals(listOf("الكل", "المشاكل", "الانهيار", "التجمّد", "المواقع", "الفتح"), DiagRules.Filter.entries.map { it.label })
     }
 
     @Test
