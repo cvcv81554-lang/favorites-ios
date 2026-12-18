@@ -79,7 +79,7 @@ internal fun SiteVideoPlayer(
     media: SiteMedia,
     page: String,
     title: String,
-    onFail: () -> Unit,
+    onFail: (String) -> Unit,
     onPosition: (t: Double, dur: Double) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -96,13 +96,16 @@ internal fun SiteVideoPlayer(
         if (failed) return
         failed = true
         android.util.Log.i("FavSites", "player fail host=${siteHost(media.url)} why=$why")
-        onFail()
+        onFail(why)
     }
 
     DisposableEffect(player) {
         var started = false
         val l = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) { fail(error.errorCodeName) }
+            override fun onPlayerError(error: PlaybackException) {
+                val status = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+                fail(error.errorCodeName + (status?.let { " HTTP $it" } ?: ""))
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY && !started) {
@@ -236,8 +239,8 @@ private fun buildPlayer(ctx: Context, media: SiteMedia): ExoPlayer {
     val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
     val load = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(15_000, 40_000, 2_000, 4_000)
-        .setTargetBufferBytes(48 * 1024 * 1024)
+        .setBufferDurationsMs(10_000, 25_000, 2_000, 4_000)
+        .setTargetBufferBytes(24 * 1024 * 1024)
         .setPrioritizeTimeOverSizeThresholds(false)
         .build()
     val ua = media.headers["User-Agent"] ?: Sites.DESKTOP_UA

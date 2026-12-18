@@ -73,7 +73,7 @@ class App : Application(), ImageLoaderFactory {
      * - memory cache 12% of the app heap (Coil's default is 20%) — posters are decoded at card size anyway;
      * - disk cache bounded at 120 MB (default: 2% of the disk, up to 250 MB);
      * - RGB_565 for opaque photos (half the bytes of ARGB_8888);
-     * - at most 6 downloads and 2 decodes at once: Coil's default runs both on Dispatchers.IO (up to 64 threads),
+     * - at most 3 downloads and 1 decode at once: Coil's default runs both on Dispatchers.IO (up to 64 threads),
      *   so scrolling a long grid could start dozens of threads — the TV already died once of pthread_create OOM;
      * - the app's OkHttp connection pool, with its own small dispatcher so posters never take the add-on slots.
      */
@@ -88,8 +88,8 @@ class App : Application(), ImageLoaderFactory {
                 .callTimeout(20, TimeUnit.SECONDS)
                 .build()
         }
-        .fetcherDispatcher(Dispatchers.IO.limitedParallelism(6))
-        .decoderDispatcher(Dispatchers.IO.limitedParallelism(2))
+        .fetcherDispatcher(Dispatchers.IO.limitedParallelism(3))
+        .decoderDispatcher(Dispatchers.IO.limitedParallelism(1))
         .allowRgb565(true)
         .respectCacheHeaders(false)
         .build()

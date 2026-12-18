@@ -215,7 +215,7 @@ fun WatchHomeScreen(nav: AppNav) {
                             is HomeRowSpec.PerformerRow -> {
                                 item(key = spec.id) { PerformerWatchRow(spec.performerId, nav, mem) }
                                 // her works on the video sites too (not only what the add-ons / Real-Debrid have)
-                                item(key = spec.id + "|sites") { com.favlib.tv.ui.sites.SitePerformerRow(spec.name, nav, mem) }
+                                item(key = spec.id + "|sites") { com.favlib.tv.ui.sites.SitePerformerRow(spec.name, nav, mem, aliases = Graph.library.performer(spec.performerId)?.aliases.orEmpty()) }
                             }
                             is HomeRowSpec.Duos -> item(key = spec.id) { DuoSection(spec.duos, opener, mem, firstOf(spec.id)) }
                         }
