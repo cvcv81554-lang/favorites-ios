@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit
 class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
+        // «الأداء والأعطال»: exits Android recorded for the previous runs, memory, freezes (see diag/DiagMonitor.kt).
+        com.favlib.tv.diag.DiagMonitor.start(this)
         // Keep the last crash (stack trace only, no URLs/keys are part of it) so Settings can show it — the owner can photograph it.
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -36,6 +38,15 @@ class App : Application(), ImageLoaderFactory {
                 }
                 txt = (txt + e.stackTraceToString()).take(4000)
                 java.io.File(filesDir, "last_crash.txt").writeText(txt)
+                // same text in «الأداء والأعطال», written now (the process dies right after)
+                com.favlib.tv.diag.Diag.record(
+                    com.favlib.tv.diag.DiagEvent(
+                        System.currentTimeMillis(), "crash",
+                        "التطبيق طاح · " + (e.javaClass.simpleName.ifEmpty { "خطأ" }),
+                        com.favlib.tv.diag.DiagRules.redact(txt),
+                    ),
+                    sync = true,
+                )
             }
             prev?.uncaughtException(t, e)
         }
@@ -45,6 +56,16 @@ class App : Application(), ImageLoaderFactory {
         com.favlib.tv.vpn.AppVpn.init(this)
         // «Play Next» row on the Android TV home (safe to call more than once; no-op on TVs without the provider).
         runCatching { com.favlib.tv.tvhome.WatchNextPublisher.start(this) }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        com.favlib.tv.diag.DiagMonitor.trim(level)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        com.favlib.tv.diag.DiagMonitor.trim(-1)
     }
 
     /**

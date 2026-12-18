@@ -66,6 +66,8 @@ class SyncServer(private val handler: SyncHandler) {
             return try {
                 // VPN setup page for the phone's browser (token-protected; see vpn/VpnWeb.kt)
                 com.favlib.tv.vpn.VpnWeb.handle(session)?.let { return it }
+                // «أرسل السجل للجوال» (token-protected, only while the diagnostics screen is open; see diag/DiagWeb.kt)
+                com.favlib.tv.diag.DiagWeb.handle(session)?.let { return it }
                 if (session.method != Method.POST) return empty(Response.Status.NOT_FOUND)
                 val path = session.uri ?: ""
                 if (path !in SyncHandler.PATHS) return empty(Response.Status.NOT_FOUND)
