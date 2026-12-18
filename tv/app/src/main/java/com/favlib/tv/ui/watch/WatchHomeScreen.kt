@@ -316,28 +316,25 @@ private fun InfoLine(t: String) {
 
 /** Compact call to action above the library rows when no add-on is set up yet. */
 @Composable
-internal fun NoAddons(nav: AppNav, focus: FocusRequester) {
+internal fun NoAddons(nav: AppNav, focus: FocusRequester, modifier: Modifier = Modifier.padding(horizontal = Dims.padH)) {
+    // a slim 48 dp strip: the grid below stays the main thing on screen
     Row(
-        Modifier
-            .padding(horizontal = Dims.padH)
+        modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(Fav.surface)
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(Icons.Filled.Extension, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(32.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("أضف إضافاتك من جوالك وزامن", style = MaterialTheme.typography.titleMedium, color = Fav.text)
-            Text(
-                "في «المفضلة» بجوالك: المشاهدة ← الإضافات ← أضف روابطك، وبعدين زامن مع التلفزيون. للحين تشوف أعمال مكتبتك تحت.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Fav.muted,
-                maxLines = 2,
-            )
-        }
-        FavButton("الإعدادات والمزامنة", { nav.settings() }, Modifier.focusRequester(focus), icon = Icons.Filled.Settings, primary = true)
+        Icon(Icons.Filled.Extension, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(20.dp))
+        Text(
+            "أضف إضافاتك من جوالك وزامن — للحين تشوف أعمال مكتبتك",
+            style = MaterialTheme.typography.bodyMedium, color = Fav.text, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        FavButton("الإعدادات والمزامنة", { nav.settings() }, Modifier.focusRequester(focus), icon = Icons.Filled.Settings, dense = true)
     }
 }
 

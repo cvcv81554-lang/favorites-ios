@@ -220,26 +220,35 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
     fun close() { sp.menu = null }
     Dialog(onDismissRequest = { close() }) {
         Column(
-            Modifier.width(520.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(26.dp),
+            Modifier.width(520.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(e.title.ifBlank { "بدون عنوان" }, style = MaterialTheme.typography.titleLarge, color = Fav.text, maxLines = 2)
-            Spacer(Modifier.height(4.dp))
             val w = Modifier.width(440.dp)
+            // play actions first …
             FavButton("شغّل أفضل مصدر", { close(); sp.auto(e) }, w.focusRequester(first), icon = Icons.Filled.PlayArrow, primary = true)
             if (e.page == null || e.workKey != null || e.itemKey != null) {
                 FavButton("من ريل ديبريد والإضافات", { close(); sp.addons(e) }, w, icon = Icons.Filled.Bolt, sub = "كل الروابط واختر بنفسك")
             }
-            FavButton("من المواقع", { close(); sp.sites(e) }, w, icon = Icons.Filled.Language, sub = if (e.page != null) "افتح الصفحة" else "النتايج الأقرب أول")
+            FavButton("من المواقع", { close(); sp.sites(e) }, w, icon = Icons.Filled.Language,
+                sub = if (e.page != null) "افتح الصفحة" else com.favlib.tv.ui.sites.enabledSitesLine())
+            // … then the list actions
+            MenuDivider()
             if (e.page == null) {
                 FavButton(if (queued) "شيله من «للمشاهدة»" else "أضفه لـ«للمشاهدة»", { close(); sp.toggleQueue(e) }, w,
-                    icon = if (queued) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd)
+                    icon = if (queued) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd, dense = true)
                 FavButton(if (e.seen) "ما شفته" else "علّمه شفته", { close(); sp.toggleSeen(e) }, w,
-                    icon = if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle)
+                    icon = if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, dense = true)
             }
-            FavButton("صفحة العمل", { close(); sp.openPage(e, null) }, w, icon = Icons.Filled.Info)
+            FavButton("صفحة العمل", { close(); sp.openPage(e, null) }, w, icon = Icons.Filled.Info, dense = true)
         }
     }
     LaunchedEffect(Unit) { delay(60); first.tryFocus() }
+}
+
+/** Between the play actions and the list actions. */
+@Composable
+private fun MenuDivider() {
+    androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 4.dp).width(440.dp).height(1.dp).background(Fav.line))
 }

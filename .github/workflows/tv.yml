@@ -101,7 +101,17 @@ jobs:
             for r in home library works watch clips discover news stats settings performer/demo-p0 work/demo-w1 ; do n=$(echo $r | tr '/' '-'); adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "$r" ; sleep 14 ; adb exec-out screencap -p > shots/$n.png ; done
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true ; sleep 10 ; adb shell input keyevent 22 ; sleep 1 ; adb shell input keyevent 20 ; sleep 2 ; adb exec-out screencap -p > shots/focus-move.png
             adb shell input keyevent 21 ; adb shell input keyevent 21 ; adb shell input keyevent 21 ; sleep 2 ; adb exec-out screencap -p > shots/rail.png
+            # watch section: a focused card (2nd grid row), the filter panel, the card menu, search
+            W="adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch"
+            $W ; sleep 14 ; for k in 20 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/watch-card.png
+            $W ; sleep 14 ; adb shell input keyevent 20 ; sleep 1 ; adb shell input keyevent 23 ; sleep 3 ; adb exec-out screencap -p > shots/watch-filter.png
+            $W ; sleep 14 ; adb shell input keyevent 20 ; sleep 1 ; adb shell input keyevent 20 ; sleep 1 ; adb shell input keyevent 82 ; sleep 2 ; adb exec-out screencap -p > shots/watch-menu.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "watchSearch/Demo" ; sleep 14 ; adb exec-out screencap -p > shots/watch-search.png
             adb logcat -d -s AndroidRuntime:E FavSync:* FavClips:* ExoPlayerImpl:E MediaCodec:E > shots/logcat.txt || true
+      - name: Screenshots artifact (per run)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: tv-shots, path: shots, if-no-files-found: ignore }
       - name: Publish screenshots
         if: always()
         env:

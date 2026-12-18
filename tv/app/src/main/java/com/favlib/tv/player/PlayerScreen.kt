@@ -408,10 +408,12 @@ private fun ScrubBar(pos: Long, len: Long, target: Long) {
 }
 
 @Composable
-private fun Hint(icon: ImageVector, text: String) {
+private fun Hint(icon: ImageVector?, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(6.dp))
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(6.dp))
+        }
         Text(text, style = MaterialTheme.typography.bodyMedium, color = Fav.text)
     }
 }
@@ -449,9 +451,10 @@ private fun BoxScope.Controls(s: PlayerSession, scrubTarget: Long) {
         ScrubBar(s.positionMs.coerceAtMost(if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE), s.durationMs, scrubTarget)
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            Hint(if (s.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (s.isPlaying) "OK: إيقاف" else "OK: تشغيل")
-            Hint(Icons.Filled.FastForward, "يمين ويسار: 10 ث — اضغط مطوّل أسرع")
-            Hint(Icons.Filled.KeyboardArrowUp, "فوق: الصوت والترجمة والمزيد")
+            // short: «OK إيقاف · ◀▶ 10ث · ▲ المزيد» (holding ◀▶ still goes faster)
+            Hint(if (s.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (s.isPlaying) "OK إيقاف" else "OK تشغيل")
+            Hint(null, "\u2066◀▶\u2069 10ث")
+            Hint(null, "▲ المزيد")
             if (s.speed != 1f) Hint(Icons.Filled.Speed, speedLabel(s.speed))
             if (s.sleepMode == 1) Hint(Icons.Filled.Bedtime, "نوم بعد ${s.sleepLeftMin} د")
             if (s.sleepMode == 2) Hint(Icons.Filled.Bedtime, "نوم مع النهاية")

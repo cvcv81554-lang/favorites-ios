@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -34,11 +35,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
@@ -65,6 +71,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -90,6 +97,7 @@ import com.favlib.tv.data.Work
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.FavImage
@@ -98,6 +106,8 @@ import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.minutes
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.theme.Space
 import com.favlib.tv.watch.Browse
 import com.favlib.tv.watch.BrowseEntry
 import com.favlib.tv.watch.BrowseFilter
@@ -289,14 +299,12 @@ fun WatchBrowseScreen(nav: AppNav) {
                 ) { listen(); true } else false
             },
     ) {
-        // 1: search · tabs · refresh
+        // 1: the seven tabs (right) · search, voice, refresh as icons (left), so no tab is clipped
         Row(
-            Modifier.fillMaxWidth().padding(start = Dims.padH, end = Dims.padH, top = Dims.padTop),
+            Modifier.fillMaxWidth().padding(start = Space.rail, end = Space.free, top = Space.top),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FavButton("ابحث", { nav.watchSearch("") }, Modifier.focusKey(mem, "search"), icon = Icons.Filled.Search)
-            if (canVoice) FavButton("", { listen() }, Modifier.focusKey(mem, "mic"), icon = Icons.Filled.Mic)
             LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(BrowseTab.values().toList(), key = { it.id }) { t ->
                     FavChip(
@@ -306,38 +314,25 @@ fun WatchBrowseScreen(nav: AppNav) {
                     )
                 }
             }
-            if (hasAddons) FavButton(if (loading) "أحدّث…" else "", { refreshTick += 1 }, Modifier.focusKey(mem, "refresh"), icon = Icons.Filled.Refresh)
+            FavButton("", { nav.watchSearch("") }, Modifier.focusKey(mem, "search"), icon = Icons.Filled.Search, dense = true)
+            if (canVoice) FavButton("", { listen() }, Modifier.focusKey(mem, "mic"), icon = Icons.Filled.Mic, dense = true)
+            if (hasAddons) FavButton("", { refreshTick += 1 }, Modifier.focusKey(mem, "refresh"), icon = Icons.Filled.Refresh, dense = true)
         }
-        // 2: filter · sort · saved views · save
+        // 2: filter (n) · sort (current value) · quick toggles · saved views · the short count
+        val capN = if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP
         Row(
-            Modifier.fillMaxWidth().padding(start = Dims.padH, end = Dims.padH, top = 10.dp),
+            Modifier.fillMaxWidth().padding(start = Space.rail, end = Space.free, top = Space.s),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            val n = f.activeCount
-            FavButton(if (n > 0) "فلترة ($n)" else "فلترة", { panel = true }, Modifier.focusKey(mem, "filter"), icon = Icons.Filled.FilterList, primary = n > 0)
-            val sort = BrowseSort.of(f.sort)
-            FavButton(
-                sort.title, { setFilter(f.copy(sort = BrowseSort.values()[(sort.ordinal + 1) % BrowseSort.values().size].id)) },
-                Modifier.focusKey(mem, "sort"), icon = Icons.AutoMirrored.Filled.Sort,
-            )
-            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(views.distinctBy { it.name }, key = { "v:" + it.name }) { v ->
-                    FavChip(v.name, selected = v.name == activeView, onClick = { applyView(v) }, modifier = Modifier.focusKey(mem, "view:" + v.name), dense = true)
-                }
-            }
-            val cur = activeView
-            if (cur != null) {
-                FavButton("احذف العرض", { WatchLocalPrefs.setViews(views.filterNot { it.name == cur }); activeView = null }, Modifier.focusKey(mem, "delview"), icon = Icons.Filled.Delete)
-            } else {
-                FavButton("احفظ العرض", { saving = true }, Modifier.focusKey(mem, "save"), icon = Icons.Filled.BookmarkAdd)
-            }
-        }
-        // 2b: quick toggles — the most used filters one press away (the side panel keeps the full set)
-        LazyRow(
-            contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val n = f.activeCount
+            FavButton(if (n > 0) "فلترة ($n)" else "فلترة", { panel = true }, Modifier.focusKey(mem, "filter"), icon = Icons.Filled.FilterList, dense = true)
+            val sort = BrowseSort.of(f.sort)
+            FavButton(
+                "الترتيب: " + sort.title, { setFilter(f.copy(sort = BrowseSort.values()[(sort.ordinal + 1) % BrowseSort.values().size].id)) },
+                Modifier.focusKey(mem, "sort"), icon = Icons.AutoMirrored.Filled.Sort, dense = true,
+            )
+            // the most used filters one press away (the side panel keeps the full set), then the saved views
             val quick = listOf(
                 QuickF("unseen", "ما شفته", f.unseen) { f.copy(unseen = !f.unseen) },
                 QuickF("cached", "جاهز في ريل ديبريد", f.cached) { f.copy(cached = !f.cached) },
@@ -350,39 +345,54 @@ fun WatchBrowseScreen(nav: AppNav) {
                 QuickF("week", "آخر أسبوع", f.date == DateRange.WEEK.id) { f.copy(date = if (f.date == DateRange.WEEK.id) DateRange.ANY.id else DateRange.WEEK.id) },
                 QuickF("month", "آخر شهر", f.date == DateRange.MONTH.id) { f.copy(date = if (f.date == DateRange.MONTH.id) DateRange.ANY.id else DateRange.MONTH.id) },
             )
-            items(quick, key = { "q:" + it.id }) { q ->
-                FavChip(q.label, selected = q.on, onClick = { setFilter(q.flip()) }, modifier = Modifier.focusKey(mem, "q:" + q.id), dense = true)
+            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(quick, key = { "q:" + it.id }) { q ->
+                    FavChip(q.label, selected = q.on, onClick = { setFilter(q.flip()) }, modifier = Modifier.focusKey(mem, "q:" + q.id), dense = true)
+                }
+                items(views.distinctBy { it.name }, key = { "v:" + it.name }) { v ->
+                    FavChip(v.name, selected = v.name == activeView, onClick = { applyView(v) }, modifier = Modifier.focusKey(mem, "view:" + v.name), dense = true)
+                }
             }
+            val count = when {
+                shown.isEmpty() -> ""
+                else -> "${shown.size}${if (shown.size >= capN) "+" else ""} عمل"
+            } + if (loading && hasAddons) (if (shown.isEmpty()) "أحدّث…" else " · أحدّث…") else ""
+            if (count.isNotEmpty()) Text(count, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
         }
         // 3: the tab's own picker
         TabPicker(tab, f, adults, base.list, mem, ::setFilter)
-        if (!hasAddons) NoAddons(nav, setupFocus)
-        // status line
-        val status = when {
-            computing && shown.isEmpty() -> "أجهّز…"
-            shown.isEmpty() -> emptyText(tab, f)
-            else -> "${shown.size}${if (shown.size >= (if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP)) "+" else ""} عمل" + (if (askEvery) " · يسألك قبل التشغيل" else " · اضغط وأشغّل لك أفضل مصدر، مطوّل للخيارات")
+        if (!hasAddons && (tab == BrowseTab.ForYou || tab == BrowseTab.Continue)) {
+            NoAddons(nav, setupFocus, Modifier.padding(start = Space.rail, end = Space.free, top = Space.s))
         }
-        Text(status, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp))
-        if (shown.isEmpty() && f.activeCount > 0 && !computing) {
-            FavButton("امسح الفلاتر", { setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) }, Modifier.padding(start = Dims.padH, top = 8.dp).focusKey(mem, "clear"), icon = Icons.Filled.FilterList)
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            state = gridState,
-            modifier = Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { ev -> heldKeys.drop(ev.nativeKeyEvent) },
-            contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 12.dp, bottom = 48.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            items(shown, key = { it.id }) { e ->
-                BrowseCard(
-                    e,
-                    onClick = { sp.play(e) },
-                    onMenu = { sp.menu = e },
-                    busy = sp.busy == e.id,
-                    modifier = Modifier.focusKey(mem, "e:" + e.id),
-                )
+        val gridPad = PaddingValues(start = Space.rail, end = Space.free, top = Space.m, bottom = Space.xxxl)
+        when {
+            shown.isEmpty() && computing -> GridSkeleton(Modifier.fillMaxWidth().weight(1f).padding(gridPad))
+            shown.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                val e = emptyInfo(tab, f)
+                if (f.activeCount > 0) {
+                    EmptyState(
+                        e.icon, e.title, e.body, Modifier.focusKey(mem, "clear"),
+                        actionLabel = "امسح الفلاتر", onAction = { setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
+                    )
+                } else EmptyState(e.icon, e.title, e.body)
+            }
+            else -> LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                state = gridState,
+                modifier = Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { ev -> heldKeys.drop(ev.nativeKeyEvent) },
+                contentPadding = gridPad,
+                horizontalArrangement = Arrangement.spacedBy(Space.l),
+                verticalArrangement = Arrangement.spacedBy(Space.l),
+            ) {
+                items(shown, key = { it.id }) { e ->
+                    BrowseCard(
+                        e,
+                        onClick = { sp.play(e) },
+                        onMenu = { sp.menu = e },
+                        busy = sp.busy == e.id,
+                        modifier = Modifier.focusKey(mem, "e:" + e.id),
+                    )
+                }
             }
         }
     }
@@ -390,8 +400,11 @@ fun WatchBrowseScreen(nav: AppNav) {
     if (panel) {
         FilterPanel(
             f = f, tab = tab, base = base.list, adults = adults, askEvery = askEvery,
+            count = shown.size, capped = shown.size >= capN, activeView = activeView,
             onChange = ::setFilter,
             onClear = { setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
+            onSave = { panel = false; saving = true },
+            onDeleteView = { name -> WatchLocalPrefs.setViews(views.filterNot { it.name == name }); activeView = null },
             onClose = { panel = false },
         )
     }
@@ -409,13 +422,15 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
 }
 
-private fun emptyText(tab: BrowseTab, f: BrowseFilter): String = when {
-    f.activeCount > 0 -> "ما فيه شي يطابق الفلاتر"
-    tab == BrowseTab.Continue -> "ما فيه شي وقفت في نصه"
-    tab == BrowseTab.Watchlist -> "قائمة «للمشاهدة» فاضية — اضغط مطوّل على أي عمل وأضفه"
-    tab == BrowseTab.Sites -> "أدوّر في المواقع… اختر ممثلة من فوق لو طال"
-    tab == BrowseTab.Duos -> "ما لقيت ثنائيات في مكتبتك"
-    else -> "ما فيه شي هنا للحين"
+private class EmptyInfo(val icon: ImageVector, val title: String, val body: String)
+
+private fun emptyInfo(tab: BrowseTab, f: BrowseFilter): EmptyInfo = when {
+    f.activeCount > 0 -> EmptyInfo(Icons.Filled.FilterList, "ما فيه شي يطابق الفلاتر", "خفّف الفلاتر أو امسحها وارجع للكل.")
+    tab == BrowseTab.Continue -> EmptyInfo(Icons.Filled.History, "ما فيه شي وقفت في نصه", "أي عمل توقفه في النص يطلع هنا وتكمّله بضغطة.")
+    tab == BrowseTab.Watchlist -> EmptyInfo(Icons.Filled.BookmarkAdd, "قائمة «للمشاهدة» فاضية", "اضغط مطوّل على أي عمل (أو زر القائمة) وأضفه.")
+    tab == BrowseTab.Sites -> EmptyInfo(Icons.Filled.Language, "أدوّر في المواقع…", "النتايج تطلع أول بأول — اختر ممثلة من فوق لو طال.")
+    tab == BrowseTab.Duos -> EmptyInfo(Icons.Filled.People, "ما لقيت ثنائيات في مكتبتك", "الأعمال اللي فيها ممثلتين أو أكثر تطلع هنا.")
+    else -> EmptyInfo(Icons.Filled.Movie, "ما فيه شي هنا للحين", "زامن مكتبتك من جوالك أو جرّب تبويب ثاني.")
 }
 
 // ── entries (built on Dispatchers.Default) ──────────────────────────────────────────────────────────
@@ -565,7 +580,7 @@ private fun TabPicker(
     setFilter: (BrowseFilter) -> Unit,
 ) {
     val pad = Modifier.fillMaxWidth().padding(top = 10.dp)
-    val rowPad = PaddingValues(horizontal = Dims.padH)
+    val rowPad = PaddingValues(start = Space.rail, end = Space.free)
     when (tab) {
         BrowseTab.Performers, BrowseTab.Sites -> {
             val list = remember(adults) { adults.take(60) }
@@ -616,11 +631,10 @@ private fun TabPicker(
 @Composable
 internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit, busy: Boolean, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(12.dp)
-    val sub = remember(e.id, e.performerIds) {
-        // site cards name their performers in the site pill already
-        val names = if (!e.siteName.isNullOrEmpty()) "" else
-            e.performerIds.take(2).mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() }.joinToString(" · ")
-        listOf(isolate(names), e.date.take(10)).filter { it.isNotBlank() }.joinToString(" · ")
+    // «site · names» for site results, «names · date» otherwise
+    val meta = remember(e.id, e.performerIds) {
+        val names = e.performerIds.take(2).mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() }.joinToString(", ")
+        if (!e.siteName.isNullOrEmpty()) listOf(e.siteName.orEmpty(), names) else listOf(names, e.date.take(10))
     }
     Card(
         onClick = onClick,
@@ -639,23 +653,16 @@ internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit,
                 Box(Modifier.fillMaxSize().background(Color(0x59000000)))
                 SeenBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
             }
-            Row(Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (e.cached) Pill("جاهز", bg = Fav.gold, fg = Color.Black)
-                if (e.quality > 0) Pill(Browse.qualityLabel(e.quality), bg = Color(0xB3000000))
-                if (BrowseSrc.SITE in e.sources) {
-                    // «Eporner · Ana, Mia»: the site and every one of my performers in the video
-                    val label = remember(e.siteName, e.performerIds) {
-                        Browse.siteLabel(e.siteName, e.performerIds.mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() })
-                    }
-                    Pill(isolate(label), bg = Color(0xB3000000))
-                }
+            // one status at the top-start: ready (green bolt) before quality
+            val status = Modifier.align(Alignment.TopStart).padding(6.dp)
+            when {
+                e.cached -> ReadyBadge(status)
+                e.quality > 0 -> CardBadge(Browse.qualityLabel(e.quality), status)
             }
-            if (e.durSec > 0) {
-                Pill(fmtTime(e.durSec.toDouble()), bg = Color(0xB3000000), modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp))
-            }
+            DurationBadge(e.durSec, Modifier.align(Alignment.BottomEnd).padding(start = 6.dp, end = 6.dp, bottom = if (e.progress > 0) 10.dp else 6.dp))
             if (e.progress > 0) ProgressLine(e.progress.toFloat(), Modifier.align(Alignment.BottomCenter).fillMaxWidth())
             if (busy) {
-                Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().background(Fav.overlay), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Spinner(30.dp)
                         Text("أدوّر على أفضل مصدر…", style = MaterialTheme.typography.bodySmall, color = Color.White)
@@ -663,10 +670,7 @@ internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit,
                 }
             }
         }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(e.title.ifBlank { "بدون عنوان" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        CardText(e.title, meta)
     }
 }
 
@@ -679,8 +683,13 @@ private fun FilterPanel(
     base: List<BrowseEntry>,
     adults: List<Performer>,
     askEvery: Boolean,
+    count: Int,
+    capped: Boolean,
+    activeView: String?,
     onChange: (BrowseFilter) -> Unit,
     onClear: () -> Unit,
+    onSave: () -> Unit,
+    onDeleteView: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
@@ -699,74 +708,86 @@ private fun FilterPanel(
     val studios = facets.studios
     val tags = facets.tags
     val perf = facets.perf
+    val def = Browse.defaultFilter(tab)
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                Modifier.align(Alignment.CenterStart).width(470.dp).fillMaxHeight().background(Fav.surface),
-                contentPadding = PaddingValues(horizontal = 26.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+            Column(
+                Modifier.align(Alignment.CenterStart).width(470.dp).fillMaxHeight()
+                    .background(Fav.surface, RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)),
             ) {
-                item { Text("فلترة «${tab.title}»", style = MaterialTheme.typography.headlineSmall, color = Fav.text) }
-                item {
-                    Section("المصدر") {
-                        for ((i, s) in SourceFilter.values().withIndex()) {
-                            FavChip(s.title, f.source == s.id, { onChange(f.copy(source = s.id)) },
-                                if (i == 0) Modifier.focusRequester(first) else Modifier, dense = true)
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    item { Text("فلترة «${tab.title}»", style = FavType.section, color = Fav.text) }
+                    item {
+                        Section("المصدر", f.source != SourceFilter.ALL.id) {
+                            for ((i, s) in SourceFilter.values().withIndex()) {
+                                FavChip(s.title, f.source == s.id, { onChange(f.copy(source = s.id)) },
+                                    if (i == 0) Modifier.focusRequester(first) else Modifier, dense = true)
+                            }
+                        }
+                    }
+                    item {
+                        Section("الجودة", f.quality > 0) {
+                            for (q in listOf(0, 720, 1080, 2160)) FavChip(Browse.qualityLabel(q), f.quality == q, { onChange(f.copy(quality = q)) }, dense = true)
+                        }
+                    }
+                    item { Section("المدة", f.dur != DurRange.ANY.id) { for (d in DurRange.values()) FavChip(d.title, f.dur == d.id, { onChange(f.copy(dur = d.id)) }, dense = true) } }
+                    item { Section("التاريخ", f.date != DateRange.ANY.id) { for (d in DateRange.values()) FavChip(d.title, f.date == d.id, { onChange(f.copy(date = d.id)) }, dense = true) } }
+                    item {
+                        Section("خيارات", f.unseen || f.cached) {
+                            FavChip("ما شفته بس", f.unseen, { onChange(f.copy(unseen = !f.unseen)) }, dense = true)
+                            FavChip("جاهز في ريل ديبريد", f.cached, { onChange(f.copy(cached = !f.cached)) }, dense = true)
+                        }
+                    }
+                    item { Section("الترتيب", f.sort != def.sort) { for (s in BrowseSort.values()) FavChip(s.title, f.sort == s.id, { onChange(f.copy(sort = s.id)) }, dense = true) } }
+                    if (perf.isNotEmpty()) item {
+                        Section("الممثلات", f.performers.isNotEmpty()) {
+                            for ((p, n) in perf) {
+                                val on = p.id in f.performers
+                                FavChip(p.name, on, { onChange(f.copy(performers = if (on) f.performers - p.id else f.performers + p.id)) }, secondary = "$n", dense = true)
+                            }
+                            if (f.performers.size >= 2) {
+                                FavChip(if (f.allPerformers) "كلهن مع بعض" else "أي وحدة منهن", f.allPerformers, { onChange(f.copy(allPerformers = !f.allPerformers)) }, dense = true)
+                            }
+                        }
+                    }
+                    if (studios.isNotEmpty()) item {
+                        Section("الاستديو", f.studio.isNotBlank()) {
+                            FavChip("الكل", f.studio.isBlank(), { onChange(f.copy(studio = "")) }, dense = true)
+                            for (s in studios) {
+                                val on = f.studio.equals(s.value, ignoreCase = true)
+                                FavChip(s.value, on, { onChange(f.copy(studio = if (on) "" else s.value)) }, secondary = "${s.count}", dense = true)
+                            }
+                        }
+                    }
+                    if (tags.isNotEmpty()) item {
+                        Section("الوسوم", f.tags.isNotEmpty()) {
+                            for (t in tags) {
+                                val on = f.tags.any { it.equals(t.value, ignoreCase = true) }
+                                FavChip("#" + t.value, on, { onChange(f.copy(tags = if (on) f.tags.filterNot { it.equals(t.value, ignoreCase = true) } else f.tags + t.value)) }, dense = true)
+                            }
+                        }
+                    }
+                    // last: how OK plays (not a filter)
+                    item {
+                        Section("التشغيل", false) {
+                            FavChip("اسألني كل مرة", askEvery, { WatchLocalPrefs.setAskSource(!askEvery) }, icon = Icons.Filled.Settings, dense = true)
                         }
                     }
                 }
-                item {
-                    Section("الجودة") {
-                        for (q in listOf(0, 720, 1080, 2160)) FavChip(Browse.qualityLabel(q), f.quality == q, { onChange(f.copy(quality = q)) }, dense = true)
-                    }
-                }
-                item { Section("المدة") { for (d in DurRange.values()) FavChip(d.title, f.dur == d.id, { onChange(f.copy(dur = d.id)) }, dense = true) } }
-                item { Section("التاريخ") { for (d in DateRange.values()) FavChip(d.title, f.date == d.id, { onChange(f.copy(date = d.id)) }, dense = true) } }
-                item {
-                    Section("خيارات") {
-                        FavChip("ما شفته بس", f.unseen, { onChange(f.copy(unseen = !f.unseen)) }, dense = true)
-                        FavChip("جاهز في ريل ديبريد", f.cached, { onChange(f.copy(cached = !f.cached)) }, dense = true)
-                    }
-                }
-                item { Section("الترتيب") { for (s in BrowseSort.values()) FavChip(s.title, f.sort == s.id, { onChange(f.copy(sort = s.id)) }, dense = true) } }
-                if (perf.isNotEmpty()) item {
-                    Section("الممثلات") {
-                        for ((p, n) in perf) {
-                            val on = p.id in f.performers
-                            FavChip(p.name, on, { onChange(f.copy(performers = if (on) f.performers - p.id else f.performers + p.id)) }, secondary = "$n", dense = true)
-                        }
-                        if (f.performers.size >= 2) {
-                            FavChip(if (f.allPerformers) "كلهن مع بعض" else "أي وحدة منهن", f.allPerformers, { onChange(f.copy(allPerformers = !f.allPerformers)) }, dense = true)
-                        }
-                    }
-                }
-                if (studios.isNotEmpty()) item {
-                    Section("الاستديو") {
-                        FavChip("الكل", f.studio.isBlank(), { onChange(f.copy(studio = "")) }, dense = true)
-                        for (s in studios) {
-                            val on = f.studio.equals(s.value, ignoreCase = true)
-                            FavChip(s.value, on, { onChange(f.copy(studio = if (on) "" else s.value)) }, secondary = "${s.count}", dense = true)
-                        }
-                    }
-                }
-                if (tags.isNotEmpty()) item {
-                    Section("الوسوم") {
-                        for (t in tags) {
-                            val on = f.tags.any { it.equals(t.value, ignoreCase = true) }
-                            FavChip("#" + t.value, on, { onChange(f.copy(tags = if (on) f.tags.filterNot { it.equals(t.value, ignoreCase = true) } else f.tags + t.value)) }, dense = true)
-                        }
-                    }
-                }
-                item {
-                    Section("التشغيل") {
-                        FavChip("اسألني كل مرة", askEvery, { WatchLocalPrefs.setAskSource(!askEvery) }, icon = Icons.Filled.Settings, dense = true)
-                    }
-                }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FavButton("تم", onClose, primary = true)
-                        FavButton("امسح الفلاتر", onClear, icon = Icons.Filled.FilterList)
-                    }
+                // sticky footer: always reachable, whatever the list's scroll
+                Row(
+                    Modifier.fillMaxWidth().background(Fav.surface2, RoundedCornerShape(bottomEnd = 20.dp)).padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FavButton("اعرض $count${if (capped) "+" else ""} عمل", onClose, primary = true, dense = true)
+                    FavButton("امسح", onClear, icon = Icons.Filled.FilterList, dense = true)
+                    if (activeView != null) FavButton("احذف العرض", { onDeleteView(activeView) }, icon = Icons.Filled.Delete, dense = true)
+                    else FavButton("احفظ العرض", onSave, icon = Icons.Filled.BookmarkAdd, dense = true)
                 }
             }
         }
@@ -775,9 +796,13 @@ private fun FilterPanel(
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+private fun Section(title: String, active: Boolean, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = Fav.gold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Fav.text)
+            // a gold dot: this section has a filter on
+            if (active) Box(Modifier.padding(start = 8.dp).size(8.dp).background(Fav.gold, CircleShape))
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
 }
@@ -791,7 +816,7 @@ private fun SaveViewDialog(suggested: String, onSave: (String) -> Unit, onDismis
     var focused by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(560.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(26.dp),
+            Modifier.width(560.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("احفظ هالعرض", style = MaterialTheme.typography.headlineSmall, color = Fav.text)

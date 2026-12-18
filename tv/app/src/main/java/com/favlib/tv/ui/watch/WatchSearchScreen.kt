@@ -32,6 +32,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardVoice
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
@@ -66,6 +68,7 @@ import com.favlib.tv.data.Graph
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.minutes
 import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.focusKey
@@ -108,8 +111,13 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     LaunchedEffect(submitted, lib) {
         libHits = if (submitted.isBlank()) emptyList() else withContext(Dispatchers.Default) { searchLibrary(lib, submitted) }
     }
-    LaunchedEffect(submitted) {
+    // per-site state of this search (from the sites' health notes made since it started); «أعد المحاولة» re-runs it
+    var siteRetry by remember { mutableStateOf(0) }
+    var siteStart by remember { mutableStateOf(0L) }
+    val health by com.favlib.tv.sites.Sites.health.collectAsState()
+    LaunchedEffect(submitted, siteRetry) {
         siteHits = null
+        siteStart = System.currentTimeMillis()
         if (submitted.isBlank()) return@LaunchedEffect
         siteHits = searchSites(lib, submitted)
     }
@@ -125,6 +133,30 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     LaunchedEffect(submitted, siteId) {
         val d = com.favlib.tv.sites.Sites.all.firstOrNull { it.id == siteId }
         if (d == null || submitted.isBlank()) manual.clear() else manual.start(d, submitted, lib)
+    }
+    // shown once a site failed on this search, and kept (a chip that vanished while focused left the remote with nothing)
+    var hadFail by remember(submitted) { mutableStateOf(false) }
+    fun siteState(id: String): String {
+        if (siteDef != null && id == siteDef.id) return when {
+            manual.busy -> "…"
+            manual.hits.isNotEmpty() -> manual.hits.size.toString()
+            manual.failed -> "تعذّر"
+            else -> ""
+        }
+        val h = health[id]
+        return when {
+            h != null && h.at >= siteStart -> when (h.state) {
+                com.favlib.tv.sites.SiteState.OK -> h.count.toString()
+                com.favlib.tv.sites.SiteState.EMPTY -> "0"
+                com.favlib.tv.sites.SiteState.BLOCKED -> "ما يفتح"
+                else -> "تعذّر"
+            }
+            siteHits == null && submitted.isNotBlank() -> "…"
+            else -> ""
+        }
+    }
+    LaunchedEffect(health, manual.failed, siteStart) {
+        if (manual.failed || health.values.any { it.failed && it.at >= siteStart }) hadFail = true
     }
     LaunchedEffect(submitted) {
         WatchFeed.attach(ctx)
@@ -221,7 +253,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         Modifier
             .fillMaxSize()
             .background(Fav.bg)
-            .padding(top = 32.dp)
+            .padding(top = 27.dp)
             .onPreviewKeyEvent { ev ->
                 // the remote's search / voice key starts listening here
                 val code = ev.nativeKeyEvent.keyCode
@@ -247,38 +279,71 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (submitted.isNotBlank()) {
                 FavChip("الإضافات", selected = src == "addons", onClick = { src = "addons" }, modifier = Modifier.focusKey(mem, "src:addons"), secondary = r?.all?.size?.toString())
                 FavChip("المكتبة", selected = src == "library", onClick = { src = "library" }, modifier = Modifier.focusKey(mem, "src:library"), secondary = libHits.size.toString())
                 FavChip("المواقع", selected = src == "sites", onClick = { src = "sites" }, modifier = Modifier.focusKey(mem, "src:sites"), secondary = if (siteDef != null) manual.hits.size.toString() else siteHits?.size?.toString() ?: "…")
             }
-            if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
             if (src == "addons" && r != null && r.mine.isNotEmpty() && r.all.size > r.mine.size) {
                 FavChip("ممثلاتي (${r.mine.size})", selected = !showAll, onClick = { showAll = false }, modifier = Modifier.focusKey(mem, "tab:mine"))
                 FavChip("كل النتائج (${r.all.size})", selected = showAll, onClick = { showAll = true }, modifier = Modifier.focusKey(mem, "tab:all"))
             }
         }
         if (src == "sites" && submitted.isNotBlank()) {
-            // the site picker: «كل المواقع» or one site to search freely
+            // the site picker: «كل المواقع» or one site to search freely; each chip shows its state on this search
             LazyRow(
-                contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "site:all") {
-                    FavChip("كل المواقع", selected = siteDef == null, onClick = { siteId = "" }, modifier = Modifier.focusKey(mem, "pick:all"))
+                    FavChip("كل المواقع", selected = siteDef == null, onClick = { siteId = "" }, modifier = Modifier.focusKey(mem, "pick:all"), dense = true)
+                }
+                if (hadFail) item(key = "site:retry") {
+                    FavChip("أعد المحاولة", selected = false, onClick = { if (siteDef != null) manual.retry() else siteRetry += 1 },
+                        modifier = Modifier.focusKey(mem, "pick:retry"), icon = Icons.Filled.Refresh, dense = true)
                 }
                 items(siteOrder, key = { "site:" + it.id }) { d ->
-                    FavChip(d.name, selected = d.id == siteId, onClick = { siteId = d.id }, modifier = Modifier.focusKey(mem, "pick:" + d.id))
+                    FavChip(d.name, selected = d.id == siteId, onClick = { siteId = d.id }, modifier = Modifier.focusKey(mem, "pick:" + d.id),
+                        secondary = siteState(d.id).ifEmpty { null }, dense = true)
                 }
             }
         }
+        if (status.isNotEmpty()) {
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp))
+        }
+        val emptyNow = submitted.isNotBlank() && when {
+            src == "library" -> libHits.isEmpty()
+            src == "sites" && siteDef != null -> manual.hits.isEmpty() && !manual.busy
+            src == "sites" -> siteHits?.isEmpty() == true
+            else -> hasAddons && !searching && r != null && r.all.isEmpty()
+        }
+        if (emptyNow) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                val d = siteDef
+                if (src == "sites" && d != null && !manual.refused) {
+                    // the site's own search page, in the web player (same text the free search used)
+                    EmptyState(
+                        Icons.Filled.Language, "ما لقيت شي في ${d.name}", "جرّب بحث الموقع نفسه — تتصفّح وتختار بنفسك.",
+                        actionLabel = "افتح بحث الموقع",
+                        onAction = { nav.web(d.browseUrl(com.favlib.tv.watch.manualSiteText(submitted)), d.name) },
+                        modifier = Modifier.focusKey(mem, "openSite"),
+                    )
+                } else EmptyState(Icons.Filled.Search, "ما فيه نتائج لـ«$submitted»", when (src) {
+                    "sites" -> "اختر موقع من فوق وابحث فيه بحرية."
+                    "library" -> "جرّب «الإضافات» أو «المواقع»."
+                    else -> "جرّب اسم ثاني أو «المكتبة» و«المواقع»."
+                })
+            }
+        } else
         LazyVerticalGrid(
-            columns = GridCells.Fixed(if (src == "addons") 3 else 4),
+            columns = GridCells.Fixed(4),
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 12.dp, bottom = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (src != "addons") {
                 val oneSite = src == "sites" && siteDef != null
@@ -335,6 +400,12 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
         private set
     var note by mutableStateOf("")
         private set
+    /** The last request failed (network / blocked / unreadable). */
+    var failed by mutableStateOf(false)
+        private set
+    /** 18+: the text names a performer whose age is not confirmed (no search, no site page either). */
+    var refused by mutableStateOf(false)
+        private set
     private var page = 0
     private var def: com.favlib.tv.sites.SiteDef? = null
     private var text = ""
@@ -352,7 +423,17 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
     fun clear() {
         job?.cancel()
         gen++
-        hits = emptyList(); hasMore = false; busy = false; note = ""; page = 0; def = null
+        hits = emptyList(); hasMore = false; busy = false; note = ""; page = 0; def = null; failed = false; refused = false
+    }
+
+    /** «أعد المحاولة»: the same site and text again, past the saved result. */
+    fun retry() {
+        val d = def ?: return
+        val l = lib ?: return
+        val q = text
+        clear()
+        def = d; text = q; lib = l
+        if (q.isNotEmpty()) load(1)
     }
 
     fun start(d: com.favlib.tv.sites.SiteDef, query: String, library: com.favlib.tv.data.LibrarySnapshot) {
@@ -386,6 +467,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                 // 18+: no search for a text that names a library performer who is not a confirmed adult
                 if (pg == 1 && !withContext(Dispatchers.Default) { com.favlib.tv.watch.manualSiteAllowed(text, library.performers, matcher = m) }) {
                     note = "ما أدوّر: النص فيه اسم ممثلة عمرها مو مؤكد"
+                    refused = true
                     return@launch
                 }
                 // parsing a result page is not light: off the main thread (the shared IO pool, no new threads)
@@ -409,11 +491,13 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                 page = pg
                 hasMore = fresh && got.isNotEmpty()
                 note = ""
+                failed = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (g != gen) return@launch
                 hasMore = false
+                failed = true
                 note = when (com.favlib.tv.sites.Sites.classify(e)) {
                     com.favlib.tv.sites.SiteState.BLOCKED -> "${d.name} حجب البحث — جرّب VPN التطبيق"
                     com.favlib.tv.sites.SiteState.OFFLINE -> "ما وصلت لـ${d.name} — جرّب VPN التطبيق"

@@ -212,7 +212,7 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
         ) {
             item(key = "title") {
                 Column(Modifier.padding(horizontal = Dims.padH).widthIn(max = 780.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.displaySmall, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(item.title, style = com.favlib.tv.ui.theme.FavType.pageTitle, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val meta = listOf(
                         item.date,
                         isolate(item.studio),
@@ -231,8 +231,10 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                 }
             }
             item(key = "actions") {
-                Column(Modifier.padding(horizontal = Dims.padH), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.padding(horizontal = Dims.padH), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // 1: one big primary button (with its sub-line); 2: the smaller list actions
+                    val canStartAll = best != null || !streamsDone || (resumable && pr?.streamURL?.isNotEmpty() == true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         val canStart = best != null || !streamsDone || (resumable && pr?.streamURL?.isNotEmpty() == true)
                         // no add-on link: one tap tries the best site match instead (unless «اسألني كل مرة»)
                         val viaSites = !canStart && smart.siteQuery(entry) != null
@@ -257,26 +259,28 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                                     viaSites -> smart.auto(entry)
                                 }
                             },
-                            modifier = Modifier.focusRequester(playFocus),
+                            modifier = Modifier.focusRequester(playFocus).widthIn(min = 300.dp),
                             icon = if (instant) Icons.Filled.Bolt else Icons.Filled.PlayArrow,
                             primary = true, enabled = canStart || instant || viaSites, sub = sub,
                         )
-                        if (resumable) FavButton("من البداية", { play(0.0) }, icon = Icons.Filled.Replay, enabled = canStart)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         FavButton(
                             if (inQueue) "في قائمتي" else "للمشاهدة",
                             { Graph.watch.toggleQueue(item) },
-                            icon = if (inQueue) Icons.Filled.Check else Icons.Filled.Add,
+                            icon = if (inQueue) Icons.Filled.Check else Icons.Filled.Add, dense = true,
                         )
                         FavButton(
                             if (seen) "شفته" else "شاهدته",
                             { toggleSeen(item, seen) },
-                            icon = if (seen) Icons.Filled.CheckCircle else Icons.Filled.Visibility,
+                            icon = if (seen) Icons.Filled.CheckCircle else Icons.Filled.Visibility, dense = true,
                         )
+                        if (resumable) FavButton("من البداية", { play(0.0) }, icon = Icons.Filled.Replay, enabled = canStartAll, dense = true)
                         if (trailer.isNotEmpty()) {
+                            // the preview switch: a small icon button (its state shows in the icon)
                             FavButton(
-                                if (trailerOn) "بدون معاينة" else "المعاينة",
-                                { WatchLocalPrefs.setTrailerHero(!trailerOn) },
-                                icon = if (trailerOn) Icons.Filled.VideocamOff else Icons.Filled.Movie,
+                                "", { WatchLocalPrefs.setTrailerHero(!trailerOn) },
+                                icon = if (trailerOn) Icons.Filled.VideocamOff else Icons.Filled.Movie, dense = true,
                             )
                         }
                     }
@@ -293,14 +297,14 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                 Column(Modifier.padding(horizontal = Dims.padH).padding(top = 12.dp)) {
                     Text(
                         if (playable.isEmpty()) "الروابط" else "الروابط (${playable.size})",
-                        style = MaterialTheme.typography.headlineSmall, color = Fav.text,
+                        style = com.favlib.tv.ui.theme.FavType.section, color = Fav.text,
                     )
                     val line = when {
                         best != null -> streamWhy(best)
                         !streamsDone -> "أدوّر في إضافاتك…"
                         else -> "ما لقيت رابط يشتغل داخل التطبيق لهذا العمل."
                     }
-                    Text(line, style = MaterialTheme.typography.bodyMedium, color = if (best != null) Fav.gold else Fav.muted)
+                    Text(line, style = MaterialTheme.typography.bodyMedium, color = if (best != null) Fav.text else Fav.muted)
                 }
             }
             items(playable, key = { "s:" + it.id }) { s ->
@@ -330,7 +334,7 @@ private fun toggleSeen(item: WatchItem, seen: Boolean) {
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun StreamRow(s: AddonStream, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     val worked = remember(s.id) { LinkMemory.workedBefore(s) }
     Surface(
         onClick = onClick,
@@ -350,7 +354,7 @@ private fun StreamRow(s: AddonStream, onClick: () -> Unit) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val hi = s.resolution >= 1080
-                Pill(resLabel(s.resolution).ifEmpty { "—" }, bg = if (hi) Fav.gold else Fav.surface2, fg = if (hi) Color.Black else Fav.text)
+                Pill(resLabel(s.resolution).ifEmpty { "—" }, bg = if (hi) Fav.wine else Fav.surface2, fg = Fav.text)
                 if (s.cached) IconLabel(Icons.Filled.Bolt, "جاهز", Fav.ok)
                 else if (s.notCached) IconLabel(Icons.Filled.HourglassTop, "ينزّل", Fav.rose)
             }

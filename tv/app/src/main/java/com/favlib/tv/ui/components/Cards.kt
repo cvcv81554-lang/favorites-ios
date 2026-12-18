@@ -76,7 +76,7 @@ object Dims {
     val card16x9 = 280.dp
 }
 
-val CardShape = RoundedCornerShape(10.dp)
+val CardShape = RoundedCornerShape(12.dp)
 
 @Composable
 private fun cardColors() = CardDefaults.colors(
@@ -252,7 +252,7 @@ fun Stars(value: Double, size: Dp = 16.dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** Focusable filter / tab chip. Selected = wine, focused = gold. */
+/** Focusable filter / tab chip. Selected = wine with gold text, focused = solid gold. */
 @Composable
 fun FavChip(
     text: String,
@@ -272,7 +272,7 @@ fun FavChip(
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) Fav.wine else Fav.surface,
-            contentColor = if (selected) Fav.text else Fav.muted,
+            contentColor = if (selected) Fav.gold else Fav.muted,
             focusedContainerColor = Fav.gold,
             focusedContentColor = Color.Black,
             pressedContainerColor = Fav.gold,
@@ -280,7 +280,7 @@ fun FavChip(
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     ) {
-        Row(Modifier.padding(horizontal = if (dense) 16.dp else 18.dp, vertical = if (dense) 5.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = if (dense) 14.dp else 18.dp, vertical = if (dense) 5.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
@@ -307,6 +307,8 @@ fun FavButton(
     enabled: Boolean = true,
     /** Optional second line (e.g. «من 12:30» on a resume button). */
     sub: String? = null,
+    /** Shorter, for the control rows above a grid. */
+    dense: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -314,7 +316,7 @@ fun FavButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
+        shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ButtonDefaults.colors(
             containerColor = if (primary) Fav.gold.copy(alpha = 0.22f) else Fav.surface2,
             contentColor = if (primary) Fav.gold else Fav.text,
@@ -325,8 +327,13 @@ fun FavButton(
             disabledContainerColor = Fav.surface,
             disabledContentColor = Fav.muted,
         ),
-        scale = ButtonDefaults.scale(focusedScale = 1.05f),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+        scale = ButtonDefaults.scale(focusedScale = 1.04f),
+        contentPadding = when {
+            dense && text.isEmpty() -> PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            dense -> PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+            text.isEmpty() -> PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            else -> PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+        },
         interactionSource = interaction,
     ) {
         if (icon != null) {

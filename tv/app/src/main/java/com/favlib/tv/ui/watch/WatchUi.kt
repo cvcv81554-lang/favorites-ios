@@ -115,7 +115,7 @@ fun Spinner(size: Dp = 56.dp, color: Color = Fav.gold) {
 @Composable
 fun RowTitle(title: String, sub: String? = null, modifier: Modifier = Modifier) {
     Column(modifier.padding(horizontal = Dims.padH)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = Fav.text, maxLines = 1)
+        Text(title, style = com.favlib.tv.ui.theme.FavType.section, color = Fav.text, maxLines = 1)
         if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
     }
 }
@@ -156,9 +156,7 @@ fun WatchCard(
 ) {
     val shape = RoundedCornerShape(12.dp)
     val imgH = width * 9 / 16
-    // Latin names are isolated so the date next to them is not split by the bidi algorithm
-    val names = remember(item.key) { isolate(performerNames(item)) }
-    val sub = listOf(names, item.date).filter { it.isNotEmpty() }.joinToString(" · ")
+    val names = remember(item.key) { performerNames(item) }
     val hero = LocalHero.current
     val withFocus = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
     val base = if (hero != null) withFocus.onFocusChanged { if (it.isFocused) hero.show(Hero.of(item)) } else withFocus
@@ -180,19 +178,14 @@ fun WatchCard(
                 SeenBadge(Modifier.align(Alignment.TopEnd).padding(8.dp))
             }
             if (item.metas.size > 1) {
-                Pill("${item.metas.size} مصادر", bg = Color(0xB3000000), modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
+                CardBadge("${item.metas.size} مصادر", Modifier.align(Alignment.TopStart).padding(8.dp))
             }
             if (progress != null && !progress.done && progress.len > 0) {
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text(fmtLeft(progress.remaining), style = MaterialTheme.typography.labelLarge, color = Color.White)
-                    ProgressLine(progress.fraction.toFloat(), Modifier.padding(top = 4.dp))
-                }
+                CardBadge(fmtLeft(progress.remaining), Modifier.align(Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp, bottom = 10.dp))
+                ProgressLine(progress.fraction.toFloat(), Modifier.align(Alignment.BottomCenter))
             }
         }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        CardText(item.title, listOf(names, item.date))
     }
 }
 
@@ -200,7 +193,7 @@ fun WatchCard(
 @Composable
 fun SeenBadge(modifier: Modifier = Modifier) {
     Box(
-        modifier.size(26.dp).background(Color(0xCC000000), CircleShape),
+        modifier.size(26.dp).background(Fav.badgeBg, CircleShape),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Filled.Check, contentDescription = "شفته", tint = Fav.gold, modifier = Modifier.size(18.dp)) }
 }
@@ -225,7 +218,7 @@ fun ItemRow(
         RowTitle(title, sub)
         LazyRow(
             contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             itemsIndexed(list, key = { _, it -> it.key }) { i, item ->
                 WatchCard(
