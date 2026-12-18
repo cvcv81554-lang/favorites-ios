@@ -89,4 +89,47 @@ class CaptureTest {
         val alt = Capture.alternatives(a, listOf(a, b, c, d, e))
         assertEquals(listOf("https://x/1", "https://e/2"), alt.map { it.page })
     }
+
+    // ── why nothing was captured (the owner's «requests=0» case) ──
+
+    @Test fun pageThatNeverArrivedIsBlockedNotNoVideo() {
+        // old behaviour: no error callback, zero requests → «ما لقيت فيديو»; now: the network dropped it
+        assertEquals(CaptureFail.BLOCKED, Capture.verdict(CapSignals(committed = false, requests = 0)))
+        assertEquals(CaptureFail.BLOCKED, Capture.verdict(CapSignals(ssl = true)))
+        assertEquals(CaptureFail.BLOCKED, Capture.verdict(CapSignals(committed = true, probe = NetFail.DNS)))
+        assertEquals(CaptureFail.NO_VIDEO, Capture.verdict(CapSignals(committed = true, requests = 80)))
+        assertEquals(CaptureFail.CHALLENGE, Capture.verdict(CapSignals(committed = true, requests = 2, httpCode = 503)))
+        assertEquals(CaptureFail.AGE_WALL, Capture.verdict(CapSignals(committed = true, requests = 40, pageFail = CaptureFail.AGE_WALL)))
+        assertEquals(CaptureFail.CHALLENGE, Capture.verdict(CapSignals(committed = true, requests = 1, probe = NetFail.CHALLENGE)))
+    }
+
+    @Test fun mainFrameErrorsThatMeanTheNetwork() {
+        assertEquals(CaptureFail.BLOCKED, Capture.mainError(-6, "ERR_CONNECTION_RESET"))        // ERROR_CONNECT
+        assertEquals(CaptureFail.BLOCKED, Capture.mainError(-2, "ERR_NAME_NOT_RESOLVED"))
+        assertEquals(CaptureFail.BLOCKED, Capture.mainError(-1, "ERR_EMPTY_RESPONSE"))          // ERROR_UNKNOWN used to be «no video»
+        assertEquals(CaptureFail.BLOCKED, Capture.mainError(-1, "net::ERR_HTTP2_PROTOCOL_ERROR"))
+        assertEquals(CaptureFail.NO_VIDEO, Capture.mainError(-10, "ERR_UNKNOWN_URL_SCHEME"))
+        assertEquals(CaptureFail.BLOCKED, Capture.verdict(CapSignals(mainErr = -1, mainErrDesc = "ERR_CONNECTION_CLOSED", committed = true)))
+    }
+
+    @Test fun fetchExceptionsTellTheRoute() {
+        assertEquals(NetFail.DNS, Capture.netFail(java.net.UnknownHostException("x")))
+        assertEquals(NetFail.CONNECT, Capture.netFail(java.net.ConnectException("refused")))
+        assertEquals(NetFail.TLS, Capture.netFail(javax.net.ssl.SSLPeerUnverifiedException("Hostname not verified")))
+        assertEquals(NetFail.TIMEOUT, Capture.netFail(java.net.SocketTimeoutException("timeout")))
+        assertEquals(NetFail.RESET, Capture.netFail(java.net.SocketException("Connection reset")))
+        assertEquals(NetFail.CHALLENGE, Capture.netFail(SiteBlocked("challenge")))
+        assertEquals(NetFail.HTTP_BLOCK, Capture.netFail(SiteBlocked("HTTP 403")))
+        assertEquals(NetFail.OTHER, Capture.netFail(java.io.IOException("HTTP 404")))
+        assertTrue(NetFail.DNS.unreachable && NetFail.TLS.unreachable && NetFail.OFF_SITE.unreachable)
+        assertFalse(NetFail.TIMEOUT.unreachable || NetFail.CHALLENGE.unreachable || NetFail.HTTP_BLOCK.unreachable)
+    }
+
+    @Test fun ageWallsAndMessages() {
+        assertEquals(CaptureFail.AGE_WALL, Capture.classifyPage("Age verification", "To continue, verify your age with a government-issued ID"))
+        // the ordinary «I am 18» gate is not a wall
+        assertNull(Capture.classifyPage("XNXX", "This website contains adult material. I am 18 or older - Enter"))
+        assertTrue(Capture.message(CaptureFail.BLOCKED, vpnOn = false).contains("VPN التطبيق"))
+        assertTrue(Capture.message(CaptureFail.BLOCKED, vpnOn = true).contains("سيرفر"))
+    }
 }

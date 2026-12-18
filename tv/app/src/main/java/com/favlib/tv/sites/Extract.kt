@@ -4,6 +4,8 @@ import android.net.Uri
 import android.util.Log
 import com.favlib.tv.watch.fetchText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -66,20 +68,51 @@ object Extract {
     fun supports(page: String): Boolean = Uri.parse(page).host?.let { Sites.byHost(it) } != null
 
     /** Network: reads the page and returns the best playable link (≤ 1080p), or null → the web player. */
-    suspend fun resolve(page: String): SiteMedia? = withTimeoutOrNull(15_000) {
-        val host = Uri.parse(page).host ?: return@withTimeoutOrNull null
-        val def = Sites.byHost(host) ?: return@withTimeoutOrNull null
+    suspend fun resolve(page: String): SiteMedia? = quick(page).media
+
+    /**
+     * What the app's own fetch of the page gave: a playable link, or why not. [net] = the route to the site failed
+     * (DNS / connect / TLS / reset / timeout / HTTP block / challenge / redirected off the site), null = the page was read
+     * (then [media] == null means the parsers found nothing in it). [ms] = how long it took.
+     */
+    class Quick(val media: SiteMedia?, val net: NetFail?, val ms: Long, val cands: Int = 0) {
+        /** Short form for the diag line. */
+        val diag: String get() = when { media != null -> "ok"; net != null -> net.name.lowercase(); else -> "none($cands)" }
+    }
+
+    /** Like [resolve], with the reason. Parsing runs off the main thread (pages are up to a few MB). */
+    suspend fun quick(page: String, limitMs: Long = 15_000): Quick {
+        val t0 = System.currentTimeMillis()
+        fun ms() = System.currentTimeMillis() - t0
+        val host = Uri.parse(page).host ?: return Quick(null, null, 0)
+        val def = Sites.byHost(host) ?: return Quick(null, null, 0)
         val watch = watchUrl(page)
-        try {
-            val html = Sites.get(watch, referer = def.base + "/")
-            val cands = candidates(def, watch, html)
-            val best = pick(cands) ?: return@withTimeoutOrNull null
-            val url = absolute(best.url, watch)
-            SiteMedia(url, headersFor(url, if (def.media == SiteMediaKind.IFRAME) lastIframe ?: watch else watch), best.quality, best.hls)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            Log.w(TAG, "extract failed site=${def.id} cause=${e.javaClass.simpleName}")
-            null
-        }
+        return withTimeoutOrNull(limitMs) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val res = Sites.getFinal(watch, referer = def.base + "/")
+                    val finalHost = Uri.parse(res.url).host ?: host
+                    // the network sent the page to a filter page (another domain that isn't a filter = a mirror: read it)
+                    if (Sites.byHost(finalHost) == null && Capture.looksLikeBlockHost(finalHost)) {
+                        Log.w(TAG, "extract off-site site=${def.id} to=${Sites.baseDomain(finalHost)}")
+                        return@withContext Quick(null, NetFail.OFF_SITE, ms())
+                    }
+                    // a tiny national block page answered with 200
+                    if (res.body.length < 20_000 && Capture.classifyPage("", res.body) == CaptureFail.BLOCKED)
+                        return@withContext Quick(null, NetFail.HTTP_BLOCK, ms())
+                    val at = res.url.ifEmpty { watch }
+                    val cands = candidates(def, at, res.body)
+                    val best = pick(cands) ?: return@withContext Quick(null, null, ms(), cands.size)
+                    val url = absolute(best.url, at)
+                    val ref = if (def.media == SiteMediaKind.IFRAME) lastIframe ?: at else at
+                    Quick(SiteMedia(url, headersFor(url, ref), best.quality, best.hls), null, ms(), cands.size)
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    val f = Capture.netFail(e)
+                    Log.w(TAG, "extract failed site=${def.id} cause=${e.javaClass.simpleName} net=$f")
+                    Quick(null, f, ms())
+                }
+            }
+        } ?: Quick(null, NetFail.TIMEOUT, ms())
     }
 
     /** The site's own parser over a page's HTML (read by us, or the live page from the capture WebView), then generic. */
@@ -135,7 +168,8 @@ object Extract {
         else -> u
     }
 
-    private fun clean(u: String) = u.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&").trim()
+    private fun clean(u: String) = u.replace("\\/", "/").replace("\\u0026", "&").replace("\\u002F", "/").replace("\\u002f", "/")
+        .replace("&amp;", "&").trim()
 
     private fun height(s: String): Int =
         Regex("""(?i)(\d{3,4})p""").find(s)?.groupValues?.get(1)?.toIntOrNull()
@@ -247,12 +281,20 @@ object Extract {
 
     // ── XVideos / XNXX ──
 
+    /**
+     * XVideos / XNXX watch page (confirmed format, same as yt-dlp's extractor): `html5player.setVideoHLS('…hls.m3u8')`,
+     * `setVideoUrlHigh('…mp4')` (≈ 480p), `setVideoUrlLow('…mp4')` (≈ 240p). Older pages: `flv_url=` in flashvars.
+     */
     internal fun xvideos(html: String): List<MediaCand> {
         val out = ArrayList<MediaCand>()
         Regex("""setVideoHLS\(\s*['"]([^'"]+)['"]""").find(html)?.let { out += MediaCand(clean(it.groupValues[1]), 0, true) }
         Regex("""setVideoUrlHigh\(\s*['"]([^'"]+)['"]""").find(html)?.let { out += MediaCand(clean(it.groupValues[1]), 480, false) }
         Regex("""setVideoUrlLow\(\s*['"]([^'"]+)['"]""").find(html)?.let { out += MediaCand(clean(it.groupValues[1]), 240, false) }
-        return out
+        if (out.isEmpty()) Regex("""flv_url=([^&'"]+)""").find(html)?.let {
+            val u = runCatching { java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }.getOrDefault(it.groupValues[1])
+            if (u.startsWith("http")) out += MediaCand(u, 0, u.contains(".m3u8"))
+        }
+        return out.filter { it.url.startsWith("http") || it.url.startsWith("//") }
     }
 
     // ── SpankBang: stream_data = {'240p': ['…mp4'], '720p': [...], 'm3u8': ['…']} ──
@@ -261,10 +303,12 @@ object Extract {
         val m = Regex("""stream_data\s*=\s*\{""").find(html) ?: return emptyList()
         val end = matchBracket(html, m.range.last) ?: return emptyList()
         val body = html.substring(m.range.last, end + 1)
-        return Regex("""["'](\d{3,4}p|4k|m3u8)["']\s*:\s*\[\s*["']([^"']+)["']""").findAll(body).map { e ->
+        // keys: '240p'…'4k' (mp4), 'm3u8' (master), 'm3u8_720p' (a single-quality playlist)
+        return Regex("""["'](\d{3,4}p|4k|m3u8(?:_\d{3,4}p|_4k)?)["']\s*:\s*\[\s*["']([^"']+)["']""").findAll(body).map { e ->
             val k = e.groupValues[1]
-            MediaCand(clean(e.groupValues[2]), if (k == "m3u8") 0 else height(k), k == "m3u8")
-        }.toList()
+            val hls = k.startsWith("m3u8")
+            MediaCand(clean(e.groupValues[2]), if (k == "m3u8") 0 else height(k.removePrefix("m3u8_")), hls)
+        }.filter { it.url.startsWith("http") || it.url.startsWith("//") }.toList()
     }
 
     // ── xHamster: window.initials → xplayerSettings.sources (hls.h264.url, standard.h264[{quality,url}]) ──
@@ -275,9 +319,13 @@ object Extract {
         val s = t.substring(at, minOf(t.length, at + 60_000))
         val out = ArrayList<MediaCand>()
         Regex(""""hls"\s*:\s*\{\s*"h264"\s*:\s*\{[^{}]*?"url"\s*:\s*"(https://[^"]+)"""").find(s)?.let { out += MediaCand(it.groupValues[1], 0, true) }
+        // newer layouts: "hls":{"url":"…"} or any master playlist inside the player settings
+        if (out.isEmpty()) Regex(""""hls"\s*:\s*\{[^{}]*?"url"\s*:\s*"(https://[^"]+)"""").find(s)?.let { out += MediaCand(it.groupValues[1], 0, true) }
+        if (out.isEmpty()) Regex("""https://[^"\s]+?\.m3u8[^"\s]*""").find(s)?.let { out += MediaCand(it.value, 0, true) }
         Regex("""\{[^{}]*?"quality"\s*:\s*"(\d{3,4})p"[^{}]*?\}""").findAll(s).forEach { o ->
             Regex(""""url"\s*:\s*"(https://[^"]+)"""").find(o.value)?.let { u ->
                 val url = u.groupValues[1]
+                if (url.contains(".av1.") || url.contains("/av1/")) return@forEach   // the TV may not decode AV1
                 out += MediaCand(url, o.groupValues[1].toIntOrNull() ?: 0, url.contains(".m3u8"))
             }
         }
@@ -363,13 +411,16 @@ object Extract {
     @Volatile private var lastIframe: String? = null
 
     internal fun playerIframe(html: String, page: String): String? {
-        val home = Sites.baseDomain(Uri.parse(page).host ?: "")
+        val home = Sites.baseDomain(Capture.host(page))
         return Regex("""<iframe[^>]+src=["']((?:https?:)?//[^"']+)["']""").findAll(html).map { it.groupValues[1] }
             .map { if (it.startsWith("//")) "https:$it" else it }
             .firstOrNull { u ->
-                val h = Sites.baseDomain(Uri.parse(u).host ?: "")
+                val h = Sites.baseDomain(Capture.host(u))
                 h != home && !bad(u) && (u.contains("/video/") || u.contains("embed") || u.contains("player"))
             }
+            // HQporner (assumed format): the player page is written by script — "…altplayer.php?i=//mydaddy.cc/video/<id>/"
+            ?: Regex("""(?:https?:)?//(?:www\.)?(?:mydaddy\.cc|[a-z0-9-]+\.bigcdn\.cc)/video/[A-Za-z0-9]+/?""").find(html)?.value
+                ?.let { if (it.startsWith("//")) "https:$it" else it }
     }
 
     private suspend fun iframe(page: String, html: String): List<MediaCand> {
@@ -380,8 +431,23 @@ object Extract {
 
     // ── Generic: <source src>, jwplayer/fluid "file", KVS-like video_url, HLS links in the page ──
 
-    internal fun generic(html: String): List<MediaCand> {
+    internal fun generic(raw: String): List<MediaCand> {
+        // players written by script carry escaped markup (<source src=\"//cdn…\">) and escaped slashes
+        val html = if (raw.contains("\\\"") || raw.contains("\\/") || raw.contains("\\u002F", ignoreCase = true))
+            raw.replace("\\\"", "\"").replace("\\/", "/").replace("\\u002F", "/").replace("\\u002f", "/") else raw
         val out = ArrayList<MediaCand>()
+        // <video src> / data-src
+        Regex("""<video[^>]+?(?:data-)?src=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']""").findAll(html).forEach {
+            val u = clean(it.groupValues[1]); out += MediaCand(u, height(u), u.contains(".m3u8"))
+        }
+        // og:video / twitter:player:stream / itemprop=contentUrl (meta tags, attributes in either order)
+        Regex("""<meta[^>]+>""").findAll(html).forEach { tag ->
+            val t = tag.value
+            if (!Regex("""(?i)(?:og:video(?::url|:secure_url)?|twitter:player:stream|contentUrl)["']""").containsMatchIn(t)) return@forEach
+            val c = Regex("""content=["']([^"']+)["']""").find(t)?.groupValues?.get(1) ?: return@forEach
+            val u = clean(c)
+            if (u.contains(".mp4") || u.contains(".m3u8")) out += MediaCand(u, height(u), u.contains(".m3u8"))
+        }
         Regex("""<source[^>]+>""").findAll(html).forEach { tag ->
             val t = tag.value
             val src = Regex("""src=["']([^"']+)["']""").find(t)?.groupValues?.get(1) ?: return@forEach
@@ -390,7 +456,7 @@ object Extract {
             val q = Regex("""(?:size|res|label|title|data-res|data-quality)=["']([^"']+)["']""").find(t)?.groupValues?.get(1)?.let { height(it) } ?: height(u)
             out += MediaCand(u, q, u.contains(".m3u8"))
         }
-        Regex("""["']?(?:file|src|videoUrl|video_url|contentUrl)["']?\s*:\s*["']((?:https?:)?\\?/\\?/[^"']+?\.(?:mp4|m3u8)[^"']*)["']""").findAll(html).forEach {
+        Regex("""["']?(?:file|src|videoUrl|video_url|contentUrl|hls|hlsUrl|mp4|url)["']?\s*:\s*["']((?:https?:)?\\?/\\?/[^"']+?\.(?:mp4|m3u8)[^"']*)["']""").findAll(html).forEach {
             val u = clean(it.groupValues[1])
             out += MediaCand(u, height(u), u.contains(".m3u8"))
         }
