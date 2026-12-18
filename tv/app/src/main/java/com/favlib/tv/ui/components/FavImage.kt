@@ -59,8 +59,9 @@ fun FavImage(
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.TopCenter,
 ) {
-    // Synced files can be added or replaced by a sync, so re-resolve on every photo revision.
-    val revision = LocalPhotoEpoch.current
+    // Synced files can be added or replaced by a sync, so re-resolve on every photo revision. Web posters never
+    // change with it: they don't read the revision (a photo sync then doesn't recompose a whole grid of posters).
+    val revision = if (ref.startsWith("file:")) LocalPhotoEpoch.current else 0
     val model: Any? = remember(ref, revision) { if (ref.isEmpty()) null else Graph.photos.model(ref) }
     val density = LocalDensity.current
     val wPx = with(density) { width.roundToPx() }.coerceAtLeast(1)
