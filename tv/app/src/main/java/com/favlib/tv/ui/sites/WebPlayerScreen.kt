@@ -49,7 +49,10 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import com.favlib.tv.sites.FailAction
-import com.favlib.tv.ui.components.InfoChip
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import com.favlib.tv.ui.watch.Spinner
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
@@ -250,7 +253,6 @@ private fun CaptureStage(
     val holder = remember { arrayOfNulls<HeadlessCapture>(1) }
     DisposableEffect(Unit) { onDispose { holder[0]?.destroy(); holder[0] = null } }
     var progress by remember { mutableStateOf("أقرأ صفحة الفيديو…") }
-    var stage by remember { mutableIntStateOf(0) }
     var secs by remember { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
     BackHandler { onCancel() }
@@ -260,7 +262,7 @@ private fun CaptureStage(
         val ticker = launch {
             while (true) {
                 delay(500)
-                cap?.let { progress = it.progress; stage = it.stage }
+                cap?.let { progress = it.progress }
                 secs = ((System.currentTimeMillis() - t0) / 1000).toInt()
             }
         }
@@ -286,7 +288,7 @@ private fun CaptureStage(
                 for ((pi, p) in pages.withIndex()) {
                     if (pi > 0) {
                         holder[0]?.destroy(); holder[0] = null; cap = null
-                        progress = "أجرّب صفحة الفيديو الكاملة…"; stage = 0
+                        progress = "أجرّب صفحة الفيديو الكاملة…"
                         Log.i("FavSites", "capture next page host=${siteHost(p)}")
                     }
                     // WebView can fail to start (its package updating / missing): a reason, not a crash
@@ -344,22 +346,19 @@ private fun CaptureStage(
         // opaque cover: the page is never seen or heard (its videos are muted)
         Box(Modifier.fillMaxSize().background(Fav.bg), contentAlignment = Alignment.Center) {
             Column(Modifier.widthIn(max = 640.dp).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spinner(52.dp)
+                Spacer(Modifier.height(22.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Language, null, tint = Fav.gold, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(siteName(page), style = MaterialTheme.typography.labelLarge, color = Fav.gold)
+                    Text(siteName(page), style = MaterialTheme.typography.titleMedium, color = Fav.gold)
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(title.ifBlank { "أجهّز الفيديو" }, style = MaterialTheme.typography.headlineSmall, color = Fav.text,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(26.dp))
-                Steps(listOf("أفتح الصفحة", "أدوّر على الفيديو", "أجهّزه للمشغّل"), stage)
-                Spacer(Modifier.height(16.dp))
-                Text(progress + (if (secs >= 3) "  ·  $secs ث" else ""), style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-                if (step.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    InfoChip(step)
-                }
+                Spacer(Modifier.height(8.dp))
+                Text(title.ifBlank { "أجهّز الفيديو" }, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                Text(progress + (if (secs >= 3) "  ·  $secs ث" else "") + (if (step.isNotEmpty()) "  ·  $step" else ""),
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.muted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FavButton("إلغاء", onCancel, Modifier.focusRequester(focus))
@@ -368,25 +367,6 @@ private fun CaptureStage(
             }
         }
         if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
-    }
-}
-
-/** Three steps with dots: done and current in gold, the rest dimmed. */
-@Composable
-private fun Steps(labels: List<String>, current: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        labels.forEachIndexed { i, label ->
-            if (i > 0) Box(Modifier.width(34.dp).height(2.dp).background(if (i <= current) Fav.gold.copy(alpha = 0.7f) else Fav.line))
-            val done = i < current
-            val now = i == current
-            Box(
-                Modifier.size(12.dp)
-                    .background(if (done || now) Fav.gold else Color.Transparent, CircleShape)
-                    .border(2.dp, if (done || now) Fav.gold else Fav.muted.copy(alpha = 0.5f), CircleShape),
-            )
-            Text(label, style = MaterialTheme.typography.labelLarge,
-                color = when { now -> Fav.text; done -> Fav.gold; else -> Fav.muted.copy(alpha = 0.7f) })
-        }
     }
 }
 
@@ -420,7 +400,10 @@ private fun FailedStage(
     LaunchedEffect(vpn) {
         if (netFail && vpn == AppVpn.State.On && vpnAtFail != AppVpn.State.On) { delay(1_200); onRetry() }
     }
-    val actions = Capture.failActions(fail, vpnOn, vpn == AppVpn.State.Connecting, canConnect, hasOther)
+    val layout = Capture.failLayout(fail, vpnOn, vpn == AppVpn.State.Connecting, canConnect, hasOther)
+    var showMore by remember { mutableStateOf(false) }
+    val moreFocus = remember { FocusRequester() }
+    LaunchedEffect(showMore) { if (showMore) { delay(80); moreFocus.tryFocus() } }
     fun act(a: FailAction) = when (a) {
         FailAction.CONNECT_VPN -> { scope.launch { AppVpn.connect(ctx) }; Unit }
         FailAction.RETRY -> onRetry()
@@ -437,53 +420,45 @@ private fun FailedStage(
         FailAction.OPEN_PAGE -> Icons.Filled.Language
         FailAction.BACK -> null
     }
-    @Composable
-    fun ActionRow(list: List<FailAction>, focusFirst: Boolean) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            list.forEachIndexed { i, a ->
-                FavButton(Capture.actionLabel(a), { act(a) }, if (focusFirst && i == 0) Modifier.focusRequester(focus) else Modifier,
-                    icon = icon(a), primary = focusFirst && i == 0)
-            }
-        }
-    }
     val vpnLine = when {
         netFail && vpn == AppVpn.State.Connecting -> "يتصل الـVPN… أول ما يتصل أعيد المحاولة لحالي"
         netFail && vpn == AppVpn.State.Error -> AppVpn.message.value.ifBlank { "الـVPN ما اتصل" }
-        else -> ""
+        else -> Capture.advice(fail, vpnOn, hasConf)
     }
     Box(Modifier.fillMaxSize().background(Fav.bg), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = 820.dp).fillMaxWidth(0.86f)
-                .background(Fav.surface, RoundedCornerShape(20.dp)).border(1.dp, Fav.line, RoundedCornerShape(20.dp))
+            Modifier.widthIn(max = 760.dp).fillMaxWidth(0.8f)
+                .clip(RoundedCornerShape(20.dp)).background(Fav.surface)
                 .padding(horizontal = 32.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(60.dp).background(Fav.gold.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(failIcon(fail), null, tint = Fav.gold, modifier = Modifier.size(32.dp))
-                }
-                Spacer(Modifier.width(20.dp))
-                Column {
-                    Text(Capture.reason(fail, vpnOn), style = MaterialTheme.typography.headlineSmall, color = Fav.text)
-                    Spacer(Modifier.height(4.dp))
-                    Text(Capture.advice(fail, vpnOn, hasConf), style = MaterialTheme.typography.bodyLarge, color = Fav.muted, maxLines = 2)
-                }
-            }
+            Icon(failIcon(fail), null, tint = Fav.gold, modifier = Modifier.size(48.dp))
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoChip(siteName(page), icon = Icons.Filled.Language)
-                if (tried > 1) InfoChip("جرّبت $tried نتايج")
-                InfoChip(if (vpnOn) "VPN شغّال" else "VPN طافي", icon = Icons.Filled.VpnKey)
-            }
-            if (vpnLine.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text(vpnLine, style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
-            }
+            Text(Capture.reason(fail, vpnOn), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = Fav.text, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text(vpnLine, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, maxLines = 2,
+                color = if (vpnLine == Capture.advice(fail, vpnOn, hasConf)) Fav.muted else Fav.gold)
+            Spacer(Modifier.height(6.dp))
+            Text(siteName(page) + (if (tried > 1) "  ·  جرّبت $tried نتايج" else "") + "  ·  " + (if (vpnOn) "VPN شغّال" else "VPN طافي"),
+                style = MaterialTheme.typography.labelMedium, color = Fav.muted)
             Spacer(Modifier.height(22.dp))
-            // the first three are the useful ones; the rest on a second, quieter row
-            ActionRow(actions.take(3), focusFirst = true)
-            if (actions.size > 3) {
-                Spacer(Modifier.height(10.dp))
-                ActionRow(actions.drop(3), focusFirst = false)
+            // at most three buttons: the action that fits, «جرّب مرة ثانية», «خيارات أكثر»
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                layout.main.forEachIndexed { i, a ->
+                    FavButton(Capture.actionLabel(a), { act(a) }, if (i == 0) Modifier.focusRequester(focus) else Modifier,
+                        icon = icon(a), primary = i == 0)
+                }
+                if (layout.more.isNotEmpty()) FavButton(if (showMore) "خيارات أقل" else "خيارات أكثر", { showMore = !showMore },
+                    icon = Icons.Filled.MoreHoriz)
+            }
+            if (showMore) {
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    layout.more.forEachIndexed { i, a ->
+                        FavButton(Capture.actionLabel(a), { act(a) }, if (i == 0) Modifier.focusRequester(moreFocus) else Modifier, icon = icon(a))
+                    }
+                }
             }
             Spacer(Modifier.height(22.dp))
             SupportBox(diag)
@@ -521,7 +496,7 @@ private fun SupportBox(diag: String) {
                 Column(Modifier.fillMaxWidth()) {
                     for (line in Capture.diagLines(diag)) {
                         Text(line, color = Fav.muted.copy(alpha = 0.9f), maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp,
+                            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp,
                                 textDirection = TextDirection.Ltr))
                     }
                 }

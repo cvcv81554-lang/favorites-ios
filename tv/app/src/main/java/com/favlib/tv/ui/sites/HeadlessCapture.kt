@@ -92,9 +92,6 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
     /** Progress line for the overlay. */
     @Volatile var progress: String = "أفتح الصفحة…"
         private set
-    /** 0 = opening the page, 1 = looking for the video in it, 2 = found, getting it ready (the overlay's steps). */
-    @Volatile var stage: Int = 0
-        private set
 
     init {
         check(Looper.myLooper() == Looper.getMainLooper()) { "HeadlessCapture on the main thread only" }
@@ -278,7 +275,6 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
                 found.isEmpty() -> "أدوّر على الفيديو في الصفحة…"
                 else -> "لقيت الفيديو — أجهّزه…"
             }
-            stage = when { found.isNotEmpty() -> 2; loadedAt > 0L || committed() -> 1; else -> 0 }
             // keep the page muted and pressing play; read its videos and page text
             val raw = js(CAPTURE_JS + ";window.__favCapTick&&__favCapTick($tick,${found.isNotEmpty()});window.__favCapState?__favCapState():'{}'")
             val st = parseState(raw)

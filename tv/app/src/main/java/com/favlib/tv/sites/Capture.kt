@@ -103,18 +103,29 @@ object Capture {
         CaptureFail.AGE_WALL -> "هذا قانون بلد سيرفر الـVPN — غيّر السيرفر لبلد ثاني"
     }
 
-    /** The failure screen's buttons, the most useful first. */
-    fun failActions(f: CaptureFail, vpnOn: Boolean, vpnBusy: Boolean, canConnect: Boolean, hasOther: Boolean): List<FailAction> {
+    /**
+     * The failure screen's buttons: [main] = the action that fits the case (when there is one) + «جرّب مرة ثانية», the
+     * first focused; [more] = what «خيارات أكثر» opens. At most three buttons show at once.
+     */
+    class FailLayout(val main: List<FailAction>, val more: List<FailAction>)
+
+    fun failLayout(f: CaptureFail, vpnOn: Boolean, vpnBusy: Boolean, canConnect: Boolean, hasOther: Boolean): FailLayout {
         val net = f == CaptureFail.BLOCKED || f == CaptureFail.AGE_WALL
-        val out = ArrayList<FailAction>()
-        if (f == CaptureFail.BLOCKED && canConnect && !vpnOn && !vpnBusy) out += FailAction.CONNECT_VPN
-        if (f == CaptureFail.CHALLENGE) out += FailAction.OPEN_PAGE
-        out += FailAction.RETRY
-        if (hasOther) out += FailAction.OTHER_SITE
-        if (net) out += FailAction.VPN_SETTINGS
-        if (FailAction.OPEN_PAGE !in out) out += FailAction.OPEN_PAGE
-        out += FailAction.BACK
-        return out
+        val case = when {
+            f == CaptureFail.BLOCKED && canConnect && !vpnOn && !vpnBusy -> FailAction.CONNECT_VPN
+            f == CaptureFail.CHALLENGE -> FailAction.OPEN_PAGE
+            hasOther -> FailAction.OTHER_SITE
+            else -> null
+        }
+        val main = listOfNotNull(case, FailAction.RETRY)
+        val more = buildList {
+            if (hasOther) add(FailAction.OTHER_SITE)
+            if (net) add(FailAction.VPN_SETTINGS)
+            add(FailAction.OPEN_PAGE)
+            if (!net) add(FailAction.VPN_SETTINGS)
+            add(FailAction.BACK)
+        }.filter { it !in main }
+        return FailLayout(main, more)
     }
 
     fun actionLabel(a: FailAction): String = when (a) {

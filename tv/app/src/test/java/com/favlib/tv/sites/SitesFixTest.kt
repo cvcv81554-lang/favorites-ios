@@ -159,14 +159,19 @@ class SitesFixTest {
         assertEquals("RedTube: ما لقيت فيديو في الصفحة", Capture.failTitle("RedTube", CaptureFail.NO_VIDEO))
     }
 
-    @Test fun primaryActionFirst() {
-        assertEquals(listOf(FailAction.CONNECT_VPN, FailAction.RETRY, FailAction.VPN_SETTINGS, FailAction.OPEN_PAGE, FailAction.BACK),
-            Capture.failActions(CaptureFail.BLOCKED, vpnOn = false, vpnBusy = false, canConnect = true, hasOther = false))
-        assertEquals(listOf(FailAction.RETRY, FailAction.OTHER_SITE, FailAction.OPEN_PAGE, FailAction.BACK),
-            Capture.failActions(CaptureFail.NO_VIDEO, vpnOn = true, vpnBusy = false, canConnect = true, hasOther = true))
-        assertEquals(FailAction.OPEN_PAGE, Capture.failActions(CaptureFail.CHALLENGE, false, false, false, false).first())
-        // VPN already on: no «شغّل VPN»
-        assertFalse(FailAction.CONNECT_VPN in Capture.failActions(CaptureFail.BLOCKED, vpnOn = true, vpnBusy = false, canConnect = true, hasOther = false))
+    @Test fun atMostThreeButtonsWithTheFittingActionFirst() {
+        val blocked = Capture.failLayout(CaptureFail.BLOCKED, vpnOn = false, vpnBusy = false, canConnect = true, hasOther = true)
+        assertEquals(listOf(FailAction.CONNECT_VPN, FailAction.RETRY), blocked.main)
+        assertEquals(listOf(FailAction.OTHER_SITE, FailAction.VPN_SETTINGS, FailAction.OPEN_PAGE, FailAction.BACK), blocked.more)
+        val noVideo = Capture.failLayout(CaptureFail.NO_VIDEO, vpnOn = true, vpnBusy = false, canConnect = true, hasOther = true)
+        assertEquals(listOf(FailAction.OTHER_SITE, FailAction.RETRY), noVideo.main)
+        assertEquals(listOf(FailAction.OPEN_PAGE, FailAction.VPN_SETTINGS, FailAction.BACK), noVideo.more)
+        assertEquals(listOf(FailAction.OPEN_PAGE, FailAction.RETRY), Capture.failLayout(CaptureFail.CHALLENGE, false, false, false, false).main)
+        // nothing fits better: «جرّب مرة ثانية» is first; the VPN already on: no «شغّل VPN»
+        val on = Capture.failLayout(CaptureFail.BLOCKED, vpnOn = true, vpnBusy = false, canConnect = true, hasOther = false)
+        assertEquals(listOf(FailAction.RETRY), on.main)
+        assertFalse(FailAction.CONNECT_VPN in on.more)
+        for (l in listOf(blocked, noVideo, on)) assertTrue(l.main.size <= 2 && l.main.none { it in l.more })
     }
 
     @Test fun diagWrapsIntoShortLines() {
