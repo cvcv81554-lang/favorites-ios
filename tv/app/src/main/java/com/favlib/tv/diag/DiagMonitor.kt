@@ -62,9 +62,11 @@ object DiagMonitor {
                 x.reason, x.status, x.importance, x.pss, x.rss, x.description,
                 if (x.processName == app.packageName) "" else x.processName, screen, trace,
             )
-            Diag.record(DiagEvent(at = x.timestamp, kind = k.kind, title = k.title, detail = detail, screen = screen.ifEmpty { "—" }))
+            val trail = if (x.timestamp == newest && x.processName == app.packageName) memTrailText(prefs) else ""
+            Diag.record(DiagEvent(at = x.timestamp, kind = k.kind, title = k.title, detail = if (trail.isEmpty()) detail else detail + "\n\n" + trail, screen = screen.ifEmpty { "—" }))
         }
         if (newest > seen) prefs.edit().putLong(KEY_EXIT_SEEN, newest).apply()
+        prefs.edit().remove(KEY_MEM_TRAIL).apply()
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -100,7 +102,7 @@ object DiagMonitor {
 
     private fun startWatchdog() {
         val w = Diag.worker ?: return
-        w.post { if (!started) { started = true; w.post(tick) } }
+        w.post { if (!started) { started = true; w.post(tick); w.postDelayed(memTick, MEM_MS) } }
     }
 
     private fun step() {
@@ -169,6 +171,68 @@ object DiagMonitor {
         }
     }
 
+    // --- memory trail: the last readings before an exit (a native crash leaves no stack on Android 11) ---
+
+    private const val MEM_MS = 15_000L
+    private const val KEY_MEM_TRAIL = "mem_trail"
+    /** Above this the app frees what it can (image memory cache); the TV's app limit is 192 MB Java, but natives add up. */
+    private const val RELIEF_RSS_KB = 380L * 1024
+    private var lastRelief = 0L
+    private var peakRss = 0L
+
+    private val memTick: Runnable = Runnable { runCatching { memStep() }; Diag.worker?.postDelayed(memTick, MEM_MS) }
+
+    private fun procKb(): Triple<Long, Long, Long> {
+        var rss = 0L; var vm = 0L; var th = 0L
+        runCatching {
+            File("/proc/self/status").forEachLine { l ->
+                val v = l.substringAfter(':').trim().substringBefore(' ').toLongOrNull() ?: return@forEachLine
+                when {
+                    l.startsWith("VmRSS:") -> rss = v
+                    l.startsWith("VmSize:") -> vm = v
+                    l.startsWith("Threads:") -> th = v
+                }
+            }
+        }
+        return Triple(rss, vm, th)
+    }
+
+    private fun memStep() {
+        if (!foreground) return
+        val (rss, vm, th) = procKb()
+        if (rss <= 0) return
+        val rt = Runtime.getRuntime()
+        val heap = (rt.totalMemory() - rt.freeMemory()) / 1048576
+        val line = "${System.currentTimeMillis()}|${rss / 1024}|${vm / 1024}|$th|$heap|${Diag.screen.replace("|", " ").take(30)}"
+        Diag.prefs()?.let { p ->
+            val old = p.getString(KEY_MEM_TRAIL, "").orEmpty().split('\n').filter { it.isNotBlank() }.takeLast(9)
+            p.edit().putString(KEY_MEM_TRAIL, (old + line).joinToString("\n")).apply()
+        }
+        if (rss > peakRss + 50 * 1024 && rss > 300L * 1024) {
+            peakRss = rss
+            Diag.record(DiagEvent(System.currentTimeMillis(), "memory", "الذاكرة وصلت ${rss / 1024} MB", memLine(withSystem = true), Diag.screen))
+        }
+        val now = SystemClock.uptimeMillis()
+        if (rss > RELIEF_RSS_KB && now - lastRelief > 120_000L) {
+            lastRelief = now
+            main.post {
+                runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }
+            }
+            Diag.record(DiagEvent(System.currentTimeMillis(), "memory", "ضغط ذاكرة (${rss / 1024} MB): فضّيت ذاكرة الصور", memLine(withSystem = true), Diag.screen))
+        }
+    }
+
+    /** The saved readings as text for the exit that followed them. */
+    private fun memTrailText(prefs: android.content.SharedPreferences): String {
+        val rows = prefs.getString(KEY_MEM_TRAIL, "").orEmpty().split('\n').filter { it.isNotBlank() }
+        if (rows.isEmpty()) return ""
+        val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+        return "آخر قراءات الذاكرة قبل الخروج:\n" + rows.joinToString("\n") { r ->
+            val f = r.split('|')
+            if (f.size < 6) r else "${fmt.format(java.util.Date(f[0].toLongOrNull() ?: 0L))} · RSS ${f[1]} MB · VmSize ${f[2]} MB · خيوط ${f[3]} · جافا ${f[4]} MB · ${f[5]}"
+        }
+    }
+
     /** heap used/max, VmRSS, Threads (and the device's free memory). Worker thread only. */
     private fun memLine(withSystem: Boolean = false): String = buildString {
         val rt = Runtime.getRuntime()
@@ -222,6 +286,7 @@ object DiagMonitor {
         return listOf(
             "الإصدار: $ver",
             "الجهاز: ${Build.MANUFACTURER} ${Build.MODEL} · أندرويد ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            "العملية: ${if (Process.is64Bit()) "64-bit" else "32-bit"}",
             "ذاكرة الجهاز: ${mi.totalMem / 1048576} MB · حد التطبيق ${(am?.memoryClass ?: 0)} MB (كبير ${(am?.largeMemoryClass ?: 0)} MB)",
         )
     }
