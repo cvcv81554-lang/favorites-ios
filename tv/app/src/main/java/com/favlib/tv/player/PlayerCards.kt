@@ -110,7 +110,7 @@ internal fun BoxScope.CenterCard(content: @Composable ColumnScope.() -> Unit) {
         Modifier
             .align(Alignment.Center)
             .width(680.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(Fav.surface)
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -122,6 +122,8 @@ internal fun BoxScope.CenterCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun BoxScope.PreparingCard(s: PlayerSession) {
     Column(Modifier.align(Alignment.Center).padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spinner(48.dp)
+        Spacer(Modifier.height(16.dp))
         Text(s.item?.title ?: "", style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 2, textAlign = TextAlign.Center)
         Spacer(Modifier.height(14.dp))
         Text(s.status, style = MaterialTheme.typography.titleMedium, color = Fav.gold, textAlign = TextAlign.Center)

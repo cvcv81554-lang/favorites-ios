@@ -6,6 +6,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -26,6 +28,10 @@ object Fav {
     val ok = Color(0xFF5BBF8A)
     val text = Color(0xFFF4EEF0)
     val muted = Color(0xFFA89BA1)
+    /** The one dark overlay (busy card, progress strip, player cards). */
+    val overlay = Color(0x99000000)
+    /** The one badge background on posters. */
+    val badgeBg = Color(0xB3000000)
 
     val plex = FontFamily(
         Font(R.font.plex_regular, FontWeight.Normal),
@@ -33,6 +39,39 @@ object Fav {
         Font(R.font.plex_semibold, FontWeight.SemiBold),
         Font(R.font.plex_bold, FontWeight.Bold),
     )
+}
+
+/** Spacing scale (dp): 4 · 8 · 12 · 16 · 24 · 32 · 48. */
+object Space {
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 12.dp
+    val l = 16.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+    val xxxl = 48.dp
+    /** Screen padding on the free side (overscan safe area). */
+    val free = 48.dp
+    /** Screen padding beside the side rail (the rail already keeps its own inset). */
+    val rail = 24.dp
+    val top = 27.dp
+}
+
+/** Corner radii: badges 8, cards / buttons / fields / rows 12, dialogs / panels / overlay cards 20, chips full. */
+object Radius {
+    val badge = RoundedCornerShape(8.dp)
+    val card = RoundedCornerShape(12.dp)
+    val panel = RoundedCornerShape(20.dp)
+    val chip = RoundedCornerShape(50)
+}
+
+/** Named text roles of the watch section (nothing below 14 sp). */
+object FavType {
+    val pageTitle = style(34, FontWeight.Bold)
+    val section = style(24, FontWeight.SemiBold)
+    val cardTitle = style(17, FontWeight.SemiBold)
+    val meta = style(16)
+    val badge = style(14, FontWeight.Medium)
 }
 
 private fun style(size: Int, w: FontWeight = FontWeight.Normal, line: Double = 1.45) =
@@ -58,7 +97,7 @@ private val typography = Typography(
     bodySmall = body(16),
     labelLarge = style(16, FontWeight.Medium),
     labelMedium = style(14, FontWeight.Medium),
-    labelSmall = style(12, FontWeight.Medium),
+    labelSmall = style(14, FontWeight.Medium),
 )
 
 @OptIn(ExperimentalTvMaterial3Api::class)

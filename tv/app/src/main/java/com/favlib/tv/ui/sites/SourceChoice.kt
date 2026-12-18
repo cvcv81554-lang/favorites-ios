@@ -46,7 +46,7 @@ fun SourceChoiceDialog(
     val sitesFocus = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(520.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp),
+            Modifier.width(520.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -56,13 +56,21 @@ fun SourceChoiceDialog(
             FavButton(rdLabel, { Sites.lastChoice = "rd"; onRd() }, Modifier.width(420.dp).focusRequester(rdFocus),
                 icon = Icons.Filled.Bolt, primary = true, sub = rdSub)
             FavButton("من المواقع", { Sites.lastChoice = "sites"; onSites() }, Modifier.width(420.dp).focusRequester(sitesFocus),
-                icon = Icons.Filled.Language, sub = "Eporner · Pornhub · SpankBang · HQporner…")
+                icon = Icons.Filled.Language, sub = enabledSitesLine())
         }
     }
     LaunchedEffect(Unit) {
         delay(60)
         if (Sites.lastChoice == "sites") sitesFocus.tryFocus() else rdFocus.tryFocus()
     }
+}
+
+/** The sites that are really on («Eporner · SpankBang · …»), for the «من المواقع» sub-line. */
+fun enabledSitesLine(max: Int = 4): String {
+    val on = Sites.enabled.value
+    val names = Sites.all.filter { it.id in on }.map { it.name }
+    if (names.isEmpty()) return "كل المواقع مطفأة — شغّلها من الإعدادات"
+    return names.take(max).joinToString(" · ") + if (names.size > max) " · +${names.size - max}" else ""
 }
 
 /**
