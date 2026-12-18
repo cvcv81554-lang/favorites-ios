@@ -68,7 +68,8 @@ final class RatingTests: XCTestCase {
     }
     func testRatedCriteriaCountDoesNotDoubleCountBody() {
         let n = rate(perf(), RatingChange(criteria: ["beauty": 4], body: ["face": 4, "legs": 3]), source: .detail, now: t0)
-        XCTAssertEqual(n.ratedCriteriaCount, 3)   // الجمال + تفصيلين (بدل «الجسم»)
+        XCTAssertEqual(n.ratedCriteriaCount, 4)   // الجمال + الجسم (متوسط التفاصيل) + تفصيلين — والتقييم العام يحسبها مرة وحدة
+        XCTAssertEqual(n.rating, 4)               // متوسط (4، 3.5) = 3.75 ⇒ 4
     }
 
     // MARK: السجل

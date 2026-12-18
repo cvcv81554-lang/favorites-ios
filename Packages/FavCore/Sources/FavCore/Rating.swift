@@ -85,10 +85,11 @@ public extension Performer {
     func ratingSnapshot(source: RatingSource = .base, t: Int64? = nil) -> RatingEntry {
         RatingEntry(t: t ?? (ratingUpdated > 0 ? ratingUpdated : updated), source: source, rating: rating, criteria: criteriaValues, body: bodyValues, notes: criterionNotes)
     }
-    /// عدد المعايير المقيّمة من الـ16 (الجسم يُحسب مرة وحدة: لو فيه تفاصيل تنحسب التفاصيل بدله).
+    /// عدد المعايير المقيّمة من الـ16 (الثمانية الأساسية + تفاصيل الجسم الثمانية). «الجسم» ينحسب مقيّم لو له تفاصيل (هو متوسطها).
     var ratedCriteriaCount: Int {
         let c = criteriaValues.filter { $0.value > 0 }, b = bodyValues.filter { $0.value > 0 }
-        return c.filter { $0.key != "body" || b.isEmpty }.count + b.count
+        var keys = Set(c.keys); if !b.isEmpty { keys.insert("body") }
+        return keys.count + b.count
     }
 }
 
