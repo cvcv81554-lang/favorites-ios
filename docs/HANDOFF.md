@@ -99,3 +99,5 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Not tested on the TCL yet.
 
 - 2026-12-18 · Codex · codex/tv-sites-stability → work/upgrade (TV only). LibraryStore independent lazy indexes, lighter Coil/site/player load, WebView cleanup, main-process exit trail and Media3 codes. Sites / SiteRows / WatchBrowse / WatchSearch: persistent exact site selection, alias expansion and rotation, disabled-site filtering, parser fixes. Owner correction after TV 109 · removed both general catalogs. GoodPorn, PornHits, YouJizz and Nuvid are optional and experimental (fixtures only). TV #107 passed unit tests and APK build before final alias picker changes. Verify latest CI and test remote, pressure and playback on TCL. Native crash cause unconfirmed. No release.
+
+- 2026-12-18 Codex / codex/tv-source-ranking (TV only): opt-in site searches, creator catalog via library and official links, grouped results, quality and startup ranking, local site stats, priority, long-form filter, off-main scoring, memory and failure handling. Verify TV CI, TCL and live sources separately. No sync changes.

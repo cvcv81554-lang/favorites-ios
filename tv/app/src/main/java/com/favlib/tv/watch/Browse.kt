@@ -85,6 +85,8 @@ data class BrowseEntry(
     val progress: Double = 0.0,
     /** Site name for site results (shown on the card). */
     val siteName: String = "",
+    // TV UI only. Never persisted or sent to the phone.
+    val siteHit: com.favlib.tv.sites.SiteHit? = null,
 )
 
 /** The filter bar. Stored in saved views: add fields with defaults, never rename (old views must still load). */

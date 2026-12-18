@@ -88,6 +88,7 @@ data class SiteHit(
     /** Performer names the site lists for the video (API cast, Eporner keywords, or the performer page searched). */
     val names: List<String> = emptyList(),
     val score: Double = 0.0,
+    val others: List<SiteHit> = emptyList(),
 )
 
 /** What we are looking for: built from a library work or a watch item. */
@@ -200,6 +201,24 @@ object Sites {
                 "https://www.pornhat.com/search/{qd}/?mode=async&function=get_block&block_id=list_videos_videos_list_search_result&q={q}&from_videos=1",
                 "https://www.pornhat.com/?q={q}&from_videos=1",
             )),
+        SiteDef("porntube", "PornTube", SiteKind.HTML, "https://www.porntube.com/search?q={q}",
+            link = """href="((?:https?://(?:www\.)?porntube\.com)?/videos?/[^"?#]+)"""", base = "https://www.porntube.com",
+            domains = listOf("porntube.com"), alt = listOf("https://www.porntube.com/search/{qd}")),
+        SiteDef("drtuber", "DrTuber", SiteKind.HTML, "https://www.drtuber.com/search/videos/{qd}",
+            link = """href="((?:https?://(?:www\.)?drtuber\.com)?/video/[0-9]+(?:/[^"?#]*)?)"""", base = "https://www.drtuber.com",
+            domains = listOf("drtuber.com"), alt = listOf("https://www.drtuber.com/search/videos?search={q}")),
+        SiteDef("sunporno", "SunPorno", SiteKind.HTML, "https://www.sunporno.com/search/{qd}/",
+            link = """href="((?:https?://(?:www\.)?sunporno\.com)?/videos/[0-9]+(?:/[^"?#]*)?)"""", base = "https://www.sunporno.com",
+            domains = listOf("sunporno.com"), alt = listOf("https://www.sunporno.com/search?q={q}")),
+        SiteDef("pornflip", "PornFlip", SiteKind.HTML, "https://www.pornflip.com/search?q={q}",
+            link = """href="((?:https?://(?:www\.)?pornflip\.com)?/(?:v|sv)/[^"?#]+)"""", base = "https://www.pornflip.com",
+            domains = listOf("pornflip.com"), alt = listOf("https://www.pornflip.com/search/{qd}")),
+        SiteDef("thumbzilla", "Thumbzilla", SiteKind.HTML, "https://www.thumbzilla.com/search/{qd}",
+            link = """href="((?:https?://(?:www\.)?thumbzilla\.com)?/video/[^"?#]+)"""", base = "https://www.thumbzilla.com",
+            media = SiteMediaKind.PH_NETWORK, domains = listOf("thumbzilla.com"), alt = listOf("https://www.thumbzilla.com/search?q={q}")),
+        SiteDef("pornotube", "PornoTube", SiteKind.HTML, "https://www.pornotube.com/search/{qd}",
+            link = """href="((?:https?://(?:www\.)?pornotube\.com)?/(?:[^/"?#]+/){0,3}video/[0-9]+(?:/[^"?#]*)?)"""",
+            base = "https://www.pornotube.com", domains = listOf("pornotube.com"), alt = listOf("https://www.pornotube.com/search?q={q}")),
         SiteDef("goodporn", "GoodPorn", SiteKind.HTML, "https://goodporn.to/search/{qd}/",
             link = KVS_LINK, base = "https://goodporn.to", media = SiteMediaKind.KVS,
             domains = listOf("goodporn.to"), alt = listOf("https://goodporn.to/search/?q={q}")),
@@ -212,10 +231,10 @@ object Sites {
         SiteDef("nuvid", "Nuvid", SiteKind.HTML, "https://www.nuvid.com/search/{qd}",
             link = """href="((?:https?://(?:www\.)?nuvid\.com)?/video/[0-9]+(?:/[^"?#]*)?)"""",
             base = "https://www.nuvid.com", domains = listOf("nuvid.com"),
-            alt = listOf("https://www.nuvid.com/search?keyword={q}")),
+            alt = listOf("https://www.nuvid.com/search?keyword={q}", "https://www.nuvid.com/search/videos/{qd}", "https://www.nuvid.com/search?q={q}")),
     )
 
-    val optional = setOf("goodporn", "pornhits", "youjizz", "nuvid")
+    val optional = setOf("porntube", "drtuber", "sunporno", "pornflip", "thumbzilla", "pornotube", "goodporn", "pornhits", "youjizz", "nuvid")
     private val ids = all.map { it.id }.toSet()
     internal fun selection(saved: Set<String>?, off: Set<String>): Set<String> =
         saved?.intersect(ids) ?: (ids - optional - off)
@@ -273,6 +292,7 @@ object Sites {
         val p = ctx.applicationContext.getSharedPreferences("sites", Context.MODE_PRIVATE)
         cacheDir = java.io.File(ctx.applicationContext.cacheDir, "sitefeed")
         prefs = p
+        SourceChoice.init(p)
         _enabled.value = selection(p.getStringSet("selected", null), p.getStringSet("off", null).orEmpty())
     }
 
@@ -373,7 +393,7 @@ object Sites {
     fun recentlyFailed(id: String): Boolean {
         val r = _health.value[id] ?: return false
         // A 404 for one alias is not evidence the entire site is unavailable.
-        if (r.state == SiteState.ERROR) return false
+        if (r.state == SiteState.ERROR) return r.why == "404" && System.currentTimeMillis() - r.at < 20_000
         val cooldown = if (r.state == SiteState.TIMEOUT) 30_000 else 15 * 60_000
         return r.failed && System.currentTimeMillis() - r.at < cooldown
     }
@@ -460,10 +480,10 @@ object Sites {
         only: Set<String>? = null,
         deep: Boolean = false,
         onSite: (String, SiteResult) -> Unit = { _, _ -> },
-    ): List<SiteHit> = coroutineScope {
+    ): List<SiteHit> = withContext(Dispatchers.Default) {
         val variants = q.variants()
-        if (variants.isEmpty()) return@coroutineScope emptyList()
-        val defs = all.filter { it.id in _enabled.value && (only == null || it.id in only) }
+        if (variants.isEmpty()) return@withContext emptyList()
+        val defs = SourceChoice.ordered().filter { it.id in _enabled.value && (only == null || it.id in only) }
         defs.map { def ->
             async(Dispatchers.IO) {
                 val (hits, state) = guarded(def, if (deep) 30_000 else 18_000) { searchSite(def, q, variants, deep) }
@@ -474,7 +494,10 @@ object Sites {
         }.awaitAll().flatten()
             .map { it.copy(score = Match.score(q, it)) }
             .distinctBy { it.page }
+            .filter { it.site.id in enabled.value }
             .let { Match.rank(it) }
+            .let { SourceChoice.group(it) }
+            .also { SitePlay.note(it) }
     }
 
     /**
@@ -677,7 +700,7 @@ object Sites {
                 if (def.id !in enabled.value) return emptyList()
                 val url = fill(form, text, page)
                 val tag = if (forms.size > 1) "v${(listOf(def.search) + def.alt).indexOf(form) + 1} " else ""
-                val res = try { fetchRaw(url) } catch (e: IOException) {
+                val res = try { fetchRaw(url, maxBytes = 1536L * 1024) } catch (e: IOException) {
                     notes += tag + "final=${hostPath(url)} net=${e.javaClass.simpleName}"
                     throw e
                 }
@@ -805,6 +828,16 @@ object Sites {
      * Video links matched by the site's URL pattern. Each result's details are read only from the markup between
      * the previous link and the next one, so a title or thumbnail never leaks from the neighbouring video.
      */
+    private val alternateHref = Regex("""(?i)\bdata-(?:video-url|href|link)\s*=""")
+    internal fun normalizeMarkup(body: String): String {
+        var text = body
+        if ("\\/" in text) text = text.replace("\\/", "/")
+        if ("\\u002F" in text || "\\u002f" in text) text = text.replace("\\u002F", "/", true)
+        if ("\\\"" in text) text = text.replace("\\\"", "\"")
+        if ("data-" in text) text = alternateHref.replace(text, "href=")
+        return text
+    }
+
     internal fun parseHtml(def: SiteDef, body: String, at: String = ""): List<SiteHit> {
         val rx = linkRx.getOrPut(def.id + "|" + def.link) {
             val path = def.link.removePrefix("href=\"").removeSuffix("\"").replace("[^\"", "[^\"'")
@@ -812,7 +845,7 @@ object Sites {
         }
         // relative links belong to the page they were read on (a mirror the search was redirected to)
         val origin = Capture.host(at).takeIf { it.isNotEmpty() && byHost(it)?.id == def.id }?.let { "https://$it" } ?: def.base
-        val source = if ("\\/" in body) body.replace("\\/", "/") else body
+        val source = normalizeMarkup(body)
         val all = rx.findAll(source).filter { m ->
             val u = m.groupValues[1]
             if (u.trimEnd('/').substringAfterLast('/') in LISTING) return@filter false
@@ -888,10 +921,12 @@ object Match {
         "hd", "4k", "1080p", "720p", "full", "porn", "xxx", "new", "sex", "by", "from", "my", "me", "it", "you", "s")
     private val compilation = setOf("compilation", "pmv", "trailer", "preview", "teaser", "highlights", "cumpilation", "recap", "promo")
 
+    private val marks = Regex("\\p{Mn}+")
+    private val separators = Regex("[^\\p{L}\\p{Nd}]+")
     fun words(s: String): List<String> =
-        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(marks, "")
             .replace("'s ", " ").replace("’s ", " ")
-            .split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length > 1 && it !in stop }
+            .split(separators).filter { it.length > 1 && it !in stop }
 
     /** Drops what sites never have in their titles: "Scene 2", "(2024)", "[4K]", "Part 1" stays. */
     fun cleanTitle(s: String): String = s

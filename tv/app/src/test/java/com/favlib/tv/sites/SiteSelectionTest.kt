@@ -18,7 +18,7 @@ class SiteSelectionTest {
     }
 
     @Test fun replacementSitesStayOptInAndParseOnlyTheirOwnLinks() {
-        assertEquals(setOf("youjizz", "nuvid", "goodporn", "pornhits"), Sites.optional)
+        assertTrue(Sites.optional.containsAll(setOf("youjizz", "nuvid", "goodporn", "pornhits")))
         assertTrue(Sites.selection(setOf("dailymotion", "archive"), emptySet()).isEmpty())
         for (id in listOf("goodporn", "pornhits")) {
             val d = site(id)

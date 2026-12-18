@@ -132,6 +132,7 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
                 val q = siteQuery(e)
                 if (q == null) { openPage(e, found); return@launch }
                 val hits = quietly { withTimeoutOrNull(22_000) { Sites.searchAll(q) } }.orEmpty()
+                com.favlib.tv.sites.SitePlay.offer(q, hits)
                 val best = hits.firstOrNull()
                 if (best != null && Browse.pick(false, best.score) == Browse.Pick.SITE) nav.web(best.page, best.title)
                 else { toast("ما لقيت رابط أكيد — اختر من المواقع"); nav.sites(q) }
@@ -151,6 +152,11 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
                 if (found != null) { WatchCache.put(found); nav.watchItem(found.key) } else { toast("ما لقيته في إضافاتك"); openPage(e, null) }
             } finally { busy = null }
         }
+    }
+
+    fun choose(h: com.favlib.tv.sites.SiteHit, choice: com.favlib.tv.sites.SiteHit) {
+        com.favlib.tv.sites.SitePlay.select(h, choice)
+        nav.web(choice.page, choice.title)
     }
 
     fun sites(e: BrowseEntry) {
@@ -218,6 +224,17 @@ fun SmartPlayDialogs(sp: SmartPlay, inQueue: (BrowseEntry) -> Boolean) {
 private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
     val first = remember { FocusRequester() }
     fun close() { sp.menu = null }
+    val options = remember(e.page, e.siteHit) {
+        e.siteHit?.let { com.favlib.tv.sites.SitePlay.note(listOf(it)) }
+        e.page?.let { com.favlib.tv.sites.SitePlay.options(it) }.orEmpty()
+    }
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing && options.isNotEmpty()) {
+        com.favlib.tv.ui.sites.SourcePicker(options.first(), { choosing = false }) {
+            close(); sp.choose(options.first(), it)
+        }
+        return
+    }
     Dialog(onDismissRequest = { close() }) {
         Column(
             Modifier.width(520.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
@@ -231,8 +248,8 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
             if (e.page == null || e.workKey != null || e.itemKey != null) {
                 FavButton("من ريل ديبريد والإضافات", { close(); sp.addons(e) }, w, icon = Icons.Filled.Bolt, sub = "كل الروابط واختر بنفسك")
             }
-            FavButton("من المواقع", { close(); sp.sites(e) }, w, icon = Icons.Filled.Language,
-                sub = if (e.page != null) "افتح الصفحة" else com.favlib.tv.ui.sites.enabledSitesLine())
+            FavButton(if (options.size > 1) "كل المصادر (${options.size})" else "من المواقع", { if (options.size > 1) choosing = true else { close(); sp.sites(e) } }, w, icon = Icons.Filled.Language,
+                sub = if (options.size > 1) options.joinToString(" · ") { it.site.name } else if (e.page != null) "افتح الصفحة" else com.favlib.tv.ui.sites.enabledSitesLine())
             // … then the list actions
             MenuDivider()
             if (e.page == null) {
