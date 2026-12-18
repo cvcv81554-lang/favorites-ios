@@ -400,7 +400,7 @@ fun WatchBrowseScreen(nav: AppNav) {
     if (panel) {
         FilterPanel(
             f = f, tab = tab, base = base.list, adults = adults, askEvery = askEvery,
-            count = shown.size, capped = shown.size >= capN, activeView = activeView,
+            count = shown.size, capped = shown.size >= (if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP), activeView = activeView,
             onChange = ::setFilter,
             onClear = { setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
             onSave = { panel = false; saving = true },
