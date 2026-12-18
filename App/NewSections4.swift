@@ -143,7 +143,7 @@ struct MonthRecapView: View {
                 Picker("", selection: $offset) { ForEach(0..<6, id: \.self) { i in Text(monthName(i)).tag(i) } }.pickerStyle(.menu)
                 HStack(spacing: 8) {
                     StatTile(value: "\(added.count)", label: "أضفت"); StatTile(value: "\(added.filter(\.fav).count)", label: "مفضلة جديدة")
-                    StatTile(value: "\(watched.count)", label: "شاهدت"); StatTile(value: rated.isEmpty ? "—" : String(format: "%.1f", Double(rated.map(\.r).reduce(0, +)) / Double(rated.count)), label: "متوسط تقييمك")
+                    StatTile(value: "\(watched.count)", label: "شاهدت"); StatTile(value: rated.isEmpty ? "—" : String(format: "%.1f", rated.map(\.stars).reduce(0, +) / Double(rated.count)), label: "متوسط تقييمك")
                 }
                 if let top = byP.first, let p = model.performer(top.key) {
                     Card {

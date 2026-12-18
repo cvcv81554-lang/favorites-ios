@@ -97,7 +97,7 @@ struct RatingSessionView: View {
                 Text("جلسة تقييم · \(queue.count)").foregroundStyle(Theme.muted)
                 PhotoView(ref: p.cover).frame(height: 420).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 20))
                 Text(p.name).font(Theme.font(22, .bold))
-                StarPicker(value: p.rating) { v in model.save(p.with(["rating": .double(v)])); queue.removeFirst() }
+                StarPicker(value: p.rating) { v in model.applyRating(p, RatingChange(rating: v), source: .session); queue.removeFirst() }
                 HStack { Button(p.fav ? "★ مفضلة" : "☆ مفضلة") { model.save(p.with(["fav": .bool(!p.fav)])) }; Spacer(); NavigationLink("افتح", value: Route.performer(p.id)); Spacer(); Button("تخطَّ") { queue.removeFirst() } }
             } else { EmptyStateView(icon: "checkmark.circle", title: "لا ممثلات بلا تقييم", message: "") }
             Spacer()

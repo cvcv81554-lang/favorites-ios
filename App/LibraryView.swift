@@ -254,7 +254,7 @@ struct LibraryView: View {
         HStack(spacing: 14) {
             Text("\(selected.count)").font(Theme.font(15, .bold))
             Button("مفضلة") { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["fav": true]) }); Haptic.success() }
-            Menu("تقييم") { ForEach([5.0, 4.5, 4, 3.5, 3, 2], id: \.self) { v in Button(String(format: "%.1f ★", v)) { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["rating": .double(v)]) }); Haptic.success() } } }
+            Menu("تقييم") { ForEach([5.0, 4.5, 4, 3.5, 3, 2], id: \.self) { v in Button(String(format: "%.1f ★", v)) { model.applyRatingBatch(Array(selected), rating: v); Haptic.success() } } }
             Menu("المزيد") {
                 Button("تحديث من المصدرين") { let ids = Array(selected); Task { var n = 0; for id in ids { if let p = model.performer(id) { model.busy = "تحديث \(p.name)…"; if await model.refreshFromSources(p).hasPrefix("تم") { n += 1 } } }; model.toast = "حُدّثت \(n) من \(ids.count)" } }
                 if selected.count >= 2 { Button("دمجهن في سجل واحد") { mergeSelected() } }

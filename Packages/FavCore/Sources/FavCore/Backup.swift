@@ -27,10 +27,31 @@ public struct BackupFile: Sendable {
     public var lists: [JSONObject], wlists: [JSONObject]
     public var prefs: [String: String]
     public var minorsSkipped: Int, invalid: Int
+    /// بيانات التقييم العامة (ترتيبي، البطولة، المقارنات، الجلسات، الإعدادات) — اختياري، الملفات القديمة بدونها.
+    public var kv: [String: JSONValue] = [:]
 }
 
 public enum Backup {
     public static let secretPrefs: Set<String> = ["vkte_key", "vkte_stash", "vkte_pin", "vkte_pin2"]
+    /// مفاتيح kv اللي تنحفظ في النسخة (كانت «ترتيبي» والبطولة تضيع عند الاستعادة).
+    public static let kvKeys: [String] = ["my_rank", "my_rank_snap", "bracket", "rt_cmp", "rt_sessions", "rt_block", "rt_settings", "rt_review_dismissed"]
+
+    /// دمج kv من النسخة: المقارنات تتجمع بدون تكرار (حسب المعرّف)، والباقي ينحط بس لو ما هو موجود هنا.
+    public static func mergeKV(_ cur: [String: JSONValue], _ file: [String: JSONValue]) -> [String: JSONValue] {
+        var out: [String: JSONValue] = [:]
+        for (k, v) in file where kvKeys.contains(k) {
+            if k == "rt_cmp" {
+                let a = cur[k]?.array ?? [], b = v.array ?? []
+                var seen = Set(a.compactMap { $0["id"]?.string })
+                var merged = a
+                for x in b { if let id = x["id"]?.string, seen.insert(id).inserted { merged.append(x) } }
+                if merged.count != a.count { out[k] = .array(merged) }
+            } else if cur[k] == nil || cur[k]?.isNull == true {
+                out[k] = v
+            }
+        }
+        return out
+    }
 
     public static func isEncrypted(_ text: String) -> Bool { (try? JSONValue.parse(text))?["app"]?.string == "vkte-enc" }
 
@@ -97,7 +118,9 @@ public enum Backup {
         var prefs: [String: String] = [:]
         for (k, v) in j["prefs"]?.object ?? [:] where k.hasPrefix("vkte_") { if let s = v.string { prefs[k] = s } }
         for k in secretPrefs { prefs[k] = nil }   // لا مفاتيح API ولا رمز سري حتى لو وُجدت في ملف قديم
-        return BackupFile(items: items, lists: idName(j["lists"]), wlists: idName(j["wlists"]), prefs: prefs, minorsSkipped: minors, invalid: invalid)
+        var kv: [String: JSONValue] = [:]
+        for (k, v) in j["kv"]?.object ?? [:] where kvKeys.contains(k) && !v.isNull { kv[k] = v }
+        return BackupFile(items: items, lists: idName(j["lists"]), wlists: idName(j["wlists"]), prefs: prefs, minorsSkipped: minors, invalid: invalid, kv: kv)
     }
 
     // MARK: خطة الاستيراد (معاينة قبل الكتابة)
@@ -168,7 +191,7 @@ public enum Backup {
     // MARK: التصدير
     /// تصدير بنفس الصيغة (الصور data URI) — يُقرأ في كل نسخ التطبيق. [photoData]: يحوّل مرجع صورة محلية إلى data URI.
     public static func export(_ items: [Performer], lists: [JSONObject], wlists: [JSONObject], prefs: [String: String],
-                              now: Date = Date(), photoData: (String) -> String?) throws -> String {
+                              kv: [String: JSONValue] = [:], now: Date = Date(), photoData: (String) -> String?) throws -> String {
         var arr: [JSONValue] = []
         for p in items {
             var m = p.raw
@@ -177,10 +200,12 @@ public enum Backup {
             arr.append(.object(m))
         }
         var pr = prefs; for k in secretPrefs { pr[k] = nil }
-        let doc: JSONValue = ["app": "vkte-favorites", "v": 5, "exportedAt": .int(Int64(now.timeIntervalSince1970 * 1000)),
-                              "lists": .array(lists.map { .object($0) }), "wlists": .array(wlists.map { .object($0) }),
-                              "prefs": .object(pr.mapValues { .string($0) }), "items": .array(arr)]
-        return String(decoding: try doc.encoded(), as: UTF8.self)
+        var doc: JSONObject = ["app": "vkte-favorites", "v": 5, "exportedAt": .int(Int64(now.timeIntervalSince1970 * 1000)),
+                               "lists": .array(lists.map { .object($0) }), "wlists": .array(wlists.map { .object($0) }),
+                               "prefs": .object(pr.mapValues { .string($0) }), "items": .array(arr)]
+        let k = kv.filter { kvKeys.contains($0.key) && !$0.value.isNull }
+        if !k.isEmpty { doc["kv"] = .object(k) }
+        return String(decoding: try JSONValue.object(doc).encoded(), as: UTF8.self)
     }
 }
 

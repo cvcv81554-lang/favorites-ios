@@ -63,6 +63,14 @@ enum AutoBackup {
         return Date().timeIntervalSince1970 - last >= Double(c.days) * 86400 - 3600
     }
 
+    /// نسخة وحدة قبل أول تشغيل لنظام التقييم الجديد (حتى لو النسخ التلقائي مطفي)، عشان تقدر ترجع لو صار شي.
+    @MainActor static func runBeforeRating2(_ m: AppModel) async {
+        guard m.store.kv("rating2_backup") == nil, !m.performers.isEmpty else { return }
+        let before = list().first?.date
+        _ = await run(m)
+        if let d = list().first?.date, d != before { try? m.store.setKV("rating2_backup", .int(nowMs())) }
+    }
+
     @MainActor static func runIfDue(_ m: AppModel) async {
         guard due(m.store), !m.performers.isEmpty else { return }
         _ = await run(m)
@@ -73,14 +81,14 @@ enum AutoBackup {
         guard !running else { return "النسخ يعمل الآن…" }
         running = true; defer { running = false }
         let store = m.store, items = store.loadAll(), lists = m.lists, wlists = m.wlists
-        let prefs = (store.kv("prefs")?.object ?? [:]).compactMapValues { $0.string }
+        let prefs = (store.kv("prefs")?.object ?? [:]).compactMapValues { $0.string }, kvs = store.backupKV()
         let c = Cfg(store.kv("autobk_cfg")), pw = Keychain.get(pwKey)
         let encrypt = c.encrypt && pw.count >= 8
         let folder = folderURL
         let result: (ok: Bool, msg: String, size: Int, copied: Bool?) = await Task.detached(priority: .utility) {
             do {
                 let photos = c.photos
-                var text = try Backup.export(items, lists: lists, wlists: wlists, prefs: prefs) { photos ? store.photoDataURI($0) : nil }
+                var text = try Backup.export(items, lists: lists, wlists: wlists, prefs: prefs, kv: kvs) { photos ? store.photoDataURI($0) : nil }
                 if encrypt { text = try Backup.encrypt(text, password: pw) }
                 // تحقق: النسخة تُقرأ من جديد بنفس عدد السجلات قبل أن نعتمدها
                 let check = try Backup.parse(encrypt ? Backup.decrypt(text, password: pw) : text)

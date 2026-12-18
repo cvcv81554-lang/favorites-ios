@@ -57,7 +57,7 @@ enum BrowseBuild {
         func work(_ g: FavCore.WorkGroup, _ match: Double = 0) -> BrowseEntry {
             var e = BrowseEntry(id: "w:" + g.key, title: g.t)
             e.date = g.date; e.durSec = seconds(g.du); e.performerIds = g.who.map(\.id); e.studio = g.s; e.tags = g.tg
-            e.rating = Double(g.r); e.seen = g.seen || i.doneWorks.contains(g.key); e.queued = g.q
+            e.rating = g.stars; e.seen = g.seen || i.doneWorks.contains(g.key); e.queued = g.q
             e.sources = [.library]; e.match = match; e.poster = g.p; e.workKey = g.key
             e.quality = i.quality[g.key] ?? 0
             if let x = linked[g.key] { return WatchBrowse.merge([[e, item(x, match)]]).first ?? e }
@@ -430,7 +430,7 @@ struct WatchSearchAllView: View {
         let entries: [BrowseEntry] = ws.map { g in
             var e = BrowseEntry(id: "w:" + g.key, title: g.t)
             e.date = g.date; e.durSec = BrowseBuild.seconds(g.du); e.performerIds = g.who.map(\.id); e.studio = g.s; e.tags = g.tg
-            e.rating = Double(g.r); e.seen = g.seen; e.queued = g.q; e.sources = [.library]; e.poster = g.p; e.workKey = g.key
+            e.rating = g.stars; e.seen = g.seen; e.queued = g.q; e.sources = [.library]; e.poster = g.p; e.workKey = g.key
             e.quality = WatchAvail.shared.map[g.key]?.q ?? 0
             return e
         }

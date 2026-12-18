@@ -116,8 +116,7 @@ struct PerformerScreen: View {
                 }
                 StarPicker(value: p.rating) { v in
                     Haptic.success()
-                    model.save(p.with(["rating": .double(v), "tier": .string(p.tier.isEmpty ? tierFromRating(v) : p.tier)]))
-                    var log = PredictionLog(json: model.store.kv("intel_pred")); log.resolve(p.id, actual: v); try? model.store.setKV("intel_pred", log.json)
+                    model.applyRating(p, RatingChange(rating: v), source: .quick)
                 }
             }.padding(.horizontal, 16).padding(.bottom, 8)
         }

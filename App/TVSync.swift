@@ -1301,15 +1301,18 @@ private enum TVBuild {
                 }
                 if !out.isEmpty, m.save(out) { saved.insert(e.id); changed = true }
             case "performer":
-                guard let p = m.performer(e.key) else { continue }
-                var ch: JSONObject = [:]
-                if let v = e.set["fav"] { ch["fav"] = .bool(v.bool ?? v.isOn) }
+                guard var p = m.performer(e.key) else { continue }
+                let orig = p
+                if let v = e.set["fav"] { p = p.with(["fav": .bool(v.bool ?? v.isOn)]) }
+                // التقييم يمشي من نفس طريقة الجوال (سجل + وقت التعديل). تعديل أقدم من آخر تقييم هنا يُقرّ به ويُتجاهل.
+                var ratingSeen = false
                 if let v = e.set["rating"]?.number, v.isFinite {
-                    let x = max(0, min(5, (v * 2).rounded() / 2))
-                    ch["rating"] = x > 0 ? .double(x) : .null
+                    ratingSeen = true
+                    if let n = rateFromTV(p, rating: v, ts: e.ts) { p = n }
                 }
-                guard !ch.isEmpty else { continue }
-                if m.save(p.with(ch)) { saved.insert(e.id); changed = true }
+                guard e.set["fav"] != nil || ratingSeen else { continue }
+                if p == orig { saved.insert(e.id); continue }
+                if m.save(p) { saved.insert(e.id); changed = true }
             case "suggestion":
                 // من «اكتشف» في التلفزيون: act = add | dismiss (tv/SYNC.md). مرشحة ما عادت موجودة ⇒ يُقرّ بالتعديل ويُتجاهل.
                 let act = e.set["act"]?.string ?? ""

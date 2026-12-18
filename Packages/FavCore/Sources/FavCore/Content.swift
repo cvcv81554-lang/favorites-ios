@@ -266,8 +266,8 @@ public func directorStats(_ groups: [WorkGroup]) -> [DirectorStat] {
     return by.values.map { s0 in
         var s = s0
         s.seen = s.works.filter(\.seen).count
-        let rs = s.works.map(\.r).filter { $0 > 0 }
-        s.rated = rs.count; s.avgRating = rs.isEmpty ? 0 : Double(rs.reduce(0, +)) / Double(rs.count)
+        let rs = s.works.map(\.stars).filter { $0 > 0 }
+        s.rated = rs.count; s.avgRating = rs.isEmpty ? 0 : rs.reduce(0, +) / Double(rs.count)
         let withFav = s.works.filter { $0.who.contains(where: \.fav) }.count
         s.favShare = s.works.isEmpty ? 0 : Double(withFav) / Double(s.works.count)
         var pc: [String: Int] = [:]; for g in s.works { for p in g.who { pc[p.name, default: 0] += 1 } }
@@ -319,7 +319,7 @@ public func studioStats(_ name: String, _ groups: [WorkGroup], now: Date = Date(
     o.works = groups.filter { norm($0.s) == k }.sorted { $0.date > $1.date }
     o.seen = o.works.filter(\.seen).count
     o.upcoming = o.works.filter { $0.isUpcoming(now: now) }.count
-    let rs = o.works.map(\.r).filter { $0 > 0 }; o.avgRating = rs.isEmpty ? 0 : Double(rs.reduce(0, +)) / Double(rs.count)
+    let rs = o.works.map(\.stars).filter { $0 > 0 }; o.avgRating = rs.isEmpty ? 0 : rs.reduce(0, +) / Double(rs.count)
     let ys = o.works.compactMap { Int($0.date.prefix(4)) }.filter { $0 >= 1970 }
     o.firstYear = ys.min(); o.lastYear = ys.max()
     var pc: [String: (Performer, Int)] = [:]

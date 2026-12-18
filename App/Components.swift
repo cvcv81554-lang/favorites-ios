@@ -135,7 +135,7 @@ struct WorkRow: View {
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 4) {
-                if g.r > 0 { Stars(value: Double(g.r), size: 9) }
+                if g.stars > 0 { Stars(value: g.stars, size: 9) }
                 if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok) } else if g.q { Image(systemName: "bookmark.fill").foregroundStyle(Theme.gold) }
                 if let d = daysUntil(g.d), d >= 0, g.isUpcoming() { Text(countdownLabel(d)).font(Theme.font(11, .semibold)).foregroundStyle(Theme.copper).lineLimit(1) }
             }

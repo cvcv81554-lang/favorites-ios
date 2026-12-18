@@ -42,12 +42,16 @@ struct EditPerformerView: View {
                 Toggle("بالمعايير الثمانية", isOn: $useCriteria)
                 if useCriteria {
                     ForEach(Performer.criteria.indices, id: \.self) { i in slider(Performer.criteria[i].1, key: Performer.criteria[i].0, map: $crit) }
+                    // تفاصيل الجسم تخص معيار «الجسم»: لو انعطت يصير متوسطها هو تقييم الجسم
+                    Toggle("تفاصيل تقييم الجسم (اختياري)", isOn: $useBody)
+                    if useBody { ForEach(Performer.bodyDetails.indices, id: \.self) { i in slider(Performer.bodyDetails[i].1, key: Performer.bodyDetails[i].0, map: $bodyMap) } }
                     Text("التقييم العام = متوسط المعايير: \(String(format: "%.1f", applyRatings(criteria: crit, body: useBody ? bodyMap : [:]).rating))").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    if let p = existing, p.ratingIsManual, !criteriaTouched {
+                        Text("تقييمها العام الحالي \(p.rating.formatted())★ انحط يدويًا، وبيبقى زي ما هو لين تغيّر معيار.").font(Theme.font(11.5)).foregroundStyle(Theme.gold)
+                    }
                 } else {
                     HStack { Text("التقييم"); Spacer(); StarPicker(value: rating) { rating = $0 } }
                 }
-                Toggle("تفاصيل الجسم (اختياري)", isOn: $useBody)
-                if useBody { ForEach(Performer.bodyDetails.indices, id: \.self) { i in slider(Performer.bodyDetails[i].1, key: Performer.bodyDetails[i].0, map: $bodyMap) } }
             }
             Section("الصور") {
                 PhotosPicker(selection: $picked, maxSelectionCount: 30, matching: .images) { Label("إضافة من المعرض", systemImage: "photo.on.rectangle") }
@@ -101,6 +105,32 @@ struct EditPerformerView: View {
         }
     }
 
+    /// تغيّر معيار أو تفصيل عن المحفوظ؟
+    var criteriaTouched: Bool {
+        let o = existing
+        let c0 = (o?.criteriaValues ?? [:]).filter { $0.value > 0 }, b0 = (o?.bodyValues ?? [:]).filter { $0.value > 0 }
+        let c1 = useCriteria ? crit.filter { $0.value > 0 } : [:]
+        return c1 != c0 || bodyAfter(c0: c0, b0: b0) != b0
+    }
+
+    /// تفاصيل الجسم بعد الحفظ: مع المعايير = اللي في الشاشة؛ إطفاء المعايير يمسحها معها (التقييم يصير بالنجوم)،
+    /// وسجل قديم فيه تفاصيل بدون معايير تبقى تفاصيله زي ما هي.
+    func bodyAfter(c0: [String: Double], b0: [String: Double]) -> [String: Double] {
+        if useCriteria { return useBody ? bodyMap.filter { $0.value > 0 } : [:] }
+        return c0.isEmpty ? b0 : [:]
+    }
+
+    func ratingChange() -> RatingChange? {
+        if criteriaTouched {
+            let c0 = (existing?.criteriaValues ?? [:]).filter { $0.value > 0 }, b0 = (existing?.bodyValues ?? [:]).filter { $0.value > 0 }
+            let c1 = useCriteria ? crit.filter { $0.value > 0 } : [:]
+            let b1 = bodyAfter(c0: c0, b0: b0)
+            return RatingChange(rating: c1.isEmpty && b1.isEmpty ? rating : nil, criteria: c1, body: b1)
+        }
+        if !useCriteria, rating != (existing?.rating ?? 0) { return RatingChange(rating: rating) }
+        return nil
+    }
+
     func load() {
         guard let p = existing, name.isEmpty else { return }
         name = p.name; aliases = p.aliases; country = p.country; birth = p.birth; notes = p.notes; tags = p.tags.joined(separator: ", ")
@@ -121,15 +151,10 @@ struct EditPerformerView: View {
             let uri = "data:image/jpeg;base64," + d.base64EncodedString()
             if let ref = model.store.storeImage(uri, id: id, index: Int(Date().timeIntervalSince1970) % 100000 + i) { photos.append(ref) }
         }
-        var rat = rating
-        var cr: [String: Double] = [:]
-        if useCriteria { let r = applyRatings(criteria: crit, body: useBody ? bodyMap : [:]); cr = r.criteria; rat = r.rating }
         var ch: JSONObject = ["id": .string(id), "name": .string(n), "aliases": .string(aliases), "country": .string(country), "birth": .string(b), "notes": .string(notes),
-                              "fav": .bool(fav), "rating": .double(rat), "tags": .array(tags.components(separatedBy: CharacterSet(charactersIn: ",،")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { .string($0) }),
+                              "fav": .bool(fav), "tags": .array(tags.components(separatedBy: CharacterSet(charactersIn: ",،")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { .string($0) }),
                               "lists": .array(lists.sorted().map { .string($0) }), "photos": .array(photos.map { .string($0) }),
                               "accounts": .array(accounts.filter { !$0.1.trimmingCharacters(in: .whitespaces).isEmpty }.map { .object(["p": .string($0.0), "v": .string($0.1)]) })]
-        ch["criteria"] = useCriteria ? .object(cr.mapValues { .double($0) }) : .null
-        ch["bodyD"] = useBody ? .object(bodyMap.filter { $0.value > 0 }.mapValues { .double($0) }) : .null
         if (existing?.thumb ?? "").isEmpty, let f = photos.first { ch["thumb"] = .string(f) }
         var works = existing?.works ?? []
         if !worksText.isEmpty {
@@ -139,7 +164,9 @@ struct EditPerformerView: View {
         ch["works"] = .array(works.map { .object($0) })
         if careerManual != (existing?.careerManual ?? "") { ch["careerManual"] = careerManual.isEmpty ? .null : .string(careerManual) }
         if existing == nil { ch["source"] = "إدخال يدوي"; ch["added"] = .double(Date().timeIntervalSince1970 * 1000) }
-        let p = (existing ?? Performer(["id": .string(id)])).with(ch)
+        var p = (existing ?? Performer(["id": .string(id)])).with(ch)
+        // التقييم يمشي من نفس الطريقة (السجل ووقت التعديل). ما ينعاد حساب التقييم العام إلا لو تغيّر معيار.
+        if let rc = ratingChange() { p = rate(p, rc, source: rc.criteria != nil ? .detail : .quick) }
         if model.save(p) { dismiss() } else { error = "رُفض الحفظ" }
     }
 }

@@ -561,7 +561,7 @@ struct WorkSheetView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(l, id: \.key) { r in
-                        NavigationLink(value: Route.work(r.key)) { WorkCard(g: r, caption: r.r > 0 ? "تقييمك \(r.r) ★" : "") }.buttonStyle(.plain)
+                        NavigationLink(value: Route.work(r.key)) { WorkCard(g: r, caption: r.stars > 0 ? "تقييمك \(r.stars.formatted()) ★" : "") }.buttonStyle(.plain)
                     }
                 }
             }.listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
@@ -611,7 +611,7 @@ struct WorkSheetView: View {
 
     func ratingSection(_ g: FavCore.WorkGroup) -> some View {
         Section("تقييمي") {
-            HStack { Text("التقييم"); Spacer(); StarPicker(value: Double(g.r)) { v in apply { $0["r"] = .int(Int64(v.rounded(.up))) } } }
+            HStack { Text("التقييم"); Spacer(); StarPicker(value: g.stars) { v in apply { $0["r"] = workRatingJSON(v) } } }
             if g.r == 0, let pr = predictWork(g, buildWorkTaste(model.works)) {
                 Text("المتوقع \(String(format: "%.1f", pr.rating)) ★ — \(pr.reasons.first ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted)
             }

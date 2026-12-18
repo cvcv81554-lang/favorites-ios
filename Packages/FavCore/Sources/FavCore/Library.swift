@@ -46,7 +46,15 @@ public func mergePerformers(_ a: Performer, _ b: Performer) -> Performer? {
     r["stashIds"] = .array(uniq(a.stashIds + b.stashIds).map { .string($0) })
     r["pdbIds"] = .array(uniq(a.pdbIds + b.pdbIds).map { .string($0) })
     r["works"] = .array(mergeWorks(a.works, b.works).list.map { .object($0) })
-    r["rating"] = .double(max(a.rating, b.rating))
+    // التقييم ومعاييره وسجله من نفس السجل (كان التقييم = الأعلى والمعايير من a، فيطلع تقييم ما يطابق معاييره):
+    // الأحدث تعديلًا، وإلا اللي فيه معايير، وإلا الأعلى نجومًا.
+    let rs: Performer = {
+        if a.ratingUpdated != b.ratingUpdated { return a.ratingUpdated > b.ratingUpdated ? a : b }
+        if a.criteriaValues.isEmpty != b.criteriaValues.isEmpty { return a.criteriaValues.isEmpty ? b : a }
+        return b.rating > a.rating ? b : a
+    }()
+    for k in ["criteria", "bodyD", "cnotes", "rmanual", "ratingUpdated", "rhist", "eras"] { r[k] = rs.raw[k] }
+    r["rating"] = rs.rating > 0 ? .double(rs.rating) : .null
     r["fav"] = .bool(a.fav || b.fav)
     r["views"] = .int(Int64(a.views + b.views))
     if a.raw["elo"] != nil || b.raw["elo"] != nil { r["elo"] = .double(max(a.elo, b.elo)) }

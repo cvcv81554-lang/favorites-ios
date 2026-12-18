@@ -582,6 +582,11 @@ public func fetchBoth(stashIds sIds: [String], pdbIds tIds: [String], maxPages: 
     var sp: [String: JSONObject] = [:], tp: [String: JSONObject] = [:]
     if hasS { for id in sIds where !id.isEmpty { do { if let v = try await StashDB.performer(id) { sp[id] = v } } catch { out.errors.append("StashDB: \(error.localizedDescription)") } } }
     if hasT { for id in tIds where !id.isEmpty { do { if let v = try await TPDB.performer(id) { tp[id] = v } } catch { out.errors.append("ThePornDB: \(error.localizedDescription)") } } }
+    // سجل إضافي (مو الربط الأساسي) بدون تاريخ ميلاد ما نقدر نتأكد إنه لها ⇒ ما ناخذ منه صور ولا أعمال
+    // (كان يضيف صوره بدون فحص، ومنه تطلع صور ممثلات ثانيات).
+    let primS = sIds.first { !$0.isEmpty }, primT = tIds.first { !$0.isEmpty }
+    for id in Array(sp.keys) where id != primS && (sp[id]?["birth_date"]?.text ?? "").isEmpty { sp[id] = nil; out.errors.append("سجل StashDB إضافي بدون تاريخ ميلاد ما انضاف") }
+    for id in Array(tp.keys) where id != primT && (tp[id]?["extras"]?["birthday"]?.text ?? "").isEmpty { tp[id] = nil; out.errors.append("سجل ThePornDB إضافي بدون تاريخ ميلاد ما انضاف") }
     let births = sp.values.map { $0["birth_date"]?.text ?? "" } + tp.values.map { $0["extras"]?["birthday"]?.text ?? "" }
     // البوابة: أي سجل يقول أقل من 18 أو تاريخ غير صالح ⇒ رفض كامل قبل أي صورة أو عمل
     if births.filter({ !$0.isEmpty }).contains(where: { !adultOk(["birth": .string($0)]) }) { out.minor = true; return out }

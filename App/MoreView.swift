@@ -391,10 +391,10 @@ struct ExportView: View {
     func make(encrypted: Bool) {
         busy = true; error = nil; file = nil
         let store = model.store, items = model.store.loadAll(), lists = model.lists, wlists = model.wlists, pw = password
-        let prefs = (store.kv("prefs")?.object ?? [:]).compactMapValues { $0.string }
+        let prefs = (store.kv("prefs")?.object ?? [:]).compactMapValues { $0.string }, kvs = store.backupKV()
         Task.detached {
             do {
-                var text = try Backup.export(items, lists: lists, wlists: wlists, prefs: prefs) { store.photoDataURI($0) }
+                var text = try Backup.export(items, lists: lists, wlists: wlists, prefs: prefs, kv: kvs) { store.photoDataURI($0) }
                 if encrypted { text = try Backup.encrypt(text, password: pw) }
                 let day = todayStr()
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent(encrypted ? "favorites-backup-\(day).vkte" : "favorites-backup-\(day).json")

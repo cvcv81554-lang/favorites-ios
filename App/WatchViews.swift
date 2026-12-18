@@ -1436,7 +1436,7 @@ struct WatchItemView: View {
             if let g {
                 let tags = workTags(g)
                 if !tags.isEmpty { Text(tags.map { "#\($0)" }.joined(separator: " ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold) }
-                if g.r > 0, let avg = herAverage(g) { Text(String(format: "تقييمك %d★ · متوسط تقييماتك لأعمالها %.1f★", g.r, avg)).font(Theme.font(11)).foregroundStyle(Theme.muted) }
+                if g.stars > 0, let avg = herAverage(g) { Text(String(format: "تقييمك %@★ · متوسط تقييماتك لأعمالها %.1f★", g.stars.formatted(), avg)).font(Theme.font(11)).foregroundStyle(Theme.muted) }
             } else {
                 Text("لمن تخلصه بينضاف لأعمالها لحاله — وأحاول أجيب بياناته الرسمية (العنوان والاستديو والصورة).").font(Theme.font(11)).foregroundStyle(Theme.muted)
             }
@@ -1451,7 +1451,7 @@ struct WatchItemView: View {
     }
     func herAverage(_ g: FavCore.WorkGroup) -> Double? {
         guard let pid = g.who.first?.id, let l = index.snap?.worksBy[pid] else { return nil }
-        let rs = l.filter { $0.r > 0 }.map { Double($0.r) }
+        let rs = l.filter { $0.stars > 0 }.map(\.stars)
         return rs.count >= 3 ? rs.reduce(0, +) / Double(rs.count) : nil
     }
 

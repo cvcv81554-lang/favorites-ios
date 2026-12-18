@@ -121,7 +121,7 @@ final class AppModel {
     /// والتطبيق مفتوح أيضًا: النسخ الاحتياطي التلقائي إن استحق (بعد دقيقة من الفتح حتى لا يبطئ البداية).
     @MainActor func socialLoop() async {
         try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
-        if UIApplication.shared.applicationState == .active { await AutoBackup.runIfDue(self) }
+        if UIApplication.shared.applicationState == .active { await AutoBackup.runBeforeRating2(self); await AutoBackup.runIfDue(self) }
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 5 * 60 * 1_000_000_000)
             guard UIApplication.shared.applicationState == .active else { continue }
@@ -181,6 +181,7 @@ final class AppModel {
         let tasteChange = regroup || saved.contains { n in
             guard let o = old[n.id] else { return true }
             return o.raw["stashIds"] != n.raw["stashIds"] || o.raw["pdbIds"] != n.raw["pdbIds"] || o.raw["stashId"] != n.raw["stashId"] || o.raw["pdbId"] != n.raw["pdbId"] || o.birth != n.birth || o.country != n.country
+                || o.raw["criteria"] != n.raw["criteria"] || o.raw["bodyD"] != n.raw["bodyD"] || o.tier != n.tier
         }
         if regroup { works = groupWorks(performers) }
         revision += 1

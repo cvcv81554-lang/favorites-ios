@@ -46,6 +46,10 @@ public struct WorkGroup: Identifiable, Sendable {
     public var id: String { key }
     public var t = "", s = "", d = "", y = "", p = "", u = "", n = "", ds = "", wd = "", tr = "", dr = ""
     public var r = 0, du = 0, a: Int64 = 0
+    /// التقييم بأنصاف النجوم (3.5 تبقى 3.5). `r` = نفسه مقرّب لأقرب رقم صحيح للمقارنات القديمة.
+    public var rx = 0.0
+    /// التقييم للعرض والحساب: بأنصاف النجوم لو موجود، وإلا `r`.
+    public var stars: Double { rx > 0 ? rx : Double(r) }
     public var seen = false, q = false, upc = false, fav = false, rec = false
     public var tg: [String] = [], ls: [String] = []
     public var rc: [String: Int] = [:]
@@ -74,7 +78,7 @@ public struct WorkGroup: Identifiable, Sendable {
         if u.isEmpty { u = s0("u") }
         if n.isEmpty { n = s0("n") }
         if ds.isEmpty { ds = s0("ds") }
-        let rr = w["r"]?.int ?? 0; if rr > r { r = rr }
+        let rr = workRating(w); if rr > rx { rx = rr; r = Int(rr.rounded()) }
         let dd = w["du"]?.int ?? 0; if du == 0 && dd > 0 { du = dd }
         let aa = Int64(w["a"]?.number ?? 0); if aa > a { a = aa }
         if w["w"]?.isOn == true { seen = true; if s0("wd") > wd { wd = s0("wd") } }

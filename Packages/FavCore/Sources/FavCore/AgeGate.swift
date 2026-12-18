@@ -81,3 +81,23 @@ public func verifiedYoungAdult(_ birth: String, now: Date = Date()) -> Int? {
     guard !a.invalid, let age = a.age, age >= 18, age <= 21 else { return nil }
     return age
 }
+
+
+// MARK: العمر وقت التصوير (معارض التقييم والفترات)
+
+/// كانت بالغة (18+) في [date]؟ يحتاج تاريخ ميلاد كامل. التاريخ الناقص («2019» أو «2019-05») يُؤخذ بأسوأ حالة (أول يوم ممكن).
+/// بدون تاريخ: نقبل بس لو بداية مسيرتها المسجلة بعد ما صار عمرها 18 أكيد (سنة بدايتها ≥ سنة ميلادها + 19).
+public func adultAtCapture(birth: String, date: String, careerStart: Int? = nil) -> Bool {
+    guard matches(birth, #"^\d{4}-\d{2}-\d{2}"#), !minorRec(["birth": .string(birth)]) else { return false }
+    let by = Int(birth.prefix(4)) ?? 0, bmd = String(birth.dropFirst(5).prefix(5))   // "MM-DD"
+    let d = date.trimmingCharacters(in: .whitespaces)
+    if matches(d, #"^\d{4}"#) {
+        let y = Int(d.prefix(4)) ?? 0
+        let md: String = matches(d, #"^\d{4}-\d{2}-\d{2}"#) ? String(d.dropFirst(5).prefix(5)) : (matches(d, #"^\d{4}-\d{2}"#) ? String(d.dropFirst(5).prefix(2)) + "-01" : "01-01")
+        if y - by > 18 { return true }
+        if y - by < 18 { return false }
+        return md >= bmd   // نفس سنة الـ18: لازم يكون بعد عيد ميلادها
+    }
+    if let cs = careerStart, cs >= by + 19 { return true }
+    return false
+}

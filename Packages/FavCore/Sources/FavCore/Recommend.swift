@@ -324,7 +324,7 @@ public func buildTasteModel(_ i: TasteInputs) -> TasteModel {
     let allowed = Set(lib.map(\.id))
     let works = i.works.filter { g in !g.who.isEmpty && g.who.allSatisfy { allowed.contains($0.id) } }
     m.ratedMean = clampedMean(lib.map(\.rating).filter { $0 > 0 })
-    m.workMean = clampedMean(works.map { Double($0.r) }.filter { $0 > 0 })
+    m.workMean = clampedMean(works.map(\.stars).filter { $0 > 0 })
 
     // سجل المشغّل: كمّلت / تخطيت (لكل عمل ولكل ممثلة)
     var doneW: [String: Int] = [:], skipW: [String: Int] = [:], doneP: [String: Int] = [:], skipP: [String: Int] = [:]
@@ -349,7 +349,7 @@ public func buildTasteModel(_ i: TasteInputs) -> TasteModel {
     for g in works {
         for p in g.who { worksByP[p.id, default: []].append(g) }
         var s = 0.0
-        if g.r > 0 { s = (Double(g.r) - m.workMean) / 1.5 }
+        if g.stars > 0 { s = (g.stars - m.workMean) / 1.5 }
         else {
             if g.seen { s += 0.3 }
             if g.fav { s += 0.6 }
@@ -360,7 +360,7 @@ public func buildTasteModel(_ i: TasteInputs) -> TasteModel {
         if i.clipLiked.contains(g.key) { s += 0.4 }
         s = min(1, max(-1, s))
         let studio = g.s.trimmingCharacters(in: .whitespaces)
-        if !studio.isEmpty && g.r > 0 { studioR["st:" + norm(studio), default: []].append(Double(g.r)) }
+        if !studio.isEmpty && g.r > 0 { studioR["st:" + norm(studio), default: []].append(g.stars) }
         guard s != 0 else { continue }
         m.worksUsed += 1
         if !studio.isEmpty { add("st:" + norm(studio), s, studio) }
@@ -379,8 +379,8 @@ public func buildTasteModel(_ i: TasteInputs) -> TasteModel {
         if p.fav { s += p.rating > 0 ? 0.25 : 0.6 }
         switch p.tier.uppercased() { case "S": s += 0.3; case "A": s += 0.15; case "C": s -= 0.15; case "D": s -= 0.3; default: break }
         let mine = worksByP[p.id] ?? []
-        let rated = mine.map(\.r).filter { $0 > 0 }
-        if !rated.isEmpty { s += 0.3 * (Double(rated.reduce(0, +)) / Double(rated.count) - m.workMean) / 1.5 }
+        let rated = mine.map(\.stars).filter { $0 > 0 }
+        if !rated.isEmpty { s += 0.3 * (rated.reduce(0, +) / Double(rated.count) - m.workMean) / 1.5 }
         s += min(0.25, 0.05 * Double(mine.filter(\.seen).count))
         s += min(0.2, 0.05 * Double(doneP[p.id] ?? 0))
         s -= min(0.4, 0.1 * Double(skipP[p.id] ?? 0))

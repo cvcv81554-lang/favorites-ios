@@ -150,6 +150,11 @@ struct PhotoView: View {
 
     @MainActor func load(key: String, px: CGFloat) async {
         if key == loadedKey, img != nil { return }
+        // نفس العرض انعاد استخدامه لصورة ثانية (ممثلة ثانية): ما نخلي صورة القديمة ظاهرة لين تحمّل الجديدة أو تفشل
+        if img != nil, let cut = loadedKey.lastIndex(of: "#") {
+            let shown = String(loadedKey[..<cut])
+            if shown != ref && !rotation.contains(shown) { img = nil; loadedKey = ""; focus = nil }
+        }
         // ذاكرة فورية (بلا وميض)
         if let hit = ImageLoader.cached(ref, px: px, store: model.store) { img = hit; loadedKey = key; await detectFocus(hit); return }
         if ref.hasPrefix("https://"), let u = URL(string: ref), !(trusted || Self.isTrusted(u) || allowedRef == ref) { return }

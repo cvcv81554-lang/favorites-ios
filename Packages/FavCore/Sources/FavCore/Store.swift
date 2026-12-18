@@ -168,6 +168,13 @@ public final class Store: @unchecked Sendable {
     }
 
     /// تنفيذ خطة استيراد: نقطة استرجاع ⇒ الصور ملفات ⇒ حفظ على دفعات ⇒ القوائم والتفضيلات ⇒ تقرير تحقق.
+    /// بيانات التقييم العامة للنسخة الاحتياطية.
+    public func backupKV() -> [String: JSONValue] {
+        var out: [String: JSONValue] = [:]
+        for k in Backup.kvKeys { if let v = kv(k), !v.isNull { out[k] = v } }
+        return out
+    }
+
     public func apply(_ plan: Backup.Plan, progress: ((Int, Int) -> Void)? = nil) throws -> MigrationReport {
         let before = Set(loadAll().map(\.id))
         try makeRollbackPoint()
@@ -191,6 +198,9 @@ public final class Store: @unchecked Sendable {
         try setKV("wlists", .array(Backup.mergeLists(wlists, plan.file.wlists).map { .object($0) }))
         let prefs = (kv("prefs")?.object ?? [:]).compactMapValues { $0.string }
         try setKV("prefs", .object(Backup.mergePrefs(prefs, plan.file.prefs).mapValues { .string($0) }))
+        var cur: [String: JSONValue] = [:]
+        for k in Backup.kvKeys { if let v = kv(k) { cur[k] = v } }
+        for (k, v) in Backup.mergeKV(cur, plan.file.kv) { try setKV(k, v) }
         progress?(todo.count, todo.count)
         let after = Dictionary(loadAll().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return MigrationReport.verify(plan: plan, before: before, after: after)

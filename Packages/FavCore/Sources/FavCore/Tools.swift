@@ -33,7 +33,8 @@ public func meanOf(_ m: [String: Double]) -> Double { m.isEmpty ? 0 : m.values.r
 /// مع وجود الجسم التفصيلي يصبح criteria.body متوسطه، والتقييم العام = متوسط المعايير المعبأة مقرّبًا لـ 0.5.
 public func applyRatings(criteria c: [String: Double], body b: [String: Double]) -> (criteria: [String: Double], rating: Double) {
     var cc = c.filter { $0.value > 0 }
-    if !b.isEmpty { cc["body"] = round05(meanOf(b)) }
+    let bb = b.filter { $0.value > 0 }   // تفصيل رجع لصفر ما ينحسب (كان يدخل المتوسط كصفر)
+    if !bb.isEmpty { cc["body"] = round05(meanOf(bb)) }
     return (cc, cc.isEmpty ? 0 : round05(meanOf(cc)))
 }
 

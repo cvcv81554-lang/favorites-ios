@@ -73,14 +73,16 @@ extension Haptic {
     static func toggleQueue(_ m: AppModel, _ g: FavCore.WorkGroup) {
         work(m, g, g.q ? "أُزيل من «للمشاهدة»" : "أُضيف إلى «للمشاهدة»") { $0["q"] = g.q ? nil : .int(1) }
     }
-    static func rateWork(_ m: AppModel, _ g: FavCore.WorkGroup, _ v: Int?) {
-        work(m, g, v.map { "التقييم \($0) ★" } ?? "أُزيل التقييم") { $0["r"] = v.map { .int(Int64($0)) } }
+    static func rateWork(_ m: AppModel, _ g: FavCore.WorkGroup, _ v: Double?) {
+        work(m, g, v.map { "التقييم \($0.formatted()) ★" } ?? "أُزيل التقييم") { $0["r"] = v.flatMap(workRatingJSON) }
     }
     static func toggleFav(_ m: AppModel, _ p: Performer) {
         performer(m, p, p.fav ? "أُزيلت \(p.name) من المفضلة" : "أُضيفت \(p.name) للمفضلة", ["fav": .bool(!p.fav)])
     }
     static func rate(_ m: AppModel, _ p: Performer, _ v: Double) {
-        performer(m, p, v > 0 ? "\(p.name): \(v.formatted()) ★" : "أُزيل تقييم \(p.name)", ["rating": v > 0 ? .double(v) : .null])
+        guard m.applyRating(p, RatingChange(rating: v), source: .quick) != nil else { return }
+        Haptic.tap()
+        m.flash(v > 0 ? "\(p.name): \(v.formatted()) ★" : "أُزيل تقييم \(p.name)") { m.undoLastRating(p.id) }
     }
 }
 
@@ -147,7 +149,7 @@ struct WorkQuickMenu: View {
         Button { QuickEdit.toggleSeen(model, cur) } label: { Label(cur.seen ? "إلغاء المشاهدة" : "شاهدته اليوم", systemImage: cur.seen ? "eye.slash" : "checkmark.circle") }
         if !cur.seen { Button { QuickEdit.toggleQueue(model, cur) } label: { Label(cur.q ? "إزالة من «للمشاهدة»" : "أضف إلى «للمشاهدة»", systemImage: "bookmark") } }
         Menu {
-            ForEach([5, 4, 3, 2, 1], id: \.self) { v in Button(String(repeating: "★", count: v)) { QuickEdit.rateWork(model, cur, v) } }
+            ForEach([5, 4.5, 4, 3.5, 3, 2.5, 2, 1], id: \.self) { (v: Double) in Button("\(v.formatted()) ★") { QuickEdit.rateWork(model, cur, v) } }
             if cur.r > 0 { Button("بلا تقييم", role: .destructive) { QuickEdit.rateWork(model, cur, nil) } }
         } label: { Label("قيّم العمل", systemImage: "star") }
         Button { UIPasteboard.general.string = cur.t; model.flash("نُسخ العنوان") } label: { Label("انسخ العنوان", systemImage: "doc.on.doc") }
