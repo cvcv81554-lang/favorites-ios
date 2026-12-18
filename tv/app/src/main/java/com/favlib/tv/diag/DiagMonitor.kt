@@ -50,6 +50,8 @@ object DiagMonitor {
         if (list.isEmpty()) return
         val crashTimes = Diag.all().filter { it.kind == "crash" }.map { it.at }
         val newest = list.maxOf { it.timestamp }
+        // The WebView sandbox often exits just after the main process.
+        val newestApp = list.filter { it.processName == app.packageName }.maxOfOrNull { it.timestamp }
         // Only the most recent exit can be tied to the remembered screen.
         for (x in list.sortedBy { it.timestamp }) {
             if (x.timestamp <= seen) continue
@@ -57,12 +59,12 @@ object DiagMonitor {
             if (!k.record) continue
             if (x.reason == DiagRules.R_CRASH && DiagRules.nearAny(x.timestamp, crashTimes)) continue
             val trace = if (x.reason == DiagRules.R_ANR || x.reason == DiagRules.R_CRASH_NATIVE) readTrace(x) else ""
-            val screen = if (x.timestamp == newest) lastScreen else ""
+            val screen = if (x.timestamp == newestApp && x.processName == app.packageName) lastScreen else ""
             val detail = DiagRules.exitDetail(
                 x.reason, x.status, x.importance, x.pss, x.rss, x.description,
                 if (x.processName == app.packageName) "" else x.processName, screen, trace,
             )
-            val trail = if (x.timestamp == newest && x.processName == app.packageName) memTrailText(prefs) else ""
+            val trail = if (x.timestamp == newestApp && x.processName == app.packageName) memTrailText(prefs) else ""
             Diag.record(DiagEvent(at = x.timestamp, kind = k.kind, title = k.title, detail = if (trail.isEmpty()) detail else detail + "\n\n" + trail, screen = screen.ifEmpty { "—" }))
         }
         if (newest > seen) prefs.edit().putLong(KEY_EXIT_SEEN, newest).apply()
@@ -213,7 +215,7 @@ object DiagMonitor {
             Diag.record(DiagEvent(System.currentTimeMillis(), "memory", "الذاكرة وصلت ${rss / 1024} MB", memLine(withSystem = true), Diag.screen))
         }
         val now = SystemClock.uptimeMillis()
-        if (rss > RELIEF_RSS_KB && now - lastRelief > 120_000L) {
+        if (rss > RELIEF_RSS_KB && (lastRelief == 0L || now - lastRelief > 60_000L)) {
             lastRelief = now
             main.post {
                 runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }

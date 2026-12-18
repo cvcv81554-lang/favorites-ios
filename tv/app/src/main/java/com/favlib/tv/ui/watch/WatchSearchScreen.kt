@@ -115,23 +115,22 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     var siteRetry by remember { mutableStateOf(0) }
     var siteStart by remember { mutableStateOf(0L) }
     val health by com.favlib.tv.sites.Sites.health.collectAsState()
-    LaunchedEffect(submitted, siteRetry) {
+    val enabled by com.favlib.tv.sites.Sites.enabled.collectAsState()
+    var siteId by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(submitted, siteRetry, enabled, siteId, lib) {
         siteHits = null
         siteStart = System.currentTimeMillis()
-        if (submitted.isBlank()) return@LaunchedEffect
-        siteHits = searchSites(lib, submitted)
+        if (submitted.isBlank() || siteId in enabled) return@LaunchedEffect
+        searchSites(lib, submitted) { siteHits = it }
     }
     // «المواقع» → one chosen site: free text, page by page («المزيد»); "" = every site (the search above)
-    var siteId by rememberSaveable { mutableStateOf("") }
-    val siteDef = com.favlib.tv.sites.Sites.all.firstOrNull { it.id == siteId }
+    val siteOrder = remember(enabled) { com.favlib.tv.sites.Sites.all.filter { it.id in enabled } }
+    val siteDef = siteOrder.firstOrNull { it.id == siteId }
     val manualScope = rememberCoroutineScope()
     val manual = remember { ManualSiteSearch(manualScope) }
-    val siteOrder = remember {
-        val on = com.favlib.tv.sites.Sites.enabled.value
-        com.favlib.tv.sites.Sites.all.sortedBy { if (it.id in on) 0 else 1 }
-    }
-    LaunchedEffect(submitted, siteId) {
-        val d = com.favlib.tv.sites.Sites.all.firstOrNull { it.id == siteId }
+    LaunchedEffect(submitted, siteId, enabled, lib) {
+        val d = siteDef
+        if (d == null && siteId.isNotBlank()) siteId = ""
         if (d == null || submitted.isBlank()) manual.clear() else manual.start(d, submitted, lib)
     }
     // shown once a site failed on this search, and kept (a chip that vanished while focused left the remote with nothing)
@@ -240,6 +239,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             manual.hits.isEmpty() -> "ما لقيت شي في ${siteDef.name}"
             else -> "${manual.hits.size} من ${siteDef.name}" + if (manual.busy) " · أجيب المزيد…" else ""
         }
+        src == "sites" && enabled.isEmpty() -> "كل المواقع مقفّلة — فعّلها من المشاهدة ثم من المواقع ثم إدارة المواقع"
         src == "sites" -> when (val sh = siteHits) { null -> "أدوّر في المواقع…"; else -> if (sh.isEmpty()) "ما لقيت شي في المواقع — لازم يكون فيه اسم ممثلة من مكتبتك، أو اختر موقع تحت وابحث فيه بحرية" else "${sh.size} من المواقع" }
         !hasAddons -> "أضف إضافاتك من جوالك وزامن"
         searching -> "أدوّر في كل إضافاتك…"
@@ -414,7 +414,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
     private var job: kotlinx.coroutines.Job? = null
     private var gen = 0
 
-    private class Saved(val key: String, val hits: List<com.favlib.tv.watch.BrowseEntry>, val page: Int, val hasMore: Boolean, val note: String)
+    private class Saved(val version: Long, val key: String, val hits: List<com.favlib.tv.watch.BrowseEntry>, val page: Int, val hasMore: Boolean, val note: String)
 
     companion object {
         @Volatile private var last: Saved? = null
@@ -442,7 +442,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
         if (t.isEmpty()) return
         def = d; text = t; lib = library; matcher = null
         val saved = last
-        if (saved != null && saved.key == d.id + "|" + t) {
+        if (saved != null && saved.version == library.rev && saved.key == d.id + "|" + t) {
             hits = saved.hits; page = saved.page; hasMore = saved.hasMore; note = saved.note
             return
         }
@@ -471,7 +471,28 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                     return@launch
                 }
                 // parsing a result page is not light: off the main thread (the shared IO pool, no new threads)
-                val got = withContext(Dispatchers.IO) { com.favlib.tv.sites.Sites.searchLimited(d, text, page = pg) }
+                val got = withContext(Dispatchers.IO) {
+                    val named = com.favlib.tv.watch.performersNamedIn(text, library.performers, m).singleOrNull()
+                    val queries = named?.let { com.favlib.tv.ui.sites.safeSiteNames(it.name, it.aliases, library.performers) }
+                        ?.takeIf { names -> names.any { it.equals(text, ignoreCase = true) } } ?: listOf(text)
+                    val found = ArrayList<com.favlib.tv.sites.SiteHit>()
+                    val strict = named?.let { com.favlib.tv.ui.sites.SiteFeed.herMatcher(it.name, it.aliases) }
+                    val exactPerson = named != null && queries.any { it.equals(named.name, true) }
+                    for (query in queries) {
+                        if (d.id !in com.favlib.tv.sites.Sites.enabled.value) break
+                        if (query != text && !com.favlib.tv.watch.manualSiteAllowed(query, library.performers, matcher = m)) continue
+                        try {
+                            val rows = com.favlib.tv.sites.Sites.searchLimited(d, query, page = pg)
+                            found += if (exactPerson && strict != null) rows.filter { com.favlib.tv.ui.sites.SiteFeed.isHers(strict, it) } else rows
+                        }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            if (com.favlib.tv.sites.Sites.shortWhy(e) == "404" && query != queries.last()) continue
+                            if (found.isEmpty()) throw e else break
+                        }
+                    }
+                    found
+                }
                 val today = java.time.LocalDate.now()
                 val entries = withContext(Dispatchers.Default) {
                     got.asSequence()
@@ -507,7 +528,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
             } finally {
                 if (g == gen) {
                     busy = false
-                    last = Saved(d.id + "|" + text, hits, page, hasMore, note)
+                    if (!refused && !failed && page > 0) last = Saved(library.rev, d.id + "|" + text, hits, page, hasMore, note)
                 }
             }
         }
@@ -587,25 +608,27 @@ private fun searchLibrary(lib: com.favlib.tv.data.LibrarySnapshot, q: String): L
  * or no named performer, means no site search at all). Each result carries only the named performers it is about;
  * results whose cast names none of them are left out.
  */
-private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: String): List<com.favlib.tv.watch.BrowseEntry> {
+private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: String,
+    publish: (List<com.favlib.tv.watch.BrowseEntry>) -> Unit) {
     val today = java.time.LocalDate.now()
     val named = withContext(Dispatchers.Default) { com.favlib.tv.watch.performersNamedIn(q, lib.performers) }
     // same gate as every site search: a named performer of the library, all confirmed adults
-    if (named.isEmpty() || named.any { com.favlib.tv.watch.isMinorBirth(it.birth, today) }) return emptyList()
+    if (named.isEmpty() || named.any { com.favlib.tv.watch.isMinorBirth(it.birth, today) }) return publish(emptyList())
     val nq = com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(q))
-    val onlyName = named.size == 1 && com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(named.first().name)) == nq
-    // a cancellation (new search / screen left) is rethrown: runCatching turned it into «nothing found» on the next search
-    val hits = quietly {
-        kotlinx.coroutines.withTimeoutOrNull(25_000) {
-            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = if (onlyName) "" else q, performers = named.map { it.name }))
-        }
-    }.orEmpty()
-    return withContext(Dispatchers.Default) {
-        val m = com.favlib.tv.watch.PerformerMatcher(named, strictAliases = true)   // same rule as the site cards
+    val person = named.singleOrNull()
+    val onlyName = person != null && com.favlib.tv.ui.sites.siteNames(person.name, person.aliases).any {
+        com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(it)) == nq
+    }
+    val m = withContext(Dispatchers.Default) { com.favlib.tv.watch.PerformerMatcher(lib.performers, strictAliases = true) }
+    val blocked = withContext(Dispatchers.Default) { lib.performers.filter { com.favlib.tv.watch.isMinorBirth(it.birth, today) }.map { it.id }.toSet() }
+    suspend fun entries(hits: List<com.favlib.tv.sites.SiteHit>) = withContext(Dispatchers.Default) {
         hits.asSequence()
             .distinctBy { it.page }
             .mapNotNull { h ->
-                val who = com.favlib.tv.watch.siteHitPerformers(h.title, h.names, named, m, fallbackAll = false) ?: return@mapNotNull null   // only hits that really name her (owner: no works of others)
+                val ids = m.matchSite(h.title, h.names)
+                if (ids.any { it in blocked }) return@mapNotNull null
+                val who = ids.filter { id -> named.any { it.id == id } }
+                if (who.isEmpty()) return@mapNotNull null
                 com.favlib.tv.watch.BrowseEntry(
                     id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
                     sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), match = h.score, poster = h.thumb, page = h.page,
@@ -614,5 +637,14 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
             }
             .take(120)
             .toList()
+    }
+    if (onlyName && person != null) {
+        com.favlib.tv.ui.sites.SiteFeed.stream(person.name, wide = true, limit = Int.MAX_VALUE, aliases = person.aliases)
+            .collect { publish(entries(it)) }
+    } else {
+        val hits = quietly {
+            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = q, performers = named.map { it.name }))
+        }.orEmpty()
+        publish(entries(hits))
     }
 }
