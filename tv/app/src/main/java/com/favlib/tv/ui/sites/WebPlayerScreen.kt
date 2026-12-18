@@ -72,14 +72,20 @@ import com.favlib.tv.sites.Sites
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.theme.Fav
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
+import com.favlib.tv.vpn.AppVpn
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
 import org.json.JSONObject
 
 private enum class SiteMode { Resolving, Native, Failed, Web }
 
 /**
  * Plays a site video inside the app.
- * 1. The per-site extractor gets [Capture.QUICK_MS]; meanwhile the page loads in an invisible WebView ([HeadlessCapture])
- *    that records the link its own player loads (up to [Capture.TIMEOUT_MS], progress on screen, Back cancels).
+ * 1. The per-site extractor (the app's own fetch of the page) gets a [Capture.QUICK_MS] head start; only when it has no
+ *    link by then does the page load in an invisible WebView ([HeadlessCapture]) that records the link its own player
+ *    loads (both race; up to [Capture.TIMEOUT_MS] and more for slow pages, progress on screen, Back cancels).
+ *    A site the extractor can't reach at all fails at once with «محجوب — شغّل VPN التطبيق».
  * 2. The WebView is destroyed and the link plays in the app's player ([SiteVideoPlayer], the page's headers + cookies).
  * 3. A link that fails → the next captured link → the same work on the next site (up to [Capture.MAX_TRIES] results).
  * 4. Nothing works → a clear reason with «جرّب مرة ثانية» / «افتح صفحة الموقع»; the site's page only opens when picked.
@@ -130,7 +136,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
         if (idx + 1 < tries.size) {
             idx++
             Log.i("FavSites", "try next n=${idx + 1} host=${siteHost(tries[idx].first)} after=$f")
-            note = Capture.message(f) + " — أجرّب نتيجة ثانية (${idx + 1} من ${tries.size})"
+            note = Capture.message(f, AppVpn.state.value == AppVpn.State.On) + " — أجرّب نتيجة ثانية (${idx + 1} من ${tries.size})"
             skipQuick = false; queue = emptyList(); round++; mode = SiteMode.Resolving
         } else { fail = f; mode = SiteMode.Failed }
     }
@@ -179,39 +185,93 @@ private fun NoteChip(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** The invisible capture WebView behind a full-screen «أجهّز الفيديو…» cover with progress and a way out. */
+/**
+ * Finds the video link: the per-site extractor (the app's own fetch, no WebView) first; the invisible capture WebView
+ * only opens when the extractor hasn't answered in [Capture.QUICK_MS] (then both race), found nothing, or was refused.
+ * A site the extractor can't reach at all (DNS / connect / TLS / reset / sent off-site) fails at once as «محجوب» —
+ * the WebView would take the same route. Full-screen «أجهّز الفيديو…» cover with progress and a way out.
+ */
 @Composable
 private fun CaptureStage(
     page: String, title: String, step: String, note: String, quick: Boolean,
     onDone: (List<SiteMedia>, Boolean) -> Unit, onFail: (CaptureFail) -> Unit, onOpenPage: () -> Unit, onCancel: () -> Unit,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val cap = remember(page) { HeadlessCapture(ctx, page) }
-    DisposableEffect(cap) { onDispose { cap.destroy() } }
-    var progress by remember { mutableStateOf("أفتح الصفحة…") }
+    // created on demand (main thread, in the effect below), destroyed when this stage leaves
+    var cap by remember { mutableStateOf<HeadlessCapture?>(null) }
+    val holder = remember { arrayOfNulls<HeadlessCapture>(1) }
+    DisposableEffect(Unit) { onDispose { holder[0]?.destroy(); holder[0] = null } }
+    var progress by remember { mutableStateOf("أقرأ صفحة الفيديو…") }
     var secs by remember { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
     BackHandler { onCancel() }
-    LaunchedEffect(cap) {
-        coroutineScope {
-            val q = if (quick && Extract.supports(page)) async { withTimeoutOrNull(Capture.QUICK_MS) { Extract.resolve(page) } } else null
-            val c = async { cap.run() }
-            val ticker = launch { val t0 = System.currentTimeMillis(); while (true) { delay(500); progress = cap.progress; secs = ((System.currentTimeMillis() - t0) / 1000).toInt() } }
-            val qm = q?.await()
-            if (qm != null) {
-                Log.i("FavSites", "extractor ok host=${siteHost(page)}")
-                c.cancel(); ticker.cancel()
-                onDone(listOf(qm), true)
-                return@coroutineScope
+    LaunchedEffect(Unit) {
+        val t0 = System.currentTimeMillis()
+        val ticker = launch { while (true) { delay(500); cap?.let { progress = it.progress }; secs = ((System.currentTimeMillis() - t0) / 1000).toInt() } }
+        try {
+            coroutineScope {
+                val q = if (quick && Extract.supports(page)) async { Extract.quick(page) } else null
+                var qr: Extract.Quick? = null
+                if (q != null) {
+                    qr = withTimeoutOrNull(Capture.QUICK_MS) { q.await() }
+                    val m = qr?.media
+                    if (m != null) {
+                        Log.i("FavSites", "extractor ok host=${siteHost(page)} ms=${qr?.ms}")
+                        onDone(listOf(m), true); return@coroutineScope
+                    }
+                    if (qr?.net?.unreachable == true) {
+                        Capture.lastDiag = HeadlessCapture.quickDiag(page, qr!!)
+                        Log.i("FavSites", "capture skipped reason=unreachable ${Capture.lastDiag}")
+                        onFail(CaptureFail.BLOCKED); return@coroutineScope
+                    }
+                }
+                // WebView can fail to start (its package updating / missing): a reason, not a crash
+                val c = try { HeadlessCapture(ctx, page) } catch (e: Exception) {
+                    Log.w("FavSites", "capture webview failed cause=${e.javaClass.simpleName}")
+                    Capture.lastDiag = "host=${siteHost(page)} · vpn=${HeadlessCapture.vpnText()} · net=${qr?.diag ?: "-"} · webview=${e.javaClass.simpleName}"
+                    q?.cancel(); onFail(CaptureFail.NO_VIDEO); return@coroutineScope
+                }
+                holder[0] = c; cap = c
+                qr?.let { c.hint(it) }
+                val capJob = async {
+                    try { c.run() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                        Log.w("FavSites", "capture error cause=${e.javaClass.simpleName}")
+                        CaptureResult(emptyList(), CaptureFail.NO_VIDEO)
+                    }
+                }
+                if (q != null && qr == null) {
+                    // the extractor may still answer while the page loads: whichever gives a link first
+                    val first: Any = select { q.onAwait { it }; capJob.onAwait { it } }
+                    if (first is Extract.Quick) {
+                        val m = first.media
+                        if (m != null) {
+                            Log.i("FavSites", "extractor ok host=${siteHost(page)} ms=${first.ms} (raced)")
+                            capJob.cancel(); onDone(listOf(m), true); return@coroutineScope
+                        }
+                        c.hint(first)
+                    }
+                }
+                val r = capJob.await()
+                if (r.media.isNotEmpty()) { q?.cancel(); onDone(r.media, false); return@coroutineScope }
+                // the page gave nothing: a late extractor answer still counts
+                val late = q?.let { withTimeoutOrNull(3_000) { it.await() } }?.media
+                if (late != null) { onDone(listOf(late), true); return@coroutineScope }
+                q?.cancel()
+                onFail(r.fail ?: CaptureFail.NO_VIDEO)
             }
-            val r = c.await()
-            ticker.cancel()
-            if (r.media.isNotEmpty()) onDone(r.media, false) else onFail(r.fail ?: CaptureFail.NO_VIDEO)
-        }
+        } finally { ticker.cancel() }
     }
     LaunchedEffect(Unit) { delay(120); focus.tryFocus() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(modifier = Modifier.fillMaxSize(), factory = { cap.view })
+        // attached and full-size (so the page counts as visible and its player runs), always under the cover
+        cap?.let { c ->
+            key(c) {
+                AndroidView(modifier = Modifier.fillMaxSize(), factory = { _ ->
+                    (c.view.parent as? android.view.ViewGroup)?.removeView(c.view)
+                    c.view
+                })
+            }
+        }
         // opaque cover: the page is never seen or heard (its videos are muted)
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -231,22 +291,46 @@ private fun CaptureStage(
     }
 }
 
-/** Nothing played: the reason in plain words, and the choices (the site's page only when picked here). */
+/**
+ * Nothing played: the reason in plain words, and the choices (the site's page only when picked here).
+ * A blocked site: «شغّل VPN التطبيق» connects right here (when Android already allowed the VPN), and the moment the VPN
+ * is up — here or from the VPN screen — it tries again by itself.
+ */
 @Composable
 private fun FailedStage(nav: AppNav, page: String, fail: CaptureFail, tried: Int, onRetry: () -> Unit, onOpenPage: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val focus = remember { FocusRequester() }
+    val vpn by AppVpn.state.collectAsState()
+    val hasConf by AppVpn.hasConfig.collectAsState()
+    val vpnAtFail = remember { AppVpn.state.value }
+    val canConnect = remember(hasConf) { hasConf && runCatching { AppVpn.consentIntent(ctx) == null }.getOrDefault(false) }
+    val scope = rememberCoroutineScope()
+    val netFail = fail == CaptureFail.BLOCKED || fail == CaptureFail.AGE_WALL
     BackHandler { nav.back() }
     LaunchedEffect(Unit) { delay(120); focus.tryFocus() }
+    LaunchedEffect(vpn) {
+        if (netFail && vpn == AppVpn.State.On && vpnAtFail != AppVpn.State.On) { delay(1_200); onRetry() }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(Capture.message(fail), style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text(Capture.message(fail, vpn == AppVpn.State.On), style = MaterialTheme.typography.titleLarge, color = Color.White)
+            when {
+                netFail && vpn == AppVpn.State.Connecting -> Text("يتصل الـVPN… أول ما يتصل أعيد المحاولة لحالي",
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+                netFail && vpn == AppVpn.State.Error -> Text(AppVpn.message.value.ifBlank { "الـVPN ما اتصل" },
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+                fail == CaptureFail.BLOCKED && vpn != AppVpn.State.On && !hasConf -> Text("ما فيه إعدادات VPN في التلفزيون للحين — افتح «إعدادات الـVPN» وأرسلها من الجوال",
+                    style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.75f))
+            }
             if (Capture.lastDiag.isNotEmpty()) Text("تفاصيل (صوّرها وأرسلها): " + Capture.lastDiag, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
             Text(siteHost(page) + if (tried > 1) "  ·  جرّبت $tried نتايج من مواقع مختلفة" else "",
                 style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
             Spacer(Modifier.height(8.dp))
+            val offerConnect = fail == CaptureFail.BLOCKED && canConnect && vpn != AppVpn.State.On && vpn != AppVpn.State.Connecting
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FavButton("جرّب مرة ثانية", onRetry, Modifier.focusRequester(focus), primary = true)
-                if (fail == CaptureFail.BLOCKED) FavButton("إعدادات الـVPN", { nav.vpn() })
+                if (offerConnect) FavButton("شغّل VPN التطبيق", { scope.launch { AppVpn.connect(ctx) } }, Modifier.focusRequester(focus), primary = true)
+                FavButton("جرّب مرة ثانية", onRetry, if (offerConnect) Modifier else Modifier.focusRequester(focus), primary = !offerConnect)
+                if (netFail) FavButton("إعدادات الـVPN", { nav.vpn() })
                 FavButton("افتح صفحة الموقع", onOpenPage, icon = Icons.Filled.Language)
                 FavButton("رجوع", { nav.back() })
             }
@@ -268,6 +352,9 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
     var loading by remember { mutableStateOf(true) }
     var view by remember { mutableStateOf<WebView?>(null) }
     var resumed by remember { mutableStateOf(false) }
+    // the page's renderer died (memory): the WebView is dropped and opened again (twice at most) instead of killing the app
+    var generation by remember { mutableIntStateOf(0) }
+    var gone by remember { mutableStateOf(false) }
     // media requests the page made (from the WebView's network callback, any thread)
     val sniffed = remember { java.util.concurrent.CopyOnWriteArrayList<MediaCand>() }
     var direct by remember { mutableStateOf<SiteMedia?>(null) }
@@ -300,6 +387,7 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
         val s = status
         if (s.dur > 60 && s.t > 20) Sites.savePosition(page, if (s.t > s.dur - 45) 0.0 else s.t)
     }
+    LaunchedEffect(gone) { if (gone) savePos(); if (gone && generation < 2) { delay(1_500); resumed = false; generation++; gone = false } }
 
     fun onKey(e: KeyEvent): Boolean {
         if (browse) return pointerKey(e)  // D-pad moves the pointer, OK taps; Back is handled by BackHandler
@@ -332,6 +420,7 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
         var ticks = 0
         while (true) {
             delay(1_000)
+            if (view !== v || gone) break
             ticks++
             v.evaluateJavascript("window.__favState?__favState():'{}'") { raw ->
                 val s = VStatus.parse(raw)
@@ -361,11 +450,11 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
+        if (!gone) key(generation) { AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 TvWebView(ctx) { e -> onKey(e) }.also { w ->
-                    setup(w, page, sniffed) { loading = it }
+                    setup(w, page, sniffed, onGone = { view = null; gone = true }) { loading = it }
                     presetAgeCookies(page)
                     w.loadUrl(page)
                     w.requestFocus()
@@ -374,11 +463,19 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
             },
             onRelease = { w ->
                 savePos()
-                w.stopLoading()
-                w.loadUrl("about:blank")
-                w.destroy()
+                if (view === w) view = null
+                runCatching {
+                    // a WebView whose renderer is gone may only be destroyed
+                    if (!gone) { w.stopLoading(); w.loadUrl("about:blank") }
+                    w.webChromeClient = null
+                    w.webViewClient = WebViewClient()
+                    w.removeJavascriptInterface("FavHost")
+                    w.destroy()
+                }
             },
-        )
+        ) }
+        if (gone) Text(if (generation < 2) "الصفحة وقفت (ذاكرة التلفزيون) — أفتحها من جديد…" else "الصفحة وقفت أكثر من مرة — ارجع وجرّب نتيجة ثانية",
+            style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.align(Alignment.Center))
 
         val showOverlay = !browse && (System.currentTimeMillis() - overlayAt < 4_000 || !status.has || status.paused)
         if (showOverlay) {
@@ -462,9 +559,10 @@ private class TvWebView(ctx: Context, private val handler: (KeyEvent) -> Boolean
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun setup(w: WebView, page: String, sniffed: MutableList<MediaCand>, onLoading: (Boolean) -> Unit) {
+private fun setup(w: WebView, page: String, sniffed: MutableList<MediaCand>, onGone: () -> Unit, onLoading: (Boolean) -> Unit) {
     val home = baseDomain(Uri.parse(page).host ?: "")
     val brand = home.substringBefore('.')
+    allowed.clear()
     Sites.byHost(Uri.parse(page).host ?: "")?.domains?.let { allowed.addAll(it) }
     CookieManager.getInstance().setAcceptCookie(true)
     CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
@@ -515,6 +613,14 @@ private fun setup(w: WebView, page: String, sniffed: MutableList<MediaCand>, onL
         override fun onPageFinished(view: WebView, url: String?) {
             onLoading(false)
             view.evaluateJavascript(INJECT, null)
+        }
+
+        // The renderer died (killed for memory / crashed): unhandled, Android kills the whole app with it.
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            Log.w("FavSites", "web renderer gone host=${siteHost(page)} crash=${detail.didCrash()}")
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            onGone()
+            return true
         }
     }
 }

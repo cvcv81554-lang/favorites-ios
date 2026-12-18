@@ -4,10 +4,15 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
+import android.os.Looper
 import android.os.Message
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SafeBrowsingResponse
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -15,16 +20,23 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
+import com.favlib.tv.player.HeroPlayback
+import com.favlib.tv.sites.CapSignals
 import com.favlib.tv.sites.CapSrc
 import com.favlib.tv.sites.Capture
 import com.favlib.tv.sites.CaptureFail
 import com.favlib.tv.sites.Captured
 import com.favlib.tv.sites.Extract
+import com.favlib.tv.sites.NetFail
 import com.favlib.tv.sites.SiteMedia
 import com.favlib.tv.sites.Sites
+import com.favlib.tv.vpn.AppVpn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
@@ -35,26 +47,42 @@ import kotlin.coroutines.resume
 internal class CaptureResult(val media: List<SiteMedia>, val fail: CaptureFail?)
 
 /**
- * Loads a site page in a WebView nobody sees (it sits behind the «أجهّز الفيديو…» overlay), lets it pass the age gate,
- * mutes it, presses play, and records every media link it touches (network requests, the <video>'s source, player
- * config objects, the per-site parsers over the live HTML). [run] returns the best links for the app's own player;
- * the caller then calls [destroy] — the WebView never plays to the user.
+ * Loads a site page in a WebView nobody sees (it sits behind the «أجهّز الفيديو…» overlay, attached and full-size so the
+ * page counts as visible and its player starts), lets it pass the age gate, mutes it, presses play, and records every
+ * media link it touches (network requests, the <video>'s source, player config objects, the per-site parsers over the
+ * live HTML). [run] returns the best links for the app's own player; the caller then calls [destroy] — the WebView never
+ * plays to the user.
+ *
+ * One at a time (a new one destroys the previous: 2 GB TV), created and destroyed on the main thread only.
+ * Its traffic is this app's own (Android WebView loads in the app's process/UID; only the renderer is a separate
+ * sandboxed process without network), so the in-app VPN routes it like the app's OkHttp calls.
  * Logs one FavSites line per step, host only (no URLs, no cookies).
  */
 @SuppressLint("SetJavaScriptEnabled")
 internal class HeadlessCapture(ctx: Context, private val page: String) {
-    val view: WebView = WebView(ctx)
+    val view: WebView
     private val found = CopyOnWriteArrayList<Captured>()
     private val seq = AtomicInteger()
+    /** Sub-resource requests the page made (0 = its HTML never arrived). */
+    private val requests = AtomicInteger()
     private val home = Sites.baseDomain(Uri.parse(page).host ?: "")
     private val brand = home.substringBefore('.')
     private val allowed = HashSet<String>().apply { Sites.byHost(Uri.parse(page).host ?: "")?.domains?.let { addAll(it) } }
     @Volatile private var netFail: CaptureFail? = null
     @Volatile private var httpCode = 0
     @Volatile private var blockRedirect = false
+    @Volatile private var moved = ""            // the site's server sent the page to another domain (mirror / geo)
     @Volatile private var loadedAt = 0L
+    @Volatile private var committedAt = 0L      // the document arrived and started drawing
     @Volatile private var mainErr = 0          // WebView error code of the page itself (0 = none)
+    @Volatile private var mainErrDesc = ""
+    @Volatile private var sslErr = false
+    @Volatile private var safeBrowsing = false
+    @Volatile private var rendererGone = false
     @Volatile private var lastTitle = ""
+    @Volatile private var probe: NetFail? = null
+    @Volatile private var probeDiag = ""
+    @Volatile private var probeAt = 0L
     @Volatile var currentUrl: String = page
         private set
     private var destroyed = false
@@ -63,7 +91,21 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
     @Volatile var progress: String = "أفتح الصفحة…"
         private set
 
-    init { setup() }
+    init {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "HeadlessCapture on the main thread only" }
+        active?.destroy()
+        runCatching { HeroPlayback.releaseAll() }      // 2 GB TV: no home preview decoder next to a WebView
+        view = WebView(ctx)
+        active = this
+        setup()
+    }
+
+    /** What the app's own fetch of the page said (it runs next to the WebView); a dead route ends the wait early. */
+    fun hint(q: Extract.Quick) {
+        probe = q.net
+        probeDiag = q.diag + "/" + (q.ms / 100) / 10.0 + "s"
+        probeAt = System.currentTimeMillis()
+    }
 
     private fun add(c: Captured?) {
         if (c == null || found.size >= 120) return
@@ -110,14 +152,23 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
                 val d = Sites.baseDomain(host)
                 if (request.isRedirect && brand.length >= 4 && d.startsWith(brand)) return false
                 val ok = d == home || synchronized(allowed) { d in allowed }
-                if (!ok && request.isRedirect && Capture.looksLikeBlockHost(host)) blockRedirect = true
-                return !ok
+                if (ok) return false
+                if (request.isRedirect) {
+                    // the page's own server moved it (3xx): a filter page = blocked; another domain = a mirror / geo site.
+                    // (Ad jumps are script navigations, not server redirects — those stay blocked below.)
+                    if (Capture.looksLikeBlockHost(host)) { blockRedirect = true; return true }
+                    synchronized(allowed) { allowed.add(d) }
+                    moved = d
+                    return false
+                }
+                return true
             }
 
             // Noticed, never changed (any thread).
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val u = request.url?.toString() ?: return null
                 if (!u.startsWith("http") || request.isForMainFrame) return null
+                requests.incrementAndGet()
                 val h = request.requestHeaders ?: emptyMap()
                 fun hdr(n: String) = h.entries.firstOrNull { it.key.equals(n, true) }?.value.orEmpty()
                 add(Capture.candidate(u, CapSrc.NET, seq.incrementAndGet(), referer = hdr("Referer"),
@@ -127,7 +178,12 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { if (url != null) currentUrl = url }
 
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                if (committedAt == 0L && url != null && url.startsWith("http")) committedAt = System.currentTimeMillis()
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
+                if (destroyed) return
                 if (url != null && url.startsWith("http")) currentUrl = url
                 loadedAt = System.currentTimeMillis()
                 view.evaluateJavascript(CAPTURE_JS, null)
@@ -136,15 +192,33 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
                 mainErr = error.errorCode
-                netFail = when (error.errorCode) {
-                    ERROR_HOST_LOOKUP, ERROR_CONNECT, ERROR_TIMEOUT, ERROR_FAILED_SSL_HANDSHAKE, ERROR_IO, ERROR_PROXY_AUTHENTICATION,
-                    ERROR_REDIRECT_LOOP -> CaptureFail.BLOCKED
-                    else -> CaptureFail.NO_VIDEO
-                }
+                mainErrDesc = error.description?.toString().orEmpty().removePrefix("net::").take(40)
+                netFail = Capture.mainError(error.errorCode, mainErrDesc)
+            }
+
+            // A certificate that doesn't match (a filter's server answering for the site) used to fail silently.
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                handler.cancel()
+                val h = runCatching { Uri.parse(error.url).host }.getOrNull().orEmpty()
+                if (Sites.baseDomain(h) == home || h == runCatching { Uri.parse(currentUrl).host }.getOrNull()) sslErr = true
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                 if (request.isForMainFrame) httpCode = errorResponse.statusCode
+            }
+
+            @RequiresApi(27)
+            override fun onSafeBrowsingHit(view: WebView, request: WebResourceRequest, threatType: Int, callback: SafeBrowsingResponse) {
+                if (request.isForMainFrame) safeBrowsing = true
+                callback.backToSafety(false)
+            }
+
+            // The renderer died (killed for memory on a 2 GB TV, or crashed). Not handling this kills the whole app.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                rendererGone = true
+                Log.w(TAG, "capture renderer gone host=${siteHost(page)} crash=${detail.didCrash()}")
+                destroy()
+                return true
             }
         }
     }
@@ -153,7 +227,9 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
         suspendCancellableCoroutine { k -> view.evaluateJavascript(code) { r -> if (k.isActive) k.resume(r) } }
     }
 
-    /** Main thread. Up to [Capture.TIMEOUT_MS]; cancel the coroutine to stop (Back). */
+    private fun committed() = committedAt > 0L || requests.get() > 0
+
+    /** Main thread. Up to [Capture.TIMEOUT_MS] (longer for a slow page); cancel the coroutine to stop (Back). */
     suspend fun run(): CaptureResult {
         val host = siteHost(page)
         Log.i(TAG, "capture start host=$host")
@@ -165,15 +241,32 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
         var pageFail: CaptureFail? = null
         var tick = 0
         var tapped = 0
-        // a slow network may take long just to deliver the page: wait up to 40 s for it, then the normal window
-        while (System.currentTimeMillis() - t0 < Capture.TIMEOUT_MS ||
-            (loadedAt == 0L && netFail == null && System.currentTimeMillis() - t0 < 40_000L) ||
-            (loadedAt > 0L && found.isEmpty() && System.currentTimeMillis() - loadedAt < 12_000L && System.currentTimeMillis() - t0 < 45_000L)) {
+        while (!destroyed) {
             delay(600)
+            if (destroyed) break
             tick++
             val now = System.currentTimeMillis()
-            if (netFail == CaptureFail.BLOCKED && found.isEmpty()) break
-            if (loadedAt > 0) progress = if (found.isEmpty()) "أدوّر على الفيديو في الصفحة…" else "لقيت الفيديو — أجهّزه…"
+            val el = now - t0
+            // how long to keep going: the normal window; a slow page gets up to 40 s to arrive, a loaded one 12 s to show a video
+            val keep = el < Capture.TIMEOUT_MS ||
+                (loadedAt == 0L && netFail == null && el < 40_000L) ||
+                (loadedAt > 0L && found.isEmpty() && now - loadedAt < 12_000L && el < 45_000L)
+            if (!keep) break
+            if (found.isEmpty()) {
+                if (netFail == CaptureFail.BLOCKED || blockRedirect) break
+                if (sslErr && !committed() && el > 2_000) break
+                // the page's HTML never came: the network drops it (filters often do this silently)
+                if (!committed() && el > Capture.NO_ANSWER_MS) break
+                // the app's own fetch already failed to reach the site the same way
+                val p = probe
+                if (p != null && !committed() && (p.unreachable && now - probeAt > 2_500 || p == NetFail.TIMEOUT && el > 14_000)) break
+            }
+            progress = when {
+                loadedAt == 0L && !committed() && el > 8_000 -> "الموقع ما رد للحين…"
+                loadedAt == 0L -> "أفتح الصفحة…"
+                found.isEmpty() -> "أدوّر على الفيديو في الصفحة…"
+                else -> "لقيت الفيديو — أجهّزه…"
+            }
             // keep the page muted and pressing play; read its videos and page text
             val raw = js(CAPTURE_JS + ";window.__favCapTick&&__favCapTick($tick,${found.isNotEmpty()});window.__favCapState?__favCapState():'{}'")
             val st = parseState(raw)
@@ -184,33 +277,35 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
                 lastTitle = st.title
                 pageFail = Capture.classifyPage(st.title, st.text)
                 // Cloudflare often solves itself in a few seconds; a block page doesn't
-                if (pageFail == CaptureFail.BLOCKED && found.isEmpty() && now - t0 > 4_000) break
-                if (pageFail == CaptureFail.CHALLENGE && found.isEmpty() && now - t0 > 12_000) break
+                if (pageFail == CaptureFail.BLOCKED && found.isEmpty() && el > 4_000) break
+                if (pageFail == CaptureFail.CHALLENGE && found.isEmpty() && el > 12_000) break
+                if (pageFail == CaptureFail.AGE_WALL && found.isEmpty() && el > 15_000) break
             }
             // the live page through the per-site parsers (it passed the age gate / challenge, with its cookies)
-            if (loadedAt > 0 && pageFail == null && (htmlReads == 0 && now - loadedAt > 1_200 || htmlReads == 1 && found.isEmpty() && now - t0 > 9_000)) {
+            if (loadedAt > 0 && pageFail == null && (htmlReads == 0 && now - loadedAt > 1_200 || htmlReads == 1 && found.isEmpty() && el > 9_000)) {
                 htmlReads++
                 readHtml()
             }
             // nothing plays yet: a real tap in the player area (players that only start on a user gesture)
-            if (found.isEmpty() && loadedAt > 0 && (tick == 9 || tick == 16) && tapped < 2 && view.width > 0) {
+            if (!destroyed && found.isEmpty() && loadedAt > 0 && (tick == 9 || tick == 16) && tapped < 2 && view.width > 0) {
                 tapped++
                 tap(view, view.width / 2f, view.height * 0.4f)
             }
             if (found.isNotEmpty() && firstGood == 0L) firstGood = now
-            if (found.isNotEmpty() && Capture.ready(found, now - firstGood, now - t0)) break
+            if (found.isNotEmpty() && Capture.ready(found, now - firstGood, el)) break
         }
         val ranked = Capture.rank(found.toList()).take(4)
         if (ranked.isEmpty()) {
-            val f = when {
-                netFail == CaptureFail.BLOCKED || blockRedirect -> CaptureFail.BLOCKED
-                pageFail != null -> pageFail
-                httpCode == 403 || httpCode == 451 -> CaptureFail.BLOCKED
-                httpCode == 429 || httpCode == 503 -> CaptureFail.CHALLENGE
-                else -> CaptureFail.NO_VIDEO
-            }
+            val f = if (rendererGone) CaptureFail.NO_VIDEO else Capture.verdict(CapSignals(
+                mainErr = mainErr, mainErrDesc = mainErrDesc, ssl = sslErr, blockRedirect = blockRedirect, httpCode = httpCode,
+                pageFail = pageFail, committed = committed(), requests = requests.get(), probe = probe, safeBrowsing = safeBrowsing))
             val secs = (System.currentTimeMillis() - t0) / 1000
-            val diag = "host=$host · loaded=${loadedAt > 0} · err=$mainErr · http=$httpCode · requests=${seq.get()} · candidates=${found.size} · ${secs}s · page=${runCatching { android.net.Uri.parse(currentUrl).host }.getOrNull().orEmpty()} · title=${lastTitle.take(40)}"
+            val diag = "host=$host · vpn=${vpnText()} · net=${probeDiag.ifEmpty { "-" }} · loaded=${loadedAt > 0} · commit=${committed()} · " +
+                "err=$mainErr${if (mainErrDesc.isNotEmpty()) "($mainErrDesc)" else ""}" +
+                (if (sslErr) " · ssl=bad" else "") + (if (safeBrowsing) " · safebrowsing" else "") +
+                (if (rendererGone) " · renderer=gone" else "") + (if (moved.isNotEmpty()) " · moved=$moved" else "") +
+                " · http=$httpCode · requests=${requests.get()} · candidates=${found.size} · ${secs}s · " +
+                "page=${runCatching { Uri.parse(currentUrl).host }.getOrNull().orEmpty()} · title=${lastTitle.take(40)}"
             Capture.lastDiag = diag
             Log.i(TAG, "capture fail reason=$f $diag")
             return CaptureResult(emptyList(), f)
@@ -227,29 +322,39 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
     }
 
     private suspend fun readHtml() {
-        val raw = js("(function(){try{var h=document.documentElement.outerHTML;return h.length>2500000?h.slice(0,2500000):h;}catch(e){return ''}})()")
+        val raw = js("(function(){try{var h=document.documentElement.outerHTML;return h.length>1500000?h.slice(0,1500000):h;}catch(e){return ''}})()")
             ?: return
-        val html = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
-        if (html.length < 200) return
         val url = currentUrl
         val def = Sites.byHost(Uri.parse(url).host ?: "") ?: Sites.byHost(Uri.parse(page).host ?: "")
-        val cands = try { Extract.candidates(def, url, html) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        // decoding + the parsers' regexes over ~1 MB: off the main thread (the overlay and the remote stay smooth)
+        val cands = withContext(Dispatchers.Default) {
+            val html = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
+            if (html.length < 200) return@withContext emptyList()
+            try { Extract.candidates(def, url, html) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        }
+        if (destroyed) return
         for (c in cands) add(Capture.candidate(Extract.absolute(c.url, url), CapSrc.HTML, seq.incrementAndGet(),
             label = if (c.quality > 0) "${c.quality}p" else "")?.let { if (c.hls && it.kind == com.favlib.tv.sites.CapKind.FILE) it.copy(kind = com.favlib.tv.sites.CapKind.HLS) else it })
         Log.i(TAG, "capture html host=${siteHost(url)} cands=${cands.size}")
     }
 
-    /** Stops and frees the WebView (before the native player starts: one decoder at a time on a 2 GB TV). */
+    /** Stops and frees the WebView (before the native player starts: one decoder at a time on a 2 GB TV). Main thread. */
     fun destroy() {
         if (destroyed) return
         destroyed = true
+        if (active === this) active = null
         runCatching {
             view.stopLoading()
-            view.loadUrl("about:blank")
-            (view.parent as? ViewGroup)?.removeView(view)
+            view.webChromeClient = null
+            view.webViewClient = WebViewClient()
             view.removeJavascriptInterface("FavCap")
+            (view.parent as? ViewGroup)?.removeView(view)
+            if (!rendererGone) view.loadUrl("about:blank")
+            view.onPause()
+            view.removeAllViews()
             view.destroy()
         }
+        found.clear()
     }
 
     private class VState(val src: String, val dur: Double)
@@ -267,7 +372,17 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
         PState(o.optString("title", ""), o.optString("text", ""), vids)
     }.getOrNull()
 
-    private companion object { const val TAG = "FavSites" }
+    companion object {
+        private const val TAG = "FavSites"
+        /** The one capture WebView alive (main thread only). */
+        private var active: HeadlessCapture? = null
+
+        fun vpnText() = when (AppVpn.state.value) { AppVpn.State.On -> "on"; AppVpn.State.Connecting -> "connecting"; else -> "off" }
+
+        /** Diag line when the app's own fetch already showed the site can't be reached (no WebView was opened). */
+        fun quickDiag(page: String, q: Extract.Quick) =
+            "host=${siteHost(page)} · vpn=${vpnText()} · net=${q.diag}/${(q.ms / 100) / 10.0}s · webview=no"
+    }
 }
 
 /**

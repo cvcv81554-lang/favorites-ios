@@ -27,14 +27,44 @@ data class Captured(
     val seq: Int = 0,
 )
 
-/** Why a page gave no video. */
-enum class CaptureFail { BLOCKED, CHALLENGE, NO_VIDEO, PLAYER }
+/** Why a page gave no video. AGE_WALL = an ID / age-verification wall (the VPN server's country has such a law). */
+enum class CaptureFail { BLOCKED, CHALLENGE, NO_VIDEO, PLAYER, AGE_WALL }
+
+/** How the app's own HTTP fetch of the page went (the quick extractor), before/while the WebView loads it. */
+enum class NetFail {
+    DNS, CONNECT, TLS, RESET, TIMEOUT, HTTP_BLOCK, CHALLENGE, OFF_SITE, OTHER;
+
+    /** The site can't be reached on this network at all (the WebView would fail the same way: same app, same route). */
+    val unreachable: Boolean get() = this == DNS || this == CONNECT || this == TLS || this == RESET || this == OFF_SITE
+}
+
+/**
+ * What the capture WebView saw of the page itself, for [Capture.verdict]. requests = sub-resources the page asked for
+ * (0 = its HTML never arrived), committed = the document arrived and started drawing.
+ */
+data class CapSignals(
+    val mainErr: Int = 0,
+    val mainErrDesc: String = "",
+    val ssl: Boolean = false,
+    val blockRedirect: Boolean = false,
+    val httpCode: Int = 0,
+    val pageFail: CaptureFail? = null,
+    val committed: Boolean = false,
+    val requests: Int = 0,
+    val probe: NetFail? = null,
+    val safeBrowsing: Boolean = false,
+)
 
 object Capture {
     /** Whole capture (load + age gate + play click + settle). */
     const val TIMEOUT_MS = 20_000L
-    /** The per-site extractor is only used when it answers this fast. */
-    const val QUICK_MS = 3_000L
+    /**
+     * Head start of the per-site extractor (the app's own fetch of the page, no WebView): the capture WebView only opens
+     * when the extractor hasn't answered by then (both then race), found nothing, or was refused (challenge / HTTP block).
+     */
+    const val QUICK_MS = 4_500L
+    /** A page whose HTML hasn't arrived by now (no sub-resource requested) counts as dropped by the network. */
+    const val NO_ANSWER_MS = 20_000L
     /** After a good link turns up, wait this long for a better variant (master playlist, 1080p). */
     const val SETTLE_MS = 1_800L
     /** Results tried in a row when one fails (the one picked + 2 more). */
@@ -43,11 +73,60 @@ object Capture {
     /** Short technical summary of the last failed capture (hosts and counts only) — shown small on the failure screen. */
     @Volatile var lastDiag: String = ""
 
-    fun message(f: CaptureFail): String = when (f) {
-        CaptureFail.BLOCKED -> "محجوب على شبكتك — شغّل الـ VPN وجرّب مرة ثانية"
+    /** The reason in the owner's words; [vpnOn] changes the advice for a site that can't be reached. */
+    fun message(f: CaptureFail, vpnOn: Boolean = false): String = when (f) {
+        CaptureFail.BLOCKED -> if (vpnOn) "الموقع ما فتح حتى مع الـVPN — جرّب سيرفر VPN ثاني أو بعدين"
+            else "الموقع محجوب على شبكتك — شغّل VPN التطبيق وأعيد المحاولة"
         CaptureFail.CHALLENGE -> "الموقع طلب تحقق — افتح صفحة الموقع وكمّل التحقق"
         CaptureFail.NO_VIDEO -> "ما لقيت فيديو في الصفحة"
         CaptureFail.PLAYER -> "الفيديو ما اشتغل بمشغّل التطبيق"
+        CaptureFail.AGE_WALL -> "الموقع يطلب توثيق العمر بالهوية في بلد سيرفر الـVPN — غيّر السيرفر لبلد ثاني"
+    }
+
+    // ── why the page itself failed (WebView callbacks / the app's fetch → a reason) ──
+
+    /** android.webkit.WebViewClient.ERROR_* values (kept as numbers so this stays pure). */
+    private val networkErrors = setOf(-2, -5, -6, -7, -8, -9, -11)   // host lookup, proxy, connect, io, timeout, redirect loop, ssl
+    private val netDescs = listOf("err_connection", "err_name", "err_address", "err_ssl", "err_cert", "err_empty_response",
+        "err_timed_out", "err_network", "err_internet", "err_http2", "err_quic", "err_tunnel", "err_proxy", "err_socket",
+        "err_bad_ssl", "err_dns")
+
+    /** A main-frame WebView error → the reason (network trouble = the site is blocked/unreachable on this route). */
+    fun mainError(code: Int, desc: String): CaptureFail {
+        if (code in networkErrors) return CaptureFail.BLOCKED
+        val d = desc.lowercase()
+        return if (netDescs.any { d.contains(it) }) CaptureFail.BLOCKED else CaptureFail.NO_VIDEO
+    }
+
+    /** Exception of the app's own fetch → what it says about the route to the site (pure: java exceptions only). */
+    fun netFail(e: Throwable): NetFail {
+        val m = (e.message ?: "").lowercase()
+        return when (e) {
+            is SiteBlocked -> if (m.contains("challenge")) NetFail.CHALLENGE else NetFail.HTTP_BLOCK
+            is java.net.UnknownHostException -> NetFail.DNS
+            is java.net.ConnectException, is java.net.NoRouteToHostException, is java.net.PortUnreachableException -> NetFail.CONNECT
+            is javax.net.ssl.SSLException -> NetFail.TLS
+            is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> NetFail.TIMEOUT
+            is java.net.SocketException -> if (m.contains("reset") || m.contains("abort") || m.contains("broken pipe")) NetFail.RESET else NetFail.OTHER
+            else -> if (m.contains("connection reset") || m.contains("unexpected end of stream")) NetFail.RESET else NetFail.OTHER
+        }
+    }
+
+    /** Nothing was captured: the most likely reason, from what the WebView (and the app's own fetch) saw. */
+    fun verdict(s: CapSignals): CaptureFail = when {
+        s.blockRedirect -> CaptureFail.BLOCKED
+        s.pageFail != null -> s.pageFail
+        s.mainErr != 0 && mainError(s.mainErr, s.mainErrDesc) == CaptureFail.BLOCKED -> CaptureFail.BLOCKED
+        s.ssl && !s.committed -> CaptureFail.BLOCKED
+        s.httpCode == 403 || s.httpCode == 451 -> CaptureFail.BLOCKED
+        s.httpCode == 429 || s.httpCode == 503 -> CaptureFail.CHALLENGE
+        s.probe == NetFail.CHALLENGE && s.requests < 5 -> CaptureFail.CHALLENGE
+        s.probe == NetFail.HTTP_BLOCK && s.requests < 5 -> CaptureFail.BLOCKED
+        s.safeBrowsing -> CaptureFail.NO_VIDEO
+        // the page's HTML never arrived (no sub-resource at all): silent drop / reset by the network, or the fetch failed too
+        !s.committed && s.requests == 0 -> CaptureFail.BLOCKED
+        s.probe?.unreachable == true && s.requests == 0 -> CaptureFail.BLOCKED
+        else -> CaptureFail.NO_VIDEO
     }
 
     // ── what a link is ───────────────────────────────────────────────────────────
@@ -83,8 +162,8 @@ object Capture {
         return when {
             path.endsWith(".m3u8") || path.contains(".m3u8/") || q.contains("format=m3u8") -> CapKind.HLS
             path.endsWith(".mpd") -> CapKind.DASH
-            Regex("""\.(mp4|m4v|webm|mov)(/|$)""").containsMatchIn(path) || path.contains("/get_file/") -> CapKind.FILE
-            path.matches(Regex(""".*\.(ts|m4s|aac|m4a|vtt|srt|js|css|json|jpe?g|png|gif|webp|svg|woff2?|ico|html?)$""")) -> null
+            fileExt.containsMatchIn(path) || path.contains("/get_file/") -> CapKind.FILE
+            notMedia.matches(path) -> null
             accept.startsWith("video/") -> CapKind.FILE
             range && !path.endsWith("/") -> CapKind.FILE
             else -> null
@@ -92,14 +171,20 @@ object Capture {
     }
 
     private val heights = setOf(144, 240, 360, 480, 540, 576, 720, 1080, 1440, 2160)
+    // compiled once: these run for every request the capture WebView makes
+    private val fileExt = Regex("""\.(mp4|m4v|webm|mov)(/|$)""")
+    private val notMedia = Regex(""".*\.(ts|m4s|aac|m4a|vtt|srt|js|css|json|jpe?g|png|gif|webp|svg|woff2?|ico|html?)$""")
+    private val hP = Regex("""(?i)(\d{3,4})p""")
+    private val h4k = Regex("""(?i)\b4k\b""")
+    private val hNum = Regex("""(?i)(?:^|[/_\-.=x]|hd)(\d{3,4})(?=[/_\-.]|$)""")
 
     /** Height in the link ("720p", "_1080.mp4", "/480/", "hd720"), 0 = unknown. */
     fun height(u: String, label: String = ""): Int {
         for (s in listOf(label, u.substringBefore('?'))) {
             if (s.isEmpty()) continue
-            Regex("""(?i)(\d{3,4})p""").findAll(s).map { it.groupValues[1].toInt() }.firstOrNull { it in heights }?.let { return it }
-            if (Regex("""(?i)\b4k\b""").containsMatchIn(s)) return 2160
-            Regex("""(?i)(?:^|[/_\-.=x]|hd)(\d{3,4})(?=[/_\-.]|$)""").findAll(s).map { it.groupValues[1].toInt() }
+            hP.findAll(s).map { it.groupValues[1].toInt() }.firstOrNull { it in heights }?.let { return it }
+            if (h4k.containsMatchIn(s)) return 2160
+            hNum.findAll(s).map { it.groupValues[1].toInt() }
                 .lastOrNull { it in heights }?.let { return it }
         }
         return 0
@@ -173,6 +258,10 @@ object Capture {
                 "checking your browser", "attention required", "ddos-guard").any { t.contains(it) }) return CaptureFail.CHALLENGE
         if (listOf("محجوب", "تم حجب", "غير متاح في بلدك", "الموقع المطلوب غير متاح", "access denied", "not available in your country",
                 "blocked in your country", "unavailable in your region", "legal reasons").any { t.contains(it) }) return CaptureFail.BLOCKED
+        // ID / age-verification laws (UK, France, some US states …) where the VPN server is: no video without an ID check
+        if (listOf("verify your age with", "age verification is required", "government-issued", "government issued id",
+                "facial age estimation", "yoti", "verifymy", "allpasstrust", "go.cam", "not available in your state",
+                "your state has", "age assurance").any { t.contains(it) }) return CaptureFail.AGE_WALL
         return null
     }
 

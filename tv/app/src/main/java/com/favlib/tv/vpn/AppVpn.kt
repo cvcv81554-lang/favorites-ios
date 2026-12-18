@@ -84,14 +84,24 @@ object AppVpn {
             }.onFailure { e ->
                 _state.value = State.Error
                 _message.value = "ما قدر يتصل (${e.javaClass.simpleName}) — تأكد من الملف أو جرّب سيرفر ثاني"
-            }.onSuccess { _state.value = State.On }
+            }.onSuccess { _state.value = State.On; freshConnections() }
         }
+    }
+
+    /**
+     * Sockets opened before the tunnel came up (or went down) stay on the old route: the app's pooled HTTP connections
+     * are dropped so the next request goes through the VPN (or the normal network). The WebView makes new connections
+     * per page load; a capture started after this uses the new route.
+     */
+    private fun freshConnections() {
+        runCatching { com.favlib.tv.watch.AddonClient.http.connectionPool.evictAll() }
     }
 
     suspend fun disconnect() = withContext(Dispatchers.IO) {
         lock.withLock {
             runCatching { backend?.setState(tunnel, Tunnel.State.DOWN, null) }
             _state.value = State.Off
+            freshConnections()
         }
     }
 
