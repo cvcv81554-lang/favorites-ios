@@ -414,7 +414,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
     private var job: kotlinx.coroutines.Job? = null
     private var gen = 0
 
-    private class Saved(val version: Long, val key: String, val hits: List<com.favlib.tv.watch.BrowseEntry>, val page: Int, val hasMore: Boolean, val note: String)
+    private class Saved(val full: Boolean, val version: Long, val key: String, val hits: List<com.favlib.tv.watch.BrowseEntry>, val page: Int, val hasMore: Boolean, val note: String)
 
     companion object {
         @Volatile private var last: Saved? = null
@@ -442,7 +442,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
         if (t.isEmpty()) return
         def = d; text = t; lib = library; matcher = null
         val saved = last
-        if (saved != null && saved.version == library.rev && saved.key == d.id + "|" + t) {
+        if (saved != null && saved.full == com.favlib.tv.sites.SourceChoice.full.value && saved.version == library.rev && saved.key == d.id + "|" + t) {
             hits = saved.hits; page = saved.page; hasMore = saved.hasMore; note = saved.note
             return
         }
@@ -495,14 +495,18 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                 }
                 val today = java.time.LocalDate.now()
                 val entries = withContext(Dispatchers.Default) {
-                    got.asSequence()
+                    val valid = got.filter {
+                        com.favlib.tv.watch.manualHitPerformers(it.title, it.names, library.performers, m, today) != null &&
+                            !com.favlib.tv.sites.Match.isExcluded(it.title)
+                    }
+                    com.favlib.tv.sites.SourceChoice.group(valid).also { com.favlib.tv.sites.SitePlay.note(it) }.asSequence()
                         .filterNot { com.favlib.tv.sites.Match.isExcluded(it.title) }   // house rule: no Japanese content
                         .distinctBy { it.page }
                         .mapNotNull { h ->
                             val who = com.favlib.tv.watch.manualHitPerformers(h.title, h.names, library.performers, m, today) ?: return@mapNotNull null
                             com.favlib.tv.watch.BrowseEntry(
                                 id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
-                                sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), poster = h.thumb, page = h.page, siteName = h.site.name,
+                                sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), poster = h.thumb, page = h.page, siteName = h.site.name, siteHit = h, quality = com.favlib.tv.sites.SourceChoice.pixels(h.title),
                             )
                         }.toList()
                 }
@@ -528,7 +532,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
             } finally {
                 if (g == gen) {
                     busy = false
-                    if (!refused && !failed && page > 0) last = Saved(library.rev, d.id + "|" + text, hits, page, hasMore, note)
+                    if (!refused && !failed && page > 0) last = Saved(com.favlib.tv.sites.SourceChoice.full.value, library.rev, d.id + "|" + text, hits, page, hasMore, note)
                 }
             }
         }
@@ -632,7 +636,7 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
                 com.favlib.tv.watch.BrowseEntry(
                     id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
                     sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), match = h.score, poster = h.thumb, page = h.page,
-                    siteName = h.site.name,
+                    siteName = h.site.name, siteHit = h, quality = com.favlib.tv.sites.SourceChoice.pixels(h.title),
                 )
             }
             .take(120)

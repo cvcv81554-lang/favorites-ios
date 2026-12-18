@@ -4,6 +4,7 @@ import android.util.Log
 import com.favlib.tv.data.Performer
 import com.favlib.tv.sites.SiteDef
 import com.favlib.tv.sites.SitePlay
+import com.favlib.tv.sites.SourceChoice
 import com.favlib.tv.sites.SiteState
 import com.favlib.tv.watch.PerformerMatcher
 import com.favlib.tv.watch.normTitle
@@ -86,7 +87,9 @@ object SiteFeed {
 
     /** Everything cached for one performer (her name + aliases), saved as one small file. */
     private class Perf(val key: String) {
-        val slices = HashMap<String, Slice>()
+        val slices = object : LinkedHashMap<String, Slice>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Slice>?) = size > 180
+        }
         @Volatile var dirty = false
         @Synchronized fun get(k: String, now: Long): Slice? = slices[k]?.takeIf { now - it.at < TTL }
         @Synchronized fun put(k: String, v: Slice) { slices[k] = v; dirty = true }
@@ -96,12 +99,12 @@ object SiteFeed {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val mapSer = MapSerializer(String.serializer(), Slice.serializer())
     private val mem = object : LinkedHashMap<String, Perf>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Perf>?) = size > 5
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Perf>?) = size > 3
     }
     private val gate = Mutex()
     private val inflight = ConcurrentHashMap<String, CompletableDeferred<Slice?>>()
     /** Two performers share the app-wide site request slots. */
-    private val running = Semaphore(2)
+    private val running = Semaphore(1)
 
     /**
      * Her works on the sites. [wide]: every enabled site (the «من المواقع» tab), else the light home set.
@@ -122,10 +125,10 @@ object SiteFeed {
         val today = java.time.LocalDate.now()
         val blocked = library.filter { com.favlib.tv.watch.isMinorBirth(it.birth, today) }
         val blockedMatcher = if (blocked.isEmpty()) null else PerformerMatcher(blocked)
-        val key = "v2|" + names.joinToString("|") { normTitle(it) }
+        val key = "v3|" + names.joinToString("|") { normTitle(it) }
         val her = herMatcher(name, names.drop(1).joinToString(",") { "=$it" })
         val selected = Sites.enabled.value
-        val pool = Sites.all.filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet || it.id in Sites.optional) }
+        val pool = SourceChoice.ordered().filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet || it.id in Sites.optional) }
         if (pool.isEmpty()) return emptyList()
         val perf = perf(key)
         val acc = LinkedHashMap<String, SiteHit>()
@@ -134,7 +137,7 @@ object SiteFeed {
         fun assemble(): List<SiteHit> = synchronized(acc) {
             // Alternate the matching queries too: a large first page should not hide later aliases.
             rotateQueries(acc.values) { origins[it.page] }
-        }.let { order(it, wide, limit) }
+        }.let { order(SourceChoice.group(it), wide, limit) }.also { SitePlay.note(it) }
         fun add(sl: Slice?, query: String) {
             if (sl == null || sl.hits.isEmpty()) return
             var fresh = 0
@@ -151,7 +154,7 @@ object SiteFeed {
             if (fresh > 0 && onUpdate != null) {
                 val emit = synchronized(acc) {
                     val now = System.nanoTime()
-                    (lastEmit == 0L || now - lastEmit >= 500_000_000L).also { if (it) lastEmit = now }
+                    (lastEmit == 0L || now - lastEmit >= 900_000_000L).also { if (it) lastEmit = now }
                 }
                 if (emit) onUpdate(assemble())
             }
@@ -164,7 +167,7 @@ object SiteFeed {
             for (n in names) for (def in pool) if (!cachedPass(perf, def, n, deep && wide, now) { add(it, n) }) ok = false
             ok
         }
-        if (allCached) return assemble().also { SitePlay.note(it) }
+        if (allCached) return assemble()
         try {
             running.withPermit {
                 // Bounded workers, not one IO task for every (alias, site) combination.
@@ -188,7 +191,7 @@ object SiteFeed {
         } finally {
             save(perf)   // what arrived is kept even when the screen was left
         }
-        return assemble().also { SitePlay.note(it) }
+        return assemble()
     }
 
     /**
@@ -264,7 +267,7 @@ object SiteFeed {
             val sl = if (state == SiteState.OK || state == SiteState.EMPTY)
                 Slice(System.currentTimeMillis(), raw.size, raw.filter { isHers(her, it) }.take(200).map { chit(it, Match.score(q, it)) })
             else null   // failures and skipped sites are not cached
-            if (sl != null) perf.put(k, sl)
+            if (sl != null) perf.put(k, if (raw.isEmpty()) sl.copy(at = sl.at - TTL + 180_000L) else sl)
             mine.complete(sl)
             return sl
         } catch (e: Throwable) {
@@ -397,7 +400,7 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
         Spacer(Modifier.height(12.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(Dims.gap)) {
             items(list, key = { it.page }) { h ->
-                HitCard(h, { nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}"))
+                HitCard(h, { nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}")) { nav.web(it.page, it.title) }
             }
             item(key = "all") {
                 FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name), aliases = aliases)) },
