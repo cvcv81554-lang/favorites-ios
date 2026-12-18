@@ -1,9 +1,15 @@
 package com.favlib.tv
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.favlib.tv.data.DataModule
+import kotlinx.coroutines.Dispatchers
+import java.util.concurrent.TimeUnit
 
-class App : Application() {
+class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         // Keep the last crash (stack trace only, no URLs/keys are part of it) so Settings can show it — the owner can photograph it.
@@ -11,13 +17,22 @@ class App : Application() {
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
                 var txt = java.time.LocalDateTime.now().toString() + " [" + t.name + "]\n"
+                val rt = Runtime.getRuntime()
                 if (e is OutOfMemoryError) runCatching {
                     // which threads filled the process: name groups with counts
                     val all = Thread.getAllStackTraces().keys
-                    val groups = all.groupingBy { it.name.replace(Regex("[-#\\s]*\\d+$"), "") }.eachCount()
-                        .entries.sortedByDescending { it.value }.take(8).joinToString(" · ") { "${it.key}=${it.value}" }
-                    val rt = Runtime.getRuntime()
+                    val groups = all.groupingBy { it.name.replace(Regex("[-#:\\s]*\\d+$"), "") }.eachCount()
+                        .entries.sortedByDescending { it.value }.take(10).joinToString(" · ") { "${it.key}=${it.value}" }
                     txt += "threads=${all.size} · heap=${(rt.totalMemory() - rt.freeMemory()) / 1048576}MB/${rt.maxMemory() / 1048576}MB\n$groups\n"
+                } else {
+                    txt += "heap=${(rt.totalMemory() - rt.freeMemory()) / 1048576}MB/${rt.maxMemory() / 1048576}MB\n"
+                }
+                // native side: all threads (Java + native) and the address space used (32-bit TVs run out of it first)
+                runCatching {
+                    val st = java.io.File("/proc/self/status").readLines()
+                        .filter { it.startsWith("Threads:") || it.startsWith("VmSize:") || it.startsWith("VmRSS:") }
+                        .joinToString(" · ") { it.replace(Regex("\\s+"), " ") }
+                    if (st.isNotEmpty()) txt += st + "\n"
                 }
                 txt = (txt + e.stackTraceToString()).take(4000)
                 java.io.File(filesDir, "last_crash.txt").writeText(txt)
@@ -31,4 +46,30 @@ class App : Application() {
         // «Play Next» row on the Android TV home (safe to call more than once; no-op on TVs without the provider).
         runCatching { com.favlib.tv.tvhome.WatchNextPublisher.start(this) }
     }
+
+    /**
+     * The one image loader of the app (every AsyncImage / context.imageLoader), tuned for a ~2 GB TV:
+     * - memory cache 12% of the app heap (Coil's default is 20%) — posters are decoded at card size anyway;
+     * - disk cache bounded at 120 MB (default: 2% of the disk, up to 250 MB);
+     * - RGB_565 for opaque photos (half the bytes of ARGB_8888);
+     * - at most 6 downloads and 2 decodes at once: Coil's default runs both on Dispatchers.IO (up to 64 threads),
+     *   so scrolling a long grid could start dozens of threads — the TV already died once of pthread_create OOM;
+     * - the app's OkHttp connection pool, with its own small dispatcher so posters never take the add-on slots.
+     */
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.12).build() }
+        .diskCache {
+            DiskCache.Builder().directory(cacheDir.resolve("image_cache")).maxSizeBytes(120L * 1024 * 1024).build()
+        }
+        .okHttpClient {
+            com.favlib.tv.watch.AddonClient.http.newBuilder()
+                .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 8; maxRequestsPerHost = 4 })
+                .callTimeout(20, TimeUnit.SECONDS)
+                .build()
+        }
+        .fetcherDispatcher(Dispatchers.IO.limitedParallelism(6))
+        .decoderDispatcher(Dispatchers.IO.limitedParallelism(2))
+        .allowRgb565(true)
+        .respectCacheHeaders(false)
+        .build()
 }

@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -116,7 +118,15 @@ import com.favlib.tv.watch.WatchLocalPrefs
 import com.favlib.tv.watch.canPlay
 import com.favlib.tv.watch.httpsRef
 import com.favlib.tv.watch.isMinorBirth
+import android.os.SystemClock
+import com.favlib.tv.watch.Facet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -151,6 +161,7 @@ fun WatchBrowseScreen(nav: AppNav) {
     var refreshTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(enabledCount, refreshTick) {
         WatchFeed.attach(ctx)
+        if (refreshTick > 0) BrowseFetch.refreshAddons()
         if (hasAddons) WatchFeed.load(force = refreshTick > 0)
     }
 
@@ -193,47 +204,50 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
     val favIds = remember(adults) { adults.filter { it.fav || it.rating >= 4.0 }.map { it.id } }
 
-    // per-performer results from the add-ons and the sites (fetched when a tab needs them)
-    val perfAddon = remember { mutableStateMapOf<String, List<WatchItem>>() }
-    val perfSites = remember { mutableStateMapOf<String, List<SiteHit>>() }
-    val wideDone = remember { HashSet<String>() }   // performers already searched on ALL sites (the «من المواقع» tab)
-    val wanted = when (tab) {
+    // per-performer results from the add-ons and the sites (fetched when a tab needs them; kept for the process,
+    // and never cancelled half way by a tab switch or by leaving the screen — see [BrowseFetch])
+    val byId = remember(adults) { adults.associateBy { it.id } }
+    val wantedIds = when (tab) {
         BrowseTab.Performers -> f.performers.take(4)
         BrowseTab.Sites -> f.performers.ifEmpty { favIds }.take(6)
-        else -> emptyList()
+        else -> null      // other tabs keep what was asked (searches go on in the background)
     }
-    LaunchedEffect(wanted, hasAddons) {
-        for (pid in wanted) {
-            val perf = adults.firstOrNull { it.id == pid } ?: continue
-            val name = perf.name
-            if (tab == BrowseTab.Performers && hasAddons && pid !in perfAddon) launch {
-                val l = runCatching { withTimeoutOrNull(25_000) { WatchFeed.forPerformer(pid) } }.getOrNull().orEmpty()
-                WatchCache.putAll(l)
-                perfAddon[pid] = l
-            }
-            val wide = tab == BrowseTab.Sites
-            if (pid !in perfSites || (wide && pid !in wideDone)) launch {
-                if (wide) wideDone.add(pid)
-                perfSites[pid] = runCatching {
-                    com.favlib.tv.ui.sites.SiteFeed.forPerformer(name, wide = tab == BrowseTab.Sites, limit = if (tab == BrowseTab.Sites) Int.MAX_VALUE else 20, aliases = perf.aliases)
-                }.getOrDefault(emptyList())
-            }
-        }
+    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick) {
+        val ids = wantedIds ?: return@LaunchedEffect
+        BrowseFetch.want(ids.mapNotNull { byId[it] }, sitesTab = tab == BrowseTab.Sites, addons = tab == BrowseTab.Performers && hasAddons)
     }
-    val addonSnap = perfAddon.toMap()
-    val sitesSnap = perfSites.toMap()
+    DisposableEffect(Unit) { onDispose { BrowseFetch.leave() } }
+    val fetchRev = BrowseFetch.rev
 
-    val base by produceState(initialValue = emptyList<BrowseEntry>(), tab, lib, history, queue, feed, ready, plan, addonSnap, sitesSnap, f.performers, favIds) {
-        value = withContext(Dispatchers.Default) {
+    // the tab's entries (off the main thread). Bursts of changes (feed pages, prefetch flags, site results) are
+    // coalesced: a restarted produceState cancels the wait, so only the last of them is computed.
+    val base by produceState(initialValue = TabEntries(null, emptyList()), tab, lib, history, queue, feed, ready, plan, fetchRev, f.performers, favIds) {
+        if (value.tab == tab) delay(150)
+        val addonSnap = BrowseFetch.addon.toMap()
+        val sitesSnap = BrowseFetch.sites.toMap()
+        val l = withContext(Dispatchers.Default) {
             BrowseData(lib, history, queue.items, feed, ready, today).entries(tab, plan, addonSnap, sitesSnap, f.performers, favIds)
         }
+        value = TabEntries(tab, l)
     }
+    // Back from a work page / the player: the last list of this tab + filters is on screen from the first frame,
+    // so the grid keeps its scroll position and focus lands on the card you left
+    val shownKey = tab.id + "|" + f
     var computing by remember { mutableStateOf(true) }
-    val shown by produceState(initialValue = emptyList<BrowseEntry>(), base, f, tab) {
+    val shown by produceState(initialValue = BrowseFetch.lastShown(shownKey), base, f, tab) {
         computing = true
-        value = withContext(Dispatchers.Default) { Browse.apply(base, f, today, cap = if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP) }
+        if (base.tab != tab) {   // the new tab's entries are on the way (no other tab's cards meanwhile)
+            value = BrowseFetch.lastShown(shownKey)
+            return@produceState
+        }
+        val l = withContext(Dispatchers.Default) { Browse.apply(base.list, f, today, cap = if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP) }
+        value = l
+        BrowseFetch.keepShown(shownKey, l)
         computing = false
     }
+
+    val gridState = rememberLazyGridState()
+    val heldKeys = remember { HeldKeyThrottle() }
 
     val sp = rememberSmartPlay(nav)
     val queueKeys = remember(queue) { queue.items.map { it.key }.toHashSet() }
@@ -306,7 +320,7 @@ fun WatchBrowseScreen(nav: AppNav) {
                 Modifier.focusKey(mem, "sort"), icon = Icons.AutoMirrored.Filled.Sort,
             )
             LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(views, key = { "v:" + it.name }) { v ->
+                items(views.distinctBy { it.name }, key = { "v:" + it.name }) { v ->
                     FavChip(v.name, selected = v.name == activeView, onClick = { applyView(v) }, modifier = Modifier.focusKey(mem, "view:" + v.name), dense = true)
                 }
             }
@@ -339,7 +353,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             }
         }
         // 3: the tab's own picker
-        TabPicker(tab, f, adults, base, mem, ::setFilter)
+        TabPicker(tab, f, adults, base.list, mem, ::setFilter)
         if (!hasAddons) NoAddons(nav, setupFocus)
         // status line
         val status = when {
@@ -353,7 +367,8 @@ fun WatchBrowseScreen(nav: AppNav) {
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            state = gridState,
+            modifier = Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { ev -> heldKeys.drop(ev.nativeKeyEvent) },
             contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 12.dp, bottom = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -372,7 +387,7 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     if (panel) {
         FilterPanel(
-            f = f, tab = tab, base = base, adults = adults, askEvery = askEvery,
+            f = f, tab = tab, base = base.list, adults = adults, askEvery = askEvery,
             onChange = ::setFilter,
             onClear = { setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
             onClose = { panel = false },
@@ -544,7 +559,7 @@ private fun TabPicker(
             }
         }
         BrowseTab.Studios -> {
-            val studios = remember(base) { Browse.studios(base, 40) }
+            val studios by produceState(emptyList<Facet>(), base) { value = withContext(Dispatchers.Default) { Browse.studios(base, 40) } }
             LazyRow(pad, contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(studios, key = { it.value }) { s ->
                     val on = f.studio.equals(s.value, ignoreCase = true)
@@ -555,7 +570,9 @@ private fun TabPicker(
         }
         BrowseTab.Duos -> {
             val byId = remember(adults) { adults.associateBy { it.id } }
-            val duos = remember(base, byId) { Browse.duos(base, byId.keys) }
+            val duos by produceState(emptyList<Pair<Pair<String, String>, Int>>(), base, byId) {
+                value = withContext(Dispatchers.Default) { Browse.duos(base, byId.keys) }
+            }
             LazyRow(pad, contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(duos, key = { it.first.first + "|" + it.first.second }) { (pair, n) ->
                     val ids = listOf(pair.first, pair.second)
@@ -637,13 +654,21 @@ private fun FilterPanel(
     onClose: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
-    val studios = remember(base) { Browse.studios(base, 24) }
-    val tags = remember(base) { Browse.tags(base, 30) }
-    val perf = remember(base, adults) {
-        val count = HashMap<String, Int>()
-        for (e in base) for (id in e.performerIds) count[id] = (count[id] ?: 0) + 1
-        adults.filter { it.id in count }.sortedByDescending { count[it.id] ?: 0 }.take(30).map { it to (count[it.id] ?: 0) }
+    // facets of a few thousand entries: counted off the main thread (the panel opens at once, they fill in)
+    val facets by produceState(PanelFacets(), base, adults) {
+        value = withContext(Dispatchers.Default) {
+            val count = HashMap<String, Int>()
+            for (e in base) for (id in e.performerIds) count[id] = (count[id] ?: 0) + 1
+            PanelFacets(
+                studios = Browse.studios(base, 24),
+                tags = Browse.tags(base, 30),
+                perf = adults.filter { it.id in count }.sortedByDescending { count[it.id] ?: 0 }.take(30).map { it to (count[it.id] ?: 0) },
+            )
+        }
     }
+    val studios = facets.studios
+    val tags = facets.tags
+    val perf = facets.perf
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
@@ -776,6 +801,123 @@ private fun hasVoice(ctx: Context): Boolean = try {
     ctx.packageManager.queryIntentActivities(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0).isNotEmpty()
 } catch (e: Exception) { false }
 
+
+/**
+ * Holding an arrow key on the remote repeats it ~20×/s; on a slow TV every step (focus search, scroll, card
+ * scale) takes longer than that, the events pile up and the grid keeps sliding after the key is released.
+ * Repeats closer than [minMs] are dropped (the first press always passes), so a held key moves ~11 cards/s.
+ */
+private class HeldKeyThrottle(private val minMs: Long = 90L) {
+    private var last = 0L
+    fun drop(e: AndroidKeyEvent): Boolean {
+        if (e.action != AndroidKeyEvent.ACTION_DOWN || e.repeatCount == 0) return false
+        when (e.keyCode) {
+            AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN,
+            AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> Unit
+            else -> return false
+        }
+        val now = SystemClock.uptimeMillis()
+        if (now - last < minMs) return true
+        last = now
+        return false
+    }
+}
+
+/** A tab's entries, tagged with the tab they were built for (identity equality on purpose: cheap keys). */
+private class TabEntries(val tab: BrowseTab?, val list: List<BrowseEntry>)
+
+/** Filter panel options counted from the tab's entries. */
+private class PanelFacets(
+    val studios: List<Facet> = emptyList(),
+    val tags: List<Facet> = emptyList(),
+    val perf: List<Pair<Performer, Int>> = emptyList(),
+)
+
+/**
+ * Per-performer add-on and site results of the browser, kept for the process: Back from a work page or the
+ * player shows them at once instead of searching again (the screen's own state is gone by then).
+ *
+ * Searches run in an app-level scope, so a tab switch or leaving the screen never cancels one half way — a
+ * cancelled site search used to store an empty list (the old code caught the CancellationException) and the
+ * performer was then never searched again on that visit. Site searches go one performer at a time in the
+ * order asked; when a performer's turn comes and the screen no longer wants her, she is skipped.
+ * Main thread only.
+ */
+private object BrowseFetch {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val siteTurn = Mutex()
+    private const val TTL_MS = 30 * 60_000L
+    private const val MAX_PERFORMERS = 16
+
+    val addon = mutableStateMapOf<String, List<WatchItem>>()
+    val sites = mutableStateMapOf<String, List<SiteHit>>()
+    /** Bumped on every new result: the screen recomputes once per bump (not on every recomposition). */
+    var rev by mutableIntStateOf(0)
+        private set
+    private val wide = HashSet<String>()            // searched on ALL sites (the «من المواقع» tab)
+    private val stamp = HashMap<String, Long>()     // pid → last result time
+    private val inFlight = HashSet<String>()        // "a:pid" add-ons · "s:pid" home sites · "w:pid" all sites
+    private var wanted: Set<String> = emptySet()
+
+    fun want(perfs: List<Performer>, sitesTab: Boolean, addons: Boolean) {
+        wanted = perfs.map { it.id }.toSet()
+        prune()
+        for (p in perfs) {
+            val pid = p.id
+            if (addons && pid !in addon && inFlight.add("a:$pid")) scope.launch {
+                try {
+                    val l = try { withTimeoutOrNull(25_000) { WatchFeed.forPerformer(pid) } } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                    if (l != null) { WatchCache.putAll(l); addon[pid] = l; done(pid) }
+                } finally { inFlight.remove("a:$pid") }
+            }
+            val tag = (if (sitesTab) "w:" else "s:") + pid
+            if (needsSites(pid, sitesTab) && inFlight.add(tag)) scope.launch {
+                try {
+                    siteTurn.withLock {
+                        if (pid !in wanted || !needsSites(pid, sitesTab)) return@withLock
+                        val hits = try {
+                            com.favlib.tv.ui.sites.SiteFeed.forPerformer(p.name, wide = sitesTab, limit = if (sitesTab) Int.MAX_VALUE else 20, aliases = p.aliases)
+                        } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                        if (hits != null) {
+                            if (sitesTab) wide.add(pid)
+                            // a wide list never gets replaced by the short home list
+                            if (sitesTab || pid !in wide) sites[pid] = hits
+                            done(pid)
+                        }
+                    }
+                } finally { inFlight.remove(tag) }
+            }
+        }
+    }
+
+    private var shownKey = ""
+    private var shownList: List<BrowseEntry> = emptyList()
+
+    /** The grid's last list for a tab + filters (one kept), or empty. */
+    fun lastShown(key: String): List<BrowseEntry> = if (key == shownKey) shownList else emptyList()
+    fun keepShown(key: String, l: List<BrowseEntry>) { shownKey = key; shownList = l }
+
+    /** The screen is gone: searches not started yet are skipped (the running one finishes and is kept). */
+    fun leave() { wanted = emptySet() }
+
+    /** «حدّث»: add-on results are fetched again on the next visit of a tab that needs them. */
+    fun refreshAddons() { addon.clear(); rev++ }
+
+    private fun needsSites(pid: String, sitesTab: Boolean) = if (sitesTab) pid !in wide else pid !in sites
+
+    private fun done(pid: String) { stamp[pid] = SystemClock.elapsedRealtime(); rev++ }
+
+    private fun drop(pid: String) { addon.remove(pid); sites.remove(pid); wide.remove(pid); stamp.remove(pid) }
+
+    /** Old results (30 min, like the site cache) go; at most [MAX_PERFORMERS] performers are kept. */
+    private fun prune() {
+        val now = SystemClock.elapsedRealtime()
+        stamp.filter { now - it.value > TTL_MS && it.key !in wanted }.keys.forEach { drop(it) }
+        if (stamp.size > MAX_PERFORMERS) {
+            stamp.entries.filter { it.key !in wanted }.sortedBy { it.value }.take(stamp.size - MAX_PERFORMERS).map { it.key }.forEach { drop(it) }
+        }
+    }
+}
 
 /** One quick filter toggle in the browser's second row. */
 private class QuickF(val id: String, val label: String, val on: Boolean, val flip: () -> BrowseFilter)
