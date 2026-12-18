@@ -68,7 +68,7 @@ quick actions, «ربط التلفزيون» (QR pairing), «شغّل على ا�
 
 TV 1.0.2x: QR pairing + encrypted LAN sync with live two-way updates (long-poll), library screens, rich watch home (categories,
 performer/studio/duo/suggestion rows, blurred backdrop), Media3 player (seek, tracks, speed, sleep, resume prompt, auto-next,
-link memory, instant start), clips section, play choice «ريل ديبريد» or «من المواقع» (13 sites, ranked match, web player with
+link memory, instant start), clips section, play choice «ريل ديبريد» or «من المواقع» (24 sites — 11 added Dec 2026 start off; «اختيار المواقع» picker in the watch tab, the results screen and settings, saved in prefs `sites`/`off` + `known`; every name she goes by is searched, `siteNames`, ≤ 6; ranked match, web player with
 remote pointer + age-gate handling), «فلانة من المواقع» rows, in-app VPN (WireGuard config pasted from the phone via a
 token page), PIN lock, Android TV home "Play Next", in-app updater.
 

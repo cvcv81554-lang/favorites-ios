@@ -596,8 +596,10 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
     val onlyName = named.size == 1 && com.favlib.tv.watch.normTitle(com.favlib.tv.watch.watchFold(named.first().name)) == nq
     // a cancellation (new search / screen left) is rethrown: runCatching turned it into «nothing found» on the next search
     val hits = quietly {
-        kotlinx.coroutines.withTimeoutOrNull(25_000) {
-            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = if (onlyName) "" else q, performers = named.map { it.name }))
+        // her name alone: every name she goes by is searched too (her first 4, one after the other on each site)
+        val other = if (onlyName) com.favlib.tv.ui.sites.siteNames(named.first().name, named.first().aliases, max = 4).drop(1) else emptyList()
+        kotlinx.coroutines.withTimeoutOrNull(25_000L + 8_000L * other.size) {
+            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = if (onlyName) "" else q, performers = named.map { it.name }, aliases = other))
         }
     }.orEmpty()
     return withContext(Dispatchers.Default) {

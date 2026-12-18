@@ -185,6 +185,9 @@ fun WatchBrowseScreen(nav: AppNav) {
     var activeView by rememberSaveable { mutableStateOf<String?>(null) }
     var panel by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var sitePicker by remember { mutableStateOf(false) }
+    // only the sites the owner turned on («اختيار المواقع») are searched and shown
+    val enabledSites by com.favlib.tv.sites.Sites.enabled.collectAsState()
     fun setFilter(nf: BrowseFilter) {
         filtersJson = Browse.encodeFilters(filters + (tab.id to nf))
         activeView = null
@@ -224,7 +227,7 @@ fun WatchBrowseScreen(nav: AppNav) {
         BrowseTab.Sites -> f.performers.ifEmpty { favIds }.take(6)
         else -> null      // other tabs keep what was asked (searches go on in the background)
     }
-    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick) {
+    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick, enabledSites) {
         val ids = wantedIds ?: return@LaunchedEffect
         BrowseFetch.want(ids.mapNotNull { byId[it] }, sitesTab = tab == BrowseTab.Sites, addons = tab == BrowseTab.Performers && hasAddons)
     }
@@ -233,10 +236,10 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     // the tab's entries (off the main thread). Bursts of changes (feed pages, prefetch flags, site results) are
     // coalesced: a restarted produceState cancels the wait, so only the last of them is computed.
-    val base by produceState(initialValue = TabEntries(null, emptyList()), tab, lib, history, queue, feed, ready, plan, fetchRev, f.performers, favIds) {
+    val base by produceState(initialValue = TabEntries(null, emptyList()), tab, lib, history, queue, feed, ready, plan, fetchRev, f.performers, favIds, enabledSites) {
         if (value.tab == tab) delay(150)
         val addonSnap = BrowseFetch.addon.toMap()
-        val sitesSnap = BrowseFetch.sites.toMap()
+        val sitesSnap = BrowseFetch.sites.toMap().mapValues { (_, l) -> l.filter { it.site.id in enabledSites } }
         val l = withContext(Dispatchers.Default) {
             BrowseData(lib, history, queue.items, feed, ready, today).entries(tab, plan, addonSnap, sitesSnap, f.performers, favIds)
         }
@@ -326,6 +329,10 @@ fun WatchBrowseScreen(nav: AppNav) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val n = f.activeCount
+            if (tab == BrowseTab.Sites) {
+                FavButton(com.favlib.tv.ui.sites.pickerLabel(enabledSites), { sitePicker = true }, Modifier.focusKey(mem, "sitepick"),
+                    icon = Icons.Filled.Language, dense = true)
+            }
             FavButton(if (n > 0) "فلترة ($n)" else "فلترة", { panel = true }, Modifier.focusKey(mem, "filter"), icon = Icons.Filled.FilterList, dense = true)
             val sort = BrowseSort.of(f.sort)
             FavButton(
@@ -408,6 +415,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             onClose = { panel = false },
         )
     }
+    if (sitePicker) com.favlib.tv.ui.sites.SitePickerDialog(onDismiss = { sitePicker = false })
     if (saving) {
         SaveViewDialog(
             suggested = Browse.autoName(tab, f),
@@ -929,9 +937,15 @@ private object BrowseFetch {
     private val inFlight = HashSet<String>()        // "a:pid" add-ons · "s:pid" home sites · "w:pid" all sites
     private var wanted: Set<String> = emptySet()
 
+    /** The enabled sites the «من المواقع» results were searched with: a change searches again (cached slices answer at once). */
+    private var searchedWith: Set<String>? = null
+
     fun want(perfs: List<Performer>, sitesTab: Boolean, addons: Boolean) {
         wanted = perfs.map { it.id }.toSet()
         prune()
+        val on = com.favlib.tv.sites.Sites.enabled.value
+        if (searchedWith != null && searchedWith != on) { wide.clear(); deep.clear() }
+        searchedWith = on
         for (p in perfs) {
             val pid = p.id
             if (addons && pid !in addon && inFlight.add("a:$pid")) scope.launch {

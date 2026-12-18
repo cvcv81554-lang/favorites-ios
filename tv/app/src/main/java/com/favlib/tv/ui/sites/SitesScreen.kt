@@ -80,6 +80,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
     var hits by remember(q) { mutableStateOf<List<SiteHit>?>(null) }
     val perSite = remember(q) { mutableStateMapOf<String, SiteResult>() }
     var native by remember { mutableStateOf(Sites.preferNative) }
+    var picker by remember { mutableStateOf(false) }
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
     val chipsFocus = remember { FocusRequester() }
@@ -138,6 +139,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                         style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                    item(key = "pick") { FavChip(pickerLabel(enabled), false, onClick = { picker = true }, icon = Icons.Filled.Language) }
                     if (hits != null && failed > 0) item(key = "retry") { FavChip("جرّب البحث مرة ثانية", false, onClick = { round++ }, icon = Icons.Filled.Refresh) }
                     if (hits != null && unreachable >= 3) item(key = "vpn") { FavChip("إعدادات الـVPN", false, onClick = { nav.vpn() }) }
                     item(key = "native") {
@@ -181,6 +183,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
             }
         }
     }
+    if (picker) SitePickerDialog(onDismiss = { picker = false })
 }
 
 /** Short state shown on a site's chip. */

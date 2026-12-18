@@ -74,6 +74,8 @@ object SiteFeed {
     private const val FULL_PAGE = 20
     private const val FAST_MS = 12_000L
     private const val DEEP_MS = 20_000L
+    /** Names searched for the light home rows (the «من المواقع» tab searches all of [siteNames]). */
+    internal const val HOME_NAMES = 3
 
     @Serializable
     internal data class CHit(val s: String, val t: String, val p: String, val th: String = "", val d: Int = 0,
@@ -115,9 +117,12 @@ object SiteFeed {
         deep: Boolean = false,
         onUpdate: ((List<SiteHit>) -> Unit)? = null,
     ): List<SiteHit> {
-        val names = siteNames(name, aliases)
+        // every name she goes by (the «من المواقع» tab: up to 6; the light home rows: her first 3) — each is one more
+        // slice per site, queued behind the same app-wide slots (never more requests at once)
+        val every = siteNames(name, aliases)
+        val names = if (wide) every else every.take(HOME_NAMES)
         if (names.isEmpty()) return emptyList()
-        val key = names.joinToString("|") { normTitle(it) }
+        val key = every.joinToString("|") { normTitle(it) }   // one cache file per performer, whichever list asked
         val her = herMatcher(name, aliases)
         val pool = Sites.all.filter { it.id in Sites.enabled.value && (wide || it.id in Sites.homeSet) }
         if (pool.isEmpty()) return emptyList()
@@ -304,18 +309,30 @@ object SiteFeed {
         java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 }
 
-/** The name plus her usable aliases (no one-word nicknames unless forced with «=»), at most 5. */
-internal fun siteNames(name: String, aliases: String): List<String> {
+/**
+ * Every name the sites may list her under: her library name first, then the aliases forced with «=», then her other
+ * full names in the phone's order (no one-word nicknames unless forced — a lone nickname finds mostly other women; no
+ * weak pairs of common words). Same rule as her matcher, so every name searched can also match. Deduplicated
+ * (accents / case / spacing), at most [com.favlib.tv.sites.SITE_MAX_NAMES].
+ */
+internal fun siteNames(name: String, aliases: String, max: Int = com.favlib.tv.sites.SITE_MAX_NAMES): List<String> {
     val out = LinkedHashMap<String, String>()
-    fun add(v: String) { val t = v.trim(); if (t.isNotEmpty()) out.putIfAbsent(com.favlib.tv.watch.normTitle(t), t) }
-    add(name)
-    for (raw in aliases.split(Regex("[,،;/|\\n]"))) {
-        val a = raw.trim(); val forced = a.startsWith("="); val v = if (forced) a.drop(1).trim() else a
-        val toks = com.favlib.tv.watch.PerformerMatcher.tokens(v)
-        // one-word aliases only when forced: a lone nickname finds mostly other women
-        if (toks.isNotEmpty() && (forced || (toks.size >= 2 && com.favlib.tv.watch.PerformerMatcher.acceptable(toks, primary = false)))) add(v)
-        if (out.size >= 5) break
+    fun add(v: String) {
+        val t = v.trim().replace(Regex("\\s+"), " ")
+        val k = com.favlib.tv.watch.PerformerMatcher.tokens(t).joinToString(" ")
+        if (k.isNotEmpty()) out.putIfAbsent(k, t)
     }
+    add(name)
+    val forced = ArrayList<String>()
+    val full = ArrayList<String>()
+    for (raw in aliases.split(Regex("[,،;/|\\n]"))) {
+        val a = raw.trim(); val isForced = a.startsWith("="); val v = if (isForced) a.drop(1).trim() else a
+        val toks = com.favlib.tv.watch.PerformerMatcher.tokens(v)
+        if (toks.isEmpty()) continue
+        if (isForced) forced += v
+        else if (toks.size >= 2 && com.favlib.tv.watch.PerformerMatcher.acceptable(toks, primary = false)) full += v
+    }
+    for (v in forced + full) { if (out.size >= max) break; add(v) }
     return out.values.toList()
 }
 
@@ -344,7 +361,7 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
                 HitCard(h, { nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}"))
             }
             item(key = "all") {
-                FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name))) },
+                FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name), aliases = siteNames(name, aliases).drop(1))) },
                     Modifier.focusKey(mem, "site|$name|all"), icon = Icons.Filled.Language)
             }
         }

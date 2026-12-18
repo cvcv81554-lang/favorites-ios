@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -199,6 +200,21 @@ fun SettingsScreen(nav: AppNav) {
                 Fact("الإضافات", "${addons.count { it.on }} مفعّلة من ${addons.size}")
                 Fact("Real-Debrid", if (rdKey.isNotEmpty()) "مضبوط" else "مو مضبوط")
             }
+        }
+
+        // TV only: which video sites «من المواقع» searches (same saved choice as the watch tab's picker)
+        item(key = "sites") {
+            val on by com.favlib.tv.sites.Sites.enabled.collectAsState()
+            var picker by remember { mutableStateOf(false) }
+            Section("مواقع المشاهدة", note = "على التلفزيون بس") {
+                Text(com.favlib.tv.ui.sites.enabledSitesLine(6), style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+                com.favlib.tv.ui.components.FavButton(
+                    com.favlib.tv.ui.sites.pickerLabel(on), { picker = true }, Modifier.focusKey(mem, "sitepick"),
+                    icon = Icons.Filled.Language,
+                )
+            }
+            if (picker) com.favlib.tv.ui.sites.SitePickerDialog(onDismiss = { picker = false })
         }
 
         // TV only (not synced): how much «كمّل المشاهدة» / history the TV keeps
