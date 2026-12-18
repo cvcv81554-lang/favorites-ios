@@ -64,7 +64,9 @@ import java.util.concurrent.TimeUnit
 @androidx.annotation.OptIn(UnstableApi::class)
 internal object PlayerFactory {
     // no call timeout: a video is a long download
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    // shares the app's one connection pool + dispatcher threads (each OkHttpClient.Builder() made its own: threads on a 32-bit TV)
+    private val http: OkHttpClient = com.favlib.tv.watch.AddonClient.http.newBuilder()
+        .callTimeout(0, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)

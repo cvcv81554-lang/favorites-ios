@@ -158,6 +158,7 @@ object DiagMonitor {
 
     /** Application.onTrimMemory / onLowMemory (-1). Main thread: everything is handed to the worker. */
     fun trim(level: Int) {
+        if (selfTrim) return   // our own relief passing the level on to the WebView / Coil (see [relieve])
         val title = if (level == -1) "الجهاز كله خلصت ذاكرته" else DiagRules.trimTitle(level) ?: return
         val screen = Diag.screen
         Diag.worker?.post {
@@ -213,7 +214,25 @@ object DiagMonitor {
             Diag.record(DiagEvent(System.currentTimeMillis(), "memory", "الذاكرة وصلت ${rss / 1024} MB", memLine(withSystem = true), Diag.screen))
         }
         val now = SystemClock.uptimeMillis()
-        if (rss > RELIEF_RSS_KB && now - lastRelief > 120_000L) {
+        val high = rss > HIGH_RSS_KB || (!Process.is64Bit() && vm > HIGH_VM_KB)
+        if (high && now - lastHigh > 90_000L) {
+            // native memory / address space (WebView, decoders, bitmaps, thread stacks) — Java heap is small here
+            lastHigh = now; lastRelief = now
+            val before = memLine(withSystem = true)
+            val map = addressMap()
+            val threads = threadNames()
+            main.post { relieve() }
+            Diag.worker?.postDelayed({
+                runCatching {
+                    val (r2, v2, t2) = procKb()
+                    Diag.record(DiagEvent(System.currentTimeMillis(), "memory",
+                        "ذاكرة عالية (${rss / 1024} MB · VmSize ${vm / 1024} MB): فضّيت الصور ونتايج المواقع وطلبت من المتصفح يخفّف",
+                        "$before\nبعد التفضية: VmRSS ${r2 / 1024} MB · VmSize ${v2 / 1024} MB · Threads $t2" +
+                            (if (map.isNotEmpty()) "\nالذاكرة حسب النوع (MB، حجم/مستخدم): $map" else "") +
+                            (if (threads.isNotEmpty()) "\nالخيوط: $threads" else ""), Diag.screen))
+                }
+            }, 3_000L)
+        } else if (rss > RELIEF_RSS_KB && now - lastRelief > 120_000L) {
             lastRelief = now
             main.post {
                 runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }
@@ -221,6 +240,91 @@ object DiagMonitor {
             Diag.record(DiagEvent(System.currentTimeMillis(), "memory", "ضغط ذاكرة (${rss / 1024} MB): فضّيت ذاكرة الصور", memLine(withSystem = true), Diag.screen))
         }
     }
+
+    // --- memory guard: above these the app frees what it can, and refuses to open a new WebView ---
+
+    /** RSS above which everything that can go goes (images, site slices, the WebView's caches, a GC). */
+    private const val HIGH_RSS_KB = 520L * 1024
+    /** 32-bit: VmSize above which the same happens (the TV's process aborted near 2.9 GB of address space). */
+    private const val HIGH_VM_KB = 2_500L * 1024
+    /** No new WebView past these (it reserves ~300 MB of address space; a failed reservation aborts the app). */
+    private const val WEB_RSS_KB = 600L * 1024
+    private const val WEB_VM_KB = 2_600L * 1024
+    private var lastHigh = 0L
+    @Volatile private var selfTrim = false
+
+    /**
+     * Main thread. Frees what the app holds in memory: Coil's memory cache, the site results kept in memory (their disk
+     * cache stays), the home trailer player, then passes TRIM_MEMORY_RUNNING_CRITICAL to the component callbacks
+     * (the WebView's Chromium and Coil listen there), and asks for a GC (native bitmaps / TLS objects are only freed
+     * when their Java owners are collected, and the Java heap is too small here to trigger one by itself).
+     */
+    fun relieve() {
+        runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }
+        runCatching { com.favlib.tv.ui.sites.SiteFeed.clearMemory() }
+        runCatching { com.favlib.tv.player.HeroPlayback.releaseAll() }
+        runCatching {
+            selfTrim = true
+            (app as? android.app.Application)?.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+        }
+        selfTrim = false
+        Diag.worker?.post { runCatching { Runtime.getRuntime().gc() } }
+    }
+
+    /**
+     * Main thread, before a WebView is created: true when the process is too full for one (32-bit: address space;
+     * any: RSS). Frees what it can first and reads again.
+     */
+    fun tooFullForWebView(): Boolean {
+        fun over(): Boolean {
+            val (rss, vm, _) = procKb()
+            return rss > WEB_RSS_KB || (!Process.is64Bit() && vm > WEB_VM_KB)
+        }
+        if (!over()) return false
+        relieve()
+        runCatching { Runtime.getRuntime().gc() }
+        return over()
+    }
+
+    /** "rss=… vm=… threads=…" for a diag line. */
+    fun memShort(): String {
+        val (rss, vm, th) = procKb()
+        return "rss=${rss / 1024}MB · vm=${vm / 1024}MB · threads=$th"
+    }
+
+    /** The process's mappings by kind from /proc/self/smaps (size/resident MB, biggest first). Worker thread. */
+    private fun addressMap(): String = runCatching {
+        val size = HashMap<String, Long>()
+        val res = HashMap<String, Long>()
+        var kind = ""
+        File("/proc/self/smaps").forEachLine { l ->
+            val c = l.firstOrNull() ?: return@forEachLine
+            // a mapping's first line starts with its hex address; its fields ("Rss:", "VmFlags:") with a capital letter
+            if (c in '0'..'9' || c in 'a'..'f') {
+                val sp = l.split(Regex("\\s+"), limit = 6)
+                val range = sp[0].split('-')
+                val sz = runCatching { (range[1].toLong(16) - range[0].toLong(16)) / 1024 }.getOrDefault(0L)
+                kind = DiagRules.mapKind(sp.getOrNull(5).orEmpty().trim())
+                size[kind] = (size[kind] ?: 0L) + sz
+            } else if (l.startsWith("Rss:")) {
+                val kb = l.substringAfter(':').trim().substringBefore(' ').toLongOrNull() ?: 0L
+                res[kind] = (res[kind] ?: 0L) + kb
+            }
+        }
+        size.entries.sortedByDescending { it.value }.take(9)
+            .joinToString(" · ") { "${it.key} ${it.value / 1024}/${(res[it.key] ?: 0L) / 1024}" }
+    }.getOrDefault("")
+
+    /** Thread names grouped (digits dropped), most first — who made the threads. Worker thread. */
+    private fun threadNames(): String = runCatching {
+        val n = HashMap<String, Int>()
+        File("/proc/self/task").listFiles()?.forEach { t ->
+            val name = runCatching { File(t, "comm").readText().trim() }.getOrDefault("?")
+                .replace(Regex("[0-9]+"), "#").ifEmpty { "?" }
+            n[name] = (n[name] ?: 0) + 1
+        }
+        n.entries.sortedByDescending { it.value }.take(12).joinToString(" · ") { "${it.key}×${it.value}" }
+    }.getOrDefault("")
 
     /** The saved readings as text for the exit that followed them. */
     private fun memTrailText(prefs: android.content.SharedPreferences): String {
@@ -286,7 +390,7 @@ object DiagMonitor {
         return listOf(
             "الإصدار: $ver",
             "الجهاز: ${Build.MANUFACTURER} ${Build.MODEL} · أندرويد ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-            "العملية: ${if (Process.is64Bit()) "64-bit" else "32-bit"}",
+            "العملية: ${if (Process.is64Bit()) "64-bit" else "32-bit"} · الجهاز يدعم: ${Build.SUPPORTED_ABIS.joinToString(", ")}",
             "ذاكرة الجهاز: ${mi.totalMem / 1048576} MB · حد التطبيق ${(am?.memoryClass ?: 0)} MB (كبير ${(am?.largeMemoryClass ?: 0)} MB)",
         )
     }

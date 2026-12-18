@@ -1,6 +1,8 @@
 package com.favlib.tv.data
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,16 +28,26 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
     private val libSaver = DebouncedSaver(scope, 1500, "library.json") { libFile.write(_snapshot.value) }
     private val editsSaver = DebouncedSaver(scope, 300, "edits.json") { editsFile.write(pendingEdits()) }
 
-    // ---- lookups (index rebuilt lazily whenever the snapshot instance changes) ----
+    // ---- lookups ----
+    // The index is rebuilt for every new snapshot instance: in the background as soon as the snapshot changes
+    // (see init), so the main thread normally only reads it. It holds cheap maps only; a performer's works are
+    // sorted (newest first) the first time someone asks for them, once per snapshot — sorting every performer's
+    // works on the main thread froze «الرئيسية» for 1.6 s on the TV (a card asking for one performer's name).
 
     private class Index(
         val snap: LibrarySnapshot,
         val performers: Map<String, Performer>,
         val works: Map<String, Work>,
         val byPerformer: Map<String, List<Work>>,
-    )
+    ) {
+        val sorted = java.util.concurrent.ConcurrentHashMap<String, List<Work>>()
+    }
 
     @Volatile private var index: Index? = null
+
+    init {
+        scope.launch(Dispatchers.Default) { _snapshot.collect { runCatching { idx() } } }
+    }
 
     private fun idx(): Index {
         val s = _snapshot.value
@@ -47,7 +59,7 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
             snap = s,
             performers = s.performers.associateBy { it.id },
             works = s.works.associateBy { it.key },
-            byPerformer = byPerformer.mapValues { (_, list) -> list.sortedByDescending { it.date } },
+            byPerformer = byPerformer,
         )
         index = built
         return built
@@ -55,8 +67,15 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
 
     override fun performer(id: String): Performer? = idx().performers[id]
     override fun work(key: String): Work? = idx().works[key]
-    /** Works featuring the performer, newest first. */
-    override fun worksOf(performerId: String): List<Work> = idx().byPerformer[performerId] ?: emptyList()
+    /** Works featuring the performer, newest first (sorted once per snapshot, the date key computed once per work). */
+    override fun worksOf(performerId: String): List<Work> {
+        val i = idx()
+        i.sorted[performerId]?.let { return it }
+        val list = i.byPerformer[performerId] ?: return emptyList()
+        val out = list.map { it.date to it }.sortedByDescending { it.first }.map { it.second }
+        i.sorted[performerId] = out
+        return out
+    }
 
     // ---- TV edits ----
 

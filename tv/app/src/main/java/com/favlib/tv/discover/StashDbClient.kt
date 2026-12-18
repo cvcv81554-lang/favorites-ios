@@ -11,7 +11,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
@@ -23,7 +22,8 @@ import java.util.concurrent.TimeUnit
 object StashDbClient {
     private val ID = Regex("^[0-9A-Za-z-]{8,64}$")
     private val http by lazy {
-        OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+        // shares the app's one connection pool + dispatcher threads (each OkHttpClient.Builder() made its own: threads on a 32-bit TV)
+        com.favlib.tv.watch.AddonClient.http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
     }
     private val json = Json { ignoreUnknownKeys = true }
 

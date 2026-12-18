@@ -28,7 +28,8 @@ data class Captured(
 )
 
 /** Why a page gave no video. AGE_WALL = an ID / age-verification wall (the VPN server's country has such a law). */
-enum class CaptureFail { BLOCKED, CHALLENGE, NO_VIDEO, PLAYER, AGE_WALL }
+/** MEMORY = the TV's memory was too full to open the page safely (the capture WebView was not started). */
+enum class CaptureFail { BLOCKED, CHALLENGE, NO_VIDEO, PLAYER, AGE_WALL, MEMORY }
 
 /** How the app's own HTTP fetch of the page went (the quick extractor), before/while the WebView loads it. */
 enum class NetFail {
@@ -88,6 +89,7 @@ object Capture {
         CaptureFail.NO_VIDEO -> "ما لقيت فيديو في الصفحة"
         CaptureFail.PLAYER -> "الفيديو ما اشتغل بمشغّل التطبيق"
         CaptureFail.AGE_WALL -> "الموقع يطلب توثيق العمر بالهوية"
+        CaptureFail.MEMORY -> "ذاكرة التلفزيون ممتلية"
     }
 
     /** One short line of what to do. [hasConf] = VPN settings exist on the TV. */
@@ -101,6 +103,7 @@ object Capture {
         CaptureFail.NO_VIDEO -> "الصفحة فتحت بس مشغّلها ما طلّع الفيديو — جرّب مرة ثانية أو موقع ثاني"
         CaptureFail.PLAYER -> "الرابط وصل بس ما اشتغل — جرّب مرة ثانية أو افتح صفحة الموقع"
         CaptureFail.AGE_WALL -> "هذا قانون بلد سيرفر الـVPN — غيّر السيرفر لبلد ثاني"
+        CaptureFail.MEMORY -> "ما فتحت الصفحة عشان التطبيق ما يطيح — سكّر التطبيق وافتحه من جديد، بعدين جرّب"
     }
 
     /**
