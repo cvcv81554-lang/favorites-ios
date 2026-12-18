@@ -97,7 +97,7 @@ Response (TV's state after merging):
 }
 ```
 Merge rules (same on both sides):
-- `history`: union by `item.key`; for a key on both sides keep the one with the larger `updated`. Both sides then keep only the **newest 250 entries by `updated`** (the phone always did; without the same cap on the TV the trimmed entries would ping-pong).
+- `history`: union by `item.key`; for a key on both sides keep the one with the larger `updated`. Both sides then keep only the **newest 250 entries by `updated`** (the phone always did; without the same cap on the TV the trimmed entries would ping-pong). The TV's limit can be raised locally in Settings «حد سجل المشاهدة» (250 default / 500 / 1000 / 2000 / none, TV file `watch/history_cap.json`, never sent): the TV then answers with more entries and the phone trims them to its own 250 as before — wire format unchanged.
 - `queue`: whole list from the side with the larger `queue.updated`.
 - `fixes`: union by meta id; larger `updated` wins.
 - `addons`, `rdKey`, `watchPrefs`: the phone always wins; the TV stores them (rdKey in EncryptedSharedPreferences or app-private file).

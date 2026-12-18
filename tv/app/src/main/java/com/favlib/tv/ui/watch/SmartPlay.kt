@@ -58,6 +58,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * [block] or null on a failure — but a cancellation (the screen was left) is rethrown, never turned into «nothing
+ * found»: `runCatching` swallowed it, and the job went on to open the site results on a screen you had already left.
+ */
+internal suspend inline fun <T> quietly(block: () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    null
+}
 
 /**
  * One-tap play: a link that works (Real-Debrid / add-on stream) first, else the best site match when it is a
@@ -83,14 +96,14 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         val wk = e.workKey ?: return null
         if (Addons.enabled().isEmpty()) return null
         val w = runCatching { Graph.library.work(wk) }.getOrNull() ?: return null
-        return runCatching { withTimeoutOrNull(8_000) { WatchApi.findForWork(w) } }.getOrNull()
+        return quietly { withTimeoutOrNull(8_000) { WatchApi.findForWork(w) } }
     }
 
     private suspend fun hasStream(item: WatchItem): Boolean {
         if (WatchFeed.cachedStreams(item.key)?.any { canPlay(it) } == true) return true
-        return runCatching {
+        return quietly {
             withTimeoutOrNull(12_000) { WatchFeed.streams(item).first { l -> l.any { canPlay(it) } } } != null
-        }.getOrDefault(false)
+        } ?: false
     }
 
     /** Site query for an entry; null when a performer is not a confirmed adult (no site search then). */
@@ -118,12 +131,10 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
                 if (page != null) { nav.web(page, e.title); return@launch }
                 val q = siteQuery(e)
                 if (q == null) { openPage(e, found); return@launch }
-                val hits = runCatching { withTimeoutOrNull(22_000) { Sites.searchAll(q) } }.getOrNull().orEmpty()
+                val hits = quietly { withTimeoutOrNull(22_000) { Sites.searchAll(q) } }.orEmpty()
                 val best = hits.firstOrNull()
-                when (Browse.pick(false, best?.score)) {
-                    Browse.Pick.SITE -> nav.web(best!!.page, best.title)
-                    else -> { toast("ما لقيت رابط أكيد — اختر من المواقع"); nav.sites(q) }
-                }
+                if (best != null && Browse.pick(false, best.score) == Browse.Pick.SITE) nav.web(best.page, best.title)
+                else { toast("ما لقيت رابط أكيد — اختر من المواقع"); nav.sites(q) }
             } finally {
                 busy = null
             }
