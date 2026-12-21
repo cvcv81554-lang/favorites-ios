@@ -25,8 +25,9 @@ import javax.crypto.spec.SecretKeySpec
 
 internal class TransferLimit(val seconds: Long) : IOException()
 internal object MegaClient {
-    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .connectTimeout(12,TimeUnit.SECONDS).readTimeout(22,TimeUnit.SECONDS).build()
+    // The app's shared pool. No call timeout: playback reads one range for as long as the video plays.
+    private val http = com.favlib.tv.watch.AddonClient.http.newBuilder().followRedirects(false).followSslRedirects(false)
+        .connectTimeout(12,TimeUnit.SECONDS).readTimeout(22,TimeUnit.SECONDS).callTimeout(0,TimeUnit.SECONDS).build()
     private const val endpoint = "https://g.api.mega.co.nz/cs"
     private fun post(url: String, data: String, challenge: String = ""): JSONObject {
         require(url.substringBefore('?') == endpoint)

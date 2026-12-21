@@ -25,7 +25,7 @@ import kotlin.math.abs
 
 // Query only by the linked library artist. No private file names, dates or frames leave the TV.
 internal object References {
-    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    private val client = com.favlib.tv.watch.AddonClient.http.newBuilder().followRedirects(false).followSslRedirects(false)
         .callTimeout(10,TimeUnit.SECONDS).build()
     private val identity = Regex("[a-zA-Z0-9-]{1,80}")
     private fun read(request: Request): String {
@@ -105,10 +105,18 @@ internal object References {
 
     private val scripts=Regex("""(?is)<script\b[^>]{0,500}application/ld\+json[^>]*>(.*?)</script>""")
     internal fun video(html:String,work:Work): Reference? {
-        val videos=scripts.findAll(html).take(12).flatMap { m ->
-            val obj=runCatching { Json.parseToJsonElement(m.groupValues[1]).jsonObject }.getOrNull()
-            if (obj==null) emptyList() else listOf(obj)+obj.rows("@graph")
-        }.filter { it.str("@type")=="VideoObject" && normTitle(it.str("name"))==normTitle(work.t) }
+        // One matcher for the whole page: on Android every Matcher copies its input to native memory until
+        // GC, and findAll makes one per match (a likely cause of the TV's native-memory crashes).
+        val blocks=ArrayList<JsonObject>()
+        val m=scripts.toPattern().matcher(html)
+        var n=0
+        while (n<12 && m.find()) {
+            n++
+            val obj=runCatching { Json.parseToJsonElement(m.group(1).orEmpty()).jsonObject }.getOrNull() ?: continue
+            blocks.add(obj)
+            blocks.addAll(obj.rows("@graph"))
+        }
+        val videos=blocks.filter { it.str("@type")=="VideoObject" && normTitle(it.str("name"))==normTitle(work.t) }
         val row=videos.singleOrNull() ?: return null
         val seconds=runCatching { Duration.parse(row.str("duration")).seconds.toInt() }.getOrDefault(0)
         val photos=(row["thumbnailUrl"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
