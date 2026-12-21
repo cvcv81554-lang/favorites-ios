@@ -73,7 +73,12 @@ fun FavImage(
         }
         if (model != null) {
             val request = remember(model, wPx, hPx) {
-                ImageRequest.Builder(context).data(model).size(wPx, hPx).crossfade(150).build()
+                ImageRequest.Builder(context).data(model).size(wPx, hPx).crossfade(150).apply {
+                    if (ref.startsWith("https://cloud.invalid/")) {
+                        diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                        memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+                    }
+                }.build()
             }
             AsyncImage(
                 model = request,
@@ -118,7 +123,9 @@ private object PortraitBudget {
 /** Decodes one ref at exactly the drawn size (fills the frame, like ContentScale.Crop); null if missing or failed. */
 private suspend fun portraitBitmap(context: android.content.Context, ref: String, w: Int, h: Int): ImageBitmap? {
     val data = Graph.photos.model(ref) ?: return null
-    val request = ImageRequest.Builder(context).data(data).size(w, h).scale(Scale.FILL).allowRgb565(true).build()
+    val request = ImageRequest.Builder(context).data(data).size(w, h).scale(Scale.FILL).allowRgb565(true).apply {
+        if (data.toString().startsWith("https://cloud.invalid/")) diskCachePolicy(coil.request.CachePolicy.DISABLED)
+    }.build()
     val result = context.imageLoader.execute(request) as? SuccessResult ?: return null
     return (result.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
 }

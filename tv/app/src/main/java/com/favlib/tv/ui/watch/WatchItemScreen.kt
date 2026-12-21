@@ -178,6 +178,7 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     choose?.let { at ->
         com.favlib.tv.ui.sites.SourceChoiceDialog(
             title = item.title,
+            onCloud = if (item.workKey in com.favlib.tv.cloud.Cloud.state.value.works) ({ choose=null; smart.cloud(entry); Unit }) else null,
             onRd = { choose = null; WatchCache.put(item); nav.play(PlayRequest(itemKey = item.key, startAt = at)) },
             onSites = {
                 choose = null
@@ -233,12 +234,14 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
             item(key = "actions") {
                 Column(Modifier.padding(horizontal = Dims.padH), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // 1: one big primary button (with its sub-line); 2: the smaller list actions
-                    val canStartAll = best != null || !streamsDone || (resumable && pr?.streamURL?.isNotEmpty() == true)
+                    val linked = item.workKey in com.favlib.tv.cloud.Cloud.state.collectAsState().value.works
+                    val canStartAll = linked || best != null || !streamsDone || (resumable && pr?.streamURL?.isNotEmpty() == true)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val canStart = best != null || !streamsDone || (resumable && pr?.streamURL?.isNotEmpty() == true)
+                        val canStart = linked || best != null || !streamsDone || (resumable && pr?.streamURL?.isNotEmpty() == true)
                         // no add-on link: one tap tries the best site match instead (unless «اسألني كل مرة»)
                         val viaSites = !canStart && smart.siteQuery(entry) != null
                         val label = when {
+                            linked -> "شغّل من ملفاتي · MEGA"
                             resumable && pr != null -> "كمّل من ${fmtTime(pr.pos)}"
                             best != null -> "شغّل أفضل رابط"
                             !streamsDone -> "أجهّز الروابط…"
@@ -255,13 +258,14 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                                 val at = if (resumable && pr != null) pr.pos else -1.0
                                 when {
                                     WatchLocalPrefs.askSource.value -> { choose = at }
+                                    linked -> smart.cloud(entry)
                                     canStart || instant -> play(at)
                                     viaSites -> smart.auto(entry)
                                 }
                             },
                             modifier = Modifier.focusRequester(playFocus).widthIn(min = 300.dp),
                             icon = if (instant) Icons.Filled.Bolt else Icons.Filled.PlayArrow,
-                            primary = true, enabled = canStart || instant || viaSites, sub = sub,
+                            primary = true, enabled = canStart || instant || viaSites, sub = if(linked) null else sub,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
