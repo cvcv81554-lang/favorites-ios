@@ -21,7 +21,6 @@ struct RatingStudioView: View {
     @State private var ratedNow: Set<String> = []
     @State private var noteKey: String?
     @State private var noteText = ""
-    @State private var used: Set<String> = []
     @State private var showSummary = false
     @State private var showReview = false
     @State private var appeared = false
@@ -48,6 +47,7 @@ struct RatingStudioView: View {
         .onAppear {
             guard !appeared, let p = model.performer(pid) else { return }
             appeared = true
+            engine.beginSession(pid, model: model)
             start = p.ratingSnapshot()
             if only == nil, let k = model.store.kv("rt_resume")?[pid]?.string, let i = steps.firstIndex(of: k) { idx = i }
         }
@@ -68,7 +68,7 @@ struct RatingStudioView: View {
                     Text(criterionLabel(k)).font(Theme.font(24, .bold))
                     if isBodyDetail(k) { Text("من تفاصيل الجسم").font(Theme.font(11.5)).foregroundStyle(Theme.gold) }
                 }
-                CriterionGalleryView(p: p, criterion: k, next: idx + 1 < steps.count ? steps[idx + 1] : nil, used: $used, showReview: $showReview)
+                CriterionGalleryView(p: p, criterion: k, next: idx + 1 < steps.count ? steps[idx + 1] : nil, among: steps, showReview: $showReview)
                     .id(p.id + "|" + k)
                 ratingCard(p, k)
                 navRow(p, k)
@@ -265,7 +265,7 @@ struct RatingStudioView: View {
         guard only == nil else { return }
         var o = model.store.kv("rt_resume")?.object ?? [:]
         o[pid] = .string(k)
-        if o.count > 200 { o = Dictionary(uniqueKeysWithValues: o.prefix(200).map { ($0.key, $0.value) }) }
+        if o.count > 200 { o = Dictionary(uniqueKeysWithValues: o.filter { $0.key != pid }.prefix(199).map { ($0.key, $0.value) } + [(pid, .string(k))]) }
         try? model.store.setKV("rt_resume", .object(o))
     }
 }
@@ -365,7 +365,8 @@ struct CriterionGalleryView: View {
     let p: Performer
     let criterion: String
     let next: String?
-    @Binding var used: Set<String>
+    /// معايير الصفحة كلها (صورها تتوزع بينها).
+    let among: [String]
     @Binding var showReview: Bool
 
     @State private var page = 0
@@ -374,13 +375,14 @@ struct CriterionGalleryView: View {
     @State private var viewed: Set<String> = []
     @State private var full: Int?
     @State private var info: GalleryPick?
-    @State private var refresh = 0
+    /// الصورة المعروضة (تبقى نفسها لو تغيّر ترتيب المعرض)، وهل نعرضها كاملة بدل التقريب على منطقة المعيار.
+    @State private var current: String?
+    @State private var whole = false
     private var engine: RatingMediaEngine { RatingMediaEngine.shared }
 
     var body: some View {
         let st = engine.settings(model)
-        let _ = engine.revision + refresh
-        let g = engine.gallery(p, criterion: criterion, model: model, used: used)
+        let g = engine.gallery(p, criterion: criterion, among: among, model: model)
         let photos = g.photos, videos = g.videos
         VStack(spacing: 8) {
             if !videos.isEmpty {
@@ -392,7 +394,7 @@ struct CriterionGalleryView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 18).fill(Theme.surface)
                     VStack(spacing: 8) {
-                        if g.pendingAnalysis > 0 || engine.analyzingCount > 0 || (engine.collecting.contains(p.id) && g.candidates == 0) { ProgressView(); Text("أجمع الصور وأفحص اللي يناسب «\(criterionLabel(criterion))»…").font(Theme.font(13)) }
+                        if g.pendingAnalysis > 0 || engine.collecting.contains(p.id) { ProgressView(); Text("أجمع الصور وأفحص اللي يناسب «\(criterionLabel(criterion))»…").font(Theme.font(13)) }
                         else { Image(systemName: "photo.on.rectangle.angled").font(.system(size: 30)).foregroundStyle(Theme.muted); Text("ما لقيت صور تناسب هذا المعيار").font(Theme.font(13)) }
                         Text("تقدر تقيّمه بدون صور").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                     }
@@ -401,7 +403,7 @@ struct CriterionGalleryView: View {
                 photoPager(photos, st)
                 controls(photos, st)
             }
-            if engine.sourcesUnreachable(p.id) {
+            if engine.sourcesUnreachable(p) {
                 Label("ما قدرت أوصل لـ StashDB وThePornDB (غالبًا محجوبة بدون VPN). أعرض صور مكتبتك المحفوظة بس، وأرجع أحاول بعد شوي.", systemImage: "wifi.exclamationmark")
                     .font(Theme.font(11.5)).foregroundStyle(Theme.gold).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -411,27 +413,42 @@ struct CriterionGalleryView: View {
                 Button { showReview = true } label: { Label("مراجع تحتاج مراجعة (\(g.review.count))", systemImage: "questionmark.square.dashed").font(Theme.font(12.5)) }.buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .task(id: p.id + "|" + criterion) {
-            page = 0
+        .onChange(of: photos.map(\.id) + videos.map(\.id), initial: true) { _, ids in
+            engine.hold(p.id, criterion: criterion, ids)
+            let l = photos.map(\.id)
+            if let c = current, let i = l.firstIndex(of: c) { if i != page { page = i } } else if page >= l.count { page = 0 }
+            look(photos)
+        }
+        .onChange(of: page) { _, _ in look(photos) }
+        .task(id: "\(p.id)|\(criterion)|\(engine.netEpoch)") {
             // المصادر تتجمع بالخلفية؛ صور مكتبتك تنفحص بدون ما نستنى النت (بدون VPN ممكن المصادر تتأخر لين تفشل)
             let prep = Task { await engine.prepare(p, model: model) }
-            for _ in 0..<50 where engine.items[p.id] == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
-            if engine.flagged[p.id] == nil { await engine.refreshFlags(p, model: model) }
+            if engine.needsFlags(p.id) { await engine.refreshFlags(p, model: model) }
             await engine.analyze(p, criterion: criterion, model: model)
             await prep.value
             await engine.analyze(p, criterion: criterion, model: model)
-            // المعيار اللي بعده، وبعدين باقي صورها
-            if st.prefetch, let next { await engine.analyze(p, criterion: next, model: model, limit: 12) }
-            await engine.analyzeAll(p, model: model)
+            // أول صورتين من المعيار اللي بعده جاهزة قبل ما توصله
+            if st.prefetch, let next, !Task.isCancelled, let cur = model.performer(p.id) {
+                for x in engine.gallery(cur, criterion: next, among: among, model: model).photos.prefix(2) { _ = await ImageLoader.load(x.item.url, px: 1500, store: model.store, priority: .low) }
+            }
+            // مصدر فشل: نعيد المحاولة وأنت على الصفحة (كل مصدر له مهلته)
+            while !Task.isCancelled, engine.needsRetry(p) {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                if Task.isCancelled { return }
+                await engine.prepare(p, model: model)
+                await engine.analyze(p, criterion: criterion, model: model)
+            }
         }
-        .onDisappear {
-            engine.markSeen(Array(viewed), pid: p.id, model: model)
-            used.formUnion(viewed)
-        }
+        .onDisappear { engine.markSeen(Array(viewed), pid: p.id, model: model) }
         .fullScreenCover(item: Binding(get: { full.map { FullIdx(i: $0) } }, set: { full = $0?.i })) { f in
             RatingPhotoViewer(photos: photos, start: f.i).environment(model)
         }
         .sheet(item: $info) { x in MediaInfoSheet(pick: x).presentationDetents([.medium]) }
+    }
+
+    func look(_ photos: [GalleryPick]) {
+        current = photos[safe: page]?.id
+        if let current { viewed.insert(current) }
     }
 
     struct FullIdx: Identifiable { let i: Int; var id: Int { i } }
@@ -441,11 +458,12 @@ struct CriterionGalleryView: View {
             TabView(selection: $page) {
                 ForEach(Array(photos.enumerated()), id: \.element.id) { i, x in
                     Group {
-                        if abs(i - page) <= 1 { PhotoView(ref: x.item.url, fit: true, trusted: true).background(Color.black) } else { Color.black }
+                        if abs(i - page) > 1 { Color.black }
+                        else if let box = x.focus, !whole { RegionPhoto(ref: x.item.url, box: box) }
+                        else { PhotoView(ref: x.item.url, fit: true, trusted: true).background(Color.black) }
                     }
                     .tag(i)
                     .onTapGesture { full = i }
-                    .onAppear { viewed.insert(x.item.id) }
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -457,6 +475,10 @@ struct CriterionGalleryView: View {
                 if st.showSource, let x = photos[safe: page] { Text(x.item.date.isEmpty ? x.item.sourceLabel : x.item.sourceLabel + " · " + String(x.item.date.prefix(7))).lineLimit(1) }
                 Spacer()
                 Text("\(min(page + 1, photos.count))/\(photos.count)").environment(\.layoutDirection, .leftToRight)
+                if photos[safe: page]?.focus != nil {
+                    Button { withAnimation(.snappy) { whole.toggle() } } label: { Text(whole ? "قرّب" : "كاملة") }.buttonStyle(.plain)
+                        .accessibilityLabel(whole ? "قرّب على \(criterionLabel(criterion))" : "اعرض الصورة كاملة")
+                }
                 if st.slideSeconds > 0 {
                     Button { paused.toggle() } label: { Image(systemName: paused ? "play.fill" : "pause.fill") }.buttonStyle(.plain)
                 }
@@ -468,7 +490,7 @@ struct CriterionGalleryView: View {
         .task(id: "\(page)|\(paused)|\(photos.count)|\(st.slideSeconds)") {
             guard st.slideSeconds > 0, !paused, photos.count > 1 else { return }
             // الصورة اللي بعدها تتحمّل قبل ما نخفي الحالية
-            if let nx = photos[safe: (page + 1) % photos.count] { _ = await ImageLoader.load(nx.item.url, px: 1000, store: model.store, priority: .low) }
+            if let nx = photos[safe: (page + 1) % photos.count] { _ = await ImageLoader.load(nx.item.url, px: 1500, store: model.store, priority: .low) }
             try? await Task.sleep(nanoseconds: UInt64(st.slideSeconds * 1_000_000_000))
             if Task.isCancelled { return }
             page = (page + 1) % photos.count
@@ -480,8 +502,8 @@ struct CriterionGalleryView: View {
         return HStack(spacing: 8) {
             Button {
                 engine.markSeen(photos.map(\.item.id), pid: p.id, model: model)
-                used.formUnion(photos.map(\.item.id))
-                page = 0; refresh += 1; Haptic.tap()
+                current = nil; page = 0; Haptic.tap()
+                if !engine.reshuffle(p, criterion: criterion, among: among, model: model) { model.toast = "ما فيه صور غيرها تناسب هذا المعيار" }
             } label: { Label("غيّر الصور", systemImage: "arrow.triangle.2.circlepath") }
             if let cur {
                 if cur.pinned {
@@ -492,8 +514,8 @@ struct CriterionGalleryView: View {
                 Menu {
                     ForEach(MediaFeedbackKind.allCases, id: \.self) { k in
                         Button(k.label, role: k == .notHer || k == .never ? .destructive : nil) {
-                            engine.exclude(cur.item, k, criterion: criterion, p, model: model)
-                            model.flash("انستبعدت: \(k.label)") { engine.restore(cur.item.id, p, model: model) }
+                            let ids = engine.exclude(cur.item, k, criterion: criterion, p, model: model)
+                            model.flash("انستبعدت: \(k.label)") { engine.restore(ids, p, model: model) }
                         }
                     }
                 } label: { Label("استبعد", systemImage: "eye.slash") }
@@ -501,10 +523,47 @@ struct CriterionGalleryView: View {
             }
             Spacer()
             Menu {
-                Button("حدّث المعرض من المصادر") { Task { await engine.prepare(p, model: model, force: true); await engine.analyze(p, criterion: criterion, model: model) } }
+                Button("حدّث المعرض من المصادر") { Task { await engine.prepare(p, model: model, force: true); await engine.refreshFlags(p, model: model); await engine.analyze(p, criterion: criterion, model: model) } }
             } label: { Image(systemName: "ellipsis.circle") }
         }
         .font(Theme.font(12.5)).labelStyle(.titleAndIcon).buttonStyle(.bordered).controlSize(.small)
+    }
+}
+
+/// الصورة مقرّبة على منطقة المعيار (والمنطقة كاملة داخل الإطار).
+struct RegionPhoto: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
+    let ref: String; let box: MediaBox
+    @State private var img: UIImage?
+    @State private var failed = false
+    var body: some View {
+        GeometryReader { geo in
+            if let img {
+                let w = Double(img.size.width), h = Double(img.size.height)
+                // 1.2 نقطة لكل بكسل كحد: أكثر من كذا تتشوش
+                let c = cropPlacement(imageW: w, imageH: h, frameW: Double(geo.size.width), frameH: Double(geo.size.height), box: box, maxScale: 1.2 * Double(img.scale))
+                Image(uiImage: img).resizable()
+                    .frame(width: CGFloat(w * c.scale), height: CGFloat(h * c.scale))
+                    .offset(x: CGFloat(c.x), y: CGFloat(c.y))
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                    .clipped()
+                    .environment(\.layoutDirection, .leftToRight)
+            } else {
+                ZStack {
+                    if failed { Image(systemName: "photo").font(.system(size: 26)).foregroundStyle(Theme.muted) } else { ProgressView() }
+                }.frame(width: geo.size.width, height: geo.size.height)
+            }
+        }
+        .background(Color.black)
+        .contentShape(Rectangle())
+        .task(id: "\(ref)|\(phase == .active)") {
+            guard img == nil else { return }
+            failed = false
+            let got = await ImageLoader.load(ref, px: 1500, store: model.store)
+            if Task.isCancelled { return }
+            img = got; failed = got == nil
+        }
     }
 }
 
@@ -558,6 +617,7 @@ struct MediaInfoSheet: View {
                 Section("تحليل الجهاز (ترتيب وجودة بس)") {
                     LabeledContent("الإطار", value: ["face": "وجه", "half": "نص جسم", "full": "جسم كامل", "none": "—"][a.frame] ?? a.frame)
                     LabeledContent("الوجوه", value: "\(a.faces)")
+                    if a.view != "-" { LabeledContent("اتجاه الجسم", value: ["front": "أمامي", "side": "جانبي", "back": "خلفي"][a.view] ?? a.view) }
                     if a.yaw != "-" { LabeledContent("زاوية الوجه", value: ["F": "أمامي", "T": "ثلاثة أرباع", "P": "جانبي"][a.yaw] ?? a.yaw) }
                     LabeledContent("الدقة", value: "\(a.w)×\(a.h)")
                     LabeledContent("الوضوح", value: a.blurry ? "مغبّشة" : "واضحة")
@@ -600,6 +660,7 @@ struct VideoPane: View {
                 }.buttonStyle(.bordered).controlSize(.small).font(Theme.font(12.5))
             }
         }
+        .onChange(of: videos.map(\.id)) { _, l in if i >= l.count { i = 0 } }
     }
     func durationText(_ s: Int) -> String { String(format: "%d:%02d", s / 60, s % 60) }
 }
@@ -629,7 +690,12 @@ struct YouTubeEmbed: UIViewRepresentable {
         let w = WKWebView(frame: .zero, configuration: c)
         w.isOpaque = false; w.backgroundColor = .black; w.scrollView.isScrollEnabled = false
         let q = "playsinline=1&rel=0&modestbranding=1" + (autoplay ? "&autoplay=1" : "") + (muted ? "&mute=1" : "")
-        if let u = URL(string: "https://www.youtube-nocookie.com/embed/\(videoId)?\(q)") { w.load(URLRequest(url: u)) }
+        if let u = URL(string: "https://www.youtube-nocookie.com/embed/\(videoId)?\(q)") {
+            var r = URLRequest(url: u)
+            // يوتيوب يطلب من التطبيقات تعرّف نفسها، وبدونها يطلع «خطأ 153» بدل المقطع
+            r.setValue("https://" + (Bundle.main.bundleIdentifier ?? "app").lowercased(), forHTTPHeaderField: "Referer")
+            w.load(r)
+        }
         return w
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
@@ -649,7 +715,7 @@ struct MediaReviewSheet: View {
         let fb = cur.mediaFeedback
         let st = engine.settings(model), subj = MediaSubject(cur)
         // حماية العمر تنطبق هنا بعد: اللي عمرها وقته ما يثبت إنه 18+ ما يطلع أصلًا
-        let items: [MediaItem] = (engine.items[p.id] ?? []).filter { m in
+        let items: [MediaItem] = engine.items(cur).filter { m in
             guard !m.verified, !fb.confirmed.contains(m.id), fb.excluded[m.id] == nil else { return false }
             let r = hardReject(m, subj, fb, criterion: "", settings: st)
             return r == nil || r == .identity

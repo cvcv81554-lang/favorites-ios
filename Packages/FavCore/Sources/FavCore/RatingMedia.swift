@@ -27,6 +27,8 @@ public struct MediaItem: Sendable, Hashable, Identifiable, Codable {
     public var verified = true
     /// التاريخ تاريخ نشر/عرض (مو تصوير): التصوير ممكن يكون قبله، فحماية العمر تحسبه أقدم بسنة.
     public var releaseDate = false
+    /// السجل اللي جت منه في المصدر (عشان لو تعلّم «مو لها» تنشال صوره). nil للمكتبة والمحفوظ قديمًا.
+    public var rec: String?
     /// نص يوضّح من وين (للعرض في «معلومات المصدر»).
     public var origin = ""
 
@@ -70,7 +72,12 @@ public struct MediaAnalysis: Sendable, Codable, Equatable {
     public var dh = ""
     public var dhm = ""
     public var w = 0, h = 0
-    public static let version = 2   // 2: النسخة الأولى كانت تحفظ فشل التحميل (بدون VPN) كنتيجة — تنعاد
+    /// مناطق المعايير الظاهرة (face hair chest waist hips legs figure) بنسب من الصورة.
+    public var regions: [String: MediaBox] = [:]
+    /// اتجاه الجسم: front | side | back | -
+    public var view = "-"
+    public var ankles = false
+    public static let version = 3   // 3: مناطق الجسم واتجاهه. 2: النسخة الأولى كانت تحفظ فشل التحميل (بدون VPN) كنتيجة — تنعاد
     public init() {}
 
     public var hash: UInt64? { UInt64(dh, radix: 16) }
@@ -91,42 +98,76 @@ public struct MediaAnalysis: Sendable, Codable, Equatable {
 
 /// شو يحتاج كل معيار من المراجع.
 public struct CriterionProfile: Sendable {
-    public let key: String
+    public var key: String
     /// الإطارات المفضلة بالترتيب.
-    public let frames: [String]
-    public let needFace: Bool
-    public let minFace: Double
+    public var frames: [String]
+    public var needFace = false
+    public var minFace = 0.0
     /// يبغى زوايا وجه متنوعة.
-    public let yawVariety: Bool
+    public var yawVariety = false
+    /// يبغى الجسم من أكثر من جهة.
+    public var viewVariety = false
     /// تصنيفات المصدر المفضلة.
-    public let types: Set<String>
-    /// يقبل مقاطع (ونوعها).
-    public let videos: Set<String>
+    public var types: Set<String> = []
+    /// المنطقة اللي ينقصّ عليها العرض (nil = الصورة كاملة).
+    public var region: String?
+    /// لازم تكون المنطقة ظاهرة لو الصورة مو جسم كامل.
+    public var needRegion = false
+    /// اتجاهات الجسم المفضلة بالترتيب (فاضي = ما تفرق)، والمرفوضة.
+    public var views: [String] = []
+    public var badViews: Set<String> = []
+    /// يقبل مقاطع (ونوعها)، ونوع مقاطع يوتيوب المفضل: talk | scene.
+    public var videos: Set<String> = []
+    public var clips = ""
     /// يفضّل صور الأعمال.
-    public let works: Bool
+    public var works = false
     /// يحتاج إضاءة ودقة عالية (البشرة).
-    public let fine: Bool
+    public var fine = false
+
+    init(_ key: String, _ frames: [String]) { self.key = key; self.frames = frames }
 
     public static func of(_ key: String) -> CriterionProfile {
-        let fullBody: Set<String> = ["full_body", "three_quarter", "front", "side", "back", "wide"]
+        var p = CriterionProfile(key, ["face", "half", "full"])
         switch key {
-        case "beauty": return .init(key: key, frames: ["face", "half"], needFace: true, minFace: 0.08, yawVariety: true, types: ["portrait", "headshot", "face", "candid"], videos: ["youtube"], works: false, fine: false)
-        case "charisma": return .init(key: key, frames: ["half", "face", "full"], needFace: true, minFace: 0.05, yawVariety: false, types: ["candid", "portrait"], videos: ["youtube", "video"], works: false, fine: false)
-        case "perf": return .init(key: key, frames: ["half", "full", "face"], needFace: false, minFace: 0, yawVariety: false, types: [], videos: ["trailer", "youtube"], works: true, fine: false)
-        case "seduce": return .init(key: key, frames: ["half", "full"], needFace: false, minFace: 0, yawVariety: false, types: ["portrait", "bust", "three_quarter"], videos: ["trailer"], works: true, fine: false)
-        case "body": return .init(key: key, frames: ["full", "half"], needFace: false, minFace: 0, yawVariety: false, types: fullBody, videos: ["trailer"], works: false, fine: false)
-        case "screen": return .init(key: key, frames: ["half", "face"], needFace: true, minFace: 0.05, yawVariety: false, types: ["candid"], videos: ["youtube", "trailer", "video"], works: true, fine: false)
-        case "bold": return .init(key: key, frames: ["half", "full", "face"], needFace: false, minFace: 0, yawVariety: false, types: ["portrait", "candid"], videos: ["youtube", "trailer"], works: true, fine: false)
-        case "heat": return .init(key: key, frames: ["half", "full"], needFace: false, minFace: 0, yawVariety: false, types: ["portrait", "three_quarter"], videos: ["trailer"], works: true, fine: false)
-        case "face": return .init(key: key, frames: ["face"], needFace: true, minFace: 0.14, yawVariety: true, types: ["face", "headshot", "portrait"], videos: ["youtube"], works: false, fine: false)
-        case "hair": return .init(key: key, frames: ["face", "half"], needFace: true, minFace: 0.08, yawVariety: false, types: ["headshot", "portrait", "bust"], videos: [], works: false, fine: false)
-        case "skin": return .init(key: key, frames: ["face", "half"], needFace: true, minFace: 0.12, yawVariety: false, types: ["headshot", "face", "portrait"], videos: [], works: false, fine: true)
-        case "chest": return .init(key: key, frames: ["half", "full"], needFace: false, minFace: 0, yawVariety: false, types: ["bust", "three_quarter", "front"], videos: [], works: false, fine: false)
-        case "figure", "waist", "hips", "legs":
-            return .init(key: key, frames: ["full"], needFace: false, minFace: 0, yawVariety: false, types: fullBody, videos: [], works: false, fine: false)
-        default: return .init(key: key, frames: ["face", "half", "full"], needFace: false, minFace: 0, yawVariety: false, types: [], videos: [], works: false, fine: false)
+        case "beauty":
+            p.frames = ["face", "half"]; p.needFace = true; p.minFace = 0.08; p.yawVariety = true
+            p.types = ["portrait", "headshot", "candid"]; p.videos = ["youtube"]; p.clips = "talk"
+        case "charisma":
+            p.frames = ["half", "face", "full"]; p.needFace = true; p.minFace = 0.05
+            p.types = ["candid", "portrait"]; p.videos = ["youtube", "video"]; p.clips = "talk"
+        case "perf": p.frames = ["half", "full", "face"]; p.videos = ["trailer", "youtube"]; p.clips = "scene"; p.works = true
+        case "seduce": p.frames = ["half", "full"]; p.types = ["portrait", "bust", "three_quarter"]; p.views = ["front", "side"]; p.videos = ["trailer"]; p.works = true
+        case "body": p.frames = ["full", "half"]; p.types = ["full_body", "three_quarter"]; p.viewVariety = true; p.region = "figure"; p.videos = ["trailer"]
+        case "screen":
+            p.frames = ["half", "face"]; p.needFace = true; p.minFace = 0.05
+            p.types = ["candid"]; p.videos = ["youtube", "trailer", "video"]; p.clips = "scene"; p.works = true
+        case "bold": p.frames = ["half", "full", "face"]; p.types = ["portrait", "candid"]; p.videos = ["youtube", "trailer"]; p.clips = "scene"; p.works = true
+        case "heat": p.frames = ["full", "half"]; p.types = ["three_quarter"]; p.views = ["side", "back"]; p.videos = ["trailer"]; p.works = true
+        case "face":
+            p.frames = ["face", "half"]; p.needFace = true; p.minFace = 0.14; p.yawVariety = true
+            p.types = ["face", "headshot", "portrait"]; p.region = "face"; p.videos = ["youtube"]; p.clips = "talk"
+        case "hair": p.frames = ["face", "half"]; p.needFace = true; p.minFace = 0.08; p.types = ["headshot", "portrait", "bust"]; p.region = "hair"
+        case "skin": p.frames = ["face", "half"]; p.needFace = true; p.minFace = 0.12; p.types = ["headshot", "face"]; p.region = "face"; p.fine = true
+        case "chest": p.frames = ["half", "full"]; p.types = ["bust", "three_quarter"]; p.region = "chest"; p.views = ["front", "side"]; p.badViews = ["back"]
+        case "figure": p.frames = ["full"]; p.types = ["full_body"]; p.region = "figure"; p.viewVariety = true
+        case "waist": p.frames = ["full", "half"]; p.types = ["three_quarter", "full_body"]; p.region = "waist"; p.needRegion = true; p.views = ["front", "side"]
+        case "hips": p.frames = ["full", "half"]; p.types = ["full_body", "three_quarter"]; p.region = "hips"; p.needRegion = true; p.views = ["back", "side"]
+        case "legs": p.frames = ["full"]; p.types = ["full_body"]; p.region = "legs"
+        default: break
         }
+        return p
     }
+}
+
+/// اتجاه الجسم: تصنيف المصدر أول (StashDB)، وبعده مفاصل الجسم.
+public func bodyView(_ m: MediaItem, _ a: MediaAnalysis?) -> String {
+    for v in ["back", "side", "front"] where m.types.contains(v) { return v }
+    return a?.view ?? "-"
+}
+
+/// دقة المنطقة بالبكسل (جذر المساحة) من حجم الصورة الأصلي.
+public func regionPixels(_ m: MediaItem, _ a: MediaAnalysis, _ b: MediaBox) -> Double {
+    (Double(max(m.width, a.w)) * b.w * Double(max(m.height, a.h)) * b.h).squareRoot()
 }
 
 /// الـ16 بالترتيب: الأساسية، وتفاصيل الجسم بعد «الجسم».
@@ -275,6 +316,8 @@ public struct GalleryPick: Sendable, Identifiable, Equatable {
     public var item: MediaItem
     public var analysis: MediaAnalysis?
     public var pinned = false
+    /// منطقة المعيار: العرض يبدأ مقرّب عليها (nil = الصورة كاملة).
+    public var focus: MediaBox?
     public var id: String { item.id }
 }
 
@@ -287,6 +330,10 @@ public struct Gallery: Sendable {
     /// كم صورة لسا ما تحللت (المعرض يتحسّن لما تخلص).
     public var pendingAnalysis = 0
     public var candidates = 0
+    /// عدد المعايير اللي توزعت عليها الصور.
+    public var criteria = 1
+    /// كم صورة هنا تظهر في معيار ثاني بعد (لأن صورها قليلة).
+    public var reused = 0
 }
 
 /// معلومات الممثلة اللي يحتاجها الاختيار.
@@ -322,11 +369,17 @@ public func relevance(_ m: MediaItem, _ a: MediaAnalysis?, _ prof: CriterionProf
         else if a.frame == "none" { r = prof.needFace ? 0.05 : 0.3 }
         else { r = 0.2 }
         if prof.needFace && a.faces > 0 && a.faceSize >= prof.minFace { r += 0.15 }
+        if let k = prof.region, let b = a.regions[k] { r += 0.25 + 0.3 * min(1, regionPixels(m, a, b) / 500) }
+        if prof.region == "legs" && a.ankles { r += 0.15 }
         if prof.fine && !a.blurry && !a.dark && !a.blownOut && max(a.w, a.h) >= 800 { r += 0.15 }
     }
     if !prof.types.isDisjoint(with: m.types) { r += 0.25 }
     if prof.works && m.source == "work" { r += 0.1 }
-    return min(1.3, r)
+    if !prof.views.isEmpty {
+        let v = bodyView(m, a)
+        if let i = prof.views.firstIndex(of: v) { r += i == 0 ? 0.5 : 0.2 } else if v != "-" { r -= 0.35 }
+    }
+    return r
 }
 
 /// التحليل يرفض الوسيط لهذا المعيار؟
@@ -336,86 +389,14 @@ public func analysisReject(_ a: MediaAnalysis, _ prof: CriterionProfile, _ m: Me
     if a.faces == 0 && a.people == 0 { return .noFace }
     // صورة فيها أكثر من شخص: ما نعرف مين صاحبتها
     if a.people > 1 || a.faces > 1 { return .group }
-    if prof.needFace && (a.faces == 0 || a.faceSize < prof.minFace) { return .noFace }
-    if a.blurry && a.sharp > 0 { return .quality }
+    // وجه صغير في صورة كبيرة يكفي (العرض يقرّب عليه)
+    if prof.needFace && (a.faces == 0 || (a.faceSize < prof.minFace && a.faceSize * Double(max(a.h, m.height)) < 260)) { return .noFace }
     // الإطار لازم يناسب المعيار (وجه للوجه، جسم كامل للقوام والأرجل…) — هذا اللي يخلي كل معيار له صوره
     if !prof.frames.contains(a.frame) { return .frame }
+    if prof.badViews.contains(bodyView(m, a)) { return .frame }
+    if prof.needRegion, let k = prof.region, a.frame != "full", a.regions[k] == nil { return .frame }
+    if a.blurry && a.sharp > 0 { return .quality }   // آخر شي: المغبّشة تنعرض بس لو ما فيه غيرها
     return nil
-}
-
-/// يختار معرض معيار: المثبت أول، بعدين أفضل الباقي مع تنويع (MMR) وتفضيل اللي ما انعرض قريب.
-/// - seen: آخر مرة انعرض فيها كل وسيط (ms). - used: مختار لمعايير ثانية في نفس الجلسة (نقلل التكرار بينها).
-public func selectGallery(items: [MediaItem], analyses: [String: MediaAnalysis], subject: MediaSubject, feedback: MediaFeedback,
-                          criterion: String, settings: RatingSettings, seen: [String: Int64] = [:], used: Set<String> = [],
-                          blocked: Set<String> = [], blockedHashes: [UInt64] = [], now: Int64 = nowMs()) -> Gallery {
-    let prof = CriterionProfile.of(criterion)
-    var g = Gallery()
-    g.candidates = items.count
-    let exHashes = feedback.hashes.compactMap { UInt64($0, radix: 16) } + blockedHashes
-    var photos: [(MediaItem, MediaAnalysis?, Double)] = []
-    var videos: [(MediaItem, Double)] = []
-    for m in items {
-        if let r = hardReject(m, subject, feedback, criterion: criterion, settings: settings, blocked: blocked) {
-            if r == .identity { g.review.append(m) }
-            g.rejected[r, default: 0] += 1; continue
-        }
-        let a = analyses[m.id]
-        if let a, let h = a.hash, exHashes.contains(where: { hamming($0, h) <= 6 }) { g.rejected[.excluded, default: 0] += 1; continue }
-        if m.kind == .photo {
-            if feedback.excluded[m.id] == MediaFeedbackKind.lowQuality.rawValue { continue }
-            let pinned = (feedback.pins[criterion] ?? []).contains(m.id)
-            // صورة لسا ما انفحصت ما تنعرض (ما نعرف إذا تناسب المعيار) — إلا لو ثبّتها المستخدم
-            guard let a else { if !pinned { g.pendingAnalysis += 1; continue } else { photos.append((m, nil, 2)); continue } }
-            if let r = analysisReject(a, prof, m), !pinned { g.rejected[r, default: 0] += 1; continue }
-            var s = relevance(m, a, prof) + a.quality * 0.6
-            if let t = seen[m.id] { s -= now - t < 3 * 86_400_000 ? 0.45 : (now - t < 14 * 86_400_000 ? 0.15 : 0) } else { s += 0.1 }
-            if used.contains(m.id) { s -= 0.6 }   // انعرضت في معيار ثاني بنفس الجلسة: الأولوية لغيرها
-            if m.source == "library" { s += 0.05 }
-            photos.append((m, a, s))
-        } else {
-            let kind = m.kind == .youtube ? "youtube" : (m.source == "trailer" ? "trailer" : "video")
-            guard prof.videos.contains(kind) else { continue }
-            var s = 0.5 + (kind == "youtube" ? 0.2 : 0) + (m.duration > 0 && m.duration < 1200 ? 0.1 : 0)
-            if let t = seen[m.id], now - t < 3 * 86_400_000 { s -= 0.4 }
-            if used.contains(m.id) { s -= 0.2 }
-            videos.append((m, s))
-        }
-    }
-    // المكررات: نفس الصورة بأحجام أو انعكاس ⇒ تبقى الأوضح
-    photos.sort { $0.2 > $1.2 }
-    var unique: [(MediaItem, MediaAnalysis?, Double)] = []
-    for x in photos {
-        if let a = x.1, unique.contains(where: { $0.1.map { sameImage($0, a) } ?? false }) { g.rejected[.duplicate, default: 0] += 1; continue }
-        unique.append(x)
-    }
-    // المثبت أول
-    let pinnedIds = feedback.pins[criterion] ?? []
-    var picked: [GalleryPick] = unique.filter { pinnedIds.contains($0.0.id) }.map { GalleryPick(item: $0.0, analysis: $0.1, pinned: true) }
-    var rest = unique.filter { !pinnedIds.contains($0.0.id) }
-    // MMR: الدرجة − تشابه مع المختار (البصمة، نفس التاريخ = نفس الجلسة، نفس زاوية الوجه)
-    func sim(_ a: (MediaItem, MediaAnalysis?, Double), _ b: GalleryPick) -> Double {
-        var s = 0.0
-        if let x = a.1?.hash, let y = b.analysis?.hash { s = max(s, 1 - Double(hamming(x, y)) / 32) }
-        if !a.0.date.isEmpty && a.0.date == b.item.date { s = max(s, 0.6) }
-        if prof.yawVariety, let ya = a.1?.yaw, ya != "-", ya == b.analysis?.yaw { s = max(s, 0.35) }
-        if a.0.source == b.item.source && a.0.source == "work" && a.0.title == b.item.title && !a.0.title.isEmpty { s = max(s, 0.8) }
-        return max(0, s)
-    }
-    while picked.count < settings.photos, !rest.isEmpty {
-        var best = 0, bestScore = -Double.infinity
-        for (i, x) in rest.enumerated() {
-            let maxSim = picked.map { sim(x, $0) }.max() ?? 0
-            let sc = 0.7 * x.2 - 0.3 * maxSim
-            if sc > bestScore { bestScore = sc; best = i }
-        }
-        let x = rest.remove(at: best)
-        picked.append(GalleryPick(item: x.0, analysis: x.1))
-    }
-    g.photos = picked
-    let pinV = videos.filter { pinnedIds.contains($0.0.id) }.map { GalleryPick(item: $0.0, pinned: true) }
-    let restV: [(MediaItem, Double)] = videos.filter { !pinnedIds.contains($0.0.id) }.sorted { x, y in x.1 > y.1 }
-    g.videos = pinV + restV.prefix(max(0, settings.videos - pinV.count)).map { x in GalleryPick(item: x.0) }
-    return g
 }
 
 /// نفس التاريخ قبل سنة (للتواريخ اللي هي نشر مو تصوير).
@@ -428,7 +409,9 @@ public func yearEarlier(_ d: String) -> String {
 public func galleryNote(_ g: Gallery, settings: RatingSettings) -> String {
     var parts: [String] = []
     if g.pendingAnalysis > 0 { parts.append("أفحص \(g.pendingAnalysis) صورة بعد…") }
-    if g.photos.count < settings.photos && g.pendingAnalysis == 0 { parts.append("لقيت \(g.photos.count) صورة تناسب هذا المعيار") }
+    if g.photos.count < settings.photos && g.pendingAnalysis == 0 && !g.photos.isEmpty {
+        parts.append(g.criteria == 1 ? "لقيت \(g.photos.count) صورة تناسب هذا المعيار" : g.reused > 0 ? "صورها المناسبة لهذا المعيار قليلة، فعرضت أنسبها وبعضها بيطلع لك في معيار ثاني" : "وزّعت صورها على المعايير عشان ما تتكرر عليك")
+    }
     if let n = g.rejected[.age], n > 0 { parts.append("\(n) ما انعرضت لأن تاريخها ما يثبت إن عمرها كان 18+") }
     if let n = g.rejected[.setting], n > 0, !settings.workMedia { parts.append("صور ومعاينات الأعمال مطفية من الإعدادات") }
     if let n = g.rejected[.flagged], n > 0 { parts.append("\(n) مستبعدة لأن «مراجعة البيانات» تقول مو لها أو عند ممثلة ثانية") }
@@ -526,36 +509,42 @@ public enum RatingMediaCollector {
     }
 
     /// صور StashDB لسجلاتها (مع تصنيف كل صورة وتاريخها لو المصدر يعطيها).
-    public static func stash(_ ids: [String]) async -> [MediaItem] {
-        var out: [MediaItem] = []
-        for id in ids.prefix(4) where !id.isEmpty {
-            var imgs: [JSONObject] = []
+    public static func stash(_ ids: [String]) async -> MediaFetch {
+        var out = MediaFetch()
+        for id in ids {
+            var got: [JSONObject]?
             for f in ["images{url width height types date}", "images{url width height}"] {
-                do { imgs = (try await StashDB.q("query($id:ID!){findPerformer(id:$id){\(f)}}", ["id": .string(id)])["findPerformer"]?["images"]?.array ?? []).compactMap { $0.object }; break }
+                do { got = (try await StashDB.q("query($id:ID!){findPerformer(id:$id){\(f)}}", ["id": .string(id)])["findPerformer"]?["images"]?.array ?? []).compactMap { $0.object }; break }
                 catch let e as SourceError { if e.status != -1 { break } } catch { break }
             }
+            guard let imgs = got else { out.failed = true; continue }
+            out.done.insert(id)
             for o in imgs where safeHttps(o["url"]) {
                 let u = o["url"]!.text
                 var m = MediaItem(id: "s:" + stableKey(u), url: u, source: "stash")
                 m.width = o["width"]?.int ?? 0; m.height = o["height"]?.int ?? 0
                 m.types = (o["types"]?.array ?? []).compactMap { $0.string?.lowercased() }
                 m.date = o["date"]?.text ?? ""
-                m.origin = "StashDB · سجلها"
-                out.append(m)
+                m.rec = id; m.origin = "StashDB · سجلها"
+                out.items.append(m)
             }
         }
         return out
     }
 
     /// صور ThePornDB لسجلاتها (البوسترات).
-    public static func tpdb(_ ids: [String]) async -> [MediaItem] {
-        var out: [MediaItem] = []
-        for id in ids.prefix(3) where !id.isEmpty {
-            guard let d = try? await TPDB.performer(id) else { continue }
+    public static func tpdb(_ ids: [String]) async -> MediaFetch {
+        var out = MediaFetch()
+        for id in ids {
+            let d: JSONObject?
+            do { d = try await TPDB.performer(id) }
+            catch let e as SourceError where e.status == 404 { d = nil }   // السجل انحذف: ما فيه نتائج (مو فشل)
+            catch { out.failed = true; continue }
+            out.done.insert(id)
             for u in TPDB.images(d) {
                 var m = MediaItem(id: "t:" + stableKey(u), url: u, source: "tpdb")
-                m.origin = "ThePornDB · سجلها"
-                out.append(m)
+                m.rec = id; m.origin = "ThePornDB · سجلها"
+                out.items.append(m)
             }
         }
         return out
@@ -563,19 +552,20 @@ public enum RatingMediaCollector {
 
     /// صور أعمالها اللي هي الوحيدة فيها (StashDB) + معاينات نفس الأعمال — بس لو المستخدم شغّلها من الإعدادات.
     /// العمل اللي فيه غيرها ما ناخذ صورته (ما نعرف مين في الصورة، وعمر المشاركين لازم يكون مؤكد).
-    public static func soloWorks(stashId: String, works: [JSONObject], maxPages: Int = 2) async -> [MediaItem] {
-        guard !stashId.isEmpty else { return [] }
-        var out: [MediaItem] = []
+    public static func soloWorks(stashId: String, works: [JSONObject], maxPages: Int = 2) async -> MediaFetch {
+        guard !stashId.isEmpty else { return MediaFetch() }
+        var out = MediaFetch()
         var soloIds = Set<String>()
         for page in 1...maxPages {
-            var sc: [JSONObject] = []
+            var got: [JSONObject]?
             for f in ["id title release_date production_date images{url width height} performers{performer{id}}", "id title release_date images{url width height} performers{performer{id}}"] {
                 do {
-                    sc = (try await StashDB.q("query($id:ID!,$p:Int!){queryScenes(input:{performers:{value:[$id],modifier:INCLUDES},page:$p,per_page:40,sort:DATE,direction:DESC}){scenes{\(f)}}}",
-                                              ["id": .string(stashId), "p": .int(Int64(page))])["queryScenes"]?["scenes"]?.array ?? []).compactMap { $0.object }
+                    got = (try await StashDB.q("query($id:ID!,$p:Int!){queryScenes(input:{performers:{value:[$id],modifier:INCLUDES},page:$p,per_page:40,sort:DATE,direction:DESC}){scenes{\(f)}}}",
+                                               ["id": .string(stashId), "p": .int(Int64(page))])["queryScenes"]?["scenes"]?.array ?? []).compactMap { $0.object }
                     break
                 } catch let e as SourceError { if e.status != -1 { break } } catch { break }
             }
+            guard let sc = got else { out.failed = true; break }
             for s in sc {
                 let perf = (s["performers"]?.array ?? []).compactMap { $0["performer"]?["id"]?.string }
                 guard perf == [stashId], let sid = s["id"]?.string else { continue }
@@ -583,50 +573,65 @@ public enum RatingMediaCollector {
                 let img = bestImage(s["images"], wide: true)
                 guard safeHttps(.string(img)) else { continue }
                 var m = MediaItem(id: "w:" + stableKey(img), url: img, source: "work")
-                m.title = s["title"]?.text ?? ""
+                m.title = s["title"]?.text ?? ""; m.rec = stashId
                 if let pd = s["production_date"]?.text, !pd.isEmpty { m.date = pd } else { m.date = s["release_date"]?.text ?? ""; m.releaseDate = true }
                 m.origin = "صورة من عملها «\(m.title)» (هي الوحيدة فيه)"
-                out.append(m)
+                out.items.append(m)
             }
             if sc.count < 40 { break }
         }
         for w in works where (w["is"]?.string).map(soloIds.contains) == true {
             guard let tr = w["tr"]?.string, tr.hasPrefix("https://") else { continue }
             var m = MediaItem(id: "v:" + stableKey(tr), url: tr, source: "trailer")
-            m.kind = .video; m.title = w["t"]?.text ?? ""; m.date = w["d"]?.text ?? w["y"]?.text ?? ""; m.releaseDate = true
+            m.kind = .video; m.title = w["t"]?.text ?? ""; m.date = w["d"]?.text ?? w["y"]?.text ?? ""; m.releaseDate = true; m.rec = stashId
             m.thumb = w["p"]?.text ?? ""; m.duration = (w["du"]?.int ?? 0) * 60
             m.origin = "معاينة عملها «\(m.title)»"
-            out.append(m)
+            out.items.append(m)
         }
         return out
     }
 
-    /// بحث يوتيوب: بمفتاح Data API لو موجود، وإلا صفحة البحث العامة. أي فشل ⇒ ولا شي (المعرض يكمل بدونه).
-    public static func youtube(names: [String], apiKey: String = "", now: Date = Date()) async -> [MediaItem] {
-        guard let name = names.first, !name.isEmpty else { return [] }
-        let q = "\(name) interview"
-        var hits: [YouTubeHit] = []
-        if !apiKey.isEmpty, var c = URLComponents(string: "https://www.googleapis.com/youtube/v3/search") {
-            c.queryItems = [.init(name: "part", value: "snippet"), .init(name: "type", value: "video"), .init(name: "maxResults", value: "15"),
-                            .init(name: "q", value: q), .init(name: "key", value: apiKey)]
-            if let u = c.url, let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
-               let j = try? JSONValue.parse(String(decoding: d, as: UTF8.self)) {
-                for it in j["items"]?.array ?? [] {
-                    guard let id = it["id"]?["videoId"]?.string else { continue }
-                    let sn = it["snippet"]
-                    hits.append(YouTubeHit(id: id, title: decodeHTML(sn?["title"]?.text ?? ""), published: String((sn?["publishedAt"]?.text ?? "").prefix(10)), seconds: 0, channel: sn?["channelTitle"]?.text ?? ""))
-                }
+    /// بحث يوتيوب بطلبين بس (مقابلات، وكواليس/يوميات) لكل المعايير: بمفتاح Data API لو موجود، وإلا صفحة البحث العامة.
+    public static func youtube(names: [String], apiKey: String = "", now: Date = Date()) async -> MediaFetch {
+        guard let name = names.first, !name.isEmpty else { return MediaFetch() }
+        var out = MediaFetch(), seen = Set<String>(), key = apiKey
+        for q in ["\(name) interview", "\(name) behind the scenes vlog"] {
+            var hits: [YouTubeHit]?
+            if !key.isEmpty {
+                hits = await youtubeAPI(q, key: key)
+                if hits == nil { key = "" }   // المفتاح غلط أو الحد خلص: ما نحرق طلب ثاني عليه
             }
+            if hits == nil { hits = await youtubePage(q, now: now) }
+            guard let found = hits else { out.failed = true; continue }
+            for var m in youtubeItems(found, names: names) where seen.insert(m.id).inserted { m.rec = name; out.items.append(m) }
         }
-        if hits.isEmpty, let u = URL(string: "https://www.youtube.com/results?search_query=" + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")) {
-            var r = URLRequest(url: u, timeoutInterval: 12)
-            r.setValue("en-US,en;q=0.8", forHTTPHeaderField: "Accept-Language")
-            r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            if let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 {
-                hits = parseYouTubeResults(String(decoding: d, as: UTF8.self), now: now)
-            }
+        return out
+    }
+
+    /// nil = فشل.
+    static func youtubeAPI(_ q: String, key: String) async -> [YouTubeHit]? {
+        guard var c = URLComponents(string: "https://www.googleapis.com/youtube/v3/search") else { return nil }
+        // 50 نتيجة بنفس تكلفة 15
+        c.queryItems = [.init(name: "part", value: "snippet"), .init(name: "type", value: "video"), .init(name: "maxResults", value: "50"),
+                        .init(name: "q", value: q), .init(name: "key", value: key)]
+        guard let u = c.url, let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONValue.parse(String(decoding: d, as: UTF8.self)) else { return nil }
+        return (j["items"]?.array ?? []).compactMap { it in
+            guard let id = it["id"]?["videoId"]?.string else { return nil }
+            let sn = it["snippet"]
+            return YouTubeHit(id: id, title: decodeHTML(sn?["title"]?.text ?? ""), published: String((sn?["publishedAt"]?.text ?? "").prefix(10)), seconds: 0, channel: sn?["channelTitle"]?.text ?? "")
         }
-        return youtubeItems(hits, names: names)
+    }
+
+    static func youtubePage(_ q: String, now: Date) async -> [YouTubeHit]? {
+        guard let u = URL(string: "https://www.youtube.com/results?search_query=" + (q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")) else { return nil }
+        var r = URLRequest(url: u, timeoutInterval: 12)
+        r.setValue("en-US,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+        // متصفح كمبيوتر: نسخة الجوال من الصفحة شكل بياناتها مختلف وما نقرأها
+        r.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+        guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        let html = String(decoding: d, as: UTF8.self)
+        return html.contains("ytInitialData") ? parseYouTubeResults(html, now: now) : nil   // صفحة موافقة/حجب ⇒ فشل
     }
 
     static func decodeHTML(_ s: String) -> String {
