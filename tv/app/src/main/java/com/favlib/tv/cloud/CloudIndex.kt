@@ -14,7 +14,8 @@ import kotlin.math.abs
     val node: String, val secret: String, val name: String, val size: Long, val photo: Boolean = false,
     val fingerprint: String = "", val id: String = "", val seconds: Int = 0, val height: Int = 0,
     val title: String = "", val frames: List<Long> = emptyList(), val checked: Boolean = false,
-    val manual: String? = null, val retryAt: Long = 0L
+    val manual: String? = null, val retryAt: Long = 0L,
+    val samples: List<Look> = emptyList(), val detailed: Boolean = false
 ) {
     val url get() = "https://cloud.invalid/" + id + if (photo) ".jpg" else ".mp4"
     val content get() = if (fingerprint.length >= 20) "$size:$fingerprint" else id
@@ -24,7 +25,9 @@ import kotlin.math.abs
 
 @Serializable internal data class Vault(val person: String = "", val studio: String = "", val alias: String = "",
     val accounts: List<Account> = emptyList(), val photoDate: String = "", val automatic: Boolean = false,
-    val prints: Map<String,Long> = emptyMap())
+    val prints: Map<String,Long> = emptyMap(),
+    val looks: Map<String,Look> = emptyMap(), val refs: Map<String,Reference> = emptyMap(),
+    val fetched: Long = 0, val visited: Set<String> = emptySet())
 
 internal fun allowedWorks(v: Vault, lib: LibrarySnapshot, today: LocalDate = LocalDate.now()): List<Work> {
     if (v.person.isBlank()) return emptyList()
@@ -39,25 +42,57 @@ private fun studioKey(value: String) = normTitle(value.trim().lowercase().remove
 internal fun sameStudio(a: String,b: String) =
     studioKey(a).let { it.isNotEmpty() && it == studioKey(b) }
 
-internal data class Suggestion(val work: Work, val score: Int, val proof: Boolean, val reason: String)
-internal fun suggest(f: CloudFile, works: List<Work>, posters: Map<String,Long> = emptyMap()): List<Suggestion> {
+@Serializable internal data class Look(val edges:Long, val colors:List<Int> = emptyList()) {
+    // Scene layout and regional colour differences only. No identity or face inference.
+    fun similarity(other:Look): Int {
+        val edgesScore = 100 - (edges xor other.edges).countOneBits()*100/64
+        if (colors.size!=12 || other.colors.size!=12) return edgesScore
+        var difference=0
+        for(i in colors.indices) for (shift in 0..16 step 8)
+            difference+=abs(((colors[i] shr shift) and 255)-((other.colors[i] shr shift) and 255))
+        val colorScore=(100-difference/36).coerceIn(0,100)
+        return (edgesScore*6 + colorScore*4)/10
+    }
+}
+internal data class Suggestion(val work: Work, val score: Int, val proof: Boolean, val reason: String,
+    val picture:String="", val visual:Int?=null, val precise:Boolean=false)
+
+internal fun suggest(f: CloudFile, works: List<Work>, posters: Map<String,Long> = emptyMap(),
+                     refs: Map<String,Reference> = emptyMap(), looks:Map<String,Look> = emptyMap()): List<Suggestion> {
     val names = listOf(f.name.substringBeforeLast('.'),f.title).map { normTitle(it) }
+    val samples = f.samples + f.frames.filter { hash -> f.samples.none { it.edges==hash } }.map { Look(it) }
     return works.map { w ->
         val title = normTitle(w.t)
         val exact = title.length >= 9 && title.any { it.isLetter() } && title in names
-        val seconds = if (w.du > 600) w.du else w.minutes*60
+        val ref=refs[w.key]
+        val rounded = if (w.du > 600) w.du else w.minutes*60
+        val original=ref?.seconds?.takeIf { it>0 && ref.conflict.not() && (rounded<=0 || abs(it-rounded)<=90) }
+        val seconds=original ?: rounded
+        val precise=original!=null || w.du>600
         val delta = abs(seconds-f.seconds)
         val timed = seconds > 0 && f.seconds > 0
         val close = timed && delta <= 60
-        val distance = posters[w.key]?.let { p -> f.frames.minOfOrNull { (it xor p).countOneBits() } } ?: 65
-        val visual = distance <= 10
-        val proof = close && (exact || (distance <= 5 && delta <= if (w.du > 600) 12 else 45))
-        val score = (if (exact) 110 else 0) + (if (visual) 84-distance*4 else 0) +
-            (if (timed) (50-delta/3).coerceAtLeast(0) else 0)
+        var best:Int?=null
+        var picture=w.p
+        val images=(listOf(w.p)+ref?.pictures.orEmpty()).distinct()
+        for (url in images) {
+            val look=looks[url] ?: (if(url==w.p) posters[w.key]?.let { Look(it) } else null) ?: continue
+            for (sample in samples) {
+                val value=sample.similarity(look)
+                if (value>(best ?: -1)) { best=value; picture=url }
+            }
+        }
+        if (picture.isBlank()) picture=ref?.pictures?.firstOrNull().orEmpty()
+        val similarity=best ?: 0
+        val proof = close && (exact || (similarity>=92 && delta <= if (precise) 12 else 45) ||
+            (precise && delta<=2 && seconds%60!=0 && similarity>=81))
+        val score = (if (exact) 110 else 0) + (similarity-68).coerceAtLeast(0)*3 +
+            (if (timed) (50-delta/3).coerceAtLeast(0) else 0) +
+            (if (timed && precise) (40-4*delta).coerceAtLeast(0) else 0)
         val reason = listOfNotNull(if (exact) "العنوان مطابق" else null,
-            if (visual) "لقطة تشبه الغلاف" else null,
-            if (timed) "فرق المدة $delta ث" else null).joinToString(" · ")
-        Suggestion(w,score,proof,reason)
+            best?.let { "تشابه الصورة $it٪" },
+            if (timed) (if (precise) "فرق المدة " else "فرق تقريبي ")+delta+" ث" else null).joinToString(" · ")
+        Suggestion(w,score,proof,reason,picture,best,precise)
     }.sortedByDescending { it.score }
 }
 
@@ -98,6 +133,20 @@ internal data class CloudIndex(val person: String = "", val alias: String = "", 
     val review: Map<String,List<Suggestion>> = emptyMap(), val slots: Map<Int,Int> = emptyMap(),
     val reasons: Map<String,String> = emptyMap())
 
+// Only revisit unresolved videos with actual reference imagery, once, reusing all old samples.
+internal fun deeper(v:Vault,index:CloudIndex,now:Long): List<Pair<Account,CloudFile>> {
+    val bySlot=v.accounts.associateBy { it.slot }
+    return index.pending.mapNotNull { (slot,f) ->
+        val a=bySlot[slot] ?: return@mapNotNull null
+        if (!f.checked || f.manual!=null || f.detailed || f.photo) return@mapNotNull null
+        val useful=index.review[f.id].orEmpty().any { hint ->
+            hint.visual!=null || hint.work.p in v.looks || hint.work.p in v.prints ||
+                v.refs[hint.work.key]?.pictures.orEmpty().any { it in v.looks }
+        }
+        if (useful) a to f else null
+    }.sortedBy { (a,f) -> maxOf(a.quotaUntil,f.retryAt)>now }
+}
+
 internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long> = emptyMap(),
                        today: LocalDate = LocalDate.now()): CloudIndex {
     val slots = v.accounts.associate { it.slot to it.files.size }
@@ -121,7 +170,7 @@ internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long
         }
         val candidates = if (slot==5) works else studioWorks
         val ranked = if ((f.seconds<=0 && f.frames.isEmpty()) || !f.manual.isNullOrBlank()) emptyList()
-            else suggest(f,candidates,posters)
+            else suggest(f,candidates,posters,v.refs,v.looks)
         val found = if (f.manual != null) candidates.singleOrNull { it.key == f.manual }
             else confident(ranked)
         if (found == null) {
@@ -129,12 +178,15 @@ internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long
             val hints = ranked.take(3).filter { it.score > 0 }
             review[f.id] = hints
             reasons[f.id] = when {
-                f.manual != null -> "راجع الربط اليدوي"
+                f.manual == "" -> "الربط اليدوي مفصول"
+                f.manual != null -> "العمل المربوط ما عاد متاح"
                 candidates.isEmpty() -> if (slot==5) "ما فيه أعمال مؤهلة" else "راجع اسم الاستوديو وتواريخ الأعمال"
                 !f.checked -> if (f.retryAt>0) "تعذّر الفحص، بنعيده لاحقًا" else "بانتظار الفحص"
                 hints.isEmpty() -> "ما فيه تطابق كافي"
                 hints.first().proof -> "فيه أكثر من احتمال"
                 f.frames.isEmpty() -> "ما قدرنا نقرأ لقطات"
+                hints.all { it.visual==null } -> "صور المقارنة غير متاحة"
+                hints.none { it.precise } -> "المدة بالدقائق فقط · راجع الصور"
                 else -> "التشابه مو كافي للربط التلقائي"
             }
         } else selections.getOrPut(found.key) { mutableListOf() }.add(f)
