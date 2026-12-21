@@ -1,5 +1,7 @@
 package com.favlib.tv.ui.watch
 
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -152,9 +154,12 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex <= 2 } }
     var lastKey by remember { mutableLongStateOf(0L) }
     var heroOn by remember(itemKey) { mutableStateOf(false) }
-    LaunchedEffect(trailer, trailerOn, atTop, lastKey) {
-        if (trailer.isEmpty() || !trailerOn || !atTop) { heroOn = false; return@LaunchedEffect }
-        if (!heroOn) { delay(1_500); heroOn = true }
+    // snapshotFlow: a key press must not recompose the whole page
+    LaunchedEffect(trailer, trailerOn) {
+        if (trailer.isEmpty() || !trailerOn) { heroOn = false; return@LaunchedEffect }
+        snapshotFlow { atTop to lastKey }.collectLatest { (top, _) ->
+            if (!top) heroOn = false else if (!heroOn) { delay(1_500); heroOn = true }
+        }
     }
     // the app went to the background: no trailer until it is back (and idle again)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -201,9 +206,9 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     ) {
         FavImage(httpsRef(backdrop), 640.dp, 360.dp, Modifier.fillMaxWidth().height(470.dp))
         if (heroOn && trailer.isNotEmpty()) TrailerHero(trailer, Modifier.fillMaxWidth().height(470.dp))
-        Box(Modifier.fillMaxWidth().height(470.dp).background(Brush.verticalGradient(listOf(Color(0x550E0A0C), Fav.bg))))
+        Box(Modifier.fillMaxWidth().height(470.dp).background(Brush.verticalGradient(listOf(Fav.bg.copy(alpha = 0.33f), Fav.bg))))
         // darker on the text side (right in Arabic)
-        Box(Modifier.fillMaxWidth().height(470.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xCC0E0A0C)))))
+        Box(Modifier.fillMaxWidth().height(470.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Fav.bg.copy(alpha = 0.8f)))))
 
         LazyColumn(
             state = listState,

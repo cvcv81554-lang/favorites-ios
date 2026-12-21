@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.components
 
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -49,13 +50,23 @@ fun Modifier.focusKey(mem: FocusMemory?, key: String): Modifier {
 /** Safe requestFocus (throws when the requester is not attached yet). */
 fun FocusRequester.tryFocus(): Boolean = runCatching { requestFocus() }.isSuccess
 
-/** Once [ready], restores remembered focus or focuses [initial]. */
+/** True when the screen was come back to: hold its list until the data is there, else it clamps the saved scroll place. */
+val FocusMemory.returning: Boolean get() = restoreKey != null
+
+/**
+ * Once [ready], restores remembered focus or focuses [initial]. The remembered card may sit in a row that is still
+ * loading, so it gets half a second (unless the viewer moves first).
+ */
 @Composable
 fun InitialFocus(mem: FocusMemory?, initial: FocusRequester?, ready: Boolean = true) {
     LaunchedEffect(ready) {
         if (!ready) return@LaunchedEffect
         withFrameNanos { }
-        if (mem?.restore() == true) return@LaunchedEffect
+        if (mem != null && mem.returning) repeat(5) {
+            if (mem.restore()) return@LaunchedEffect
+            delay(100)
+            if (mem.current != mem.restoreKey) return@LaunchedEffect
+        }
         initial?.tryFocus()
     }
 }

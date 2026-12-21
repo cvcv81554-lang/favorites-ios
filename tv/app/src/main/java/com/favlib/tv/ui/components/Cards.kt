@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.components
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -112,8 +113,9 @@ fun PerformerCard(
         border = cardBorder(),
     ) {
         Box {
-            val local = com.favlib.tv.cloud.Cloud.state.collectAsState().value
-            val extra = if (p.id == local.person) local.photos.take(5) else emptyList()
+            val cloud = com.favlib.tv.cloud.Cloud.state.collectAsState()
+            // derived: a cloud scan publishes often, a card recomposes only when its own photos change
+            val extra by remember(p.id) { derivedStateOf { cloud.value.let { if (p.id == it.person) it.photos.take(5) else emptyList() } } }
             if (rotate) RotatingPortrait(listOf(p.cover) + extra + p.photos, width, h, initials(p.name))   // cover first, always
             else FavImage(p.cover, width, h, Modifier.size(width, h), placeholder = initials(p.name))
             if (p.fav) {
@@ -157,8 +159,6 @@ fun WorkCard(
     ) {
         Box {
             FavImage(w.p, width, h, Modifier.size(width, h), alignment = Alignment.Center)
-            if (com.favlib.tv.cloud.Cloud.state.collectAsState().value.works.containsKey(w.key))
-                Badge(Icons.Filled.CheckCircle, "MEGA", Fav.gold, Modifier.align(Alignment.BottomStart).padding(6.dp))
             val upcoming = w.upc || (today.isNotEmpty() && w.date > today)
             when {
                 w.seen -> Badge(Icons.Filled.CheckCircle, "شفته", Fav.gold, Modifier.align(Alignment.TopStart).padding(6.dp))
@@ -173,16 +173,23 @@ fun WorkCard(
                 }
                 w.q -> Badge(Icons.Filled.Bookmark, "للمشاهدة", Fav.text, Modifier.align(Alignment.TopStart).padding(6.dp))
             }
-            if (w.r > 0) {
-                // «★ 4.5» pill, same size as the duration pill: tiny stars are unreadable at 10 ft.
-                Text(
-                    "★ " + Fmt.one(w.r.toDouble()),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Fav.gold,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
+            // side by side: a rated work with a file in MEGA showed one badge on top of the other
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (w.r > 0) {
+                    // «★ 4.5» pill, same size as the duration pill: tiny stars are unreadable at 10 ft.
+                    Text(
+                        "★ " + Fmt.one(w.r.toDouble()),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Fav.gold,
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                if (inCloud(w.key)) Badge(Icons.Filled.CheckCircle, "MEGA", Fav.gold, Modifier)
             }
             if (w.minutes > 0) {
                 Text(
@@ -206,6 +213,13 @@ fun WorkCard(
             }
         }
     }
+}
+
+/** The library work has a file in his MEGA. The caller recomposes only when the answer changes, not on every scan step. */
+@Composable
+fun inCloud(workKey: String?): Boolean {
+    val cloud = com.favlib.tv.cloud.Cloud.state.collectAsState()
+    return remember(workKey) { derivedStateOf { workKey in cloud.value.works } }.value
 }
 
 @Composable

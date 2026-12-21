@@ -1,5 +1,6 @@
 package com.favlib.tv.watch
 
+import com.favlib.tv.sites.scan
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.Work
 import java.text.Normalizer
@@ -179,7 +180,7 @@ class PerformerMatcher(ps: List<Performer>, strictAliases: Boolean = false) {
             var f = watchFold(s)
             if (!f.contains(' ')) f = f.replace(RE_FILE_SEP, " ")
             val allCaps = f.none { it.isLowerCase() }
-            val ms = RE_WORD.findAll(f).toList()
+            val ms = RE_WORD.scan(f).toList()   // one native matcher per text, not one per word
             val out = ArrayList<Tok>(ms.size)
             for ((i, m) in ms.withIndex()) {
                 val w = m.value

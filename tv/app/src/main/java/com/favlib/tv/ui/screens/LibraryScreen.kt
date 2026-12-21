@@ -222,6 +222,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                 when {
                     l == null -> {}
                     l.isEmpty() -> LibraryEmpty(filter, query, emptyFocus, Modifier.align(Alignment.Center)) {
+                        chipFocus.tryFocus()   // this button goes away with the empty state
                         if (query.isNotEmpty()) query = "" else filter = LibFilter.ALL
                     }
                     // Portraits hold still while the grid scrolls, and cycle again once it settles.

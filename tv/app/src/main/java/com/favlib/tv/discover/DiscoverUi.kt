@@ -2,6 +2,7 @@
 
 package com.favlib.tv.discover
 
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,7 +93,7 @@ fun TasteCard(t: TasteSummary?, modifier: Modifier = Modifier) {
 
 /** Details of one suggestion: reasons, warnings, facts, photos, and add / dismiss. */
 @Composable
-fun SuggestionDialog(s: Suggestion, onClose: () -> Unit) {
+fun SuggestionDialog(s: Suggestion, onClose: (acted: Boolean) -> Unit) {
     val primary = remember { FocusRequester() }
     var photos by remember(s.id) { mutableStateOf(listOf(s.image).filter { it.startsWith("https://") }) }
     LaunchedEffect(s.id) {
@@ -101,8 +102,8 @@ fun SuggestionDialog(s: Suggestion, onClose: () -> Unit) {
             if (more.isNotEmpty()) photos = (photos + more).distinct().take(6)
         }
     }
-    LaunchedEffect(Unit) { runCatching { primary.requestFocus() } }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    LaunchedEffect(Unit) { delay(60); runCatching { primary.requestFocus() } }   // the dialog window composes first
+    Dialog(onDismissRequest = { onClose(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
             Modifier.widthIn(max = 820.dp).background(Fav.bg, RoundedCornerShape(16.dp)).padding(24.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -131,9 +132,9 @@ fun SuggestionDialog(s: Suggestion, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FavButton("أضفها لمكتبتي", { suggestionAction(s, "add"); onClose() }, Modifier.focusRequester(primary), icon = Icons.Filled.Add, primary = true)
-                    FavButton("مو ذوقي", { suggestionAction(s, "dismiss"); onClose() }, icon = Icons.Filled.ThumbDown)
-                    FavButton("رجوع", onClose)
+                    FavButton("أضفها لمكتبتي", { suggestionAction(s, "add"); onClose(true) }, Modifier.focusRequester(primary), icon = Icons.Filled.Add, primary = true)
+                    FavButton("مو ذوقي", { suggestionAction(s, "dismiss"); onClose(true) }, icon = Icons.Filled.ThumbDown)
+                    FavButton("رجوع", { onClose(false) })
                 }
                 Spacer(Modifier.height(6.dp))
                 Text("الإضافة والإخفاء يوصلون للجوال مع المزامنة الجاية.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)

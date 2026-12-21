@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalWindowInfo
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
@@ -201,7 +203,8 @@ class FavNav(private val nc: NavHostController) : AppNav {
     /** True when the full-screen work player is open. */
     fun inPlayer(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.PLAYER
     fun inClips(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.CLIPS
-    fun popPlayer() { if (inPlayer()) nc.popBackStack() }
+    /** Leaves the open player, the site player included (never a second video under the new one). */
+    fun popPlayer() { if (inPlayer() || Routes.base(nc.currentDestination?.route) == "web") nc.popBackStack() }
 
     fun worksTab(tab: Int) = top("${Routes.WORKS}?tab=$tab", restore = false)
     fun libraryFilter(filter: Int) = top("${Routes.LIBRARY}?filter=$filter", restore = false)
@@ -316,11 +319,23 @@ private fun MainShell() {
     var remoteMsg by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
-    Box(Modifier.fillMaxSize()) {
+    // Safety net: when the focused control disappears (a cleared filter, a card that left its row) Compose keeps no
+    // focus at all and swallows the arrow keys. Screens place their own focus; this only acts when none did.
+    val contentFocus = remember { FocusRequester() }
+    var anyFocus by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused   // false while a dialog is up
+    LaunchedEffect(anyFocus, windowFocused, base) {
+        while (!anyFocus && windowFocused && base != "web") {      // the site player's WebView holds focus itself
+            delay(1_200)
+            contentFocus.tryFocus()                                // the first focusable control; tried again while loading
+        }
+    }
+
+    Box(Modifier.fillMaxSize().onFocusChanged { anyFocus = it.hasFocus }) {
         NavHost(
             navController = nc,
             startDestination = Routes.HOME,
-            modifier = Modifier.fillMaxSize().padding(start = if (showRail) Dims.railW else 0.dp),
+            modifier = Modifier.fillMaxSize().focusRequester(contentFocus).padding(start = if (showRail) Dims.railW else 0.dp),
             enterTransition = { fadeIn(fast) },
             exitTransition = { fadeOut(fast) },
             popEnterTransition = { fadeIn(fast) },
@@ -537,7 +552,7 @@ private fun RailButton(
 ) {
     Surface(
         onClick = { onSelect(item.route) },
-        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().height(48.dp),
+        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().height(44.dp),   // all nine fit in 540 dp (48 squeezed «الإعدادات»)
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         // Current section: wine fill + gold icon, readable at a glance; focus is solid gold.
         colors = ClickableSurfaceDefaults.colors(

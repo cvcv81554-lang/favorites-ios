@@ -123,6 +123,7 @@ object NewsRepo {
             if (!force && fresh && s.items.isNotEmpty()) return@withLock
 
             _state.value = s.copy(loading = true, error = null)
+            try {
             val now = System.currentTimeMillis()
             val targets = NewsRules.googleTargets(performers, checked, now)
             val (feedResults, googleResults) = coroutineScope {
@@ -152,6 +153,10 @@ object NewsRepo {
                 items = merged, fetchedAt = if (items.isEmpty()) s.fetchedAt else now, loading = false, cacheRead = true,
                 error = if (failed.isEmpty()) null else "\u200F" + failed.joinToString(" و ") + " ما رد، نعيد المحاولة تلقائيًا",
             )
+            } finally {
+                // screen left in the middle of a refresh: «يحدّث…» stayed on and «حدّث» stayed disabled
+                if (_state.value.loading) _state.value = _state.value.copy(loading = false)
+            }
         }
     }
 

@@ -1,5 +1,10 @@
 package com.favlib.tv.ui.screens
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import com.favlib.tv.ui.components.tryFocus
+import com.favlib.tv.ui.components.returning
 import androidx.compose.runtime.collectAsState
 import com.favlib.tv.discover.TasteCard
 import androidx.compose.foundation.layout.Box
@@ -130,8 +135,13 @@ fun DiscoverScreen(nav: AppNav) {
     val young = split.young
     val other = split.picks
     val keys by com.favlib.tv.discover.DiscoverKeys.has.collectAsState()
-    var detail by remember(snap) { mutableStateOf<com.favlib.tv.data.Suggestion?>(null) }
-    detail?.let { choice -> com.favlib.tv.discover.SuggestionDialog(choice) { detail = null } }
+    val scope = rememberCoroutineScope()
+    var detail by remember { mutableStateOf<com.favlib.tv.data.Suggestion?>(null) }
+    detail?.let { choice -> com.favlib.tv.discover.SuggestionDialog(choice) { acted ->
+        detail = null
+        // her card leaves the shelf: hand the focus to the first one that stays
+        if (acted) scope.launch { delay(250); first.tryFocus() }
+    } }
     // First card of the first shelf gets the initial focus.
     val firstKey = d?.let {
         when {
@@ -162,6 +172,7 @@ fun DiscoverScreen(nav: AppNav) {
         return
     }
 
+    if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         val hasKeys = snap.taste?.hasKeys == true || keys.any
         item(key = "title") {

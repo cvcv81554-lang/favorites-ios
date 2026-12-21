@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.returning
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -197,13 +198,14 @@ fun HomeScreen(nav: AppNav) {
     val workSize = Dims.workW to Dims.workW * 0.5625f
     val perfSize = Dims.perfW to Dims.perfW * 1.5f
 
+    if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "hero") {
             if (d == null) Box(Modifier.fillMaxWidth().height(HERO_H))
             else Hero(d, nav, heroFocus, mem)
         }
         if (d != null && snap.works.isNotEmpty()) item(key = "quick") { QuickActions(d, nav, mem) }
-        item(key = "continue") { ContinueWatchingRow(nav) }
+        item(key = "continue") { ContinueWatchingRow(nav, mem) }
         if (d == null) {
             item(key = "skeleton") { SkeletonShelf(Dims.workW, Dims.workW * 0.5625f) }
         } else {

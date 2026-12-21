@@ -400,11 +400,11 @@ fun WatchBrowseScreen(nav: AppNav) {
             }
             shown.isEmpty() && computing -> GridSkeleton(Modifier.fillMaxWidth().weight(1f).padding(gridPad))
             shown.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                val e = emptyInfo(tab, f)
+                val e = emptyInfo(tab, f, BrowseFetch.siteBusy)
                 if (f.activeCount > 0) {
                     EmptyState(
                         e.icon, e.title, e.body, Modifier.focusKey(mem, "clear"),
-                        actionLabel = "امسح الفلاتر", onAction = { setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
+                        actionLabel = "امسح الفلاتر", onAction = { tabFocus.tryFocus(); setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
                     )
                 } else EmptyState(e.icon, e.title, e.body)
             }
@@ -456,10 +456,11 @@ fun WatchBrowseScreen(nav: AppNav) {
 
 private class EmptyInfo(val icon: ImageVector, val title: String, val body: String)
 
-private fun emptyInfo(tab: BrowseTab, f: BrowseFilter): EmptyInfo = when {
+private fun emptyInfo(tab: BrowseTab, f: BrowseFilter, siteBusy: Boolean): EmptyInfo = when {
     f.activeCount > 0 -> EmptyInfo(Icons.Filled.FilterList, "ما فيه شي يطابق الفلاتر", "خفّف الفلاتر أو امسحها وارجع للكل.")
     tab == BrowseTab.Continue -> EmptyInfo(Icons.Filled.History, "ما فيه شي وقفت في نصه", "أي عمل توقفه في النص يطلع هنا وتكمّله بضغطة.")
     tab == BrowseTab.Watchlist -> EmptyInfo(Icons.Filled.BookmarkAdd, "قائمة «للمشاهدة» فاضية", "اضغط مطوّل على أي عمل (أو زر القائمة) وأضفه.")
+    tab == BrowseTab.Sites && !siteBusy -> EmptyInfo(Icons.Filled.Language, "ما لقيت شي في المواقع", "اختر ممثلة ثانية من فوق. لو المواقع ما تفتح عندك، شغّل VPN التطبيق من الإعدادات.")
     tab == BrowseTab.Sites -> EmptyInfo(Icons.Filled.Language, "أدوّر في المواقع…", "النتايج تطلع أول بأول — اختر ممثلة من فوق لو طال.")
     tab == BrowseTab.Duos -> EmptyInfo(Icons.Filled.People, "ما لقيت ثنائيات في مكتبتك", "الأعمال اللي فيها ممثلتين أو أكثر تطلع هنا.")
     else -> EmptyInfo(Icons.Filled.Movie, "ما فيه شي هنا للحين", "زامن مكتبتك من جوالك أو جرّب تبويب ثاني.")
@@ -728,7 +729,7 @@ internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit,
             // one status at the top-start: ready (green bolt) before quality
             val status = Modifier.align(Alignment.TopStart).padding(6.dp)
             when {
-                e.workKey in com.favlib.tv.cloud.Cloud.state.collectAsState().value.works -> CardBadge("MEGA", status)
+                com.favlib.tv.ui.components.inCloud(e.workKey) -> CardBadge("MEGA", status)
                 e.cached -> ReadyBadge(status)
                 e.quality > 0 -> CardBadge(Browse.qualityLabel(e.quality), status)
             }
@@ -859,8 +860,9 @@ private fun FilterPanel(
                 ) {
                     FavButton("اعرض $count${if (capped) "+" else ""} عمل", onClose, primary = true, dense = true)
                     FavButton("امسح", onClear, icon = Icons.Filled.FilterList, dense = true)
-                    if (activeView != null) FavButton("احذف العرض", { onDeleteView(activeView) }, icon = Icons.Filled.Delete, dense = true)
-                    else FavButton("احفظ العرض", onSave, icon = Icons.Filled.BookmarkAdd, dense = true)
+                    // one button: a deleted view's own button would vanish with the focus on it
+                    FavButton(if (activeView != null) "احذف العرض" else "احفظ العرض", { if (activeView != null) onDeleteView(activeView) else onSave() },
+                        icon = if (activeView != null) Icons.Filled.Delete else Icons.Filled.BookmarkAdd, dense = true)
                 }
             }
         }
@@ -1007,7 +1009,13 @@ private object BrowseFetch {
         generation++
         siteScope.coroutineContext.cancelChildren()
         inFlight.removeAll { !it.startsWith("a:") }
+        noteBusy()
     }
+
+    /** A site search is running (the «من المواقع» tab says «ما لقيت» only once none is). */
+    var siteBusy by mutableStateOf(false)
+        private set
+    private fun noteBusy() { siteBusy = inFlight.any { !it.startsWith("a:") } }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val siteTurn = Mutex()
@@ -1068,10 +1076,11 @@ private object BrowseFetch {
                         last?.let { publish(pid, it, sitesTab) }
                         if (complete) { light.add(pid); if (sitesTab) wide.add(pid) }
                     }
-                } finally { inFlight.remove(tag) }
+                } finally { inFlight.remove(tag); noteBusy() }
                 if (complete && sitesTab) deepPass(p)
             }
         }
+        noteBusy()
     }
 
     /** A list for [pid]: a wide («من المواقع») list never gets replaced by the short home list. */
@@ -1084,6 +1093,7 @@ private object BrowseFetch {
         val pid = p.id
         val tag = "d:$generation:$pid"
         if (pid in deep || !inFlight.add(tag)) return
+        noteBusy()
         siteScope.launch {
             try {
                 siteTurn.withLock {
@@ -1101,7 +1111,7 @@ private object BrowseFetch {
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { }
                     last?.let { publish(pid, it, true) }
                 }
-            } finally { inFlight.remove(tag) }
+            } finally { inFlight.remove(tag); noteBusy() }
         }
     }
 

@@ -1,5 +1,7 @@
 package com.favlib.tv.ui.watch
 
+import kotlinx.coroutines.delay
+import com.favlib.tv.ui.components.returning
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -179,13 +181,13 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     }
     // Once per visit, when the results are there: back on the card you opened, else the field.
     // The keyboard only comes up when nothing was searched yet.
-    var focusDone by remember { mutableStateOf(false) }
-    val focusReady = submitted.isBlank() || !hasAddons || result != null
-    LaunchedEffect(focusReady) {
-        if (!focusReady || focusDone) return@LaunchedEffect
-        focusDone = true
+    // Never waits for the add-ons (a slow one left the remote with nothing focused for seconds).
+    LaunchedEffect(Unit) {
         withFrameNanos { }
-        if (mem.restore()) return@LaunchedEffect
+        if (mem.returning) repeat(15) {
+            if (mem.restore()) return@LaunchedEffect
+            delay(100)
+        }
         fieldFocus.tryFocus()
         if (submitted.isBlank()) keyboard?.show()
     }
@@ -339,6 +341,9 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                     else -> "جرّب اسم ثاني أو «المكتبة» و«المواقع»."
                 })
             }
+        } else if (when { src == "library" -> libHits.isEmpty(); src != "addons" && siteDef != null -> manual.hits.isEmpty(); src != "addons" -> siteHits.isNullOrEmpty(); else -> shown.isEmpty() }) {
+            // nothing yet: an empty grid would forget the scroll place it comes back to
+            Spacer(Modifier.weight(1f))
         } else
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),

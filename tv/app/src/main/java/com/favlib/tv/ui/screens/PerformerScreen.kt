@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.returning
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -120,12 +121,14 @@ fun PerformerScreen(id: String, nav: AppNav) {
         }
         return
     }
-    InitialFocus(mem, rateFocus)
+    val listReady = works != null || !mem.returning
+    InitialFocus(mem, rateFocus, ready = listReady)
     var photoIndex by rememberSaveable(id) { mutableIntStateOf(0) }
     val photo = p.photos.getOrNull(photoIndex) ?: p.cover
     val w = works
     val workSize = Dims.workW to Dims.workW * 0.5625f
 
+    if (!listReady) { Box(Modifier.fillMaxSize()); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "header") {
             Row(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 28.dp)) {
@@ -186,7 +189,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
             }
         }
         if ((cloud.person.isBlank() || cloud.person==id) && com.favlib.tv.sites.CreatorCatalog.eligible(p))
-            item(key="cloud") { FavButton("ربط التخزين السحابي", { connect=true },dense=true) }
+            item(key="cloud") { FavButton("ربط التخزين السحابي", { connect=true }, Modifier.padding(start = Dims.padH, top = 14.dp).focusKey(mem, "cloud"), dense=true) }
         if (p.photos.size > 1) item(key = "photos") {
             Column(Modifier.bringIntoViewOnFocus().padding(top = 18.dp)) {
                 SectionHeader("الصور", subtitle = "اختار صورة تطلع فوق")
@@ -222,8 +225,8 @@ fun PerformerScreen(id: String, nav: AppNav) {
                 }
             }
         }
-        item(key = "watch") { PerformerWatchRow(p.id, nav) }
-        item(key = "sites") { com.favlib.tv.ui.sites.SitePerformerRow(p.name, nav, null, aliases = p.aliases) }
+        item(key = "watch") { PerformerWatchRow(p.id, nav, mem) }
+        item(key = "sites") { com.favlib.tv.ui.sites.SitePerformerRow(p.name, nav, mem, aliases = p.aliases) }
     }
 
     if (rating) {
