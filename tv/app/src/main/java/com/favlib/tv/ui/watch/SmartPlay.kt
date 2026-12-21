@@ -133,7 +133,9 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
                 if (page != null) { nav.web(page, e.title); return@launch }
                 val q = siteQuery(e)
                 if (q == null) { openPage(e, found); return@launch }
-                val hits = quietly { withTimeoutOrNull(22_000) { Sites.searchAll(q) } }.orEmpty()
+                // what the sites gave so far is kept when the 22 s run out (before, a timeout threw every result away)
+                val partial = java.util.concurrent.atomic.AtomicReference<List<com.favlib.tv.sites.SiteHit>>(emptyList())
+                val hits = quietly { withTimeoutOrNull(22_000) { Sites.searchAll(q, onPartial = { partial.set(it) }) } } ?: partial.get()
                 com.favlib.tv.sites.SitePlay.offer(q, hits)
                 val best = hits.firstOrNull()
                 if (best != null && Browse.pick(false, best.score) == Browse.Pick.SITE) nav.web(best.page, best.title)

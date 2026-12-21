@@ -234,8 +234,10 @@ fun WatchBrowseScreen(nav: AppNav) {
         BrowseTab.Sites -> f.performers.ifEmpty { favIds }.take(6)
         else -> null
     }
-    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick, enabled, full, sourceOrder) {
-        BrowseFetch.configure(enabled, lib, full, sourceOrder)
+    // site results depend on the names / aliases / ages only: a sync that changes a rating keeps them (and the grid)
+    val namesKey = remember(lib.performers) { com.favlib.tv.ui.sites.siteNamesKey(lib.performers) }
+    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick, enabled, full, sourceOrder, namesKey) {
+        BrowseFetch.configure(enabled, namesKey, full, sourceOrder)
         val ids = wantedIds ?: run { BrowseFetch.leave(); return@LaunchedEffect }
         BrowseFetch.want(ids.mapNotNull { byId[it] }, sitesTab = tab == BrowseTab.Sites, addons = tab == BrowseTab.Performers && hasAddons)
     }
@@ -633,6 +635,9 @@ private fun TabPicker(
                                 Column(Modifier.background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp)) {
                                     Text(p.name, style = FavType.section, color = Fav.text)
                                     Text("أدوّر بهالأسماء وأجمع النتايج بدون تكرار", color = Fav.muted)
+                                    if (names.size > com.favlib.tv.ui.sites.SiteFeed.WIDE_NAMES) Text(
+                                        "أدوّر بأول ${com.favlib.tv.ui.sites.SiteFeed.WIDE_NAMES} أسماء، والباقي ينحسب لها لو طلع في النتايج",
+                                        color = Fav.muted)
                                     val back = remember { FocusRequester() }
                                     LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -695,7 +700,9 @@ internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit,
     val shape = RoundedCornerShape(12.dp)
     // «site · names» for site results, «names · date» otherwise
     val meta = remember(e.id, e.performerIds, e.page, e.quality, e.siteName, e.siteHit) {
-        val names = e.performerIds.take(2).mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() }.joinToString(", ")
+        // every library performer in it (site results: all of his performers the video names), the first three by name
+        val all = e.performerIds.distinct().mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() }
+        val names = all.take(3).joinToString("، ") + if (all.size > 3) " +${all.size - 3}" else ""
         if (e.siteName.isNotBlank()) {
             val more = e.siteHit?.others?.size ?: 0
             listOf(e.siteName + if (more > 0) " +$more" else "", names)
@@ -977,16 +984,16 @@ private class PanelFacets(
 private object BrowseFetch {
     private val siteScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var selection: Set<String>? = null
-    private var library = java.lang.ref.WeakReference<LibrarySnapshot>(null)
+    private var namesKey: Int? = null
     private var generation = 0
     private var previousOrder: List<String> = emptyList()
     private var previousFull = false
-    fun configure(enabled: Set<String>, lib: LibrarySnapshot, full: Boolean, order: List<String>) {
-        if (selection == enabled && library.get() === lib && previousOrder == order && full == previousFull) return
+    fun configure(enabled: Set<String>, names: Int, full: Boolean, order: List<String>) {
+        if (selection == enabled && namesKey == names && previousOrder == order && full == previousFull) return
         previousOrder = order
         previousFull = full
         selection = enabled
-        library = java.lang.ref.WeakReference(lib)
+        namesKey = names
         stopSites()
         sites.clear()
         light.clear()
@@ -1144,6 +1151,7 @@ private fun SiteManager(enabled: Set<String>, close: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FavChip("كاملة فقط · ١٠ دقايق وفوق", full, { full = !full }, dense = true)
                 FavButton("الكل", { draft = Sites.all.map { it.id }.toSet() }, dense = true)
+                FavButton("الأساسية", { draft = Sites.basic }, dense = true)
                 FavButton("إلغاء التحديد", { draft = emptySet() }, dense = true)
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp),

@@ -84,14 +84,22 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
     val first = remember { FocusRequester() }
     val chipsFocus = remember { FocusRequester() }
 
+    // her results stream in name by name and site by site: the chips follow the sites' answers since the start
+    var searching by remember { mutableStateOf(false) }
+    var startedAt by remember { mutableStateOf(0L) }
+    val health by Sites.health.collectAsState()
     LaunchedEffect(q, enabled, round) {
         hits = null
         perSite.clear()
-        if (q.performerOnly && q.performers.size == 1) {
-            SiteFeed.stream(q.performers.single(), wide = true, limit = Int.MAX_VALUE, aliases = q.aliases, deep = true)
-                .collect { hits = it }
-            for (id in enabled) Sites.lastResult(id)?.let { perSite[id] = it }
-        } else hits = Sites.searchAll(q, deep = q.performerOnly) { id, r -> perSite[id] = r }
+        searching = true
+        startedAt = System.currentTimeMillis()
+        try {
+            if (q.performerOnly && q.performers.size == 1) {
+                SiteFeed.stream(q.performers.single(), wide = true, limit = Int.MAX_VALUE, aliases = q.aliases, deep = true)
+                    .collect { hits = it }
+                for (id in enabled) Sites.lastResult(id)?.takeIf { it.at >= startedAt }?.let { perSite[id] = it }
+            } else hits = Sites.searchAll(q, deep = q.performerOnly) { id, r -> perSite[id] = r }
+        } finally { searching = false }
     }
     LaunchedEffect(hits?.isEmpty()) {
         val h = hits ?: return@LaunchedEffect
@@ -115,7 +123,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                     items(Sites.all, key = { it.id }) { s ->
                         val on = s.id in enabled
-                        val r = perSite[s.id]
+                        val r = perSite[s.id] ?: health[s.id]?.takeIf { searching && it.at >= startedAt }
                         val label = when {
                             !on -> s.name
                             r == null -> if (hits == null) "${s.name} …" else s.name
@@ -132,6 +140,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                 val status = when {
                     active.isEmpty() -> "فعّل موقع واحد على الأقل"
                     hits == null -> "أدوّر في ${Fmt.count(active.size.toLong(), "موقع واحد", "موقعين", "مواقع", "موقع")}…"
+                    searching -> "${hits!!.size} نتيجة للحين · أدوّر على المزيد…"
                     else -> "${hits!!.size} نتيجة · الأقرب للعمل أول"
                 }
                 Text(status, style = MaterialTheme.typography.bodyMedium, color = Fav.muted)

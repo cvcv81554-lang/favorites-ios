@@ -23,8 +23,9 @@ internal object CreatorCatalog {
     data class Card(val platform: String, val title: String, val date: String = "", val link: String = "",
                     val work: String = "", val clip: String = "", val profile: Boolean = false)
     data class Result(val items: List<Card>, val info: String)
+    // shares the app's connection pool and dispatcher (no extra pool / threads on the 2 GB TV)
     private val api by lazy {
-        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        com.favlib.tv.watch.AddonClient.http.newBuilder().followRedirects(false).followSslRedirects(false)
             .callTimeout(12, TimeUnit.SECONDS).build()
     }
     private val printable = Regex("[A-Za-z0-9_./~%-]+")

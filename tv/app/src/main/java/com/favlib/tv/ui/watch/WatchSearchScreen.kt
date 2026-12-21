@@ -117,7 +117,9 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     val health by com.favlib.tv.sites.Sites.health.collectAsState()
     val enabled by com.favlib.tv.sites.Sites.enabled.collectAsState()
     var siteId by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(submitted, siteRetry, enabled, siteId, lib) {
+    // a sync that only changes ratings / seen marks must not restart the site searches (only names, aliases, ages)
+    val namesKey = remember(lib.performers) { com.favlib.tv.ui.sites.siteNamesKey(lib.performers) }
+    LaunchedEffect(submitted, siteRetry, enabled, siteId, namesKey) {
         siteHits = null
         siteStart = System.currentTimeMillis()
         if (submitted.isBlank() || siteId in enabled) return@LaunchedEffect
@@ -128,7 +130,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     val siteDef = siteOrder.firstOrNull { it.id == siteId }
     val manualScope = rememberCoroutineScope()
     val manual = remember { ManualSiteSearch(manualScope) }
-    LaunchedEffect(submitted, siteId, enabled, lib) {
+    LaunchedEffect(submitted, siteId, enabled, namesKey) {
         val d = siteDef
         if (d == null && siteId.isNotBlank()) siteId = ""
         if (d == null || submitted.isBlank()) manual.clear() else manual.start(d, submitted, lib)
@@ -442,7 +444,8 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
         if (t.isEmpty()) return
         def = d; text = t; lib = library; matcher = null
         val saved = last
-        if (saved != null && saved.full == com.favlib.tv.sites.SourceChoice.full.value && saved.version == library.rev && saved.key == d.id + "|" + t) {
+        if (saved != null && saved.full == com.favlib.tv.sites.SourceChoice.full.value &&
+            saved.version == com.favlib.tv.ui.sites.siteNamesKey(library.performers).toLong() && saved.key == d.id + "|" + t) {
             hits = saved.hits; page = saved.page; hasMore = saved.hasMore; note = saved.note
             return
         }
@@ -532,7 +535,8 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
             } finally {
                 if (g == gen) {
                     busy = false
-                    if (!refused && !failed && page > 0) last = Saved(com.favlib.tv.sites.SourceChoice.full.value, library.rev, d.id + "|" + text, hits, page, hasMore, note)
+                    if (!refused && !failed && page > 0) last = Saved(com.favlib.tv.sites.SourceChoice.full.value,
+                        com.favlib.tv.ui.sites.siteNamesKey(library.performers).toLong(), d.id + "|" + text, hits, page, hasMore, note)
                 }
             }
         }
@@ -648,9 +652,19 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
         com.favlib.tv.ui.sites.SiteFeed.stream(person.name, wide = true, limit = Int.MAX_VALUE, aliases = person.aliases)
             .collect { publish(entries(it)) }
     } else {
-        val hits = quietly {
-            com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = q, performers = named.map { it.name }))
-        }.orEmpty()
-        publish(entries(hits))
+        // results show as each site answers (the whole search can take a minute on 2 slots), the final list last
+        val partial = kotlinx.coroutines.flow.MutableStateFlow<List<com.favlib.tv.sites.SiteHit>?>(null)
+        val hits = kotlinx.coroutines.coroutineScope {
+            val shower = launch {
+                partial.collect { l -> if (l != null) { publish(entries(l)); kotlinx.coroutines.delay(800) } }
+            }
+            try {
+                quietly {
+                    com.favlib.tv.sites.Sites.searchAll(com.favlib.tv.sites.SiteQuery(title = q, performers = named.map { it.name }),
+                        onPartial = { partial.value = it })
+                }.orEmpty()
+            } finally { shower.cancel() }
+        }
+        publish(entries(hits.ifEmpty { partial.value.orEmpty() }))
     }
 }

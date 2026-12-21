@@ -76,6 +76,12 @@ object SiteFeed {
     private const val FULL_PAGE = 20
     private const val FAST_MS = 12_000L
     private const val DEEP_MS = 20_000L
+    /**
+     * How many of her names are searched: the «من المواقع» tab / her results / the search screen ([WIDE_NAMES]) and the
+     * light home rows ([HOME_NAMES]). Every other safe name still counts as hers when a result carries it.
+     */
+    internal const val WIDE_NAMES = 10
+    internal const val HOME_NAMES = 3
 
     @Serializable
     internal data class CHit(val s: String, val t: String, val p: String, val th: String = "", val d: Int = 0,
@@ -88,7 +94,8 @@ object SiteFeed {
     /** Everything cached for one performer (her name + aliases), saved as one small file. */
     private class Perf(val key: String) {
         val slices = object : LinkedHashMap<String, Slice>(32, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Slice>?) = size > 180
+            // names × sites × steps: 10 names on 13 sites already make ~260 slices (most of them small or empty)
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Slice>?) = size > 320
         }
         @Volatile var dirty = false
         @Synchronized fun get(k: String, now: Long): Slice? = slices[k]?.takeIf { now - it.at < TTL }
@@ -120,13 +127,16 @@ object SiteFeed {
         onUpdate: ((List<SiteHit>) -> Unit)? = null,
     ): List<SiteHit> {
         val library = com.favlib.tv.data.Graph.library.snapshot.value.performers
-        val names = safeSiteNames(name, aliases, library)
+        val every = safeSiteNames(name, aliases, library)
+        // each name searched is one more pass over every site (queued on the same slots, never more requests at once)
+        val names = every.take(if (wide) WIDE_NAMES else HOME_NAMES)
         if (names.isEmpty()) return emptyList()
         val today = java.time.LocalDate.now()
         val blocked = library.filter { com.favlib.tv.watch.isMinorBirth(it.birth, today) }
         val blockedMatcher = if (blocked.isEmpty()) null else PerformerMatcher(blocked)
-        val key = "v3|" + names.joinToString("|") { normTitle(it) }
-        val her = herMatcher(name, names.drop(1).joinToString(",") { "=$it" })
+        // one cache per performer whichever list asked (slices are per name, so the home rows reuse the tab's)
+        val key = "v3|" + every.joinToString("|") { normTitle(it) }
+        val her = herMatcher(name, every.drop(1).joinToString(",") { "=$it" })
         val selected = Sites.enabled.value
         val pool = SourceChoice.ordered().filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet || it.id in Sites.optional) }
         if (pool.isEmpty()) return emptyList()
@@ -353,12 +363,15 @@ internal fun siteNames(name: String, aliases: String): List<String> {
 /** Do not send an ambiguous alias to a source, even if it was explicitly added to a profile. */
 internal fun safeSiteNames(name: String, aliases: String, library: List<Performer>): List<String> {
     val primary = PerformerMatcher.tokens(name)
-    val owner = library.singleOrNull { PerformerMatcher.tokens(it.name) == primary } ?: return emptyList()
-    if (com.favlib.tv.watch.isMinorBirth(owner.birth, java.time.LocalDate.now())) return emptyList()
+    // the same name twice in the library (a duplicate entry): searched only when every one of them is a confirmed adult
+    val same = library.filter { PerformerMatcher.tokens(it.name) == primary }
+    val today = java.time.LocalDate.now()
+    if (same.isEmpty() || same.any { com.favlib.tv.watch.isMinorBirth(it.birth, today) }) return emptyList()
+    val owner = same.first()
     val candidates = siteNames(name, aliases)
     if (candidates.size < 2) return candidates
     val other = HashSet<List<String>>()
-    for (p in library) if (p.id != owner.id) {
+    for (p in library) if (p.id != owner.id && PerformerMatcher.tokens(p.name) != primary) {
         other.add(PerformerMatcher.tokens(p.name))
         if (p.aliases.isNotBlank()) for (a in p.aliases.split(Regex("[,،;/|\n]"))) other.add(PerformerMatcher.tokens(a))
     }
@@ -408,4 +421,14 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
             }
         }
     }
+}
+
+/**
+ * Changes only when what the site searches depend on changes (names, aliases, birth dates of the library performers),
+ * not on every library update (a rating, a work marked seen): site results are kept across those.
+ */
+internal fun siteNamesKey(ps: List<Performer>): Int {
+    var h = ps.size
+    for (p in ps) h = 31 * (31 * (31 * (31 * h + p.id.hashCode()) + p.name.hashCode()) + p.aliases.hashCode()) + p.birth.hashCode()
+    return h
 }
