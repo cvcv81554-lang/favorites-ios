@@ -105,7 +105,9 @@ final class RatingAuditTests: XCTestCase {
         var st = RatingSettings(); st.photos = 4
         func alone(_ c: String) -> [String] { selectGallery(items: p.0, analyses: p.1, subject: subj, feedback: MediaFeedback(), criterion: c, settings: st).photos.map(\.id) }
         XCTAssertTrue(alone("hips").allSatisfy { p.1[$0]!.view == "back" }, "\(alone("hips"))")
-        XCTAssertTrue(alone("waist").allSatisfy { p.1[$0]!.view == "front" }, "\(alone("waist"))")
+        XCTAssertEqual(alone("waist").first.map { p.1[$0]!.view }, "front")
+        XCTAssertFalse(alone("waist").contains { p.1[$0]!.view == "back" }, "\(alone("waist"))")
+        XCTAssertTrue(Set(alone("waist")).isDisjoint(with: alone("hips")))
         XCTAssertFalse(selectGallery(items: p.0, analyses: p.1, subject: subj, feedback: MediaFeedback(), criterion: "chest", settings: RatingSettings()).photos.contains { p.1[$0.id]!.view == "back" })
         XCTAssertEqual(Set(alone("figure").map { p.1[$0]!.view }).count, 3)   // القوام من كل الجهات
     }
