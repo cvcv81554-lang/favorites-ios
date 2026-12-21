@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.components
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -154,6 +155,8 @@ fun WorkCard(
     ) {
         Box {
             FavImage(w.p, width, h, Modifier.size(width, h), alignment = Alignment.Center)
+            if (com.favlib.tv.cloud.Cloud.state.collectAsState().value.works.containsKey(w.key))
+                Badge(Icons.Filled.CheckCircle, "MEGA", Fav.gold, Modifier.align(Alignment.BottomStart).padding(6.dp))
             val upcoming = w.upc || (today.isNotEmpty() && w.date > today)
             when {
                 w.seen -> Badge(Icons.Filled.CheckCircle, "شفته", Fav.gold, Modifier.align(Alignment.TopStart).padding(6.dp))

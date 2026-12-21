@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -86,3 +89,24 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
 }
+
+// Bundle the pinned version at build time. The login view never loads remote scripts.
+val megaAssets = layout.buildDirectory.dir("generated/megaAssets")
+val bundleMega by tasks.registering {
+    outputs.dir(megaAssets)
+    val archive = layout.buildDirectory.file("megajs-1.3.10.tgz")
+    doLast {
+        val file = archive.get().asFile
+        val data = URI("https://registry.npmjs.org/megajs/-/megajs-1.3.10.tgz").toURL().readBytes()
+        val sha = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+        check(sha == "22184dfa6b5c95c9b7aba452716443d7e3decbde16ef14fe45e1410a1e5c7a3a")
+        file.writeBytes(data)
+        project.copy {
+            from(project.tarTree(project.resources.gzip(file)))
+            include("package/dist/main.browser-umd.js", "package/LICENSE")
+            into(megaAssets)
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(megaAssets)
+tasks.named("preBuild").configure { dependsOn(bundleMega) }

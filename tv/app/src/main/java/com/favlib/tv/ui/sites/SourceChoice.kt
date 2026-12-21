@@ -38,6 +38,7 @@ fun SourceChoiceDialog(
     title: String,
     rdLabel: String = "ريل ديبريد والإضافات",
     rdSub: String? = null,
+    onCloud: (() -> Unit)? = null,
     onRd: () -> Unit,
     onSites: () -> Unit,
     onDismiss: () -> Unit,
@@ -53,6 +54,7 @@ fun SourceChoiceDialog(
             Text("من وين تبغى تشغّل؟", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
             if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 2)
             Spacer(Modifier.height(6.dp))
+            if (onCloud!=null) FavButton("من ملفاتي في MEGA",onCloud,Modifier.width(420.dp))
             FavButton(rdLabel, { Sites.lastChoice = "rd"; onRd() }, Modifier.width(420.dp).focusRequester(rdFocus),
                 icon = Icons.Filled.Bolt, primary = true, sub = rdSub)
             FavButton("من المواقع", { Sites.lastChoice = "sites"; onSites() }, Modifier.width(420.dp).focusRequester(sitesFocus),

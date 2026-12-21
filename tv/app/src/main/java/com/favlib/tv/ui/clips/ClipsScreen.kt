@@ -159,7 +159,9 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
     val controller = remember { ClipsController(ctx, repo, prefs) }
 
     val snap by rememberSnapshot()
-    val phone by repo.phoneClips.collectAsState()
+    val synced by repo.phoneClips.collectAsState()
+    val overlay by com.favlib.tv.cloud.Cloud.state.collectAsState()
+    val phone = overlay.clips + synced
     val marks by repo.marks.collectAsState()
 
     val initialTab = remember {

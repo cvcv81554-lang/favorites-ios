@@ -233,7 +233,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (!upcoming) {
                             FavButton(
-                                if (play == PlayState.Searching || smart.busy != null) "يدوّر…" else "شغّل",
+                                if (play == PlayState.Searching || smart.busy != null) "يدوّر…" else if (w.key in com.favlib.tv.cloud.Cloud.state.collectAsState().value.works) "شغّل · MEGA" else "شغّل",
                                 {
                                     // one tap: the best source (add-on / Real-Debrid link, else the best site match);
                                     // «اسألني كل مرة» brings back the question
@@ -320,6 +320,7 @@ fun WorkScreen(key: String, nav: AppNav) {
     if (choose) {
         com.favlib.tv.ui.sites.SourceChoiceDialog(
             title = w.t,
+            onCloud = if (w.key in com.favlib.tv.cloud.Cloud.state.value.works) ({ choose=false; com.favlib.tv.cloud.Cloud.play(w.key,nav); Unit }) else null,
             onRd = { choose = false; startPlay(w) },
             onSites = {
                 choose = false

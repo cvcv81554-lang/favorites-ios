@@ -73,7 +73,12 @@ fun FavImage(
         }
         if (model != null) {
             val request = remember(model, wPx, hPx) {
-                ImageRequest.Builder(context).data(model).size(wPx, hPx).crossfade(150).build()
+                ImageRequest.Builder(context).data(model).size(wPx, hPx).crossfade(150).apply {
+                    if (ref.startsWith("https://cloud.invalid/")) {
+                        diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                        memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+                    }
+                }.build()
             }
             AsyncImage(
                 model = request,
