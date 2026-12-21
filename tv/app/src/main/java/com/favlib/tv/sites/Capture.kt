@@ -27,8 +27,11 @@ data class Captured(
     val seq: Int = 0,
 )
 
-/** Why a page gave no video. AGE_WALL = an ID / age-verification wall (the VPN server's country has such a law). */
-enum class CaptureFail { BLOCKED, CHALLENGE, NO_VIDEO, PLAYER, AGE_WALL }
+/**
+ * Why a page gave no video. AGE_WALL = an ID / age-verification wall (the VPN server's country has such a law).
+ * MEMORY = the TV's memory was too full to open the page safely (the capture WebView was not started).
+ */
+enum class CaptureFail { BLOCKED, CHALLENGE, NO_VIDEO, PLAYER, AGE_WALL, MEMORY }
 
 /** How the app's own HTTP fetch of the page went (the quick extractor), before/while the WebView loads it. */
 enum class NetFail {
@@ -88,6 +91,7 @@ object Capture {
         CaptureFail.NO_VIDEO -> "ما لقيت فيديو في الصفحة"
         CaptureFail.PLAYER -> "الفيديو ما اشتغل بمشغّل التطبيق"
         CaptureFail.AGE_WALL -> "الموقع يطلب توثيق العمر بالهوية"
+        CaptureFail.MEMORY -> "ذاكرة التلفزيون ممتلية"
     }
 
     /** One short line of what to do. [hasConf] = VPN settings exist on the TV. */
@@ -101,6 +105,7 @@ object Capture {
         CaptureFail.NO_VIDEO -> "الصفحة فتحت بس مشغّلها ما طلّع الفيديو — جرّب مرة ثانية أو موقع ثاني"
         CaptureFail.PLAYER -> "الرابط وصل بس ما اشتغل — جرّب مرة ثانية أو افتح صفحة الموقع"
         CaptureFail.AGE_WALL -> "هذا قانون بلد سيرفر الـVPN — غيّر السيرفر لبلد ثاني"
+        CaptureFail.MEMORY -> "ما فتحت الصفحة عشان التطبيق ما يطيح — انتظر شوي وجرّب، أو سكّر التطبيق وافتحه من جديد"
     }
 
     /**
@@ -110,6 +115,8 @@ object Capture {
     class FailLayout(val main: List<FailAction>, val more: List<FailAction>)
 
     fun failLayout(f: CaptureFail, vpnOn: Boolean, vpnBusy: Boolean, canConnect: Boolean, hasOther: Boolean): FailLayout {
+        // full memory: never offer the site's page (another WebView); a retry runs after the app freed what it holds
+        if (f == CaptureFail.MEMORY) return FailLayout(listOf(FailAction.RETRY), listOfNotNull(if (hasOther) FailAction.OTHER_SITE else null, FailAction.BACK))
         val net = f == CaptureFail.BLOCKED || f == CaptureFail.AGE_WALL
         val case = when {
             f == CaptureFail.BLOCKED && canConnect && !vpnOn && !vpnBusy -> FailAction.CONNECT_VPN
@@ -259,9 +266,9 @@ object Capture {
     fun height(u: String, label: String = ""): Int {
         for (s in listOf(label, u.substringBefore('?'))) {
             if (s.isEmpty()) continue
-            hP.findAll(s).map { it.groupValues[1].toInt() }.firstOrNull { it in heights }?.let { return it }
+            hP.scan(s).map { it.groupValues[1].toInt() }.firstOrNull { it in heights }?.let { return it }
             if (h4k.containsMatchIn(s)) return 2160
-            hNum.findAll(s).map { it.groupValues[1].toInt() }
+            hNum.scan(s).map { it.groupValues[1].toInt() }
                 .lastOrNull { it in heights }?.let { return it }
         }
         return 0

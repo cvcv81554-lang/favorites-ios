@@ -306,4 +306,27 @@ object DiagRules {
         }
         return redact(out.toString())
     }
+
+    /**
+     * The kind of one /proc/self/smaps mapping, from its path or [anon:…] name, for the memory breakdown
+     * (no file names beyond the kind, nothing personal).
+     */
+    fun mapKind(path: String): String {
+        val p = path.lowercase()
+        return when {
+            p.isEmpty() -> "anon"
+            p.contains("webview") || p.contains("chromium") || p.contains("partition_alloc") || p.contains("v8") -> "webview"
+            p.startsWith("[anon:dalvik") || p.endsWith(".art") || p.endsWith(".oat") || p.endsWith(".vdex") ||
+                p.endsWith(".odex") || p.endsWith(".dex") || p.endsWith(".jar") || p.endsWith(".apk") -> "java"
+            p.startsWith("[stack") || p.startsWith("[anon:stack") || p.contains("thread signal stack") -> "stacks"
+            p.startsWith("[anon:") && (p.contains("malloc") || p.contains("scudo") || p.contains("jemalloc")) -> "malloc"
+            p.contains("libwg") || p.contains("wireguard") -> "vpn"
+            p.startsWith("/dev/") || p.contains("dmabuf") || p.contains("gralloc") || p.contains("kgsl") || p.contains("mali") -> "gpu"
+            p.startsWith("[anon:") && (p.contains("media") || p.contains("codec") || p.contains("omx")) -> "media"
+            p.endsWith(".so") -> "libs"
+            p.startsWith("[anon:") -> "anon:" + p.removePrefix("[anon:").substringBefore(':').substringBefore(']').take(16)
+            p.startsWith("[") -> p.take(12)
+            else -> "files"
+        }
+    }
 }

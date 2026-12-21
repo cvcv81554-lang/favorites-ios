@@ -180,7 +180,8 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     fun next(f: CaptureFail) {
         mark(false)
         logFail(f)
-        if (idx + 1 < tries.size) {
+        // a full memory would refuse the next result the same way: straight to the reason
+        if (f != CaptureFail.MEMORY && idx + 1 < tries.size) {
             idx++
             Log.i("FavSites", "try next n=${idx + 1} host=${siteHost(tries[idx].first)} after=$f")
             note = Capture.message(f, AppVpn.state.value == AppVpn.State.On) + " — أجرّب نتيجة ثانية (${idx + 1} من ${tries.size})"
@@ -235,7 +236,14 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                 },
                 onOpenPage = { mode = SiteMode.Web })
         }
-        SiteMode.Web -> WebPage(nav, cur.first, cur.second, "") { m -> queue = listOf(m); fromQuick = false; note = ""; mode = SiteMode.Native }
+        SiteMode.Web -> {
+            // the page in a WebView too: never on a process that is already too full for one (see CaptureStage)
+            val full = remember(cur.first, round) { com.favlib.tv.diag.DiagMonitor.tooFullForWebView() }
+            if (full) LaunchedEffect(Unit) {
+                Capture.lastDiag = "host=${siteHost(cur.first)} · webview=skipped · ${com.favlib.tv.diag.DiagMonitor.memShort()}"
+                logFail(CaptureFail.MEMORY); fail = CaptureFail.MEMORY; mode = SiteMode.Failed
+            } else WebPage(nav, cur.first, cur.second, "") { m -> queue = listOf(m); fromQuick = false; note = ""; mode = SiteMode.Native }
+        }
     }
 }
 
@@ -303,6 +311,17 @@ private fun CaptureStage(
                         progress = "أجرّب صفحة الفيديو الكاملة…"
                         Log.i("FavSites", "capture next page host=${siteHost(p)}")
                     }
+                    // A new WebView on a full 32-bit process aborted the whole app (native crash; «الأداء والأعطال» log:
+                    // a 1.6 s freeze inside «new WebView» at VmSize 2.9 GB): past the guard only the extractor counts.
+                    if (com.favlib.tv.diag.DiagMonitor.tooFullForWebView()) {
+                        Capture.lastDiag = "host=${siteHost(page)} · vpn=${HeadlessCapture.vpnText()} · net=${qr?.diag ?: "-"} · " +
+                            "webview=skipped · ${com.favlib.tv.diag.DiagMonitor.memShort()}"
+                        Log.i("FavSites", "capture skipped reason=memory ${Capture.lastDiag}")
+                        val late = if (q != null && qr == null) withTimeoutOrNull(8_000) { q.await() }?.media else null
+                        q?.cancel()
+                        if (late != null) { onDone(listOf(late), true); return@coroutineScope }
+                        onFail(CaptureFail.MEMORY); return@coroutineScope
+                    }
                     // WebView can fail to start (its package updating / missing): a reason, not a crash
                     val c = try { HeadlessCapture(ctx, p) } catch (e: Exception) {
                         Log.w("FavSites", "capture webview failed cause=${e.javaClass.simpleName}")
@@ -325,13 +344,15 @@ private fun CaptureStage(
                             val m = first.media
                             if (m != null) {
                                 Log.i("FavSites", "extractor ok host=${siteHost(page)} ms=${first.ms} (raced)")
-                                capJob.cancel(); onDone(listOf(m), true); return@coroutineScope
+                                capJob.cancel(); holder[0]?.destroy(); holder[0] = null; cap = null
+                                onDone(listOf(m), true); return@coroutineScope
                             }
                             c.hint(first)
                         }
                     }
                     val r = capJob.await()
-                    if (r.media.isNotEmpty()) { q?.cancel(); onDone(r.media, false); return@coroutineScope }
+                    // the WebView goes before the app's player starts (its page may still hold a video decoder)
+                    if (r.media.isNotEmpty()) { q?.cancel(); holder[0]?.destroy(); holder[0] = null; cap = null; onDone(r.media, false); return@coroutineScope }
                     lastFail = r.fail ?: CaptureFail.NO_VIDEO
                     // blocked / challenge / ID wall: the other page of the same site would say the same
                     if (lastFail != CaptureFail.NO_VIDEO) break
@@ -484,6 +505,7 @@ private fun failIcon(f: CaptureFail) = when (f) {
     CaptureFail.NO_VIDEO -> Icons.Filled.VideocamOff
     CaptureFail.PLAYER -> Icons.Filled.ErrorOutline
     CaptureFail.AGE_WALL -> Icons.Filled.Public
+    CaptureFail.MEMORY -> Icons.Filled.ErrorOutline
 }
 
 /** «تفاصيل للدعم»: the technical line, dimmed, as short left-to-right lines (whole key=value parts), still photographable. */
