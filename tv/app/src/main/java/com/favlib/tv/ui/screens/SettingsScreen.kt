@@ -76,6 +76,8 @@ private enum class PinFlow { None, Set, Change, Clear }
 
 @Composable
 fun SettingsScreen(nav: AppNav) {
+    var cloud by remember { mutableStateOf(false) }
+    if (cloud) com.favlib.tv.cloud.CloudDialog { cloud=false }
     val context = LocalContext.current
     val app = context.applicationContext
     val displayPrefs = remember { app.getSharedPreferences("display_options", 0) }
@@ -165,6 +167,7 @@ fun SettingsScreen(nav: AppNav) {
             }
         }
 
+        item(key = "cloud") { FavButton("ربط التخزين السحابي", { cloud=true }) }
         item(key = "performance") {
             Section("الأداء") {
                 FavButton(if (light) "الوضع الخفيف شغّال · طفه" else "شغّل الوضع الخفيف", {

@@ -1,0 +1,88 @@
+package com.favlib.tv.cloud
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
+import coil.imageLoader
+import coil.request.ImageRequest
+import androidx.core.graphics.drawable.toBitmap
+import com.favlib.tv.data.Graph
+import java.io.IOException
+
+/** One small read window. Avoid downloading a multi-GB video just to inspect metadata. */
+internal class Probe(private val sid: String, private val f: CloudFile) : MediaDataSource() {
+    private val bytes = ByteArray(256 * 1024)
+    private var base = -1L
+    private var length = 0
+    private var budget = 16
+    override fun getSize() = f.size
+    override fun close() { budget = 0 }
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (size == 0) return 0
+        if (position < 0 || position >= f.size) return -1
+        if (base < 0 || position !in base until base+length) {
+            if (--budget < 0) throw IOException()
+            base = position
+            length = 0
+            val want = minOf(bytes.size.toLong(), f.size-position).toInt()
+            try {
+                MegaClient.stream(sid,f,position,position+want-1).use { input ->
+                    while (length < want) {
+                        val n = input.read(bytes,length,want-length)
+                        if (n <= 0) break
+                        length += n
+                    }
+                }
+            } catch (_: Exception) { throw IOException() }
+        }
+        val from = (position-base).toInt()
+        val n = minOf(size,length-from)
+        if (n <= 0) return -1
+        bytes.copyInto(buffer,offset,from,from+n)
+        return n
+    }
+    fun preview(): Bitmap? {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(this)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return null
+            r.getScaledFrameAtTime(ms*400,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,320,180)
+        } finally { r.release(); close() }
+    }
+    fun inspect(): CloudFile {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(this)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return f
+            val name = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().take(160)
+            val height = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val frames = listOf(25,65).mapNotNull { percent ->
+                runCatching {
+                    val b = r.getScaledFrameAtTime(ms*10*percent,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,90,80)
+                    b?.let { try { signature(it) } finally { it.recycle() } }
+                }.getOrNull()
+            }
+            f.copy(seconds=(ms/1000).toInt(),height=height,title=name,frames=frames,checked=true)
+        } finally { r.release(); close() }
+    }
+
+    companion object {
+        fun signature(bitmap: Bitmap): Long? {
+            val b = Bitmap.createScaledBitmap(bitmap,9,8,true)
+            fun lum(x: Int,y: Int): Int {
+                val c = b.getPixel(x,y)
+                return Color.red(c)*3+Color.green(c)*6+Color.blue(c)
+            }
+            var bits = 0L
+            for (y in 0..7) for (x in 0..7) bits = (bits shl 1) or if (lum(x,y)>lum(x+1,y)) 1L else 0L
+            return bits.takeIf { it.countOneBits() in 10..54 }
+        }
+        suspend fun poster(context: Context, ref: String): Long? {
+            val data = Graph.photos.model(ref) ?: return null
+            val req = ImageRequest.Builder(context).data(data).size(90,80).allowHardware(false).build()
+            return context.imageLoader.execute(req).drawable?.toBitmap(90,80)?.let { signature(it) }
+        }
+    }
+}

@@ -721,6 +721,7 @@ internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit,
             // one status at the top-start: ready (green bolt) before quality
             val status = Modifier.align(Alignment.TopStart).padding(6.dp)
             when {
+                e.workKey in com.favlib.tv.cloud.Cloud.state.collectAsState().value.works -> CardBadge("MEGA", status)
                 e.cached -> ReadyBadge(status)
                 e.quality > 0 -> CardBadge(Browse.qualityLabel(e.quality), status)
             }

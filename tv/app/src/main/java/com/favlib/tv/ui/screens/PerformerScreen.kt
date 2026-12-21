@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.screens
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,7 +86,11 @@ private class PerfWorks(
 @Composable
 fun PerformerScreen(id: String, nav: AppNav) {
     val snap by rememberSnapshot()
-    val p = remember(snap, id) { Graph.library.performer(id) }
+    val original = remember(snap, id) { Graph.library.performer(id) }
+    val cloud = com.favlib.tv.cloud.Cloud.state.collectAsState().value
+    val p = if (id == cloud.person) original?.copy(photos=original.photos+cloud.photos) else original
+    var connect by remember { mutableStateOf(false) }
+    if (connect) com.favlib.tv.cloud.CloudDialog(id) { connect=false }
     val works by rememberDerived(snap, id) { x ->
         val all = x.worksOf(id)
         val released = all.filter { x.released(it) }
@@ -180,6 +185,8 @@ fun PerformerScreen(id: String, nav: AppNav) {
                 }
             }
         }
+        if ((cloud.person.isBlank() || cloud.person==id) && com.favlib.tv.sites.CreatorCatalog.eligible(p))
+            item(key="cloud") { FavButton("ربط التخزين السحابي", { connect=true },dense=true) }
         if (p.photos.size > 1) item(key = "photos") {
             Column(Modifier.bringIntoViewOnFocus().padding(top = 18.dp)) {
                 SectionHeader("الصور", subtitle = "اختار صورة تطلع فوق")

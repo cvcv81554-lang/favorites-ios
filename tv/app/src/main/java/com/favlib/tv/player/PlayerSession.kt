@@ -64,7 +64,7 @@ import java.util.concurrent.TimeUnit
 @androidx.annotation.OptIn(UnstableApi::class)
 internal object PlayerFactory {
     // no call timeout: a video is a long download
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    private val http: OkHttpClient = OkHttpClient.Builder().addInterceptor(com.favlib.tv.cloud.MegaClient.media)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -278,7 +278,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     fun start() {
         player.addListener(this)
         val w = item
-        if (w != null && w.metas.isNotEmpty()) {
+        if (w != null && (w.metas.isNotEmpty() || w.key.startsWith("local:"))) {
             WatchCache.put(w)
             prepareFor(w, request.startAt, request.streamId)
         } else {
@@ -287,8 +287,8 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
                 var full: WatchItem? = null
                 var n = 0
                 while (full == null && n < 30) {
-                    full = Graph.watch.history.value[request.itemKey]?.item?.takeIf { it.metas.isNotEmpty() }
-                        ?: WatchCache.get(request.itemKey)?.takeIf { it.metas.isNotEmpty() }
+                    full = Graph.watch.history.value[request.itemKey]?.item?.takeIf { it.metas.isNotEmpty() || it.key.startsWith("local:") }
+                        ?: WatchCache.get(request.itemKey)?.takeIf { it.metas.isNotEmpty() || it.key.startsWith("local:") }
                     if (full == null) { delay(200); n++ }
                 }
                 val use = full ?: w
@@ -371,14 +371,19 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         val preCand = pre?.let {
             Cand(it.streamId, it.url, it.headers, "", it.filename, it.addon, it.label, it.sig, it.bytes, ready = true)
         }
-        headCands = listOfNotNull(preCand, savedCand)
+        val privateFiles = if (streamId == null && w.key.startsWith("local:"))
+            com.favlib.tv.cloud.Cloud.state.value.works[w.workKey].orEmpty() else emptyList()
+        headCands = privateFiles.map { f ->
+            Cand(f.id,f.url,emptyMap(),"","","MEGA",if(f.height>0) "MEGA · "+f.height+"p" else "MEGA",
+                bytes=f.size,ready=true)
+        } + listOfNotNull(preCand, savedCand)
         cands.addAll(headCands)
         phase = Phase.Preparing
         status = "أجيب الروابط من إضافاتك…"
         askResume = if (ask && hist != null) hist.pos else 0.0
         val gate = if (ask) CompletableDeferred<Boolean>() else null
         resumeGate = gate
-        loadStreams(w, force = false)
+        if (w.key.startsWith("local:")) streamsDone = true else loadStreams(w, force = false)
         flowJob?.cancel()
         flowJob = scope.launch {
             if (gate != null) {
@@ -489,7 +494,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
                 if (!n.ready && n.url.startsWith("http") && (!RealDebrid.enabled || n.hash.isEmpty())) probeOf(n)
             }
             if (c.ready) {
-                viaRd = true
+                viaRd = c.addon != "MEGA"
                 startPlayback(i, c.url, 20_000L)
                 return
             }
@@ -1106,7 +1111,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         if (pos <= 5) return
         val d = player.duration
         val len = if (d > 0) d / 1000.0 else durationMs / 1000.0
-        val keepUrl = playUrl.startsWith("http")
+        val keepUrl = playUrl.startsWith("http") && !playUrl.startsWith("https://cloud.invalid/")
         try {
             Graph.watch.saveProgress(
                 WatchProgress(

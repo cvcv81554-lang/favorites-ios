@@ -114,7 +114,9 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         return com.favlib.tv.ui.sites.siteQueryFor(e.title.ifBlank { w?.t.orEmpty() }, ps.mapNotNull { it?.name }, e.studio.ifBlank { w?.s.orEmpty() }, w?.du ?: (e.durSec / 60))
     }
 
-    fun auto(e: BrowseEntry) {
+    fun cloud(e: BrowseEntry) = com.favlib.tv.cloud.Cloud.play(e.workKey,nav)
+    fun auto(e: BrowseEntry, preferCloud: Boolean = true) {
+        if (preferCloud && cloud(e)) return
         if (busy != null) return
         val direct = e.page
         if (e.itemKey == null && e.workKey == null && direct != null) { nav.web(direct, e.title); return }
@@ -212,7 +214,8 @@ fun SmartPlayDialogs(sp: SmartPlay, inQueue: (BrowseEntry) -> Boolean) {
     sp.ask?.let { e ->
         com.favlib.tv.ui.sites.SourceChoiceDialog(
             title = e.title,
-            onRd = { sp.ask = null; sp.auto(e.copy(page = null)) },
+            onCloud = if (e.workKey in com.favlib.tv.cloud.Cloud.state.value.works) ({ sp.ask=null; sp.cloud(e); Unit }) else null,
+            onRd = { sp.ask = null; sp.auto(e.copy(page = null),false) },
             onSites = { sp.ask = null; sp.sites(e) },
             onDismiss = { sp.ask = null },
         )
