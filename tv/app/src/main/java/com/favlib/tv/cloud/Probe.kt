@@ -57,7 +57,7 @@ internal class Probe(private val sid: String, private val f: CloudFile, private 
             r.getScaledFrameAtTime(ms*400,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,320,180)
         } finally { r.release(); close() }
     }
-    fun inspect(): CloudFile {
+    fun inspect(extra: Boolean = false): CloudFile {
         val r = MediaMetadataRetriever()
         return try {
             r.setDataSource(this)
@@ -65,13 +65,15 @@ internal class Probe(private val sid: String, private val f: CloudFile, private 
             if (ms <= 0) return f
             val name = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().take(160)
             val height = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            val frames = listOf(25,65,10,45,85).mapNotNull { percent ->
+            val points = if (extra) listOf(5,18,35,55,76,93) else listOf(25,65,10,45,85)
+            val samples = points.mapNotNull { percent ->
                 runCatching {
                     val b = r.getScaledFrameAtTime(ms*10*percent,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,90,80)
-                    b?.let { try { signature(it) } finally { it.recycle() } }
+                    b?.let { try { describe(it) } finally { it.recycle() } }
                 }.getOrNull()
             }
-            f.copy(seconds=(ms/1000).toInt(),height=height,title=name,frames=frames,checked=true)
+            f.copy(seconds=(ms/1000).toInt(),height=height,title=name,frames=(f.frames+samples.map { it.edges }).distinct(),
+                samples=(f.samples+samples).distinct(),checked=true,detailed=extra)
         } finally { r.release(); close() }
     }
 
@@ -86,10 +88,17 @@ internal class Probe(private val sid: String, private val f: CloudFile, private 
             for (y in 0..7) for (x in 0..7) bits = (bits shl 1) or if (lum(x,y)>lum(x+1,y)) 1L else 0L
             return bits.takeIf { it.countOneBits() in 10..54 }
         }
-        suspend fun poster(context: Context, ref: String): Long? {
+        fun describe(bitmap:Bitmap): Look? {
+            val hash=signature(bitmap) ?: return null
+            val grid=Bitmap.createScaledBitmap(bitmap,4,3,true)
+            val colors=List(12) { grid.getPixel(it%4,it/4) and 0xffffff }
+            if (grid!==bitmap) grid.recycle()
+            return Look(hash,colors)
+        }
+        suspend fun poster(context: Context, ref: String): Look? {
             val data = Graph.photos.model(ref) ?: return null
             val req = ImageRequest.Builder(context).data(data).size(90,80).allowHardware(false).build()
-            return context.imageLoader.execute(req).drawable?.toBitmap(90,80)?.let { signature(it) }
+            return context.imageLoader.execute(req).drawable?.toBitmap(90,80)?.let { describe(it) }
         }
     }
 }

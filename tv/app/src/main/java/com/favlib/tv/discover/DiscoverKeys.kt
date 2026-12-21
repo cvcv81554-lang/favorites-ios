@@ -49,6 +49,7 @@ object DiscoverKeys {
         if (changed) publish()
     }
 
+    internal fun tpdbKey(): String = tpdb
     internal fun stashKey(): String = stash
 
     private fun publish() { _has.value = Has(stash.isNotEmpty(), tpdb.isNotEmpty()) }
