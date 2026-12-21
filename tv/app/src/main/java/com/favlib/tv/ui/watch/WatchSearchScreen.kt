@@ -592,7 +592,9 @@ private fun searchLibrary(lib: com.favlib.tv.data.LibrarySnapshot, q: String): L
     return lib.works.asSequence()
         .filter { w -> w.who.none { id -> names[id]?.let { com.favlib.tv.watch.isMinorBirth(it.birth, today) } == true } }
         .filter { w ->
-            val hay = com.favlib.tv.watch.normTitle(w.t + " " + w.s + " " + w.who.mapNotNull { names[it]?.name }.joinToString(" "))
+            val linked = com.favlib.tv.cloud.Cloud.state.value
+            val scoped = if (linked.person in w.who && com.favlib.tv.cloud.sameStudio(w.s,linked.studio)) linked.alias else ""
+            val hay = com.favlib.tv.watch.normTitle(w.t + " " + w.s + " " + scoped + " " + w.who.mapNotNull { names[it]?.name }.joinToString(" "))
             words.all { it in hay }
         }
         .sortedByDescending { it.date }
