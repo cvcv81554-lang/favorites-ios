@@ -25,7 +25,7 @@ import kotlin.math.abs
 
 // Query only by the linked library artist. No private file names, dates or frames leave the TV.
 internal object References {
-    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    private val client = com.favlib.tv.watch.AddonClient.http.newBuilder().followRedirects(false).followSslRedirects(false)
         .callTimeout(10,TimeUnit.SECONDS).build()
     private val identity = Regex("[a-zA-Z0-9-]{1,80}")
     private fun read(request: Request): String {

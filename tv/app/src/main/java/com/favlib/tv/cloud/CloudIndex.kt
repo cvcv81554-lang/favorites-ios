@@ -55,7 +55,7 @@ internal fun sameStudio(a: String,b: String) =
     }
 }
 internal data class Suggestion(val work: Work, val score: Int, val proof: Boolean, val reason: String,
-    val picture:String="", val visual:Int?=null, val precise:Boolean=false)
+    val picture:String="", val visual:Int?=null, val precise:Boolean=false, val exact:Boolean=false)
 
 internal fun suggest(f: CloudFile, works: List<Work>, posters: Map<String,Long> = emptyMap(),
                      refs: Map<String,Reference> = emptyMap(), looks:Map<String,Look> = emptyMap()): List<Suggestion> {
@@ -92,7 +92,7 @@ internal fun suggest(f: CloudFile, works: List<Work>, posters: Map<String,Long> 
         val reason = listOfNotNull(if (exact) "العنوان مطابق" else null,
             best?.let { "تشابه الصورة $it٪" },
             if (timed) (if (precise) "فرق المدة " else "فرق تقريبي ")+delta+" ث" else null).joinToString(" · ")
-        Suggestion(w,score,proof,reason,picture,best,precise)
+        Suggestion(w,score,proof,reason,picture,best,precise,exact)
     }.sortedByDescending { it.score }
 }
 
@@ -100,7 +100,23 @@ internal fun suggest(f: CloudFile, works: List<Work>, posters: Map<String,Long> 
 internal fun confident(ranked: List<Suggestion>): Work? {
     val best = ranked.firstOrNull() ?: return null
     if (!best.proof || ranked.drop(1).any { it.proof || best.score-it.score < 20 }) return null
+    // Without the exact title the picture must single this work out. One studio's sets and light make all
+    // its scenes look a bit alike, and the best of ~70 frame/picture pairs is inflated: a file that is not in
+    // the library would otherwise attach to any work whose length happens to be within two seconds.
+    if (!best.exact) {
+        val rival = ranked.drop(1).mapNotNull { it.visual }.maxOrNull()
+        if (rival != null && (best.visual ?: 0) - rival < DISTINCT_LOOK) return null
+    }
     return best.work
+}
+internal const val DISTINCT_LOOK = 6
+
+/** What [confident] and the review hints read: the top three, every other proof and the closest rival look. */
+internal fun shortlist(ranked: List<Suggestion>): List<Suggestion> {
+    if (ranked.size <= 3) return ranked
+    val rest = ranked.drop(3)
+    val look = rest.filter { it.visual != null }.maxByOrNull { it.visual!! }
+    return (ranked.take(3) + rest.filter { it.proof } + listOfNotNull(look)).distinct().sortedByDescending { it.score }
 }
 
 internal data class ScanPlan(val total: Int, val done: Int, val next: Pair<Account,CloudFile>?,
@@ -148,7 +164,9 @@ internal fun deeper(v:Vault,index:CloudIndex,now:Long): List<Pair<Account,CloudF
 }
 
 internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long> = emptyMap(),
-                       today: LocalDate = LocalDate.now()): CloudIndex {
+                       today: LocalDate = LocalDate.now(),
+                       rank: (CloudFile, List<Work>) -> List<Suggestion> = { f, c -> shortlist(suggest(f,c,posters,v.refs,v.looks)) }
+): CloudIndex {
     val slots = v.accounts.associate { it.slot to it.files.size }
     val p = lib.performers.singleOrNull { it.id == v.person && CreatorCatalog.eligible(it,today) }
         ?: return CloudIndex(slots=slots)
@@ -170,7 +188,7 @@ internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long
         }
         val candidates = if (slot==5) works else studioWorks
         val ranked = if ((f.seconds<=0 && f.frames.isEmpty()) || !f.manual.isNullOrBlank()) emptyList()
-            else suggest(f,candidates,posters,v.refs,v.looks)
+            else rank(f,candidates)
         val found = if (f.manual != null) candidates.singleOrNull { it.key == f.manual }
             else confident(ranked)
         if (found == null) {

@@ -113,4 +113,33 @@ class CloudTest {
         assertEquals(5,plan(v,1000).next?.first?.slot)
         assertEquals(1,plan(v,3000).next?.first?.slot)
     }
+
+    @Test fun aLookalikeSisterSceneBlocksTheAutoLink() {
+        // Two seconds from one work and a fair likeness: proof on its own, but a scene that is not in the
+        // library would attach to whichever work happens to be about as long, unless the look singles it out.
+        val one=w.copy(key="one",du=1203,p="p1")
+        val two=w.copy(key="two",du=2400,p="p2")
+        val probe=f.copy(checked=true,seconds=1202,samples=listOf(Look(bits)))
+        val sister=mapOf("p1" to Look(bits xor 0x3FL),"p2" to Look(bits xor 0x7FL))
+        val ranked=suggest(probe,listOf(one,two),looks=sister)
+        assertTrue(ranked.first().proof)
+        assertNull(confident(ranked))
+        val apart=mapOf("p1" to Look(bits xor 0x3FL),"p2" to Look(bits xor 0xFFFFFFFFL))
+        assertEquals("one",confident(suggest(probe,listOf(one,two),looks=apart))?.key)
+        // an exact title is its own proof
+        assertEquals("one",confident(suggest(probe.copy(title=one.t),listOf(one,two.copy(t="Other Scene")),looks=sister))?.key)
+    }
+    @Test fun shortlistDecidesLikeTheFullRanking() {
+        val works=(1..12).map { n -> w.copy(key="k$n",du=1180+n*7,p="p$n") }
+        val probe=f.copy(checked=true,seconds=1215,samples=listOf(Look(bits),Look(bits xor 0x5555L)))
+        for (seed in 0..40) {
+            val rng=java.util.Random(seed.toLong())
+            val looks=works.associate { it.p to Look(bits xor (rng.nextLong() and (if (seed%3==0) 0xFFL else 0xFFFFFFL))) }
+            val full=suggest(probe,works,looks=looks)
+            val short=shortlist(full)
+            assertTrue(short.size<=full.size)
+            assertEquals(full.take(3),short.take(3))
+            assertEquals(confident(full)?.key,confident(short)?.key)
+        }
+    }
 }

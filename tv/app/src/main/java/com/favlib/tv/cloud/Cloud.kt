@@ -73,19 +73,54 @@ internal object Cloud {
     }
 
     fun settings() = vault.copy(accounts=emptyList(),prints=emptyMap(),looks=emptyMap(),refs=emptyMap(),visited=emptySet())
+
+    // Ranking every file against every work after each probe was O(files x works x pictures x frames) with
+    // ~files x works objects, under the lock. Only the probed file changes between two probes, so keep its
+    // shortlist until the inputs change. Always used under [mutex].
+    private var rankInputs: List<Any?> = emptyList()
+    private var rankDay: java.time.LocalDate? = null
+    private val ranks = HashMap<Pair<CloudFile,Int>,List<Suggestion>>()
     private fun rebuild() {
+        val v = vault
         val snapshot = Graph.library.snapshot.value
-        val posters = if (vault.prints.isEmpty()) emptyMap() else snapshot.works.mapNotNull { w ->
-            vault.prints[w.p]?.let { w.key to it }
+        val posters = if (v.prints.isEmpty()) emptyMap() else snapshot.works.mapNotNull { w ->
+            v.prints[w.p]?.let { w.key to it }
         }.toMap()
-        state.value = makeIndex(vault,snapshot,posters)
-        scanning.value = vault.automatic
+        val today = java.time.LocalDate.now()
+        val inputs = listOf(snapshot,v.person,v.studio,v.prints,v.refs,v.looks)
+        if (today != rankDay || inputs.size != rankInputs.size || inputs.indices.any { inputs[it] !== rankInputs[it] }) {
+            ranks.clear()
+            rankInputs = inputs
+            rankDay = today
+        }
+        val used = HashSet<Pair<CloudFile,Int>>()
+        state.value = makeIndex(v,snapshot,posters,today) { f, works ->
+            val key = f to works.size
+            used.add(key)
+            ranks.getOrPut(key) { shortlist(suggest(f,works,posters,v.refs,v.looks)) }
+        }
+        ranks.keys.retainAll(used)
+        scanning.value = v.automatic
     }
+
+    // Scan results are kept in memory and written at most every 30 s (and when the scan pauses): the whole
+    // vault is re-encoded and re-encrypted on every write, which on a big account is megabytes per probe.
+    @Volatile private var dirty = false
+    private var written = 0L
     private fun persist(v: Vault) {
         check(unlocked && prefs.edit().putString("v1",Json.encodeToString(v)).commit())
+        dirty = false
+        written = System.currentTimeMillis()
         vault = v
         rebuild()
     }
+    private fun keep(v: Vault) {
+        check(unlocked)
+        vault = v
+        dirty = true
+        rebuild()
+    }
+    private fun flush() { if (dirty) persist(vault) }
     private fun job(block: suspend () -> String): Job? {
         if (!busy.compareAndSet(false,true)) return null
         message.value = "لحظة…"
@@ -176,6 +211,7 @@ internal object Cloud {
     private var previous: Vault? = null
     private val started = System.currentTimeMillis()
     private suspend fun advance() {
+        if (dirty && (paused() || System.currentTimeMillis()-written >= 30_000L)) mutex.withLock { flush() }
         val v = vault
         val now = System.currentTimeMillis()
         val lib = Graph.library.snapshot.value
@@ -206,7 +242,7 @@ internal object Cloud {
             val fresh=References.catalog(p,eligible) { paused() || vault!==v }
             if (paused() || !com.favlib.tv.discover.DiscoverKeys.has.value.any && v.fetched==0L && now-started<10_000) return
             mutex.withLock {
-                if (vault===v) persist(v.copy(refs=v.refs+fresh,fetched=if(fresh.isEmpty()) now-23*3600_000L else now))
+                if (vault===v) keep(v.copy(refs=v.refs+fresh,fetched=if(fresh.isEmpty()) now-23*3600_000L else now))
             }
             return
         }
@@ -222,7 +258,7 @@ internal object Cloud {
             val info=References.publicInfo(url,w)
             val old=v.refs[w.key] ?: Reference()
             mutex.withLock {
-                if(vault===v) persist(v.copy(visited=v.visited+url,
+                if(vault===v) keep(v.copy(visited=v.visited+url,
                     refs=if(info==null) v.refs else v.refs+(w.key to info.plus(old))))
             }
             return
@@ -235,11 +271,13 @@ internal object Cloud {
             val looks = v.looks.toMutableMap()
             for (ref in missing.take(8)) {
                 if (paused() || vault!==v) break
-                val hash = runCatching { Probe.poster(context,ref) }.getOrNull()
+                val hash = try { Probe.poster(context,ref) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { null }
                 if (hash==null) missed[ref]=now+6*3600_000L else looks[ref]=hash
             }
             mutex.withLock {
-                if (vault===v && looks.size!=v.looks.size) persist(v.copy(looks=looks))
+                if (vault===v && looks.size!=v.looks.size) keep(v.copy(looks=looks))
             }
             return
         }
@@ -259,7 +297,7 @@ internal object Cloud {
         val (account,file) = next
         progress.value = if (file.checked) "أقارن لقطات إضافية · باقي "+extra.size else line+" · حساب "+account.slot
         val probe = Probe(account.sid,file) { paused() || vault!==v }
-        val result = runCatching { probe.inspect(extra=file.checked) }.getOrNull()
+        val result = Probe.lock.withLock { runCatching { probe.inspect(extra=file.checked) }.getOrNull() }
         if (paused() && probe.quotaSeconds==0L) return
         mutex.withLock {
             if (vault!==v) return@withLock
@@ -271,7 +309,7 @@ internal object Cloud {
             }
             val changed = account.copy(files=account.files.map { if (it.id==file.id) updated else it },
                 quotaUntil=if (probe.quotaSeconds>0) time+probe.quotaSeconds*1000 else 0)
-            persist(v.copy(accounts=v.accounts.map { if (it.slot==account.slot) changed else it }))
+            keep(v.copy(accounts=v.accounts.map { if (it.slot==account.slot) changed else it }))
         }
     }
     suspend fun preview(file: CloudFile, date: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
@@ -281,7 +319,7 @@ internal object Cloud {
         require(day <= java.time.LocalDate.now() && com.favlib.tv.sites.CreatorCatalog.eligible(p,day))
         require(state.value.pending.any { it.second.id==file.id })
         val a = v.accounts.first { file in it.files }
-        Probe(a.sid,file).preview()
+        Probe.lock.withLock { Probe(a.sid,file).preview() }
     }
     fun resolve(id: String): Pair<Account,CloudFile>? {
         val index = state.value

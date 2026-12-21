@@ -78,6 +78,8 @@ internal class Probe(private val sid: String, private val f: CloudFile, private 
     }
 
     companion object {
+        /** One MediaMetadataRetriever (and its decoder) at a time in the whole app: the scan and a preview. */
+        val lock = kotlinx.coroutines.sync.Mutex()
         fun signature(bitmap: Bitmap): Long? {
             val b = Bitmap.createScaledBitmap(bitmap,9,8,true)
             fun lum(x: Int,y: Int): Int {
@@ -85,7 +87,9 @@ internal class Probe(private val sid: String, private val f: CloudFile, private 
                 return Color.red(c)*3+Color.green(c)*6+Color.blue(c)
             }
             var bits = 0L
-            for (y in 0..7) for (x in 0..7) bits = (bits shl 1) or if (lum(x,y)>lum(x+1,y)) 1L else 0L
+            try {
+                for (y in 0..7) for (x in 0..7) bits = (bits shl 1) or if (lum(x,y)>lum(x+1,y)) 1L else 0L
+            } finally { if (b !== bitmap) b.recycle() }
             return bits.takeIf { it.countOneBits() in 10..54 }
         }
         fun describe(bitmap:Bitmap): Look? {
@@ -97,7 +101,9 @@ internal class Probe(private val sid: String, private val f: CloudFile, private 
         }
         suspend fun poster(context: Context, ref: String): Look? {
             val data = Graph.photos.model(ref) ?: return null
-            val req = ImageRequest.Builder(context).data(data).size(90,80).allowHardware(false).build()
+            // Read the shared cache but never fill it: hundreds of tiny scan copies would push the posters out.
+            val req = ImageRequest.Builder(context).data(data).size(90,80).allowHardware(false)
+                .memoryCachePolicy(coil.request.CachePolicy.READ_ONLY).build()
             return context.imageLoader.execute(req).drawable?.toBitmap(90,80)?.let { describe(it) }
         }
     }
