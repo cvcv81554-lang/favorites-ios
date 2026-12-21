@@ -1,5 +1,6 @@
 package com.favlib.tv.cloud
 
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -36,6 +37,7 @@ import java.time.LocalDate
     val lib by Graph.library.snapshot.collectAsState()
     val msg by Cloud.message.collectAsState()
     val busy by Cloud.busy.collectAsState()
+    val scanning by Cloud.scanning.collectAsState()
     val cfg = Cloud.settings()
     val id = cfg.person.ifBlank { person }
     val name = lib.performers.firstOrNull { it.id == id }?.name
@@ -53,7 +55,7 @@ import java.time.LocalDate
         Column(Modifier.fillMaxHeight().width(690.dp).background(Fav.surface).padding(22.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("ربط التخزين السحابي · "+name.orEmpty(),color=Fav.gold,style=MaterialTheme.typography.titleLarge)
-            if (msg.isNotEmpty()) Text(msg,color=Fav.text,maxLines=2)
+            if (msg.isNotEmpty() && screen!="login" && screen!="setup") Text(msg,color=Fav.text,maxLines=2)
             val f = selected
             key(screen,f?.id) {
                 if (screen=="login") {
@@ -96,6 +98,21 @@ import java.time.LocalDate
                         }
                     } else {
                         Text(f.name+" · "+f.seconds+" ثانية",color=Fav.text)
+                        var confirmed by remember { mutableStateOf("") }
+                        var checkDate by remember { mutableStateOf("") }
+                        if (confirmed.isEmpty()) {
+                            Entry("للمعاينة فقط، أكّد أقدم تاريخ تصوير للمقطع الفردي (YYYY-MM-DD)",checkDate) { checkDate=it }
+                            FavButton("أؤكد إن المقطع لها وحدها · عاين", { confirmed=checkDate },dense=true,
+                                enabled=runCatching { val day=LocalDate.parse(checkDate)
+                                    day<=LocalDate.now() && lib.performers.any { it.id==id && com.favlib.tv.sites.CreatorCatalog.eligible(it,day) }
+                                }.getOrDefault(false))
+                        } else {
+                            val preview by produceState<android.graphics.Bitmap?>(null,f,confirmed) {
+                                value=runCatching { Cloud.preview(f,confirmed) }.getOrNull()
+                            }
+                            preview?.let { androidx.compose.foundation.Image(it.asImageBitmap(),null,Modifier.height(108.dp)) }
+                                ?: Text("المعاينة ما وصلت للحين",color=Fav.muted)
+                        }
                         val ranked = remember(f,lib) {
                             val best = index.review[f.id].orEmpty().map { it.work }
                             (best + allowedWorks(cfg,lib,LocalDate.now()).filter { slot==5 || sameStudio(it.s,cfg.studio) }).distinctBy { it.key }
@@ -110,8 +127,10 @@ import java.time.LocalDate
                     }
                 } else {
                     if (name==null) Text("افتح صفحة الممثلة من المكتبة واختر ربط التخزين السحابي",color=Fav.text)
+                    if (cfg.person.isNotBlank() && index.slots.isEmpty())
+                        FavButton("فك ربط الممثلة",{ Cloud.reset(); close() },enabled=!busy,dense=true)
                     if (name!=null) FavButton("اضبط الاستوديو والاسم والصور",{ screen="setup" },enabled=!busy,dense=true)
-                    if (index.person==id && id.isNotBlank()) {
+                    if ((index.person==id && id.isNotBlank()) || index.slots.isNotEmpty()) {
                         Text("١–٤ للاستوديو المحدد · ٥ للفيديوهات والصور من أي استوديو",color=Fav.text)
                         LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             items(5) { pos ->
@@ -129,8 +148,8 @@ import java.time.LocalDate
                                 }
                             }
                         }
-                        if (busy) FavButton("وقف فحص الفيديوهات",{ Cloud.stopScan() },dense=true)
-                        else FavButton("افحص ٢٥ فيديو للمطابقة · يستهلك من حصة النقل",{ Cloud.inspect() },dense=true)
+                        if (scanning) FavButton("وقف فحص الفيديوهات",{ Cloud.stopScan() },dense=true)
+                        else FavButton("افحص ٢٥ فيديو · يستهلك حتى ١٠٠ م.ب للفيديوهات",{ Cloud.inspect() },enabled=!busy,dense=true)
                         FavButton("راجع الملفات · "+index.pending.size+" بدون ربط · "+index.works.size+" عمل",{ screen="review" },dense=true)
                     }
                 }

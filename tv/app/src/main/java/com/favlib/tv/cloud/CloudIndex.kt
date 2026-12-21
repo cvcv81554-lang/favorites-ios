@@ -74,7 +74,7 @@ internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long
     val seen = HashSet<String>()
     val all = v.accounts.flatMap { a -> a.files.map { a.slot to it } }.sortedByDescending { it.second.manual != null }
     for ((slot,f) in all) {
-        if (f.id.isBlank() || Match.isExcluded(f.name) || !seen.add(f.content)) continue
+        if (f.id.isBlank() || Match.isExcluded(f.name+" "+f.title) || !seen.add(f.content)) continue
         if (f.photo) {
             if (slot == 5 && photoOK) photos.add(f.url)
             continue

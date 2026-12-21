@@ -86,7 +86,7 @@ internal object MegaClient {
             .addQueryParameter("sid",sid).build()
         return post(url.toString(),JSONArray().put(body).toString()).getString("body")
     }
-    fun logout(sid: String) = runCatching { command(sid,JSONObject().put("a","sml")) }.isSuccess
+    fun logout(sid: String) = runCatching { command(sid,JSONObject().put("a","sml")).trim() in setOf("0","[0]") }.getOrDefault(false)
 
     private val links = mutableMapOf<String, Pair<Long,String>>()
     @Synchronized fun clear() = links.clear()
@@ -111,7 +111,7 @@ internal object MegaClient {
         val resp = http.newCall(Request.Builder().url(uri).build()).execute()
         try {
             if (resp.code != 200) { clear(); throw IOException("MEGA " + resp.code) }
-            val stream = CipherInputStream(checkNotNull(resp.body).byteStream(),cipher)
+            val stream = CipherInputStream(checkNotNull(resp.body).byteStream().buffered(65536),cipher)
             repeat((start-aligned).toInt()) { if (stream.read() < 0) throw IOException() }
             return stream
         } catch (e: Exception) { resp.close(); throw e }

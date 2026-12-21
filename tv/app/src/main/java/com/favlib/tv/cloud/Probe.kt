@@ -43,6 +43,14 @@ internal class Probe(private val sid: String, private val f: CloudFile) : MediaD
         bytes.copyInto(buffer,offset,from,from+n)
         return n
     }
+    fun preview(): Bitmap? {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(this)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return null
+            r.getScaledFrameAtTime(ms*400,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,320,180)
+        } finally { r.release(); close() }
+    }
     fun inspect(): CloudFile {
         val r = MediaMetadataRetriever()
         return try {

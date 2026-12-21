@@ -34,6 +34,7 @@ internal object Cloud {
     val busy = MutableStateFlow(false)
     private var unlocked = false
     private var scan: Job? = null
+    val scanning = MutableStateFlow(false)
     fun init(c: Context) {
         context = c.applicationContext
         scope.launch {
@@ -71,9 +72,17 @@ internal object Cloud {
         message.value = "لحظة…"
         return scope.launch {
             try { message.value = mutex.withLock { check(unlocked); block() } }
+            catch (_: TimeoutCancellationException) { message.value = "انتهت مهلة الاتصال، جرّب مرة ثانية" }
+            catch (_: CancellationException) { message.value = "وقفنا الفحص" }
             catch (_: Exception) { message.value = "تعذّر الربط أو التحديث، تأكد من الدخول ورمز التحقق والاتصال" }
-            finally { busy.value = false }
+            finally { scanning.value=false; busy.value = false }
         }
+    }
+    fun reset() = job {
+        check(vault.accounts.isEmpty())
+        posters.clear()
+        persist(Vault())
+        "فكّينا ربط الممثلة"
     }
     fun setup(person: String, studio: String, alias: String, date: String) = job {
         require(vault.accounts.isEmpty() || vault.person == person)
@@ -128,26 +137,39 @@ internal object Cloud {
     fun stopScan() { scan?.cancel() }
     fun inspect() {
         scan = job {
+            scanning.value=true
             val v = vault
             val works = allowedWorks(v,Graph.library.snapshot.value)
             for (w in works.filter { it.p.isNotBlank() && it.key !in posters }.take(50)) {
                 currentCoroutineContext().ensureActive()
                 runCatching { Probe.poster(context,w.p) }.getOrNull()?.let { posters[w.key]=it }
             }
-            val files = v.accounts.flatMap { a -> a.files.filter { !it.photo && !it.checked }.map { a to it } }.take(25)
+            val remaining = v.accounts.flatMap { a -> a.files.filter { !it.photo && !it.checked }.map { a to it } }
+            val files = remaining.shuffled().take(25)
             var count = 0
+            var successful = 0
             for ((a,f) in files) {
                 currentCoroutineContext().ensureActive()
                 message.value = "أفحص ملف "+(++count)+" من "+files.size
                 val checked = runCatching { Probe(a.sid,f).inspect() }.getOrNull() ?: continue
-                if (checked.checked) update(f.id) { checked }
+                if (checked.checked) { update(f.id) { checked }; successful++ }
             }
             rebuild()
-            "خلص الفحص، راجع اللي ما تطابق"
+            "فحصنا $successful من $count · راجع اللي ما تطابق"
         }
+    }
+    suspend fun preview(file: CloudFile, date: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        val v = vault
+        val day = java.time.LocalDate.parse(date)
+        val p = checkNotNull(Graph.library.performer(v.person))
+        require(day <= java.time.LocalDate.now() && com.favlib.tv.sites.CreatorCatalog.eligible(p,day))
+        require(state.value.pending.any { it.second.id==file.id })
+        val a = v.accounts.first { file in it.files }
+        Probe(a.sid,file).preview()
     }
     fun resolve(id: String): Pair<Account,CloudFile>? {
         val index = state.value
+        if (index.person.isBlank()) return null
         if (index.works.values.none { files -> files.any { it.id == id } } &&
             index.photos.none { it == "https://cloud.invalid/$id.jpg" }) return null
         for (a in vault.accounts) a.files.find { it.id == id }?.let { return a to it }
