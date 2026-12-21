@@ -1,6 +1,8 @@
 package com.favlib.tv.data
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,9 +37,12 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
         private val byPerformer by lazy {
             val groups = HashMap<String, MutableList<Work>>()
             for (w in snap.works) for (pid in w.who) groups.getOrPut(pid) { ArrayList() }.add(w)
-            groups.mapValues { (_, list) -> lazy { list.sortedByDescending { it.date } } }
+            // the date key is built once per work, not twice per comparison (Work.date allocates a string)
+            groups.mapValues { (_, list) -> lazy { list.map { it.date to it }.sortedByDescending { it.first }.map { it.second } } }
         }
         fun worksOf(id: String): List<Work> = byPerformer[id]?.value.orEmpty()
+        /** The maps, in the background (see init); per-performer sorting stays lazy. */
+        fun warm() { performers.size; works.size; byPerformer.size }
     }
 
     @Synchronized private fun idx(): Index {
@@ -45,6 +50,11 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
         return index?.takeIf { it.snap === s } ?: Index(s).also { index = it }
     }
     private var index: Index? = null
+
+    init {
+        // a new snapshot (sync / edit) gets its maps built off the main thread, before a card asks for a name
+        scope.launch(Dispatchers.Default) { _snapshot.collect { runCatching { idx().warm() } } }
+    }
 
     override fun performer(id: String): Performer? = idx().performers[id]
     override fun work(key: String): Work? = idx().works[key]

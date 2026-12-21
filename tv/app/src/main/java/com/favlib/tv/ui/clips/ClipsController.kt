@@ -42,7 +42,9 @@ internal object ClipSources {
     const val UA = "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 
     private val http: OkHttpClient by lazy {
-        OkHttpClient.Builder().addInterceptor(com.favlib.tv.cloud.MegaClient.media)
+        // shares the app's one connection pool + dispatcher (sockets, TLS sessions, idle threads)
+        com.favlib.tv.watch.AddonClient.http.newBuilder().callTimeout(0, TimeUnit.SECONDS)
+            .addInterceptor(com.favlib.tv.cloud.MegaClient.media)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)

@@ -106,6 +106,11 @@ object SiteFeed {
     /** Two performers share the app-wide site request slots. */
     private val running = Semaphore(1)
 
+    /** Memory guard (diag/DiagMonitor): drops the in-memory slices; the disk cache stays, so nothing is fetched again. */
+    fun clearMemory() {
+        if (gate.tryLock()) try { mem.clear() } finally { gate.unlock() }
+    }
+
     /**
      * Her works on the sites. [wide]: every enabled site (the «من المواقع» tab), else the light home set.
      * [deep]: after the first pages, the next result pages too (only for [wide]). [onUpdate] gets the growing list

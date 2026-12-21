@@ -181,4 +181,15 @@ class DiagRulesTest {
         assertTrue(d.contains("آخر شاشة: المشاهدة"))
         assertTrue(d.contains("قدامك على الشاشة"))
     }
+
+    @Test
+    fun mapKinds() {
+        assertEquals("anon", DiagRules.mapKind(""))
+        assertEquals("webview", DiagRules.mapKind("/data/app/~~x/com.google.android.webview-1/lib/arm/libwebviewchromium.so"))
+        assertEquals("java", DiagRules.mapKind("[anon:dalvik-main space (region space)]"))
+        assertEquals("stacks", DiagRules.mapKind("[anon:stack_and_tls:1234]"))
+        assertEquals("malloc", DiagRules.mapKind("[anon:scudo:primary]"))
+        assertEquals("gpu", DiagRules.mapKind("/dev/mali0"))
+        assertEquals("libs", DiagRules.mapKind("/system/lib/libc.so"))
+    }
 }

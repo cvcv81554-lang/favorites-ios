@@ -407,7 +407,7 @@ object Extract {
         val end = matchBracket(html, m.range.last) ?: return emptyList()
         val body = html.substring(m.range.last, end + 1)
         // keys: '240p'…'4k' (mp4), 'm3u8' (master), 'm3u8_720p' (a single-quality playlist)
-        return Regex("""["'](\d{3,4}p|4k|m3u8(?:_\d{3,4}p|_4k)?)["']\s*:\s*\[\s*["']([^"']+)["']""").findAll(body).map { e ->
+        return Regex("""["'](\d{3,4}p|4k|m3u8(?:_\d{3,4}p|_4k)?)["']\s*:\s*\[\s*["']([^"']+)["']""").scan(body).map { e ->
             val k = e.groupValues[1]
             val hls = k.startsWith("m3u8")
             MediaCand(clean(e.groupValues[2]), if (k == "m3u8") 0 else height(k.removePrefix("m3u8_")), hls)
@@ -425,7 +425,7 @@ object Extract {
         // newer layouts: "hls":{"url":"…"} or any master playlist inside the player settings
         if (out.isEmpty()) Regex(""""hls"\s*:\s*\{[^{}]*?"url"\s*:\s*"(https://[^"]+)"""").find(s)?.let { out += MediaCand(it.groupValues[1], 0, true) }
         if (out.isEmpty()) Regex("""https://[^"\s]+?\.m3u8[^"\s]*""").find(s)?.let { out += MediaCand(it.value, 0, true) }
-        Regex("""\{[^{}]*?"quality"\s*:\s*"(\d{3,4})p"[^{}]*?\}""").findAll(s).forEach { o ->
+        Regex("""\{[^{}]*?"quality"\s*:\s*"(\d{3,4})p"[^{}]*?\}""").scan(s).forEach { o ->
             Regex(""""url"\s*:\s*"(https://[^"]+)"""").find(o.value)?.let { u ->
                 val url = u.groupValues[1]
                 if (url.contains(".av1.") || url.contains("/av1/")) return@forEach   // the TV may not decode AV1
@@ -439,8 +439,8 @@ object Extract {
 
     internal fun kvs(html: String): List<MediaCand> {
         val license = Regex("""license_code\s*:\s*['"](\$?[0-9]+)['"]""").find(html)?.groupValues?.get(1) ?: ""
-        val urls = Regex("""(video_(?:alt_)?url\d*)\s*:\s*['"]([^'"]+)['"]""").findAll(html).associate { it.groupValues[1] to it.groupValues[2] }
-        val texts = Regex("""(video_(?:alt_)?url\d*)_text\s*:\s*['"]([^'"]*)['"]""").findAll(html).associate { it.groupValues[1] to it.groupValues[2] }
+        val urls = Regex("""(video_(?:alt_)?url\d*)\s*:\s*['"]([^'"]+)['"]""").scan(html).associate { it.groupValues[1] to it.groupValues[2] }
+        val texts = Regex("""(video_(?:alt_)?url\d*)_text\s*:\s*['"]([^'"]*)['"]""").scan(html).associate { it.groupValues[1] to it.groupValues[2] }
         return urls.mapNotNull { (k, v) ->
             val real = kvsRealUrl(clean(v), license) ?: return@mapNotNull null
             if (!real.contains("get_file") && !real.contains(".mp4")) return@mapNotNull null
@@ -494,7 +494,7 @@ object Extract {
 
     internal fun fourtubeParams(html: String): Pair<String, List<String>>? {
         val id = Regex("""<button[^>]+data-id=["'](\d+)["'][^>]+data-quality=""").find(html)?.groupValues?.get(1) ?: return null
-        val qs = Regex("""<button[^>]+data-quality=["'](\d{3,4})["']""").findAll(html).map { it.groupValues[1] }.distinct().toList()
+        val qs = Regex("""<button[^>]+data-quality=["'](\d{3,4})["']""").scan(html).map { it.groupValues[1] }.distinct().toList()
         return if (qs.isEmpty()) null else id to qs
     }
 
@@ -515,7 +515,7 @@ object Extract {
 
     internal fun playerIframe(html: String, page: String): String? {
         val home = Sites.baseDomain(Capture.host(page))
-        return Regex("""<iframe[^>]+src=["']((?:https?:)?//[^"']+)["']""").findAll(html).map { it.groupValues[1] }
+        return Regex("""<iframe[^>]+src=["']((?:https?:)?//[^"']+)["']""").scan(html).map { it.groupValues[1] }
             .map { if (it.startsWith("//")) "https:$it" else it }
             .firstOrNull { u ->
                 val h = Sites.baseDomain(Capture.host(u))
@@ -540,18 +540,18 @@ object Extract {
             raw.replace("\\\"", "\"").replace("\\/", "/").replace("\\u002F", "/").replace("\\u002f", "/") else raw
         val out = ArrayList<MediaCand>()
         // <video src> / data-src
-        Regex("""<video[^>]+?(?:data-)?src=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']""").findAll(html).forEach {
+        Regex("""<video[^>]+?(?:data-)?src=["']([^"']+\.(?:mp4|m3u8)[^"']*)["']""").scan(html).forEach {
             val u = clean(it.groupValues[1]); out += MediaCand(u, height(u), u.contains(".m3u8"))
         }
         // og:video / twitter:player:stream / itemprop=contentUrl (meta tags, attributes in either order)
-        Regex("""<meta[^>]+>""").findAll(html).forEach { tag ->
+        Regex("""<meta[^>]+>""").scan(html).forEach { tag ->
             val t = tag.value
             if (!Regex("""(?i)(?:og:video(?::url|:secure_url)?|twitter:player:stream|contentUrl)["']""").containsMatchIn(t)) return@forEach
             val c = Regex("""content=["']([^"']+)["']""").find(t)?.groupValues?.get(1) ?: return@forEach
             val u = clean(c)
             if (u.contains(".mp4") || u.contains(".m3u8")) out += MediaCand(u, height(u), u.contains(".m3u8"))
         }
-        Regex("""<source[^>]+>""").findAll(html).forEach { tag ->
+        Regex("""<source[^>]+>""").scan(html).forEach { tag ->
             val t = tag.value
             val src = Regex("""src=["']([^"']+)["']""").find(t)?.groupValues?.get(1) ?: return@forEach
             val u = clean(src)
@@ -559,7 +559,7 @@ object Extract {
             val q = Regex("""(?:size|res|label|title|data-res|data-quality)=["']([^"']+)["']""").find(t)?.groupValues?.get(1)?.let { height(it) } ?: height(u)
             out += MediaCand(u, q, u.contains(".m3u8"))
         }
-        Regex("""["']?(?:file|src|videoUrl|video_url|contentUrl|hls|hlsUrl|mp4|url)["']?\s*:\s*["']((?:https?:)?\\?/\\?/[^"']+?\.(?:mp4|m3u8)[^"']*)["']""").findAll(html).forEach {
+        Regex("""["']?(?:file|src|videoUrl|video_url|contentUrl|hls|hlsUrl|mp4|url)["']?\s*:\s*["']((?:https?:)?\\?/\\?/[^"']+?\.(?:mp4|m3u8)[^"']*)["']""").scan(html).forEach {
             val u = clean(it.groupValues[1])
             out += MediaCand(u, height(u), u.contains(".m3u8"))
         }

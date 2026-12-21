@@ -16,7 +16,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
@@ -66,7 +65,8 @@ object NewsRepo {
         "AVN" to "https://www.avn.com/feed/articles.rss",
     )
     private val client by lazy {
-        OkHttpClient.Builder()
+        // shares the app's one connection pool + dispatcher (sockets, TLS sessions, idle threads)
+        com.favlib.tv.watch.AddonClient.http.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .build()
