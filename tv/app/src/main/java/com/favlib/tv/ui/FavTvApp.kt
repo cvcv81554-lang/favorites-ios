@@ -308,6 +308,7 @@ private fun MainShell() {
     val entry by nc.currentBackStackEntryAsState()
     val base = Routes.base(entry?.destination?.route)
     val showRail = base in Routes.top
+    SideEffect { com.favlib.tv.cloud.Cloud.playback.value = base in setOf(Routes.PLAYER,Routes.CLIPS,"web") }
     // «الأداء والأعطال»: every event keeps the screen it happened on.
     SideEffect { com.favlib.tv.diag.Diag.screen = com.favlib.tv.diag.DiagRules.screenName(base) }
     val railFocus = remember { FocusRequester() }
