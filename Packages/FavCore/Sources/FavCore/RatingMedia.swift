@@ -334,6 +334,7 @@ public struct Gallery: Sendable {
     public var criteria = 1
     /// كم صورة هنا تظهر في معيار ثاني بعد (لأن صورها قليلة).
     public var reused = 0
+    public init() {}
 }
 
 /// معلومات الممثلة اللي يحتاجها الاختيار.
