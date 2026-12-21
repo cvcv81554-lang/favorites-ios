@@ -38,6 +38,8 @@ import java.time.LocalDate
     val msg by Cloud.message.collectAsState()
     val busy by Cloud.busy.collectAsState()
     val scanning by Cloud.scanning.collectAsState()
+    val progress by Cloud.progress.collectAsState()
+    val fraction by Cloud.fraction.collectAsState()
     val cfg = Cloud.settings()
     val id = cfg.person.ifBlank { person }
     val name = lib.performers.firstOrNull { it.id == id }?.name
@@ -89,7 +91,7 @@ import java.time.LocalDate
                         LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             items(index.pending) { (n,file) ->
                                 FavButton(file.name,{ slot=n; selected=file },Modifier.fillMaxWidth(),dense=true,
-                                    sub="حساب "+n+" · "+file.seconds+" ثانية · "+file.size/1048576+" م.ب · "+file.title)
+                                    sub="حساب "+n+" · "+file.seconds+" ث · "+file.size/1048576+" م.ب · "+index.reasons[file.id].orEmpty())
                             }
                             for ((wk,files) in index.works) items(files) { file ->
                                 FavButton(file.name,{ Cloud.match(file.id,"") },Modifier.fillMaxWidth(),enabled=!busy,
@@ -113,15 +115,15 @@ import java.time.LocalDate
                             preview?.let { androidx.compose.foundation.Image(it.asImageBitmap(),null,Modifier.height(108.dp)) }
                                 ?: Text("المعاينة ما وصلت للحين",color=Fav.muted)
                         }
-                        val ranked = remember(f,lib) {
+                        val ranked = remember(f,lib,index.review[f.id]) {
                             val best = index.review[f.id].orEmpty().map { it.work }
                             (best + allowedWorks(cfg,lib,LocalDate.now()).filter { slot==5 || sameStudio(it.s,cfg.studio) }).distinctBy { it.key }
                         }
                         LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             items(ranked) { work ->
-                                val hint = index.review[f.id]?.any { it.work.key==work.key } == true
+                                val hint = index.review[f.id]?.find { it.work.key==work.key }
                                 FavButton(work.t,{ Cloud.match(f.id,work.key); selected=null },Modifier.fillMaxWidth(),
-                                    sub=(if(hint) "مقترح · " else "")+work.s+" · "+work.date,enabled=!busy,dense=true)
+                                    sub=(if(hint!=null) "مقترح · "+hint.reason+" · " else "")+work.s+" · "+work.date,enabled=!busy,dense=true)
                             }
                         }
                     }
@@ -148,8 +150,15 @@ import java.time.LocalDate
                                 }
                             }
                         }
-                        if (scanning) FavButton("وقف فحص الفيديوهات",{ Cloud.stopScan() },dense=true)
-                        else FavButton("افحص ٢٥ فيديو · يستهلك حتى ١٠٠ م.ب للفيديوهات",{ Cloud.inspect() },enabled=!busy,dense=true)
+                        if (scanning) {
+                            Text(progress,color=Fav.text,maxLines=2)
+                            Box(Modifier.fillMaxWidth().height(5.dp).background(Fav.muted)) {
+                                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Fav.gold))
+                            }
+                            FavButton("وقف الفحص التلقائي",{ Cloud.stopScan() },enabled=!busy,dense=true)
+                        } else FavButton("افحص الكل وتابع الجديد تلقائيًا",{ Cloud.inspect() },
+                            sub="يستخدم من حصة MEGA · حتى ٤ م.ب للفيديو غير المفحوص",
+                            enabled=!busy && index.slots.isNotEmpty(),dense=true)
                         FavButton("راجع الملفات · "+index.pending.size+" بدون ربط · "+index.works.size+" عمل",{ screen="review" },dense=true)
                     }
                 }

@@ -12,18 +12,20 @@ import com.favlib.tv.data.Graph
 import java.io.IOException
 
 /** One small read window. Avoid downloading a multi-GB video just to inspect metadata. */
-internal class Probe(private val sid: String, private val f: CloudFile) : MediaDataSource() {
+internal class Probe(private val sid: String, private val f: CloudFile, private val paused: () -> Boolean = { false }) : MediaDataSource() {
     private val bytes = ByteArray(256 * 1024)
     private var base = -1L
     private var length = 0
     private var budget = 16
+    var quotaSeconds = 0L
+        private set
     override fun getSize() = f.size
     override fun close() { budget = 0 }
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
         if (size == 0) return 0
         if (position < 0 || position >= f.size) return -1
         if (base < 0 || position !in base until base+length) {
-            if (--budget < 0) throw IOException()
+            if (paused() || --budget < 0) throw IOException()
             base = position
             length = 0
             val want = minOf(bytes.size.toLong(), f.size-position).toInt()
@@ -35,6 +37,10 @@ internal class Probe(private val sid: String, private val f: CloudFile) : MediaD
                         length += n
                     }
                 }
+            } catch (e: TransferLimit) {
+                quotaSeconds = e.seconds
+                budget = 0
+                throw IOException()
             } catch (_: Exception) { throw IOException() }
         }
         val from = (position-base).toInt()
@@ -56,9 +62,10 @@ internal class Probe(private val sid: String, private val f: CloudFile) : MediaD
         return try {
             r.setDataSource(this)
             val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return f
+            if (ms <= 0) return f
             val name = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().take(160)
             val height = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            val frames = listOf(25,65).mapNotNull { percent ->
+            val frames = listOf(25,65,10,45,85).mapNotNull { percent ->
                 runCatching {
                     val b = r.getScaledFrameAtTime(ms*10*percent,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,90,80)
                     b?.let { try { signature(it) } finally { it.recycle() } }
