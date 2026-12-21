@@ -47,7 +47,7 @@ public func norm(_ s: String) -> String {
     var prev: UInt8 = 32, plain = true
     for c in s.utf8 { if c >= 128 || c < 32 || c == 127 || (c == 32 && prev == 32) { plain = false; break }; prev = c }
     if plain && prev != 32 { return s.lowercased() }
-    s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    return s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
 }
 
 /// تطبيع عنوان للمقارنة بين المصدرين (حروف وأرقام فقط، مفصولة بمسافة).
