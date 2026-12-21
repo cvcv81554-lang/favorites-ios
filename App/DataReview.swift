@@ -9,20 +9,45 @@ enum DataReviewJob {
     @MainActor static var running = false
     static let weekMs: Double = 7 * 86_400_000
 
+    /// ما جاء من المصدر لممثلة وحدة: سجلات StashDB (مع الدمج)، سجلات ThePornDB، وما فشل جلبه.
+    struct Fetched {
+        var stash: [StashLookup] = []
+        var tpdb: [(tag: String, rec: JSONObject)] = []
+        var failed: Set<String> = []
+        var isEmpty: Bool { stash.isEmpty && tpdb.isEmpty }
+    }
+
     /// يجلب سجلاتها المربوطة (حتى 4 من كل مصدر).
-    static func records(_ p: Performer) async -> [(tag: String, rec: JSONObject)] {
-        var out: [(tag: String, rec: JSONObject)] = []
+    static func fetch(_ p: Performer) async -> Fetched {
+        var out = Fetched()
         if !Net.shared.keys(.stash).isEmpty {
             for id in p.stashIds.prefix(4) where !Task.isCancelled {
-                if let r = try? await StashDB.performer(id) { out.append((tag: "s:" + id, rec: r)) }
+                do { if let r = try await StashDB.lookup(id) { out.stash.append(r) } } catch { out.failed.insert("s:" + id) }
             }
         }
         if !Net.shared.keys(.tpdb).isEmpty {
             for id in p.pdbIds.prefix(4) where !Task.isCancelled {
-                if let r = try? await TPDB.performer(id) { out.append((tag: "t:" + id, rec: r)) }
+                do { if let r = try await TPDB.performer(id) { out.tpdb.append((tag: "t:" + id, rec: r)) } } catch { out.failed.insert("t:" + id) }
             }
         }
         return out
+    }
+
+    /// يطبّق المجلوب على سجلها الحالي: يتبع سجلات StashDB المدموجة (إن كان آمنًا)، ثم نتيجة الفحص والمسيرة.
+    static func apply(_ f: Fetched, to p: Performer, library: [Performer]) -> (performer: Performer, records: [(tag: String, rec: JSONObject)], followed: Int) {
+        var cur = p, recs: [(tag: String, rec: JSONObject)] = [], moves: [StashMove] = [], followed = 0
+        for l in f.stash {
+            let r = followStashMerge(cur, l, library: library)
+            if let n = r.performer, let t = l.target {
+                cur = n; followed += 1
+                if !recs.contains(where: { $0.tag == "s:" + l.targetId }) { recs.append((tag: "s:" + l.targetId, rec: t)) }
+            } else {
+                if let b = r.blocked { moves.append(b) }
+                if !recs.contains(where: { $0.tag == "s:" + l.id }) { recs.append((tag: "s:" + l.id, rec: l.record)) }
+            }
+        }
+        recs += f.tpdb
+        return (cur.with(reviewCheckChanges(cur, records: recs, failed: f.failed, moves: moves), touch: false), recs, followed)
     }
 
     /// بياناتها الوصفية من سجلاتها الصحيحة فقط (لذاكرة attr_cache).
@@ -59,21 +84,36 @@ enum DataReviewJob {
                 .sorted { ($0.photoCheckedAt, $0.fav ? 0 : 1, -$0.rating) < ($1.photoCheckedAt, $1.fav ? 0 : 1, -$1.rating) }
                 .prefix(limit))
         }
-        var cache = m.store.kv("attr_cache")?.object ?? [:]
-        var n = 0
-        var batch: [Performer] = []
+        var attrsNew: JSONObject = [:]
+        var n = 0, followed = 0
+        var batch: [(id: String, got: Fetched)] = []
+        // الحفظ على نسختها الحالية وقت الكتابة: تقييم أو ملاحظة كتبتها أثناء الجلب ما تنمسح
+        func flush() {
+            var lib = m.performers, out: [Performer] = []
+            for b in batch {
+                guard let i = lib.firstIndex(where: { $0.id == b.id }) else { continue }
+                let r = apply(b.got, to: lib[i], library: lib)
+                lib[i] = r.performer; followed += r.followed; out.append(r.performer)
+                if let d = attrs(r.performer, r.records) { attrsNew[b.id] = ["t": .double(nowMs), "d": .object(d)] }
+            }
+            if !out.isEmpty { m.save(out) }
+            batch.removeAll()
+        }
         for (i, p) in todo.enumerated() {
             if Task.isCancelled { break }
             progress?("\(p.name) (\(i + 1)/\(todo.count))")
-            let recs = await records(p)
-            guard !recs.isEmpty, let cur = m.performer(p.id) else { continue }
-            batch.append(cur.with(reviewCheckChanges(cur, records: recs), touch: false))
-            if let d = attrs(cur, recs) { cache[cur.id] = ["t": .double(nowMs), "d": .object(d)] }
+            let got = await fetch(p)
+            guard !got.isEmpty else { continue }
+            batch.append((id: p.id, got: got))
             n += 1
-            if batch.count >= 10 { m.save(batch); batch.removeAll() }
+            if batch.count >= 10 { flush() }
         }
-        if !batch.isEmpty { m.save(batch) }
-        if n > 0 { try? m.store.setKV("attr_cache", .object(cache)); m.reload() }
+        flush()
+        if followed > 0 { DiagLog.shared.info("مراجعة البيانات: تبعنا \(followed) سجل دمجه StashDB") }
+        if n > 0 {
+            if !attrsNew.isEmpty { try? m.store.setKV("attr_cache", .object((m.store.kv("attr_cache")?.object ?? [:]).merging(attrsNew) { _, x in x })) }
+            m.reload()
+        }
         return n
     }
 
@@ -83,14 +123,16 @@ enum DataReviewJob {
         guard let store = try? Store(directory: base) else { return }
         Net.shared.keys = { Keychain.get($0.rawValue) }
         let nowMs = Date().timeIntervalSince1970 * 1000
-        let todo = store.loadAll().filter { !$0.isMinor && !$0.recordTags.isEmpty && nowMs - $0.photoCheckedAt > weekMs }
+        var lib = store.loadAll()
+        let todo = lib.filter { !$0.isMinor && !$0.recordTags.isEmpty && nowMs - $0.photoCheckedAt > weekMs }
             .sorted { ($0.photoCheckedAt, $0.fav ? 0 : 1) < ($1.photoCheckedAt, $1.fav ? 0 : 1) }.prefix(6)
-        var out: [Performer] = []
         for p in todo where !Task.isCancelled {
-            let recs = await records(p)
-            if !recs.isEmpty { out.append(p.with(reviewCheckChanges(p, records: recs), touch: false)) }
+            let got = await fetch(p), known = lib
+            guard !got.isEmpty else { continue }
+            // على النسخة الموجودة الآن في القاعدة (ممكن فتحت التطبيق وقيّمت أثناء الجلب)
+            let saved = (try? store.update([p.id]) { apply(got, to: $0, library: known).performer }) ?? []
+            if let n = saved.first, let i = lib.firstIndex(where: { $0.id == n.id }) { lib[i] = n }
         }
-        if !out.isEmpty { _ = try? store.save(out) }
     }
 }
 
@@ -145,6 +187,13 @@ enum ReviewUndo {
 
 @MainActor func loadFaceOdd(_ m: AppModel) -> [String: [String]] {
     (m.store.kv("face_odd")?.object ?? [:]).mapValues { ($0.array ?? []).compactMap { $0.string } }
+}
+
+/// الملاحظات محسوبة خارج خيط الواجهة. nil = المكتبة تغيّرت أثناء الحساب (الشاشة تعيده بنفسها مع revision).
+@MainActor func loadReviewIssues(_ m: AppModel) async -> [ReviewIssue]? {
+    let ps = m.performers, odd = loadFaceOdd(m), rev = m.revision
+    let l = await Task.detached(priority: .userInitiated) { reviewIssues(ps, faceOdd: odd) }.value
+    return rev == m.revision ? l : nil
 }
 
 struct DataReviewView: View {
@@ -225,9 +274,10 @@ struct DataReviewView: View {
         return "انفحصت \(checked) من \(linked) ممثلة مربوطة بمصدر"
     }
 
+    /// الحساب على المكتبة كاملة خارج خيط الواجهة.
     func refresh() {
-        issues = reviewIssues(model.performers, faceOdd: loadFaceOdd(model))
         canUndo = ReviewUndo.available(model)
+        Task { if let l = await loadReviewIssues(model) { issues = l } }
     }
 
     func start(_ work: @escaping @MainActor (@escaping (String) -> Void) async -> Int) {
@@ -282,7 +332,7 @@ struct ReviewKindView: View {
         .task(id: model.revision) { refresh() }
     }
 
-    var actionsDelete: Bool { kind.group == .identity }
+    var actionsDelete: Bool { kind.group == .identity && kind != .mergedRecord }
 
     @ViewBuilder func row(_ i: ReviewIssue, _ p: Performer) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -312,6 +362,8 @@ struct ReviewKindView: View {
                     Button("احذف الصورة", role: .destructive) { fix([i]) }
                 case .wrongRecord:
                     Button("فك الربط وشيل صوره", role: .destructive) { fix([i]) }
+                case .mergedRecord:
+                    EmptyView()   // الربط من صفحتها، والدمج من «سجلات مكررة» (تطلع هناك)
                 case .autoAdded, .weakRecord, .nameClash:
                     Button("احذفها", role: .destructive) { confirmDelete = i }
                 case .careerSource:
@@ -325,7 +377,7 @@ struct ReviewKindView: View {
         }.padding(.vertical, 4)
     }
 
-    func refresh() { issues = reviewIssues(model.performers, faceOdd: loadFaceOdd(model)).filter { $0.kind == kind } }
+    func refresh() { Task { if let l = await loadReviewIssues(model) { issues = l.filter { $0.kind == kind } } } }
 
     func fix(_ list: [ReviewIssue]) {
         let before = Set(list.map(\.performerId)).compactMap { model.performer($0) }
@@ -411,7 +463,7 @@ struct PerformerReviewView: View {
         .task(id: model.revision) { refresh() }
     }
 
-    func refresh() { issues = reviewIssues(model.performers, faceOdd: loadFaceOdd(model)).filter { $0.performerId == id } }
+    func refresh() { Task { if let l = await loadReviewIssues(model) { issues = l.filter { $0.performerId == id } } } }
     func refetch(_ p: Performer) {
         guard let n = refetchVerified(p) else { return }
         ReviewUndo.remember(model, before: [p], after: [n])

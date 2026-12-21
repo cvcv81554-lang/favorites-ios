@@ -31,6 +31,20 @@ final class Derived {
 
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var lastKey = ""
+    /// يزيد مع كل نتيجة جديدة (مفتاح رخيص لمن يبني عليها، مثل مزامنة التلفزيون).
+    @ObservationIgnored private(set) var version = 0
+
+    init() {
+        // بعد استيراد نسخة أو التراجع عنها: إشارات المقاطع والاكتشاف المحمّلة في الذاكرة تُقرأ من جديد، وإلا تنكتب فوق المسترجع
+        NotificationCenter.default.addObserver(forName: Store.didRestore, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                guard let m = AppModel.shared else { return }
+                m.reelSig = ReelSignals(json: m.store.kv("reels_sig"))
+                m.discover.load(m.store); m.discover.revision += 1
+                await WatchIndex.shared.mergeRemote((m.store.kv("watch_fix")?.object ?? [:]).compactMapValues { fromJSON($0, WatchFix.self) }, m)
+            }
+        }
+    }
 
     struct Input: Sendable {
         let performers: [Performer]; let works: [FavCore.WorkGroup]; let feats: [String: Features]; let cooled: Set<String>
@@ -85,6 +99,7 @@ final class Derived {
     }
 
     @MainActor private func apply(_ o: Output) {
+        version += 1
         taste = o.taste; profile = o.profile; scored = o.scored; cooledCount = o.cooled; insight = o.insight; samplesCount = o.samples; topNews = o.news; because = o.because
         upcomingCount = o.upcomingCount; upcomingFav = o.upcomingFav; birthdays = o.birthdays; today = o.today; ready = true
     }

@@ -42,7 +42,11 @@ public final class Net: @unchecked Sendable {
                 let code = (r as? HTTPURLResponse)?.statusCode ?? 0
                 if (code == 429 || code >= 500) && attempt < 2 { lastResp = (d, code); continue }
                 return (d, code)
-            } catch { last = error; renew() }
+            } catch {
+                // أُلغي الطلب (خرجت من الشاشة): مو انقطاع — لا إعادة ولا اتصال جديد
+                if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+                last = error; renew()
+            }
         }
         if let lastResp { return lastResp }
         let t = "\(last.map { "\($0)" } ?? "")"
@@ -101,7 +105,10 @@ public enum StashDB {
         let j = try? JSONValue.parse(d)
         if code != 200 && j?["data"]?.object == nil { throw SourceError("StashDB: خطأ \(code)", (code == 400 || code == 422) ? -1 : code) }
         if let errs = j?["errors"]?.array, !errs.isEmpty, j?["data"]?.object == nil { throw SourceError("StashDB: \(errs[0]["message"]?.text ?? "")", -1) }
-        return j?["data"]?.object ?? [:]
+        // 200 بلا بيانات (صفحة دخول شبكة، رد مقطوع، أو خطأ والحقول كلها null) = فشل، مو «ما فيه نتائج» — كان ينحفظ كنتيجة فاضية
+        guard let data = j?["data"]?.object else { throw SourceError("StashDB: رد غير مفهوم — جرّب بعد شوي") }
+        if let e = j?["errors"]?.array?.first, data.values.allSatisfy(\.isNull) { throw SourceError("StashDB: \(e["message"]?.text ?? "")", -1) }
+        return data
     }
 
     public static func test(key: String) async throws { _ = try await q("query{me{name}}", key: key) }
@@ -110,13 +117,15 @@ public enum StashDB {
         var d: JSONObject
         do { d = try await q(#"query($t:String!){searchPerformer(term:$t,limit:12){id name aliases birth_date country height career_start_year gender images{url width height}}}"#, ["t": .string(term)]) }
         catch let e as SourceError where e.status == -1 { d = try await q(#"query($t:String!){searchPerformer(term:$t,limit:12){id name aliases birth_date country gender images{url}}}"#, ["t": .string(term)]) }
-        return (d["searchPerformer"]?.array ?? []).compactMap { $0.object }.filter { $0["gender"] == nil || $0["gender"]!.isNull || $0["gender"]?.string == "FEMALE" }.map { p in
-            Candidate(source: "stash", id: p["id"]!.text, name: p["name"]?.text ?? "", aliases: (p["aliases"]?.array ?? []).map(\.text).joined(separator: ", "),
+        return (d["searchPerformer"]?.array ?? []).compactMap { $0.object }.filter { $0["gender"] == nil || $0["gender"]!.isNull || $0["gender"]?.string == "FEMALE" }.compactMap { p in
+            guard let id = p["id"]?.text, !id.isEmpty else { return nil }
+            return Candidate(source: "stash", id: id, name: p["name"]?.text ?? "", aliases: (p["aliases"]?.array ?? []).map(\.text).joined(separator: ", "),
                       birth: p["birth_date"]?.text ?? "", country: p["country"]?.text ?? "", image: bestImage(p["images"]), height: p["height"]?.int, careerStart: p["career_start_year"]?.int)
         }
     }
 
     static let sceneFieldSets: [(String, String)] = [
+        ("id title release_date duration details director studio{name} images{url width height} tags{name} performers{performer{birth_date}}", ",sort:DATE,direction:DESC"),
         ("id title release_date duration details director studio{name} images{url width height} tags{name}", ",sort:DATE,direction:DESC"),
         ("id title release_date duration details studio{name} images{url width height} tags{name}", ",sort:DATE,direction:DESC"),
         ("id title date duration details studio{name} images{url width height}", ",sort:DATE,direction:DESC"),
@@ -133,8 +142,10 @@ public enum StashDB {
             }
             let sc = d["queryScenes"]?["scenes"]?.array ?? []
             for s in sc.compactMap({ $0.object }) {
+                guard let sid = s["id"]?.text, !sid.isEmpty else { continue }
+                if knownMinor((s["performers"]?.array ?? []).map { $0["performer"]?["birth_date"] }) { continue }
                 var w: JSONObject = ["t": .string((s["title"]?.text ?? "").trimmingCharacters(in: .whitespaces)), "s": .string(s["studio"]?["name"]?.text ?? ""),
-                                     "u": .string("https://stashdb.org/scenes/\(s["id"]!.text)"), "is": .string(s["id"]!.text),
+                                     "u": .string("https://stashdb.org/scenes/\(sid)"), "is": .string(sid),
                                      "tg": .array((s["tags"]?.array ?? []).prefix(8).compactMap { $0["name"].map { JSONValue.string($0.text) } })]
                 for (k, v) in ydOf((s["release_date"] ?? s["date"])?.text ?? "") { w[k] = .string(v) }
                 if let du = s["duration"]?.number { w["du"] = .int(Int64((du > 180 ? du / 60 : du).rounded())) }
@@ -197,7 +208,7 @@ public enum StashDB {
 
     /// الملف المهني الكامل (بيانات وصفية موثّقة فقط).
     public static func performer(_ id: String) async throws -> JSONObject? {
-        for f in [perfFull, perfBasic] {
+        for f in [perfFull + " deleted merged_into_id", perfFull, perfBasic] {
             do { return try await q("query($id:ID!){findPerformer(id:$id){\(f)}}", ["id": .string(id)])["findPerformer"]?.object }
             catch let e as SourceError { if e.status != -1 || f == perfBasic { throw e } }
         }
@@ -299,8 +310,12 @@ public enum TPDB {
         if code == 401 || code == 403 { throw SourceError("مفتاح ThePornDB غير صالح", code) }
         if code == 429 { throw SourceError("ThePornDB: طلبات كثيرة، حاول بعد قليل", 429) }
         if code != 200 { throw SourceError("ThePornDB: خطأ \(code)", code) }
-        return (try? JSONValue.parse(d))?.object ?? [:]
+        // 200 برد غير JSON (صفحة حجب أو دخول شبكة) = فشل، مو نتيجة فاضية
+        guard let o = (try? JSONValue.parse(d))?.object else { throw SourceError("ThePornDB: رد غير مفهوم — جرّب بعد شوي") }
+        return o
     }
+    /// تغيّرت الشبكة (VPN مثلًا): نجرّب المصدر من جديد بدل انتظار 10 دقايق.
+    public static func retryAfterNetworkChange() { blockedUntil = 0; blockedMsg = "" }
 
     public static func test(key: String) async throws { _ = try await get("/performers?q=a&per_page=1", key: key) }
 
@@ -310,9 +325,10 @@ public enum TPDB {
         let d = try await get("/performers?q=\(enc(term))&per_page=12")
         return (d["data"]?.array ?? []).compactMap { $0.object }.filter { p in
             let g = p["extras"]?["gender"]; return g == nil || g!.isNull || g!.text.lowercased() == "female"
-        }.map { p in
+        }.compactMap { p in
+            guard let id = p["id"]?.text, !id.isEmpty else { return nil }
             let x = p["extras"]?.object ?? [:]
-            return Candidate(source: "tpdb", id: p["id"]!.text, name: p["name"]?.text ?? "", aliases: (p["aliases"]?.array ?? []).map(\.text).joined(separator: ", "),
+            return Candidate(source: "tpdb", id: id, name: p["name"]?.text ?? "", aliases: (p["aliases"]?.array ?? []).map(\.text).joined(separator: ", "),
                              birth: x["birthday"]?.text ?? "", country: x["nationality"]?.text ?? "", image: (p["image"] ?? p["thumbnail"])?.text ?? "",
                              height: Int((x["height"]?.text ?? "").filter(\.isNumber)), careerStart: Int(x["career_start_year"]?.text ?? ""))
         }
@@ -323,13 +339,15 @@ public enum TPDB {
         for page in 1...max(1, maxPages) {
             let d = try await get("/performers/\(enc(performerId))/scenes?page=\(page)&per_page=100&orderBy=recently_released")
             for s in (d["data"]?.array ?? []).compactMap({ $0.object }) {
+                guard let sid = s["id"]?.text, !sid.isEmpty else { continue }
+                if knownMinor((s["performers"]?.array ?? []).map(birthOf)) { continue }
                 // الصورة الأصلية من الاستوديو أولًا (كاملة بلا قص)، ثم الخلفية (نسخة مقصوصة 16:9 — كانت تقص الرؤوس)،
                 // والملصق الطولي فقط إن لم يوجد غيرهما
                 let orig = firstText([s["image"]])
                 let back = firstText([s["background"]?["full"], s["background"]?["large"]])
                 let img = firstText([s["image"], s["background"]?["full"], s["background"]?["large"], s["posters"]?["large"], s["poster"]])
                 let q = !orig.isEmpty ? 2 : !back.isEmpty ? 1 : 0
-                var w: JSONObject = ["t": .string((s["title"]?.text ?? "").trimmingCharacters(in: .whitespaces)), "s": .string(s["site"]?["name"]?.text ?? ""), "ip": .string(s["id"]!.text),
+                var w: JSONObject = ["t": .string((s["title"]?.text ?? "").trimmingCharacters(in: .whitespaces)), "s": .string(s["site"]?["name"]?.text ?? ""), "ip": .string(sid),
                                      "tg": .array((s["tags"]?.array ?? []).prefix(8).compactMap { $0["name"].map { JSONValue.string($0.text) } })]
                 for (k, v) in ydOf(s["date"]?.text ?? "") { w[k] = .string(v) }
                 if let du = s["duration"]?.number, du > 0 { w["du"] = .int(Int64((du > 180 ? du / 60 : du).rounded())) }
@@ -441,6 +459,7 @@ public enum TPDB {
                     let id = (par?["id"] ?? p["id"])?.text ?? "", name = (par?["name"] ?? p["name"])?.text ?? ""
                     let g = (par?["extras"]?["gender"] ?? p["extra"]?["gender"] ?? p["extras"]?["gender"])?.text.lowercased() ?? ""
                     if id.isEmpty || id == pdbId || name.isEmpty || (!g.isEmpty && g != "female") { continue }
+                    if !adultOk(["birth": birthOf(.object(p)) ?? .null]) { continue }   // بوابة +18: بلا تاريخ يؤكد ⇒ ما تُعرض
                     out[id] = (name, (out[id]?.1 ?? 0) + 1)
                 }
             }
@@ -448,6 +467,16 @@ public enum TPDB {
         }
         return out
     }
+}
+
+/// تاريخ ميلاد مشاركة في مشهد ThePornDB (السجل الأب أولًا).
+func birthOf(_ p: JSONValue) -> JSONValue? {
+    for v in [p["parent"]?["extras"]?["birthday"], p["extras"]?["birthday"], p["extra"]?["birthday"]] { if let v, !v.isNull, !v.text.isEmpty { return v } }
+    return nil
+}
+/// بوابة +18 للمشاهد: أي مشاركة تاريخها يقول أقل من 18 أو غير صالح ⇒ المشهد ما يدخل (بلا تاريخ = غير معروف، نفس sceneSummary).
+func knownMinor(_ births: [JSONValue?]) -> Bool {
+    births.contains { b in guard let b, !b.isNull, !b.text.isEmpty else { return false }; return !adultOk(["birth": b]) }
 }
 
 /// رابط الإعلان الرسمي لمشهد ThePornDB (نص، أو {url}، أو قائمة) — https فقط.
@@ -580,13 +609,15 @@ public func fetchBoth(stashIds sIds: [String], pdbIds tIds: [String], maxPages: 
     var out = DualProfile()
     let hasS = !Net.shared.keys(.stash).isEmpty, hasT = !Net.shared.keys(.tpdb).isEmpty
     var sp: [String: JSONObject] = [:], tp: [String: JSONObject] = [:]
+    // معرّف ما ردّ مصدره الآن (شبكة، حجب، بلا مفتاح) أو ما رجع له سجل يبقى مربوطًا — كان الربط ينمسح من خطأ مؤقت
+    var dropped = Set<String>()
     if hasS { for id in sIds where !id.isEmpty { do { if let v = try await StashDB.performer(id) { sp[id] = v } } catch { out.errors.append("StashDB: \(error.localizedDescription)") } } }
     if hasT { for id in tIds where !id.isEmpty { do { if let v = try await TPDB.performer(id) { tp[id] = v } } catch { out.errors.append("ThePornDB: \(error.localizedDescription)") } } }
     // سجل إضافي (مو الربط الأساسي) بدون تاريخ ميلاد ما نقدر نتأكد إنه لها ⇒ ما ناخذ منه صور ولا أعمال
     // (كان يضيف صوره بدون فحص، ومنه تطلع صور ممثلات ثانيات).
     let primS = sIds.first { !$0.isEmpty }, primT = tIds.first { !$0.isEmpty }
-    for id in Array(sp.keys) where id != primS && (sp[id]?["birth_date"]?.text ?? "").isEmpty { sp[id] = nil; out.errors.append("سجل StashDB إضافي بدون تاريخ ميلاد ما انضاف") }
-    for id in Array(tp.keys) where id != primT && (tp[id]?["extras"]?["birthday"]?.text ?? "").isEmpty { tp[id] = nil; out.errors.append("سجل ThePornDB إضافي بدون تاريخ ميلاد ما انضاف") }
+    for id in Array(sp.keys) where id != primS && (sp[id]?["birth_date"]?.text ?? "").isEmpty { sp[id] = nil; dropped.insert("s:" + id); out.errors.append("سجل StashDB إضافي بدون تاريخ ميلاد ما انضاف") }
+    for id in Array(tp.keys) where id != primT && (tp[id]?["extras"]?["birthday"]?.text ?? "").isEmpty { tp[id] = nil; dropped.insert("t:" + id); out.errors.append("سجل ThePornDB إضافي بدون تاريخ ميلاد ما انضاف") }
     let births = sp.values.map { $0["birth_date"]?.text ?? "" } + tp.values.map { $0["extras"]?["birthday"]?.text ?? "" }
     // البوابة: أي سجل يقول أقل من 18 أو تاريخ غير صالح ⇒ رفض كامل قبل أي صورة أو عمل
     if births.filter({ !$0.isEmpty }).contains(where: { !adultOk(["birth": .string($0)]) }) { out.minor = true; return out }
@@ -595,7 +626,7 @@ public func fetchBoth(stashIds sIds: [String], pdbIds tIds: [String], maxPages: 
         out.errors.append("تواريخ الميلاد متعارضة بين المصادر، تأكد من الربط")
         return out
     }
-    let sMain = sIds.first.flatMap { sp[$0] } ?? sp.values.first, tMain = tIds.first.flatMap { tp[$0] } ?? tp.values.first
+    let sMain = sIds.compactMap { sp[$0] }.first, tMain = tIds.compactMap { tp[$0] }.first
     if let b = births.first(where: { !$0.isEmpty }) { out.info["birth"] = .string(b) }
     let country = ([sMain?["country"]] + sp.values.map { $0["country"] } + [tMain?["extras"]?["nationality"], tMain?["extras"]?["birthplace_code"]]).compactMap { $0?.text }.first { !$0.isEmpty }
     if let c = country { out.info["country"] = .string(c) }
@@ -608,8 +639,8 @@ public func fetchBoth(stashIds sIds: [String], pdbIds tIds: [String], maxPages: 
     var attrs = sMain ?? [:]; if let t = tMain { attrs = attrs.isEmpty ? tpdbAsStash(t) : fillFrom(attrs, tpdbAsStash(t)) }
     out.attrs = attrs
     var works: [JSONObject] = []
-    for id in sp.keys { do { works = mergeWorks(works, try await StashDB.scenes(id, maxPages: maxPages)).list } catch { out.errors.append("أعمال StashDB: \(error.localizedDescription)") } }
-    for id in tp.keys { do { works = mergeWorks(works, try await TPDB.scenes(id, maxPages: maxPages)).list } catch { out.errors.append("أعمال ThePornDB: \(error.localizedDescription)") } }
+    for id in sIds.filter({ sp[$0] != nil }) { do { works = mergeWorks(works, try await StashDB.scenes(id, maxPages: maxPages)).list } catch { out.errors.append("أعمال StashDB: \(error.localizedDescription)") } }
+    for id in tIds.filter({ tp[$0] != nil }) { do { works = mergeWorks(works, try await TPDB.scenes(id, maxPages: maxPages)).list } catch { out.errors.append("أعمال ThePornDB: \(error.localizedDescription)") } }
     out.works = works
     var imgs: [String] = []
     // السجل الأساسي أولًا، ومصدر كل صورة يُحفظ (صورة من سجل مو لها تنكشف في «مراجعة البيانات»)
@@ -617,7 +648,7 @@ public func fetchBoth(stashIds sIds: [String], pdbIds tIds: [String], maxPages: 
     let tOrder = tIds.filter { tp[$0] != nil } + tp.keys.filter { !tIds.contains($0) }.sorted()
     for id in sOrder { for u in StashDB.images(sp[id]) where !imgs.contains(u) { imgs.append(u); out.imageSrc[u] = "s:" + id } }
     for id in tOrder { for u in TPDB.images(tp[id]) where !imgs.contains(u) { imgs.append(u); out.imageSrc[u] = "t:" + id } }
-    out.images = imgs; out.stashIds = Array(sp.keys); out.pdbIds = Array(tp.keys)
+    out.images = imgs; out.stashIds = sIds.filter { !$0.isEmpty && !dropped.contains("s:" + $0) }; out.pdbIds = tIds.filter { !$0.isEmpty && !dropped.contains("t:" + $0) }
     return out
 }
 

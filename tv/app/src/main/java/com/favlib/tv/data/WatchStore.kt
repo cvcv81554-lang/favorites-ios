@@ -114,7 +114,8 @@ class WatchStore(
         if (p.item.key.isEmpty()) return
         synchronized(lock) {
             // capped here too (like the merge): a TV that never syncs must not grow history.json without end
-            _history.value = cap(_history.value + (p.item.key to p.copy(updated = nowSeconds())))
+            val at = Merge.stampAfter(nowSeconds(), _history.value[p.item.key]?.updated)
+            _history.value = cap(_history.value + (p.item.key to p.copy(updated = at)))
         }
         historySaver.schedule()
         val key = p.item.key
@@ -132,8 +133,8 @@ class WatchStore(
         if (item.key.isEmpty()) return
         synchronized(lock) {
             val old = _history.value[item.key]
-            val next = old?.copy(item = item, done = done, updated = nowSeconds())
-                ?: WatchProgress(item = item, done = done, updated = nowSeconds())
+            val at = Merge.stampAfter(nowSeconds(), old?.updated)
+            val next = old?.copy(item = item, done = done, updated = at) ?: WatchProgress(item = item, done = done, updated = at)
             _history.value = cap(_history.value + (item.key to next))
         }
         historySaver.schedule()
@@ -146,7 +147,7 @@ class WatchStore(
     override fun removeProgress(key: String) {
         synchronized(lock) {
             val cur = _history.value[key] ?: return
-            _history.value = _history.value + (key to cur.copy(pos = 0.0, updated = System.currentTimeMillis() / 1000.0))
+            _history.value = _history.value + (key to cur.copy(pos = 0.0, updated = Merge.stampAfter(nowSeconds(), cur.updated)))
         }
         historySaver.schedule()
         progressThrottle.reset(key)
@@ -161,7 +162,7 @@ class WatchStore(
             } else {
                 q.items + item
             }
-            _queue.value = WatchQueue(updated = System.currentTimeMillis(), items = items)
+            _queue.value = WatchQueue(updated = nextStamp(q.updated), items = items)
         }
         queueSaver.schedule()
         RemoteBus.touch()
@@ -170,8 +171,8 @@ class WatchStore(
     /** null clears the fix (stored as an empty fix with a new `updated` so the clear wins the merge). */
     override fun setFix(metaId: String, fix: WatchFix?) {
         if (metaId.isEmpty()) return
-        val now = System.currentTimeMillis()
         synchronized(lock) {
+            val now = nextStamp(_fixes.value[metaId]?.updated ?: 0)
             val f = fix?.copy(updated = now) ?: WatchFix(updated = now)
             _fixes.value = _fixes.value + (metaId to f)
         }

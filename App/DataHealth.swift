@@ -40,7 +40,7 @@ enum DataCompleter {
     }
     /// نسخة هادئة من «تحديث بيانات مفضلاتك»: من ليس لها بيانات وصفية أولًا.
     @MainActor static func fillAttributes(_ m: AppModel, limit: Int, progress: ((String) -> Void)? = nil) async -> Int {
-        var cache = m.store.kv("attr_cache")?.object ?? [:]
+        var fresh: JSONObject = [:]
         let nowMs = Date().timeIntervalSince1970 * 1000
         let todo = m.performers.filter { !$0.isMinor && m.feats[$0.id] == nil && (!$0.stashIds.isEmpty || !$0.pdbIds.isEmpty) }
             .sorted { ($0.fav ? 1 : 0, $0.rating) > ($1.fav ? 1 : 0, $1.rating) }.prefix(limit)
@@ -51,9 +51,9 @@ enum DataCompleter {
             var d: JSONObject? = nil
             if let s = p.stashIds.first { d = try? await StashDB.performer(s) }
             if let t = p.pdbIds.first, let tp = try? await TPDB.performer(t) { d = d.map { fillFrom($0, tpdbAsStash(tp)) } ?? tpdbAsStash(tp) }
-            if let d { cache[p.id] = ["t": .double(nowMs), "d": .object(d)]; n += 1 }
+            if let d { fresh[p.id] = ["t": .double(nowMs), "d": .object(d)]; n += 1 }
         }
-        if n > 0 { try? m.store.setKV("attr_cache", .object(cache)); m.reload() }
+        if n > 0 { try? m.store.setKV("attr_cache", .object((m.store.kv("attr_cache")?.object ?? [:]).merging(fresh) { _, x in x })); m.reload() }
         return n
     }
 }
@@ -116,7 +116,10 @@ struct DataHealthView: View {
             }
         }
         .navigationTitle("اكتمال مكتبتك")
-        .onAppear { h = LibraryHealth.compute(model); reviewCount = reviewIssues(model.performers, faceOdd: loadFaceOdd(model)).count }
+        .task {
+            h = LibraryHealth.compute(model)
+            if let l = await loadReviewIssues(model) { reviewCount = l.count }
+        }
     }
     func line(_ t: String, _ a: Int, _ b: Int) -> some View {
         let r = b == 0 ? 1 : Double(a) / Double(b)

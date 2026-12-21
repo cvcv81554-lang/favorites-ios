@@ -22,7 +22,11 @@ public enum JSONValue: Equatable, Hashable, Sendable {
         switch self { case .int(let i): return Double(i); case .double(let d): return d; default: return nil }
     }
     public var int: Int? {
-        switch self { case .int(let i): return Int(i); case .double(let d): return d.isFinite ? Int(d) : nil; default: return nil }
+        switch self { case .int(let i): return Int(i); case .double: return int64.map { Int($0) }; default: return nil }
+    }
+    /// Int64 بلا انهيار: رقم خارج المدى أو NaN (ملف تالف) ⇒ nil.
+    public var int64: Int64? {
+        switch self { case .int(let i): return i; case .double(let d): return d.isFinite ? Int64(exactly: d.rounded(.towardZero)) : nil; default: return nil }
     }
     /// «تشغيل» بنمط التطبيق السابق: 1 أو true.
     public var isOn: Bool {
@@ -62,7 +66,7 @@ public enum JSONValue: Equatable, Hashable, Sendable {
         case .null: return NSNull()
         case .bool(let b): return b
         case .int(let i): return i
-        case .double(let d): return d
+        case .double(let d): return d.isFinite ? d : NSNull()   // NaN/∞ يفجّر JSONSerialization
         case .string(let s): return s
         case .array(let a): return a.map { $0.any }
         case .object(let o): return o.mapValues { $0.any }

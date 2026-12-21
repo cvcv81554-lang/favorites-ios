@@ -33,6 +33,7 @@ public func wkey(_ t: String) -> String {
 
 /// \p{L} أو \p{N} بالضبط (بلا علامات التشكيل Mn — مثل Dart).
 func isLetterOrNumber(_ u: Unicode.Scalar) -> Bool {
+    if u.value < 128 { return (u.value >= 97 && u.value <= 122) || (u.value >= 48 && u.value <= 57) || (u.value >= 65 && u.value <= 90) }
     switch u.properties.generalCategory {
     case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber, .letterNumber, .otherNumber: return true
     default: return false
@@ -42,12 +43,23 @@ public func wKeyOf(_ w: JSONObject) -> String { "\(wkey(w["t"]?.text ?? ""))|\(w
 
 /// تطبيع اسم للمقارنة (بحث، تطابق).
 public func norm(_ s: String) -> String {
+    // الغالب: نص لاتيني بمسافات مفردة ⇒ بلا تعبير نمطي (تُستدعى لكل اسم ووسم في المكتبة)
+    var prev: UInt8 = 32, plain = true
+    for c in s.utf8 { if c >= 128 || c < 32 || c == 127 || (c == 32 && prev == 32) { plain = false; break }; prev = c }
+    if plain && prev != 32 { return s.lowercased() }
     s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
 }
 
 /// تطبيع عنوان للمقارنة بين المصدرين (حروف وأرقام فقط، مفصولة بمسافة).
 public func normTitle(_ s: String) -> String {
-    s.lowercased().replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    var out = String.UnicodeScalarView(), gap = false
+    for u in s.lowercased().unicodeScalars {
+        guard isLetterOrNumber(u) else { gap = true; continue }
+        if gap && !out.isEmpty { out.append(" ") }
+        gap = false
+        out.append(u)
+    }
+    return String(out)
 }
 
 private func p2(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }

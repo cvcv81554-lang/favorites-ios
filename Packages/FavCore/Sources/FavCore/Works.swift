@@ -80,7 +80,7 @@ public struct WorkGroup: Identifiable, Sendable {
         if ds.isEmpty { ds = s0("ds") }
         let rr = workRating(w); if rr > rx { rx = rr; r = Int(rr.rounded()) }
         let dd = w["du"]?.int ?? 0; if du == 0 && dd > 0 { du = dd }
-        let aa = Int64(w["a"]?.number ?? 0); if aa > a { a = aa }
+        let aa = w["a"]?.int64 ?? 0; if aa > a { a = aa }
         if w["w"]?.isOn == true { seen = true; if s0("wd") > wd { wd = s0("wd") } }
         if w["q"]?.isOn == true { q = true }
         if w["upc"]?.isOn == true { upc = true }

@@ -21,12 +21,12 @@ public enum ReviewGroup: String, CaseIterable, Sendable {
 
 public enum ReviewKind: String, CaseIterable, Sendable {
     case wrongRecord, foreignPhoto, sharedPhoto, unknownPhoto, faceMismatch
-    case autoAdded, weakRecord, nameClash
+    case autoAdded, weakRecord, nameClash, mergedRecord
     case careerSource
     public var group: ReviewGroup {
         switch self {
         case .wrongRecord, .foreignPhoto, .sharedPhoto, .unknownPhoto, .faceMismatch: return .photos
-        case .autoAdded, .weakRecord, .nameClash: return .identity
+        case .autoAdded, .weakRecord, .nameClash, .mergedRecord: return .identity
         case .careerSource: return .career
         }
     }
@@ -40,6 +40,7 @@ public enum ReviewKind: String, CaseIterable, Sendable {
         case .autoAdded: return "انضافت من الاقتراحات"
         case .weakRecord: return "سجل ضعيف بلا مصدر"
         case .nameClash: return "نفس الاسم وشخص ثاني"
+        case .mergedRecord: return "سجلها تغيّر في StashDB"
         case .careerSource: return "معتزلة حسب المصدر"
         }
     }
@@ -48,7 +49,7 @@ public enum ReviewKind: String, CaseIterable, Sendable {
         switch self {
         case .wrongRecord: return "سجل غلط"
         case .foreignPhoto, .sharedPhoto, .unknownPhoto, .faceMismatch: return "صورة مشكوك فيها"
-        case .autoAdded, .weakRecord, .nameClash: return "هوية للمراجعة"
+        case .autoAdded, .weakRecord, .nameClash, .mergedRecord: return "هوية للمراجعة"
         case .careerSource: return "مسيرة"
         }
     }
@@ -208,7 +209,9 @@ public func careerSourceText(_ p: Performer) -> String {
 // MARK: - نتيجة الفحص (من سجلاتها المجلوبة)
 
 /// يبني تغييرات السجل بعد جلب سجلاتها المربوطة: photoCheck + career. [records]: (الوسم، السجل كما جاء من المصدر).
-public func reviewCheckChanges(_ p: Performer, records: [(tag: String, rec: JSONObject)], now: Date = Date()) -> JSONObject {
+/// [failed]: سجلات ما ردّ مصدرها هالمرة ⇒ نتيجتها السابقة تبقى (وإلا طلعت صورها «مو من سجلها» بسبب انقطاع مؤقت).
+/// [moves]: سجلات StashDB اندمجت أو انحذفت وما تبعناها تلقائيًا (StashMerge.swift).
+public func reviewCheckChanges(_ p: Performer, records: [(tag: String, rec: JSONObject)], now: Date = Date(), failed: Set<String> = [], moves: [StashMove] = []) -> JSONObject {
     var recs: [JSONValue] = []
     var okStash: JSONObject?, okTpdb: JSONObject?
     for (tag, rec) in records {
@@ -221,7 +224,11 @@ public func reviewCheckChanges(_ p: Performer, records: [(tag: String, rec: JSON
             if tag.hasPrefix("s:") { okStash = okStash ?? rec } else { okTpdb = okTpdb ?? rec }
         }
     }
-    var ch: JSONObject = ["photoCheck": ["at": .double(now.timeIntervalSince1970 * 1000), "recs": .array(recs)]]
+    let fresh = Set(records.map(\.tag))
+    recs += (p.raw["photoCheck"]?["recs"]?.array ?? []).filter { r in r["r"]?.string.map { failed.contains($0) && !fresh.contains($0) } ?? false }
+    var check: JSONObject = ["at": .double(now.timeIntervalSince1970 * 1000), "recs": .array(recs)]
+    if !moves.isEmpty { check["moved"] = .array(moves.map { ["r": .string("s:" + $0.from), "to": .string($0.to), "why": .string($0.why)] }) }
+    var ch: JSONObject = ["photoCheck": .object(check)]
     if let c = providerCareer(stash: okStash, tpdb: okTpdb, now: now) { ch["career"] = .object(c) }
     return ch
 }
@@ -255,6 +262,7 @@ public func reviewIssues(_ lib: [Performer], faceOdd: [String: [String]] = [:], 
         }
     }
     let byId = Dictionary(ps.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    let stashOwner = Dictionary(ps.flatMap { p in p.stashIds.map { ($0, p.id) } }, uniquingKeysWith: { a, _ in a })
     for p in ps {
         var mine: [ReviewIssue] = []
         let tags = Set(p.recordTags)
@@ -309,6 +317,17 @@ public func reviewIssues(_ lib: [Performer], faceOdd: [String: [String]] = [:], 
             mine.append(ReviewIssue(kind: .autoAdded, performerId: p.id, detail: "انضافت من الاقتراحات، وما قيّمتها ولا شفت لها شي"))
         } else if p.stashIds.isEmpty && p.pdbIds.isEmpty && !engaged && !p.fav && p.works.isEmpty {
             mine.append(ReviewIssue(kind: .weakRecord, performerId: p.id, detail: "بلا مصدر ولا أعمال ولا تقييم"))
+        }
+        // سجلها في StashDB اندمج في سجل ثاني أو انحذف، وما قدرنا نتبعه بأمان
+        for mv in p.raw["photoCheck"]?["moved"]?.array ?? [] {
+            guard let tag = mv["r"]?.string, tags.contains(tag) else { continue }
+            let to = mv["to"]?.string ?? ""
+            if !to.isEmpty, let o = stashOwner[to], o != p.id {
+                mine.append(ReviewIssue(kind: .mergedRecord, performerId: p.id, record: tag, otherId: o,
+                                        detail: "StashDB دمج سجلها مع سجل «\(byId[o]?.name ?? "ممثلة ثانية")» اللي عندك — غالبًا نفس الممثلة، ادمجهم من «سجلات مكررة» لو صح"))
+            } else if let why = mv["why"]?.string, !why.isEmpty {
+                mine.append(ReviewIssue(kind: .mergedRecord, performerId: p.id, record: tag, detail: why))
+            }
         }
         if case .stopped = careerOverride(p, now: now), p.careerManual.isEmpty {
             let byWorks = careerStatus(p, now: now, useOverride: false)
@@ -370,7 +389,7 @@ public func applyReviewFixes(_ p: Performer, _ issues: [ReviewIssue]) -> Perform
             let keep = Set(recs.filter { $0.ok && $0.tag != i.record }.flatMap(\.images))
             let bad = Set(recs.first { $0.tag == i.record }?.images ?? [])
             photos.removeAll { (bad.contains($0) || src[$0] == i.record) && !keep.contains($0) }
-        case .autoAdded, .weakRecord, .nameClash, .careerSource:
+        case .autoAdded, .weakRecord, .nameClash, .mergedRecord, .careerSource:
             continue
         }
     }

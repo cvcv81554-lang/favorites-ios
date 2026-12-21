@@ -265,12 +265,18 @@ public func matchPress(_ items: [FeedItem], lib: [Performer], since: String, fol
     var nameOwners: [String: Set<String>] = [:]
     for (p, ns) in adults { for n in ns { nameOwners[n, default: []].insert(p.id) } }
     let follow = followOnly ? adults.filter { $0.0.fav || $0.0.rating >= 3.5 } : adults
-    let names = follow.map { ($0.0, $0.1.filter { nameOwners[$0]?.count == 1 }) }.filter { !$0.1.isEmpty }
+    // أول كلمة من كل اسم: فحص سريع قبل البحث في النص (آلاف الأسماء × مئات الأخبار)
+    var names: [(p: Performer, ns: [(name: String, first: Substring)])] = []
+    for (p, all) in follow {
+        let own = all.filter { nameOwners[$0]?.count == 1 }.map { n in (name: n, first: n.prefix(while: { c in c != " " })) }
+        if !own.isEmpty { names.append((p: p, ns: own)) }
+    }
     var out: [(FeedItem, Performer)] = []
     for it in items where it.date.isEmpty || it.date >= since {
         let text = wordsPadded(it.title + " " + it.summary)
+        let words = Set(text.split(separator: " "))
         for (p, ns) in names {
-            guard let n = ns.first(where: { text.contains(" \($0) ") }) else { continue }
+            guard let n = ns.first(where: { words.contains($0.first) && text.contains(" \($0.name) ") })?.name else { continue }
             // اسم أطول لممثلة ثانية يحتوي هذا الاسم وموجود في النص ⇒ الخبر عنها لا عن هذي
             let shadowed = nameOwners.contains { long, ids in
                 long.count > n.count && !ids.contains(p.id) && " \(long) ".contains(" \(n) ") && text.contains(" \(long) ")
@@ -352,9 +358,12 @@ func dayIndex(_ d: String) -> Int? {
 
 /// نفس الخبر؟ نفس الرابط، أو عنوان شبه مطابق، أو نفس الممثلات ونفس النوع خلال 3 أيام بعنوان متقارب.
 public func sameStory(_ a: PressStory, _ b: PressStory) -> Bool {
+    sameStory(a, (pressKey(a.title), storyTokens(a.title)), b, (pressKey(b.title), storyTokens(b.title)))
+}
+func sameStory(_ a: PressStory, _ ka: (key: String, tokens: Set<String>), _ b: PressStory, _ kb: (key: String, tokens: Set<String>)) -> Bool {
     if !Set(a.links).isDisjoint(with: b.links) { return true }
-    if pressKey(a.title) == pressKey(b.title) { return true }
-    let ta = storyTokens(a.title), tb = storyTokens(b.title)
+    if ka.key == kb.key { return true }
+    let ta = ka.tokens, tb = kb.tokens
     guard !ta.isEmpty, !tb.isEmpty else { return false }
     let j = Double(ta.intersection(tb).count) / Double(ta.union(tb).count)
     if j >= 0.6 { return true }
@@ -368,8 +377,10 @@ public func sameStory(_ a: PressStory, _ b: PressStory) -> Bool {
 /// يدمج المكرر (الأحدث أولًا): الروابط والمصادر والممثلات تتجمع في قصة واحدة.
 public func dedupeStories(_ list: [PressStory]) -> [PressStory] {
     var out: [PressStory] = []
+    var keys: [(key: String, tokens: Set<String>)] = []   // كلمات كل عنوان تُحسب مرة (العنوان ما يتغير بالدمج)
     for s in list.sorted(by: { $0.date > $1.date }) {
-        if let i = out.firstIndex(where: { sameStory($0, s) }) {
+        let k = (key: pressKey(s.title), tokens: storyTokens(s.title))
+        if let i = out.indices.first(where: { sameStory(out[$0], keys[$0], s, k) }) {
             var m = out[i]
             for l in s.links where !m.links.contains(l) { m.links.append(l) }
             for src in s.sources where !m.sources.contains(src) { m.sources.append(src) }
@@ -377,7 +388,7 @@ public func dedupeStories(_ list: [PressStory]) -> [PressStory] {
             if m.summary.count < s.summary.count { m.summary = s.summary }
             if m.category == "news" { m.category = s.category }
             out[i] = m
-        } else { out.append(s) }
+        } else { out.append(s); keys.append(k) }
     }
     return out
 }

@@ -80,15 +80,18 @@ enum AutoBackup {
     @MainActor static func run(_ m: AppModel, tag: String = "") async -> String {
         guard !running else { return "النسخ يعمل الآن…" }
         running = true; defer { running = false }
-        let store = m.store, items = store.loadAll(), lists = m.lists, wlists = m.wlists
+        let store = m.store, lists = m.lists, wlists = m.wlists, visible = m.performers.count
         let prefs = (store.kv("prefs")?.object ?? [:]).compactMapValues { $0.string }, kvs = store.backupKV()
         let c = Cfg(store.kv("autobk_cfg")), pw = Keychain.get(pwKey)
         let encrypt = c.encrypt && pw.count >= 8
         let folder = folderURL
         let result: (ok: Bool, msg: String, size: Int, copied: Bool?) = await Task.detached(priority: .utility) {
             do {
+                let items = store.loadAll()
+                // القراءة ناقصة؟ ما نعتمد نسخة ناقصة ولا نحذف القديمة عشانها
+                guard !items.isEmpty, items.count >= visible else { return (false, "قراءة المكتبة ما اكتملت (\(items.count) من \(visible))", 0, nil) }
                 let photos = c.photos
-                var text = try Backup.export(items, lists: lists, wlists: wlists, prefs: prefs, kv: kvs) { photos ? store.photoDataURI($0) : nil }
+                var text = try Backup.export(items, lists: lists, wlists: wlists, prefs: prefs, kv: kvs) { photos || $0.hasPrefix("http") ? store.photoDataURI($0) : nil }   // بلا صور: الروابط تبقى، ملفات الصور بس اللي ما تنكتب
                 if encrypt { text = try Backup.encrypt(text, password: pw) }
                 // تحقق: النسخة تُقرأ من جديد بنفس عدد السجلات قبل أن نعتمدها
                 let check = try Backup.parse(encrypt ? Backup.decrypt(text, password: pw) : text)

@@ -546,6 +546,10 @@ private enum TVBuild {
     /// تلفزيونات ردّت 401 على /v1/wait: ما نعيد الانتظار الطويل معها لين تنربط من جديد أو تنجح جولة.
     @ObservationIgnored private var waitRefused: Set<String> = []
     @ObservationIgnored private var clipsCache: (at: Date, built: TVClipsBuilt)?
+    /// تعديلات من التلفزيون على سجل ما هو في المكتبة (محذوفة مثلًا): تبقى معلّقة عنده بلا ما تشغّل جولة كل دقيقة.
+    /// أي تغيير في المكتبة يسوي جولة عادية ويجرّبها من جديد.
+    @ObservationIgnored private var unknownEdits: [String: Int] = [:]
+    @ObservationIgnored private var stampCache: (key: Int, stamp: Int)?
     @ObservationIgnored private var changeObserver: NSObjectProtocol?
 
     static let openTVMessage = "افتح «المفضلة TV» على الشاشة وجرّب"
@@ -635,7 +639,7 @@ private enum TVBuild {
         pairs.removeAll { $0.id == id }
         savePairs()
         locals[id] = nil; endpoints[id] = nil; reachable.remove(id)
-        v2[id] = nil; since[id] = nil; lastHeard[id] = nil; waitRefused.remove(id)
+        v2[id] = nil; since[id] = nil; unknownEdits[id] = nil; lastHeard[id] = nil; waitRefused.remove(id)
         try? FileManager.default.removeItem(at: WatchFiles.dir.appendingPathComponent("tvsync_\(id).json"))
         if pairs.isEmpty { stopAuto(); status = Status() }
     }
@@ -670,7 +674,7 @@ private enum TVBuild {
 
     private func tick() async {
         guard let m = AppModel.shared, !running else { return }
-        if localSig(m) != lastSig { await run(auto: true); return }
+        if localSig(m) != lastSig { await run(auto: true, quiet: true); return }
         // ما تغيّر شي عندنا: نسأل التلفزيون بس (hello) إذا عنده تعديلات أو صور ناقصة
         for p in pairs {
             let ep = endpoints[p.id] ?? TVWire.Endpoint(host: p.host, port: p.port)
@@ -682,7 +686,7 @@ private enum TVBuild {
             heard(p.id)
             v2[p.id] = h.clipsRev != nil
             let revDiffers = libCache.map { $0.built.rev != h.libraryRev } ?? true
-            if h.pendingEdits > 0 || revDiffers || !local(p.id).missing.isEmpty { await run(auto: true); return }
+            if h.pendingEdits > (unknownEdits[p.id] ?? 0) || revDiffers || !local(p.id).missing.isEmpty { await run(auto: true); return }
         }
     }
 
@@ -723,7 +727,8 @@ private enum TVBuild {
                 lastError = error
             }
         }
-        if !Task.isCancelled { lastSig = startSig }
+        // فشل تلفزيون: التغيير ما وصله ⇒ البصمة ما تُعتمد، والدقيقة الجاية تعيد (كان سجل المشاهدة يعلّق لين تغيّر شي ثاني)
+        if !Task.isCancelled, lastError == nil { lastSig = startSig }
         lastRunError = okCount > 0 ? nil : lastError
         if okCount > 0 {
             let t = Date().formatted(date: .omitted, time: .shortened)
@@ -861,6 +866,11 @@ private enum TVBuild {
         let fresh = res.edits.filter { !$0.id.isEmpty && !skip.contains($0.id) }.sorted { $0.ts < $1.ts }
         var saved = Set<String>()
         let changed = apply(fresh, m, saved: &saved)
+        unknownEdits[p.id] = fresh.filter { e in
+            if saved.contains(e.id) { return false }
+            if e.kind == "work" { return !m.works.contains(where: { $0.key == e.key }) }
+            return e.kind == "performer" && m.performer(e.key) == nil
+        }.count
         let doneIds = res.edits.map(\.id).filter { saved.contains($0) || loc.recentEdits.contains($0) }
         for id in doneIds where !loc.pendingAcks.contains(id) { loc.pendingAcks.append(id) }
         loc.recentEdits = Array((loc.recentEdits + fresh.map(\.id).filter { saved.contains($0) }).suffix(400))
@@ -899,7 +909,7 @@ private enum TVBuild {
         while !queue.isEmpty {
             guard !Task.isCancelled, UIApplication.shared.applicationState == .active else { break }
             let batch = Array(queue.prefix(20))
-            status.message = "يرسل الصور (\(status.photosDone)/\(status.photosTotal))…"
+            if !quiet { status.message = "يرسل الصور (\(status.photosDone)/\(status.photosTotal))…" }
             let items = await Task.detached(priority: .utility) { TVBuild.photos(batch, dir: dir) }.value
             var accepted = Set<String>()
             if !items.isEmpty {
@@ -909,7 +919,8 @@ private enum TVBuild {
                 // v1 returns a count only. Retry a partial batch on the next round.
                 if receipt.ok && receipt.stored == items.count { accepted = Set(items.map(\.ref)) }
             }
-            deferred.append(contentsOf: batch.filter { !accepted.contains($0) })
+            // صورة ملفها ناقص أو تالف عندنا ما تنرسل أبدًا: ما تبقى في الطابور (كانت تعيد جولة كل دقيقة بلا نهاية)
+            deferred.append(contentsOf: items.map(\.ref).filter { !accepted.contains($0) })
             queue.removeFirst(batch.count)
             status.photosDone += accepted.count
             var loc = local(p.id); loc.missing = queue + deferred; setLocal(p.id, loc)
@@ -958,12 +969,21 @@ private enum TVBuild {
     }
 
     private func suggestionStamp(_ m: AppModel) -> Int {
+        // يُستدعى كل 5 ثواني على خيط الواجهة: ما نبني القائمة من جديد إلا إذا تغيّر شي منها
+        var k = Hasher()
+        k.combine(Derived.key(m)); k.combine(m.derived.version); k.combine(m.revision)
+        k.combine(m.discover.youngVerify); k.combine(m.discover.errors)
+        k.combine(Keychain.get(APIKeyName.stash.rawValue).isEmpty); k.combine(Keychain.get(APIKeyName.tpdb.rawValue).isEmpty)
+        let key = k.finalize()
+        if let c = stampCache, c.key == key { return c.stamp }
         var h = Hasher()
         h.combine(m.discover.revision)
         h.combine(m.derived.scored.count)
         for pick in suggestions(m) { h.combine(pick) }
         h.combine(tasteOut(m))
-        return h.finalize()
+        let stamp = h.finalize()
+        stampCache = (key, stamp)
+        return stamp
     }
 
     /// ملخص «ذوقك» للتلفزيون (أسماء الصفات فقط، بلا بيانات شخصية أخرى).
@@ -1281,7 +1301,8 @@ private enum TVBuild {
     /// نفس منطق التعديل السريع (applyToGroup + save) بلا تراجع ولا اهتزاز ولا رسالة. يرجع true إذا تغيّرت المكتبة.
     private func apply(_ edits: [TVEdit], _ m: AppModel, saved: inout Set<String>) -> Bool {
         var changed = false
-        for e in edits {
+        for var e in edits {
+            e.ts = saneEditTime(e.ts)
             switch e.kind {
             case "work":
                 guard let g = m.works.first(where: { $0.key == e.key }) else { continue }

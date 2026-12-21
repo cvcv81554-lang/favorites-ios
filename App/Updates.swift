@@ -43,11 +43,12 @@ extension AppModel {
         }
         let linked = performers.filter { p in follow.contains { $0.id == p.id } && (!p.stashIds.isEmpty || !p.pdbIds.isEmpty) }
         if linked.isEmpty { return "لا ممثلات مرتبطة بمصدر بعد — افتح ممثلة ← «تحديث من المصدرين»\(linkedMsg)" }
-        var log = (store.kv("news_log")?.array ?? []).compactMap { $0.object }
+        // ما يتجمّع أثناء الجلب (دقائق) يُضاف في النهاية على الموجود وقتها، لا على نسخة من البداية
+        var log: [JSONObject] = []
         var snaps = store.kv("profile_snap")?.object ?? [:]
-        var attrCache = store.kv("attr_cache")?.object ?? [:]
+        var attrsNew: JSONObject = [:]
         var news = 0
-        var changed: [Performer] = []
+        var changed: [(id: String, base: JSONValue?, merged: [JSONObject], incoming: [JSONObject])] = []
         var added = 0, failed = 0, done = 0
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         func apply(_ r: FetchedWorks) {
@@ -64,7 +65,7 @@ extension AppModel {
                     for (k, txt) in profileChanges(old: old, new: snap) { log.append(newsLogEntry(performerId: cur.id, kind: k, text: txt)); news += 1 }
                 }
                 snaps[cur.id] = .object(snap)
-                attrCache[cur.id] = ["t": .double(Date().timeIntervalSince1970 * 1000), "d": .object(d)]
+                attrsNew[cur.id] = ["t": .double(Date().timeIntervalSince1970 * 1000), "d": .object(d)]
             }
             guard !r.works.isEmpty else { return }
             let m = mergeWorks(cur.works, r.works)
@@ -73,7 +74,7 @@ extension AppModel {
             if !cur.works.isEmpty, let ms = worksMilestone(before: cur.works.count, after: m.list.count) {
                 log.append(newsLogEntry(performerId: cur.id, kind: .milestone, text: "وصلت إلى \(ms) عمل في مسيرتها")); news += 1
             }
-            changed.append(cur.with(["works": .array(m.list.map { .object($0) }), "worksAt": .int(nowMs)]))
+            changed.append((id: cur.id, base: cur.raw["works"], merged: m.list, incoming: r.works))
         }
         await withTaskGroup(of: FetchedWorks.self) { group in
             var i = 0
@@ -84,12 +85,20 @@ extension AppModel {
                 if i < linked.count { let p = linked[i]; let pg = pagesFor(p); group.addTask { await AppModel.latestWorks(p, pages: pg, profile: true) }; i += 1 }
             }
         }
-        try? store.setKV("news_log", .array(trimNewsLog(log).map { .object($0) }))
+        if !log.isEmpty { try? store.setKV("news_log", .array(trimNewsLog((store.kv("news_log")?.array ?? []).compactMap { $0.object } + log).map { .object($0) })) }
         try? store.setKV("profile_snap", .object(snaps))
-        try? store.setKV("attr_cache", .object(attrCache))
-        if !changed.isEmpty { save(changed) }
+        if !attrsNew.isEmpty { try? store.setKV("attr_cache", .object((store.kv("attr_cache")?.object ?? [:]).merging(attrsNew) { _, x in x })) }
+        // على سجلها الحالي: ما قيّمته أو حذفته أو علّمته «شفته» أثناء التحديث يبقى (كانت تنحفظ نسختها القديمة فوقه)
+        let updated: [Performer] = changed.compactMap { c in
+            guard let cur = performer(c.id) else { return nil }
+            let list = cur.raw["works"] == c.base ? c.merged : mergeWorks(cur.works, c.incoming).list
+            return cur.with(["works": .array(list.map { .object($0) }), "worksAt": .int(nowMs)])
+        }
+        if !updated.isEmpty { save(updated) }
         reload()
-        try? store.setKV("works_at", .double(Date().timeIntervalSince1970))
+        // ما وصل شي أبدًا (بلا نت): نعيد بعد نصف ساعة بدل 6 ساعات
+        let now = Date().timeIntervalSince1970
+        try? store.setKV("works_at", .double(failed >= linked.count ? now - 5.5 * 3600 : now))
         if pref("notify_release")?.bool ?? true { await Background.scheduleReleaseReminders(works) }
         WidgetBridge.publish(self)
         let fail = failed > 0 ? " · تعذّر \(failed) (الشبكة أو المفتاح)" : ""

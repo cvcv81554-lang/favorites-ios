@@ -22,6 +22,8 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
     override val snapshot: StateFlow<LibrarySnapshot> = _snapshot.asStateFlow()
 
     private var pending: List<Edit> = emptyList()
+    /** The phone's last snapshot without our edits on top (null until one arrives in this process). Guarded by [lock]. */
+    private var base: LibrarySnapshot? = null
 
     private val libFile = JsonFile(File(dir, "library.json"), LibrarySnapshot.serializer())
     private val editsFile = JsonFile(File(dir, "edits.json"), ListSerializer(Edit.serializer()))
@@ -108,23 +110,33 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
             val kept = EditLogic.dropStale(pending)
             val dropped = kept !== pending
             pending = kept
-            _snapshot.value = EditLogic.applyAll(verified(s), pending)
+            val clean = verified(s)
+            base = clean
+            _snapshot.value = EditLogic.applyAll(clean, pending)
             dropped
         }
         if (pruned) editsSaver.schedule()
         libSaver.schedule()
     }
 
-    /** The phone applied these edits (`appliedEdits`); the current view already reflects them. */
+    /**
+     * The phone handled these edits (`appliedEdits`). It sent its library after handling them, so what it holds is the
+     * truth: an edit it ignored as older, or changed again since, must not stay on screen until the next snapshot.
+     */
     fun acknowledge(ids: Collection<String>) {
         if (ids.isEmpty()) return
         val set = ids.toHashSet()
         val removed = synchronized(lock) {
             val before = pending.size
             pending = pending.filterNot { it.id in set }
+            val b = base
+            if (before != pending.size && b != null) _snapshot.value = EditLogic.applyAll(b, pending)
             before != pending.size
         }
-        if (removed) editsSaver.schedule()
+        if (removed) {
+            editsSaver.schedule()
+            libSaver.schedule()
+        }
     }
 
     /** Reads library.json and edits.json (call once, off the main thread). */

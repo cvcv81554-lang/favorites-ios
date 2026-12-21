@@ -35,7 +35,7 @@ data class Performer(
 /** Read-only counts of the phone's «مراجعة البيانات» issues (performers per group). */
 object ReviewCounts {
     private val photos = setOf("wrongRecord", "foreignPhoto", "sharedPhoto", "unknownPhoto", "faceMismatch")
-    private val identity = setOf("autoAdded", "weakRecord", "nameClash")
+    private val identity = setOf("autoAdded", "weakRecord", "nameClash", "mergedRecord")
     private val career = setOf("careerSource")
 
     data class Counts(val photos: Int, val identity: Int, val career: Int) {

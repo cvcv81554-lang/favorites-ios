@@ -34,7 +34,48 @@ public struct BackupFile: Sendable {
 public enum Backup {
     public static let secretPrefs: Set<String> = ["vkte_key", "vkte_stash", "vkte_pin", "vkte_pin2"]
     /// مفاتيح kv اللي تنحفظ في النسخة (كانت «ترتيبي» والبطولة تضيع عند الاستعادة).
-    public static let kvKeys: [String] = ["my_rank", "my_rank_snap", "bracket", "rt_cmp", "rt_sessions", "rt_block", "rt_settings", "rt_review_dismissed"]
+    public static let kvKeys: [String] = ["my_rank", "my_rank_snap", "bracket", "rt_cmp", "rt_sessions", "rt_block", "rt_settings", "rt_review_dismissed"] + ownerKeys
+    /// أشياء سويتها أنت وكانت تضيع عند الاستعادة: الاستوديوهات اللي تتابعها، تصحيحات المشاهدة ولحظاتك وتقدمك،
+    /// القوائم الذكية، إعجابات المقاطع ومحفوظاتها، وتعلّم «اكتشف». تُدمج عنصر عنصر، والموجود على الجهاز يبقى.
+    static let ownerKeys: [String] = ["my_studios", "watch_fix", "watch_moments", "watch_prog", "watch_goal", "watch_skip", "smart_lists",
+                                      "saved_folders", "social_saved", "reels_sig", "taste_ignore", "rec_fb", "rec_hidden", "rec_saved",
+                                      "intel_answers", "intel_excluded", "intel_memory"]
+
+    /// صور الإضافات وخادم Stash ممكن يكون في رابطها مفتاح: تنشال من نسخة سجل المشاهدة (المفاتيح لا تُصدَّر أبدًا).
+    static func exportable(_ k: String, _ v: JSONValue) -> JSONValue {
+        func strip(_ x: JSONValue) -> JSONValue {
+            switch x {
+            case .array(let a): return .array(a.map(strip))
+            case .object(var o):
+                for (key, value) in o { o[key] = (key == "poster" || key == "background") && value.string != nil ? .string("") : strip(value) }
+                return .object(o)
+            default: return x
+            }
+        }
+        return k == "watch_moments" || k == "watch_prog" ? strip(v) : v
+    }
+
+    static func mergeOwner(_ k: String, _ cur: JSONValue, _ file: JSONValue) -> JSONValue {
+        if let a = cur.array, let b = file.array {
+            func key(_ x: JSONValue) -> JSONValue {
+                if let s = x.string { return .string(norm(s)) }
+                if let n = x.number { return .double(n) }
+                return x["k"] ?? x["n"] ?? x
+            }
+            var seen = Set(a.map(key))
+            return .array(a + b.filter { seen.insert(key($0)).inserted })
+        }
+        guard let a = cur.object, let b = file.object else { return cur }
+        return .object(a.merging(b) { x, y in
+            switch k {
+            case "watch_fix": return (y["updated"]?.number ?? 0) > (x["updated"]?.number ?? 0) ? y : x
+            case "watch_prog": return (y["u"]?.number ?? 0) > (x["u"]?.number ?? 0) ? y : x
+            case "watch_moments": return mergeOwner("moment", x, y)
+            case "saved_folders", "reels_sig", "moment": return mergeOwner("", x, y)   // مستوى أعمق
+            default: return x
+            }
+        })
+    }
 
     /// دمج kv من النسخة: المقارنات تتجمع بدون تكرار (حسب المعرّف)، والباقي ينحط بس لو ما هو موجود هنا.
     public static func mergeKV(_ cur: [String: JSONValue], _ file: [String: JSONValue]) -> [String: JSONValue] {
@@ -48,6 +89,9 @@ public enum Backup {
                 if merged.count != a.count { out[k] = .array(merged) }
             } else if cur[k] == nil || cur[k]?.isNull == true {
                 out[k] = v
+            } else if ownerKeys.contains(k), let c = cur[k] {
+                let m = mergeOwner(k, c, v)
+                if m != c { out[k] = m }
             }
         }
         return out
@@ -144,7 +188,7 @@ public enum Backup {
             let id = m["id"]!.string!
             let photos = m["photos"]?.array ?? []
             guard let cur = current[id] else { out.append(PlanItem(record: m, action: .add)); continue }
-            let newer = Int64(m["updated"]?.number ?? 0) > cur.updated
+            let newer = (m["updated"]?.int64 ?? 0) > cur.updated
             if newer {
                 var r = m
                 for k in Performer.deviceLocal { if let v = cur.raw[k] { r[k] = v } }
@@ -204,7 +248,7 @@ public enum Backup {
                                "lists": .array(lists.map { .object($0) }), "wlists": .array(wlists.map { .object($0) }),
                                "prefs": .object(pr.mapValues { .string($0) }), "items": .array(arr)]
         let k = kv.filter { kvKeys.contains($0.key) && !$0.value.isNull }
-        if !k.isEmpty { doc["kv"] = .object(k) }
+        if !k.isEmpty { doc["kv"] = .object(Dictionary(uniqueKeysWithValues: k.map { ($0.key, exportable($0.key, $0.value)) })) }
         return String(decoding: try JSONValue.object(doc).encoded(), as: UTF8.self)
     }
 }

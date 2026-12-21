@@ -9,6 +9,8 @@ public func duplicateGroups(_ lib: [Performer]) -> [[Performer]] {
     for (i, p) in lib.enumerated() {
         var keys = ["n:" + norm(p.name)]
         keys += p.stashIds.map { "s:" + $0 } + p.pdbIds.map { "t:" + $0 }
+        // سجلها اندمج في StashDB مع سجل ممثلة ثانية عندك ⇒ غالبًا نفس الشخص
+        keys += (p.raw["photoCheck"]?["moved"]?.array ?? []).compactMap { m in m["to"]?.string.map { "s:" + $0 } }
         for k in keys where k.count > 2 { if let j = byKey[k] { unite(i, j) } else { byKey[k] = i } }
     }
     for (i, p) in lib.enumerated() {
@@ -43,6 +45,7 @@ public func mergePerformers(_ a: Performer, _ b: Performer) -> Performer? {
         let src = b.photoSources.merging(a.photoSources) { _, y in y }
         r["photoSrc"] = .object(src.mapValues { .string($0) })
     }
+    if let x = a.raw["stashMerged"]?.object, let y = b.raw["stashMerged"]?.object { r["stashMerged"] = .object(x.merging(y) { v, _ in v }) }
     r["stashIds"] = .array(uniq(a.stashIds + b.stashIds).map { .string($0) })
     r["pdbIds"] = .array(uniq(a.pdbIds + b.pdbIds).map { .string($0) })
     r["works"] = .array(mergeWorks(a.works, b.works).list.map { .object($0) })
@@ -85,4 +88,11 @@ public func mergePerformers(_ a: Performer, _ b: Performer) -> Performer? {
     if a.added > 0 && b.added > 0 { r["added"] = .double(Double(min(a.added, b.added))) }
     let merged = Performer(r)
     return merged.isMinor ? nil : merged
+}
+
+/// وقت تعديل جاي من التلفزيون (ملي ثانية): ساعة التلفزيون ممكن تكون غلط (قبل 2020 أول ما يشتغل، أو متقدمة).
+/// غير المعقول أو المستقبلي ⇒ الآن — وإلا ينرفض تقييم جديد كأنه قديم، أو يغلب كل تعديل بعده.
+public func saneEditTime(_ ts: Int64, now: Date = Date()) -> Int64 {
+    let n = Int64(now.timeIntervalSince1970 * 1000)
+    return ts < 1_577_836_800_000 || ts > n ? n : ts
 }

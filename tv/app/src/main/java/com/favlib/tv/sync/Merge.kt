@@ -24,6 +24,13 @@ object Merge {
         return out
     }
 
+    /**
+     * `updated` (seconds) for a change made on this TV now: always after the entry it replaces, so a TV clock that
+     * runs behind the phone's does not make our newer progress lose the merge.
+     */
+    fun stampAfter(nowSec: Double, previous: Double?): Double =
+        if (previous == null || nowSec > previous) nowSec else previous + 0.001
+
     /** Same cap as the phone (WatchHistory keeps 250); without it the two sides would keep re-sending trimmed entries. */
     const val HISTORY_MAX = 250
 

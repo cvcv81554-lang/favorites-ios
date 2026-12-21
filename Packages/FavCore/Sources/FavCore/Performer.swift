@@ -27,8 +27,8 @@ public struct Performer: Identifiable, Equatable, Hashable, Sendable {
     public var thumb: String { raw["thumb"]?.text ?? "" }
     public var cover: String { photos.first ?? thumb }
     public var works: [JSONObject] { (raw["works"]?.array ?? []).compactMap { $0.object } }
-    public var added: Int64 { Int64(raw["added"]?.number ?? 0) }
-    public var updated: Int64 { Int64(raw["updated"]?.number ?? 0) }
+    public var added: Int64 { raw["added"]?.int64 ?? 0 }
+    public var updated: Int64 { raw["updated"]?.int64 ?? 0 }
     public var views: Int { raw["views"]?.int ?? 0 }
     public var tier: String { raw["tier"]?.text ?? "" }
     public var elo: Double { raw["elo"]?.number ?? 1000 }

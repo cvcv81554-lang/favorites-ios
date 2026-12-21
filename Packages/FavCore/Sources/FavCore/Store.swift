@@ -21,6 +21,7 @@ public final class Store: @unchecked Sendable {
 
     private func open() throws {
         if sqlite3_open(dbURL.path, &db) != SQLITE_OK { throw StoreError.open }
+        sqlite3_busy_timeout(db, 5000)   // مهمة الخلفية تفتح نفس القاعدة: ننتظرها بدل ما يفشل الحفظ
         try exec("PRAGMA journal_mode=WAL")
         try exec("CREATE TABLE IF NOT EXISTS recs(id TEXT PRIMARY KEY, json TEXT NOT NULL, updated INTEGER NOT NULL DEFAULT 0)")
         try exec("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, json TEXT NOT NULL)")
@@ -54,15 +55,28 @@ public final class Store: @unchecked Sendable {
     }
 
     private func persist(_ items: [Performer], now: Date, restoring: Bool) throws -> [Performer] {
-        let ok = items.filter {
-            safeId($0.raw["id"]) && !$0.name.isEmpty &&
-            (!minorRec($0.raw, now: now) || (restoring && sdAge($0.raw["birth"], now: now).isNone))
-        }
+        let ok = items.filter { storable($0, now: now, restoring: restoring) }
         if ok.isEmpty { return [] }
         lock.lock(); defer { lock.unlock() }
-        try exec("BEGIN")
+        return try transaction { try write(ok, now: now) }
+    }
+
+    private func storable(_ p: Performer, now: Date, restoring: Bool) -> Bool {
+        safeId(p.raw["id"]) && !p.name.isEmpty &&
+            (!minorRec(p.raw, now: now) || (restoring && sdAge(p.raw["birth"], now: now).isNone))
+    }
+
+    /// أي خطأ (كتابة، ترميز، COMMIT) ⇒ ROLLBACK. بدونه تبقى المعاملة مفتوحة وكل حفظ بعدها يفشل لين يُقفل التطبيق.
+    private func transaction<T>(_ body: () throws -> T) throws -> T {
+        try exec("BEGIN IMMEDIATE")
+        do { let r = try body(); try exec("COMMIT"); return r }
+        catch { try? exec("ROLLBACK"); throw error }
+    }
+
+    /// داخل القفل والمعاملة.
+    private func write(_ ok: [Performer], now: Date) throws -> [Performer] {
         var st: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO recs(id,json,updated) VALUES(?,?,?)", -1, &st, nil) == SQLITE_OK else { try? exec("ROLLBACK"); throw StoreError.sql("prepare") }
+        guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO recs(id,json,updated) VALUES(?,?,?)", -1, &st, nil) == SQLITE_OK else { throw StoreError.sql("prepare") }
         defer { sqlite3_finalize(st) }
         var stored: [Performer] = []   // كما حُفظت فعلًا (مع added/updated) — للذاكرة دون إعادة قراءة
         for p in ok {
@@ -74,11 +88,35 @@ public final class Store: @unchecked Sendable {
             sqlite3_bind_text(st, 1, p.id, -1, transient)
             sqlite3_bind_text(st, 2, json, -1, transient)
             sqlite3_bind_int64(st, 3, Performer(raw).updated)
-            if sqlite3_step(st) != SQLITE_DONE { try? exec("ROLLBACK"); throw StoreError.sql("insert \(p.id)") }
+            if sqlite3_step(st) != SQLITE_DONE { throw StoreError.sql("insert \(p.id)") }
             stored.append(Performer(raw))
         }
-        try exec("COMMIT")
         return stored
+    }
+
+    /// قراءة ثم تعديل ثم كتابة في معاملة وحدة، على النسخة الموجودة الآن في القاعدة. لمهام الخلفية اللي تنتظر الشبكة:
+    /// حفظ نسخة قديمة كان يمسح تقييمًا أو ملاحظة انكتبت أثناء الانتظار. المحذوفة ما ترجع، و[change] = nil ⇒ بلا تغيير.
+    @discardableResult
+    public func update(_ ids: [String], now: Date = Date(), _ change: (Performer) -> Performer?) throws -> [Performer] {
+        guard !ids.isEmpty else { return [] }
+        lock.lock(); defer { lock.unlock() }
+        return try transaction {
+            var out: [Performer] = []
+            for id in ids {
+                guard let cur = try record(id), let n = change(cur), n.id == id, storable(n, now: now, restoring: false) else { continue }
+                out.append(n)
+            }
+            return try write(out, now: now)
+        }
+    }
+
+    private func record(_ id: String) throws -> Performer? {
+        var st: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT json FROM recs WHERE id=?", -1, &st, nil) == SQLITE_OK else { throw StoreError.sql("read") }
+        defer { sqlite3_finalize(st) }
+        sqlite3_bind_text(st, 1, id, -1, transient)
+        guard sqlite3_step(st) == SQLITE_ROW, let c = sqlite3_column_text(st, 0) else { return nil }
+        return (try? JSONValue.parse(String(cString: c)))?.object.map { Performer($0) }
     }
 
     public func delete(_ id: String) throws {
@@ -94,18 +132,19 @@ public final class Store: @unchecked Sendable {
     public func kv(_ k: String) -> JSONValue? {
         lock.lock(); defer { lock.unlock() }
         if let hit = kvCache[k] { return hit }
-        let v = kvFromDB(k)
-        kvCache[k] = .some(v)
-        return v
+        // خطأ قراءة غير «ما فيه قيمة»: لا نحفظه في الذاكرة، وإلا تنكتب فوق بياناتك قائمة فارغة
+        do { let v = try kvFromDB(k); kvCache[k] = .some(v); return v } catch { return nil }
     }
     /// يُفرغ الذاكرة (بعد كتابة نسخة أخرى من القاعدة، مثل مهمة الخلفية).
     public func clearCache() { lock.lock(); kvCache = [:]; lock.unlock() }
-    private func kvFromDB(_ k: String) -> JSONValue? {
+    private func kvFromDB(_ k: String) throws -> JSONValue? {
         var st: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "SELECT json FROM kv WHERE k=?", -1, &st, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, "SELECT json FROM kv WHERE k=?", -1, &st, nil) == SQLITE_OK else { throw StoreError.sql("kv read") }
         defer { sqlite3_finalize(st) }
         sqlite3_bind_text(st, 1, k, -1, transient)
-        guard sqlite3_step(st) == SQLITE_ROW, let c = sqlite3_column_text(st, 0) else { return nil }
+        let r = sqlite3_step(st)
+        if r == SQLITE_DONE { return nil }
+        guard r == SQLITE_ROW, let c = sqlite3_column_text(st, 0) else { throw StoreError.sql("kv step") }
         return try? JSONValue.parse(String(cString: c))
     }
     public func setKV(_ k: String, _ v: JSONValue) throws {
@@ -152,20 +191,31 @@ public final class Store: @unchecked Sendable {
     /// نسخة كاملة من القاعدة قبل الاستيراد (VACUUM INTO آمن أثناء الاستخدام).
     public func makeRollbackPoint() throws {
         lock.lock(); defer { lock.unlock() }
+        // النقطة القديمة تبقى لين تنجح الجديدة
+        let tmp = dir.appendingPathComponent("library.before-import.tmp")
+        try? FileManager.default.removeItem(at: tmp)
+        try exec("VACUUM INTO '\(tmp.path.replacingOccurrences(of: "'", with: "''"))'")
         try? FileManager.default.removeItem(at: snapshotURL)
-        try exec("VACUUM INTO '\(snapshotURL.path.replacingOccurrences(of: "'", with: "''"))'")
+        try FileManager.default.moveItem(at: tmp, to: snapshotURL)
     }
     public var hasRollbackPoint: Bool { FileManager.default.fileExists(atPath: snapshotURL.path) }
     /// يعيد القاعدة لما كانت عليه قبل آخر استيراد (الصور الإضافية تبقى ملفات غير مستخدمة — لا ضرر).
     public func rollback() throws {
         lock.lock(); defer { lock.unlock() }
         guard FileManager.default.fileExists(atPath: snapshotURL.path) else { return }
+        // نسخ النقطة أولًا: لو فشل (مساحة ممتلئة) تبقى مكتبتك الحالية كما هي
+        let tmp = dir.appendingPathComponent("library.rollback.tmp")
+        try? FileManager.default.removeItem(at: tmp)
+        try FileManager.default.copyItem(at: snapshotURL, to: tmp)
         sqlite3_close(db); db = nil
         for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(at: URL(fileURLWithPath: dbURL.path + suffix)) }
-        try FileManager.default.copyItem(at: snapshotURL, to: dbURL)
         kvCache = [:]
-        if sqlite3_open(dbURL.path, &db) != SQLITE_OK { throw StoreError.open }
+        do { try FileManager.default.moveItem(at: tmp, to: dbURL) } catch { try? open(); throw error }
+        try open()
+        NotificationCenter.default.post(name: Store.didRestore, object: nil)
     }
+    /// بعد الاستيراد أو التراجع: ما هو محمّل في الذاكرة (إشارات المقاطع، الاكتشاف) يُقرأ من جديد، وإلا يكتب فوق المسترجع.
+    public static let didRestore = Notification.Name("favorites.store.didRestore")
 
     /// تنفيذ خطة استيراد: نقطة استرجاع ⇒ الصور ملفات ⇒ حفظ على دفعات ⇒ القوائم والتفضيلات ⇒ تقرير تحقق.
     /// بيانات التقييم العامة للنسخة الاحتياطية.
@@ -175,8 +225,12 @@ public final class Store: @unchecked Sendable {
         return out
     }
 
-    public func apply(_ plan: Backup.Plan, progress: ((Int, Int) -> Void)? = nil) throws -> MigrationReport {
-        let before = Set(loadAll().map(\.id))
+    public func apply(_ preview: Backup.Plan, progress: ((Int, Int) -> Void)? = nil) throws -> MigrationReport {
+        let live = Dictionary(loadAll().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let before = Set(live.keys)
+        // الخطة تُحسب من جديد على المكتبة الآن: ما عدّلته بعد فتح المعاينة لا يُستبدل بنسخة أقدم
+        var plan = Backup.plan(preview.file, current: live)
+        plan.newLists = preview.newLists; plan.newWlists = preview.newWlists
         try makeRollbackPoint()
         var batch: [Performer] = []
         let todo = plan.items.filter { $0.action != .keep }
@@ -202,6 +256,7 @@ public final class Store: @unchecked Sendable {
         for k in Backup.kvKeys { if let v = kv(k) { cur[k] = v } }
         for (k, v) in Backup.mergeKV(cur, plan.file.kv) { try setKV(k, v) }
         progress?(todo.count, todo.count)
+        NotificationCenter.default.post(name: Store.didRestore, object: nil)
         let after = Dictionary(loadAll().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return MigrationReport.verify(plan: plan, before: before, after: after)
     }

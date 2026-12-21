@@ -2,6 +2,7 @@ import Foundation
 import Network
 import CFNetwork
 import UIKit
+import FavCore
 
 /// مراقبة الشبكة: حين يتغير الاتصال (واي فاي ↔ جوال، أو تشغيل/إيقاف VPN من تطبيق تختاره أنت)
 /// تُمسح علامات «محجوب» فتُعاد تجربة المصادر تلقائيًا. التطبيق نفسه لا يتجاوز أي حماية ولا يشغّل VPN.
@@ -23,7 +24,7 @@ final class NetworkWatch: @unchecked Sendable {
                 guard let self else { return }
                 let changed = !self.lastSig.isEmpty && sig != self.lastSig
                 self.lastSig = sig
-                if changed { self.onChange?() }
+                if changed { TPDB.retryAfterNetworkChange(); self.onChange?() }
             }
         }
         monitor.start(queue: DispatchQueue(label: "favorites.netwatch"))

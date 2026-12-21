@@ -32,7 +32,23 @@ func ageOn(birth: (Int, Int, Int), today: (Int, Int, Int)) -> Int {
 }
 
 func daysIn(year: Int, month: Int) -> Int {
-    gregorian.range(of: .day, in: .month, for: gregorian.date(from: DateComponents(year: year, month: month, day: 1))!)!.count
+    switch month {
+    case 2: return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 ? 29 : 28
+    case 4, 6, 9, 11: return 30
+    default: return 31
+    }
+}
+
+/// «YYYY-MM-DD» بالضبط (الشكل الغالب) بلا تعبير نمطي — البوابة تُستدعى آلاف المرات. أي شكل ثاني ⇒ nil والقراءة الكاملة.
+private func plainYMD(_ s: String) -> (Int, Int, Int)? {
+    guard s.utf8.count == 10 else { return nil }
+    var n = [0, 0, 0], part = 0
+    for (i, c) in s.utf8.enumerated() {
+        if i == 4 || i == 7 { if c != 45 { return nil }; part += 1; continue }
+        guard c >= 48, c <= 57 else { return nil }
+        n[part] = n[part] * 10 + Int(c - 48)
+    }
+    return (n[0], n[1], n[2])
 }
 
 private let ageRe = try! NSRegularExpression(pattern: #"^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?(?:$|[T\s])"#)
@@ -41,6 +57,11 @@ private let ageRe = try! NSRegularExpression(pattern: #"^(\d{4})(?:-(\d{1,2}))?(
 public func sdAge(_ raw: JSONValue?, now: Date = Date()) -> AgeResult {
     let s = (raw?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     if s.isEmpty { return .none }
+    if let b = plainYMD(s) {
+        guard b.0 > 0, (1...12).contains(b.1), b.2 >= 1, b.2 <= daysIn(year: b.0, month: b.1) else { return .bad }
+        let t = ymd(now)
+        return b > t ? .bad : .of(ageOn(birth: b, today: t))
+    }
     let ns = s as NSString
     guard let m = ageRe.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return .bad }
     func g(_ i: Int) -> Int? { let r = m.range(at: i); return r.location == NSNotFound ? nil : Int(ns.substring(with: r)) }

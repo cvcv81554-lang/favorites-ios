@@ -420,12 +420,14 @@ struct TVClipsBuilt {
 
     /// بصمة رخيصة للإعجابات والمحفوظات (للفحص كل 5 ث).
     static func markSig(_ m: AppModel) -> Int {
-        var h = Hasher()
-        for (k, c) in m.reelSig.clips {
-            if c["l"] == 1 { h.combine(k); h.combine(1) }
-            if c["s"] == 1 { h.combine(k); h.combine(2) }
+        // جمع لا يعتمد على ترتيب القاموس (كان يتغير بلا سبب فتصير جولة زايدة)
+        var acc = 0
+        for (k, c) in m.reelSig.clips where c["l"] == 1 || c["s"] == 1 {
+            var h = Hasher()
+            h.combine(k); h.combine(c["l"] == 1); h.combine(c["s"] == 1)
+            acc &+= h.finalize()
         }
-        return h.finalize()
+        return acc
     }
 
     // MARK: طوابع الإعدادات والإضافات (الأحدث يفوز بالجهتين)

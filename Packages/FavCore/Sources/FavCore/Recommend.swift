@@ -51,18 +51,17 @@ public func collaborationGraph(lib: [Performer], works: [WorkGroup], pool: [RecC
 
 /// ترتيب متنوع: لا تتتابع مرشحات من نفس البلد ولون الشعر (MMR مبسّط على أعلى [window]).
 public func diversify(_ l: [Scored], feats: [String: Features], window: Int = 200) -> [Scored] {
-    var rest = Array(l.prefix(window)), out: [Scored] = []
-    func sig(_ s: Scored) -> String { "\(s.c.country.uppercased())|\(feats[s.id]?["hair_color"]?.str ?? "?")" }
+    var rest = l.prefix(window).map { (s: $0, sig: "\($0.c.country.uppercased())|\(feats[$0.id]?["hair_color"]?.str ?? "?")") }, out: [Scored] = []
     var recent: [String] = []
     while !rest.isEmpty {
         var best = 0, bestV = -Double.infinity
-        for (i, s) in rest.prefix(40).enumerated() {
-            let same = recent.suffix(8).filter { $0 == sig(s) }.count
-            let v = s.score - 0.04 * Double(same)
+        for (i, x) in rest.prefix(40).enumerated() {
+            let same = recent.suffix(8).filter { $0 == x.sig }.count
+            let v = x.s.score - 0.04 * Double(same)
             if v > bestV { bestV = v; best = i }
         }
         let pick = rest.remove(at: best)
-        out.append(pick); recent.append(sig(pick))
+        out.append(pick.s); recent.append(pick.sig)
     }
     return out + l.dropFirst(window)
 }
