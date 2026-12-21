@@ -25,7 +25,7 @@ import kotlin.math.abs
 @Serializable internal data class Vault(val person: String = "", val studio: String = "", val alias: String = "",
     val accounts: List<Account> = emptyList(), val photoDate: String = "")
 
-internal fun allowedWorks(v: Vault, lib: LibrarySnapshot, today: LocalDate): List<Work> {
+internal fun allowedWorks(v: Vault, lib: LibrarySnapshot, today: LocalDate = LocalDate.now()): List<Work> {
     if (v.person.isBlank()) return emptyList()
     val people = lib.performers.associateBy { it.id }
     return lib.works.filter { w ->

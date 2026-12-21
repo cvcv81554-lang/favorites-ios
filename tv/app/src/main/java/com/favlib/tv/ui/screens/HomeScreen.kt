@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.screens
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,7 +104,7 @@ private fun birthdayIn(p: Performer, now: LocalDate): Long? {
     return ChronoUnit.DAYS.between(now, next)
 }
 
-private fun computeHome(x: LibIndex): HomeData {
+private fun computeHome(x: LibIndex, available: Set<String>): HomeData {
     val s = x.snap
     val now = LocalDate.now()
     val withCover = s.performers.filter { it.cover.isNotEmpty() }
@@ -130,6 +131,7 @@ private fun computeHome(x: LibIndex): HomeData {
     queuedAll.filter { x.released(it) }.take(5).forEach { picks.add(it to "من قائمة المشاهدة") }
     freshAll.filter { w -> w.who.any { it in favIds } }.take(5).forEach { picks.add(it to "جديد لمفضلاتك") }
     topAll.take(5).forEach { picks.add(it to "تقييم عالي وما شفته") }
+    unseenReleased.filter { it.key in available }.take(3).forEach { picks.add(it to "جاهز من ملفاتك") }
     val pickPool = picks.distinctBy { it.first.key }
     val chosen = if (pickPool.isEmpty()) null else pickPool[Math.floorMod(now.toEpochDay(), pickPool.size.toLong()).toInt()]
 
@@ -186,7 +188,8 @@ private fun computeHome(x: LibIndex): HomeData {
 @Composable
 fun HomeScreen(nav: AppNav) {
     val snap by rememberSnapshot()
-    val data by rememberDerived(snap) { computeHome(it) }
+    val available = com.favlib.tv.cloud.Cloud.state.collectAsState().value.works.keys
+    val data by rememberDerived(snap,available) { computeHome(it,available) }
     val mem = rememberFocusMemory()
     val heroFocus = remember { FocusRequester() }
     val d = data

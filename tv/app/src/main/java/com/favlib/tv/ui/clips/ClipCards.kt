@@ -59,8 +59,8 @@ fun ClipsHomeRow(nav: AppNav, mem: FocusMemory? = null) {
     val repo = remember { Clips.repo(ctx) }
     val snap by rememberSnapshot()
     val synced by repo.phoneClips.collectAsState()
-    val overlay by com.favlib.tv.cloud.Cloud.state.collectAsState()
-    val phone = overlay.clips + synced
+    val privateMedia by com.favlib.tv.cloud.Cloud.state.collectAsState()
+    val phone = if (privateMedia.clips.isEmpty()) synced else privateMedia.clips + synced
     val marks by repo.marks.collectAsState()
     val list by produceState<List<Clip>>(emptyList(), snap, phone, marks) {
         val input = FeedInput(

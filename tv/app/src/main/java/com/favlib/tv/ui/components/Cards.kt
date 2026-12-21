@@ -112,7 +112,9 @@ fun PerformerCard(
         border = cardBorder(),
     ) {
         Box {
-            if (rotate) RotatingPortrait(listOf(p.cover) + p.photos, width, h, initials(p.name))   // cover first, always
+            val local = com.favlib.tv.cloud.Cloud.state.collectAsState().value
+            val extra = if (p.id == local.person) local.photos.take(5) else emptyList()
+            if (rotate) RotatingPortrait(listOf(p.cover) + extra + p.photos, width, h, initials(p.name))   // cover first, always
             else FavImage(p.cover, width, h, Modifier.size(width, h), placeholder = initials(p.name))
             if (p.fav) {
                 Box(

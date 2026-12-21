@@ -178,6 +178,7 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     choose?.let { at ->
         com.favlib.tv.ui.sites.SourceChoiceDialog(
             title = item.title,
+            onCloud = if (item.workKey in com.favlib.tv.cloud.Cloud.state.value.works) ({ choose=null; smart.cloud(entry); Unit }) else null,
             onRd = { choose = null; WatchCache.put(item); nav.play(PlayRequest(itemKey = item.key, startAt = at)) },
             onSites = {
                 choose = null

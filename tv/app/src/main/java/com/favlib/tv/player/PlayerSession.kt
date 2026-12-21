@@ -287,8 +287,8 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
                 var full: WatchItem? = null
                 var n = 0
                 while (full == null && n < 30) {
-                    full = Graph.watch.history.value[request.itemKey]?.item?.takeIf { it.metas.isNotEmpty() }
-                        ?: WatchCache.get(request.itemKey)?.takeIf { it.metas.isNotEmpty() }
+                    full = Graph.watch.history.value[request.itemKey]?.item?.takeIf { it.metas.isNotEmpty() || it.key.startsWith("local:") }
+                        ?: WatchCache.get(request.itemKey)?.takeIf { it.metas.isNotEmpty() || it.key.startsWith("local:") }
                     if (full == null) { delay(200); n++ }
                 }
                 val use = full ?: w
