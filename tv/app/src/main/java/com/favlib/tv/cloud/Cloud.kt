@@ -72,7 +72,7 @@ internal object Cloud {
         }
     }
 
-    fun settings() = vault.copy(accounts=emptyList(),prints=emptyMap())
+    fun settings() = vault.copy(accounts=emptyList(),prints=emptyMap(),looks=emptyMap(),refs=emptyMap(),visited=emptySet())
     private fun rebuild() {
         val snapshot = Graph.library.snapshot.value
         val posters = if (vault.prints.isEmpty()) emptyMap() else snapshot.works.mapNotNull { w ->
@@ -112,7 +112,7 @@ internal object Cloud {
             val day = java.time.LocalDate.parse(date)
             require(day <= java.time.LocalDate.now() && com.favlib.tv.sites.CreatorCatalog.eligible(p,day))
         }
-        persist(vault.copy(person=person,studio=studio.trim(),alias=alias.trim(),photoDate=date))
+        persist(vault.copy(person=person,studio=studio.trim(),alias=alias.trim(),photoDate=date,fetched=0))
         "حفظنا الربط على هالتلفزيون"
     }
     fun refresh(slot: Int, email: String = "", password: String = "", code: String = "") = job {
@@ -161,7 +161,7 @@ internal object Cloud {
     fun inspect() = job {
         require(vault.accounts.isNotEmpty())
         progress.value = "أراجع الملفات اللي فحصناها"
-        persist(vault.copy(automatic=true))
+        persist(vault.copy(automatic=true,fetched=0))
         ""
     }
 
@@ -171,9 +171,10 @@ internal object Cloud {
     // again before committing so an unlink or a manual correction always wins the race.
     private var catalog: LibrarySnapshot? = null
     private var config = ""
-    private var covers = emptyList<String>()
+    private var eligible = emptyList<Work>()
     private var wakeAt = 0L
     private var previous: Vault? = null
+    private val started = System.currentTimeMillis()
     private suspend fun advance() {
         val v = vault
         val now = System.currentTimeMillis()
@@ -191,8 +192,7 @@ internal object Cloud {
         val key = v.person + "|" + v.studio + "|" + v.accounts.any { it.slot==5 }
         if (catalog!==lib || key!=config) {
             val mixed = v.accounts.any { it.slot==5 }
-            covers = allowedWorks(v,lib).filter { mixed || sameStudio(it.s,v.studio) }
-                .map { it.p }.filter { it.isNotBlank() }.distinct()
+            eligible = allowedWorks(v,lib).filter { mixed || sameStudio(it.s,v.studio) }
             catalog=lib
             config=key
         }
@@ -200,24 +200,55 @@ internal object Cloud {
         fraction.value = todo.done.toFloat()/todo.total.coerceAtLeast(1)
         val left = todo.total-todo.done
         val line = "فحصنا "+todo.done+" من "+todo.total+" · باقي "+left
-        val missing = covers.filter { it !in v.prints && missed.getOrDefault(it,0L)<=now }
-        if (missing.isNotEmpty()) {
-            progress.value = line+" · أقارن الأغلفة، باقي "+missing.size
-            val prints = v.prints.toMutableMap()
-            for (ref in missing.take(8)) {
-                if (paused() || vault!==v) break
-                val hash = runCatching { Probe.poster(context,ref) }.getOrNull()
-                if (hash==null) missed[ref]=now+6*3600_000L else prints[ref]=hash
-            }
+        if (eligible.isNotEmpty() && now-v.fetched>24*3600_000L) {
+            progress.value="أراجع المدة بالثواني وصور الأعمال"
+            val p=lib.performers.singleOrNull { it.id==v.person } ?: return
+            val fresh=References.catalog(p,eligible) { paused() || vault!==v }
+            if (paused() || !com.favlib.tv.discover.DiscoverKeys.has.value.any && v.fetched==0L && now-started<10_000) return
             mutex.withLock {
-                if (vault===v && prints.size!=v.prints.size) persist(v.copy(prints=prints))
+                if (vault===v) persist(v.copy(refs=v.refs+fresh,fetched=if(fresh.isEmpty()) now-23*3600_000L else now))
             }
             return
         }
-        val next = todo.next
+        val pages=eligible.mapNotNull { w ->
+            val ref=v.refs[w.key]
+            val url=References.studioPage(w.u).ifEmpty { ref?.page.orEmpty() }
+            if (url.isNotEmpty() && url !in v.visited && (ref==null || ref.seconds==0 || ref.pictures.size<2))
+                w to url else null
+        }
+        if (pages.isNotEmpty()) {
+            progress.value="أراجع صور الاستوديو · باقي "+pages.size
+            val (w,url)=pages.first()
+            val info=References.publicInfo(url,w)
+            val old=v.refs[w.key] ?: Reference()
+            mutex.withLock {
+                if(vault===v) persist(v.copy(visited=v.visited+url,
+                    refs=if(info==null) v.refs else v.refs+(w.key to info.plus(old))))
+            }
+            return
+        }
+        val covers=eligible.flatMap { listOf(it.p)+v.refs[it.key]?.pictures.orEmpty() }
+            .filter { it.isNotBlank() }.distinct()
+        val missing = covers.filter { it !in v.looks && missed.getOrDefault(it,0L)<=now }
+        if (missing.isNotEmpty()) {
+            progress.value = line+" · أقارن الأغلفة، باقي "+missing.size
+            val looks = v.looks.toMutableMap()
+            for (ref in missing.take(8)) {
+                if (paused() || vault!==v) break
+                val hash = runCatching { Probe.poster(context,ref) }.getOrNull()
+                if (hash==null) missed[ref]=now+6*3600_000L else looks[ref]=hash
+            }
+            mutex.withLock {
+                if (vault===v && looks.size!=v.looks.size) persist(v.copy(looks=looks))
+            }
+            return
+        }
+        val extra = if (todo.next==null) deeper(v,state.value,now) else emptyList()
+        val next = todo.next ?: extra.firstOrNull { (a,f) -> a.quotaUntil<=now && f.retryAt<=now }
         if (next==null) {
             progress.value = when {
-                left==0 -> "تم الفحص · "+todo.done+" فيديو · نتابع الجديد تلقائيًا"
+                extra.isNotEmpty() -> "بانتظار إعادة محاولة المقارنة · باقي "+extra.size
+                left==0 -> "تم الفحص · "+todo.done+" فيديو · "+eligible.count { (v.refs[it.key]?.seconds ?: 0)>0 }+" عمل بالثواني · نتابع الجديد"
                 todo.limited -> line+" · ننتظر تجدد حصة MEGA"
                 else -> line+" · بنعيد محاولة الملفات المتعثرة تلقائيًا"
             }
@@ -226,16 +257,16 @@ internal object Cloud {
             return
         }
         val (account,file) = next
-        progress.value = line+" · حساب "+account.slot
-        val probe = Probe(account.sid,file,::paused)
-        val result = runCatching { probe.inspect() }.getOrNull()
-        if (paused() && result?.checked!=true && probe.quotaSeconds==0L) return
+        progress.value = if (file.checked) "أقارن لقطات إضافية · باقي "+extra.size else line+" · حساب "+account.slot
+        val probe = Probe(account.sid,file) { paused() || vault!==v }
+        val result = runCatching { probe.inspect(extra=file.checked) }.getOrNull()
+        if (paused() && probe.quotaSeconds==0L) return
         mutex.withLock {
             if (vault!==v) return@withLock
             val time = System.currentTimeMillis()
             val updated = when {
-                result?.checked==true -> result.copy(retryAt=0)
                 probe.quotaSeconds>0 -> file
+                result?.checked==true && (!file.checked || result.detailed) -> result.copy(retryAt=0)
                 else -> file.copy(retryAt=time+30*60_000L)
             }
             val changed = account.copy(files=account.files.map { if (it.id==file.id) updated else it },

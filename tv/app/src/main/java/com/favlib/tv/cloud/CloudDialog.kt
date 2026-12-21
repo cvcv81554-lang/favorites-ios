@@ -1,6 +1,7 @@
 package com.favlib.tv.cloud
 
 import androidx.compose.ui.graphics.asImageBitmap
+import com.favlib.tv.ui.components.FavImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -115,15 +116,20 @@ import java.time.LocalDate
                             preview?.let { androidx.compose.foundation.Image(it.asImageBitmap(),null,Modifier.height(108.dp)) }
                                 ?: Text("المعاينة ما وصلت للحين",color=Fav.muted)
                         }
-                        val ranked = remember(f,lib,index.review[f.id]) {
+                        val ranked = remember(f.id,lib,index.review[f.id]) {
                             val best = index.review[f.id].orEmpty().map { it.work }
                             (best + allowedWorks(cfg,lib,LocalDate.now()).filter { slot==5 || sameStudio(it.s,cfg.studio) }).distinctBy { it.key }
                         }
                         LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             items(ranked) { work ->
                                 val hint = index.review[f.id]?.find { it.work.key==work.key }
-                                FavButton(work.t,{ Cloud.match(f.id,work.key); selected=null },Modifier.fillMaxWidth(),
-                                    sub=(if(hint!=null) "مقترح · "+hint.reason+" · " else "")+work.s+" · "+work.date,enabled=!busy,dense=true)
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    val ref=hint?.picture?.ifBlank { work.p } ?: work.p
+                                    if(ref.isNotBlank()) FavImage(ref,100.dp,60.dp,Modifier.size(100.dp,60.dp))
+                                    FavButton(work.t,{ Cloud.match(f.id,work.key); selected=null },Modifier.weight(1f),
+                                        sub=if (hint!=null) hint.reason+" · "+work.date else work.s+" · "+work.date,
+                                        enabled=!busy,dense=true)
+                                }
                             }
                         }
                     }
@@ -157,7 +163,7 @@ import java.time.LocalDate
                             }
                             FavButton("وقف الفحص التلقائي",{ Cloud.stopScan() },enabled=!busy,dense=true)
                         } else FavButton("افحص الكل وتابع الجديد تلقائيًا",{ Cloud.inspect() },
-                            sub="يستخدم من حصة MEGA · حتى ٤ م.ب للفيديو غير المفحوص",
+                            sub="يستخدم من حصة MEGA · حتى ٤ م.ب لكل جولة فحص للفيديو",
                             enabled=!busy && index.slots.isNotEmpty(),dense=true)
                         FavButton("راجع الملفات · "+index.pending.size+" بدون ربط · "+index.works.size+" عمل",{ screen="review" },dense=true)
                     }
