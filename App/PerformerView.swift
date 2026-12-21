@@ -17,6 +17,7 @@ struct PerformerScreen: View {
     @State private var outside: [(String, Int)]?
     /// كل ما يحتاج حسابًا ثقيلًا (مرتبطات، تشابه، تنبؤ، مسيرة، أعمالها) — يُحسب مرة في الخلفية لا في كل رسم.
     @State private var info: ProfileInfo?
+    @State private var infoRev = -1
     @State private var page = 0
     @State private var section = 0
 
@@ -69,6 +70,7 @@ struct PerformerScreen: View {
             .fullScreenCover(item: Binding(get: { viewer.map { ViewerIndex(i: $0) } }, set: { viewer = $0?.i })) { v in PhotoViewer(p: p, start: v.i) }
             .confirmationDialog("حذف \(p.name)؟", isPresented: $confirmDelete, titleVisibility: .visible) { Button("حذف", role: .destructive) { model.delete(p.id); dismiss() } }
             .task(id: model.tasteRevision) { await computeInfo() }
+            .onChange(of: p.photos.count) { _, n in if page >= n { page = max(0, n - 1) } }   // حذف صورة ما يترك الغلاف على صفحة فاضية
             .task {
                 // عدد الزيارات (محلي على الجهاز) — بعد انتهاء حركة الفتح، فلا يُعاد رسم ما خلفها أثناء الانتقال
                 if !counted {
@@ -129,7 +131,7 @@ struct PerformerScreen: View {
                 if let r = model.myRank(p.id) {
                     NavigationLink(value: Route.topList) { pill("#\(r) في ترتيبي", "list.number", Theme.gold) }.buttonStyle(.plain)
                 } else {
-                    Button { var l = (model.store.kv("my_rank")?.array ?? []); l.append(.string(p.id)); try? model.store.setKV("my_rank", .array(l)); Haptic.success(); model.reload() } label: { pill("أضف لترتيبي", "plus", Theme.muted) }.buttonStyle(.plain)
+                    Button { var l = (model.store.kv("my_rank")?.array ?? []); l.append(.string(p.id)); try? model.store.setKV("my_rank", .array(l)); Haptic.success(); model.touch() } label: { pill("أضف لترتيبي", "plus", Theme.muted) }.buttonStyle(.plain)
                 }
                 NavigationLink(value: Route.similar(p.id)) { pill("أشبهها", "person.2.wave.2", Theme.muted) }.buttonStyle(.plain)
                 NavigationLink(value: Route.compare([p.id])) { pill("قارن", "rectangle.split.3x1", Theme.muted) }.buttonStyle(.plain)
@@ -370,7 +372,7 @@ struct PerformerScreen: View {
     @ViewBuilder func worksSection(_ p: Performer) -> some View {
         let all = info?.works ?? []
         if !all.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: 8) {   // كسول: مئات الأعمال بصورها ما تنرسم كلها مرة وحدة
                 Text("أعمالها (\(all.count))").font(Theme.font(17, .bold))
                 Picker("", selection: $workFilter) { Text("الكل").tag(0); Text("لم أشاهد").tag(1); Text("قادمة").tag(2); Text("قيّمتها").tag(3); Text("بعمرها").tag(4) }.pickerStyle(.segmented)
                 if workFilter == 4 {
@@ -382,7 +384,7 @@ struct PerformerScreen: View {
                         ForEach(byAge[a]!) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
                     }
                 } else {
-                    ForEach(filterWorks(all).prefix(80)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
+                    ForEach(filterWorks(all)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
                 }
             }
         }
@@ -421,9 +423,10 @@ struct PerformerScreen: View {
 
     /// يحسب البيانات الثقيلة خارج خيط الواجهة من لقطة ثابتة للمكتبة.
     @MainActor func computeInfo() async {
-        let lib = model.performers, works = model.works, lists = model.lists, feats = model.feats, pid = id
+        let lib = model.performers, works = model.works, lists = model.lists, feats = model.feats, pid = id, rev = model.tasteRevision
+        guard infoRev != rev else { return }   // رجعت من صفحة ثانية بلا تعديل
         let r = await Task.detached(priority: .userInitiated) { ProfileInfo.compute(id: pid, lib: lib, works: works, lists: lists, feats: feats) }.value
-        if !Task.isCancelled { info = r }
+        if !Task.isCancelled { info = r; infoRev = rev }
     }
 
     @MainActor func runDetective(_ p: Performer) async {

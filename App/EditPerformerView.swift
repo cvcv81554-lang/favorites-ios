@@ -149,7 +149,9 @@ struct EditPerformerView: View {
         let n = name.trimmingCharacters(in: .whitespaces)
         if existing == nil, model.performers.contains(where: { norm($0.name) == norm(n) }) { error = "يوجد سجل بنفس الاسم — افتحه وعدّله بدل التكرار"; return }
         let id = existing?.id ?? "p-" + UUID().uuidString.lowercased()
-        var photos = existing?.photos ?? []
+        // السجل الحالي لا لقطة فتح الشاشة: أعمال أو صور وصلت أثناء التعديل ما تضيع
+        let base = existing.map { model.performer($0.id) ?? $0 }
+        var photos = base?.photos ?? []
         for (i, d) in newPhotos.enumerated() where photos.count < 30 {
             let uri = "data:image/jpeg;base64," + d.base64EncodedString()
             if let ref = model.store.storeImage(uri, id: id, index: Int(Date().timeIntervalSince1970) % 100000 + i) { photos.append(ref) }
@@ -158,8 +160,8 @@ struct EditPerformerView: View {
                               "fav": .bool(fav), "tags": .array(tags.components(separatedBy: CharacterSet(charactersIn: ",،")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.map { .string($0) }),
                               "lists": .array(lists.sorted().map { .string($0) }), "photos": .array(photos.map { .string($0) }),
                               "accounts": .array(accounts.filter { !$0.1.trimmingCharacters(in: .whitespaces).isEmpty }.map { .object(["p": .string($0.0), "v": .string($0.1)]) })]
-        if (existing?.thumb ?? "").isEmpty, let f = photos.first { ch["thumb"] = .string(f) }
-        var works = existing?.works ?? []
+        if (base?.thumb ?? "").isEmpty, let f = photos.first { ch["thumb"] = .string(f) }
+        var works = base?.works ?? []
         if !worksText.isEmpty {
             let parsed = safeWorks(.array(worksText.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map { .string($0) })).compactMap { $0.object }
             works = mergeWorks(works, parsed).list
@@ -167,7 +169,7 @@ struct EditPerformerView: View {
         ch["works"] = .array(works.map { .object($0) })
         if careerManual != (existing?.careerManual ?? "") { ch["careerManual"] = careerManual.isEmpty ? .null : .string(careerManual) }
         if existing == nil { ch["source"] = "إدخال يدوي"; ch["added"] = .double(Date().timeIntervalSince1970 * 1000) }
-        var p = (existing ?? Performer(["id": .string(id)])).with(ch)
+        var p = (base ?? Performer(["id": .string(id)])).with(ch)
         // التقييم يمشي من نفس الطريقة (السجل ووقت التعديل). ما ينعاد حساب التقييم العام إلا لو تغيّر معيار.
         if let rc = ratingChange() { p = rate(p, rc, source: rc.criteria != nil ? .detail : .quick) }
         if model.save(p) { dismiss() } else { error = "رُفض الحفظ" }
@@ -209,6 +211,7 @@ struct SourceSearchView: View {
     }
 
     @MainActor func search() async {
+        guard !busy, q.trimmingCharacters(in: .whitespaces).count >= 2 else { return }
         busy = true; msg = "البحث في StashDB وThePornDB…"; results = []
         async let s = (try? await StashDB.search(q)) ?? []
         async let t = (try? await TPDB.search(q)) ?? []

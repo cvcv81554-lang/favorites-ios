@@ -8,7 +8,14 @@ struct DuplicatesView: View {
     @Environment(AppModel.self) private var model
     @State private var confirm: [Performer]?
     var body: some View {
-        let groups = duplicateGroups(model.performers)
+        let ps = model.performers
+        Computed(key: model.revision) { duplicateGroups(ps) } content: { list($0) }
+        .navigationTitle("دمج المكرر")
+        .confirmationDialog("دمج \(confirm?.count ?? 0) سجلات في سجل واحد؟", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
+            Button("دمج") { if let g = confirm { merge(g) }; confirm = nil }
+        }
+    }
+    func list(_ groups: [[Performer]]) -> some View {
         List {
             Section { Text("يبقى السجل الأغنى بالبيانات، وتُضاف إليه الأعمال والصور والمعرّفات والقوائم والملاحظات من البقية، ويؤخذ أعلى تقييم.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             ForEach(groups, id: \.first!.id) { g in
@@ -30,12 +37,10 @@ struct DuplicatesView: View {
             }
             if groups.isEmpty { Text("لا تكرار في مكتبتك ✓").foregroundStyle(Theme.ok) }
         }
-        .navigationTitle("دمج المكرر")
-        .confirmationDialog("دمج \(confirm?.count ?? 0) سجلات في سجل واحد؟", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
-            Button("دمج") { if let g = confirm { merge(g) }; confirm = nil }
-        }
     }
-    func merge(_ g: [Performer]) {
+    func merge(_ g0: [Performer]) {
+        let g = g0.compactMap { model.performer($0.id) }   // السجلات الحالية لا لقطة الحساب
+        guard g.count > 1 else { return }
         var base = g[0]
         for o in g.dropFirst() { guard let m = mergePerformers(base, o) else { model.toast = "تعذّر الدمج (بوابة +18)"; return }; base = m }
         if model.save(base) { for o in g.dropFirst() { model.delete(o.id) }; Haptic.success(); model.toast = "دُمجت في \(base.name)" }
@@ -191,6 +196,7 @@ struct SwipeDiscoverView: View {
     @State private var i = 0
     @State private var drag: CGSize = .zero
     @State private var added = 0
+    @State private var leaving = false
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
@@ -243,7 +249,7 @@ struct SwipeDiscoverView: View {
         Button(action: f) { Image(systemName: icon).font(.system(size: 24, weight: .bold)).foregroundStyle(c).frame(width: 64, height: 64).background(Theme.surface, in: Circle()).overlay(Circle().stroke(c.opacity(0.4))) }
     }
     func decide(_ t: CGSize) {
-        guard i < items.count else { return }
+        guard i < items.count, !leaving else { return }   // ضغطة ثانية أثناء الحركة كانت تكرر القرار وتتخطى اللي بعدها
         let s = items[i]
         let f = model.discover.candFeats[s.id] ?? [:]
         if t.width > 110 {
@@ -254,8 +260,9 @@ struct SwipeDiscoverView: View {
         } else if t.height < -110 {
             Haptic.soft(); model.discover.saved.insert(s.id); model.discover.persist(model.store)
         } else { withAnimation(.spring) { drag = .zero }; return }
+        leaving = true
         withAnimation(.easeOut(duration: 0.25)) { drag = CGSize(width: t.width * 2, height: t.height * 2) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { drag = .zero; i += 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { drag = .zero; i += 1; leaving = false }
     }
 }
 

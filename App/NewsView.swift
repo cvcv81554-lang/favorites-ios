@@ -86,16 +86,17 @@ struct NewsView: View {
     @State private var read: Set<String> = []
     @State private var msg = ""
     @State private var busy = false
+    /// أحداث الملفات (اعتزال، اسم، عيد ميلاد…) من الخلفية.
+    @State private var events: [NewsItem] = []
+    @State private var builtRev = -1
 
     var body: some View {
-        let lib = Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let personal = stories.filter { !$0.performerIds.isEmpty }
         let base = mine ? personal : stories
         let shown = who.map { id in base.filter { $0.performerIds.contains(id) } } ?? base
         let people = performerChips(personal)
-        let log = (model.store.kv("news_log")?.array ?? []).compactMap { $0.object }
         // من ملفاتهن الرسمية (اعتزال، اسم فني، مظهر، أعياد ميلاد) — بلا أخبار الصحافة (فوق) وبلا عدّاد الأعمال
-        let profile = newsFeed(lib: model.performers, log: log).filter { n in n.kind != .press && n.kind != .milestone && (who == nil || n.performerId == who) }
+        let profile = events.filter { who == nil || $0.performerId == who }
         let unread = shown.filter { !isRead($0) }.count
         List {
             Section {
@@ -107,7 +108,7 @@ struct NewsView: View {
                     ChipRow {
                         Chip(text: "الكل", on: who == nil) { who = nil }
                         ForEach(people) { c in
-                            Chip(text: "\(lib[c.id]?.name ?? "") (\(c.n))", on: who == c.id) { who = who == c.id ? nil : c.id; if who != nil { mine = true } }
+                            Chip(text: "\(model.performer(c.id)?.name ?? "") (\(c.n))", on: who == c.id) { who = who == c.id ? nil : c.id; if who != nil { mine = true } }
                         }
                     }.listRowInsets(EdgeInsets())
                 }
@@ -126,7 +127,7 @@ struct NewsView: View {
             if !shown.isEmpty {
                 Section(unread > 0 ? "الأخبار · \(unread) جديد" : "الأخبار") {
                     ForEach(shown.prefix(150)) { s in
-                        NavigationLink { NewsStoryView(story: s) } label: { storyRow(s, lib: lib) }
+                        NavigationLink { NewsStoryView(story: s) } label: { storyRow(s) }
                     }
                 }
             } else if ready {
@@ -152,7 +153,7 @@ struct NewsView: View {
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("آخر الأخبار")
         .onAppear { read = model.newsRead }
-        .task(id: model.tasteRevision) { await rebuild() }
+        .task(id: model.tasteRevision) { if builtRev != model.tasteRevision { await rebuild() } }
         .task {
             guard !DemoData.enabled else { return }
             while !Task.isCancelled {
@@ -169,18 +170,20 @@ struct NewsView: View {
 
     /// يبني القصص بعيدًا عن الواجهة: المقالات المحفوظة + منشورات حساباتهن، مصنفة ومطابقة وبلا تكرار.
     @MainActor func rebuild() async {
-        let items = pressCacheItems(model.store.kv("press_cache"))
-        let lib = model.performers
-        var posts: [(performerId: String, clip: SocialClip)] = []
-        for (pid, v) in model.store.kv("social_cache")?.object ?? [:] {
-            for c in (v.array ?? []).compactMap(SocialClip.init) { posts.append((pid, c)) }
-        }
+        let lib = model.performers, store = model.store, rev = model.tasteRevision
         let since = todayStr(Calendar.current.date(byAdding: .day, value: -60, to: Date()) ?? Date())
-        let socialPosts = posts
-        let out = await Task.detached(priority: .userInitiated) {
-            dedupeStories(pressStories(items, lib: lib, since: since) + socialStories(socialPosts, lib: lib, since: since))
+        let out = await Task.detached(priority: .userInitiated) { () -> ([PressStory], [NewsItem]) in
+            let items = pressCacheItems(store.kv("press_cache"))
+            var posts: [(performerId: String, clip: SocialClip)] = []
+            for (pid, v) in store.kv("social_cache")?.object ?? [:] {
+                for c in (v.array ?? []).compactMap(SocialClip.init) { posts.append((pid, c)) }
+            }
+            let log = (store.kv("news_log")?.array ?? []).compactMap { $0.object }
+            return (dedupeStories(pressStories(items, lib: lib, since: since) + socialStories(posts, lib: lib, since: since)),
+                    newsFeed(lib: lib, log: log).filter { $0.kind != .press && $0.kind != .milestone })
         }.value
-        stories = out
+        if Task.isCancelled { return }
+        stories = out.0; events = out.1; builtRev = rev
         read = model.newsRead
         ready = true
     }
@@ -209,8 +212,8 @@ struct NewsView: View {
         return "آخر تحديث: " + Date(timeIntervalSince1970: t).formatted(.relative(presentation: .named, unitsStyle: .wide))
     }
 
-    func storyRow(_ s: PressStory, lib: [String: Performer]) -> some View {
-        let p = s.performerIds.first.flatMap { lib[$0] }
+    func storyRow(_ s: PressStory) -> some View {
+        let p = s.performerIds.first.flatMap { model.performer($0) }
         return HStack(alignment: .top, spacing: 12) {
             ZStack(alignment: .topTrailing) {
                 if let p { Avatar(p: p, size: 46) } else {

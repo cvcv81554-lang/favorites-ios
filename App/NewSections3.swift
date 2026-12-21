@@ -10,13 +10,17 @@ struct CalendarView: View {
     @State private var selected: String?
     var body: some View {
         let y = ym.year!, m = ym.month!
-        let ev = calendarEvents(year: y, month: m, works: model.works, lib: model.performers)
+        let ws = model.works, ps = model.performers
+        Computed(key: "\(model.tasteRevision)|\(y)-\(m)") { calendarEvents(year: y, month: m, works: ws, lib: ps) } content: { monthView(y, m, $0) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle("التقويم")
+    }
+    func monthView(_ y: Int, _ m: Int, _ ev: [String: [CalendarEvent]]) -> some View {
         let cal = Calendar(identifier: .gregorian)
         let first = cal.date(from: DateComponents(year: y, month: m, day: 1))!
         let days = cal.range(of: .day, in: .month, for: first)!.count
         let lead = (cal.component(.weekday, from: first) + 0) % 7   // السبت أول الأسبوع
         let today = todayStr()
-        ScrollView {
+        return ScrollView {
             VStack(spacing: 14) {
                 HStack {
                     Button { shift(-1) } label: { Image(systemName: "chevron.right") }
@@ -57,7 +61,6 @@ struct CalendarView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(16)
         }
-        .background(Theme.bg).navigationTitle("التقويم")
     }
     @ViewBuilder func eventRow(_ e: CalendarEvent) -> some View {
         let p = e.performerIds.first.flatMap { model.performer($0) }
@@ -83,9 +86,14 @@ struct PairingsView: View {
     @State private var byRating = false
     @State private var favOnly = true
     var body: some View {
-        let all = pairings(model.works).filter { !favOnly || ($0.a.fav || $0.a.rating >= 4) && ($0.b.fav || $0.b.rating >= 4) }
+        let ws = model.works
+        Computed(key: model.tasteRevision) { pairings(ws) } content: { list($0) }
+            .navigationTitle("الثنائيات")
+    }
+    func list(_ pairs: [Pairing]) -> some View {
+        let all = pairs.filter { !favOnly || ($0.a.fav || $0.a.rating >= 4) && ($0.b.fav || $0.b.rating >= 4) }
         let l = byRating ? all.filter { $0.avgRating != nil }.sorted { ($0.avgRating ?? 0) > ($1.avgRating ?? 0) } : all
-        List {
+        return List {
             Section {
                 Picker("", selection: $byRating) { Text("الأكثر معًا").tag(false); Text("الأعلى تقييمًا").tag(true) }.pickerStyle(.segmented)
                 Toggle("بين مفضلاتي فقط", isOn: $favOnly)
@@ -103,7 +111,6 @@ struct PairingsView: View {
             }
             if l.isEmpty { Text("لا ثنائيات بعد — تظهر حين تجمع أعمال مفضلاتك من المصادر").foregroundStyle(Theme.muted) }
         }
-        .navigationTitle("الثنائيات")
     }
 }
 
@@ -149,10 +156,13 @@ struct CountriesView: View {
 struct CohortsView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let groups = cohorts(model.performers, feats: model.feats)
-        let missing = model.performers.filter { careerStart($0, feats: model.feats[$0.id]) == nil }.count
+        let ps = model.performers, feats = model.feats
+        Computed(key: model.tasteRevision) { (cohorts(ps, feats: feats), ps.filter { careerStart($0, feats: feats[$0.id]) == nil }.count) } content: { r in shelves(r.0, r.1) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle("الدفعات")
+    }
+    func shelves(_ groups: [(year: Int, performers: [Performer])], _ missing: Int) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 if missing > 0 { Text("\(missing) ممثلة بلا سنة بداية موثّقة — حدّث بياناتها من المصدرين").font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
                 ForEach(groups.indices, id: \.self) { i in
                     let g = groups[i]
@@ -160,6 +170,5 @@ struct CohortsView: View {
                 }
             }.padding(.vertical, 12)
         }
-        .background(Theme.bg).navigationTitle("الدفعات")
     }
 }

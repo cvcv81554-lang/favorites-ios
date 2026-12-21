@@ -49,17 +49,36 @@ struct RootView: View {
     }
 }
 
+/// رفوف الرئيسية من المكتبة — بوابة +18 مرة هنا على كل الرفوف.
+struct HomeData: Sendable {
+    let stars, topRated, toRate, added, recent: [Performer]
+    init(_ all: [Performer]) {
+        let ps = all.filter { !$0.isMinor }
+        stars = Self.starPool(ps)
+        topRated = ps.filter { $0.rating > 0 }.sorted { $0.rating > $1.rating }
+        toRate = ps.filter { $0.rating == 0 }
+        added = ps.sorted { $0.added > $1.added }
+        recent = ps.map { ($0, $0.raw["lastView"]?.number ?? 0) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+    static func starPool(_ ps: [Performer]) -> [Performer] {
+        let pool = ps.filter { ($0.fav || $0.rating >= 4) && !$0.cover.isEmpty }
+        return (pool.count >= 3 ? pool : ps.filter { !$0.cover.isEmpty }).sorted { $0.id < $1.id }
+    }
+}
+
 /// الرئيسية: نجمة اليوم، الأرقام، اختصارات، رفوف، وملاحظات الذكاء.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
 
     /// اختيار يومي ثابت من المفضلات (التقييم 4+) ذوات الصور، وإلا من كل من لها صورة. (نفسه في الويدجت)
-    static func starOfDay(_ ps: [Performer], skip: Int = 0) -> Performer? {
-        let pool = ps.filter { ($0.fav || $0.rating >= 4) && !$0.cover.isEmpty }
-        let all = (pool.count >= 3 ? pool : ps.filter { !$0.cover.isEmpty }).sorted { $0.id < $1.id }
+    nonisolated static func starOfDay(_ ps: [Performer], skip: Int = 0) -> Performer? { star(HomeData.starPool(ps), skip: skip) }
+    nonisolated static func star(_ all: [Performer], skip: Int) -> Performer? {
         guard !all.isEmpty else { return nil }
         return all[(Int(Date().timeIntervalSince1970 / 86400) + skip) % all.count]
     }
+    /// رفوف الممثلات محسوبة في الخلفية مرة لكل تعديل (كانت تصفية وترتيب للمكتبة كلها في كل رسم).
+    @State private var data: HomeData?
+    @State private var dataRev = -1
     @State private var skip = 0
     /// «اختيار اليوم» الظاهر — ما يتكرر في الرفوف تحته.
     @State private var spotKey: String?
@@ -71,11 +90,11 @@ struct HomeView: View {
     @AppStorage("home_hidden") private var hiddenRaw = ""
 
     var body: some View {
-        let ps = model.performers.filter { !$0.isMinor }   // بوابة +18 على كل رفوف الرئيسية
+        let ps = data ?? HomeData(model.performers)
         let t = model.derived.today
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                if let star = Self.starOfDay(ps, skip: skip) { hero(star) }
+                if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star) }
                 else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320) }
                 todayHeader(t)
                 HomeSpotlight(shown: $spotKey)
@@ -89,6 +108,15 @@ struct HomeView: View {
             .padding(.bottom, 24)
         }
         .accessibilityIdentifier("home.scroll")
+        .task(id: model.revision) {
+            let rev = model.revision
+            guard dataRev != rev else { return }
+            if data != nil { do { try await Task.sleep(nanoseconds: 120_000_000) } catch { return } }   // دمج التعديلات المتتالية
+            let lib = model.performers
+            let d = await Task.detached(priority: .userInitiated) { HomeData(lib) }.value
+            if Task.isCancelled { return }
+            data = d; dataRev = rev
+        }
         .sheet(isPresented: $importing) { NavigationStack { ImportView().themedScreen() } }
         .noTopEdgeEffect()
         .ignoresSafeArea(edges: .top)
@@ -133,9 +161,7 @@ struct HomeView: View {
     /// «بعد ٣ أيام» / «بكرة» / التاريخ — للقادمة.
     static func whenCaption(_ g: FavCore.WorkGroup) -> String {
         guard g.d.count >= 10 else { return g.y.isEmpty ? "قريبًا" : g.y }
-        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
-        guard let day = f.date(from: String(g.d.prefix(10))) else { return String(g.d.prefix(10)) }
-        let n = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: day).day ?? 0
+        guard let n = daysUntil(String(g.d.prefix(10))) else { return String(g.d.prefix(10)) }
         switch n {
         case ..<1: return "اليوم"
         case 1: return "بكرة"
@@ -173,7 +199,7 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder func block(_ b: HomeBlock, _ t: TodayData, _ ps: [Performer], _ shelves: [HomeBlock: [(FavCore.WorkGroup, String)]]) -> some View {
+    @ViewBuilder func block(_ b: HomeBlock, _ t: TodayData, _ ps: HomeData, _ shelves: [HomeBlock: [(FavCore.WorkGroup, String)]]) -> some View {
         switch b {
         case .continueWatch: ContinueWatchingRow()
         case .memories: memoriesCard(t)
@@ -194,14 +220,14 @@ struct HomeView: View {
         case .because: BecauseYouLikeShelf()
         case .myTop: PerformerShelf(title: "ترتيبي", items: myTop) { p in model.myRank(p.id).map { "#\($0)" } }
         case .insight: insightCard
-        case .recent: PerformerShelf(title: "تابعت مؤخرًا", items: recent(ps))
-        case .topRated: PerformerShelf(title: "الأعلى تقييمًا", items: ps.filter { $0.rating > 0 }.sorted { $0.rating > $1.rating })
+        case .recent: PerformerShelf(title: "تابعت مؤخرًا", items: ps.recent)
+        case .topRated: PerformerShelf(title: "الأعلى تقييمًا", items: ps.topRated)
         case .birthdays:
             let bd = model.derived.birthdays
             let bdById = Dictionary(bd.map { ($0.0.id, ($0.1, $0.2)) }, uniquingKeysWith: { a, _ in a })
             PerformerShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in bdById[p.id].map { $0.0 == 0 ? "اليوم، تكمل \($0.1)" : "بعد \($0.0) يوم · \($0.1)" } }
-        case .toRate: PerformerShelf(title: "بانتظار تقييمك", items: ps.filter { $0.rating == 0 })
-        case .added: PerformerShelf(title: "أُضيفت حديثًا", items: ps.sorted { $0.added > $1.added })
+        case .toRate: PerformerShelf(title: "بانتظار تقييمك", items: ps.toRate)
+        case .added: PerformerShelf(title: "أُضيفت حديثًا", items: ps.added)
         }
     }
 
@@ -303,8 +329,6 @@ struct HomeView: View {
             }
         }
     }
-
-    func recent(_ ps: [Performer]) -> [Performer] { ps.filter { ($0.raw["lastView"]?.number ?? 0) > 0 }.sorted { ($0.raw["lastView"]?.number ?? 0) > ($1.raw["lastView"]?.number ?? 0) } }
 
     /// غلاف بعرض الشاشة يمتد تحت شريط الحالة، يتمدد عند السحب للأسفل.
     /// الصورة تُقص حول الوجه (لا من المنتصف)، والصغيرة لا تُكبَّر حتى تتشوش، والتمدد بتأثير مرئي بلا إعادة تحميل.

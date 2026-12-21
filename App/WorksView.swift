@@ -16,6 +16,7 @@ struct WorksView: View {
     @State private var length = WorkLength.any
     @State private var browser: WorkBrowser?
     @State private var built = 0
+    @State private var builtKey = ""
     @State private var result = WorkBrowseResult.empty
     @State private var limit = Self.page
     @State private var selecting = false
@@ -70,7 +71,7 @@ struct WorksView: View {
         .background(Theme.bg)
         .navigationTitle("الأعمال")
         .searchable(text: $query, prompt: "عنوان، استوديو، ممثلة، وسم، تاريخ…")
-        .refreshable { model.toast = await model.refreshAllWorks(link: true) }
+        .refreshable { await Task { model.toast = await model.refreshAllWorks(link: true) }.value }   // مهمة مستقلة: ما تنقطع إذا تركت الشاشة
         .toolbar {
             Button { Task { model.toast = await model.refreshAllWorks(link: true) } } label: {
                 model.worksUpdating ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.triangle.2.circlepath"))
@@ -85,10 +86,12 @@ struct WorksView: View {
         .overlay { if model.works.isEmpty { EmptyStateView(icon: "film", title: "لا أعمال بعد", message: "تظهر هنا أعمال ممثلاتك بعد الاستيراد أو التحديث من المصدرين.", actionTitle: model.performers.isEmpty ? "استورد نسخة احتياطية" : nil) { importingWorks = true } } }
         // الفهرس: مرة لكل تعديل في المكتبة (وكل يوم جديد عشان «القادمة»)، في الخلفية
         .task(id: "\(model.revision)|\(model.works.count)|\(todayStr())") {
+            let key = "\(model.revision)|\(model.works.count)|\(todayStr())"
+            guard builtKey != key else { return }   // رجعت من صفحة عمل بلا تعديل: الفهرس نفسه
             let ws = model.works
             let b = await Task.detached(priority: .userInitiated) { WorkBrowser(ws) }.value
             if Task.isCancelled { return }
-            browser = b; built += 1
+            browser = b; built += 1; builtKey = key
         }
         .task(id: RunKey(n: built, f: filter)) {
             guard let b = browser else { return }
@@ -334,8 +337,13 @@ struct WorkFacetPicker: View {
 struct ForYouList: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let t = buildWorkTaste(model.works)
-        let picks = recommendWorks(model.works, t, limit: 80)
+        let ws = model.works
+        Computed(key: model.tasteRevision) { () -> (WorkTaste, [WorkPick]) in
+            let t = buildWorkTaste(ws)
+            return (t, recommendWorks(ws, t, limit: 80))
+        } content: { r in list(r.0, r.1) }
+    }
+    func list(_ t: WorkTaste, _ picks: [WorkPick]) -> some View {
         List {
             if !t.sufficient { Text("قيّم أو شاهد 5 أعمال على الأقل ليبدأ «لك» بالتعلم.").foregroundStyle(Theme.muted) }
             if !t.top("st:").isEmpty {
@@ -361,13 +369,17 @@ struct ForYouList: View {
 struct ByPerformerList: View {
     @Environment(AppModel.self) private var model
     struct RowData: Identifiable { let p: Performer; let seen: Int; let total: Int; var id: String { p.id } }
-    var rows: [RowData] {
-        model.performers.compactMap { p in
-            let ws = model.works.filter { g in !g.isUpcoming() && g.who.contains { $0.id == p.id } }
-            return ws.isEmpty ? nil : RowData(p: p, seen: ws.filter(\.seen).count, total: ws.count)
-        }.sorted { $0.total > $1.total }
+    /// مرور واحد على الأعمال (كان مرورًا كاملًا لكل ممثلة).
+    nonisolated static func rows(_ ps: [Performer], _ works: [FavCore.WorkGroup]) -> [RowData] {
+        var c: [String: (seen: Int, total: Int)] = [:]
+        for g in works where !g.isUpcoming() { for p in g.who { c[p.id, default: (0, 0)].total += 1; if g.seen { c[p.id]!.seen += 1 } } }
+        return ps.compactMap { p in c[p.id].map { RowData(p: p, seen: $0.seen, total: $0.total) } }.sorted { $0.total > $1.total }
     }
     var body: some View {
+        let ps = model.performers, ws = model.works
+        Computed(key: model.tasteRevision) { Self.rows(ps, ws) } content: { list($0) }
+    }
+    func list(_ rows: [RowData]) -> some View {
         List(rows) { r in
             NavigationLink(value: Route.performer(r.p.id)) {
                 HStack {
@@ -383,15 +395,19 @@ struct ByPerformerList: View {
 struct StudiosList: View {
     @Environment(AppModel.self) private var model
     struct RowData: Identifiable { let name: String; let n: Int; let seen: Int; let avg: Double; var id: String { name } }
-    var rows: [RowData] {
+    nonisolated static func rows(_ works: [FavCore.WorkGroup]) -> [RowData] {
         var by: [String: [FavCore.WorkGroup]] = [:]
-        for g in model.works where !g.s.isEmpty { by[g.s, default: []].append(g) }
+        for g in works where !g.s.isEmpty { by[g.s, default: []].append(g) }
         return by.map { k, l in
             let r = l.filter { $0.r > 0 }
             return RowData(name: k, n: l.count, seen: l.filter(\.seen).count, avg: r.isEmpty ? 0 : Double(r.reduce(0) { $0 + $1.r }) / Double(r.count))
         }.sorted { $0.n > $1.n }
     }
     var body: some View {
+        let ws = model.works
+        Computed(key: model.tasteRevision) { Self.rows(ws) } content: { list($0) }
+    }
+    func list(_ rows: [RowData]) -> some View {
         List(rows) { r in
             NavigationLink(value: Route.studio(r.name)) {
                 HStack {
@@ -419,11 +435,15 @@ struct DiaryList: View {
 /// أعمال مصفّاة (استوديو / وسم).
 struct FilteredWorksView: View {
     @Environment(AppModel.self) private var model
-    let title: String; let filter: (FavCore.WorkGroup) -> Bool
+    let title: String; let filter: @Sendable (FavCore.WorkGroup) -> Bool
     var body: some View {
-        let l = model.works.filter(filter).sorted { $0.date > $1.date }
+        let ws = model.works, keep = filter
+        Computed(key: model.tasteRevision) { ws.filter(keep).sorted { $0.date > $1.date } } content: { list($0) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle(title)
+    }
+    func list(_ l: [FavCore.WorkGroup]) -> some View {
         List { Section("\(l.count) عمل · شاهدت \(l.filter(\.seen).count)") { ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface).workSwipes(g, model) } } }
-            .scrollContentBackground(.hidden).background(Theme.bg).navigationTitle(title)
+            .scrollContentBackground(.hidden)
     }
 }
 
@@ -432,6 +452,8 @@ struct WorkPageData: Sendable {
     var similar: [FavCore.WorkGroup] = []
     var studio: [FavCore.WorkGroup] = []
     var counts: [String: PerformerWorkCount] = [:]
+    /// تقييمك المتوقع (لما ما قيّمته بعد).
+    var prediction: (rating: Double, confidence: Double, reasons: [String])?
 }
 
 /// صفحة العمل: الإعلان، التشغيل، أزرار سريعة (شاهدته، للمشاهدة، مفضّل)، الممثلات بصورهن، التقييم ومعاييره، ملاحظة، قوائم،
@@ -442,8 +464,10 @@ struct WorkSheetView: View {
     @State private var note = ""
     @State private var playing = false
     @State private var page = WorkPageData()
+    @State private var pageRev = -1
+    @State private var noteLoaded = false
 
-    var g: FavCore.WorkGroup? { model.works.first { $0.key == key } }
+    var g: FavCore.WorkGroup? { model.work(key) }
 
     var body: some View {
         if let g {
@@ -490,18 +514,19 @@ struct WorkSheetView: View {
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle("العمل").navigationBarTitleDisplayMode(.inline)
-            .onAppear { note = g.n }
+            .onAppear { if !noteLoaded { note = g.n; noteLoaded = true } }   // الرجوع من صفحة ثانية ما يمسح ملاحظة ما انحفظت
             .task(id: "\(key)|\(model.revision)") {
-                let all = model.works, cur = g
+                let all = model.works, cur = g, rev = model.revision
+                guard pageRev != rev else { return }
                 let d = await Task.detached(priority: .userInitiated) { () -> WorkPageData in
                     let sim = similarWorks(cur, in: all)
                     let st = studioWorks(cur, in: all, excluding: Set(sim.map(\.key)), limit: 10)
                     let ids = Set(cur.who.map(\.id))
                     var c: [String: PerformerWorkCount] = [:]
                     for x in worksPerPerformer(all) where ids.contains(x.id) { c[x.id] = x }
-                    return WorkPageData(similar: sim, studio: st, counts: c)
+                    return WorkPageData(similar: sim, studio: st, counts: c, prediction: cur.r == 0 ? predictWork(cur, buildWorkTaste(all)) : nil)
                 }.value
-                if !Task.isCancelled { page = d }
+                if !Task.isCancelled { page = d; pageRev = rev }
             }
             .fullScreenCover(isPresented: $playing) { FullVideoView(url: g.tr, title: g.t) }
         } else { EmptyStateView(icon: "film", title: "العمل غير موجود", message: "") }
@@ -612,7 +637,7 @@ struct WorkSheetView: View {
     func ratingSection(_ g: FavCore.WorkGroup) -> some View {
         Section("تقييمي") {
             HStack { Text("التقييم"); Spacer(); StarPicker(value: g.stars) { v in apply { $0["r"] = workRatingJSON(v) } } }
-            if g.r == 0, let pr = predictWork(g, buildWorkTaste(model.works)) {
+            if g.r == 0, let pr = page.prediction {
                 Text("المتوقع \(String(format: "%.1f", pr.rating)) ★ — \(pr.reasons.first ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
             criterion("perf", "الأداء", g); criterion("photo", "التصوير", g); criterion("story", "القصة", g)
@@ -653,7 +678,11 @@ struct EveningView: View {
     @State private var minutes = 0
     @State private var seed: UInt64 = UInt64(Date().timeIntervalSince1970)
     var body: some View {
-        let picks = eveningPicks(model.works, buildWorkTaste(model.works), mood: mood, maxMinutes: minutes, seed: seed)
+        let ws = model.works, md = mood, mins = minutes, sd = seed
+        Computed(key: "\(model.tasteRevision)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws, buildWorkTaste(ws), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
+            .navigationTitle("سهرة").routes().toolbar { Button("إغلاق") { dismiss() } }
+    }
+    func list(_ picks: [WorkPick]) -> some View {
         List {
             Section("المزاج") { Picker("المزاج", selection: $mood) { ForEach(EveningMood.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline).labelsHidden() }
             Section("الوقت") { Picker("", selection: $minutes) { Text("أي مدة").tag(0); Text("20 د").tag(20); Text("40 د").tag(40); Text("ساعة").tag(60) }.pickerStyle(.segmented) }
@@ -665,6 +694,5 @@ struct EveningView: View {
                 Button { seed &+= 1 } label: { Label("غيّرها", systemImage: "shuffle") }
             }
         }
-        .navigationTitle("سهرة").routes().toolbar { Button("إغلاق") { dismiss() } }
     }
 }

@@ -11,7 +11,11 @@ enum Theme {
     static let surface = Color(red: 0.118, green: 0.118, blue: 0.126)
     static let line = Color.white.opacity(0.08)
     /// لون التمييز الوحيد — يختاره المستخدم من «المظهر» (الاسم «gold» باقٍ للتوافق مع بقية الكود).
-    static var gold: Color { (accents.first { $0.id == UserDefaults.standard.string(forKey: "accent") } ?? accents[0]).color }
+    /// محفوظ في الذاكرة: يُقرأ مئات المرات في كل رسم، فما نرجع للإعدادات كل مرة.
+    nonisolated(unsafe) private(set) static var gold: Color = savedAccent()
+    private static func savedAccent() -> Color { (accents.first { $0.id == UserDefaults.standard.string(forKey: "accent") } ?? accents[0]).color }
+    /// بعد تغيير اللون من «المظهر».
+    static func reloadAccent() { gold = savedAccent() }
     struct Accent { let id: String; let name: String; let color: Color }
     static let accents: [Accent] = [
         Accent(id: "gold", name: "ذهبي", color: Color(red: 0.85, green: 0.71, blue: 0.47)),

@@ -6,6 +6,8 @@ import FavCore
 struct MoreView: View {
     @Environment(AppModel.self) private var model
     @State private var q = ""
+    @State private var health: Int?
+    @State private var healthRev = -1
     @AppStorage("more_open") private var openRaw = ""
     @AppStorage(SectionMemory.pinsKey) private var pinsRaw = ""
     @AppStorage(SectionMemory.recentKey) private var recentRaw = ""
@@ -40,9 +42,8 @@ struct MoreView: View {
                         }
                     }.accessibilityIdentifier("more.gallery")
                     NavigationLink { DataHealthView().themedScreen() } label: {
-                        let h = LibraryHealth.compute(model)
                         HStack(spacing: 12) {
-                            Text("\(h.score)٪").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
+                            Text(health.map { "\($0)٪" } ?? "…").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
                                 .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("اكتمال مكتبتك").font(Theme.font(15, .semibold))
@@ -90,6 +91,10 @@ struct MoreView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
         .navigationTitle("المزيد")
+        .task(id: model.revision) {   // مرة لكل تعديل، لا مع كل حرف في البحث أو فتح فئة
+            guard healthRev != model.revision else { return }
+            health = LibraryHealth.compute(model).score; healthRev = model.revision
+        }
         .searchable(text: $q, prompt: "ابحث عن قسم أو إعداد")
     }
     /// الفئات المفتوحة تُحفظ (أول مرة: «بياناتك» و«الإعدادات» مفتوحتان، وبقية الأقسام مطوية — أغلبها صار في مكانه الطبيعي).

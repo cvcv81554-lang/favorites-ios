@@ -14,35 +14,43 @@ struct SimilarView: View {
 
     struct SimItem: Identifiable { let id: String; let name: String; let image: String; let sub: String; let s: PairSimilarity; let route: Route }
 
-    func newItems(_ p: Performer, _ f: Features) -> [SimItem] {
-        let st = model.discover
-        let names = Set(model.performers.map { norm($0.name) })
+    struct Result { var new: [SimItem] = [], mine: [SimItem] = [] }
+    nonisolated static func newItems(_ f: Features, pool: [RecCand], hidden: Set<String>, candFeats: [String: Features], lib: [Performer]) -> [SimItem] {
+        let names = Set(lib.map { norm($0.name) })
         var seen = Set<String>()
         var cands: [(RecCand, Features)] = []
-        for c in st.pool + extra where c.adult && !st.hidden.contains(c.id) && !names.contains(norm(c.name)) && seen.insert(c.id).inserted {
-            if let cf = st.candFeats[c.id] ?? extraAttrs[c.id] { cands.append((c, cf)) }
+        for c in pool where c.adult && !hidden.contains(c.id) && !names.contains(norm(c.name)) && seen.insert(c.id).inserted {
+            if let cf = candFeats[c.id] { cands.append((c, cf)) }
         }
         return mostSimilar(to: f, among: cands, limit: 40).map { x in
             SimItem(id: x.0.id, name: x.0.name, image: x.0.image, sub: [x.0.age.map { "\($0) سنة" } ?? "", x.0.country].filter { !$0.isEmpty }.joined(separator: " · "), s: x.1, route: .candidate(x.0))
         }
     }
-    func mineItems(_ p: Performer, _ f: Features) -> [SimItem] {
+    nonisolated static func mineItems(_ id: String, _ f: Features, lib: [Performer], feats: [String: Features]) -> [SimItem] {
         var l: [(Performer, Features)] = []
-        for q in model.performers where q.id != p.id { if let qf = model.feats[q.id] { l.append((q, qf)) } }
+        for q in lib where q.id != id { if let qf = feats[q.id] { l.append((q, qf)) } }
         return mostSimilar(to: f, among: l, limit: 20).map { x in SimItem(id: x.0.id, name: x.0.name, image: x.0.cover, sub: x.0.country, s: x.1, route: .performer(x.0.id)) }
     }
 
     var body: some View {
         if let p = model.performer(id) {
             let f = model.feats[p.id] ?? [:]
-            let newOnes = newItems(p, f)
-            let mine = mineItems(p, f)
+            let st = model.discover, pid = p.id, lib = model.performers, feats = model.feats
+            let pool = st.pool + extra, hidden = st.hidden, cf = st.candFeats.merging(extraAttrs) { a, _ in a }
+            Computed(key: "\(model.tasteRevision)|\(pool.count)|\(hidden.count)|\(cf.count)") {
+                f.isEmpty ? Result() : Result(new: Self.newItems(f, pool: pool, hidden: hidden, candFeats: cf, lib: lib), mine: Self.mineItems(pid, f, lib: lib, feats: feats))
+            } content: { list(p, f, $0.new, $0.mine) }
+            .navigationTitle("أشبهها")
+        } else { EmptyStateView(icon: "person.slash", title: "غير موجودة", message: "") }
+    }
+    func list(_ p: Performer, _ f: Features, _ newOnes: [SimItem], _ mine: [SimItem]) -> some View {
             List {
                 Section {
                     HStack { Avatar(p: p, size: 54); VStack(alignment: .leading) { Text("يشبهن \(p.name)").font(Theme.font(17, .bold)); Text("من خصائصها الموثّقة (الشعر، العرق، العيون، الطول، العمر، القوام…) — تطابق 70٪ فأكثر").font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
                     if f.isEmpty { Text("لا بيانات وصفية لها بعد — افتح ملفها ← ⋯ ← «تحديث من المصدرين».").foregroundStyle(Theme.gold) }
                     if !p.stashIds.isEmpty {
                         Button { Task { await search(p) } } label: { loading ? AnyView(HStack { ProgressView(); Text(msg) }) : AnyView(Label("ابحث عن المزيد انطلاقًا منها", systemImage: "sparkle.magnifyingglass")) }.disabled(loading || f.isEmpty)
+                        if !loading && !msg.isEmpty { Text(msg).font(Theme.font(12)).foregroundStyle(Theme.rose) }
                     }
                 }
                 Section("جديدات يشبهنها (\(newOnes.count))") {
@@ -53,8 +61,6 @@ struct SimilarView: View {
                     ForEach(mine) { x in NavigationLink(value: x.route) { simRow(image: x.image, name: x.name, sub: x.sub, s: x.s) } }
                 }
             }
-            .navigationTitle("أشبهها")
-        }
     }
 
     func simRow(image: String, name: String, sub: String, s: PairSimilarity) -> some View {
@@ -85,6 +91,7 @@ struct SimilarView: View {
             try? model.store.setKV("cand_attrs", .object(cache))
             try? model.store.setKV("rec_pool", .array(st.pool.map(\.json)))
             st.candFeats.merge(extraAttrs) { a, _ in a }
+            msg = ""
         } catch { msg = error.localizedDescription }
     }
 }

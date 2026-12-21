@@ -96,6 +96,8 @@ enum FaceEngine {
             return (v, faces.count)
         } catch { return nil }
     }
+    /// نفسها خارج خيط الواجهة (كشف الوجه + النموذج يوقفان التمرير لو اشتغلا عليه).
+    static func embedAsync(_ data: Data) async -> ([Float], Int)? { await Task.detached(priority: .userInitiated) { embed(data) }.value }
     static func cos(_ a: [Float], _ b: [Float]) -> Double { a.count == b.count ? Double(zip(a, b).reduce(0) { $0 + $1.0 * $1.1 }) : 0 }
     /// بصمة الممثلة: أكبر مجموعة متشابهة من صورها (إجماع) — لا تفسدها صورة لشخص آخر.
     static func consensus(_ es: [[Float]]) -> [Float]? {
@@ -119,7 +121,7 @@ extension FaceEngine {
         var es: [String: [Float]] = [:]
         for ref in p.photos.prefix(count) {
             if Task.isCancelled { return [] }
-            if let d = await photoData(m, ref), let e = embed(d), e.1 == 1 { es[ref] = e.0 }
+            if let d = await photoData(m, ref), let e = await embedAsync(d), e.1 == 1 { es[ref] = e.0 }
             await Task.yield()
         }
         guard es.count >= 3, let c = consensus(Array(es.values)) else { return [] }
@@ -200,7 +202,7 @@ struct FaceAlbumView: View {
         var es: [String: [Float]] = [:]
         for (i, ref) in p.photos.enumerated() {
             progress = "تحليل الصور (\(i + 1)/\(p.photos.count))…"
-            if let d = await FaceEngine.photoData(model, ref), let e = FaceEngine.embed(d), e.1 == 1 { es[ref] = e.0 }
+            if let d = await FaceEngine.photoData(model, ref), let e = await FaceEngine.embedAsync(d), e.1 == 1 { es[ref] = e.0 }
         }
         let c = FaceEngine.consensus(Array(es.values))
         results = p.photos.map { ref in (ref, c.flatMap { cc in es[ref].map { e in FaceEngine.cos(e, cc) } }) }
@@ -249,7 +251,7 @@ struct FaceSearchView: View {
             if profiles[p.id] != nil { continue }
             progress = "بصمة \(p.name) (\(i + 1))…"
             var es: [[Float]] = []
-            for ref in p.photos.prefix(6) { if let d = await FaceEngine.photoData(model, ref), let e = FaceEngine.embed(d), e.1 == 1 { es.append(e.0) } }
+            for ref in p.photos.prefix(6) { if let d = await FaceEngine.photoData(model, ref), let e = await FaceEngine.embedAsync(d), e.1 == 1 { es.append(e.0) } }
             if let c = FaceEngine.consensus(es) { profiles[p.id] = c }
         }
         try? model.store.setKV("face_prof", .object(profiles.mapValues { .array($0.map { .double(Double($0)) }) }))
@@ -257,7 +259,7 @@ struct FaceSearchView: View {
     @MainActor func match(_ it: PhotosPickerItem?) async {
         guard let it, let d = try? await it.loadTransferable(type: Data.self) else { return }
         image = UIImage(data: d)
-        guard let e = FaceEngine.embed(d) else { msg = "لم يُعثر على وجه واضح"; results = []; return }
+        guard let e = await FaceEngine.embedAsync(d) else { msg = "لم يُعثر على وجه واضح"; results = []; return }
         msg = e.1 > 1 ? "في الصورة \(e.1) وجوه — استُخدم أكبرها" : ""
         results = profiles.compactMap { id, v in model.performer(id).flatMap { $0.isMinor ? nil : ($0, FaceEngine.cos(e.0, v)) } }.sorted { $0.1 > $1.1 }.prefix(10).map { $0 }
     }

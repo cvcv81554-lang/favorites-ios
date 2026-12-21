@@ -1,6 +1,34 @@
 import SwiftUI
 import FavCore
 
+/// يحسب قيمة ثقيلة (مرور على المكتبة أو الأعمال كلها) خارج خيط الواجهة ثم يعرضها.
+/// يعاد الحساب مع تغيّر [key] فقط، والنتيجة السابقة تبقى ظاهرة لين تجهز الجديدة.
+struct Computed<Key: Hashable, Value, Content: View>: View {
+    private struct Box: @unchecked Sendable { let v: Value }
+    let key: Key
+    let compute: @Sendable () -> Value
+    let content: (Value) -> Content
+    @State private var value: Value?
+    @State private var done: Key?
+
+    init(key: Key, compute: @escaping @Sendable () -> Value, @ViewBuilder content: @escaping (Value) -> Content) {
+        self.key = key; self.compute = compute; self.content = content
+    }
+
+    var body: some View {
+        Group {
+            if let value { content(value) } else { ProgressView().frame(maxWidth: .infinity).padding(40) }
+        }
+        .task(id: key) {
+            if done == key { return }
+            let work = compute
+            let box = await Task.detached(priority: .userInitiated) { Box(v: work()) }.value
+            if Task.isCancelled { return }
+            value = box.v; done = key
+        }
+    }
+}
+
 /// عنوان قسم مع زر «عرض الكل» اختياري.
 struct SectionHeader: View {
     let title: String; var trailing: String? = nil; var action: (() -> Void)? = nil
@@ -137,7 +165,7 @@ struct WorkRow: View {
             VStack(alignment: .trailing, spacing: 4) {
                 if g.stars > 0 { Stars(value: g.stars, size: 9) }
                 if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok) } else if g.q { Image(systemName: "bookmark.fill").foregroundStyle(Theme.gold) }
-                if let d = daysUntil(g.d), d >= 0, g.isUpcoming() { Text(countdownLabel(d)).font(Theme.font(11, .semibold)).foregroundStyle(Theme.copper).lineLimit(1) }
+                if g.isUpcoming(), let d = daysUntil(g.d), d >= 0 { Text(countdownLabel(d)).font(Theme.font(11, .semibold)).foregroundStyle(Theme.copper).lineLimit(1) }
             }
         }
         .padding(.vertical, 3)
@@ -145,9 +173,14 @@ struct WorkRow: View {
     }
 }
 
+/// منسّق واحد (إنشاؤه مكلف، ويُستدعى لكل صف في القوائم).
+private let isoDay: DateFormatter = {
+    let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+    return f
+}()
+
 func daysUntil(_ d: String) -> Int? {
-    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-    guard d.count == 10, let x = f.date(from: d) else { return nil }
+    guard d.count == 10, let x = isoDay.date(from: d) else { return nil }
     return Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()), to: x).day
 }
 

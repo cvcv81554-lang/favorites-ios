@@ -206,6 +206,8 @@ struct SocialSavedView: View {
     @State private var moving: SocialSavedItem?
     @State private var newFolder = ""
     @State private var askName = false
+    /// صاحب كل حساب من مكتبتك (منصة:حساب ⇒ الاسم) — كان يُبحث في المكتبة كلها لكل مقطع في كل رسم.
+    @State private var owners: [String: String] = [:]
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -252,7 +254,7 @@ struct SocialSavedView: View {
         }
         var byWho: [String: [SocialSavedItem]] = [:]
         for it in items where !used.contains(it.id) {
-            let owner = model.performers.first { p in socialHandles(p).contains { $0.0 == it.c.platform && $0.1.lowercased() == it.c.handle.lowercased() } }?.name ?? "@\(it.c.handle)"
+            let owner = owners["\(it.c.platform.rawValue):\(it.c.handle.lowercased())"] ?? "@\(it.c.handle)"
             byWho[owner, default: []].append(it)
         }
         for (k, v) in byWho.sorted(by: { $0.value.count > $1.value.count }) { out.append((k, v, false)) }
@@ -270,7 +272,11 @@ struct SocialSavedView: View {
             Button("إزالة من جهازي", role: .destructive) { Task { model.toast = await SocialSaved.toggle(it.c, model); load() } }
         }
     }
-    func load() { items = SocialSaved.all(model.store).map { SocialSavedItem(c: $0.0, file: $0.1) }; folders = SavedFolders.all(model) }
+    func load() {
+        var o: [String: String] = [:]
+        for p in model.performers { for (pl, h) in socialHandles(p) { let k = "\(pl.rawValue):\(h.lowercased())"; if o[k] == nil { o[k] = p.name } } }
+        owners = o
+        items = SocialSaved.all(model.store).map { SocialSavedItem(c: $0.0, file: $0.1) }; folders = SavedFolders.all(model) }
 }
 
 // MARK: فحص الخلفية: مقاطع مفضلاتك الجديدة (RedGIFs وBluesky — واجهات رسمية تعمل في الخلفية)
