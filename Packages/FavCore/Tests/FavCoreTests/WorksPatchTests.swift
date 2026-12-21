@@ -19,7 +19,7 @@ final class WorksPatchTests: XCTestCase {
         var ws = p.works; fn(&ws[i])
         return p.with(["works": .array(ws.map { .object($0) })], touch: false)
     }
-    private func check(_ x: [WorkGroup]?, _ y: [WorkGroup], line: UInt = #line) {
+    private func check(_ x: [FavCore.WorkGroup]?, _ y: [FavCore.WorkGroup], line: UInt = #line) {
         guard let x else { return XCTFail("nil", line: line) }
         XCTAssertEqual(x.map(\.key), y.map(\.key), line: line)
         for (a, b) in zip(x, y) {
