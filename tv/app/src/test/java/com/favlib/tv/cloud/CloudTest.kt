@@ -52,7 +52,7 @@ class CloudTest {
     }
     @Test fun visualSimilarityIsOnlyASuggestion() {
         val bits = 217654333143L
-        val s = suggest(f.copy(frames=listOf(bits)),listOf(w),mapOf("w" to bits)).single()
+        val s = suggest(f.copy(seconds=0,frames=listOf(bits)),listOf(w),mapOf("w" to bits)).single()
         assertTrue(s.score>30)
         assertFalse(s.proof)
     }
@@ -67,5 +67,50 @@ class CloudTest {
         val data=MegaClient.fileCipher(raw,0).doFinal(plain)
         assertArrayEquals(plain.copyOfRange(51,171),MegaClient.fileCipher(raw,48)
             .doFinal(data.copyOfRange(48,171)).drop(3).toByteArray())
+    }
+
+    private val bits=217654333143L
+    private val file=f.copy(checked=true,frames=listOf(bits,167788923L))
+    private val account=Account("user","","",listOf(file),1)
+    private val vault=Vault(p.id,"DemoStudio.com","Alias",listOf(account))
+    private val lib=LibrarySnapshot(performers=listOf(p),works=listOf(w))
+
+    @Test fun numberedFileUsesDurationAndSavedFrame() {
+        assertTrue(makeIndex(vault,lib).works.isEmpty())
+        assertEquals(file,makeIndex(vault,lib,mapOf(w.key to (bits xor 3L))).works[w.key]?.single())
+        assertNull(plan(vault,0).next)
+        assertNull(confident(suggest(file.copy(seconds=500),listOf(w),mapOf(w.key to bits))))
+    }
+    @Test fun nearTieAndUnlinkRequireReview() {
+        val covers=mapOf("w" to bits,"b" to (bits xor 1L))
+        assertNull(confident(suggest(file,listOf(w,w.copy(key="b")),covers)))
+        val v=vault.copy(accounts=listOf(account.copy(files=listOf(file.copy(manual="")))))
+        assertTrue(makeIndex(v,lib,covers).works.isEmpty())
+    }
+    @Test fun threeHintsInOrder() {
+        val i=index(f.copy(checked=true),works=(1..5).map { w.copy(key=it.toString(),du=1200+10*it) })
+        val best=i.review.getValue("a")
+        assertEquals(listOf("1","2","3"),best.map { it.work.key })
+        assertTrue(best.all { it.reason.isNotBlank() })
+        assertTrue(i.works.isEmpty())
+    }
+    @Test fun resumePastTwentyFiveIgnoringPhotos() {
+        val done=(1..30).map { f.copy(id="f"+it,checked=true) }
+        val v=vault.copy(accounts=listOf(account.copy(files=done+f.copy(photo=true)+f)),automatic=true)
+        val saved=kotlinx.serialization.json.Json.encodeToString(Vault.serializer(),v)
+        val step=plan(kotlinx.serialization.json.Json.decodeFromString(Vault.serializer(),saved),0)
+        assertEquals(31,step.total)
+        assertEquals(30,step.done)
+        assertEquals(f,step.next?.second)
+    }
+    @Test fun quotaBlocksOnlyOneAccountAndRetriesLater() {
+        val a=account.copy(files=listOf(f),quotaUntil=3000)
+        val b=a.copy(slot=5,quotaUntil=0,files=listOf(f.copy(id="b",retryAt=1000)))
+        val v=vault.copy(accounts=listOf(a,b))
+        assertTrue(plan(v,100).limited)
+        assertEquals(1000L,plan(v,100).retry)
+        assertNull(plan(v,100).next)
+        assertEquals(5,plan(v,1000).next?.first?.slot)
+        assertEquals(1,plan(v,3000).next?.first?.slot)
     }
 }

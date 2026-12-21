@@ -23,6 +23,7 @@ import javax.crypto.CipherInputStream
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+internal class TransferLimit(val seconds: Long) : IOException()
 internal object MegaClient {
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .connectTimeout(12,TimeUnit.SECONDS).readTimeout(22,TimeUnit.SECONDS).build()
@@ -94,7 +95,10 @@ internal object MegaClient {
         val now = System.currentTimeMillis()
         links[f.id]?.takeIf { it.first > now }?.let { return it.second }
         val obj = JSONObject().put("a","g").put("g",1).put("ssl",2).put("n",f.node)
-        val result = JSONArray(command(sid,obj)).getJSONObject(0)
+        val response = command(sid,obj).trim()
+        if (response in setOf("-17","[-17]")) throw TransferLimit(3600)
+        val result = JSONArray(response).getJSONObject(0)
+        if (result.optInt("e")==-17) throw TransferLimit(3600)
         require(result.getLong("s") == f.size)
         val url = result.getString("g").toHttpUrl()
         require(url.isHttps && url.port == 443 && (url.host.endsWith(".mega.co.nz") || url.host.endsWith(".mega.nz")))
@@ -110,6 +114,10 @@ internal object MegaClient {
         val cipher = fileCipher(Base64.getDecoder().decode(f.secret),aligned)
         val resp = http.newCall(Request.Builder().url(uri).build()).execute()
         try {
+            if (resp.code == 509) {
+                clear()
+                throw TransferLimit((resp.header("X-Mega-Time-Left")?.toLongOrNull() ?: 3600L).coerceIn(60L,604800L))
+            }
             if (resp.code != 200) { clear(); throw IOException("MEGA " + resp.code) }
             val stream = CipherInputStream(checkNotNull(resp.body).byteStream().buffered(65536),cipher)
             repeat((start-aligned).toInt()) { if (stream.read() < 0) throw IOException() }

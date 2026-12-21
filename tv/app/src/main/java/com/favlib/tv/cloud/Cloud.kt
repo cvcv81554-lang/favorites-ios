@@ -28,12 +28,14 @@ internal object Cloud {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val mutex = Mutex()
     @Volatile private var vault = Vault()
-    private val posters = hashMapOf<String,Long>()
+    private val missed = hashMapOf<String,Long>()
+    val playback = MutableStateFlow(false)
+    val progress = MutableStateFlow("")
+    val fraction = MutableStateFlow(0f)
     val state = MutableStateFlow(CloudIndex())
     val message = MutableStateFlow("")
     val busy = MutableStateFlow(false)
     private var unlocked = false
-    private var scan: Job? = null
     val scanning = MutableStateFlow(false)
     fun init(c: Context) {
         context = c.applicationContext
@@ -47,20 +49,37 @@ internal object Cloud {
             } catch (_: Exception) { message.value = "تعذّر فتح التخزين المشفّر" }
         }
         scope.launch {
+            while (isActive) {
+                delay(900)
+                if (!vault.automatic || busy.value) continue
+                try { advance() }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    progress.value = "تعذّر حفظ الفحص، بنحاول بعد شوي"
+                    delay(60_000)
+                }
+            }
+        }
+        scope.launch {
             delay(30_000)
             while (isActive) {
                 val stale = vault.accounts.filter { System.currentTimeMillis()-it.refreshed > 24*3600_000L }
                 for (a in stale) {
-                    if (!busy.value && vault.accounts.contains(a)) refresh(a.slot)?.join()
+                    if (!busy.value && !playback.value && vault.accounts.contains(a)) refresh(a.slot)?.join()
                 }
                 delay(6*3600_000L)
             }
         }
     }
 
-    fun settings() = vault.copy(accounts=emptyList())
+    fun settings() = vault.copy(accounts=emptyList(),prints=emptyMap())
     private fun rebuild() {
-        state.value = makeIndex(vault,Graph.library.snapshot.value,posters)
+        val snapshot = Graph.library.snapshot.value
+        val posters = if (vault.prints.isEmpty()) emptyMap() else snapshot.works.mapNotNull { w ->
+            vault.prints[w.p]?.let { w.key to it }
+        }.toMap()
+        state.value = makeIndex(vault,snapshot,posters)
+        scanning.value = vault.automatic
     }
     private fun persist(v: Vault) {
         check(unlocked && prefs.edit().putString("v1",Json.encodeToString(v)).commit())
@@ -75,12 +94,12 @@ internal object Cloud {
             catch (_: TimeoutCancellationException) { message.value = "انتهت مهلة الاتصال، جرّب مرة ثانية" }
             catch (_: CancellationException) { message.value = "وقفنا الفحص" }
             catch (_: Exception) { message.value = "تعذّر الربط أو التحديث، تأكد من الدخول ورمز التحقق والاتصال" }
-            finally { scanning.value=false; busy.value = false }
+            finally { busy.value = false }
         }
     }
     fun reset() = job {
         check(vault.accounts.isEmpty())
-        posters.clear()
+        missed.clear()
         persist(Vault())
         "فكّينا ربط الممثلة"
     }
@@ -121,7 +140,7 @@ internal object Cloud {
     }
     fun remove(slot: Int) = job {
         val a = vault.accounts.first { it.slot==slot }
-        persist(vault.copy(accounts=vault.accounts-a))
+        persist(vault.copy(accounts=vault.accounts-a, automatic=vault.automatic && vault.accounts.size>1))
         MegaClient.clear()
         if (MegaClient.logout(a.sid)) "فصلنا الحساب" else "حذفناه محليًا، أنهِ الجلسة من MEGA"
     }
@@ -134,28 +153,94 @@ internal object Cloud {
         update(id) { it.copy(manual=key) }
         if (key.isEmpty()) "فكّينا الربط" else "حفظنا اختيارك"
     }
-    fun stopScan() { scan?.cancel() }
-    fun inspect() {
-        scan = job {
-            scanning.value=true
-            val v = vault
-            val works = allowedWorks(v,Graph.library.snapshot.value)
-            for (w in works.filter { it.p.isNotBlank() && it.key !in posters }.take(50)) {
-                currentCoroutineContext().ensureActive()
-                runCatching { Probe.poster(context,w.p) }.getOrNull()?.let { posters[w.key]=it }
+    fun stopScan() = job {
+        persist(vault.copy(automatic=false))
+        progress.value=""
+        "وقفنا الفحص وحفظنا تقدّمك"
+    }
+    fun inspect() = job {
+        require(vault.accounts.isNotEmpty())
+        progress.value = "أراجع الملفات اللي فحصناها"
+        persist(vault.copy(automatic=true))
+        ""
+    }
+
+    private fun paused() = playback.value || !com.favlib.tv.diag.DiagMonitor.foreground
+
+    // A single consumer. Network and media reads never hold the vault lock. Check the snapshot
+    // again before committing so an unlink or a manual correction always wins the race.
+    private var catalog: LibrarySnapshot? = null
+    private var config = ""
+    private var covers = emptyList<String>()
+    private var wakeAt = 0L
+    private var previous: Vault? = null
+    private suspend fun advance() {
+        val v = vault
+        val now = System.currentTimeMillis()
+        val lib = Graph.library.snapshot.value
+        if (paused()) {
+            progress.value="الفحص موقف مؤقتًا، بنكمّل بعد المشاهدة"
+            previous=null
+            return
+        }
+        if (lib.performers.isEmpty() || state.value.person!=v.person) {
+            progress.value="ننتظر بيانات المكتبة"
+            return
+        }
+        if (previous===v && catalog===lib && now<wakeAt) return
+        val key = v.person + "|" + v.studio + "|" + v.accounts.any { it.slot==5 }
+        if (catalog!==lib || key!=config) {
+            val mixed = v.accounts.any { it.slot==5 }
+            covers = allowedWorks(v,lib).filter { mixed || sameStudio(it.s,v.studio) }
+                .map { it.p }.filter { it.isNotBlank() }.distinct()
+            catalog=lib
+            config=key
+        }
+        val todo = plan(v,now)
+        fraction.value = todo.done.toFloat()/todo.total.coerceAtLeast(1)
+        val left = todo.total-todo.done
+        val line = "فحصنا "+todo.done+" من "+todo.total+" · باقي "+left
+        val missing = covers.filter { it !in v.prints && missed.getOrDefault(it,0L)<=now }
+        if (missing.isNotEmpty()) {
+            progress.value = line+" · أقارن الأغلفة، باقي "+missing.size
+            val prints = v.prints.toMutableMap()
+            for (ref in missing.take(8)) {
+                if (paused() || vault!==v) break
+                val hash = runCatching { Probe.poster(context,ref) }.getOrNull()
+                if (hash==null) missed[ref]=now+6*3600_000L else prints[ref]=hash
             }
-            val remaining = v.accounts.flatMap { a -> a.files.filter { !it.photo && !it.checked }.map { a to it } }
-            val files = remaining.shuffled().take(25)
-            var count = 0
-            var successful = 0
-            for ((a,f) in files) {
-                currentCoroutineContext().ensureActive()
-                message.value = "أفحص ملف "+(++count)+" من "+files.size
-                val checked = runCatching { Probe(a.sid,f).inspect() }.getOrNull() ?: continue
-                if (checked.checked) { update(f.id) { checked }; successful++ }
+            mutex.withLock {
+                if (vault===v && prints.size!=v.prints.size) persist(v.copy(prints=prints))
             }
-            rebuild()
-            "فحصنا $successful من $count · راجع اللي ما تطابق"
+            return
+        }
+        val next = todo.next
+        if (next==null) {
+            progress.value = when {
+                left==0 -> "تم الفحص · "+todo.done+" فيديو · نتابع الجديد تلقائيًا"
+                todo.limited -> line+" · ننتظر تجدد حصة MEGA"
+                else -> line+" · بنعيد محاولة الملفات المتعثرة تلقائيًا"
+            }
+            previous=v
+            wakeAt=minOf(now+60_000L,todo.retry)
+            return
+        }
+        val (account,file) = next
+        progress.value = line+" · حساب "+account.slot
+        val probe = Probe(account.sid,file,::paused)
+        val result = runCatching { probe.inspect() }.getOrNull()
+        if (paused() && result?.checked!=true && probe.quotaSeconds==0L) return
+        mutex.withLock {
+            if (vault!==v) return@withLock
+            val time = System.currentTimeMillis()
+            val updated = when {
+                result?.checked==true -> result.copy(retryAt=0)
+                probe.quotaSeconds>0 -> file
+                else -> file.copy(retryAt=time+30*60_000L)
+            }
+            val changed = account.copy(files=account.files.map { if (it.id==file.id) updated else it },
+                quotaUntil=if (probe.quotaSeconds>0) time+probe.quotaSeconds*1000 else 0)
+            persist(v.copy(accounts=v.accounts.map { if (it.slot==account.slot) changed else it }))
         }
     }
     suspend fun preview(file: CloudFile, date: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
