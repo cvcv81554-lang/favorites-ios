@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -242,8 +243,16 @@ object PendingPlay {
     }
 }
 
-/** Survives recomposition and config changes; a new process (app start) locks again. */
-private object Session { var unlocked = false }
+/**
+ * Survives recomposition and config changes. Locks again on a new process, when the user leaves the app with Back, and
+ * after [LOCK_AFTER_MS] in the background (a short trip to a system screen — VPN or install permission — doesn't lock).
+ */
+internal object Session {
+    const val LOCK_AFTER_MS = 60_000L
+    var unlocked = false
+    var leftAt = 0L
+    fun mustLock(leftAt: Long, now: Long): Boolean = leftAt > 0L && now - leftAt >= LOCK_AFTER_MS
+}
 
 @Composable
 fun FavTvApp() {
@@ -253,6 +262,25 @@ fun FavTvApp() {
 
     // Photo revision from the data layer: images waiting for a synced file re-resolve when it changes.
     val photoRevision by Graph.photos.revision.collectAsState()
+
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    Session.leftAt = SystemClock.elapsedRealtime()
+                    if ((owner as? android.app.Activity)?.isFinishing == true) Session.unlocked = false
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    if (pin.isSet() && Session.mustLock(Session.leftAt, SystemClock.elapsedRealtime())) { Session.unlocked = false; unlocked = false }
+                    Session.leftAt = 0L
+                }
+                else -> {}
+            }
+        }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
 
     // While the PIN lock is up /v1/play answers "locked" (the phone asks to unlock first).
     LaunchedEffect(unlocked) { RemoteBus.locked.value = !unlocked }
