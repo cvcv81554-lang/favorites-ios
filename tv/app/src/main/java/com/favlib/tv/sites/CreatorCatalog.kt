@@ -126,7 +126,7 @@ internal object CreatorCatalog {
     internal fun profile(html: String, name: String): String? {
         val wanted = PerformerMatcher.tokens(name)
         if (wanted.size < 2) return null
-        return anchor.findAll(html).mapNotNull { m ->
+        return anchor.scan(html).mapNotNull { m ->
             val raw = href.find(m.groupValues[1])?.groupValues?.get(1) ?: return@mapNotNull null
             val link = official("https://www.adultempire.com/".toHttpUrlOrNull()?.resolve(raw)?.toString().orEmpty())
             if (link?.first != "AdultEmpire" || !link.second.contains("/performer/")) return@mapNotNull null
