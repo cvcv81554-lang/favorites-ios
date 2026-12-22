@@ -300,7 +300,7 @@ object SiteFeed {
     /** Proven and whole first, then by picture: 1080 and up, 720 or not known, less. */
     internal fun grade(h: SiteHit): Int {
         val q = SourceChoice.quality(h)
-        return (if (h.sure) 100 else 0) + (if (h.durSec >= HitRules.FULL_SEC) 40 else if (h.durSec >= 300) 20 else 0) + (if (q >= 1080) 9 else if (q >= 720) 6 else if (q == 0) (if ((SourceChoice.stats.value[h.site.id]?.height ?: 0) in 1..719) 3 else 5) else 0)
+        return (if (h.sure) 100 else 0) + (if (h.durSec >= HitRules.FULL_SEC && !HitRules.mix(h.title)) 40 else if (h.durSec >= 300) 20 else 0) + (if (q >= 1080) 9 else if (q >= 720) 6 else if (q == 0) (if ((SourceChoice.stats.value[h.site.id]?.height ?: 0) in 1..719) 3 else 5) else 0)
     }
 
     /** Her own matcher: her name and usable aliases (one-word aliases only when forced with «=»). */

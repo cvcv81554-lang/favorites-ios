@@ -641,7 +641,7 @@ private class BrowseData(
         if (h.page in marks.hidden || "$pid|${h.page}" in marks.notHer) return null
         if (siteMatcher.matchSite(h.title, h.names + h.weak).any { it in minors }) return null
         val w = h.work?.let { worksByKey[it] }
-        val whole = HitRules.full(h.durSec, (w?.minutes ?: 0) * 60)
+        val whole = HitRules.full(h.durSec, (w?.minutes ?: 0) * 60) && (w != null || !HitRules.mix(h.title))
         val link = w?.takeIf { whole }
         return BrowseEntry(
             id = "site:" + h.page, title = link?.t ?: h.title, date = link?.date.orEmpty(), durSec = h.durSec,

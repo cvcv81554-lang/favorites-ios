@@ -61,6 +61,9 @@ class HitRulesTest {
         assertEquals(2, n(hit("Golden Hour part 1", 1800), hit("Golden Hour part 2", 1801)))
         assertEquals(2, n(hit("Golden Hour Sunset", 1800), hit("Golden Hour Sunset", 400, "xozilla")))
         assertEquals(2, n(hit("Rainy morning coffee", 1800), hit("Evening pool party", 1801)))
+        assertEquals(2, n(hit("BRAZZERS firefighter pole slide", 930), hit("BRAZZERS housewives plan party", 930, "xozilla")))
+        assertEquals(1, n(hit("Garden visit with guest", 2394), hit("Guest", 2394, "xozilla")))
+        assertTrue(HitRules.mix("Best of 2025 compilation")); assertFalse(HitRules.mix("Golden Hour"))
         assertEquals(2, n(hit("Golden Hour Sunset", 0), hit("Golden Hour Sunset", 0, "xozilla")))
     }
 

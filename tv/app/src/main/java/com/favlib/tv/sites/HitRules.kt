@@ -86,7 +86,7 @@ object HitRules {
             if (l.isNotEmpty() && l.size <= 12) return l
         }
         val h1 = html.indexOf("<h1", ignoreCase = true).let { if (it < 0) 0 else it }
-        val end = RELATED.find(html, (h1 + 200).coerceAtMost(html.length))?.range?.first ?: html.length
+        val end = RELATED.find(html, h1)?.range?.first ?: html.length
         val region = html.substring(h1, end.coerceAtMost(h1 + 60_000).coerceAtLeast(h1))
         val out = LinkedHashSet<String>()
         for (m in CAST_LINK.scan(region)) {
@@ -113,6 +113,11 @@ object HitRules {
     // ── complete or a clip ──────────────────────────────────────────────────────
 
     const val FULL_SEC = 15 * 60
+
+    private val MIX = Regex("""(?i)\b(?:compilations?|compil\w*|cumpilation|[chp]mv|best of|top \d+|highlights?|montage|se(?:l)+ection|mega ?mix|trailers?|teasers?|previews?|promo)\b""")
+
+    /** Pieces of many videos, or a trailer: never counted as a whole work whatever its length. */
+    fun mix(title: String) = MIX.containsMatchIn(title)
 
     /** A whole work: three quarters of the library work it is, else 15 minutes and more. Unknown length = not known to be. */
     fun full(sec: Int, workSec: Int): Boolean = when {
@@ -145,20 +150,22 @@ object HitRules {
         if (a.numbers != b.numbers) return false   // part 1 / part 2
         val shared = a.words.count { it in b.words }
         val least = minOf(a.words.size, b.words.size)
+        // trailers and studio promos are often cut to a round length: the same length says little there
+        val round = x.durSec % 60 == 0 || x.durSec % 60 == 30 || long < 1000
         return when {
-            d <= 2 -> shared >= 1 || (least == 0 && long >= 900)
-            d <= maxOf(3, long / 100) -> shared >= 2 && shared * 2 >= least
+            d <= 1 -> if (least == 0) !round else shared >= 1 && shared * (if (round) 2 else 4) >= least
+            d <= maxOf(3, long / 100) -> least >= 1 && (shared >= 2 || shared == least) && shared * 2 >= least
             d <= long / 16 -> shared >= 3 && shared * 10 >= least * 8
             else -> false
         }
     }
 
-    /** Words most titles of the list have (her own name): they say nothing about which video it is. */
+    /** Words many titles of the list have (her name, studios, the usual words): they say nothing about which video it is. */
     internal fun noise(hits: List<SiteHit>): Set<String> {
         if (hits.size < 6) return emptySet()
         val n = HashMap<String, Int>()
         for (h in hits) for (w in Match.words(h.title).toSet()) n[w] = (n[w] ?: 0) + 1
-        return n.filterValues { it * 5 >= hits.size * 2 }.keys
+        return n.filterValues { it >= 4 && it * 14 >= hits.size }.keys
     }
 
     /** The list as groups of the same video, in the order the first of each came. */

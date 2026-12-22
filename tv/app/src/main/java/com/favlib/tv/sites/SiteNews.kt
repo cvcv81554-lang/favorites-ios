@@ -38,7 +38,7 @@ object SiteNews {
     /** One look at one performer's results: her first look only fills the row (nothing can be called new yet). */
     internal fun step(s: State, pid: String, hits: List<SiteHit>, now: Long): State {
         val old = s.known[pid].orEmpty()
-        val good = hits.filter { it.sure && it.durSec >= HitRules.FULL_SEC && SourceChoice.quality(it).let { q -> q == 0 || q >= 720 } }
+        val good = hits.filter { it.sure && it.durSec >= HitRules.FULL_SEC && !HitRules.mix(it.title) && SourceChoice.quality(it).let { q -> q == 0 || q >= 720 } }
         val first = pid !in s.known
         val add = (if (first) good.take(2) else good.filter { h -> (listOf(h) + h.others).none { it.page.hashCode() in old } }.take(4))
             .map { Item(it.keep(listOf(pid)).copy(at = now), !first) }

@@ -171,7 +171,7 @@ object Sites {
     /** The sites that come with the app. */
     internal val builtin: List<SiteDef> = listOf(
         SiteDef("eporner", "Eporner", SiteKind.EPORNER_API,
-            "https://www.eporner.com/api/v2/video/search/?query={q}&per_page=40&page={p}&thumbsize=big&order=most-popular&gay=0&lq=1&format=json",
+            "https://www.eporner.com/api/v2/video/search/?query={q}&per_page=40&page={p}&thumbsize=big&order=most-popular&gay=0&lq=0&format=json",
             official = true, browse = "https://www.eporner.com/search/{qd}/", media = SiteMediaKind.EPORNER,
             domains = listOf("eporner.com")),
         SiteDef("pornhub", "Pornhub", SiteKind.PORNHUB_API,
