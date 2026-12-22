@@ -90,8 +90,10 @@ final class FavoritesUITests: XCTestCase {
                     app.scrollViews["performer.screen"].swipeUp(); sleep(1); shot("04-performer-middle")
                     app.scrollViews["performer.screen"].swipeUp(); app.scrollViews["performer.screen"].swipeUp(); sleep(1); shot("05-performer-works")
                     let page = app.scrollViews["performer.screen"]
-                    for _ in 0..<5 { page.swipeDown(velocity: .fast) }
-                    page.swipeUp(velocity: .slow); sleep(1); shot("05a-performer-facts")
+                    // نوقف أول ما تبان التبويبات: السحب لتحت من أول الصفحة يغلقها (حركة iOS مع انتقال التكبير)
+                    let firstTab = app.buttons["performer.tab.1"]
+                    for _ in 0..<6 where page.exists && !(firstTab.exists && firstTab.frame.minY > 120 && firstTab.isHittable) { page.swipeDown(velocity: .slow) }
+                    sleep(1); shot("05a-performer-facts")
                     for (i, n) in [(1, "works"), (3, "photos"), (2, "career"), (4, "accounts")] {
                         let tab = app.buttons["performer.tab.\(i)"]
                         if tab.exists && tab.frame.minY > 120 && tab.isHittable { tab.tap(); sleep(1); shot("05-tab-\(n)") } else { note("performer tab \(i) not reachable") }

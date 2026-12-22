@@ -701,7 +701,7 @@ struct EveningView: View {
     }
     func list(_ picks: [WorkPick]) -> some View {
         ThemedList {
-            Section("المزاج") { Picker("المزاج", selection: $mood) { ForEach(EveningMood.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.inline).labelsHidden() }
+            Section("المزاج") { Picker("المزاج", selection: $mood) { ForEach(EveningMood.allCases, id: \.self) { m in Label(m.rawValue, systemImage: m.icon).tag(m) } }.pickerStyle(.inline).labelsHidden() }
             Section("الوقت") { Picker("", selection: $minutes) { Text("أي مدة").tag(0); Text("20 د").tag(20); Text("40 د").tag(40); Text("ساعة").tag(60) }.pickerStyle(.segmented) }
             Section("أفضل 3 لليلة") {
                 if picks.isEmpty { Text("لا أعمال مناسبة — جرّب مزاجًا أو مدة أخرى.").foregroundStyle(Theme.muted) }

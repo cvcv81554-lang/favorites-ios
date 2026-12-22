@@ -133,3 +133,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - `SectionMap` (FavCore) gives every catalogue section one home; «أقسام» sheets in المكتبة/الأعمال/اكتشف; tools added to the catalogue; More without duplicate rows. Ids, routes, pins and search unchanged.
 - Home: hero ~42%, «يومك», first shelf; lazy shelves (smoothness not proven on a device). UI tour opens all sections; CI uitest limits raised.
 - Next: batch two = LibraryView, PerformerView, ContentViews, WorksView, DiscoverView, NewsView.
+
+## 2026-12-22 — Claude: iPhone redesign batch two (docs/DESIGN.md WP4–5)
+- Performer page: one facts card, then works, photos, rating, accounts, bio; title appears in the bar after the cover passes. Works: list right after the filters, stats behind the count row. Discover: candidates first, taste as one row (weights moved to «ملف ذوقك»), diagnostics at the end. Library/News/other rows on the wine surface. `RatingStatsView` computes off main.
+- «سهرة» moods use SF Symbols instead of emoji. UI tour stops scrolling before iOS's zoom swipe-to-dismiss closes the page.
+- Open: Home scrolling is busy in the simulator (727 ms/s while auto-scrolling, 15 idle); cause not confirmed (the CI sample had an empty call graph). Needs the owner's on-device log.

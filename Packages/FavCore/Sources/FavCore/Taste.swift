@@ -235,7 +235,19 @@ public func recommendWorks(_ all: [WorkGroup], _ t: WorkTaste, limit: Int = 60, 
     return Array(out.sorted { $0.score > $1.score }.prefix(limit))
 }
 
-public enum EveningMood: String, CaseIterable, Sendable { case taste = "✨ حسب ذوقي", favs = "♥ مفضلاتي", fresh = "🆕 الأحدث", newFace = "👀 ممثلة جديدة عليّ", random = "🎲 مفاجأة" }
+public enum EveningMood: String, CaseIterable, Sendable {
+    case taste = "حسب ذوقي", favs = "مفضلاتي", fresh = "الأحدث", newFace = "ممثلة جديدة عليّ", random = "مفاجأة"
+    /// رمز SF للقائمة.
+    public var icon: String {
+        switch self {
+        case .taste: return "sparkles"
+        case .favs: return "heart"
+        case .fresh: return "calendar.badge.plus"
+        case .newFace: return "person.badge.plus"
+        case .random: return "dice"
+        }
+    }
+}
 
 /// «سهرة»: ثلاثة أعمال لم تشاهدها حسب المزاج والمدة، من ممثلات مختلفات؛ [seed] يغيّر الاختيار.
 public func eveningPicks(_ all: [WorkGroup], _ t: WorkTaste, mood: EveningMood = .taste, maxMinutes: Int = 0, seed: UInt64 = 0, n: Int = 3, now: Date = Date()) -> [WorkPick] {
