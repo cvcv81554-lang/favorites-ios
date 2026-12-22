@@ -141,7 +141,7 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 
 ## 2026-12-22 — Claude: iPhone site-search crash + TV watch batch (rows, file fingerprint, credited names)
 - iPhone (owner asked for this fix; the watch section stays frozen otherwise): `SitesNet.getFinal` called `HTTPCookieStorage.setCookie` from several tasks at once and CFNetwork trapped (owner's MetricKit report, offsets symbolicated on build 239). Age cookies are now written once while the session is created.
-- TV home rows (`HomeRows`): «سهرة الليلة» (3–5 works, other performers each, ~2.5 h, changes daily), «ارجع لها» (liked, not watched for 45 days), «نسيتها» (left half way, or favourites not watched for 60 days). `Works.why` = «ليش طلع لك», shown as the header's third line.
+- TV watch shelves (`HomeRows`; note `WatchHomeScreen` is no longer routed): «سهرة الليلة» (3–5 works, other performers each, ~2.5 h, changes daily), «ارجع لها» (liked, not watched for 45 days), «نسيتها» (left half way, or favourites not watched for 60 days). They are the shelves on top of the «لك» grid (`WatchBrowseScreen`, no filter set); `why` («ليش طلع لك») is on the shelf cards and at the top of every «لك» card menu.
 - TV cloud: OSHASH from the first/last 64 KB, compared ON THE TV with fingerprints read from StashDB for the linked performer's scenes. File hashes are never sent. A manual choice still wins; a hash filed under two works links nothing.
 - TV sites: `SceneCredits` reads the name used in one StashDB scene and searches/scores with it first (needs the StashDB key; works from other sources keep the old behaviour).
 - Not tested on the TCL, with real accounts or live sites yet.

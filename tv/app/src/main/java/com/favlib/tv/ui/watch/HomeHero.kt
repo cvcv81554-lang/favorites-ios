@@ -35,7 +35,7 @@ import kotlinx.coroutines.delay
 
 /** What the header shows for a focused card. */
 @Immutable
-data class Hero(val key: String, val title: String, val meta: String, val image: String, val why: String = "") {
+data class Hero(val key: String, val title: String, val meta: String, val image: String) {
     companion object {
         fun of(item: WatchItem) = Hero(
             "i:" + item.key,
@@ -44,12 +44,11 @@ data class Hero(val key: String, val title: String, val meta: String, val image:
             httpsRef(item.poster),
         )
 
-        fun of(w: Work, why: String = "") = Hero(
-            "w:" + w.key + "|" + why,
+        fun of(w: Work) = Hero(
+            "w:" + w.key,
             w.t.ifEmpty { "بدون عنوان" },
             Fmt.meta(isolate(workNames(w)), w.s, Fmt.workDate(w)),
             w.p,
-            why,
         )
 
         /** A pair card: both names, how many works together, the newest work's poster. */
@@ -111,16 +110,13 @@ fun HeroBackdrop(state: HeroState, modifier: Modifier = Modifier) {
 /** Title and performers of the shown card; fixed height so nothing below moves. */
 @Composable
 fun HeroInfo(state: HeroState, modifier: Modifier = Modifier) {
-    Box(modifier.height(86.dp)) {
+    Box(modifier.height(62.dp)) {
         Crossfade(targetState = state.shown, animationSpec = tween(300), label = "heroText") { h ->
             if (h != null) {
                 Column {
                     Text(h.title, style = MaterialTheme.typography.headlineSmall, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (h.meta.isNotEmpty()) {
                         Text(h.meta, style = MaterialTheme.typography.bodyLarge, color = Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (h.why.isNotEmpty()) {
-                        Text("ليش طلع لك: " + h.why, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

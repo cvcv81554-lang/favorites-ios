@@ -126,12 +126,11 @@ fun WideWorkCard(
     busy: Boolean = false,
     width: Dp = WIDE,
     focusRequester: FocusRequester? = null,
-    why: String = "",
 ) {
     val hero = LocalHero.current
     val withFocus = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
     WorkCard(
-        w, onClick, if (hero != null) withFocus.onFocusChanged { if (it.isFocused) hero.show(Hero.of(w, why)) } else withFocus,
+        w, onClick, if (hero != null) withFocus.onFocusChanged { if (it.isFocused) hero.show(Hero.of(w)) } else withFocus,
         width = width, busy = if (busy) "أدوّر على رابط…" else null,
     )
 }
@@ -147,7 +146,6 @@ fun WorksRow(
     rowKey: String,
     first: FocusRequester? = null,
     minItems: Int = 3,
-    why: Map<String, String> = emptyMap(),
 ) {
     if (works.size < minItems) return
     Column {
@@ -163,7 +161,6 @@ fun WorksRow(
                     modifier = Modifier.focusKey(mem, "$rowKey|${w.key}"),
                     busy = opener.opening == w.key,
                     focusRequester = if (i == 0) first else null,
-                    why = why[w.key].orEmpty(),
                 )
             }
         }

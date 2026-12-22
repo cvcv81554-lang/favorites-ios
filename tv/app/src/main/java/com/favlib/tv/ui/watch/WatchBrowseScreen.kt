@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -112,6 +114,7 @@ import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.MediaCard
 import com.favlib.tv.ui.components.ScrollCues
+import com.favlib.tv.ui.components.SectionHeader
 import com.favlib.tv.ui.components.StatusBadge
 import com.favlib.tv.ui.components.TimeBadge
 import com.favlib.tv.ui.components.focusKey
@@ -268,6 +271,14 @@ fun WatchBrowseScreen(nav: AppNav) {
         }
         value = TabEntries(tab, l)
     }
+    // «لك» opens with the shelves (tonight, forgotten, again); any filter shows the plain grid
+    val allShelves by produceState(initialValue = BrowseFetch.shelves, data, plan) {
+        val source = data?.takeIf { it.lib === lib } ?: return@produceState
+        if (plan.isEmpty()) return@produceState
+        value = withContext(Dispatchers.Default) { source.shelves(plan) }
+        BrowseFetch.shelves = value
+    }
+    val shelves = if (tab == BrowseTab.ForYou && f == Browse.defaultFilter(tab)) allShelves else emptyList()
     // Back from a work page / the player: the last list of this tab + filters is on screen from the first frame,
     // so the grid keeps its scroll position and focus lands on the card you left
     val shownKey = tab.id + "|" + f + "|" + enabled + "|" + full + "|" + sourceOrder
@@ -437,7 +448,13 @@ fun WatchBrowseScreen(nav: AppNav) {
                 horizontalArrangement = Arrangement.spacedBy(Space.l),
                 verticalArrangement = Arrangement.spacedBy(Space.l),
             ) {
-                items(shown, key = { it.id }) { e ->
+                for (s in shelves) item(key = "shelf:" + s.id, span = { GridItemSpan(maxLineSpan) }, contentType = "shelf") {
+                    ShelfRow(s, sp, mem)
+                }
+                if (shelves.isNotEmpty()) item(key = "shelf:rest", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
+                    SectionHeader("كل المقترح لك", pad = 0.dp)
+                }
+                items(shown, key = { it.id }, contentType = { "card" }) { e ->
                     BrowseCard(
                         e,
                         onClick = { sp.play(e) },
@@ -569,6 +586,11 @@ private class BrowseData(
 
     private fun ranked(l: List<BrowseEntry>): List<BrowseEntry> = l.mapIndexed { i, e -> e.copy(match = maxOf(e.match, 1.0 - i.toDouble() / maxOf(1, l.size))) }
 
+    fun shelves(plan: List<HomeRowSpec>): List<Shelf> = HomeRows.SHELVES.mapNotNull { id ->
+        val r = plan.firstOrNull { it.id == id } as? HomeRowSpec.Works ?: return@mapNotNull null
+        Shelf(id, r.title, r.sub, r.works.map { w -> work(w).copy(why = r.why[w.key].orEmpty()) })
+    }
+
     private fun okItem(x: WatchItem) = x.performerIds.none { it in minors }
 
     fun entries(
@@ -581,14 +603,20 @@ private class BrowseData(
     ): List<BrowseEntry> {
         val out: List<BrowseEntry> = when (tab) {
             BrowseTab.ForYou -> {
-                val fromPlan = plan.flatMap { r ->
+                val why = HashMap<String, String>()
+                for (r in plan) when (r) {
+                    is HomeRowSpec.Works -> for (w in r.works) why.putIfAbsent(w.key, r.why[w.key]?.ifBlank { null } ?: r.title)
+                    is HomeRowSpec.Duos -> for (d in r.duos) for (w in d.works) why.putIfAbsent(w.key, "من ثنائياتك المفضلة")
+                    else -> Unit
+                }
+                val fromPlan = plan.filter { it.id !in HomeRows.SHELVES }.flatMap { r ->
                     when (r) {
                         is HomeRowSpec.Works -> r.works
                         is HomeRowSpec.Duos -> r.duos.take(3).flatMap { it.works.take(4) }
                         else -> emptyList()
                     }
-                }.distinctBy { it.key }.map { work(it) }
-                val fresh = feed.asSequence().filter { okItem(it) }.map { item(it) }.filter { !it.seen }.take(80).toList()
+                }.distinctBy { it.key }.map { work(it).copy(why = why[it.key].orEmpty()) }
+                val fresh = feed.asSequence().filter { okItem(it) }.map { item(it).copy(why = "جديد في إضافاتك") }.filter { !it.seen }.take(80).toList()
                 Browse.merge(listOf(ranked(fromPlan), fresh.map { it.copy(match = it.match * 0.5) }))
             }
             BrowseTab.Continue -> ranked(continueList(history).map { item(it.item) }.filter { it.performerIds.none { p -> p in minors } })
@@ -730,8 +758,36 @@ private fun LazyListScope.tabPicker(
 
 // ── card ────────────────────────────────────────────────────────────────────────────────────────────
 
+/** One shelf above the «لك» grid. */
+internal class Shelf(val id: String, val title: String, val sub: String, val entries: List<BrowseEntry>)
+
+/** Title and a sideways row of cards as wide as the grid's; each card says why it is here. */
 @Composable
-internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit, busy: Boolean, modifier: Modifier = Modifier) {
+private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.FocusMemory) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cell = (maxWidth - Space.l * 3) / 4
+        Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
+            SectionHeader(s.title, subtitle = s.sub, pad = 0.dp)
+            LazyRow(
+                state = rememberSaveable(s.id, saver = LazyListState.Saver) { LazyListState() },
+                horizontalArrangement = Arrangement.spacedBy(Space.l),
+            ) {
+                items(s.entries, key = { it.id }) { e ->
+                    BrowseCard(
+                        e, onClick = { sp.play(e) }, onMenu = { sp.menu = e }, busy = sp.busy == e.id,
+                        modifier = Modifier.focusKey(mem, "s:" + s.id + ":" + e.id), width = cell, showWhy = true,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BrowseCard(
+    e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit, busy: Boolean, modifier: Modifier = Modifier,
+    width: androidx.compose.ui.unit.Dp? = null, showWhy: Boolean = false,
+) {
     // «site · names» for site results, «names · date» otherwise
     val meta = remember(e.id, e.performerIds, e.page, e.quality, e.siteName, e.siteHit) {
         // every library performer in it (site results: all of his performers the video names), the first three by name
@@ -749,7 +805,7 @@ internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit,
         modifier = modifier.onPreviewKeyEvent { ev ->
             if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) { onMenu(); true } else false
         },
-        decode = 220.dp, onLongClick = onMenu, seen = e.seen, progress = e.progress.toFloat(),
+        width = width, extra = if (showWhy) e.why else null, decode = 220.dp, onLongClick = onMenu, seen = e.seen, progress = e.progress.toFloat(),
         busy = if (busy) "أدوّر على أفضل مصدر…" else null,
     ) {
         // one status: his own file, then ready (green bolt), then the quality
@@ -1129,6 +1185,8 @@ private object BrowseFetch {
         }
     }
 
+    /** The «لك» shelves as last shown, so Back finds the card you left in the first frame. */
+    var shelves: List<Shelf> = emptyList()
     private var shownKey = ""
     private var shownList: List<BrowseEntry> = emptyList()
 

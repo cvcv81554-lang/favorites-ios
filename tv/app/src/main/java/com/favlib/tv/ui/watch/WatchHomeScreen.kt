@@ -78,7 +78,7 @@ private object HomeVisits { var n = 0 }
  * «المشاهدة» home: one header line («ابحث», categories, «حدّث») over the focused card's blurred poster with its
  * title and performers; below it continue watching, my list, then rows ordered by relevance
  * (new for your performers, because you watched…, suggestions, add-on news, performer / studio / duo rows,
- * top rated). At most ~17 rows; rows with fewer than 3 items are skipped. Planned off the main thread and cached.
+ * top rated). At most ~14 rows; rows with fewer than 3 items are skipped. Planned off the main thread and cached.
  */
 @Composable
 fun WatchHomeScreen(nav: AppNav) {
@@ -211,7 +211,7 @@ fun WatchHomeScreen(nav: AppNav) {
                                 }
                             }
                             is HomeRowSpec.Works -> item(key = spec.id) {
-                                WorksRow(spec.title, spec.sub.takeIf { spec.id == "tonight" }, spec.works, opener, mem, spec.id, first = firstOf(spec.id), why = spec.why)
+                                WorksRow(spec.title, null, spec.works, opener, mem, spec.id, first = firstOf(spec.id))
                             }
                             is HomeRowSpec.PerformerRow -> {
                                 item(key = spec.id) { PerformerWatchRow(spec.performerId, nav, mem) }
@@ -261,7 +261,7 @@ private fun seedHero(
                 "feed" -> fresh.takeIf { it.size >= 3 }?.firstOrNull()?.let { Hero.of(it) }
                 else -> null
             }
-            is HomeRowSpec.Works -> r.works.firstOrNull()?.let { Hero.of(it, r.why[it.key].orEmpty()) }
+            is HomeRowSpec.Works -> r.works.firstOrNull()?.let { Hero.of(it) }
             is HomeRowSpec.Duos -> r.duos.firstOrNull()?.works?.firstOrNull()?.let { Hero.of(it) }
             is HomeRowSpec.PerformerRow -> null
         }

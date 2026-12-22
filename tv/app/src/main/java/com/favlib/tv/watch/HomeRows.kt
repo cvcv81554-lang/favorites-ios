@@ -58,6 +58,8 @@ object HomeRows {
     const val MAX_ROWS = 17
     const val PER_ROW = 20
     const val PERFORMER_ROWS = 7
+    /** The rows the watch screen shows as shelves above its «لك» grid, in this order. */
+    val SHELVES = listOf("tonight", "forgotten", "again")
     private const val NEW_DAYS = 60L
     /** «ارجع لها»: liked works not watched for this long. */
     private const val AGAIN_DAYS = 45L

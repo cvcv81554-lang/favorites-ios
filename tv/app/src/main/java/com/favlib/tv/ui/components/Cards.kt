@@ -491,8 +491,8 @@ fun InfoChip(text: String, modifier: Modifier = Modifier, icon: ImageVector? = n
 
 /** The one shelf / section title: 24 sp with a muted note beside it. */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
-    Row(modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.Bottom) {
+fun SectionHeader(title: String, modifier: Modifier = Modifier, subtitle: String? = null, pad: Dp = Dims.padH) {
+    Row(modifier.padding(horizontal = pad), verticalAlignment = Alignment.Bottom) {
         Text(title, style = FavType.section, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (!subtitle.isNullOrEmpty()) {
             Spacer(Modifier.width(12.dp))

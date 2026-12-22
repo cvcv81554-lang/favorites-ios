@@ -87,6 +87,8 @@ data class BrowseEntry(
     val siteName: String = "",
     // TV UI only. Never persisted or sent to the phone.
     val siteHit: com.favlib.tv.sites.SiteHit? = null,
+    /** «ليش طلع لي هذا؟» («لك» only): on the shelf cards and at the top of the card menu. */
+    val why: String = "",
 )
 
 /** The filter bar. Stored in saved views: add fields with defaults, never rename (old views must still load). */

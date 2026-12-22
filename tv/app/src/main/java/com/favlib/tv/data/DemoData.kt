@@ -48,6 +48,7 @@ object DemoData {
                 du = 1500 + (i % 9) * 120,
                 r = if (i % 4 == 0) 4 else 0,
                 seen = i % 3 == 0 && offset >= 0,
+                wd = if (i % 3 == 0) java.time.LocalDate.now().minusDays(70L + i % 200).toString() else "",
                 q = i % 7 == 0,
                 upc = offset < 0,
                 who = listOf("demo-p${i % 48}", "demo-p${(i * 5 + 3) % 48}").distinct(),

@@ -247,6 +247,7 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(e.title.ifBlank { "بدون عنوان" }, style = MaterialTheme.typography.titleLarge, color = Fav.text, maxLines = 2)
+            if (e.why.isNotBlank()) Text("ليش طلع لك: " + e.why, style = MaterialTheme.typography.bodyMedium, color = Fav.gold, maxLines = 2)
             val w = Modifier.width(440.dp)
             // play actions first …
             FavButton("شغّل أفضل مصدر", { close(); sp.auto(e) }, w.focusRequester(first), icon = Icons.Filled.PlayArrow, primary = true)
