@@ -54,8 +54,8 @@ object HitRules {
     // ── read from the markup ────────────────────────────────────────────────────
 
     private val Q_BADGE = Regex("""(?i)>\s*(?:full\s*)?(4k|2160p?|1440p?|1080p?|720p?|480p?|360p?|240p?|uhd|fhd|qhd|hd)(?:\s*(?:hd|60\s*fps|\+))?\s*<""")
-    private val Q_CLASS = Regex("""(?i)class=["'][^"']*\b(?:is-hd|hd-icon|icon-hd|video-hd|thumb-hd|ico-hd|flag-hd)\b""")
-    private val Q_4K = Regex("""(?i)class=["'][^"']*\b(?:is-4k|icon-4k|video-4k|ico-4k|flag-4k)\b""")
+    private val Q_CLASS = Regex("""(?i)qlt_(?:full_?)?hd|class=["'][^"']*\b(?:is-hd|hd-icon|icon-hd|video-hd|thumb-hd|ico-hd|flag-hd)\b""")
+    private val Q_4K = Regex("""(?i)qlt_4k|class=["'][^"']*\b(?:is-4k|icon-4k|video-4k|ico-4k|flag-4k)\b""")
 
     /** The quality badge on a result card, 0 = none. «HD» alone means 720 at least. */
     fun cardQuality(card: String): Int {
@@ -112,14 +112,15 @@ object HitRules {
 
     // ── complete or a clip ──────────────────────────────────────────────────────
 
-    const val FULL_SEC = 15 * 60
+    /** Studios post their scenes cut to 15 or 16 minutes on the free sites; whole ones start a little above that. */
+    const val FULL_SEC = 18 * 60
 
     private val MIX = Regex("""(?i)\b(?:compilations?|compil\w*|cumpilation|[chp]mv|best of|top \d+|highlights?|montage|se(?:l)+ection|mega ?mix|trailers?|teasers?|previews?|promo)\b""")
 
     /** Pieces of many videos, or a trailer: never counted as a whole work whatever its length. */
     fun mix(title: String) = MIX.containsMatchIn(title)
 
-    /** A whole work: three quarters of the library work it is, else 15 minutes and more. Unknown length = not known to be. */
+    /** A whole work: three quarters of the library work it is, else [FULL_SEC] and more. Unknown length = not known to be. */
     fun full(sec: Int, workSec: Int): Boolean = when {
         sec <= 0 -> false
         workSec >= 300 -> sec >= workSec * 3 / 4
@@ -132,7 +133,7 @@ object HitRules {
     private val NUMBER = Regex("""\d+""")
     private val YEAR = Regex("""\b(?:19|20)\d{2}\b|\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b""")
 
-    internal class Key(val h: SiteHit, noise: Set<String>) {
+    internal class Key(val h: SiteHit, noise: Set<String>, val picture: Boolean = h.thumb.isNotEmpty()) {
         private val bare = YEAR.replace(QUALITY.replace(h.title, " "), " ")
         val words: Set<String> = Match.words(bare).filterTo(HashSet()) { it !in noise && !it.all { c -> c.isDigit() } }
         val numbers: Set<String> = NUMBER.scan(bare).map { it.value.trimStart('0') }.toSet()
@@ -145,7 +146,7 @@ object HitRules {
         val long = maxOf(x.durSec, y.durSec)
         if (x.durSec < 60 || y.durSec < 60) return false
         if (x.work != null && x.work == y.work) return d <= long / 10
-        if (x.thumb.isNotEmpty() && x.thumb == y.thumb && d <= long / 20) return true
+        if (a.picture && x.thumb == y.thumb && d <= long / 20) return true
         if (x.names.isNotEmpty() && y.names.isNotEmpty() && x.names.none { n -> y.names.any { it.equals(n, true) } }) return false
         if (a.numbers != b.numbers) return false   // part 1 / part 2
         val shared = a.words.count { it in b.words }
@@ -171,12 +172,13 @@ object HitRules {
     /** The list as groups of the same video, in the order the first of each came. */
     fun groups(hits: List<SiteHit>): List<List<SiteHit>> {
         val noise = noise(hits)
+        val thumbs = hits.groupingBy { it.thumb }.eachCount()
         val groups = ArrayList<MutableList<Key>>()
         val byLength = TreeMap<Int, MutableList<MutableList<Key>>>()
         val pages = HashSet<String>()
         for (h in hits) {
             if (!pages.add(h.page)) continue
-            val k = Key(h, noise)
+            val k = Key(h, noise, h.thumb.isNotEmpty() && (thumbs[h.thumb] ?: 0) < 4)   // a stand-in picture says nothing
             val near = if (h.durSec < 60) null else byLength.subMap(h.durSec * 88 / 100, true, h.durSec * 114 / 100 + 3, true)
                 .values.asSequence().flatten().firstOrNull { g -> sameVideo(g.first(), k) }
             if (near != null) near.add(k) else {

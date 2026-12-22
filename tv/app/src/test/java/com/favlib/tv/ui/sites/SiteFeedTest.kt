@@ -47,7 +47,7 @@ class SiteFeedTest {
 
     @Test fun orderPutsFullVideosFirstAndSitesTakeTurns() {
         val a1 = hit("a1", site = "eporner", dur = 100)
-        val a2 = hit("a2", site = "eporner", dur = 900)
+        val a2 = hit("a2", site = "eporner", dur = 1100)
         val b1 = hit("b1", site = "pornhub", dur = 1200)
         val wide = SiteFeed.order(listOf(a1, a2, b1), wide = true, limit = 10)
         assertEquals(listOf(a2, b1, a1), wide)

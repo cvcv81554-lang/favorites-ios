@@ -218,7 +218,7 @@ object Sites {
         // KVS: the search form differs between themes / mirrors, so every known form is tried (see [SiteDef.alt]); video
         // links may be /video/, /videos/ or /v/, on the site or a mirror it redirects to ([parseHtml] keeps the site's own)
         SiteDef("pornhat", "PornHat", SiteKind.HTML, "https://www.pornhat.com/search/{qd}/",
-            link = KVS_LINK, base = "https://www.pornhat.com",
+            link = KVS_LINK, base = "https://www.pornhat.com", performer = "https://www.pornhat.com/models/{slug}/",
             media = SiteMediaKind.KVS, domains = listOf("pornhat.com"),
             alt = listOf(
                 "https://www.pornhat.com/search/?q={q}",
@@ -230,7 +230,7 @@ object Sites {
             link = """href="((?:https?://(?:www\.)?porntube\.com)?/videos?/[^"?#]+)"""", base = "https://www.porntube.com",
             domains = listOf("porntube.com"), alt = listOf("https://www.porntube.com/search/{qd}")),
         SiteDef("drtuber", "DrTuber", SiteKind.HTML, "https://www.drtuber.com/search/videos/{qd}",
-            link = """href="((?:https?://(?:www\.)?drtuber\.com)?/video/[0-9]+(?:/[^"?#]*)?)"""", base = "https://www.drtuber.com",
+            link = """href="((?:https?://(?:www\.)?drtuber\.com)?/video/[0-9]+(?:/[^"?#]*)?)"""", base = "https://www.drtuber.com", performer = "https://www.drtuber.com/pornstar/{slug}",
             domains = listOf("drtuber.com"), alt = listOf("https://www.drtuber.com/search/videos?search={q}")),
         SiteDef("sunporno", "SunPorno", SiteKind.HTML, "https://www.sunporno.com/search/{qd}/",
             link = """href="((?:https?://(?:www\.)?sunporno\.com)?/videos/[0-9]+(?:/[^"?#]*)?)"""", base = "https://www.sunporno.com",
@@ -255,11 +255,11 @@ object Sites {
             base = "https://www.youjizz.com", domains = listOf("youjizz.com")),
         SiteDef("nuvid", "Nuvid", SiteKind.HTML, "https://www.nuvid.com/search/{qd}",
             link = """href="((?:https?://(?:www\.)?nuvid\.com)?/video/[0-9]+(?:/[^"?#]*)?)"""",
-            base = "https://www.nuvid.com", domains = listOf("nuvid.com"),
+            base = "https://www.nuvid.com", performer = "https://www.nuvid.com/pornstar/{slug}", domains = listOf("nuvid.com"),
             alt = listOf("https://www.nuvid.com/search?keyword={q}", "https://www.nuvid.com/search/videos/{qd}", "https://www.nuvid.com/search?q={q}")),
         // more optional sites (URL shapes from yt-dlp's extractors and the sites' search forms; not checked live)
         SiteDef("tube8", "Tube8", SiteKind.HTML, "https://www.tube8.com/searches.html?q={q}",
-            link = """href="((?:https://www\.tube8\.com)?/(?:porn-video/[0-9]{4,}|[a-z0-9-]+/[a-z0-9-]+/[0-9]{5,})/?)"""", base = "https://www.tube8.com",
+            link = """href="((?:https://www\.tube8\.com)?/(?:porn-video/[0-9]{4,}|[a-z0-9-]+/[a-z0-9-]+/[0-9]{5,})/?)"""", base = "https://www.tube8.com", performer = "https://www.tube8.com/pornstar/{slug}/",
             media = SiteMediaKind.PH_NETWORK, domains = listOf("tube8.com", "t8cdn.com"), alt = listOf("https://www.tube8.com/search/?q={q}")),
         SiteDef("pornerbros", "PornerBros", SiteKind.HTML, "https://www.pornerbros.com/search?q={q}",
             link = """href="((?:https://www\.pornerbros\.com)?/videos/[^"?#/]+_[0-9]+)"""", base = "https://www.pornerbros.com",
@@ -945,6 +945,7 @@ object Sites {
     private val RE_XH_TITLE = Regex(""""title"\s*:\s*"((?:[^"\\]|\\.){4,200})"""")
     private val RE_XH_DUR = Regex(""""duration"\s*:\s*(\d{1,5})""")
     private val RE_XH_THUMB = Regex(""""thumbURL"\s*:\s*"(https://[^"]+)"""")
+    private val RE_TITLE_TEXT = Regex("""(?i)class=["'][^"']*title[^"']*["'][^>]*>\s*(?:<[^>]*>\s*)?([^<]{4,200})<""")
     private val RE_XH_UHD = Regex(""""isUHD"\s*:\s*true""")
     private val RE_XH_HD = Regex(""""isHD"\s*:\s*true""")
     private val RE_TITLE_ATTR = Regex("""title="([^"]{6,250})"""")
@@ -1009,10 +1010,16 @@ object Sites {
             val title = attr(tag, "title") ?: attr(tag, "aria-label")
                 ?: RE_TITLE_ATTR.find(block)?.groupValues?.get(1)
                 ?: RE_ALT_ATTR.find(block)?.groupValues?.get(1)
+                ?: slugTitle(url).takeIf { t -> t.any { it.isLetter() } }
+                ?: RE_TITLE_TEXT.find(source.substring(m.range.first, (m.range.last + 5000).coerceAtMost(nextStart).coerceAtLeast(m.range.last + 1).coerceAtMost(source.length)))?.groupValues?.get(1)?.trim()
                 ?: slugTitle(url)
             val thumbRx = RE_THUMB
             val thumb = thumbRx.find(block)?.groupValues?.get(1) ?: thumbRx.scan(before).lastOrNull()?.groupValues?.get(1) ?: ""
-            out += SiteHit(def, unescape(title), url, https(thumb), Match.durationIn(block), q = HitRules.cardQuality(block))
+            // some cards carry a dozen preview pictures or drawings before the length
+            val wide = source.substring(m.range.first, (m.range.last + 9000).coerceAtMost(nextStart).coerceAtLeast(m.range.last + 1).coerceAtMost(source.length))
+            val dur = Match.durationIn(block).let { if (it > 0) it else Match.durationIn(wide) }
+            val q = HitRules.cardQuality(wide).let { if (it == 0 && def.id == "hqporner") 1080 else it }   // that site has nothing less
+            out += SiteHit(def, unescape(title), url, https(thumb), dur, q = q)
             if (out.size >= 80) break
         }
         return out
@@ -1022,7 +1029,8 @@ object Sites {
         Regex("""\s$name="([^"]{6,250})"""").find(tag)?.groupValues?.get(1)
 
     private fun slugTitle(url: String): String =
-        url.trimEnd('/').substringAfterLast('/').removeSuffix(".html")
+        url.trimEnd('/').substringAfterLast('/').removeSuffix(".html").let { s -> runCatching { java.net.URLDecoder.decode(s.replace("+", " "), "UTF-8") }.getOrDefault(s) }
+            .replace(Regex("(?<=[A-Za-z])-[0-9]{6,}$"), "")
             .replace(Regex("^[0-9]+-"), "").replace(Regex("-xh[A-Za-z0-9]{4,}$"), "")
             .replace('-', ' ').replace('_', ' ').replace('+', ' ').trim()
             .replaceFirstChar { it.uppercase() }

@@ -187,11 +187,13 @@ object SiteFeed {
             }
         }
         val now = System.currentTimeMillis()
+        /** A site with a page for her files all her videos there, whatever name the title uses: names others share add nothing. */
+        fun skip(def: SiteDef, n: String) = def.performer.isNotEmpty() && n in her.loose && (perf.get(sliceKey(def, 0, her.all.first()), now, TTL_ALIAS)?.raw ?: 0) >= 8
         // everything already cached (Back, another row of the same performer): no waiting for a turn behind the
         // searches that are running (the «من المواقع» tab can keep both turns busy for minutes)
         val allCached = withContext(Dispatchers.Default) {
             var ok = true
-            for (n in names) for (def in pool) if (!cachedPass(perf, def, n, deep && wide, now, ttl(her.all.first(), n)) { add(it, n) }) ok = false
+            for (n in names) for (def in pool) if (!skip(def, n) && !cachedPass(perf, def, n, deep && wide, now, ttl(her.all.first(), n)) { add(it, n) }) ok = false
             ok
         }
         /** Reads the pages of results that are not proven, or lack their length / quality; the first ones shown first. */
@@ -225,13 +227,13 @@ object SiteFeed {
                 // proofs come before the other names, so the first screen is right early.
                 for (part in listOf(names.take(1), names.drop(1))) if (part.isNotEmpty()) { coroutineScope {
                     val next = java.util.concurrent.atomic.AtomicInteger()
-                    repeat(2) {
+                    repeat(3) {
                         launch(Dispatchers.IO) {
                             while (true) {
                                 val i = next.getAndIncrement()
                                 val n = part.getOrNull(i / pool.size) ?: break
                                 val def = pool[i % pool.size]
-                                if (def.id !in Sites.enabled.value) continue
+                                if (def.id !in Sites.enabled.value || skip(def, n)) continue
                                 try { pass(perf, def, n, her, deep && wide, now) { add(it, n) } }
                                 catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { Log.w(TAG, "slice failed site=${def.id} cause=${e.javaClass.simpleName}") }

@@ -297,5 +297,9 @@ object UserSites {
         "zedporn.com", "befuck.com", "3movs.com", "finevids.xxx", "4kporn.xxx", "porntop.com", "perfectgirls.xxx",
         "iceporn.com", "winporn.com", "ok.xxx", "xcafe.com", "pornky.com", "babestube.com", "pornzog.com", "extremetube.com",
         "keezmovies.com", "xxxbunker.com", "porngo.com",
+        // tried live on 2026-12-23: a page for each performer and / or her name on every video, 720p and up where it could be read
+        "xgroovy.com", "mylust.com", "pornid.xxx", "shameless.com", "deviants.com", "momvids.com", "xhand.com", "hello.porn", "pornhd.tube",
+        "xxxi.porn", "hdsex.org", "porntn.com", "superporn.com", "porndr.com", "porngem.com", "trendyporn.com", "porndig.com", "alotporn.com",
+        "hd-easyporn.com", "24porn.com", "yeptube.com", "proporn.com",
     )
 }
