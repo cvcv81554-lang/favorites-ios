@@ -56,12 +56,19 @@ final class FavoritesUITests: XCTestCase {
         let cards = app.buttons.matching(identifier: "shelf.performer")
         var opens: [Int] = []
         for k in 0..<5 {
-            let card = cards.element(boundBy: k)
             var tries = 0
             // تحت شريط العنوان أو شريط التبويبات الضغطة تروح لزر ثاني (كانت تفتح «بحث» وتوقف الجولة)
-            func clear() -> Bool { guard card.exists && card.isHittable else { return false }; let y = card.frame.midY; return y > 150 && y < app.frame.height - 150 }
-            while !clear() && tries < 6 { home.swipeUp(velocity: .slow); tries += 1 }
-            guard clear() else { note("card \(k): not hittable"); continue }
+            // الإطار قبل isHittable: هذا يفشل الاختبار لو العنصر خارج الشاشة (بطاقات الرف بعد الثالثة)
+            func find() -> XCUIElement? {
+                (0..<min(cards.count, 24)).map { cards.element(boundBy: $0) }.first { c in
+                    guard c.exists else { return false }
+                    let f = c.frame
+                    return f.midY > 150 && f.midY < app.frame.height - 170 && f.minX >= 0 && f.maxX <= app.frame.width && c.isHittable
+                }
+            }
+            var found = find()
+            while found == nil && tries < 6 { home.swipeUp(velocity: .slow); tries += 1; found = find() }
+            guard let card = found else { note("card \(k): not on screen"); continue }
             t = Date()
             card.tap()
             if app.scrollViews["performer.screen"].waitForExistence(timeout: 20) {

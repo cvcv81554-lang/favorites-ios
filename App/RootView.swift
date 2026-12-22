@@ -93,6 +93,7 @@ struct HomeView: View {
 
     var body: some View {
         let t = model.derived.today
+        let ready = model.derived.ready
         let blocks = HomeBlock.ordered(orderRaw).filter { !hidden.contains($0) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xl) {
@@ -105,11 +106,12 @@ struct HomeView: View {
                         else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320).padding(.top, 60) }
                         todayHeader(t)
                         if blocks.contains(.continueWatch) && !filled.contains(.continueWatch) { TVNowPlayingBanner() }   // «كمّل على الجوال» حتى بدون عمل ناقص
-                        if let first = filled.first { block(first, t, ps, shelves) }
+                        // لين تجهز الحسابات مكان الرف محجوز، فما يتبدّل أول رف قدّامك
+                        if ready { if let first = filled.first { block(first, t, ps, shelves) } } else { shelfSkeleton.shimmer() }
                         HomeSpotlight(shown: $spotKey)
                         shortcuts
                     }
-                    ForEach(filled.dropFirst()) { blk in block(blk, t, ps, shelves) }
+                    ForEach(ready ? filled.dropFirst() : []) { blk in block(blk, t, ps, shelves) }
                     Button { editing = true } label: { Label("رتّب الرئيسية", systemImage: "slider.horizontal.3").font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 32) }
                         .buttonStyle(.bordered).frame(maxWidth: .infinity)
                 } else { homeSkeleton }
@@ -150,10 +152,17 @@ struct HomeView: View {
     var homeSkeleton: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             Theme.surface.containerRelativeFrame(.vertical) { h, _ in Self.heroHeight(h) }
-            RoundedRectangle(cornerRadius: Radius.s).fill(Theme.surface).frame(width: 160, height: 24).padding(.horizontal, Space.l)
-            HStack(spacing: Space.m) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: Radius.m).fill(Theme.surface).frame(width: 132, height: 198) } }
-                .padding(.horizontal, Space.l)
-        }.frame(maxWidth: .infinity, alignment: .leading).clipped().shimmer().accessibilityElement(children: .ignore).accessibilityLabel("جاري التحميل")
+            shelfSkeleton
+        }.shimmer()
+    }
+
+    var shelfSkeleton: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            RoundedRectangle(cornerRadius: Radius.s).fill(Theme.surface).frame(width: 160, height: 24)
+            HStack(spacing: Space.m) { ForEach(0..<2, id: \.self) { _ in RoundedRectangle(cornerRadius: Radius.m).fill(Theme.surface).frame(width: 232, height: 130) } }
+        }
+        .padding(.horizontal, Space.l).frame(maxWidth: .infinity, alignment: .leading).clipped()
+        .accessibilityElement(children: .ignore).accessibilityLabel("جاري التحميل")
     }
 
     /// حوالي 42٪ من الشاشة: يبان تحته «يومك» وأول رف.

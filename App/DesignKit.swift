@@ -74,6 +74,7 @@ struct CardImage<Photo: View>: View {
             .background(Theme.surface)
             .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
+            .contentShape(Rectangle())   // اللمس داخل حدود البطاقة فقط
     }
 }
 
