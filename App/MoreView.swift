@@ -14,6 +14,7 @@ struct MoreView: View {
     var body: some View {
         let all = AppSection.catalog(model)
         let nq = norm(q)
+        let score = health.map { "\($0)٪" }   // تُقرأ هنا حتى يتحدث الصف لما تنحسب
         List {
             if !nq.isEmpty {
                 let hits = all.filter { $0.matches(nq) }
@@ -26,7 +27,7 @@ struct MoreView: View {
                 let recent = recentRaw.split(separator: "|").map(String.init).filter { !pinIds.contains($0) }.compactMap { byId[$0] }.prefix(4)
                 backupReminder
                 if !pins.isEmpty {
-                    Section { ForEach(pins) { row($0) } } header: { Label("المثبّتة", systemImage: "pin.fill") }.listRowBackground(Theme.surface)
+                    Section { ForEach(pins) { row($0, score) } } header: { Label("المثبّتة", systemImage: "pin.fill") }.listRowBackground(Theme.surface)
                 }
                 if !recent.isEmpty { Section("آخر ما فتحت") { recentChips(Array(recent)) } }
                 Section {
@@ -40,7 +41,7 @@ struct MoreView: View {
                 }.listRowBackground(Theme.surface)
                 ForEach(SectionMap.shelves(.more)) { shelf in
                     let items = shelf.ids.filter { !pinIds.contains($0) }.compactMap { byId[$0] }
-                    if !items.isEmpty { Section(shelf.title) { ForEach(items) { row($0) } }.listRowBackground(Theme.surface) }
+                    if !items.isEmpty { Section(shelf.title) { ForEach(items) { row($0, score) } }.listRowBackground(Theme.surface) }
                 }
                 Section("عن التطبيق") {
                     row("بوابة +18", "أي سجل عمره أقل من 18 أو تاريخ ميلاده ناقص بالكامل أو غير صالح يُرفض في الحفظ والاستيراد والعرض والبحث.")
@@ -69,8 +70,8 @@ struct MoreView: View {
     }
 
     /// صف قسم؛ «اكتمال مكتبتك» يعرض نسبته.
-    func row(_ s: AppSection) -> some View {
-        s.linkRow(badge: s.id == "health" ? health.map { "\($0)٪" } : nil).accessibilityIdentifier("more.\(s.id)")
+    func row(_ s: AppSection, _ score: String?) -> some View {
+        s.linkRow(badge: s.id == "health" ? score : nil).accessibilityIdentifier("more.\(s.id)")
     }
 
     /// آخر ما فتحت: رقائق في سطر واحد (اختصار، وليست صفوفًا مكررة).

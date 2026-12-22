@@ -158,8 +158,8 @@ struct HomeSpotlight: View {
                     .onChange(of: it.g.key) { _, k in shown = k }
             }
         }
-        .task(id: model.revision) { await rebuild() }
-        .onChange(of: model.derived.today.fresh.count) { _, _ in Task { await rebuild() } }
+        // «فاتك» يوصل مع الجديد من حساب الخلفية: بدونه في المفتاح تبقى البطاقة مخفية لمن ما فيه جديد
+        .task(id: [model.revision, model.derived.today.fresh.count, model.derived.today.missed.count]) { await rebuild() }
     }
 
     @MainActor private func rebuild() async {
