@@ -207,7 +207,7 @@ private struct TVScanSheet: View {
             VStack {
                 HStack {
                     Spacer()
-                    GlassButton(icon: "xmark") { onCancel() }
+                    GlassButton(icon: "xmark", label: "إغلاق") { onCancel() }
                 }
                 .padding()
                 Spacer()

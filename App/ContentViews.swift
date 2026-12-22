@@ -247,17 +247,6 @@ struct PerformerMoviesCard: View {
     }
 }
 
-struct MovieTile: View {
-    let m: MovieItem
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            PhotoView(ref: m.poster).frame(width: 110, height: 160).clipShape(RoundedRectangle(cornerRadius: 10))
-            Text(m.title).font(Theme.font(12, .semibold)).lineLimit(2).frame(width: 110, alignment: .leading)
-            Text(String(m.date.prefix(4))).font(Theme.font(11)).foregroundStyle(Theme.muted)
-        }
-    }
-}
-
 struct MovieDetailView: View {
     @Environment(AppModel.self) private var model
     let movie: MovieItem

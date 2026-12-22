@@ -77,9 +77,7 @@ struct SocialEmptyState: View {
     let onFetch: () -> Void
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: "person.2.wave.2.fill").font(.system(size: 44)).foregroundStyle(.white.opacity(0.85))
-            Text("مقاطع حساباتك").font(Theme.font(20, .bold)).foregroundStyle(.white)
-            Text(msg).font(Theme.font(13.5)).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center).padding(.horizontal, 30)
+            EmptyStateText(icon: "person.2.wave.2", title: "مقاطع حساباتك", message: msg).padding(.horizontal, 30)
             VStack(spacing: 0) {
                 ForEach(SocialPlatform.allCases) { p in
                     HStack(spacing: 10) {

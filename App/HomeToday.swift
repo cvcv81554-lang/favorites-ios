@@ -80,42 +80,23 @@ struct HomeLayoutEditor: View {
     func save() { orderRaw = order.map(\.rawValue).joined(separator: ","); hiddenRaw = hidden.map(\.rawValue).sorted().joined(separator: ",") }
 }
 
-/// بطاقة عمل عريضة لرفوف الرئيسية.
-struct WorkCard: View {
-    let g: FavCore.WorkGroup
-    var caption: String = ""
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            PhotoView(ref: g.p, whole: true).frame(width: 232, height: 130).clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(alignment: .topLeading) {
-                    if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).padding(6) }
-                }
-            Text(g.t).font(Theme.font(13.5, .semibold)).lineLimit(1)
-            Text([g.who.prefix(2).map(\.name).joined(separator: "، "), String(g.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
-            if !caption.isEmpty { Text(caption).font(Theme.font(11)).foregroundStyle(Theme.gold).lineLimit(1) }
-        }.frame(width: 232, alignment: .leading)
-        .contentShape(RoundedRectangle(cornerRadius: 12))
-        .workMenu(g)
-    }
-}
-
 // MARK: الخلطات
 
 struct MixCard: View {
     let mix: WorkMix
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            HStack(spacing: 0) { ForEach(mix.works.prefix(3), id: \.key) { g in PhotoView(ref: g.p).frame(width: 70, height: 150).clipped() } }
-                .frame(width: 210, height: 150)
-            LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 2) {
-                Image(systemName: mix.icon).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.gold)
-                Text(mix.title).font(Theme.font(15, .bold)).foregroundStyle(.white).lineLimit(1)
-                Text("\(mix.works.count) عمل").font(Theme.font(11)).foregroundStyle(.white.opacity(0.75))
-            }.padding(10)
+        VStack(alignment: .leading, spacing: 6) {
+            CardImage(ratio: 16 / 9, width: 232) {
+                HStack(spacing: 1) { ForEach(mix.works.prefix(3), id: \.key) { g in PhotoView(ref: g.p) } }
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Label { Text(mix.title).foregroundStyle(Theme.text) } icon: { Image(systemName: mix.icon).foregroundStyle(Theme.gold) }
+                    .font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
+                Text("\(mix.works.count) عمل").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+            }
         }
-        .frame(width: 210, height: 150).clipShape(RoundedRectangle(cornerRadius: 14))
+        .frame(width: 232, alignment: .leading).contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

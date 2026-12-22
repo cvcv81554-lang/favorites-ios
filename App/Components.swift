@@ -29,36 +29,95 @@ struct Computed<Key: Hashable, Value, Content: View>: View {
     }
 }
 
-/// عنوان قسم مع زر «عرض الكل» اختياري.
-struct SectionHeader: View {
-    let title: String; var trailing: String? = nil; var action: (() -> Void)? = nil
+/// عنوان القسم الموحّد (الرفوف والصفحات): العنوان، ملاحظة خفيفة، وشي واحد في الطرف (الكل، غيره…).
+struct SectionHeader<Trailing: View>: View {
+    let title: String
+    let note: String
+    let trailing: Trailing
+    init(_ title: String, note: String = "", @ViewBuilder trailing: () -> Trailing) { self.title = title; self.note = note; self.trailing = trailing() }
     var body: some View {
-        HStack {
-            Text(title).font(Theme.font(17, .bold))
-            Spacer()
-            if let trailing, let action { Button(trailing, action: action).font(Theme.font(13)) }
+        HStack(spacing: Space.s) {
+            Text(title).font(Theme.font(TextSize.title, .bold)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Space.s)
+            if !note.isEmpty { Text(note).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1) }
+            trailing.buttonStyle(.plain)
+        }
+    }
+}
+extension SectionHeader where Trailing == EmptyView {
+    init(title: String, note: String = "") { self.init(title, note: note) { EmptyView() } }
+}
+
+/// «الكل» في طرف عنوان الرف: مساحة لمس 44 بدون ما يكبر السطر.
+struct MoreLabel: View {
+    var text = "الكل"
+    var icon = "chevron.forward"
+    var body: some View {
+        HStack(spacing: 3) { Text(text); Image(systemName: icon).font(.system(size: 11, weight: .semibold)).accessibilityHidden(true) }
+            .font(Theme.font(TextSize.note, .medium)).foregroundStyle(Theme.gold)
+            .frame(minWidth: 44, minHeight: 44, alignment: .trailing).contentShape(Rectangle())
+            .padding(.vertical, -10)
+    }
+}
+
+/// رف أفقي كسول: عنوان وبطاقات. البطاقات ما تُبنى إلا قرب ظهورها.
+struct Shelf<Trailing: View, Items: View>: View {
+    let title: String
+    var note: String = ""
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var items: Items
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            SectionHeader(title, note: note) { trailing }.padding(.horizontal, Space.l)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: Space.m) { items }.padding(.horizontal, Space.l)
+            }
         }
     }
 }
 
-/// رقاقة اختيار.
+/// شكل الرقاقة: عادية سطح ورمادي، والمختارة خمري وذهبي.
+private struct ChipFace: ViewModifier {
+    var on = false
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(on ? Theme.onWine : Theme.muted)
+            .padding(.horizontal, Space.m)
+            .background(on ? Theme.wine : Theme.surface, in: Capsule())
+            .overlay(Capsule().stroke(on ? Theme.onWine.opacity(0.7) : Theme.line))
+    }
+}
+
+/// رقاقة اختيار. الشكل 34 ومساحة اللمس 44.
 struct Chip: View {
     let text: String; var on = false; var icon: String? = nil; let action: () -> Void
     var body: some View {
         Button { Haptic.select(); action() } label: {
-            HStack(spacing: 4) { if let icon { Image(systemName: icon).font(.system(size: 11)) }; Text(text).font(Theme.font(13, on ? .semibold : .regular)) }
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(on ? Theme.gold.opacity(0.22) : Theme.surface, in: Capsule())
-                .overlay(Capsule().stroke(on ? Theme.gold : Theme.line))
+            HStack(spacing: Space.xs) { if let icon { Image(systemName: icon).font(.system(size: 11)) }; Text(text).font(Theme.font(TextSize.note, on ? .semibold : .regular)) }
+                .frame(minHeight: 34)
+                .modifier(ChipFace(on: on))
+                .contentShape(Rectangle().inset(by: -5))
                 .animation(.snappy(duration: 0.2), value: on)
-        }.buttonStyle(PressScale())
+        }.buttonStyle(PressScale()).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// رقاقة تفتح شاشة (محتوى NavigationLink).
+struct LinkChip: View {
+    let text: String; let icon: String
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 13)).foregroundStyle(Theme.gold).accessibilityHidden(true)
+            Text(text).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+        }
+        .frame(minHeight: 44).modifier(ChipFace()).contentShape(Rectangle())
     }
 }
 
 /// صف رقائق أفقي.
 struct ChipRow<Content: View>: View {
     @ViewBuilder var content: Content
-    var body: some View { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { content }.padding(.horizontal, 16).padding(.vertical, 4) } }
+    var body: some View { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { content }.padding(.horizontal, 16).padding(.vertical, 5) } }
 }
 
 /// تخطيط ينساب أسطرًا (للوسوم).
@@ -86,22 +145,14 @@ struct Avatar: View {
     }
 }
 
-/// بطاقة ممثلة صغيرة لرف أفقي.
-struct MiniPerformer: View {
-    let p: Performer; var caption: String? = nil
-    var body: some View {
-        PosterCard(p: p, caption: caption)
-    }
-}
-
 /// صفحة كل عناصر الرف (بدل ما الرف يكتب العدد ويخفي الباقي).
 struct PerformerGridPage: View {
     let title: String; let items: [Performer]; var caption: (Performer) -> String? = { _ in nil }
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Space.m)], spacing: Space.l) {
                 ForEach(items.uniqued) { p in
-                    NavigationLink(value: Route.performer(p.id)) { PosterCard(p: p, width: nil, height: 220, caption: caption(p)) }.buttonStyle(PressScale())
+                    NavigationLink(value: Route.performer(p.id)) { PerformerTile(p: p, caption: caption(p)) }.buttonStyle(PressScale())
                 }
             }.padding(16)
         }
@@ -114,21 +165,17 @@ struct PerformerShelf: View {
     let title: String; let items: [Performer]; var caption: (Performer) -> String? = { _ in nil }
     var body: some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(title).font(Theme.font(19, .bold)); Spacer()
-                    if items.count > 20 {
-                        NavigationLink { PerformerGridPage(title: title, items: items, caption: caption).themedScreen() } label: {
-                            HStack(spacing: 3) { Text("الكل (\(items.count))"); Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold)) }
-                                .font(Theme.font(13, .medium)).foregroundStyle(Theme.gold)
-                        }
-                    }
-                }.padding(.horizontal, 16)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) { ForEach(items.prefix(20)) { p in NavigationLink(value: Route.performer(p.id)) { MiniPerformer(p: p, caption: caption(p)) }.buttonStyle(.plain).simultaneousGesture(TapGesture().onEnded { PerfProbe.shared.start("open") }).accessibilityIdentifier("shelf.performer") } }
-                        .padding(.horizontal, 16).padding(.vertical, 6)
+            Shelf(title: title) {
+                if items.count > 20 {
+                    NavigationLink { PerformerGridPage(title: title, items: items, caption: caption).themedScreen() } label: { MoreLabel(text: "الكل (\(items.count))") }
                 }
-                .scrollTargetBehavior(.viewAligned)
+            } items: {
+                ForEach(items.prefix(20)) { p in
+                    NavigationLink(value: Route.performer(p.id)) { PerformerTile(p: p, width: 132, caption: caption(p)) }
+                        .buttonStyle(PressScale())
+                        .simultaneousGesture(TapGesture().onEnded { PerfProbe.shared.start("open") })
+                        .accessibilityIdentifier("shelf.performer")
+                }
             }
         }
     }
@@ -153,18 +200,16 @@ struct WorkRow: View {
                 Text(g.t).font(Theme.font(14.5, .semibold)).lineLimit(2)
                 Text(meta).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
                 if let a = WatchAvail.shared.label(g.key) {
-                    Label("متاح \(a == "متاح" ? "" : a)", systemImage: "play.fill").font(Theme.font(10, .bold)).padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Theme.ok.opacity(0.18), in: Capsule()).foregroundStyle(Theme.ok).lineLimit(1)
+                    TagBadge(text: a == "متاح" ? a : "متاح \(a)", icon: "play.fill", tint: Theme.ok)
                 }
                 if let ft = model.derived.today.firstTime[g.key]?.first {
-                    Text("جديد عليها · #\(ft.tag)").font(Theme.font(10.5, .semibold)).padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Theme.gold.opacity(0.18), in: Capsule()).foregroundStyle(Theme.gold).lineLimit(1)
+                    TagBadge(text: "جديد عليها · #\(ft.tag)")
                 }
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 4) {
                 if g.stars > 0 { Stars(value: g.stars, size: 9) }
-                if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok) } else if g.q { Image(systemName: "bookmark.fill").foregroundStyle(Theme.gold) }
+                if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).accessibilityLabel("شاهدته") } else if g.q { Image(systemName: "bookmark.fill").foregroundStyle(Theme.gold).accessibilityLabel("للمشاهدة") }
                 if g.isUpcoming(), let d = daysUntil(g.d), d >= 0 { Text(countdownLabel(d)).font(Theme.font(11, .semibold)).foregroundStyle(Theme.copper).lineLimit(1) }
             }
         }
@@ -201,8 +246,7 @@ struct ConfidenceBadge: View {
     let value: Double
     var body: some View {
         let l = value >= 0.7 ? "ثقة عالية" : value >= 0.4 ? "ثقة متوسطة" : "ثقة منخفضة"
-        Text(l).font(Theme.font(11, .semibold)).padding(.horizontal, 8).padding(.vertical, 2)
-            .background((value >= 0.7 ? Theme.ok : value >= 0.4 ? Theme.gold : Theme.rose).opacity(0.2), in: Capsule())
+        TagBadge(text: l, tint: value >= 0.7 ? Theme.ok : value >= 0.4 ? Theme.gold : Theme.rose)
     }
 }
 
@@ -217,7 +261,7 @@ struct StatTile: View {
             if let sub { Text(sub).font(Theme.font(11)).foregroundStyle(subColor) }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m))
     }
 }
 
@@ -228,6 +272,7 @@ enum Route: Hashable {
     case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics, gallery
     case careerStatus, missed, movies, directors, director(String), fresh, taste, race, series, watch, watchSearch(String), watchPerformer(String), watchWork(String), watchItem(WatchItem), records, studioMonth, debuts, worldMap, tvSync
     case sites(SiteQuery)   // «من المواقع» (App/SitesViews.swift)
+    case section(String)    // قسم من الفهرس ما له مسار خاص (App/AppSections.swift)
     case rate(String), ratingHub, ratingHistory(String), ratingEras(String)   // نظام التقييم 2.0 (App/RatingStudio.swift، App/RatingHub.swift)
 }
 
@@ -239,7 +284,7 @@ struct RouteDestinations: ViewModifier {
             .themedScreen()
             .onAppear {
                 DiagLog.screen(String(describing: r).components(separatedBy: "(").first ?? "")
-                if let id = SectionMemory.routeIndex[r] { SectionMemory.noteOpened(id) }
+                if let id = SectionMemory.sectionId(r) { SectionMemory.noteOpened(id) }
             }
         }
     }
@@ -309,6 +354,7 @@ struct RouteView: View {
                 if it.key.hasPrefix("site:") { SitePlayerView(item: SitePlayItem(page: String(it.key.dropFirst(5)), title: it.title, thumb: it.poster)) }   // من «كمّل المشاهدة»
                 else { WatchItemView(item: it) }
             case .sites(let q): SitesResultsView(query: q)   // «من المواقع»
+            case .section(let id): SectionScreen(id: id)
             case .rate(let id): RatingStudioView(pid: id)
             case .ratingHub: RatingHubView()
             case .ratingHistory(let id): RatingHistoryView(pid: id)

@@ -190,7 +190,8 @@ struct TabChoice: Identifiable, Hashable {
         .init(id: "discover", title: "اكتشف", icon: "binoculars.fill"),
     ]
     /// أقسام لا تصلح كتبويب (شاشة كاملة أو تحتاج معطى).
-    static let excluded: Set<String> = ["reels", "compare", "missing", "find", "rollback", "import", "export"]
+    static let excluded: Set<String> = ["reels", "compare", "missing", "find", "rollback", "import", "export",
+                                        "evening", "lists", "tabbar"]
 
     static func ids(_ raw: String) -> [String] {
         let l = raw.split(separator: "|").map(String.init).filter { !$0.isEmpty }
@@ -221,11 +222,12 @@ struct TabContent: View {
                     case "discover": DiscoverView()
                     default:
                         if let s = AppSection.catalog(model).first(where: { "sec:" + $0.id == id }) {
-                            if let r = s.route { RouteView(r: r).themedScreen() } else if let v = s.view { v().themedScreen() }
+                            RouteView(r: s.route).themedScreen()
                         } else { HomeView() }
                     }
                 }.routes()
             }
+            .environment(\.openRoute) { path.append($0) }
         }
     }
 }
@@ -267,8 +269,9 @@ struct TabsEditorView: View {
 
 enum SectionMemory {
     static let pinsKey = "more_pins", recentKey = "more_recent"
-    /// وجهة → قسم (يُعبّأ من فهرس الأقسام) لتسجيل «آخر ما فتحت» مهما كان طريق الفتح.
-    @MainActor static var routeIndex: [Route: String] = [:]
+    /// وجهة → قسم، لتسجيل «آخر ما فتحت» مهما كان طريق الفتح.
+    @MainActor private static let routeIndex: [Route: String] = Dictionary(AppSection.all.map { ($0.route, $0.id) }, uniquingKeysWith: { a, _ in a })
+    @MainActor static func sectionId(_ r: Route) -> String? { routeIndex[r] }
     static func list(_ k: String) -> [String] { (UserDefaults.standard.string(forKey: k) ?? "").split(separator: "|").map(String.init) }
     static func noteOpened(_ id: String) {
         var l = list(recentKey).filter { $0 != id }
@@ -319,11 +322,12 @@ final class QuickSceneDelegate: UIResponder, UIWindowSceneDelegate {
 /// وميض هادئ فوق أشكال المحتوى أثناء التحميل.
 struct Shimmer: ViewModifier {
     @State private var on = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         content
             .opacity(on ? 0.45 : 0.9)
             .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: on)
-            .onAppear { on = true }
+            .onAppear { on = !reduceMotion }
     }
 }
 extension View { func shimmer() -> some View { modifier(Shimmer()) } }

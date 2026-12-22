@@ -202,6 +202,7 @@ struct LibraryView: View {
         }
         .background(Theme.bg)
         .navigationTitle("المكتبة")
+        .sectionsEntry(.library)
         .searchable(text: $query, prompt: "اسم، اسم آخر، بلد، وسم، عمل…")
         .toolbar {
             ToolbarItemGroup(placement: .topBarLeading) {
@@ -305,48 +306,6 @@ struct LibraryView: View {
             Button("حذف", role: .destructive) { confirmDelete = true }
         }
         .font(Theme.font(14)).padding(14).background(.ultraThinMaterial)
-    }
-}
-
-struct PerformerCard: View {
-    let p: Performer
-    var rotate = false
-    var compact = false
-    var status: CareerStatus? = nil
-    var unseen = 0
-    var body: some View {
-        let caption = [p.age.map { "\($0) سنة" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ")
-        ZStack(alignment: .bottomLeading) {
-            LivePortrait(p: p, enabled: rotate)
-            LinearGradient(colors: [.clear, .black.opacity(0.15), .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
-                .allowsHitTesting(false)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(p.name).font(Theme.font(compact ? 13 : 14.5, .bold)).foregroundStyle(.white).lineLimit(1)
-                if !caption.isEmpty { Text(caption).font(Theme.font(11)).foregroundStyle(.white.opacity(0.8)).lineLimit(1) }
-                if p.rating > 0 { Stars(value: p.rating, size: compact ? 8 : 9) }
-            }.padding(compact ? 8 : 10)
-        }
-        .frame(height: compact ? 170 : 236)
-        .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .performerMenu(p)
-        .overlay(alignment: .topLeading) {   // القلب في الزاوية الثانية — ما يغطي حالة المسيرة والعدد
-            if p.fav { Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Theme.rose).padding(6).background(.black.opacity(0.45), in: Circle()).padding(7) }
-        }
-        .overlay(alignment: .topTrailing) {
-            HStack(spacing: 4) {
-                if unseen > 0 {
-                    Label("\(unseen)", systemImage: "eye.slash").labelStyle(.titleAndIcon).font(Theme.font(10.5, .bold))
-                        .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.6), in: Capsule()).foregroundStyle(.white)
-                }
-                if let s = status, let c = StatusDot.color(s) { Circle().fill(c).frame(width: 9, height: 9).overlay(Circle().stroke(.black.opacity(0.5), lineWidth: 1)) }
-            }.padding(8)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
-        .zoomSource(p.id)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel([p.name, status?.label ?? "", unseen > 0 ? "\(unseen) ما شفتها" : "", p.fav ? "مفضلة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
     }
 }
 

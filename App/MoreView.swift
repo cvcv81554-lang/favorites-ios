@@ -3,12 +3,12 @@ import UniformTypeIdentifiers
 import UserNotifications
 import FavCore
 
+/// «المزيد»: أقسامه هو في مجموعات ظاهرة، والمثبّتة فوق، وأقسام بقية التبويبات في صفحة لكل تبويب. كل قسم يظهر مرة واحدة.
 struct MoreView: View {
     @Environment(AppModel.self) private var model
     @State private var q = ""
     @State private var health: Int?
     @State private var healthRev = -1
-    @AppStorage("more_open") private var openRaw = ""
     @AppStorage(SectionMemory.pinsKey) private var pinsRaw = ""
     @AppStorage(SectionMemory.recentKey) private var recentRaw = ""
     var body: some View {
@@ -17,97 +17,73 @@ struct MoreView: View {
         List {
             if !nq.isEmpty {
                 let hits = all.filter { $0.matches(nq) }
-                Section(hits.isEmpty ? "لا قسم بهذا الاسم" : "الأقسام (\(hits.count))") { ForEach(hits) { $0.link } }
-                Section { NavigationLink(value: Route.find) { Label("ابحث عن «\(q)» في المكتبة والأعمال والمقاطع", systemImage: "magnifyingglass") } }
+                Section(hits.isEmpty ? "لا قسم بهذا الاسم" : "الأقسام (\(hits.count))") { ForEach(hits) { $0.link } }.listRowBackground(Theme.surface)
+                Section { NavigationLink(value: Route.find) { Label("ابحث عن «\(q)» في المكتبة والأعمال والمقاطع", systemImage: "magnifyingglass") } }.listRowBackground(Theme.surface)
             } else {
-                Section {
-                    NavigationLink(value: Route.find) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.gold)
-                                .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("بحث في كل شي").font(Theme.font(15, .semibold))
-                                Text("ممثلات، أعمال، استوديوهات، وسوم، مقاطع الحسابات والأقسام").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-                            }
-                        }
-                    }.accessibilityIdentifier("more.find")
-                    NavigationLink(value: Route.gallery) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "photo.on.rectangle.angled").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.gold)
-                                .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("الاستديو").font(Theme.font(15, .semibold))
-                                Text("صور مفضلاتك وألبوماتك").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-                            }
-                        }
-                    }.accessibilityIdentifier("more.gallery")
-                    NavigationLink { DataHealthView().themedScreen() } label: {
-                        HStack(spacing: 12) {
-                            Text(health.map { "\($0)٪" } ?? "…").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
-                                .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("اكتمال مكتبتك").font(Theme.font(15, .semibold))
-                                Text("البيانات الناقصة وتكميلها").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-                            }
-                        }
-                    }
-                    backupReminder
-                }
                 let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                let pins = pinsRaw.split(separator: "|").map(String.init).compactMap { byId[$0] }
-                let recent = recentRaw.split(separator: "|").map(String.init).filter { !pinsRaw.split(separator: "|").map(String.init).contains($0) }.compactMap { byId[$0] }.prefix(4)
+                let pinIds = pinsRaw.split(separator: "|").map(String.init)
+                let pins = pinIds.compactMap { byId[$0] }
+                let recent = recentRaw.split(separator: "|").map(String.init).filter { !pinIds.contains($0) }.compactMap { byId[$0] }.prefix(4)
+                backupReminder
                 if !pins.isEmpty {
-                    Section { ForEach(pins) { $0.link } } header: { Label("المثبّتة", systemImage: "pin.fill") }
+                    Section { ForEach(pins) { row($0) } } header: { Label("المثبّتة", systemImage: "pin.fill") }.listRowBackground(Theme.surface)
                 }
-                if !recent.isEmpty {
-                    Section { ForEach(Array(recent)) { $0.link } } header: { Label("آخر ما فتحت", systemImage: "clock") } footer: {
-                        if pins.isEmpty { Text("اسحب أي قسم لليمين أو اضغط عليه مطوّل لتثبيته فوق.").font(Theme.font(11.5)) }
-                    }
-                }
+                if !recent.isEmpty { Section("آخر ما فتحت") { recentChips(Array(recent)) } }
                 Section {
-                    NavigationLink { TabsEditorView().themedScreen() } label: { Label("خصّص الشريط السفلي", systemImage: "dock.rectangle") }
-                }
-                ForEach(SectionGroup.allCases) { g in
-                    let items = all.filter { $0.group == g }
-                    if !items.isEmpty {
-                        Section {
-                            DisclosureGroup(isExpanded: binding(g)) { ForEach(items) { $0.link } } label: {
-                                HStack { Label(g.rawValue, systemImage: g.icon).font(Theme.font(15, .semibold)); Spacer(); Text("\(items.count)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                            }
-                        }
+                    ForEach([SectionHome.library, .works, .discover]) { h in
+                        NavigationLink { SectionShelves(home: h) } label: {
+                            Label("أقسام \(h.title)", systemImage: Self.icon(h)).badge(SectionMap.shelves(h).flatMap(\.ids).count)
+                        }.accessibilityIdentifier("more.sections.\(h.rawValue)")
                     }
-                }
-                Section("صيانة المكتبة") {
-                    NavigationLink("المحذوفات وفحص الصور") { LibraryCareView() }
-                    NavigationLink("السجلات المكررة") { DuplicatesView() }
+                } footer: {
+                    if pins.isEmpty { Text("اسحب أي قسم لليمين، أو اضغط عليه مطوّل، عشان تثبّته فوق.").font(Theme.font(12)) }
+                }.listRowBackground(Theme.surface)
+                ForEach(SectionMap.shelves(.more)) { shelf in
+                    let items = shelf.ids.filter { !pinIds.contains($0) }.compactMap { byId[$0] }
+                    if !items.isEmpty { Section(shelf.title) { ForEach(items) { row($0) } }.listRowBackground(Theme.surface) }
                 }
                 Section("عن التطبيق") {
                     row("بوابة +18", "أي سجل عمره أقل من 18 أو تاريخ ميلاده ناقص بالكامل أو غير صالح يُرفض في الحفظ والاستيراد والعرض والبحث.")
                     row("بياناتك على جهازك", "لا حسابات ولا خوادم. القاعدة والصور داخل التطبيق وخارج نسخ iCloud.")
                     row("الإصدار", version)
-                }
+                }.listRowBackground(Theme.surface)
             }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
         .navigationTitle("المزيد")
-        .task(id: model.revision) {   // مرة لكل تعديل، لا مع كل حرف في البحث أو فتح فئة
+        .task(id: model.revision) {   // مرة لكل تعديل، لا مع كل حرف في البحث
             guard healthRev != model.revision else { return }
             health = LibraryHealth.compute(model).score; healthRev = model.revision
         }
         .searchable(text: $q, prompt: "ابحث عن قسم أو إعداد")
     }
-    /// الفئات المفتوحة تُحفظ (أول مرة: «بياناتك» و«الإعدادات» مفتوحتان، وبقية الأقسام مطوية — أغلبها صار في مكانه الطبيعي).
-    func binding(_ g: SectionGroup) -> Binding<Bool> {
-        Binding(get: {
-            let set = openRaw.isEmpty ? [SectionGroup.data.id, SectionGroup.settings.id] : openRaw.components(separatedBy: "|")
-            return set.contains(g.id)
-        }, set: { on in
-            var set = Set(openRaw.isEmpty ? [SectionGroup.data.id, SectionGroup.settings.id] : openRaw.components(separatedBy: "|"))
-            if on { set.insert(g.id) } else { set.remove(g.id) }
-            openRaw = set.isEmpty ? "none" : set.sorted().joined(separator: "|")
-        })
+
+    static func icon(_ h: SectionHome) -> String {
+        switch h {
+        case .library: return "person.2"
+        case .works: return "film.stack"
+        case .discover: return "binoculars"
+        case .more: return "ellipsis.circle"
+        }
     }
+
+    /// صف قسم؛ «اكتمال مكتبتك» يعرض نسبته.
+    @ViewBuilder func row(_ s: AppSection) -> some View {
+        if s.id == "health", let health { s.link.badge("\(health)٪").accessibilityIdentifier("more.\(s.id)") }
+        else { s.link.accessibilityIdentifier("more.\(s.id)") }
+    }
+
+    /// آخر ما فتحت: رقائق في سطر واحد (اختصار، وليست صفوفًا مكررة).
+    func recentChips(_ items: [AppSection]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Space.s) {
+                ForEach(items) { s in NavigationLink(value: s.route) { LinkChip(text: TabsConfig.short(s.title), icon: s.icon) }.buttonStyle(PressScale()) }
+            }
+        }
+        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+
     var version: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
@@ -118,16 +94,15 @@ struct MoreView: View {
         let days = last == 0 ? -1 : Int((Date().timeIntervalSince1970 - last) / 86400)
         let cfg = AutoBackup.Cfg(model.store.kv("autobk_cfg"))
         if days < 0 || days >= max(14, cfg.days * 2) {
-            NavigationLink { AutoBackupView().themedScreen() } label: {
-                Label(days < 0 ? "لا توجد نسخة احتياطية بعد — بياناتك على هذا الجهاز فقط." : "آخر نسخة احتياطية قبل \(days) يومًا.", systemImage: "exclamationmark.triangle")
-                    .font(Theme.font(12.5)).foregroundStyle(Theme.gold)
-            }
+            reminder(days < 0 ? "لا توجد نسخة احتياطية بعد — بياناتك على هذا الجهاز فقط." : "آخر نسخة احتياطية قبل \(days) يومًا.", "exclamationmark.triangle", Theme.gold)
         } else if cfg.on && AutoBackup.folderName == nil {
-            NavigationLink { AutoBackupView().themedScreen() } label: {
-                Label("النسخ التلقائي يعمل داخل التطبيق — اختر مجلدًا في iCloud Drive حتى لا تضيع لو حذفت التطبيق.", systemImage: "icloud")
-                    .font(Theme.font(12)).foregroundStyle(Theme.muted)
-            }
+            reminder("النسخ التلقائي يعمل داخل التطبيق — اختر مجلدًا في iCloud Drive حتى لا تضيع لو حذفت التطبيق.", "icloud", Theme.muted)
         }
+    }
+    func reminder(_ text: String, _ icon: String, _ color: Color) -> some View {
+        Section {
+            NavigationLink(value: Route.section("autobackup")) { Label(text, systemImage: icon).font(Theme.font(13)).foregroundStyle(color) }
+        }.listRowBackground(Theme.surface)
     }
     func row(_ t: String, _ s: String) -> some View {
         VStack(alignment: .leading, spacing: 3) { Text(t).font(Theme.font(15, .semibold)); Text(s).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
@@ -430,7 +405,7 @@ struct DocumentPicker: UIViewControllerRepresentable {
     }
 }
 
-private struct LibraryCareView: View {
+struct LibraryCareView: View {
     @Environment(AppModel.self) private var model
     @State private var records: [Performer] = []
     @State private var report = "يفحص الصور المحلية…"

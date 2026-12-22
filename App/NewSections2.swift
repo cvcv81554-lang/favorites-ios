@@ -243,15 +243,8 @@ struct BecauseYouLikeShelf: View {
         if let b = model.derived.because {
             let a = b.anchor, l = b.items
             if !l.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("لأنك تحب \(a.name)").font(Theme.font(19, .semibold)).padding(.horizontal, 16)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(spacing: 12) {
-                            ForEach(l) { sc in
-                                NavigationLink(value: Route.candidate(sc.c)) { CandCard(s: sc) }.buttonStyle(.plain)
-                            }
-                        }.padding(.horizontal, 16)
-                    }
+                Shelf(title: "لأنك تحب \(a.name)") { EmptyView() } items: {
+                    ForEach(l) { sc in NavigationLink(value: Route.candidate(sc.c)) { CandCard(s: sc) }.buttonStyle(PressScale()) }
                 }
             }
         }

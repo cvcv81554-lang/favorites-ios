@@ -394,6 +394,7 @@ struct DiscoverView: View {
         .accessibilityIdentifier("discover.scroll")
         .background(Theme.bg)
         .navigationTitle("اكتشف")
+        .sectionsEntry(.discover)
         .toolbar {
             NavigationLink { SimulatorView(st: st, profile: model.derived.profile).themedScreen() } label: { Image(systemName: "slider.horizontal.3") }
             NavigationLink { TasteMapView().themedScreen() } label: { Image(systemName: "map") }

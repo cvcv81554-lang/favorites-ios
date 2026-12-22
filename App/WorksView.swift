@@ -70,6 +70,7 @@ struct WorksView: View {
         }
         .background(Theme.bg)
         .navigationTitle("الأعمال")
+        .sectionsEntry(.works)
         .searchable(text: $query, prompt: "عنوان، استوديو، ممثلة، وسم، تاريخ…")
         .refreshable { await Task { model.toast = await model.refreshAllWorks(link: true) }.value }   // مهمة مستقلة: ما تنقطع إذا تركت الشاشة
         .toolbar {

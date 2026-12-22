@@ -187,38 +187,29 @@ struct HomeSpotlight: View {
     }
 
     private func card(_ g: FavCore.WorkGroup, _ why: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("اختيار اليوم").font(Theme.font(19, .bold))
-                Spacer()
+        VStack(alignment: .leading, spacing: Space.m) {
+            SectionHeader("اختيار اليوم") {
                 if pool.count > 1 {
-                    Button { withAnimation(.snappy) { skip += 1 }; Haptic.select() } label: {
-                        Label("غيره", systemImage: "shuffle").font(Theme.font(13, .semibold))
-                    }.foregroundStyle(Theme.gold).accessibilityIdentifier("home.spotlight.next")
+                    Button { withAnimation(.snappy) { skip += 1 }; Haptic.select() } label: { MoreLabel(text: "غيره", icon: "shuffle") }
+                        .accessibilityIdentifier("home.spotlight.next")
                 }
             }
             NavigationLink(value: Route.work(g.key)) {
-                ZStack(alignment: .bottomLeading) {
-                    PhotoView(ref: g.p, whole: true)
-                    LinearGradient(colors: [.clear, .black.opacity(0.2), .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
-                        .allowsHitTesting(false)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(why).font(Theme.font(11.5, .semibold)).foregroundStyle(.black)
-                            .padding(.horizontal, 8).padding(.vertical, 3).background(Theme.gold, in: Capsule()).lineLimit(1)
-                        Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(17, .bold)).foregroundStyle(.white).lineLimit(2)
+                VStack(alignment: .leading, spacing: Space.s) {
+                    CardImage(ratio: 16 / 9) { PhotoView(ref: g.p, whole: true) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                         Text([g.who.prefix(2).map(\.name).joined(separator: "، "), g.s, String(g.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(Theme.font(12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-                    }.padding(12)
+                            .font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
+                        Text(why).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold).lineLimit(1)
+                    }
                 }
-                .frame(height: 196).frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line))
-                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(Rectangle())
                 .id(g.key).transition(.opacity)
             }
             .buttonStyle(PressScale())
             .workMenu(g)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Space.l)
     }
 }

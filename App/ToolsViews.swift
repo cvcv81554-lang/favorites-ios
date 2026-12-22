@@ -1,27 +1,19 @@
 import SwiftUI
 import FavCore
 
-/// الأدوات.
+/// الأدوات: نفس أقسام الفهرس مجمّعة حسب شغلها.
 struct ToolsView: View {
+    private static let groups: [(String, [String])] = [
+        ("التقييم والترتيب", ["top", "rating", "quickrate", "compare", "duel", "bracket", "tiers"]),
+        ("القوائم", ["lists", "worklists", "smartlists", "wishlist"]),
+        ("وش تشاهد", ["evening", "random", "onthisday"]),
+        ("المكتبة", ["achievements", "completeness", "duplicates"]),
+    ]
     var body: some View {
         List {
-            NavigationLink(value: Route.topList) { Label("ترتيبي", systemImage: "list.number") }
-            NavigationLink(value: Route.compare([])) { Label("مقارنة جنبًا إلى جنب", systemImage: "rectangle.split.3x1") }
-            NavigationLink { DuplicatesView().themedScreen() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
-            NavigationLink(value: Route.bracket) { Label("البطولة الإقصائية", systemImage: "trophy") }
-            NavigationLink { DuelView().themedScreen() } label: { Label("المواجهة (Elo)", systemImage: "bolt.fill") }
-            NavigationLink { TiersView().themedScreen() } label: { Label("المستويات S·A·B·C·D", systemImage: "list.number") }
-            NavigationLink(value: Route.ratingHub) { Label("التقييم: جلسات، قارن، مراجعة، إحصائيات", systemImage: "star.leadinghalf.filled") }
-            NavigationLink { RatingSessionView().themedScreen() } label: { Label("جلسة تقييم سريعة (نجوم)", systemImage: "star") }
-            NavigationLink { AchievementsView().themedScreen() } label: { Label("الإنجازات", systemImage: "trophy.fill") }
-            NavigationLink { EveningView().themedScreen() } label: { Label("مزاج الليلة (سهرة)", systemImage: "moon.stars.fill") }
-            NavigationLink { CompletenessView().themedScreen() } label: { Label("اكتمال المكتبة", systemImage: "checkmark.seal") }
-            NavigationLink { OnThisDayView().themedScreen() } label: { Label("في مثل هذا اليوم", systemImage: "clock.arrow.circlepath") }
-            NavigationLink { WishListView().themedScreen() } label: { Label("قائمة الأمنيات", systemImage: "wand.and.rays") }
-            NavigationLink { ListsManager().themedScreen() } label: { Label("قوائمي", systemImage: "folder") }
-            NavigationLink { WorkListsManager().themedScreen() } label: { Label("قوائم الأعمال", systemImage: "film.stack") }
-            NavigationLink { SmartListsView().themedScreen() } label: { Label("قوائم ذكية وفلاتر محفوظة", systemImage: "line.3.horizontal.decrease.circle") }
-            NavigationLink { RandomPickView().themedScreen() } label: { Label("سحب عشوائي", systemImage: "dice.fill") }
+            ForEach(Self.groups, id: \.0) { g in
+                Section(g.0) { ForEach(g.1.compactMap { AppSection.byId[$0] }) { $0.link } }.listRowBackground(Theme.surface)
+            }
         }.navigationTitle("الأدوات")
     }
 }

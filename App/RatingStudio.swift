@@ -307,13 +307,8 @@ struct ConfidenceChip: View {
     var color: Color { conf.score >= 75 ? Theme.ok : conf.score >= 50 ? Theme.gold : Theme.rose }
     var body: some View {
         Button { open.toggle() } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "gauge.with.dots.needle.50percent")
-                Text("الثقة \(conf.score)% · \(conf.level)").font(Theme.font(12, .semibold))
-                Image(systemName: "info.circle").font(.system(size: 11))
-            }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(color.opacity(0.18), in: Capsule())
+            TagBadge(text: "الثقة \(conf.score)% · \(conf.level)", icon: "info.circle", tint: color)
+                .contentShape(Rectangle().inset(by: -10))
         }
         .buttonStyle(.plain)
         .popover(isPresented: $open) {

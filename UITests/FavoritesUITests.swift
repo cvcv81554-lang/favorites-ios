@@ -9,7 +9,7 @@ final class FavoritesUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         app = XCUIApplication()
-        app.launchArguments = ["-UITestDemo"]
+        app.launchArguments = ["-UITestDemo"] + (name.contains("testEverySectionOpens") ? ["-UITestSections"] : [])
         app.launch()
     }
 
@@ -104,15 +104,25 @@ final class FavoritesUITests: XCTestCase {
             note("library_scroll_5_swipes_ms=\(ms(t))")
             if app.buttons["perf.publish"].exists { app.buttons["perf.publish"].tap(); note("app_library_scroll: " + app.staticTexts["perf.label"].label) }
         }
+        // «أقسام» في المكتبة ← الاستديو
+        openTab("المكتبة", "08b-library-back")
+        for _ in 0..<6 where !app.buttons["sections.open"].firstMatch.exists { app.swipeDown(velocity: .fast) }
+        let entry = app.buttons["sections.open"].firstMatch
+        if entry.waitForExistence(timeout: 5) {
+            entry.tap(); sleep(2); shot("08c-library-sections")
+            let gal = app.buttons["section.gallery"].firstMatch
+            for _ in 0..<3 where !(gal.exists && gal.isHittable) { app.collectionViews.firstMatch.swipeUp() }
+            let t = Date()
+            if gal.exists && gal.isHittable {
+                gal.tap()
+                XCTAssertTrue(app.navigationBars["الاستديو"].waitForExistence(timeout: 20), "قسم من «أقسام» ما انفتح")
+                note("gallery_open_ms=\(ms(t))"); sleep(2); shot("09b-studio"); back(); sleep(1)
+            } else { XCTFail("section.gallery not reachable") }
+        } else { XCTFail("sections button not found") }
         openTab("الأعمال", "09-works")
         openTab("المزيد", "09c-more")
-        let gal = app.buttons["more.gallery"].firstMatch
-        if gal.waitForExistence(timeout: 5) {
-            let t = Date(); gal.tap()
-            _ = app.navigationBars["الاستديو"].waitForExistence(timeout: 15)
-            note("gallery_open_ms=\(ms(t))"); sleep(2); shot("09b-studio")
-            back(); sleep(1)
-        } else { note("gallery: row not found") }
+        app.swipeUp(); sleep(1); shot("09d-more-middle")
+        app.swipeUp(); app.swipeUp(); sleep(1); shot("09e-more-end")
         // الأخبار والمقاطع من الرئيسية
         if tabs["الرئيسية"].exists {
             tabs["الرئيسية"].tap()
@@ -125,6 +135,7 @@ final class FavoritesUITests: XCTestCase {
             sleep(1)
             // رحلة اكتشاف وملخص الشهر
             for _ in 0..<4 { home.swipeDown(velocity: .fast) }
+            home.swipeUp(velocity: .slow); shot("02b-home-below")
             let journey = app.buttons["رحلة اكتشاف"].firstMatch
             // isHittable يفشل الاختبار لو العنصر خارج الشاشة (في صف أفقي) — نتحقق من الإطار بدلًا منه
             func onScreen(_ e: XCUIElement) -> Bool { e.exists && !e.frame.isEmpty && app.windows.firstMatch.frame.contains(CGPoint(x: e.frame.midX, y: e.frame.midY)) }
@@ -156,6 +167,21 @@ final class FavoritesUITests: XCTestCase {
             let reels = app.buttons["home.reels"].firstMatch
             if reels.waitForExistence(timeout: 5) && reels.isHittable { reels.tap(); sleep(4); shot("11-reels") }
         }
+        flushNotes()
+    }
+
+    /// كل قسم في الفهرس ينفتح فعلًا (العدد والبيت الواحد يفحصهما SectionMapTests).
+    func testEverySectionOpens() {
+        let next = app.buttons["sections.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 240))
+        var opened = 0
+        for _ in 0..<120 {
+            next.tap()
+            if next.label.hasPrefix("done") { break }
+            let shown = expectation(for: NSPredicate(format: "label ENDSWITH ':open'"), evaluatedWith: next)
+            if XCTWaiter().wait(for: [shown], timeout: 25) == .completed { opened += 1; note(next.label) } else { XCTFail("ما انفتح: \(next.label)"); shot("section-\(opened)") }
+        }
+        XCTAssertEqual(next.label, "done:\(opened)")
         flushNotes()
     }
 }

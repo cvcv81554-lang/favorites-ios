@@ -114,7 +114,7 @@ struct PerformerScreen: View {
                             .font(Theme.font(13)).foregroundStyle(Theme.gold)
                     }
                     Spacer()
-                    GlassButton(icon: p.fav ? "heart.fill" : "heart", tint: p.fav ? Theme.rose : .white) { model.save(p.with(["fav": .bool(!p.fav)])) }
+                    GlassButton(icon: p.fav ? "heart.fill" : "heart", tint: p.fav ? Theme.rose : .white, label: p.fav ? "إزالة من المفضلة" : "أضف للمفضلة") { model.save(p.with(["fav": .bool(!p.fav)])) }
                 }
                 StarPicker(value: p.rating) { v in
                     Haptic.success()

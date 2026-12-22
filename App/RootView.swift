@@ -9,7 +9,9 @@ struct RootView: View {
     @State private var paths: [String: NavigationPath] = [:]
     @State private var quick = QuickLaunch.shared
 
-    var body: some View {
+    var body: some View { if SectionWalker.enabled { SectionWalker() } else { tabs } }
+
+    @ViewBuilder private var tabs: some View {
         let ids = TabsConfig.ids(tabsRaw)
         let byId = Dictionary(TabsConfig.choices(model).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         TabView(selection: $tab) {
@@ -90,23 +92,31 @@ struct HomeView: View {
     @AppStorage("home_hidden") private var hiddenRaw = ""
 
     var body: some View {
-        let ps = data ?? HomeData(model.performers)
         let t = model.derived.today
+        let blocks = HomeBlock.ordered(orderRaw).filter { !hidden.contains($0) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star) }
-                else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320) }
-                todayHeader(t)
-                HomeSpotlight(shown: $spotKey)
-                shortcuts
-                let blocks = HomeBlock.ordered(orderRaw).filter { !hidden.contains($0) }
-                let shelves = workShelves(blocks, t)
-                ForEach(blocks) { blk in block(blk, t, ps, shelves) }
-                Button { editing = true } label: { Label("رتّب الرئيسية", systemImage: "slider.horizontal.3").font(Theme.font(13, .semibold)) }
-                    .buttonStyle(.bordered).frame(maxWidth: .infinity).padding(.top, 4)
+            LazyVStack(alignment: .leading, spacing: Space.xl) {
+                if let ps = data {
+                    let shelves = workShelves(blocks, t)
+                    let filled = blocks.filter { hasContent($0, t, ps, shelves) }
+                    // الغلاف، ثم «يومك»، ثم أول رف فيه شي: ظاهرة من البداية فتُبنى مباشرة. الباقي بترتيبك وكسول.
+                    VStack(alignment: .leading, spacing: Space.xl) {
+                        if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star) }
+                        else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320).padding(.top, 60) }
+                        todayHeader(t)
+                        if blocks.contains(.continueWatch) && !filled.contains(.continueWatch) { TVNowPlayingBanner() }   // «كمّل على الجوال» حتى بدون عمل ناقص
+                        if let first = filled.first { block(first, t, ps, shelves) }
+                        HomeSpotlight(shown: $spotKey)
+                        shortcuts
+                    }
+                    ForEach(filled.dropFirst()) { blk in block(blk, t, ps, shelves) }
+                    Button { editing = true } label: { Label("رتّب الرئيسية", systemImage: "slider.horizontal.3").font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 32) }
+                        .buttonStyle(.bordered).frame(maxWidth: .infinity)
+                } else { homeSkeleton }
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, Space.xl)
         }
+        .pausesLivePhotosWhileScrolling()
         .accessibilityIdentifier("home.scroll")
         .task(id: model.revision) {
             let rev = model.revision
@@ -127,14 +137,50 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }   // العنوان ما ينرسم فوق صورة نجمة اليوم
             ToolbarItemGroup(placement: .topBarTrailing) {
-                NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }.accessibilityIdentifier("home.search")
-                NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }.accessibilityIdentifier("home.reels")
+                NavigationLink(value: Route.find) { Image(systemName: "magnifyingglass") }.accessibilityLabel("بحث").accessibilityIdentifier("home.search")
+                NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }.accessibilityLabel("مقاطع").accessibilityIdentifier("home.reels")
             }
         }
         .sheet(isPresented: $editing) { HomeLayoutEditor(orderRaw: $orderRaw, hiddenRaw: $hiddenRaw).presentationDetents([.large]) }
     }
 
     var hidden: Set<HomeBlock> { HomeBlock.hidden(hiddenRaw) }
+
+    /// أول لحظات الفتح: شكل الغلاف والرف لين تجهز الرفوف في الخلفية.
+    var homeSkeleton: some View {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            Theme.surface.containerRelativeFrame(.vertical) { h, _ in Self.heroHeight(h) }
+            RoundedRectangle(cornerRadius: Radius.s).fill(Theme.surface).frame(width: 160, height: 24).padding(.horizontal, Space.l)
+            HStack(spacing: Space.m) { ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: Radius.m).fill(Theme.surface).frame(width: 132, height: 198) } }
+                .padding(.horizontal, Space.l)
+        }.frame(maxWidth: .infinity, alignment: .leading).clipped().shimmer().accessibilityElement(children: .ignore).accessibilityLabel("جاري التحميل")
+    }
+
+    /// حوالي 42٪ من الشاشة: يبان تحته «يومك» وأول رف.
+    nonisolated static func heroHeight(_ h: CGFloat) -> CGFloat { min(460, max(300, h * 0.42)) }
+
+    /// هل للكتلة شي تعرضه الآن (الفارغة ما تاخذ مسافة في القائمة الكسولة).
+    func hasContent(_ b: HomeBlock, _ t: TodayData, _ ps: HomeData, _ shelves: [HomeBlock: [(FavCore.WorkGroup, String)]]) -> Bool {
+        switch b {
+        case .continueWatch: return !WatchHistory.shared.inProgress.isEmpty
+        case .fresh, .upcoming, .missed, .studioMonth: return !(shelves[b] ?? []).isEmpty
+        case .memories: return !t.memories.isEmpty || !t.dreamHits.isEmpty
+        case .challenge: return !t.challenges.isEmpty || t.streak.current > 0
+        case .returned: return !t.returned.isEmpty
+        case .mixes: return !t.mixes.isEmpty
+        case .dreams: return !t.dreams.isEmpty
+        case .news: return !model.derived.topNews.isEmpty
+        case .suggestions: return model.derived.scored.contains { $0.match >= minTasteMatch }
+        case .because: return !(model.derived.because?.items.isEmpty ?? true)
+        case .myTop: return !myTop.isEmpty
+        case .insight: return model.derived.insight != nil
+        case .recent: return !ps.recent.isEmpty
+        case .topRated: return !ps.topRated.isEmpty
+        case .birthdays: return !model.derived.birthdays.isEmpty
+        case .toRate: return !ps.toRate.isEmpty
+        case .added: return !ps.added.isEmpty
+        }
+    }
 
     /// أعمال رفوف الرئيسية بالترتيب الظاهر: كل عمل يطلع في رف واحد بس (ولا يكرر «اختيار اليوم»)،
     /// وأي عمل مرتبط بقاصر ما يطلع أبدًا.
@@ -180,8 +226,8 @@ struct HomeView: View {
         ].compactMap { $0 }
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text("يومك").font(Theme.font(24, .bold))
-                Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).font(Theme.font(13)).foregroundStyle(Theme.muted)
+                Text("يومك").font(Theme.font(TextSize.title, .bold)).accessibilityAddTraits(.isHeader)
+                Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }.padding(.horizontal, 16)
             if chips.isEmpty { Text("لا جديد اليوم — تصفّح خلطة الأسبوع تحت.").font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
             else {
@@ -189,9 +235,8 @@ struct HomeView: View {
                     HStack(spacing: 8) {
                         ForEach(chips, id: \.0) { c in
                             NavigationLink(value: c.2) {
-                                Label(c.0, systemImage: c.1).font(Theme.font(13, .semibold)).padding(.horizontal, 12).padding(.vertical, 8)
-                                    .background(Theme.gold.opacity(0.16), in: Capsule()).foregroundStyle(Theme.gold)
-                            }.buttonStyle(.plain)
+                                LinkChip(text: c.0, icon: c.1)
+                            }.buttonStyle(PressScale())
                         }
                     }.padding(.horizontal, 16)
                 }
@@ -234,12 +279,8 @@ struct HomeView: View {
     /// رف أعمال أفقي ببطاقات عريضة وسبب ظهورها.
     @ViewBuilder func workShelf(_ title: String, _ items: [(FavCore.WorkGroup, String)], more: Route) -> some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack { Text(title).font(Theme.font(19, .bold)); Spacer(); NavigationLink(value: more) { Text("الكل").font(Theme.font(13)) } }.padding(.horizontal, 16)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 12) { ForEach(items, id: \.0.key) { it in NavigationLink(value: Route.work(it.0.key)) { WorkCard(g: it.0, caption: it.1) }.buttonStyle(.plain) } }
-                        .padding(.horizontal, 16)
-                }
+            Shelf(title: title) { NavigationLink(value: more) { MoreLabel() } } items: {
+                ForEach(items, id: \.0.key) { it in NavigationLink(value: Route.work(it.0.key)) { WorkCard(g: it.0, caption: it.1) }.buttonStyle(PressScale()) }
             }
         }
     }
@@ -274,11 +315,8 @@ struct HomeView: View {
 
     @ViewBuilder func mixesShelf(_ t: TodayData) -> some View {
         if !t.mixes.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack { Text("خلطات الأسبوع").font(Theme.font(19, .bold)); Spacer(); Text("تتجدد كل أسبوع").font(Theme.font(12)).foregroundStyle(Theme.muted) }.padding(.horizontal, 16)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) { ForEach(t.mixes) { m in NavigationLink { MixView(mix: m).themedScreen() } label: { MixCard(mix: m) }.buttonStyle(.plain) } }.padding(.horizontal, 16)
-                }
+            Shelf(title: "خلطات الأسبوع", note: "تتجدد كل أسبوع") { EmptyView() } items: {
+                ForEach(t.mixes) { m in NavigationLink { MixView(mix: m).themedScreen() } label: { MixCard(mix: m) }.buttonStyle(PressScale()) }
             }
         }
     }
@@ -321,11 +359,8 @@ struct HomeView: View {
     @ViewBuilder var suggestions: some View {
         let scored = model.derived.scored.filter { $0.match >= minTasteMatch }.sorted { $0.match > $1.match }
         if !scored.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack { Text("مقترحات لك").font(Theme.font(19, .bold)); Spacer(); Text("تطابق 70٪+").font(Theme.font(12)).foregroundStyle(Theme.muted) }.padding(.horizontal, 16)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) { ForEach(scored.prefix(12)) { s in NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(.plain) } }.padding(.horizontal, 16)
-                }
+            Shelf(title: "مقترحات لك", note: "تطابق 70٪+") { EmptyView() } items: {
+                ForEach(scored.prefix(12)) { s in NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(PressScale()) }
             }
         }
     }
@@ -341,27 +376,26 @@ struct HomeView: View {
                         let y = proxy.frame(in: .global).minY
                         return content.scaleEffect(y > 0 ? 1 + y / 560 : 1, anchor: .bottom)
                     }
-            }.buttonStyle(.plain)
-            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25), .init(color: .clear, location: 0.5),
-                                   .init(color: Theme.bg.opacity(0.85), location: 0.85), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
+            }.buttonStyle(.plain).accessibilityHidden(true)   // «افتح ملفها» تحته يؤدي الغرض
+            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25), .init(color: .clear, location: 0.4),
+                                   .init(color: Theme.bg.opacity(0.8), location: 0.75), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 6) {
-                Text("نجمة اليوم").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
-                Text(star.name).font(Theme.font(34, .bold)).foregroundStyle(.white).shadow(radius: 6)
+                Text("نجمة اليوم").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold)
+                Text(star.name).font(Theme.font(TextSize.display, .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
                     if star.rating > 0 { Stars(value: star.rating, size: 14) }
                     Text([star.age.map { "\($0) سنة" } ?? "", star.country].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
                 }
                 HStack(spacing: 10) {
                     NavigationLink(value: Route.performer(star.id)) {
-                        Label("افتح ملفها", systemImage: "person.crop.rectangle").font(Theme.font(14, .bold)).foregroundStyle(.black)
-                            .padding(.horizontal, 16).padding(.vertical, 10).background(Theme.gold, in: Capsule())
-                    }.buttonStyle(.plain)
-                    GlassButton(icon: star.fav ? "heart.fill" : "heart", tint: star.fav ? Theme.rose : .white) { model.save(star.with(["fav": .bool(!star.fav)])) }
-                    GlassButton(icon: "shuffle") { withAnimation(.snappy) { skip += 1 } }
+                        PrimaryLabel(text: "افتح ملفها", icon: "person.crop.rectangle")
+                    }.buttonStyle(PressScale())
+                    GlassButton(icon: star.fav ? "heart.fill" : "heart", tint: star.fav ? Theme.rose : .white, label: star.fav ? "إزالة من المفضلة" : "أضف للمفضلة") { model.save(star.with(["fav": .bool(!star.fav)])) }
+                    GlassButton(icon: "shuffle", label: "نجمة ثانية") { withAnimation(.snappy) { skip += 1 } }
                 }.padding(.top, 6)
-            }.padding(.horizontal, 20).padding(.bottom, 18)
+            }.padding(.horizontal, Space.l).padding(.bottom, Space.s)
         }
-        .containerRelativeFrame(.vertical) { h, _ in min(560, max(380, h * 0.58)) }
+        .containerRelativeFrame(.vertical) { h, _ in Self.heroHeight(h) }
         .frame(maxWidth: .infinity)
         .zoomSource(star.id)
     }
@@ -372,7 +406,7 @@ struct HomeView: View {
         let cat = Dictionary(AppSection.catalog(model).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let pinned = pins.compactMap { cat[$0] }.prefix(6)
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s) {
                 if pinned.isEmpty {
                     link("المشاهدة", "play.tv.fill", .watch)
                     link("الأخبار", "newspaper.fill", .news)
@@ -380,22 +414,13 @@ struct HomeView: View {
                     link("ملخص الشهر", "calendar.badge.clock", .recap)
                     link("رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", .journey)
                 } else {
-                    ForEach(Array(pinned)) { sec in
-                        if let r = sec.route { link(TabsConfig.short(sec.title), sec.icon, r) }
-                        else if let v = sec.view {
-                            NavigationLink { v().themedScreen() } label: { chip(TabsConfig.short(sec.title), sec.icon) }.buttonStyle(PressScale())
-                        }
-                    }
+                    ForEach(Array(pinned)) { sec in link(TabsConfig.short(sec.title), sec.icon, sec.route) }
                 }
-            }.padding(.horizontal, 16)
+            }.padding(.horizontal, Space.l)
         }
     }
-    func chip(_ t: String, _ i: String) -> some View {
-        Label(t, systemImage: i).font(Theme.font(13, .semibold)).padding(.horizontal, 14).padding(.vertical, 10)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
-    }
     func link(_ t: String, _ i: String, _ r: Route) -> some View {
-        NavigationLink(value: r) { chip(t, i) }.buttonStyle(PressScale())
+        NavigationLink(value: r) { LinkChip(text: t, icon: i) }.buttonStyle(PressScale())
     }
 
     @ViewBuilder var insightCard: some View {

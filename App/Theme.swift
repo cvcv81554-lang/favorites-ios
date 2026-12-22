@@ -5,29 +5,36 @@ import Vision
 import Nuke
 import FavCore
 
-/// هوية «المفضلة»: داكن، ذهبي ونحاسي، ولمسات خمرية. خط IBM Plex Sans Arabic (ترخيص OFL — مضمّن).
+/// هوية «المفضلة»: خمري داكن وذهبي (نفس ألوان نسخة التلفزيون — القيم في docs/DESIGN.md). خط IBM Plex Sans Arabic (ترخيص OFL — مضمّن).
 enum Theme {
-    static let bg = Color(red: 0.071, green: 0.071, blue: 0.078)
-    static let surface = Color(red: 0.118, green: 0.118, blue: 0.126)
-    static let line = Color.white.opacity(0.08)
+    static let bg = hex(0x140A0F)          // نفسه في Assets/LaunchBackground (شاشة الإطلاق)
+    static let surface = hex(0x22131A)
+    static let surface2 = hex(0x2E1B24)
+    static let line = Color.white.opacity(0.12)
+    static let text = hex(0xF4EEF0)
+    /// خلفية المختار فقط (رقاقة أو تبويب مختار).
+    static let wine = hex(0x5A1A2A)
     /// لون التمييز الوحيد — يختاره المستخدم من «المظهر» (الاسم «gold» باقٍ للتوافق مع بقية الكود).
     /// محفوظ في الذاكرة: يُقرأ مئات المرات في كل رسم، فما نرجع للإعدادات كل مرة.
     nonisolated(unsafe) private(set) static var gold: Color = savedAccent()
     private static func savedAccent() -> Color { (accents.first { $0.id == UserDefaults.standard.string(forKey: "accent") } ?? accents[0]).color }
     /// بعد تغيير اللون من «المظهر».
     static func reloadAccent() { gold = savedAccent() }
+    /// لون النص فوق [wine]: التمييز، إلا الخمري (قريب من الخلفية فما ينقرأ).
+    static var onWine: Color { gold == accents[1].color ? text : gold }
+    private static func hex(_ v: Int) -> Color { Color(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255) }
     struct Accent { let id: String; let name: String; let color: Color }
     static let accents: [Accent] = [
-        Accent(id: "gold", name: "ذهبي", color: Color(red: 0.85, green: 0.71, blue: 0.47)),
+        Accent(id: "gold", name: "ذهبي", color: hex(0xD4AF6A)),
         Accent(id: "wine", name: "خمري", color: Color(red: 0.80, green: 0.36, blue: 0.42)),
         Accent(id: "silver", name: "فضي", color: Color(red: 0.78, green: 0.80, blue: 0.84)),
         Accent(id: "emerald", name: "زمردي", color: Color(red: 0.42, green: 0.74, blue: 0.60)),
         Accent(id: "sky", name: "سماوي", color: Color(red: 0.50, green: 0.70, blue: 0.90)),
     ]
     static let copper = Color(red: 0.78, green: 0.52, blue: 0.36)
-    static let rose = Color(red: 0.88, green: 0.36, blue: 0.48)
-    static let muted = Color.white.opacity(0.55)
-    static let ok = Color(red: 0.45, green: 0.78, blue: 0.55)
+    static let rose = hex(0xE0607E)        // المفضلة
+    static let muted = hex(0xA89BA1)
+    static let ok = hex(0x5BBF8A)          // شاهدته / جاهز
 
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         let name: String
@@ -49,15 +56,30 @@ enum Theme {
     }
 }
 
+/// المسافات (docs/DESIGN.md).
+enum Space {
+    static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 16, xl: CGFloat = 24, xxl: CGFloat = 32
+}
+
+/// استدارة الزوايا.
+enum Radius {
+    static let s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 20
+}
+
+/// أحجام الخط: عنوان كبير، عنوان قسم، عنوان بطاقة، نص ثانوي، ملاحظة.
+enum TextSize {
+    static let display: CGFloat = 32, title: CGFloat = 20, body: CGFloat = 15, note: CGFloat = 13, small: CGFloat = 12
+}
+
 /// بطاقة بخلفية السطح وحد رفيع.
 struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) { content }
-            .padding(14)
+        VStack(alignment: .leading, spacing: Space.s) { content }
+            .padding(Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
     }
 }
 
@@ -73,6 +95,8 @@ struct Stars: View {
                     .font(.system(size: size)).foregroundStyle(Theme.gold)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("التقييم \(value.formatted()) من 5")
     }
 }
 
@@ -284,25 +308,43 @@ enum FaceFocus {
     }
 }
 
-/// حالة فارغة واضحة.
+/// حالة فارغة: السبب، وزر واحد يحلّه.
 struct EmptyStateView: View {
     let icon: String, title: String, message: String
     /// زر يحل المشكلة مباشرة بدل ما تبقى الشاشة فاضية.
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 44)).foregroundStyle(Theme.gold)
-            Text(title).font(Theme.font(19, .bold)).multilineTextAlignment(.center)
-            if !message.isEmpty { Text(message).font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineSpacing(4) }
+        VStack(spacing: Space.m) {
+            EmptyStateText(icon: icon, title: title, message: message)
             if let actionTitle, let action {
-                Button { Haptic.tap(); action() } label: {
-                    Text(actionTitle).font(Theme.font(15, .semibold)).foregroundStyle(.black)
-                        .padding(.horizontal, 22).padding(.vertical, 11).background(Theme.gold, in: Capsule())
-                }.buttonStyle(PressScale()).padding(.top, 4)
+                Button { Haptic.tap(); action() } label: { PrimaryLabel(text: actionTitle) }
+                    .buttonStyle(PressScale()).padding(.top, Space.xs)
             }
         }
         .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// أيقونة وعنوان وسبب — الجزء المشترك بين كل الحالات الفارغة.
+struct EmptyStateText: View {
+    let icon: String, title: String, message: String
+    var body: some View {
+        VStack(spacing: Space.m) {
+            Image(systemName: icon).font(.system(size: 44)).foregroundStyle(Theme.gold).accessibilityHidden(true)
+            Text(title).font(Theme.font(19, .bold)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+            if !message.isEmpty { Text(message).font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineSpacing(4) }
+        }
+    }
+}
+
+/// شكل الزر الأساسي (واحد في الشاشة).
+struct PrimaryLabel: View {
+    let text: String; var icon: String? = nil
+    var body: some View {
+        HStack(spacing: Space.s) { if let icon { Image(systemName: icon) }; Text(text) }
+            .font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.black)
+            .padding(.horizontal, 20).frame(minHeight: 44).background(Theme.gold, in: Capsule())
     }
 }
 
