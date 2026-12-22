@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -770,6 +771,9 @@ private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.F
             SectionHeader(s.title, subtitle = s.sub, pad = 0.dp)
             LazyRow(
                 state = rememberSaveable(s.id, saver = LazyListState.Saver) { LazyListState() },
+                // 8 dp wider on both sides: the focused card's border and lift are not cut at the edge
+                modifier = Modifier.requiredWidth(this@BoxWithConstraints.maxWidth + 16.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(Space.l),
             ) {
                 items(s.entries, key = { it.id }) { e ->
@@ -805,7 +809,7 @@ internal fun BrowseCard(
         modifier = modifier.onPreviewKeyEvent { ev ->
             if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) { onMenu(); true } else false
         },
-        width = width, extra = if (showWhy) e.why else null, decode = 220.dp, onLongClick = onMenu, seen = e.seen, progress = e.progress.toFloat(),
+        width = width, extra = if (showWhy) e.why.substringBefore(" · ") else null, decode = 220.dp, onLongClick = onMenu, seen = e.seen, progress = e.progress.toFloat(),
         busy = if (busy) "أدوّر على أفضل مصدر…" else null,
     ) {
         // one status: his own file, then ready (green bolt), then the quality

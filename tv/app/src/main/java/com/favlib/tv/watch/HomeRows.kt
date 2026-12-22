@@ -247,8 +247,8 @@ object HomeRows {
             .let { rotate(it.take(60), (today.toEpochDay() % 1000).toInt(), PER_ROW) }
         val againWhy = again.associate { w ->
             w.key to listOfNotNull(
-                if (w.r > 0) "قيّمته ${w.r} من 5" else "من أعمالك المفضلة",
                 lastWork[w.key]?.let { "آخر مرة " + ago(it, today) },
+                if (w.r > 0) "قيّمته ${w.r} من 5" else "من أعمالك المفضلة",
             ).joinToString(" · ")
         }
 
@@ -271,7 +271,7 @@ object HomeRows {
         for (turn in 0 until 3) for (id in away) {
             if (forgotten.size >= PER_ROW) break
             val w = poolByPerf[id]?.firstOrNull { it.key !in forgotWhy } ?: continue
-            forgotWhy[w.key] = "آخر مرة شفت لـ" + rlm(perf[id]?.name.orEmpty()) + " " + ago(lastPerf.getValue(id), today)
+            forgotWhy[w.key] = "شفت لها " + ago(lastPerf.getValue(id), today) + " · من مفضلتك " + rlm(perf[id]?.name.orEmpty())
             forgotten += w
         }
 
