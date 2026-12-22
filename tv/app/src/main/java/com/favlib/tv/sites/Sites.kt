@@ -101,7 +101,14 @@ data class SiteQuery(
     val studio: String = "",
     val durSec: Int = 0,
     val aliases: String = "",
+    /** The work's own page (StashDB scene), read once to learn the names used in it. */
+    val source: String = "",
+    /** The name each of [performers] has in this work, "" when it is her usual one ([SceneCredits]). */
+    val credits: List<String> = emptyList(),
 ) {
+    /** The names in this work: the credited one where it differs. */
+    fun credited(): List<String> = performers.mapIndexed { i, n -> credits.getOrNull(i)?.ifBlank { null } ?: n }
+
     fun text(): String {
         val t = title.trim()
         val p = performers.take(2).joinToString(" ")
@@ -120,8 +127,13 @@ data class SiteQuery(
         val names = performers.map { it.trim() }.filter { it.isNotEmpty() }
         if (t.isBlank()) return listOfNotNull(names.take(2).joinToString(" ").ifBlank { null })
         val out = ArrayList<String>()
+        // the name written on this work first, then her usual one
+        val used = credited().map { it.trim() }.filter { it.isNotEmpty() }
+        val renamed = used != names
+        if (renamed) used.firstOrNull()?.let { out += "$it $t".take(120) }
         names.firstOrNull()?.let { out += "$it $t".take(120) }
         if (Match.words(t).size >= 2 || names.isEmpty()) out += t
+        if (renamed) out += used.take(2).joinToString(" ")
         if (names.isNotEmpty()) out += names.take(2).joinToString(" ")
         return out.distinct()
     }
@@ -507,13 +519,14 @@ object Sites {
      * until a strong match turns up; performer-only queries try the site's performer page first.
      */
     suspend fun searchAll(
-        q: SiteQuery,
+        asked: SiteQuery,
         only: Set<String>? = null,
         deep: Boolean = false,
         /** The results so far (ranked, grouped) each time a site answers — from a background thread. */
         onPartial: ((List<SiteHit>) -> Unit)? = null,
         onSite: (String, SiteResult) -> Unit = { _, _ -> },
     ): List<SiteHit> = withContext(Dispatchers.Default) {
+        val q = SceneCredits.fill(asked)
         val variants = q.variants()
         if (variants.isEmpty()) return@withContext emptyList()
         val defs = SourceChoice.ordered().filter { it.id in _enabled.value && (only == null || it.id in only) }
@@ -606,7 +619,7 @@ object Sites {
             }
             val best = out.maxOfOrNull { Match.score(q, it) } ?: 0.0
             if (!deep && (best >= 0.62 || (q.performerOnly && out.size >= 10))) break
-            if (i >= 2) break
+            if (i >= (if (q.credits.isEmpty()) 2 else 4)) break
         }
         if (out.isEmpty()) firstError?.let { throw it }
         return out
@@ -1052,7 +1065,8 @@ object Match {
         val hitTitle = words(h.title)
         val hw = (hitTitle + words(h.names.joinToString(" "))).toSet()
         val names = q.performers.filter { it.isNotBlank() }
-        val nameWords = names.flatMap { words(it) }.toSet()
+        val alsoAs = names.map { n -> q.credits.getOrNull(q.performers.indexOf(n)).orEmpty() }
+        val nameWords = (names + alsoAs).flatMap { words(it) }.toSet()
         val studioWords = words(q.studio).toSet()
         val tw = words(cleanTitle(q.title)).distinct()
 
@@ -1067,9 +1081,11 @@ object Match {
         }
         var namePart = -1.0
         if (names.isNotEmpty()) {
-            namePart = names.sumOf { n ->
+            namePart = names.withIndex().sumOf { (i, n) ->
                 val nw = words(n)
+                val cw = words(alsoAs[i])
                 when {
+                    cw.isNotEmpty() && cw.all { it in hw } -> 1.0
                     nw.isEmpty() -> 0.0
                     nw.all { it in hw } -> 1.0
                     nw.size > 1 && nw.first() in hw && h.names.isEmpty() -> 0.35   // first name only, in a title

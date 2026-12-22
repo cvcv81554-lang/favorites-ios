@@ -246,6 +246,32 @@ internal object Cloud {
             }
             return
         }
+        val unread = unhashed(v)
+        val due = unread.firstOrNull { (a,f) -> a.quotaUntil<=now && f.retryAt<=now }
+        if (due!=null) {
+            progress.value="أتعرف على الملفات من بصمتها · باقي "+unread.size
+            // one batch per account, committed together: re-indexing after every file would cost more than reading it
+            val (account,_) = due
+            var quota = 0L
+            val read = HashMap<String,CloudFile>()
+            for ((a,f) in unread) {
+                if (a!==account || f.retryAt>now) continue
+                if (read.size>=8 || quota>0 || paused() || vault!==v) break
+                val probe = Probe(a.sid,f) { paused() || vault!==v }
+                val hash = runCatching { probe.oshash() }.getOrNull()
+                quota = probe.quotaSeconds
+                if (hash!=null) read[f.id]=f.copy(oshash=hash)
+                else if (quota==0L && !paused() && vault===v) read[f.id]=f.copy(retryAt=System.currentTimeMillis()+30*60_000L)
+            }
+            mutex.withLock {
+                if (vault===v && (read.isNotEmpty() || quota>0)) {
+                    val changed = account.copy(files=account.files.map { read[it.id] ?: it },
+                        quotaUntil=if (quota>0) System.currentTimeMillis()+quota*1000 else account.quotaUntil)
+                    keep(v.copy(accounts=v.accounts.map { if (it.slot==account.slot) changed else it }))
+                }
+            }
+            return
+        }
         val pages=eligible.mapNotNull { w ->
             val ref=v.refs[w.key]
             val url=References.studioPage(w.u).ifEmpty { ref?.page.orEmpty() }
@@ -286,7 +312,7 @@ internal object Cloud {
         if (next==null) {
             progress.value = when {
                 extra.isNotEmpty() -> "بانتظار إعادة محاولة المقارنة · باقي "+extra.size
-                left==0 -> "تم الفحص · "+todo.done+" فيديو · "+eligible.count { (v.refs[it.key]?.seconds ?: 0)>0 }+" عمل بالثواني · نتابع الجديد"
+                left==0 -> "تم الفحص · "+todo.done+" فيديو · "+eligible.count { (v.refs[it.key]?.seconds ?: 0)>0 }+" عمل بالثواني · "+state.value.hashed+" بالبصمة · نتابع الجديد"
                 todo.limited -> line+" · ننتظر تجدد حصة MEGA"
                 else -> line+" · بنعيد محاولة الملفات المتعثرة تلقائيًا"
             }

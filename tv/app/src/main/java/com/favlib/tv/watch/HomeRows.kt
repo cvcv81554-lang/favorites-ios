@@ -4,6 +4,7 @@ import com.favlib.tv.data.LibrarySnapshot
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.WatchProgress
 import com.favlib.tv.data.Work
+import com.favlib.tv.ui.minutes
 import java.time.LocalDate
 import kotlin.math.ln
 
@@ -29,6 +30,8 @@ sealed class HomeRowSpec {
         val sub: String,
         val works: List<Work>,
         override val cats: Set<HomeCat>,
+        /** «ليش طلع لي هذا؟»: one short reason per work key, shown in the header while the card has focus. */
+        val why: Map<String, String> = emptyMap(),
     ) : HomeRowSpec()
 
     /** Add-on results for one performer (searched lazily when the row is composed). */
@@ -52,10 +55,18 @@ class HomeInput(
 
 object HomeRows {
     const val MIN_ITEMS = 3
-    const val MAX_ROWS = 14
+    const val MAX_ROWS = 17
     const val PER_ROW = 20
     const val PERFORMER_ROWS = 7
     private const val NEW_DAYS = 60L
+    /** «ارجع لها»: liked works not watched for this long. */
+    private const val AGAIN_DAYS = 45L
+    /** «نسيتها»: works left half way, and favourites not watched, for this long. */
+    private const val LEFT_DAYS = 21L
+    private const val FORGOT_DAYS = 60L
+    /** «سهرة الليلة»: at most this many works, about this long together. */
+    private const val EVENING_N = 5
+    private const val EVENING_MIN = 150
 
     private fun rlm(s: String) = if (s.isEmpty()) s else "‏$s‏"
 
@@ -116,6 +127,17 @@ object HomeRows {
         val byDate = Comparator<Work> { a, b -> b.date.compareTo(a.date) }
 
         val favs = lib.performers.filter { it.fav && it.id !in minors }.map { it.id }.toHashSet()
+
+        // ---- when each work / performer was last watched (history on the TV, watch dates from the library) ----
+        val lastWork = HashMap<String, LocalDate>()
+        val lastPerf = HashMap<String, LocalDate>()
+        fun <K> newest(m: HashMap<K, LocalDate>, k: K, d: LocalDate) { val o = m[k]; if (o == null || d > o) m[k] = d }
+        for (w in works) if (w.seen) day(w.wd)?.let { d -> newest(lastWork, w.key, d); w.who.forEach { newest(lastPerf, it, d) } }
+        for (h in input.history.values) {
+            val d = day(h.updated) ?: continue
+            (h.item.workKey ?: h.item.key.takeIf { it.startsWith("w:") }?.removePrefix("w:"))?.let { newest(lastWork, it, d) }
+            h.item.performerIds.forEach { newest(lastPerf, it, d) }
+        }
 
         // ---- «جديد لممثلاتك»: fav performers, released in the last ~60 days, not seen ----
         val from = today.minusDays(NEW_DAYS).toString()
@@ -182,8 +204,7 @@ object HomeRows {
         val shown = HashSet<String>()
         newForFavs.forEach { shown.add(it.key) }
         because?.works?.forEach { shown.add(it.key) }
-        val suggested = pool.asSequence()
-            .filter { it.key !in shown }
+        val ranked = pool.asSequence()
             .map { w ->
                 val ps = w.who.take(3).sumOf { pw[it] ?: 0.0 }
                 val ss = if (w.s.isNotEmpty()) sw[norm(w.s)] ?: 0.0 else 0.0
@@ -193,8 +214,64 @@ object HomeRows {
             }
             .filter { it.second >= 2.0 }
             .sortedWith(compareByDescending<Pair<Work, Double>> { it.second }.thenByDescending { it.first.date })
-            .take(PER_ROW).map { it.first }.toList()
+            .map { it.first }.toList()
+        val tonight = evening(ranked.take(60), today)
+        val tonightKeys = tonight.map { it.key }.toHashSet()
+        val others = ranked.filter { it.key !in shown }
+        // tonight's works are not repeated under «مقترحة لك», unless that would leave the row too short
+        val suggested = (others.filter { it.key !in tonightKeys }.takeIf { it.size >= MIN_ITEMS } ?: others).take(PER_ROW)
         suggested.forEach { shown.add(it.key) }
+
+        fun tasteWhy(w: Work): String {
+            val parts = ArrayList<String>()
+            w.who.filter { (pw[it] ?: 0.0) > 0 }.maxByOrNull { pw[it] ?: 0.0 }?.let { id ->
+                val p = perf[id]
+                if (p != null) parts += when {
+                    p.fav -> "من مفضلتك " + rlm(p.name)
+                    p.rating >= 4 -> "مقيّم " + rlm(p.name) + " عالي"
+                    else -> "شفت لـ" + rlm(p.name) + " قبل"
+                }
+            }
+            val k = norm(w.s)
+            if (k.isNotEmpty() && (sw[k] ?: 0.0) > 0) parts += if (k in followed) "تتابع " + rlm(w.s.trim()) else "تشوف لـ" + rlm(w.s.trim())
+            w.tg.filter { (tw[norm(it)] ?: 0.0) >= maxTag * 0.4 }.maxByOrNull { tw[norm(it)] ?: 0.0 }?.let { parts += "تحب " + rlm(it.trim()) }
+            return parts.take(3).joinToString(" · ")
+        }
+
+        // ---- «ارجع لها»: liked, watched, and not for a while ----
+        val again = works.filter { w ->
+            seen(w) && (w.r >= 4 || w.fav) && lastWork[w.key]?.let { it <= today.minusDays(AGAIN_DAYS) } != false
+        }.sortedWith(compareByDescending<Work> { it.r }.thenByDescending { it.fav }.thenBy { lastWork[it.key] ?: LocalDate.MIN }.thenBy { it.key })
+            .let { rotate(it.take(60), (today.toEpochDay() % 1000).toInt(), PER_ROW) }
+        val againWhy = again.associate { w ->
+            w.key to listOfNotNull(
+                if (w.r > 0) "قيّمته ${w.r} من 5" else "من أعمالك المفضلة",
+                lastWork[w.key]?.let { "آخر مرة " + ago(it, today) },
+            ).joinToString(" · ")
+        }
+
+        // ---- «نسيتها»: left half way, then unseen works of favourites you have not watched for a while ----
+        val forgotWhy = LinkedHashMap<String, String>()
+        val forgotten = ArrayList<Work>()
+        for (h in input.history.values.filter { !it.done && it.pos >= 60 && it.remaining > 60 }.sortedByDescending { it.fraction }) {
+            val w = h.item.workKey?.let { worksByKey[it] } ?: continue
+            val d = day(h.updated) ?: continue
+            if (seen(w) || d > today.minusDays(LEFT_DAYS) || w.key in forgotWhy) continue
+            forgotWhy[w.key] = "وقفت عند الدقيقة ${(h.pos / 60).toInt()} · " + ago(d, today)
+            forgotten += w
+            if (forgotten.size >= PER_ROW / 2) break
+        }
+        val away = favs.filter { id -> lastPerf[id]?.let { it <= today.minusDays(FORGOT_DAYS) } == true }
+            .sortedWith(compareByDescending<String> { perf[it]?.rating ?: 0.0 }.thenBy { lastPerf[it] })
+        val poolByPerf = HashMap<String, MutableList<Work>>()
+        for (w in pool) for (id in w.who) if (id in favs) poolByPerf.getOrPut(id) { ArrayList() }.add(w)
+        for (l in poolByPerf.values) l.sortWith(compareByDescending<Work> { it.r }.thenByDescending { it.date })
+        for (turn in 0 until 3) for (id in away) {
+            if (forgotten.size >= PER_ROW) break
+            val w = poolByPerf[id]?.firstOrNull { it.key !in forgotWhy } ?: continue
+            forgotWhy[w.key] = "آخر مرة شفت لـ" + rlm(perf[id]?.name.orEmpty()) + " " + ago(lastPerf.getValue(id), today)
+            forgotten += w
+        }
 
         // ---- «الأعلى تقييمًا وما شفته» ----
         fun perfAvg(w: Work): Double {
@@ -269,14 +346,21 @@ object HomeRows {
         val out = ArrayList<HomeRowSpec>()
         out.add(HomeRowSpec.Fixed("continue", setOf(HomeCat.ForYou, HomeCat.Watchlist)))
         out.add(HomeRowSpec.Fixed("queue", setOf(HomeCat.Watchlist)))
+        if (tonight.size >= MIN_ITEMS) {
+            val min = tonight.sumOf { it.minutes }
+            val sub = if (min > 0 && tonight.all { it.minutes > 0 }) "${tonight.size} أعمال · " + hours(min) + " — تتغيّر كل يوم" else "${tonight.size} أعمال — تتغيّر كل يوم"
+            out.add(HomeRowSpec.Works("tonight", "سهرة الليلة", sub, tonight, setOf(HomeCat.ForYou), tonight.associate { it.key to tasteWhy(it) }))
+        }
         if (newForFavs.size >= MIN_ITEMS) {
             out.add(HomeRowSpec.Works("newFavs", "جديد لممثلاتك", "من مكتبتك — آخر شهرين وما شفته", newForFavs, setOf(HomeCat.ForYou, HomeCat.Performers)))
         }
         because?.let { out.add(it) }
         if (suggested.size >= MIN_ITEMS) {
-            out.add(HomeRowSpec.Works("suggested", "مقترحة لك", "على ذوقك: ممثلاتك واستديوهاتك وتقييماتك", suggested, setOf(HomeCat.ForYou)))
+            out.add(HomeRowSpec.Works("suggested", "مقترحة لك", "على ذوقك: ممثلاتك واستديوهاتك وتقييماتك", suggested, setOf(HomeCat.ForYou), suggested.associate { it.key to tasteWhy(it) }))
         }
         out.add(HomeRowSpec.Fixed("feed", setOf(HomeCat.ForYou)))
+        if (again.size >= MIN_ITEMS) out.add(HomeRowSpec.Works("again", "ارجع لها", "أعمال عجبتك وصار لك فترة عنها", again, setOf(HomeCat.ForYou), againWhy))
+        if (forgotten.size >= MIN_ITEMS) out.add(HomeRowSpec.Works("forgotten", "نسيتها", "بديتها وما كملتها، أو من مفضلاتك اللي ما شفت لهن من فترة", forgotten, setOf(HomeCat.ForYou), forgotWhy))
         // interleave performers, studios, duos and top rated so no one kind fills the screen
         val pIt = perfRows.iterator()
         val sIt = studioRows.iterator()
@@ -296,6 +380,50 @@ object HomeRows {
         while (pIt.hasNext() || sIt.hasNext()) { p(); s() }
         out.addAll(moreRows)
         return out
+    }
+
+    private fun day(s: String): LocalDate? = runCatching { LocalDate.parse(s.take(10)) }.getOrNull()
+    private fun day(sec: Double): LocalDate? =
+        if (sec < 1_000_000_000) null else java.time.Instant.ofEpochSecond(sec.toLong()).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+
+    /** «قبل شهرين». */
+    internal fun ago(d: LocalDate, today: LocalDate): String {
+        val days = java.time.temporal.ChronoUnit.DAYS.between(d, today).coerceAtLeast(0)
+        fun n(v: Long, one: String, two: String, few: String, many: String) = when { v <= 1L -> one; v == 2L -> two; v <= 10 -> "$v $few"; else -> "$v $many" }
+        return "قبل " + when {
+            days < 30 -> n(days, "يوم", "يومين", "أيام", "يوم")
+            days < 365 -> n(days / 30, "شهر", "شهرين", "شهور", "شهر")
+            else -> n(days / 365, "سنة", "سنتين", "سنوات", "سنة")
+        }
+    }
+
+    internal fun hours(min: Int): String {
+        val h = min / 60
+        val m = min % 60
+        return listOfNotNull(if (h > 0) "$h س" else null, if (m > 0) "$m د" else null).joinToString(" ")
+    }
+
+    /**
+     * «سهرة الليلة»: up to [EVENING_N] works from the best matches [ranked], each with other performers, together about
+     * [EVENING_MIN] minutes. The same all day, different tomorrow.
+     */
+    internal fun evening(ranked: List<Work>, today: LocalDate): List<Work> {
+        if (ranked.size < MIN_ITEMS) return emptyList()
+        val rnd = java.util.Random(today.toEpochDay() * 7919L)
+        // a light shuffle: good matches stay near the front
+        val order = ranked.mapIndexed { i, w -> Pair(i + rnd.nextInt(25), w) }.sortedBy { it.first }.map { it.second }
+        val out = ArrayList<Work>()
+        val who = HashSet<String>()
+        var min = 0
+        for (w in order) {
+            if (out.size >= EVENING_N) break
+            if (w.who.any { it in who }) continue
+            if (out.size >= MIN_ITEMS && min + w.minutes > EVENING_MIN) continue
+            out += w
+            who.addAll(w.who)
+            min += w.minutes
+        }
+        return if (out.size >= MIN_ITEMS) out else emptyList()
     }
 
     /** [n] items starting at visit × n (wrapping), so each visit shows other performers. */

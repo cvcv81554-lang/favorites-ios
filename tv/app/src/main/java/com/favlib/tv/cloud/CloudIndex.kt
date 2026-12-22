@@ -15,7 +15,9 @@ import kotlin.math.abs
     val fingerprint: String = "", val id: String = "", val seconds: Int = 0, val height: Int = 0,
     val title: String = "", val frames: List<Long> = emptyList(), val checked: Boolean = false,
     val manual: String? = null, val retryAt: Long = 0L,
-    val samples: List<Look> = emptyList(), val detailed: Boolean = false
+    val samples: List<Look> = emptyList(), val detailed: Boolean = false,
+    /** OSHASH of the file ("" = not read yet, "-" = too small). Stays on the TV. */
+    val oshash: String = ""
 ) {
     val url get() = "https://cloud.invalid/" + id + if (photo) ".jpg" else ".mp4"
     val content get() = if (fingerprint.length >= 20) "$size:$fingerprint" else id
@@ -143,11 +145,34 @@ internal fun plan(v: Vault, now: Long): ScanPlan {
     return ScanPlan(total,done,next,retry,limited)
 }
 
+/** Files whose fingerprint is still to be read: 128 KB each, so before the slow frame scan. Only when there is something to compare with. */
+internal fun unhashed(v: Vault): List<Pair<Account,CloudFile>> =
+    if (v.refs.values.none { it.hashes.isNotEmpty() }) emptyList()
+    else v.accounts.flatMap { a -> a.files.filter { !it.photo && it.oshash.isEmpty() && it.manual==null }.map { a to it } }
+
+/** The works each known fingerprint belongs to. */
+internal fun fingerprints(refs: Map<String,Reference>): Map<String,Set<String>> {
+    val out = HashMap<String,MutableSet<String>>()
+    for ((key,ref) in refs) for (h in ref.hashes) out.getOrPut(h) { HashSet() }.add(key)
+    return out
+}
+
+/** OpenSubtitles hash: size + the sum of the first and last 64 KB read as little-endian 64-bit numbers. */
+internal fun oshash(size: Long, head: ByteArray, tail: ByteArray): String {
+    require(head.size==65536 && tail.size==65536)
+    var sum = size
+    for (part in listOf(head,tail)) {
+        val b = java.nio.ByteBuffer.wrap(part).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        while (b.hasRemaining()) sum += b.long
+    }
+    return java.lang.Long.toHexString(sum).padStart(16,'0')
+}
+
 internal data class CloudIndex(val person: String = "", val alias: String = "", val studio: String = "",
     val works: Map<String,List<CloudFile>> = emptyMap(), val photos: List<String> = emptyList(),
     val clips: List<Clip> = emptyList(), val pending: List<Pair<Int,CloudFile>> = emptyList(),
     val review: Map<String,List<Suggestion>> = emptyMap(), val slots: Map<Int,Int> = emptyMap(),
-    val reasons: Map<String,String> = emptyMap())
+    val reasons: Map<String,String> = emptyMap(), val hashed: Int = 0)
 
 // Only revisit unresolved videos with actual reference imagery, once, reusing all old samples.
 internal fun deeper(v:Vault,index:CloudIndex,now:Long): List<Pair<Account,CloudFile>> {
@@ -179,6 +204,8 @@ internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long
     val review = mutableMapOf<String,List<Suggestion>>()
     val photoOK = ClipFeed.parseDate(v.photoDate)?.let { it <= today && CreatorCatalog.eligible(p,it) } == true
     val seen = HashSet<String>()
+    val prints = fingerprints(v.refs)
+    var hashed = 0
     val all = v.accounts.flatMap { a -> a.files.map { a.slot to it } }.sortedByDescending { it.second.manual != null }
     for ((slot,f) in all) {
         if (f.id.isBlank() || Match.isExcluded(f.name+" "+f.title) || !seen.add(f.content)) continue
@@ -187,10 +214,13 @@ internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long
             continue
         }
         val candidates = if (slot==5) works else studioWorks
-        val ranked = if ((f.seconds<=0 && f.frames.isEmpty()) || !f.manual.isNullOrBlank()) emptyList()
+        // the same bytes someone already filed under one scene: surer than any title, length or picture
+        val same = if (f.manual==null) prints[f.oshash]?.singleOrNull()?.let { k -> candidates.singleOrNull { it.key==k } } else null
+        val ranked = if (same!=null || (f.seconds<=0 && f.frames.isEmpty()) || !f.manual.isNullOrBlank()) emptyList()
             else rank(f,candidates)
         val found = if (f.manual != null) candidates.singleOrNull { it.key == f.manual }
-            else confident(ranked)
+            else same ?: confident(ranked)
+        if (same!=null) hashed++
         if (found == null) {
             pending.add(slot to f)
             val hints = ranked.take(3).filter { it.score > 0 }
@@ -214,5 +244,5 @@ internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long
         val f = ordered[w.key]?.firstOrNull() ?: return@mapNotNull null
         Clip("local:"+f.id,f.url,w.p,w.t,"MEGA",w.who,w.key,h=f.height,dur=f.seconds.toDouble(),date=w.date)
     }
-    return CloudIndex(p.id,v.alias,v.studio,ordered,photos,clips,pending,review,slots,reasons)
+    return CloudIndex(p.id,v.alias,v.studio,ordered,photos,clips,pending,review,slots,reasons,hashed)
 }

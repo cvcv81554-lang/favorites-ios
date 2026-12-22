@@ -328,7 +328,7 @@ fun WorkScreen(key: String, nav: AppNav) {
             onRd = { choose = false; startPlay(w) },
             onSites = {
                 choose = false
-                nav.sites(com.favlib.tv.ui.sites.siteQueryFor(w.t, cast.map { it.name }, w.s, w.du))
+                nav.sites(com.favlib.tv.ui.sites.siteQueryFor(w.t, cast.map { it.name }, w.s, w.du, w.u))
             },
             onDismiss = { choose = false },
         )

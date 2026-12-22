@@ -111,7 +111,7 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         val ps = e.performerIds.map { id -> runCatching { Graph.library.performer(id) }.getOrNull() }
         if (ps.isEmpty() || ps.any { it == null || isMinorBirth(it.birth) }) return null
         val w = e.workKey?.let { k -> runCatching { Graph.library.work(k) }.getOrNull() }
-        return com.favlib.tv.ui.sites.siteQueryFor(e.title.ifBlank { w?.t.orEmpty() }, ps.mapNotNull { it?.name }, e.studio.ifBlank { w?.s.orEmpty() }, w?.du ?: (e.durSec / 60))
+        return com.favlib.tv.ui.sites.siteQueryFor(e.title.ifBlank { w?.t.orEmpty() }, ps.mapNotNull { it?.name }, e.studio.ifBlank { w?.s.orEmpty() }, w?.du ?: (e.durSec / 60), w?.u.orEmpty())
     }
 
     fun cloud(e: BrowseEntry) = com.favlib.tv.cloud.Cloud.play(e.workKey,nav)

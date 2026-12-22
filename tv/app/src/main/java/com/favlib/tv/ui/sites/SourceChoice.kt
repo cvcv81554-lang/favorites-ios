@@ -79,5 +79,5 @@ fun enabledSitesLine(max: Int = 4): String {
  * Builds the site query for a library work. A work's `du` is in minutes (backup format) while the sites give
  * seconds: small values are taken as minutes.
  */
-fun siteQueryFor(title: String, performers: List<String>, studio: String, durSec: Int) =
-    SiteQuery(title = title, performers = performers, studio = studio, durSec = if (durSec in 1..400) durSec * 60 else durSec)
+fun siteQueryFor(title: String, performers: List<String>, studio: String, durSec: Int, source: String = "") =
+    SiteQuery(title = title, performers = performers, studio = studio, durSec = if (durSec in 1..400) durSec * 60 else durSec, source = source)

@@ -15,11 +15,13 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 @Serializable internal data class Reference(val seconds: Int=0, val pictures: List<String> = emptyList(),
-    val page: String="", val conflict: Boolean=false) {
+    val page: String="", val conflict: Boolean=false,
+    /** OSHASH values other people submitted for this scene (StashDB): compared on the TV, never sent. */
+    val hashes: List<String> = emptyList()) {
     fun plus(other: Reference): Reference {
         val disputed = conflict || other.conflict || (seconds>0 && other.seconds>0 && abs(seconds-other.seconds)>3)
         return Reference(if (disputed) 0 else seconds.takeIf { it>0 } ?: other.seconds,
-            (pictures+other.pictures).distinct().take(6),page.ifBlank { other.page },disputed)
+            (pictures+other.pictures).distinct().take(6),page.ifBlank { other.page },disputed,(hashes+other.hashes).distinct().take(80))
     }
 }
 
@@ -28,11 +30,12 @@ internal object References {
     private val client = com.favlib.tv.watch.AddonClient.http.newBuilder().followRedirects(false).followSslRedirects(false)
         .callTimeout(10,TimeUnit.SECONDS).build()
     private val identity = Regex("[a-zA-Z0-9-]{1,80}")
+    private val oshashForm = Regex("[0-9a-f]{16}")
     private fun read(request: Request): String {
         return client.newCall(request).execute().use { response ->
             require(response.isSuccessful)
             val source=checkNotNull(response.body).source()
-            require(!source.request(3L*1024*1024))
+            require(!source.request(6L*1024*1024))
             source.readUtf8()
         }
     }
@@ -69,7 +72,9 @@ internal object References {
                     s.rows("screenshots").map { it.str("url") }
             val page=(s.rows("urls").map { it.str("url") } + s.str("url")).map(::studioPage).firstOrNull { it.isNotEmpty() }.orEmpty()
             val duration=s.str("duration").toDoubleOrNull()?.toInt()?.takeIf { it in 181..43200 } ?: 0
-            val ref=Reference(duration,references(photos),page)
+            val hashes=if(stash) s.rows("fingerprints").filter { it.str("algorithm")=="OSHASH" }
+                .map { it.str("hash").lowercase() }.filter { oshashForm.matches(it) }.distinct().take(80) else emptyList()
+            val ref=Reference(duration,references(photos),page,hashes=hashes)
             out[work.key]=out[work.key]?.plus(ref) ?: ref
         }
         return rows.size to out
@@ -81,11 +86,12 @@ internal object References {
             val token=if(stash) DiscoverKeys.stashKey() else DiscoverKeys.tpdbKey()
             val id=if(stash) person.stashId else person.pdbId
             if (token.isBlank() || !identity.matches(id)) continue
-            for (page in 1..15) {
+            val size=if(stash) 50 else 100   // fingerprints make StashDB pages heavy
+            for (page in 1..(if(stash) 30 else 15)) {
                 if (stop()) return result
                 val data=runCatching {
                     val request=if (stash) {
-                        val query="query(\$id:ID!,\$p:Int!){queryScenes(input:{performers:{value:[\$id],modifier:INCLUDES},page:\$p,per_page:100,sort:DATE,direction:DESC}){scenes{id title release_date duration studio{name} images{url} urls{url}}}}"
+                        val query="query(\$id:ID!,\$p:Int!){queryScenes(input:{performers:{value:[\$id],modifier:INCLUDES},page:\$p,per_page:50,sort:DATE,direction:DESC}){scenes{id title release_date duration studio{name} images{url} urls{url} fingerprints{hash algorithm}}}}"
                         val body=buildJsonObject {
                             put("query",query)
                             putJsonObject("variables") { put("id",id); put("p",page) }
@@ -97,7 +103,7 @@ internal object References {
                     parse(read(request),stash,works)
                 }.getOrNull() ?: break
                 for ((k,ref) in data.second) result[k]=result[k]?.plus(ref) ?: ref
-                if (data.first<100) break
+                if (data.first<size) break
             }
         }
         return result

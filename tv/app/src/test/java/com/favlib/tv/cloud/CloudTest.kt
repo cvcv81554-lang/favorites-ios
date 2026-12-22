@@ -142,4 +142,30 @@ class CloudTest {
             assertEquals(confident(full)?.key,confident(short)?.key)
         }
     }
+    @Test fun fingerprintFindsTheWork() {
+        val head = ByteArray(65536)
+        val tail = ByteArray(65536)
+        head[0] = 1
+        tail[8] = 2
+        assertEquals("0000000000020003", oshash(131072,head,tail))
+        head[15] = -1   // sums wrap like unsigned 64-bit numbers
+        assertEquals("ff00000000020003", oshash(131072,head,tail))
+        val hash = "00000000000000ab"
+        val refs = mapOf("w" to Reference(hashes=listOf(hash)))
+        fun index(file: CloudFile, r: Map<String,Reference>, works: List<Work> = listOf(w)) = makeIndex(
+            Vault(p.id,"DemoStudio","Stage",listOf(Account("user","","",listOf(file),1)),refs=r),
+            LibrarySnapshot(performers=listOf(p),works=works),today=LocalDate.of(2026,1,1))
+        val file = f.copy(seconds=0,oshash=hash)
+        assertEquals("w",index(file,refs).clips.single().workKey)
+        assertEquals(1,index(file,refs).hashed)
+        assertTrue(index(file.copy(manual=""),refs).works.isEmpty())
+        assertTrue(index(file,refs+("x" to Reference(hashes=listOf(hash))),listOf(w,w.copy(key="x"))).works.isEmpty())
+        assertTrue(index(file,refs,listOf(w.copy(s="Other"))).works.isEmpty())
+        val v = Vault(accounts=listOf(Account("","","",listOf(f,file,f.copy(photo=true)),1)))
+        assertTrue(unhashed(v).isEmpty())
+        assertEquals(listOf(f),unhashed(v.copy(refs=refs)).map { it.second })
+        val raw = "{\"data\":{\"queryScenes\":{\"scenes\":[{\"id\":\"s1\",\"title\":\"x\",\"fingerprints\":[" +
+            "{\"hash\":\"00000000000000AB\",\"algorithm\":\"OSHASH\"},{\"hash\":\"aaaaaaaaaaaaaaaa\",\"algorithm\":\"PHASH\"}]}]}}}"
+        assertEquals(listOf(hash),References.parse(raw,true,listOf(w.copy(u="https://stashdb.org/scenes/s1"))).second.getValue("w").hashes)
+    }
 }

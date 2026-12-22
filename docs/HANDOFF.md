@@ -138,3 +138,10 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Performer page: one facts card, then works, photos, rating, accounts, bio; title appears in the bar after the cover passes. Works: list right after the filters, stats behind the count row. Discover: candidates first, taste as one row (weights moved to «ملف ذوقك»), diagnostics at the end. Library/News/other rows on the wine surface. `RatingStatsView` computes off main.
 - «سهرة» moods use SF Symbols instead of emoji. UI tour stops scrolling before iOS's zoom swipe-to-dismiss closes the page.
 - Open: Home scrolling is busy in the simulator (727 ms/s while auto-scrolling, 15 idle); cause not confirmed (the CI sample had an empty call graph). Needs the owner's on-device log.
+
+## 2026-12-22 — Claude: iPhone site-search crash + TV watch batch (rows, file fingerprint, credited names)
+- iPhone (owner asked for this fix; the watch section stays frozen otherwise): `SitesNet.getFinal` called `HTTPCookieStorage.setCookie` from several tasks at once and CFNetwork trapped (owner's MetricKit report, offsets symbolicated on build 239). Age cookies are now written once while the session is created.
+- TV home rows (`HomeRows`): «سهرة الليلة» (3–5 works, other performers each, ~2.5 h, changes daily), «ارجع لها» (liked, not watched for 45 days), «نسيتها» (left half way, or favourites not watched for 60 days). `Works.why` = «ليش طلع لك», shown as the header's third line.
+- TV cloud: OSHASH from the first/last 64 KB, compared ON THE TV with fingerprints read from StashDB for the linked performer's scenes. File hashes are never sent. A manual choice still wins; a hash filed under two works links nothing.
+- TV sites: `SceneCredits` reads the name used in one StashDB scene and searches/scores with it first (needs the StashDB key; works from other sources keep the old behaviour).
+- Not tested on the TCL, with real accounts or live sites yet.

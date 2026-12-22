@@ -187,7 +187,7 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
             onRd = { choose = null; WatchCache.put(item); nav.play(PlayRequest(itemKey = item.key, startAt = at)) },
             onSites = {
                 choose = null
-                nav.sites(com.favlib.tv.ui.sites.siteQueryFor(item.title.ifEmpty { work?.t.orEmpty() }, names.map { it.name }, item.studio.ifEmpty { work?.s.orEmpty() }, work?.du ?: 0))
+                nav.sites(com.favlib.tv.ui.sites.siteQueryFor(item.title.ifEmpty { work?.t.orEmpty() }, names.map { it.name }, item.studio.ifEmpty { work?.s.orEmpty() }, work?.du ?: 0, work?.u.orEmpty()))
             },
             onDismiss = { choose = null },
         )

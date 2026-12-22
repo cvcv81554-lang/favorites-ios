@@ -49,6 +49,18 @@ internal class Probe(private val sid: String, private val f: CloudFile, private 
         bytes.copyInto(buffer,offset,from,from+n)
         return n
     }
+    /** Reads the first and last 64 KB only. "-" = the file is too small to have one; throws when it can't be read now. */
+    fun oshash(): String {
+        if (f.size < 131072) return "-"
+        fun part(from: Long): ByteArray {
+            if (paused()) throw IOException()
+            val out = ByteArray(65536)
+            try { MegaClient.stream(sid,f,from,from+65535).use { java.io.DataInputStream(it).readFully(out) } }
+            catch (e: TransferLimit) { quotaSeconds = e.seconds; throw IOException() }
+            return out
+        }
+        return oshash(f.size,part(0),part(f.size-65536))
+    }
     fun preview(): Bitmap? {
         val r = MediaMetadataRetriever()
         return try {
