@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.BookmarkAdd
@@ -204,7 +205,8 @@ fun WatchBrowseScreen(nav: AppNav) {
     val full by SourceChoice.full.collectAsState()
     val sourceOrder by SourceChoice.order.collectAsState()
     var manager by rememberSaveable { mutableStateOf(false) }
-    if (manager) SiteManager(enabled) { manager = false }
+    if (manager) SiteManager(enabled, { url, name -> manager = false; nav.web(url, name) }) { manager = false }
+    LaunchedEffect(Unit) { com.favlib.tv.sites.UserSites.tick() }
     var creators by remember { mutableStateOf(false) }
     if (creators) com.favlib.tv.ui.sites.CreatorScreen(nav, f.performers.firstOrNull()) { creators = false }
     var panel by rememberSaveable { mutableStateOf(false) }
@@ -1222,8 +1224,12 @@ private object BrowseFetch {
 
 /** One quick filter toggle in the browser's second row. */
 @Composable
-private fun SiteManager(enabled: Set<String>, close: () -> Unit) {
-    var ordered by remember { mutableStateOf(SourceChoice.ordered()) }
+private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, close: () -> Unit) {
+    val mine by com.favlib.tv.sites.UserSites.sites.collectAsState()
+    val check by com.favlib.tv.sites.UserSites.check.collectAsState()
+    var adding by remember { mutableStateOf(false) }
+    if (adding) { com.favlib.tv.ui.sites.AddSiteDialog(open) { adding = false }; return }
+    var ordered by remember(mine) { mutableStateOf(SourceChoice.ordered()) }
     var full by remember { mutableStateOf(SourceChoice.full.value) }
     val stats by SourceChoice.stats.collectAsState()
     val totals by SourceChoice.works.collectAsState()
@@ -1240,12 +1246,23 @@ private fun SiteManager(enabled: Set<String>, close: () -> Unit) {
                 FavButton("الأساسية", { draft = Sites.basic }, dense = true)
                 FavButton("إلغاء التحديد", { draft = emptySet() }, dense = true)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                FavButton("أضف موقع", { adding = true }, icon = Icons.Filled.Add, dense = true)
+                val running = check?.running == true
+                FavButton(if (running) "وقّف الفحص" else "افحص المواقع",
+                    { if (running) com.favlib.tv.sites.UserSites.stopCheck() else com.favlib.tv.sites.UserSites.checkAll() }, icon = Icons.Filled.Refresh, dense = true)
+                Text(
+                    check?.let { c -> (if (c.running) "فحصت ${c.done} من ${c.total}" else "خلص الفحص: ${c.done} من ${c.total}") + " · اشتغل ${c.ok}" }
+                        ?: "يجرّب كل المواقع ومعها دفعة جديدة، ويشغّل اللي يرد",
+                    color = Fav.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                )
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(ordered, key = { it.id }) { site ->
                     val on = site.id in draft
                     val index = ordered.indexOf(site)
-                    val hint = if (site.id in Sites.optional) " · تجريبي" else ""
+                    val hint = if (site.id in Sites.optional) " · تجريبي" else if (site.id.startsWith("u.")) " · مضاف" else ""
                     val m = stats[site.id] ?: com.favlib.tv.sites.SiteStats()
                     val success = if (m.attempts == 0) "ما جرّبته" else "نجح ${100 * m.starts / m.attempts}٪ من ${m.attempts}"
                     val speed = if (m.starts == 0) "" else " · يبدأ خلال ${m.mean / 100 / 10.0} ث"

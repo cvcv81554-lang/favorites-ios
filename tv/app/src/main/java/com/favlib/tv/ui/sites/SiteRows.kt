@@ -143,7 +143,8 @@ object SiteFeed {
         val key = "v3|" + every.joinToString("|") { normTitle(it) }
         val her = herMatcher(name, every.drop(1).joinToString(",") { "=$it" })
         val selected = Sites.enabled.value
-        val pool = SourceChoice.ordered().filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet || it.id in Sites.optional) }
+        val pool = SourceChoice.ordered().filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet || Sites.isOptional(it.id)) }
+            .let { if (wide) it else it.take(12) }   // a row asks the first dozen sites; the sites tab asks them all
         if (pool.isEmpty()) return emptyList()
         val perf = perf(key)
         val acc = LinkedHashMap<String, SiteHit>()

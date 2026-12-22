@@ -158,7 +158,8 @@ class SiteBlocked(msg: String) : IOException(msg)
 object Sites {
     private const val TAG = "FavSites"
 
-    val all: List<SiteDef> = listOf(
+    /** The sites that come with the app. */
+    internal val builtin: List<SiteDef> = listOf(
         SiteDef("eporner", "Eporner", SiteKind.EPORNER_API,
             "https://www.eporner.com/api/v2/video/search/?query={q}&per_page=40&page={p}&thumbsize=big&order=most-popular&gay=0&lq=1&format=json",
             official = true, browse = "https://www.eporner.com/search/{qd}/", media = SiteMediaKind.EPORNER,
@@ -271,10 +272,24 @@ object Sites {
     val optional = setOf("porntube", "drtuber", "sunporno", "pornflip", "thumbzilla", "pornotube", "goodporn", "pornhits", "youjizz", "nuvid",
         "tube8", "pornerbros", "fux", "empflix", "analdin", "xozilla")
     /** The everyday set: «الأساسية» in the site manager. */
-    val basic: Set<String> get() = ids - optional
-    private val ids = all.map { it.id }.toSet()
+    val basic: Set<String> get() = builtinIds - optional
+    private val builtinIds = builtin.map { it.id }.toSet()
+
+    /** [builtin], then the owner's own sites that passed their test ([UserSites]). */
+    @Volatile var all: List<SiteDef> = builtin
+        private set
+    private val ids: Set<String> get() = all.mapTo(HashSet()) { it.id }
+    fun isOptional(id: String): Boolean = id in optional || id.startsWith("u.")
+
+    @Synchronized internal fun setExtra(extra: List<SiteDef>) {
+        all = builtin + extra
+        linkRx.clear()
+        val now = _enabled.value.intersect(ids)
+        if (now != _enabled.value) _enabled.value = now   // the saved choice stays: a stopped site comes back as it was
+    }
+    internal fun dropExtra(id: String) { if (id in _enabled.value) select(_enabled.value - id) }
     internal fun selection(saved: Set<String>?, off: Set<String>): Set<String> =
-        saved?.intersect(ids) ?: (ids - optional - off)
+        saved?.intersect(ids) ?: (builtinIds - optional - off)
 
     /** Light set used for the watch-home performer rows (official APIs + the big sites), to keep the TV fast. */
     val homeSet = setOf("eporner", "pornhub", "redtube", "xvideos", "xnxx", "xhamster", "youporn")
@@ -312,7 +327,7 @@ object Sites {
     }
 
     // ── enabled sites, player choice, health (local prefs) ───────────────────────
-    private val _enabled = MutableStateFlow(ids - optional)
+    private val _enabled = MutableStateFlow(builtinIds - optional)
     val enabled: StateFlow<Set<String>> = _enabled
     private var prefs: android.content.SharedPreferences? = null
 
@@ -329,16 +344,17 @@ object Sites {
         val p = ctx.applicationContext.getSharedPreferences("sites", Context.MODE_PRIVATE)
         cacheDir = java.io.File(ctx.applicationContext.cacheDir, "sitefeed")
         prefs = p
+        UserSites.init(p)
         SourceChoice.init(p)
         _enabled.value = selection(p.getStringSet("selected", null), p.getStringSet("off", null).orEmpty())
     }
 
-    fun setEnabled(id: String, on: Boolean) {
+    @Synchronized fun setEnabled(id: String, on: Boolean) {
         val now = if (on) _enabled.value + id else _enabled.value - id
         select(now)
     }
 
-    fun select(requested: Set<String>) {
+    @Synchronized fun select(requested: Set<String>) {
         val chosen = requested.intersect(ids)
         prefs?.edit()?.putStringSet("selected", chosen)?.putStringSet("off", ids - chosen)?.apply()
         _enabled.value = chosen
@@ -360,7 +376,14 @@ object Sites {
         prefs?.edit()?.putFloat("pos:" + page.hashCode(), sec.toFloat())?.apply()
     }
 
-    private fun note(id: String, r: SiteResult) { _health.value = _health.value + (id to r) }
+    private fun note(id: String, r: SiteResult) { _health.value = _health.value + (id to r); UserSites.noted(id, r.failed) }
+
+    /** Sites being tested: searched even while they are off. */
+    private val probing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    internal suspend fun searchForTest(def: SiteDef, text: String): List<SiteHit> {
+        probing.add(def.id)
+        return try { search(def, text) } finally { probing.remove(def.id) }
+    }
 
     /** The last answer noted for a site (with its short reason). */
     fun lastResult(id: String): SiteResult? = _health.value[id]
@@ -692,7 +715,7 @@ object Sites {
 
     /** Free search by text (used when the query box is edited). */
     suspend fun search(def: SiteDef, text: String, page: Int = 1): List<SiteHit> {
-        if (def.id !in enabled.value) return emptyList()
+        if (def.id !in enabled.value && def.id !in probing) return emptyList()
         if (def.kind == SiteKind.HTML) return searchHtml(def, text, page)
         val url = fill(def.search, text, page)
         val res = try { fetchRaw(url, accept = if (def.official) "application/json" else null) } catch (e: IOException) {
@@ -747,7 +770,7 @@ object Sites {
         var wallWhy: String? = null
         try {
             for ((i, form) in forms.withIndex()) {
-                if (def.id !in enabled.value) return emptyList()
+                if (def.id !in enabled.value && def.id !in probing) return emptyList()
                 val url = fill(form, text, page)
                 val tag = if (forms.size > 1) "v${(listOf(def.search) + def.alt).indexOf(form) + 1} " else ""
                 val res = try { fetchRaw(url, maxBytes = 1536L * 1024) } catch (e: IOException) {

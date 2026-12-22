@@ -1,0 +1,259 @@
+package com.favlib.tv.sites
+
+import android.content.SharedPreferences
+import com.favlib.tv.cloud.Cloud
+import com.favlib.tv.data.Graph
+import com.favlib.tv.watch.isMinorBirth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+
+/** What the test of an added site found. */
+enum class SiteTest(val label: String, val searchable: Boolean = false) {
+    NEW("بانتظار الفحص"),
+    WORKS("يشتغل داخل التطبيق", true),
+    SEARCH("البحث شغّال، والفيديو من صفحة الموقع", true),
+    PAGE("يفتح صفحته بس، ما لقيت بحث ينقرا"),
+    BLOCKED("محجوب عن شبكتك أو يطلب تحقق، شغّل الـVPN وأعد الفحص"),
+    OFFLINE("ما يفتح"),
+    REFUSED("ما ينضاف: محتوى مستبعد"),
+}
+
+/** A site the owner added (or one of the ready batch that passed). Kept on this TV only. */
+@Serializable
+data class UserSite(
+    val host: String,
+    val name: String = "",
+    val base: String = "",
+    val search: String = "",
+    val link: String = "",
+    val kvs: Boolean = false,
+    val domains: List<String> = emptyList(),
+    val test: SiteTest = SiteTest.NEW,
+    val ready: Boolean = false,
+    val at: Long = 0,
+    /** Stopped by the app after repeated failures; tried again once a day. */
+    val paused: Boolean = false,
+) {
+    val id: String get() = "u." + host
+    fun def(): SiteDef? = if (!test.searchable || paused || search.isEmpty() || link.isEmpty()) null else SiteDef(
+        id, name.ifEmpty { host }, SiteKind.HTML, search, link = link, base = base,
+        media = if (kvs) SiteMediaKind.KVS else SiteMediaKind.GENERIC, domains = domains,
+    )
+}
+
+/** «أضف أي موقع بنفسك» and «افحص المواقع»: the added sites, their test, and stopping / bringing back the ones that die. */
+object UserSites {
+    data class Check(val done: Int, val total: Int, val ok: Int, val running: Boolean)
+
+    private val json = Json { ignoreUnknownKeys = true }
+    private var prefs: SharedPreferences? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val gate = Semaphore(2)
+    private val _sites = MutableStateFlow<List<UserSite>>(emptyList())
+    val sites: StateFlow<List<UserSite>> = _sites
+    private val _check = MutableStateFlow<Check?>(null)
+    val check: StateFlow<Check?> = _check
+    private val busy = MutableStateFlow<Set<String>>(emptySet())
+    /** Hosts being tested right now. */
+    val testing: StateFlow<Set<String>> = busy
+    private var job: Job? = null
+
+    internal fun init(p: SharedPreferences) {
+        prefs = p
+        _sites.value = p.getString("userSites", null)?.let { s -> runCatching { json.decodeFromString(ListSerializer(UserSite.serializer()), s) }.getOrNull() }.orEmpty()
+        Sites.setExtra(_sites.value.mapNotNull { it.def() })
+    }
+
+    @Synchronized private fun put(s: UserSite) = store(_sites.value.filterNot { it.host == s.host } + s)
+    @Synchronized private fun store(l: List<UserSite>) {
+        _sites.value = l
+        prefs?.edit()?.putString("userSites", json.encodeToString(ListSerializer(UserSite.serializer()), l))?.apply()
+        Sites.setExtra(l.mapNotNull { it.def() })
+    }
+
+    /** Adds every address in [text] and tests it. Returns what to tell the owner. */
+    fun add(text: String): String {
+        val hosts = SiteFinder.hosts(text)
+        if (hosts.isEmpty()) return "ما لقيت رابط صحيح. اكتبه مثل: example.com"
+        var fresh = 0
+        for (h in hosts) {
+            val known = Sites.byHost(h)
+            if (known != null && !known.id.startsWith("u.")) { Sites.setEnabled(known.id, true); continue }
+            if (_sites.value.count { !it.ready } >= MAX && _sites.value.none { it.host == h }) return "وصلت الحد (${MAX} موقع). احذف موقع وأضف غيره."
+            fresh++
+            if (_sites.value.none { it.host == h }) put(UserSite(h))
+            test(h)
+        }
+        return when {
+            fresh == 0 -> "الموقع موجود عندنا، وشغّلته لك"
+            fresh == 1 -> "وصل، والتلفزيون يفحصه الحين"
+            else -> "وصلت $fresh مواقع، والتلفزيون يفحصها الحين"
+        }
+    }
+
+    fun test(host: String) { scope.launch { gate.withPermit { run(host, ready = _sites.value.firstOrNull { it.host == host }?.ready == true) } } }
+
+    fun remove(host: String) {
+        store(_sites.value.filterNot { it.host == host })
+        Sites.dropExtra("u.$host")
+    }
+
+    private suspend fun run(host: String, ready: Boolean): UserSite? {
+        busy.update { it + host }
+        try {
+            val r = withTimeoutOrNull(90_000) { examine(host) } ?: UserSite(host, test = SiteTest.OFFLINE)
+            val old = _sites.value.firstOrNull { it.host == host }
+            if (old == null && !ready) return r   // deleted meanwhile
+            // a site that worked before and does not answer now keeps what is known about it
+            val s = if (old != null && old.test.searchable && r.test in setOf(SiteTest.BLOCKED, SiteTest.OFFLINE)) old.copy(paused = true, at = System.currentTimeMillis())
+                else r.copy(ready = ready, at = System.currentTimeMillis())
+            if (ready && old == null && !s.test.searchable) return s   // only the ready sites that work are kept
+            put(s)
+            if (s.def() != null && (old == null || !old.test.searchable || old.paused)) Sites.setEnabled(s.id, true)
+            return s
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { return null } finally { busy.update { it - host } }
+    }
+
+    /** Names to search with: the owner's best rated confirmed adults, then a plain word. */
+    private fun names(): List<String> {
+        val ps = Graph.library.snapshot.value.performers
+        return ps.filter { !isMinorBirth(it.birth) && Match.words(it.name).size >= 2 }
+            .sortedWith(compareByDescending<com.favlib.tv.data.Performer> { it.rating }.thenByDescending { it.fav }).take(3).map { it.name } + "blonde"
+    }
+
+    /** Reads the site's home page, finds its search, tries it, then reads one video page. At most ~16 requests. */
+    private suspend fun examine(host: String): UserSite {
+        val out = UserSite(host)
+        if (SiteFinder.refused(host, "")) return out.copy(test = SiteTest.REFUSED)
+        val home = try { page("https://$host/") } catch (e: SiteBlocked) { return out.copy(test = SiteTest.BLOCKED) } catch (e: java.io.IOException) {
+            try { page("https://www.$host/") } catch (e: SiteBlocked) { return out.copy(test = SiteTest.BLOCKED) } catch (e: java.io.IOException) { return out.copy(test = SiteTest.OFFLINE) }
+        }
+        val real = Capture.host(home.url).ifEmpty { host }
+        if (Capture.looksLikeBlockHost(real)) return out.copy(test = SiteTest.BLOCKED)
+        if (home.code !in 200..299) return out.copy(test = SiteTest.OFFLINE)
+        val title = Extract.pageTitle(home.body)
+        if (SiteFinder.refused(real, title)) return out.copy(test = SiteTest.REFUSED)
+        if (Sites.wall("https://$real/", home.url, home.body) != null) return out.copy(test = SiteTest.BLOCKED)
+        val base = "https://$real"
+        val domains = listOf(Sites.baseDomain(host), Sites.baseDomain(real)).distinct()
+        val label = host.substringBeforeLast('.').substringAfterLast('.').replaceFirstChar { it.uppercase() }
+        val site = out.copy(name = label, base = base, domains = domains, test = SiteTest.PAGE)
+
+        val announced = SiteFinder.openSearchUrl(home.body, base)?.takeIf { Sites.baseDomain(Capture.host(it)) in domains }
+            ?.let { u -> quiet { page(u).body }?.let { SiteFinder.openSearchForm(it, base) } }
+        var forms = (listOfNotNull(announced) + SiteFinder.forms(home.body, base) + SiteFinder.guesses(base)).distinct().take(9)
+        var requests = 0
+        var blocked = false
+        for (name in names()) {
+            val words = Match.words(name)
+            val alive = ArrayList<String>()
+            for (form in forms) {
+                if (requests++ >= 16) break
+                val asked = Sites.fill(form, name, 1)
+                val res = try { page(asked) } catch (e: SiteBlocked) { blocked = true; continue } catch (e: java.io.IOException) { continue }
+                if (res.code !in 200..299 || Sites.wall(asked, res.url, res.body) != null) continue
+                alive += form
+                val link = SiteFinder.linkPattern(res.body, words) { h -> Sites.baseDomain(h) in domains } ?: continue
+                val found = site.copy(search = form, link = link, test = SiteTest.SEARCH)
+                val def = found.def() ?: continue
+                val hits = Sites.parseHtml(def, res.body, "").filter { SiteFinder.relevant(it.title + " " + it.page.replace('/', ' '), words) && !Match.isExcluded(it.title) }
+                if (hits.size < 2) continue
+                val video = quiet { page(hits.first().page) } ?: return found
+                val kvs = SiteFinder.isKvs(video.body)
+                val media = quiet { Extract.candidates(def.copy(media = if (kvs) SiteMediaKind.KVS else SiteMediaKind.GENERIC), video.url.ifEmpty { hits.first().page }, video.body) }
+                return found.copy(kvs = kvs, test = if (media != null && Extract.pick(media) != null) SiteTest.WORKS else SiteTest.SEARCH)
+            }
+            if (alive.isEmpty()) break
+            forms = alive.take(4)
+        }
+        return if (blocked && requests > 0 && site.search.isEmpty()) site.copy(test = SiteTest.BLOCKED) else site
+    }
+
+    private suspend fun page(url: String) = Sites.fetchRaw(url, maxBytes = 2L * 1024 * 1024).also { Sites.checkCode(it) }
+    private suspend fun <T> quiet(block: suspend () -> T): T? = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+
+    // ── «افحص المواقع» ──────────────────────────────────────────────────────────
+
+    /** Tests the built-in sites, the added ones and the ready batch; turns on every one that answers. Leaves the rest as they are. */
+    fun checkAll() {
+        if (job?.isActive == true) return
+        val builtin = Sites.builtin
+        val hosts = (_sites.value.map { it.host } + READY).distinct().filter { h -> Sites.byHost(h)?.id?.startsWith("u.") != false }
+        _check.value = Check(0, builtin.size + hosts.size, 0, true)
+        fun step(ok: Boolean) = _check.update { c -> c?.copy(done = c.done + 1, ok = c.ok + if (ok) 1 else 0) }
+        job = scope.launch {
+            try {
+                val names = names()
+                (builtin.map { d -> async { gate.withPermit { idle(); step(answers(d, names)) } } } +
+                    hosts.map { h -> async { gate.withPermit { idle(); step(run(h, ready = _sites.value.none { it.host == h && !it.ready })?.def() != null) } } }).awaitAll()
+            } finally { _check.update { it?.copy(running = false) } }
+        }
+    }
+
+    fun stopCheck() { job?.cancel() }
+
+    /** Never beside a video: the TV has one decoder and 2 GB. */
+    private suspend fun idle() { while (Cloud.playback.value || !com.favlib.tv.diag.DiagMonitor.foreground) delay(1_500) }
+
+    private suspend fun answers(d: SiteDef, names: List<String>): Boolean {
+        for (n in names.take(2) + names.last()) {
+            val hits = quiet { withTimeoutOrNull(22_000) { Sites.searchForTest(d, n) } } ?: return false
+            if (hits.count { SiteFinder.relevant(it.title + " " + it.page.replace('/', ' ') + " " + it.names.joinToString(" "), Match.words(n)) } >= 2) {
+                Sites.setEnabled(d.id, true)
+                return true
+            }
+        }
+        return false
+    }
+
+    // ── a site that dies ────────────────────────────────────────────────────────
+
+    private val fails = HashMap<String, Pair<Int, Long>>()
+
+    /** Every answer of a site. After 6 failures in a row over 2 hours, while other sites answer, an added site is stopped. */
+    @Synchronized internal fun noted(id: String, failed: Boolean) {
+        if (!id.startsWith("u.")) return
+        if (!failed) { fails.remove(id); return }
+        val now = System.currentTimeMillis()
+        if (Sites.health.value.none { (k, r) -> k != id && !r.failed && now - r.at < 10 * 60_000 }) return   // the network itself is down
+        val (n, since) = fails[id] ?: (0 to now)
+        fails[id] = (n + 1) to since
+        if (n + 1 < 6 || now - since < 2 * 3600_000) return
+        fails.remove(id)
+        _sites.value.firstOrNull { it.id == id }?.let { put(it.copy(paused = true, at = now)) }
+    }
+
+    /** Opening the watch section: stopped sites get another try once a day. */
+    fun tick() {
+        val now = System.currentTimeMillis()
+        for (s in _sites.value) if (s.paused && now - s.at > 24 * 3600_000L && s.host !in busy.value) test(s.host)
+    }
+
+    private const val MAX = 40
+
+    /** Ready batch: known English-language video sites, not checked from here. Only those that pass the test on the owner's network are added. */
+    internal val READY = listOf(
+        "pornone.com", "porndoe.com", "porn300.com", "pornoxo.com", "alphaporno.com", "anysex.com", "anyporn.com", "bravoporn.com",
+        "bravotube.net", "fetishshrine.com", "hellporno.com", "wankoz.com", "sleazyneasy.com", "vikiporn.com", "pornicom.com",
+        "katestube.com", "pornwhite.com", "sexvid.xxx", "crocotube.com", "fapster.xxx", "pornrabbit.com", "tubewolf.com",
+        "zedporn.com", "befuck.com", "3movs.com", "finevids.xxx", "4kporn.xxx", "porntop.com", "perfectgirls.xxx",
+        "iceporn.com", "winporn.com", "ok.xxx", "xcafe.com", "pornky.com", "babestube.com", "pornzog.com", "extremetube.com",
+        "keezmovies.com", "xxxbunker.com", "porngo.com",
+    )
+}
