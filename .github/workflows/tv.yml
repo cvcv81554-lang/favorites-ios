@@ -104,13 +104,16 @@ jobs:
             # cut-off cue of the works tabs, and a card row two rows down on the performer page
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route works ; sleep 14 ; for k in 21 21 21 21 21 21 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb exec-out screencap -p > shots/works-tabs.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route performer/demo-p5 ; sleep 14 ; for k in 20 20 21 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/performer-row.png
+            # Back from a work returns to the same card, in a grid and in a home shelf (the gold outline is on the second card)
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route works ; sleep 14 ; for k in 20 20 20 21 23 ; do adb shell input keyevent $k ; sleep 2 ; done ; sleep 2 ; adb shell input keyevent 4 ; sleep 3 ; adb exec-out screencap -p > shots/back-works.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true ; sleep 12 ; for k in 20 20 20 21 23 ; do adb shell input keyevent $k ; sleep 2 ; done ; sleep 2 ; adb shell input keyevent 4 ; sleep 3 ; adb exec-out screencap -p > shots/back-home.png
             # watch section (each script line runs on its own: no shell variables): focused card, filter panel, card menu, search
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; for k in 20 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/watch-card.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; adb shell input keyevent 20 ; sleep 1 ; adb shell input keyevent 23 ; sleep 3 ; adb exec-out screencap -p > shots/watch-filter.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; adb shell input keyevent 20 ; sleep 1 ; adb shell input keyevent 20 ; sleep 1 ; adb shell input keyevent 82 ; sleep 2 ; adb exec-out screencap -p > shots/watch-menu.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "watchSearch/Elle" ; sleep 14 ; adb shell input keyevent 4 ; sleep 2 ; adb exec-out screencap -p > shots/watch-search.png
             # last: the browser remembers its tab. The performers tab (its picker in the filter row), notice closed
-            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; for k in 20 20 21 23 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 3 ; adb exec-out screencap -p > shots/watch-performers.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; for k in 20 20 21 21 21 19 23 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 3 ; adb exec-out screencap -p > shots/watch-performers.png
             adb logcat -d -s AndroidRuntime:E FavSync:* FavClips:* ExoPlayerImpl:E MediaCodec:E > shots/logcat.txt || true
       - name: Screenshots artifact (per run)
         if: always()
