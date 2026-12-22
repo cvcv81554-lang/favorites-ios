@@ -161,7 +161,7 @@ struct DiagnosticsView: View {
     var week: [DiagEntry] { entries.filter { $0.at > Date().addingTimeInterval(-7 * 86400) } }
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 HStack(spacing: 8) {
                     tile("\(week.filter { $0.kind == "crash" }.count)", "انهيار", week.contains { $0.kind == "crash" } ? Theme.rose : Theme.ok)

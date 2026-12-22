@@ -10,7 +10,7 @@ struct RecordsView: View {
     @Environment(AppModel.self) private var model
     @State private var recs: [LibraryRecord]?
     var body: some View {
-        List {
+        ThemedList {
             if let recs {
                 if recs.isEmpty { Text("أضف أعمالًا لممثلاتك لتظهر الأرقام").foregroundStyle(Theme.muted) }
                 ForEach(recs) { r in
@@ -73,7 +73,7 @@ struct PerformerPulseCard: View {
         let titles = model.derived.today.titles[p.id] ?? []
         let st = model.derived.today.status[p.id]
         let nr = nextRelease(p)
-        let lastPost = lastSocialPost(p)
+        let lastPost = st?.key == "stopped" ? lastSocialPost(p) : nil   // يفك مقاطعها المحفوظة: بس لما نحتاجه
         if !titles.isEmpty || nr != nil || (st?.key == "stopped" && lastPost != nil) {
             Card {
                 if !titles.isEmpty {
@@ -105,7 +105,7 @@ struct StudioMonthView: View {
     @Environment(AppModel.self) private var model
     @State private var items: [StudioMonth]?
     var body: some View {
-        List {
+        ThemedList {
             Section { Text("أنشط الاستوديوهات في آخر 30 يومًا بين ممثلات مكتبتك — مفضلاتك أولًا.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             if let items {
                 if items.isEmpty { Text("لا إصدارات في آخر 30 يومًا").foregroundStyle(Theme.muted) }

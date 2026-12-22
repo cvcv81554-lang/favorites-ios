@@ -18,14 +18,14 @@ struct CareerStatusView: View {
     @State private var loading = true
     var body: some View {
         let shown = rows.filter { $0.1.key == tab }
-        List {
+        ThemedList {
             Section {
                 ChipRow {
                     ForEach([("returned", "رجعوا"), ("active", "نشطات"), ("quiet", "هادئات"), ("stopped", "متوقفات")], id: \.0) { k in
                         Chip(text: "\(k.1) (\(rows.filter { $0.1.key == k.0 }.count))", on: tab == k.0) { tab = k.0 }
                     }
-                }.listRowInsets(EdgeInsets())
-                Text(explain).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                Text(explain).font(Theme.font(12)).foregroundStyle(Theme.muted).listRowBackground(Color.clear)
             }
             if loading { LoadingRows(count: 4).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
             else if shown.isEmpty { Text("لا أحد هنا الآن").foregroundStyle(Theme.muted) }
@@ -75,25 +75,18 @@ struct CareerStatusView: View {
     }
 }
 
-// MARK: 2+3) في صفحة الممثلة: حالتها، أرقامها، خطها الزمني، أفلامها
+// MARK: 2+3) في صفحة الممثلة: خطها الزمني وأفلامها (أرقامها في بطاقة المعلومات بصفحتها)
 
 struct PerformerExtraCards: View {
-    enum Mode { case overview, career, media }
+    enum Mode { case career, media }
     @Environment(AppModel.self) private var model
     let p: Performer
-    var mode: Mode = .overview
-    @State private var picks: [StartPick] = []
-    @State private var status: CareerStatus = .unknown
-    @State private var nums: PerformerNumbers?
+    let mode: Mode
     @State private var events: [TimelineEvent] = []
     @State private var allEvents = false
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             switch mode {
-            case .overview:
-                PerformerPulseCard(p: p)
-                if let n = nums, n.total > 0 { numbersCard(n) }
-                if !picks.isEmpty { startHereCard }
             case .career:
                 ActivityHeatmap(p: p)
                 if !events.isEmpty { timelineCard }
@@ -102,52 +95,9 @@ struct PerformerExtraCards: View {
         }
         .task(id: p.id + "\(p.works.count)") {
             guard mode != .media else { return }
-            let pp = p, flag = model.feats[p.id]?["active"]?.str, endY = model.feats[p.id]?["career_end_year"]?.num.map { Int($0) }, log = (model.store.kv("news_log")?.array ?? []).compactMap { $0.object }
-            let ws = model.works, pid = p.id
-            let r = await Task.detached(priority: .userInitiated) { (careerStatus(pp, activeFlag: flag, endYear: endY), performerNumbers(pp), performerTimeline(pp, newsLog: log), startHere(pid, ws)) }.value
-            status = r.0; nums = r.1; events = r.2; picks = r.3
+            let pp = p, log = (model.store.kv("news_log")?.array ?? []).compactMap { $0.object }
+            events = await Task.detached(priority: .userInitiated) { performerTimeline(pp, newsLog: log) }.value
         }
-    }
-
-    var startHereCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("ابدأ من هنا").font(Theme.font(17, .bold))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 10) { ForEach(picks) { s in NavigationLink(value: Route.work(s.g.key)) { WorkCard(g: s.g, caption: s.label) }.buttonStyle(.plain) } }
-            }
-        }
-    }
-
-    func numbersCard(_ n: PerformerNumbers) -> some View {
-        Card {
-            HStack {
-                Text("أرقامها").font(Theme.font(15, .semibold))
-                Spacer()
-                if status != .unknown {
-                    Text(status.label).font(Theme.font(12, .semibold)).padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(statusColor.opacity(0.18), in: Capsule()).foregroundStyle(statusColor)
-                }
-            }
-            HStack(spacing: 0) {
-                stat("\(n.total)", "عمل"); stat("\(n.seen)", "شاهدت")
-                stat(n.perYear >= 1 ? String(format: "%.0f", n.perYear) : String(format: "%.1f", n.perYear), "في السنة")
-                stat("\(n.activeYears)", n.activeYears == 1 ? "سنة نشاط" : "سنوات نشاط")
-            }
-            if n.avgDuration > 0 || n.avgRating > 0 {
-                Text([n.avgDuration > 0 ? "متوسط مدة أعمالها \(n.avgDuration) دقيقة" : "", n.avgRating > 0 ? String(format: "متوسط تقييمك %.1f★", n.avgRating) : "", n.upcoming > 0 ? "\(n.upcoming) قادم" : ""]
-                    .filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
-            }
-            if !n.topTags.isEmpty {
-                Text("أكثر ما يتكرر في أعمالها").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                FlowLayout { ForEach(n.topTags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0) · \(t.1)").font(Theme.font(12)).padding(.horizontal, 9).padding(.vertical, 4).background(Theme.bg, in: Capsule()) }.buttonStyle(.plain) } }
-            }
-        }
-    }
-    var statusColor: Color {
-        switch status { case .active: return Theme.ok; case .returned: return Theme.gold; case .stopped: return Theme.rose; default: return Theme.muted }
-    }
-    func stat(_ v: String, _ l: String) -> some View {
-        VStack(spacing: 2) { Text(v).font(Theme.font(19, .bold)).foregroundStyle(Theme.gold); Text(l).font(Theme.font(11)).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity)
     }
 
     var timelineCard: some View {
@@ -252,7 +202,7 @@ struct MovieDetailView: View {
     let movie: MovieItem
     @State private var playing = false
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 HStack(alignment: .top, spacing: 14) {
                     PhotoView(ref: movie.poster).frame(width: 120, height: 175).clipShape(RoundedRectangle(cornerRadius: 12))
@@ -291,7 +241,7 @@ struct MoviesView: View {
     @State private var q = ""
     var body: some View {
         let shown = q.isEmpty ? items : items.filter { norm($0.0.title).contains(norm(q)) || $0.1.contains { norm($0.name).contains(norm(q)) } }
-        List {
+        ThemedList {
             Section {
                 Button { Task { await refresh() } } label: { Label(busy ?? "حدّث أفلام مفضلاتك من ThePornDB", systemImage: "arrow.clockwise") }.disabled(busy != nil)
                 Text("الفيلم الكامل يجمع عدة مشاهد في إصدار واحد. يُجلب لمفضلاتك المربوطة بـ ThePornDB (حتى 25 في المرة).").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
@@ -339,7 +289,7 @@ struct MissedWorksView: View {
     var embedded = false
     @State private var items: [MissedWork]?
     var body: some View {
-        List {
+        ThemedList {
             Section { Text("أعمال صدرت لمفضلاتك ومن تقيّمها عاليًا، ما شاهدتها ولا حطيتها في «للمشاهدة» أو قائمة — الأهم لك أولًا.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             if let items {
                 if items.isEmpty { Text("ما فاتك شي — كل أعمال مفضلاتك شفتها").foregroundStyle(Theme.muted) }
@@ -376,7 +326,7 @@ struct DirectorsView: View {
     @State private var stats: [DirectorStat]?
     @State private var sort = 0
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 Picker("ترتيب", selection: $sort) { Text("تحب شغلهم").tag(0); Text("الأكثر أعمالًا").tag(1) }.pickerStyle(.segmented)
                 Text("من أعمال مكتبتك التي يذكر مصدرها المخرج (StashDB / ThePornDB). الأعمال القديمة تكتمل تدريجيًا مع تحديث أعمال الممثلات.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
@@ -413,7 +363,7 @@ struct DirectorView: View {
         var pc: [String: (Performer, Int)] = [:]
         for g in ws { for p in g.who { pc[p.id] = (p, (pc[p.id]?.1 ?? 0) + 1) } }
         let top = pc.values.sorted { $0.1 > $1.1 }.prefix(12).map(\.0)
-        return List {
+        return ThemedList {
             if !top.isEmpty {
                 Section("أكثر من عملت معه في مكتبتك") {
                     ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 10) { ForEach(top) { p in NavigationLink(value: Route.performer(p.id)) { MiniPerformer(p: p) }.buttonStyle(.plain) } } }
@@ -464,7 +414,7 @@ struct FreshView: View {
     @State private var days = 14
     @State private var items: [FreshWork]?
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 Picker("المدة", selection: $days) { Text("أسبوع").tag(7); Text("أسبوعين").tag(14); Text("شهر").tag(30) }.pickerStyle(.segmented)
                 Text("ما صدر لممثلات مكتبتك مؤخرًا، مرتبًا بما يهمك: كم من مفضلاتك فيه، تقييماتهن، والاستوديوهات التي تتابعها. المصادر لا تنشر أرقام مشاهدات، فالترتيب من مكتبتك أنت.")
@@ -506,7 +456,7 @@ struct StudioPageView: View {
     @State private var studioCounts: [String: Int] = [:]
     @State private var libByName: [String: Performer] = [:]
     var body: some View {
-        List {
+        ThemedList {
             if let st {
                 Section {
                     HStack(spacing: 0) {
@@ -628,7 +578,8 @@ struct TasteView: View {
     @State private var extras: TasteExtras?
     var body: some View {
         let prof = model.derived.profile
-        List {
+        ThemedList {
+            TasteWeights(taste: model.derived.taste)
             Section {
                 Text("مبني على مفضلاتك وما قيّمته 4★ فأكثر — من البيانات الموثّقة في المصادر وأعمالك المشاهدة فقط.").font(Theme.font(12)).foregroundStyle(Theme.muted)
             }

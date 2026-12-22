@@ -10,6 +10,7 @@ final class FavoritesUITests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchArguments = ["-UITestDemo"] + (name.contains("testEverySectionOpens") ? ["-UITestSections"] : [])
+            + (name.contains("testLargeText") ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] : [])
         app.launch()
     }
 
@@ -41,9 +42,18 @@ final class FavoritesUITests: XCTestCase {
         guard home.waitForExistence(timeout: 180) else { shot("00-no-home"); note("home: not found"); flushNotes(); return }
         note("launch_to_home_ms=\(ms(t0))")
         // الرفوف تنحسب في الخلفية: ننتظر الصفحة كاملة قبل اللقطة وقياس التمرير
-        note("home_ready=\(app.staticTexts["اختيار اليوم"].waitForExistence(timeout: 90)) after_ms=\(ms(t0))")
+        note("home_ready=\(app.staticTexts["اختيار اليوم"].waitForExistence(timeout: 30)) after_ms=\(ms(t0))")
         sleep(2)
         shot("01-home-top")
+        // قياس من داخل التطبيق بلا لمس: سكون ثم تمرير (العيّنات في logs/sample-*)
+        func probe(_ what: String, _ where_: String) {
+            let b = app.buttons["perf.\(what)"]
+            guard b.exists else { return }
+            b.tap(); sleep(9)
+            note("probe \(where_) \(what): " + (app.staticTexts["perf.label"].label.components(separatedBy: " | ").last { $0.contains("busy=") } ?? "-"))
+        }
+        probe("idle", "home"); probe("auto", "home")
+        for _ in 0..<6 { home.swipeDown(velocity: .fast) }
 
         // التمرير في الرئيسية (+ تقطيع الإطارات من داخل التطبيق)
         if app.buttons["perf.reset"].exists { app.buttons["perf.reset"].tap() }
@@ -79,7 +89,13 @@ final class FavoritesUITests: XCTestCase {
                     sleep(2); shot("03-performer-top")
                     app.scrollViews["performer.screen"].swipeUp(); sleep(1); shot("04-performer-middle")
                     app.scrollViews["performer.screen"].swipeUp(); app.scrollViews["performer.screen"].swipeUp(); sleep(1); shot("05-performer-works")
-                    if app.buttons["performer.tab.2"].exists && app.buttons["performer.tab.2"].isHittable { app.buttons["performer.tab.2"].tap(); sleep(1); shot("05b-performer-career") }
+                    let page = app.scrollViews["performer.screen"]
+                    for _ in 0..<5 { page.swipeDown(velocity: .fast) }
+                    page.swipeUp(velocity: .slow); sleep(1); shot("05a-performer-facts")
+                    for (i, n) in [(1, "works"), (3, "photos"), (2, "career"), (4, "accounts")] {
+                        let tab = app.buttons["performer.tab.\(i)"]
+                        if tab.exists && tab.frame.minY > 120 && tab.isHittable { tab.tap(); sleep(1); shot("05-tab-\(n)") } else { note("performer tab \(i) not reachable") }
+                    }
                 }
             } else { note("card \(k): performer screen did not appear") }
             back()
@@ -113,6 +129,7 @@ final class FavoritesUITests: XCTestCase {
             note("library_scroll_5_swipes_ms=\(ms(t))")
             if app.buttons["perf.publish"].exists { app.buttons["perf.publish"].tap(); note("app_library_scroll: " + app.staticTexts["perf.label"].label) }
         }
+        probe("auto", "library")
         // «أقسام» في المكتبة ← الاستديو
         openTab("المكتبة", "08b-library-back")
         for _ in 0..<6 where !app.buttons["sections.open"].firstMatch.exists { app.swipeDown(velocity: .fast) }
@@ -129,9 +146,12 @@ final class FavoritesUITests: XCTestCase {
             } else { XCTFail("section.gallery not reachable") }
         } else { XCTFail("sections button not found") }
         openTab("الأعمال", "09-works")
+        probe("auto", "works")
+        if app.buttons["works.stats"].exists { app.buttons["works.stats"].tap(); sleep(1); shot("09a-works-stats") }
         let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'الأحدث'")).firstMatch
         note("works_first_chip=\(chip.exists ? "\(chip.frame)" : "missing")")
         openTab("المزيد", "09c-more")
+        probe("idle", "more"); probe("auto", "more")
         app.swipeUp(); sleep(1); shot("09d-more-middle")
         app.swipeUp(); app.swipeUp(); sleep(1); shot("09e-more-end")
         // الأخبار والمقاطع من الرئيسية
@@ -181,6 +201,17 @@ final class FavoritesUITests: XCTestCase {
         flushNotes()
     }
 
+    /// أكبر خط: الشاشات الأساسية ما تنقص ولا تتداخل.
+    func testLargeText() {
+        guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
+        let tabs = app.tabBars.buttons
+        sleep(3)
+        for (t, n) in [("الأعمال", "works"), ("اكتشف", "discover"), ("المكتبة", "library")] { tabs[t].tap(); sleep(3); shot("30-large-\(n)") }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.6)).tap()
+        let page = app.scrollViews["performer.screen"]
+        if page.waitForExistence(timeout: 20) { sleep(2); shot("30-large-performer"); page.swipeUp(); sleep(1); shot("30-large-performer-facts") } else { XCTFail("performer did not open") }
+    }
+
     /// كل قسم في الفهرس ينفتح فعلًا (العدد والبيت الواحد يفحصهما SectionMapTests).
     func testEverySectionOpens() {
         let next = app.buttons["sections.next"]
@@ -190,7 +221,16 @@ final class FavoritesUITests: XCTestCase {
             next.tap()
             if next.label.hasPrefix("done") { break }
             let shown = expectation(for: NSPredicate(format: "label ENDSWITH ':open'"), evaluatedWith: next)
-            if XCTWaiter().wait(for: [shown], timeout: 25) == .completed { opened += 1; note(next.label) } else { XCTFail("ما انفتح: \(next.label)"); shot("section-\(opened)") }
+            if XCTWaiter().wait(for: [shown], timeout: 25) == .completed {
+                opened += 1; note(next.label)
+                // لقطات لما كان رماديًا، وللمشاهدة (ألوان فقط)
+                let id = String(next.label.dropLast(5))
+                if ["taste", "records", "social", "diag", "tvsync", "watch", "missed", "directors", "studioMonth", "career", "rating", "evening"].contains(id) {
+                    sleep(3); shot("20-\(id)")
+                    let stats = app.buttons["الإحصائيات والترتيبات"].firstMatch
+                    if id == "rating", stats.exists { for _ in 0..<3 where !stats.isHittable { app.swipeUp() }; stats.tap(); sleep(4); shot("20-rating-stats") }
+                }
+            } else { XCTFail("ما انفتح: \(next.label)"); shot("section-\(opened)") }
         }
         XCTAssertEqual(next.label, "done:\(opened)")
         flushNotes()

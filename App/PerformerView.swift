@@ -20,12 +20,16 @@ struct PerformerScreen: View {
     @State private var infoRev = -1
     @State private var page = 0
     @State private var section = 0
+    /// الغلاف عدّى تحت العنوان: ينحط خلفه لون الخلفية.
+    @State private var pastCover = false
+    @ScaledMetric(relativeTo: .headline) private var factWidth: CGFloat = 72
 
     var body: some View {
         if let p = model.performer(id) {
             ScrollView {
                 cover(p)
-                VStack(alignment: .leading, spacing: 14) {
+                    .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 200 } action: { pastCover = $0 }
+                VStack(alignment: .leading, spacing: Space.l) {
                     quickActions(p)
                     sectionBar(p)
                     switch section {
@@ -45,27 +49,35 @@ struct PerformerScreen: View {
                         NavigationLink(value: Route.social) { Label("مقاطع حساباتها في «الحسابات»", systemImage: "play.rectangle.on.rectangle").font(Theme.font(13.5, .semibold)) }
                         PerformerExtraCards(p: p, mode: .media)
                     default:
-                        bioCard(p)
-                        PerformerExtraCards(p: p, mode: .overview)
-                        infoCard(p)
-                        officialCard(p)
+                        // بطاقة معلومات واحدة (كل رقم يطلع مرة)، ثم أعمالها، صورها، تقييمها، حساباتها
+                        if let d = detective { detectiveCard(d) }
+                        factsCard(p)
+                        PerformerPulseCard(p: p)
+                        worksShelf(p)
+                        photosShelf(p)
                         predictionCard(p)
                         ratingCards(p)
                         whyCard(p)
+                        accountsCard(p)
+                        bioCard(p)
                         if !p.tags.isEmpty || !p.lists.isEmpty || !p.notes.isEmpty { extrasCard(p) }
-                        if let d = detective { detectiveCard(d) }
                     }
-                }.padding(16)
+                }.padding(Space.l)
             }
             .accessibilityIdentifier("performer.screen")
             .noTopEdgeEffect()
             .onAppear { PerfProbe.shared.stop("open", as: "open_appear_ms"); DispatchQueue.main.async { PerfProbe.shared.stopOnce("open", as: "open_frame_ms") } }
             .ignoresSafeArea(edges: .top)
             .background(Theme.bg)
+            .solidTopBar(pastCover)
             .navigationTitle(p.name).navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .zoomDest(id)
-            .toolbar { menu(p) }
+            .toolbar {
+                // الاسم مكتوب على الغلاف؛ يطلع في الشريط بعد ما يعدي
+                ToolbarItem(placement: .principal) { Text(p.name).font(Theme.font(17, .semibold)).foregroundStyle(Theme.text).lineLimit(1).opacity(pastCover ? 1 : 0).accessibilityHidden(!pastCover) }
+                ToolbarItem(placement: .topBarTrailing) { menu(p) }
+            }
             .sheet(isPresented: $editing) { NavigationStack { EditPerformerView(existing: p) } }
             .fullScreenCover(item: Binding(get: { viewer.map { ViewerIndex(i: $0) } }, set: { viewer = $0?.i })) { v in PhotoViewer(p: p, start: v.i) }
             .confirmationDialog("حذف \(p.name)؟", isPresented: $confirmDelete, titleVisibility: .visible) { Button("حذف", role: .destructive) { model.delete(p.id); dismiss() } }
@@ -108,10 +120,10 @@ struct PerformerScreen: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(p.name).font(Theme.font(32, .bold)).foregroundStyle(.white).shadow(radius: 6)
+                        Text(p.name).font(Theme.font(TextSize.display, .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7).shadow(radius: 6).accessibilityAddTraits(.isHeader)
                         if !p.aliases.isEmpty { Text(p.aliases).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
-                        Text([p.age.map { "\($0) سنة" } ?? "", p.country, statusLine(p), p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(Theme.font(13)).foregroundStyle(Theme.gold)
+                        let state = [statusLine(p), p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · ")
+                        if !state.isEmpty { Text(state).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold) }
                     }
                     Spacer()
                     GlassButton(icon: p.fav ? "heart.fill" : "heart", tint: p.fav ? Theme.rose : .white, label: p.fav ? "إزالة من المفضلة" : "أضف للمفضلة") { model.save(p.with(["fav": .bool(!p.fav)])) }
@@ -122,43 +134,91 @@ struct PerformerScreen: View {
                 }
             }.padding(.horizontal, 16).padding(.bottom, 8)
         }
-        .frame(height: 600)
+        .containerRelativeFrame(.vertical) { h, _ in min(600, max(420, h * 0.6)) }
+        .frame(maxWidth: .infinity)
     }
 
     func quickActions(_ p: Performer) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 if let r = model.myRank(p.id) {
-                    NavigationLink(value: Route.topList) { pill("#\(r) في ترتيبي", "list.number", Theme.gold) }.buttonStyle(.plain)
+                    NavigationLink(value: Route.topList) { LinkChip(text: "#\(r) في ترتيبي", icon: "list.number") }.buttonStyle(.plain)
                 } else {
-                    Button { var l = (model.store.kv("my_rank")?.array ?? []); l.append(.string(p.id)); try? model.store.setKV("my_rank", .array(l)); Haptic.success(); model.touch() } label: { pill("أضف لترتيبي", "plus", Theme.muted) }.buttonStyle(.plain)
+                    Button { var l = (model.store.kv("my_rank")?.array ?? []); l.append(.string(p.id)); try? model.store.setKV("my_rank", .array(l)); Haptic.success(); model.touch() } label: { LinkChip(text: "أضف لترتيبي", icon: "plus") }.buttonStyle(.plain)
                 }
-                NavigationLink(value: Route.similar(p.id)) { pill("أشبهها", "person.2.wave.2", Theme.muted) }.buttonStyle(.plain)
-                NavigationLink(value: Route.compare([p.id])) { pill("قارن", "rectangle.split.3x1", Theme.muted) }.buttonStyle(.plain)
-                if p.photos.count > 1 { NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { pill("صورها (\(p.photos.count))", "photo.stack", Theme.muted) }.buttonStyle(.plain) }
+                NavigationLink(value: Route.similar(p.id)) { LinkChip(text: "أشبهها", icon: "person.2.wave.2") }.buttonStyle(.plain)
+                NavigationLink(value: Route.compare([p.id])) { LinkChip(text: "قارن", icon: "rectangle.split.3x1") }.buttonStyle(.plain)
+                if p.photos.count > 1 { NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { LinkChip(text: "رتّب صورها", icon: "photo.stack") }.buttonStyle(.plain) }
             }
         }
     }
-    func pill(_ t: String, _ icon: String, _ c: Color) -> some View {
-        Label { Text(t).foregroundStyle(c == Theme.muted ? Color.primary : c) } icon: { Image(systemName: icon).foregroundStyle(c) }
-            .font(Theme.font(13, .medium))
-            .padding(.horizontal, 12).padding(.vertical, 8).background(Theme.surface, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
-    }
 
-    func infoCard(_ p: Performer) -> some View {
-        Card {
-            row("العمر", p.age.map { "\($0) سنة" } ?? (p.birth.isEmpty ? "غير معروف — غير موثّق" : p.birth))
-            row("البلد", p.country)
-            row("الطول", p.height.map { "\(Int($0)) سم" } ?? "")
-            row("المسيرة", [p.raw["cs"]?.text ?? "", p.raw["ce"]?.text ?? ""].filter { !$0.isEmpty }.joined(separator: " – "))
-            row("الأعمال", "\(p.works.count) · شاهدت \(p.watchedCount)")
-            row("الصور", "\(p.photos.count)")
-            row("المستوى", p.tier)
+    /// كل معلوماتها في بطاقة واحدة: الأرقام فوق، وتحتها السطور (تعديلاتها + بياناتها الموثّقة) بلا تكرار.
+    func factsCard(_ p: Performer) -> some View {
+        let n = info?.numbers
+        let official = officialData(p).map(officialFacts) ?? []
+        func fact(_ k: String) -> String { official.first { $0.0 == k }?.1 ?? "" }
+        let height = p.height.map { "\(Int($0)) سم" } ?? fact("الطول")
+        let years = [p.raw["cs"]?.text ?? "", p.raw["ce"]?.text ?? ""].filter { !$0.isEmpty }.joined(separator: " – ")
+        var tiles: [(String, String)] = [(p.age.map(String.init) ?? "—", "العمر"), (p.country.isEmpty ? "—" : countryNameAr(p.country), "البلد")]
+        if !height.isEmpty { tiles.append((height, "الطول")) }
+        tiles += [("\(n?.total ?? p.works.count)", "أعمالها"), ("\(n?.seen ?? p.watchedCount)", "شاهدت"), ("\(p.photos.count)", "صورها")]
+        if let n, n.total > 0 {
+            tiles.append((n.perYear >= 1 ? String(format: "%.0f", n.perYear) : String(format: "%.1f", n.perYear), "في السنة"))
+            tiles.append(("\(n.activeYears)", n.activeYears == 1 ? "سنة نشاط" : "سنوات نشاط"))
+        }
+        let note = [(n?.avgDuration ?? 0) > 0 ? "متوسط مدة أعمالها \(n!.avgDuration) دقيقة" : "", (n?.upcoming ?? 0) > 0 ? "\(n!.upcoming) قادم" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let tags = n?.topTags ?? []
+        let rest = official.filter { $0.0 != "الطول" && $0.0 != "المسيرة" }
+        let cells = tiles
+        return Card {
+            Text("معلوماتها").font(Theme.font(TextSize.body, .semibold)).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: factWidth), spacing: Space.s)], spacing: Space.m) {
+                ForEach(cells.indices, id: \.self) { i in
+                    VStack(spacing: 2) {
+                        Text(cells[i].0).font(Theme.font(17, .bold)).foregroundStyle(Theme.gold).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(cells[i].1).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+                    }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
+                }
+            }.padding(.vertical, Space.xs)
+            if p.age == nil { row("تاريخ الميلاد", p.birth.isEmpty ? "غير معروف — غير موثّق" : p.birth) }
+            row("المسيرة", years.isEmpty ? fact("المسيرة") : years)
+            ForEach(rest.indices, id: \.self) { i in row(rest[i].0, rest[i].1) }
             row("المواجهات", p.raw["duels"] == nil ? "" : "\(Int(p.elo)) · \(p.raw["duels"]?.int ?? 0) مواجهة")
             row("المصادر", [p.stashIds.isEmpty ? "" : "StashDB ×\(p.stashIds.count)", p.pdbIds.isEmpty ? "" : "ThePornDB ×\(p.pdbIds.count)"].filter { !$0.isEmpty }.joined(separator: " · "))
             row("المصدر", p.raw["source"]?.text ?? "")
+            if !note.isEmpty { Text(note).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
+            if !tags.isEmpty {
+                Text("أكثر ما يتكرر في أعمالها").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                FlowLayout { ForEach(tags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0) · \(t.1)").font(Theme.font(TextSize.small)).foregroundStyle(Theme.text).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.surface2, in: Capsule()).contentShape(Rectangle().inset(by: -6)) }.buttonStyle(.plain) } }
+            }
         }
     }
+
+    /// «ابدأ من هنا»: خمسة أعمال مختارة، و«الكل» يفتح تبويب أعمالها.
+    @ViewBuilder func worksShelf(_ p: Performer) -> some View {
+        if let inf = info, !inf.works.isEmpty {
+            Shelf(title: inf.picks.isEmpty ? "أعمالها" : "ابدأ من هنا") { Button { openSection(1) } label: { MoreLabel() }.accessibilityLabel("كل أعمالها") } items: {
+                if inf.picks.isEmpty {
+                    ForEach(inf.works.prefix(10)) { g in NavigationLink(value: Route.work(g.key)) { WorkCard(g: g) }.buttonStyle(PressScale()) }
+                } else {
+                    ForEach(inf.picks) { s in NavigationLink(value: Route.work(s.g.key)) { WorkCard(g: s.g, caption: s.label) }.buttonStyle(PressScale()) }
+                }
+            }.padding(.horizontal, -Space.l)
+        }
+    }
+
+    @ViewBuilder func photosShelf(_ p: Performer) -> some View {
+        if p.photos.count > 1 {
+            Shelf(title: "صورها") { Button { openSection(3) } label: { MoreLabel() }.accessibilityLabel("كل صورها") } items: {
+                ForEach(Array(p.photos.prefix(12).enumerated()), id: \.offset) { i, ref in
+                    Button { viewer = i } label: { CardImage(width: 110) { PhotoView(ref: ref) } }.buttonStyle(PressScale()).accessibilityLabel("صورة \(i + 1) من \(p.photos.count)")
+                }
+            }.padding(.horizontal, -Space.l)
+        }
+    }
+    func openSection(_ i: Int) { Haptic.select(); withAnimation(.snappy) { section = i } }
+
     @ViewBuilder func row(_ k: String, _ v: String) -> some View { if !v.isEmpty { HStack { Text(k).foregroundStyle(Theme.muted); Spacer(); Text(v).multilineTextAlignment(.trailing) }.font(Theme.font(14)) } }
 
     @ViewBuilder func predictionCard(_ p: Performer) -> some View {
@@ -246,30 +306,17 @@ struct PerformerScreen: View {
         if !acc.isEmpty {
             Card {
                 Text("حساباتها").font(Theme.font(15, .semibold))
-                FlowLayout { ForEach(acc, id: \.1) { a in Link(a.0, destination: a.1).font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.bg, in: Capsule()) } }
+                FlowLayout { ForEach(acc, id: \.1) { a in Link(destination: a.1) { Text(a.0).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold).padding(.horizontal, Space.m).frame(minHeight: 44).background(Theme.surface2, in: Capsule()) } } }
             }
         }
     }
 
     /// ملفها الموثّق كاملًا من المصادر (ذاكرة attr_cache).
     func officialData(_ p: Performer) -> JSONObject? { model.store.kv("attr_cache")?[p.id]?["d"]?.object }
-    /// سطر الحالة تحت الاسم: من تواريخ أعمالها الفعلية (+ سنة البداية الموثّقة)، لا من «بدأت» وحدها.
+    /// سطر الحالة تحت الاسم: من تواريخ أعمالها الفعلية. سنة البداية في بطاقة المعلومات.
     func statusLine(_ p: Performer) -> String {
         let st = model.derived.today.status[p.id] ?? careerStatus(p, activeFlag: model.feats[p.id]?["active"]?.str, endYear: model.feats[p.id]?["career_end_year"]?.num.map { Int($0) })
-        let start = officialData(p).flatMap { $0["career_start_year"]?.int }
-        if st == .unknown { return start.map { "بدأت \($0)" } ?? "" }
-        return st.label + (start.map { " · بدأت \($0)" } ?? "")
-    }
-
-    @ViewBuilder func officialCard(_ p: Performer) -> some View {
-        let facts = officialData(p).map(officialFacts) ?? []
-        if !facts.isEmpty {
-            Card {
-                Text("بياناتها الموثّقة").font(Theme.font(15, .semibold))
-                ForEach(facts.indices, id: \.self) { i in row(facts[i].0, facts[i].1) }
-                Text("من StashDB وThePornDB").font(Theme.font(12)).foregroundStyle(Theme.muted)
-            }
-        }
+        return st == .unknown ? "" : st.label
     }
 
     @ViewBuilder func bioCard(_ p: Performer) -> some View {
@@ -327,7 +374,7 @@ struct PerformerScreen: View {
 
     func extrasCard(_ p: Performer) -> some View {
         Card {
-            if !p.tags.isEmpty { FlowLayout { ForEach(p.tags, id: \.self) { t in Text("#\(t)").font(Theme.font(12.5)).padding(.horizontal, 8).padding(.vertical, 4).background(Theme.bg, in: Capsule()) } } }
+            if !p.tags.isEmpty { FlowLayout { ForEach(p.tags, id: \.self) { t in Text("#\(t)").font(Theme.font(12.5)).padding(.horizontal, 8).padding(.vertical, 4).background(Theme.surface2, in: Capsule()) } } }
             if !p.lists.isEmpty { Text("القوائم: " + p.lists.map(model.listName).joined(separator: "، ")).font(Theme.font(13)) }
             if !p.notes.isEmpty { Text(p.notes).font(Theme.font(14)) }
         }
@@ -341,28 +388,21 @@ struct PerformerScreen: View {
         }
     }
 
-    /// تبويبات صفحتها: نظرة / أعمالها / مسيرتها / صورها / حساباتها.
+    /// تبويبات صفحتها بترتيب محتوى «نظرة»: نظرة / أعمالها / صورها / مسيرتها / حساباتها (الأرقام ثابتة لكل تبويب).
     func sectionBar(_ p: Performer) -> some View {
-        let tabs = ["نظرة", "أعمالها", "مسيرتها", "صورها", "حساباتها"]
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(tabs.indices, id: \.self) { i in
-                    Button { withAnimation(.snappy) { section = i } } label: {
-                        Text(i == 1 && !p.works.isEmpty ? "\(tabs[i]) \(p.works.count)" : i == 3 && !p.photos.isEmpty ? "\(tabs[i]) \(p.photos.count)" : tabs[i])
-                            .font(Theme.font(13.5, section == i ? .bold : .regular)).padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(section == i ? Theme.gold : Theme.surface, in: Capsule()).foregroundStyle(section == i ? .black : .primary)
-                    }.buttonStyle(.plain).accessibilityIdentifier("performer.tab.\(i)")
-                }
+        ChipRow {
+            ForEach([(0, "نظرة"), (1, "أعمالها"), (3, "صورها"), (2, "مسيرتها"), (4, "حساباتها")], id: \.0) { t in
+                Chip(text: t.1, on: section == t.0) { withAnimation(.snappy) { section = t.0 } }.accessibilityIdentifier("performer.tab.\(t.0)")
             }
-        }
+        }.padding(.horizontal, -Space.l)
     }
 
     @ViewBuilder func photosGrid(_ p: Performer) -> some View {
-        if p.photos.isEmpty { Text("لا صور لها بعد — حدّثها من المصدرين من القائمة ⋯").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+        if p.photos.isEmpty { EmptyStateText(icon: "photo.on.rectangle", title: "ما لها صور بعد", message: "حدّثها من المصدرين من القائمة ⋯ فوق.").frame(maxWidth: .infinity).padding(.vertical, Space.xxl) }
         else {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.s), GridItem(.flexible(), spacing: Space.s), GridItem(.flexible(), spacing: Space.s)], spacing: Space.s) {
                 ForEach(Array(p.photos.enumerated()), id: \.offset) { i, ref in
-                    Button { viewer = i } label: { PhotoView(ref: ref, smart: true).frame(height: 150).frame(maxWidth: .infinity).clipped().clipShape(RoundedRectangle(cornerRadius: 10)) }.buttonStyle(.plain)
+                    Button { viewer = i } label: { CardImage { PhotoView(ref: ref, smart: true) } }.buttonStyle(PressScale()).accessibilityLabel("صورة \(i + 1) من \(p.photos.count)")
                 }
             }
             NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { Label("ترتيب الصور واختيار الغلاف", systemImage: "photo.stack").font(Theme.font(13)) }
@@ -371,10 +411,14 @@ struct PerformerScreen: View {
 
     @ViewBuilder func worksSection(_ p: Performer) -> some View {
         let all = info?.works ?? []
-        if !all.isEmpty {
+        if info == nil { ProgressView().frame(maxWidth: .infinity).padding(40) }
+        else if all.isEmpty { EmptyStateText(icon: "film", title: "ما لها أعمال بعد", message: "حدّثها من المصدرين من القائمة ⋯ فوق.").frame(maxWidth: .infinity).padding(.vertical, Space.xxl) }
+        else {
             LazyVStack(alignment: .leading, spacing: 8) {   // كسول: مئات الأعمال بصورها ما تنرسم كلها مرة وحدة
-                Text("أعمالها (\(all.count))").font(Theme.font(17, .bold))
-                Picker("", selection: $workFilter) { Text("الكل").tag(0); Text("لم أشاهد").tag(1); Text("قادمة").tag(2); Text("قيّمتها").tag(3); Text("بعمرها").tag(4) }.pickerStyle(.segmented)
+                ChipRow {
+                    ForEach(Array(["الكل", "لم أشاهد", "قادمة", "قيّمتها", "بعمرها"].enumerated()), id: \.offset) { i, t in Chip(text: t, on: workFilter == i) { workFilter = i } }
+                }.padding(.horizontal, -Space.l)
+                if workFilter != 4 && filterWorks(all).isEmpty { Text("ما فيه أعمال بهالفلتر").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).padding(.vertical, Space.l) }
                 if workFilter == 4 {
                     let b = p.birth
                     let byAge = Dictionary(grouping: filterWorks(all)) { ageAtWork(birth: b, workDate: $0.d) ?? 0 }
@@ -418,7 +462,7 @@ struct PerformerScreen: View {
                 Button("غير متأكد") { model.save(p.with(["rconf": 1], touch: false)) }
             }
             Button(role: .destructive) { confirmDelete = true } label: { Label("حذف", systemImage: "trash") }
-        } label: { Image(systemName: "ellipsis.circle") }
+        } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات")
     }
 
     /// يحسب البيانات الثقيلة خارج خيط الواجهة من لقطة ثابتة للمكتبة.
@@ -450,12 +494,15 @@ struct ProfileInfo: Sendable {
     var career: Career?
     var coStars: [(Performer, Int)] = []
     var works: [FavCore.WorkGroup] = []
+    var numbers: PerformerNumbers?
+    var picks: [StartPick] = []
 
     static func compute(id: String, lib: [Performer], works: [FavCore.WorkGroup], lists: [JSONObject], feats: [String: Features]) -> ProfileInfo {
         var o = ProfileInfo()
         guard let p = lib.first(where: { $0.id == id }) else { return o }
         let mine = works.filter { g in g.who.contains { $0.id == id } }.sorted { $0.date > $1.date }
         o.works = mine
+        o.numbers = performerNumbers(p); o.picks = startHere(id, works)
         let byId = Dictionary(lib.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let kg = KnowledgeGraph(lib: lib, works: works, lists: lists)
         o.related = kg.related(performer: id, k: 8).compactMap { r in byId[r.0].map { ($0, r.2) } }

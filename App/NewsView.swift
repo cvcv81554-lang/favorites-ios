@@ -103,14 +103,14 @@ struct NewsView: View {
                 ChipRow {
                     Chip(text: "ممثلاتي فقط", on: mine) { mine = true }
                     Chip(text: "كل أخبار المجال", on: !mine) { mine = false; who = nil }
-                }.listRowInsets(EdgeInsets())
+                }.listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
                 if !people.isEmpty {
                     ChipRow {
                         Chip(text: "الكل", on: who == nil) { who = nil }
                         ForEach(people) { c in
                             Chip(text: "\(model.performer(c.id)?.name ?? "") (\(c.n))", on: who == c.id) { who = who == c.id ? nil : c.id; if who != nil { mine = true } }
                         }
-                    }.listRowInsets(EdgeInsets())
+                    }.listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
                 }
                 HStack {
                     Text(lastUpdate).font(Theme.font(12)).foregroundStyle(Theme.muted)
@@ -123,7 +123,7 @@ struct NewsView: View {
                 }.buttonStyle(.borderless)
                 if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.gold) }
                 if let st = model.store.kv("press_status")?.string, !st.isEmpty { Text("مصادر الأخبار: \(st) — نعيد المحاولة تلقائيًا.").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-            }.listRowBackground(Theme.surface)
+            }.listRowBackground(Color.clear)
             if !shown.isEmpty {
                 Section(unread > 0 ? "الأخبار · \(unread) جديد" : "الأخبار") {
                     ForEach(shown.prefix(150)) { s in
@@ -150,6 +150,7 @@ struct NewsView: View {
             }
         }
         .accessibilityIdentifier("news.list")
+        .contentMargins(.top, 0, for: .scrollContent)
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("آخر الأخبار")
         .onAppear { read = model.newsRead }
@@ -218,15 +219,14 @@ struct NewsView: View {
             ZStack(alignment: .topTrailing) {
                 if let p { Avatar(p: p, size: 46) } else {
                     Image(systemName: s.social ? "person.crop.circle" : "newspaper.fill").font(.system(size: 20)).foregroundStyle(Theme.muted)
-                        .frame(width: 46, height: 46).background(Theme.surface, in: Circle())
+                        .frame(width: 46, height: 46).background(Theme.surface2, in: Circle())
                 }
                 if !isRead(s) { Circle().fill(Theme.gold).frame(width: 10, height: 10).overlay(Circle().stroke(Theme.bg, lineWidth: 2)) }
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if !s.names.isEmpty { Text(s.names.prefix(2).joined(separator: "، ")).font(Theme.font(14, .medium)).lineLimit(1) }
-                    Text(pressCategoryNames[s.category] ?? "خبر").font(Theme.font(11)).padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Theme.gold.opacity(0.18), in: Capsule())
+                    TagBadge(text: pressCategoryNames[s.category] ?? "خبر")
                 }
                 Text(s.title).font(Theme.font(13.5, isRead(s) ? .regular : .medium)).lineLimit(3)
                     .multilineTextAlignment(.leading).environment(\.layoutDirection, .leftToRight)
@@ -262,8 +262,7 @@ struct NewsStoryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
-                    Text(pressCategoryNames[story.category] ?? "خبر").font(Theme.font(12, .medium)).padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Theme.gold.opacity(0.2), in: Capsule())
+                    TagBadge(text: pressCategoryNames[story.category] ?? "خبر")
                     Text(story.date).font(Theme.font(12)).foregroundStyle(Theme.muted)
                     if story.social { Text("منشور من حسابها").font(Theme.font(12)).foregroundStyle(Theme.muted) }
                 }

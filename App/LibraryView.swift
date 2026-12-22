@@ -181,10 +181,12 @@ struct LibraryView: View {
                         ForEach(items) { p in cell(p) { PerformerCard(p: p, rotate: livePhotos && !reduceMotion, compact: cols == 3, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } }
                     }.padding(.horizontal, 16)
                 } else {
-                    LazyVStack(spacing: 8) { ForEach(items) { p in cell(p) { PerformerRow(p: p, rotate: livePhotos && !reduceMotion) } } }.padding(.horizontal, 16)
+                    LazyVStack(spacing: Space.s) { ForEach(items) { p in cell(p) { PerformerRow(p: p, rotate: livePhotos && !reduceMotion, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } } }.padding(.horizontal, 16)
                 }
                 if shownRun == nil && !model.performers.isEmpty { ProgressView().padding(40) }
-                else if items.isEmpty && !model.performers.isEmpty { Text("لا نتائج").foregroundStyle(Theme.muted).padding(30) }
+                else if items.isEmpty && !model.performers.isEmpty {
+                    EmptyStateView(icon: "magnifyingglass", title: "ما فيه نتائج", message: "ما فيه أحد يطابق البحث والفلاتر الحالية.", actionTitle: activeFilters > 0 ? "امسح الفلاتر" : nil) { clearFilters() }
+                }
             }.padding(.bottom, 24)
         }
         .pausesLivePhotosWhileScrolling()
@@ -216,8 +218,8 @@ struct LibraryView: View {
                     if grid { Button(cols == 2 ? "شبكة أكثف (3 أعمدة)" : "شبكة أكبر (عمودان)") { withAnimation { cols = cols == 2 ? 3 : 2 } } }
                     Button("القوائم…") { manageLists = true }
                     NavigationLink { DuplicatesView().themedScreen() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
-                } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
-                Button { adding = true } label: { Image(systemName: "plus") }
+                } label: { Image(systemName: "line.3.horizontal.decrease.circle") }.accessibilityLabel("خيارات العرض")
+                Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("أضف ممثلة")
             }
         }
         .safeAreaInset(edge: .bottom) { if selecting && !selected.isEmpty { bulkBar } }
@@ -231,14 +233,14 @@ struct LibraryView: View {
     @ViewBuilder func cell<C: View>(_ p: Performer, @ViewBuilder _ c: () -> C) -> some View {
         if selecting {
             Button { if selected.contains(p.id) { selected.remove(p.id) } else { selected.insert(p.id) } } label: {
-                c().overlay(alignment: .topLeading) { Image(systemName: selected.contains(p.id) ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).foregroundStyle(Theme.gold).padding(8) }
-            }.buttonStyle(.plain)
+                c().overlay(alignment: .topLeading) { Image(systemName: selected.contains(p.id) ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).foregroundStyle(Theme.gold).background(.black.opacity(0.6), in: Circle()).padding(8) }
+            }.buttonStyle(.plain).accessibilityAddTraits(selected.contains(p.id) ? .isSelected : [])
         } else { NavigationLink(value: Route.performer(p.id)) { c() }.buttonStyle(PressScale()) }
     }
 
     func filterBar(_ n: Int) -> some View {
         ChipRow {
-            Text("\(n) ممثلة").font(Theme.font(13)).foregroundStyle(Theme.muted).contentTransition(.numericText())
+            Text("\(n) ممثلة").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold).contentTransition(.numericText())
             if activeFilters > 0 {
                 Chip(text: "امسح (\(activeFilters))", icon: "xmark") { clearFilters() }.accessibilityIdentifier("library.clear")
             }
@@ -246,37 +248,25 @@ struct LibraryView: View {
                 Picker("الترتيب", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
                 Toggle("بالعكس", isOn: $reversed)
             } label: {
-                menuLabel("ترتيب: \(sort.rawValue)", icon: reversed ? "arrow.up" : "arrow.down", on: sort != .recent || reversed)
+                MenuChip(text: "ترتيب: \(sort.rawValue)", icon: reversed ? "arrow.up" : "arrow.down", on: sort != .recent || reversed)
             }
-            Chip(text: "المفضلة ★", on: favOnly) { favOnly.toggle() }
+            Chip(text: "المفضلة", on: favOnly, icon: "heart.fill") { favOnly.toggle() }
             ForEach(Quick.allCases) { q in Chip(text: q.rawValue, on: quick == q) { quick = quick == q ? nil : q } }
             Menu { Button("الكل") { smart = nil }; ForEach(Smart.allCases) { s in Button(s.rawValue) { smart = s } } } label: {
-                menuLabel(smart?.rawValue ?? "قوائم ذكية", icon: "sparkles", on: smart != nil)
+                MenuChip(text: smart?.rawValue ?? "قوائم ذكية", icon: "sparkles", on: smart != nil)
             }
             let cs = countries
             if cs.count > 1 {
                 Menu {
                     Button("كل الدول") { country = nil }
                     ForEach(cs, id: \.0) { c in Button("\(c.0) (\(c.1))") { country = c.0 } }
-                } label: { menuLabel(country ?? "الدولة", icon: "globe", on: country != nil) }
+                } label: { MenuChip(text: country ?? "الدولة", icon: "globe", on: country != nil) }
             }
             ForEach(model.lists, id: \.self) { l in
                 let id = l["id"]?.string ?? ""
                 Chip(text: l["name"]?.text ?? id, on: list == id) { list = list == id ? nil : id }
             }
         }
-    }
-
-    /// زر قائمة بشكل الرقائق (ذهبي إذا مفعّل).
-    func menuLabel(_ t: String, icon: String, on: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 11))
-            Text(t).font(Theme.font(13, on ? .semibold : .regular))
-            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.muted)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(on ? Theme.gold.opacity(0.22) : Theme.surface, in: Capsule())
-        .overlay(Capsule().stroke(on ? Theme.gold : Theme.line))
     }
 
     func mergeSelected() {
@@ -318,21 +308,38 @@ enum StatusDot {
 
 extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
 
+/// صف ممثلة في القوائم: نفس معلومات `PerformerTile` ونفس الشكل.
 struct PerformerRow: View {
     let p: Performer
     var rotate = false
+    var status: CareerStatus? = nil
+    var unseen = 0
+    private var line: String {
+        [p.age.map { "\($0) سنة" } ?? "", p.country, "\(p.works.count) عمل", unseen > 0 ? "\(unseen) ما شفتها" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
     var body: some View {
-        HStack(spacing: 12) {
-            if p.cover.isEmpty { Avatar(p: p, size: 52) }
-            else { LivePortrait(p: p, enabled: rotate).frame(width: 52, height: 52).clipShape(Circle()) }
+        HStack(spacing: Space.m) {
+            Group { if p.cover.isEmpty { PhotoView(ref: "") } else { LivePortrait(p: p, enabled: rotate) } }
+                .frame(width: 48, height: 72).clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(p.name).font(Theme.font(15, .semibold))
-                Text([p.age.map { "\($0) سنة" } ?? "", p.country, "\(p.works.count) عمل", p.fav ? "★" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text(p.name).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text)
+                HStack(spacing: 5) {
+                    if let status, let c = StatusDot.color(status) { Circle().fill(c).frame(width: 7, height: 7) }
+                    Text(line).lineLimit(2)
+                }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
             }
-            Spacer(); if p.rating > 0 { Stars(value: p.rating, size: 10) }
-        }.padding(10).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14))
+            Spacer(minLength: Space.s)
+            VStack(alignment: .trailing, spacing: Space.xs) {
+                if p.fav { Image(systemName: "heart.fill").font(.system(size: 13)).foregroundStyle(Theme.rose) }
+                if p.rating > 0 { Stars(value: p.rating, size: 10) }
+            }
+        }
+        .padding(Space.s)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         .performerMenu(p)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([p.name, line, status?.label ?? "", p.rating > 0 ? "التقييم \(p.rating.formatted()) من 5" : "", p.fav ? "مفضلة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
     }
 }
 

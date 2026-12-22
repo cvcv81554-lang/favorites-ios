@@ -15,7 +15,7 @@ struct TVPairView: View {
     @State private var confirmUnpair: TVPair?
 
     var body: some View {
-        List {
+        ThemedList {
             if let now = sync.tvNowPlaying {
                 Section("ريموت التلفزيون") {
                     Text(now.item.title).lineLimit(2)

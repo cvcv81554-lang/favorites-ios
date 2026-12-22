@@ -90,6 +90,7 @@ struct HomeView: View {
     @AppStorage("home_order") private var orderRaw = ""
     @AppStorage(SectionMemory.pinsKey) private var pinsRaw = ""
     @AppStorage("home_hidden") private var hiddenRaw = ""
+    @State private var pastCover = false
 
     var body: some View {
         let t = model.derived.today
@@ -102,7 +103,7 @@ struct HomeView: View {
                     let filled = blocks.filter { hasContent($0, t, ps, shelves) }
                     // الغلاف، ثم «يومك»، ثم أول رف فيه شي: ظاهرة من البداية فتُبنى مباشرة. الباقي بترتيبك وكسول.
                     VStack(alignment: .leading, spacing: Space.xl) {
-                        if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star) }
+                        if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 110 } action: { pastCover = $0 } }
                         else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320).padding(.top, 60) }
                         todayHeader(t)
                         if blocks.contains(.continueWatch) && !filled.contains(.continueWatch) { TVNowPlayingBanner() }   // «كمّل على الجوال» حتى بدون عمل ناقص
@@ -133,6 +134,7 @@ struct HomeView: View {
         .noTopEdgeEffect()
         .ignoresSafeArea(edges: .top)
         .background(Theme.bg)
+        .solidTopBar(pastCover)
         .navigationTitle("الرئيسية")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)

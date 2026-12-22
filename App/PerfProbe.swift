@@ -15,6 +15,59 @@ final class PerfProbe {
     @ObservationIgnored private var frames = 0
     @ObservationIgnored private var since: CFTimeInterval = 0
 
+    // MARK: قياس بدون لمس (الاختبار الآلي يقرأ الشاشة كلها على خيط الواجهة فيلوّث الرقم)
+    @ObservationIgnored private var driver: CADisplayLink?
+    @ObservationIgnored private var observer: CFRunLoopObserver?
+    @ObservationIgnored private var woke: CFTimeInterval = 0
+    @ObservationIgnored private var busy: Double = 0
+    @ObservationIgnored private var worst: Double = 0
+    @ObservationIgnored private var runs = 0
+
+    /// يحرّك أكبر قائمة رأسية ظاهرة بسرعة [speed] نقطة/ثانية لمدة ٦ ثواني (صفر = سكون)، ويسجّل الإطارات المتأخرة
+    /// ووقت انشغال خيط الواجهة الفعلي. يترك علامة في ‎/tmp فيأخذ CI عيّنة ‎`sample` من التطبيق في نفس اللحظة.
+    @MainActor func measure(_ name: String, speed: CGFloat) {
+        guard driver == nil else { return }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        var best: UIScrollView?
+        func walk(_ v: UIView) {
+            if v.isHidden || v.alpha < 0.01 { return }
+            if let s = v as? UIScrollView, s.window != nil, s.contentSize.height > s.bounds.height + 200, s.bounds.height > (best?.bounds.height ?? 200) { best = s }
+            v.subviews.forEach(walk)
+        }
+        windows.forEach(walk)
+        runs += 1
+        FileManager.default.createFile(atPath: "/tmp/favprobe-\(runs)\(name)", contents: Data())
+        if observer == nil {
+            observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { [weak self] _, a in
+                guard let self else { return }
+                let now = CACurrentMediaTime()
+                if a == .afterWaiting { self.woke = now } else if self.woke > 0 { let d = now - self.woke; self.busy += d; self.worst = max(self.worst, d); self.woke = 0 }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
+        resetHitches(); busy = 0; worst = 0
+        let begin = CACurrentMediaTime()
+        var down: CGFloat = 1, prev = begin
+        let target = LinkTarget { [weak self] _ in
+            guard let self else { return }
+            let now = CACurrentMediaTime(), dt = min(now - prev, 0.1); prev = now
+            if speed > 0, let s = best {
+                let top = -s.adjustedContentInset.top, end = max(top, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
+                var y = s.contentOffset.y + down * speed * dt
+                if y >= end { y = end; down = -1 } else if y <= top { y = top; down = 1 }
+                s.contentOffset.y = y
+            }
+            if now - begin >= 6 {
+                self.driver?.invalidate(); self.driver = nil
+                let secs = now - begin
+                self.notes.append(String(format: "%@: hitch=%.0f busy=%.0f ms/s worst=%.0f ms frames=%d%@", name, self.hitchMs / secs, self.busy * 1000 / secs, self.worst * 1000, self.frames, best == nil ? " (no list)" : ""))
+                self.publish()
+            }
+        }
+        let l = CADisplayLink(target: target, selector: #selector(LinkTarget.tick(_:))); l.add(to: .main, forMode: .common); driver = l
+    }
+    @ObservationIgnored private var notes: [String] = []
+
     func start(_ k: String) { marks[k] = CACurrentMediaTime() }
     func stop(_ k: String, as name: String) {
         guard let t = marks[k] else { return }
@@ -48,7 +101,7 @@ final class PerfProbe {
             let secs = max(0.001, CACurrentMediaTime() - since)
             parts.append(String(format: "hitch_ms=%.0f hitch_ratio_ms_per_s=%.1f frames=%d", hitchMs, hitchMs / secs, frames))
         }
-        text = parts.joined(separator: " | ")
+        text = (notes + parts).joined(separator: " | ")
     }
 }
 
@@ -58,6 +111,8 @@ struct PerfOverlay: View {
         HStack(spacing: 4) {
             Button { PerfProbe.shared.resetHitches() } label: { Text("R").frame(width: 44, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.reset")
             Button { PerfProbe.shared.publish() } label: { Text("P").frame(width: 44, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.publish")
+            Button { PerfProbe.shared.measure("scroll", speed: 1500) } label: { Text("S").frame(width: 30, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.auto")
+            Button { PerfProbe.shared.measure("idle", speed: 0) } label: { Text("I").frame(width: 30, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.idle")
             Text(PerfProbe.shared.text.isEmpty ? "-" : PerfProbe.shared.text).lineLimit(1).accessibilityIdentifier("perf.label")
         }
         .font(.system(size: 9, design: .monospaced)).foregroundStyle(.white)

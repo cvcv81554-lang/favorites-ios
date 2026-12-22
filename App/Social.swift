@@ -546,7 +546,7 @@ struct SocialAccountsView: View {
     }
 
     var body: some View {
-        List {
+        ThemedList {
             Section { summary }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             Section {
                 ForEach(SocialPlatform.allCases) { p in
@@ -686,7 +686,7 @@ struct SocialPlatformView: View {
     @State private var bskyMsg = ""
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 HStack(spacing: 14) {
                     PlatformBadge(p: p, size: 54)
@@ -785,7 +785,7 @@ struct SocialHandlesView: View {
     var body: some View {
         let all = model.performers.filter { !$0.isMinor }
         let r = rows
-        List {
+        ThemedList {
             Section {
                 Picker("المنصة", selection: $only) {
                     Text("الكل").tag(SocialPlatform?.none)

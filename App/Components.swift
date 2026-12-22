@@ -102,6 +102,20 @@ struct Chip: View {
     }
 }
 
+/// نفس شكل [Chip] لعنوان قائمة منسدلة أو زر يفتح اختيارًا.
+struct MenuChip: View {
+    let text: String; var icon: String? = nil; var on = false; var chevron = true
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            if let icon { Image(systemName: icon).font(.system(size: 11)).accessibilityHidden(true) }
+            Text(text).font(Theme.font(TextSize.note, on ? .semibold : .regular)).lineLimit(1)
+            if chevron { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true) }
+        }
+        .frame(minHeight: 34).modifier(ChipFace(on: on)).contentShape(Rectangle().inset(by: -5))
+        .accessibilityElement(children: .combine).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 /// رقاقة تفتح شاشة (محتوى NavigationLink).
 struct LinkChip: View {
     let text: String; let icon: String
@@ -204,7 +218,7 @@ struct WorkRow: View {
             PhotoView(ref: g.p, whole: true).frame(width: 112, height: 63).clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 3) {
                 Text(g.t).font(Theme.font(14.5, .semibold)).lineLimit(2)
-                Text(meta).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                Text(meta).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(2)
                 if let a = WatchAvail.shared.label(g.key) {
                     TagBadge(text: a == "متاح" ? a : "متاح \(a)", icon: "play.fill", tint: Theme.ok)
                 }
@@ -374,6 +388,19 @@ extension View {
     func themedScreen() -> some View {
         scrollContentBackground(.hidden)
             .background(Theme.bg.ignoresSafeArea())
+    }
+}
+
+extension View {
+    /// للصفحات اللي غلافها تحت شريط الحالة: لما يعدي الغلاف ([on]) ينحط خلف العنوان والساعة لون الخلفية، فالنص المتحرك ما يتداخل معهم.
+    func solidTopBar(_ on: Bool) -> some View {
+        overlay(alignment: .top) {
+            Color.clear.frame(maxWidth: .infinity).frame(height: 0)
+                .background(Theme.bg, ignoresSafeAreaEdges: .top)
+                .overlay(alignment: .bottom) { Theme.line.frame(height: 0.5) }
+                .opacity(on ? 1 : 0).animation(.easeOut(duration: 0.15), value: on)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 }
 

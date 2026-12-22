@@ -359,7 +359,18 @@ struct RatingStatsView: View {
     @State private var rankBy = "rating"
     @State private var reviewCount = 0
     var body: some View {
-        let st = ratingStats(model.performers, comparisons: model.ratingComparisons.count, needsReview: reviewCount)
+        // كل الحسابات في الخلفية (كانت تمر على المكتبة والأعمال كلها داخل كل رسم)
+        let ps = model.performers, ws = model.works, by = rankBy, store = model.store
+        Computed(key: "\(model.revision)|\(by)") { () -> (RatingStats, [(Performer, String)]) in
+            let cmp = comparisons(store.kv("rt_cmp"))
+            return (ratingStats(ps, comparisons: cmp.count), Self.ranking(by, ps, ws, cmp))
+        } content: { page($0.0, $0.1) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle("الإحصائيات")
+            .task { reviewCount = Set(await model.ratingReviewItems().map(\.pid)).count }
+    }
+
+    func page(_ st: RatingStats, _ ranking: [(Performer, String)]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
@@ -368,7 +379,7 @@ struct RatingStatsView: View {
                     StatTile(value: "\(st.complete)", label: "تقييم كامل")
                     StatTile(value: String(format: "%.2f", st.average), label: "متوسط المكتبة")
                     StatTile(value: "\(st.comparisons)", label: "مقارنات")
-                    StatTile(value: "\(st.needsReview)", label: "تحتاج مراجعة")
+                    StatTile(value: "\(reviewCount)", label: "تحتاج مراجعة")
                 }
                 Card {
                     Text("توزيع النجوم").font(Theme.font(15, .semibold))
@@ -401,7 +412,7 @@ struct RatingStatsView: View {
                             ForEach(ratingCriteriaOrder, id: \.self) { Text(criterionLabel($0)).tag($0) }
                         }.pickerStyle(.menu)
                     }
-                    ForEach(Array(ranking().prefix(30).enumerated()), id: \.element.0.id) { i, x in
+                    ForEach(Array(ranking.prefix(30).enumerated()), id: \.element.0.id) { i, x in
                         NavigationLink(value: Route.performer(x.0.id)) {
                             HStack { Text("\(i + 1)").font(Theme.font(13, .bold)).frame(width: 26); Text(x.0.name).font(Theme.font(13.5)).lineLimit(1); Spacer(); Text(x.1).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
                         }.buttonStyle(.plain)
@@ -415,8 +426,7 @@ struct RatingStatsView: View {
                     }
                 }
             }.padding(14)
-        }.navigationTitle("الإحصائيات")
-        .task { reviewCount = Set(await model.ratingReviewItems().map(\.pid)).count }
+        }
     }
 
     @ViewBuilder func deltaRow(_ id: String, _ d: Double) -> some View {
@@ -427,19 +437,19 @@ struct RatingStatsView: View {
         }
     }
 
-    func ranking() -> [(Performer, String)] {
-        let l = model.performers.filter { !$0.isMinor }
+    nonisolated static func ranking(_ rankBy: String, _ ps: [Performer], _ ws: [FavCore.WorkGroup], _ cmp: [Comparison]) -> [(Performer, String)] {
+        let l = ps.filter { !$0.isMinor }
         switch rankBy {
         case "rating": return l.filter { $0.rating > 0 }.sorted { $0.rating > $1.rating }.map { ($0, $0.rating.formatted() + "★") }
         case "bt":
-            let bt = bradleyTerry(model.ratingComparisons)
+            let bt = bradleyTerry(cmp)
             return l.filter { bt[$0.id] != nil }.sorted { bt[$0.id]! > bt[$1.id]! }.map { ($0, String(format: "%.0f", 50 + 20 * log(bt[$0.id]!))) }
         case "works":
-            let byP = worksByPerformer(model.works)
+            let byP = worksByPerformer(ws)
             let a = Dictionary(l.map { ($0.id, worksAnalytics($0.id, byP[$0.id] ?? [])) }, uniquingKeysWith: { x, _ in x })
             return l.filter { (a[$0.id]?.rated ?? 0) >= 2 }.sorted { a[$0.id]!.average > a[$1.id]!.average }.map { ($0, String(format: "%.1f★ (%d)", a[$0.id]!.average, a[$0.id]!.rated)) }
         case "conf":
-            let byP = worksByPerformer(model.works), cmp = model.ratingComparisons
+            let byP = worksByPerformer(ws)
             var n: [String: Int] = [:]; for x in cmp { n[x.a, default: 0] += 1; n[x.b, default: 0] += 1 }
             let contra = contradictions(cmp, ratings: Dictionary(l.map { ($0.id, $0.rating) }, uniquingKeysWith: { a, _ in a }))
             let c = Dictionary(l.filter { $0.rating > 0 }.map { ($0.id, ratingConfidenceScore($0, works: byP[$0.id] ?? [], comparisons: n[$0.id] ?? 0, contradiction: contra[$0.id] != nil).score) }, uniquingKeysWith: { x, _ in x })
@@ -742,7 +752,7 @@ struct RatingProfileCards: View {
     @State private var sim: [(id: String, distance: Double, shared: Int)] = []
     var body: some View {
         let st = RatingMediaEngine.shared.settings(model)
-        VStack(spacing: 12) {
+        VStack(spacing: Space.l) {
             Card {
                 HStack {
                     Text("التقييم").font(Theme.font(15, .semibold))
@@ -762,10 +772,8 @@ struct RatingProfileCards: View {
             if a.rated > 0 || a.seen > 0 {
                 Card {
                     Text("تقييمك لها مقابل أعمالها").font(Theme.font(15, .semibold))
-                    HStack { Text("تقييمك للممثلة"); Spacer(); Text(p.rating > 0 ? "\(p.rating.formatted()) / 5" : "—").font(Theme.font(13, .semibold)) }.font(Theme.font(13))
-                    HStack { Text("متوسط تقييم أعمالها"); Spacer(); Text(a.rated > 0 ? String(format: "%.1f / 5", a.average) : "—").font(Theme.font(13, .semibold)) }.font(Theme.font(13))
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                        StatTile(value: "\(a.seen)", label: "شاهدت")
+                        StatTile(value: a.rated > 0 ? String(format: "%.1f", a.average) : "—", label: "متوسط أعمالها")
                         StatTile(value: "\(a.rated)", label: "قيّمت")
                         StatTile(value: "\(a.favs)", label: "مفضلة")
                         StatTile(value: a.rated > 0 ? "\(Int((a.likedShare * 100).rounded()))%" : "—", label: "أعجبتك")

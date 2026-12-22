@@ -132,7 +132,10 @@ jobs:
       - name: UI tour on the simulator (demo data)
         run: |
           set -o pipefail
-          mkdir -p logs
+          mkdir -p logs; rm -f /tmp/favprobe-*
+          # التطبيق يترك علامة وقت كل قياس (PerfProbe.measure): نأخذ عيّنة من خيوطه في نفس اللحظة
+          (while true; do for f in /tmp/favprobe-*; do [ -f "$f" ] || continue; n="${f##*-}"; rm -f "$f"; P=$(pgrep -x Favorites | tail -1); [ -n "$P" ] && sample "$P" 5 -mayDie -file "logs/sample-$n.txt" >/dev/null 2>&1; done; sleep 0.2; done) &
+          SAMPLER=$!; trap 'kill $SAMPLER 2>/dev/null || true' EXIT
           xcodebuild test-without-building -project Favorites.xcodeproj -scheme Favorites -configuration Release -clonedSourcePackagesDirPath spm \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build-sim -resultBundlePath ui.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee logs/uitest-full.log | grep -E "error:|Test Case|passed|failed|TEST (SUCCEEDED|FAILED)" | head -80
@@ -158,6 +161,7 @@ jobs:
             logs/uitest-tail.log
             logs/launch-check.log
             logs/crash-*
+            logs/sample-*
             screens.zip
           if-no-files-found: ignore
 

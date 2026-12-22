@@ -318,6 +318,7 @@ struct DiscoverView: View {
     @State private var showFilter = false
     @State private var swiping: SwipeBatch?
     @State private var showDiag = false
+    @Environment(\.openRoute) private var openRoute
     var st: DiscoverState { model.discover }
 
     /// يُقرأ من Keychain عند الظهور فقط (كان يُسأل مرتين في كل رسم).
@@ -354,51 +355,51 @@ struct DiscoverView: View {
         let scored = lanes?.scored ?? [], young = lanes?.young ?? [], main = lanes?.main ?? []
         let costar = lanes?.costar ?? [], alike = lanes?.alike ?? [], saved = lanes?.saved ?? []
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                TasteCard(taste: taste)
-                stateCard(total: all.count, shown: scored.count)
-                if showDiag || (lanes != nil && model.derived.ready && hasKeys && !st.loading && scored.count < 4) { diagCard(model.derived.profile, shown: scored.count) }
-                if (st.loading && all.isEmpty) || (lanes == nil && !all.isEmpty) { skeleton("مقترحات لك"); skeleton("من 18 إلى 21") }
+            // المرشحات أول، ثم ذوقك في سطر، ثم باقي الرفوف
+            LazyVStack(alignment: .leading, spacing: Space.xl) {
+                if st.loading || !st.errors.isEmpty { statusBlock }
+                if all.isEmpty && !hasKeys {
+                    EmptyStateView(icon: "key", title: "اربط مصدر عشان نجيب لك وجوه جديدة", message: Self.keyNote, actionTitle: "افتح المفاتيح") { openRoute(.section("keys")) }
+                } else if (st.loading && all.isEmpty) || (lanes == nil && !all.isEmpty) { skeleton("مقترحات لك"); skeleton("من 18 إلى 21") }
                 else {
-                    if !all.isEmpty {
-                        HStack(spacing: 10) {
-                            Button { swiping = SwipeBatch(items: scored.filter { !st.saved.contains($0.id) }) } label: {
-                                Label("مراجعة بالسحب (\(scored.count))", systemImage: "hand.draw.fill").font(Theme.font(14, .bold)).foregroundStyle(.black)
-                                    .padding(.horizontal, 16).padding(.vertical, 10).background(Theme.gold, in: Capsule())
-                            }.disabled(scored.isEmpty)
-                            Button { showFilter = true } label: {
-                                Label(filter.isDefault ? "فلاتر" : "فلاتر مفعّلة", systemImage: "line.3.horizontal.decrease.circle\(filter.isDefault ? "" : ".fill")").font(Theme.font(14, .semibold))
-                                    .padding(.horizontal, 14).padding(.vertical, 10).background(Theme.surface, in: Capsule())
-                            }
-                        }.padding(.horizontal, 16)
-                    }
+                    if !all.isEmpty { actionRow(scored, filter) }
                     if scored.isEmpty && !all.isEmpty {
-                        Button("صفّر الفلاتر واعرض الترشيحات") {
+                        EmptyStateView(icon: "line.3.horizontal.decrease.circle", title: "ما فيه أحد يطابق فلاترك", message: "", actionTitle: "صفّر الفلاتر واعرض الترشيحات") {
                             try? model.store.setKV("disc_filter", DiscoverFilter().json)
                             st.revision += 1
                             model.derived.refresh(model, force: true)
-                        }.buttonStyle(.bordered).padding(.horizontal, 16)
+                        }
                     }
-                    lane("مقترحات لك", "مرتبة على ذوقك، وكل وحدة معها السبب", main, all: scored)
+                    lane("مقترحات لك", "مرتبة على ذوقك", main, all: scored)
+                }
+                VStack(spacing: Space.s) {
+                    TasteRow(taste: taste)
+                    if !hasKeys && !all.isEmpty {
+                        NavigationLink(value: Route.section("keys")) { NavRowFace(icon: "key.fill", title: "اربط مصدر عشان نجيب لك وجوه جديدة", note: "مفتاح StashDB أو ThePornDB — يبقى في جهازك") }.buttonStyle(PressScale())
+                    }
+                }.padding(.horizontal, Space.l)
+                if lanes != nil && !(st.loading && all.isEmpty) {
                     youngLane(young)
                     lane("اشتغلن مع مفضلاتك", nil, Array(costar.prefix(12)), all: costar)
-                    lane("يشبهن مفضلاتك", "من الصفات الموثّقة فقط", Array(alike.prefix(12)), all: alike)
+                    lane("يشبهن مفضلاتك", "من الصفات الموثّقة", Array(alike.prefix(12)), all: alike)
                     lane("حفظتها لبعدين", nil, Array(saved.prefix(12)), all: saved)
                 }
-                HStack(spacing: 10) {
+                HStack(spacing: Space.m) {
                     discoverTile("ثنائيات تتمناها", "person.2.wave.2", "\(model.derived.today.dreams.count) ثنائي") { AnyView(DreamPairsView()) }
                     discoverTile("خمّن مين", "questionmark.circle.fill", "لعبة من صورك") { AnyView(GuessGameView()) }
-                }.padding(.horizontal, 16)
-            }.padding(.vertical, 12)
+                }.padding(.horizontal, Space.l)
+                if hasKeys && !st.loading { lastUpdate(total: all.count, shown: scored.count) }
+                if showDiag || (lanes != nil && model.derived.ready && hasKeys && !st.loading && scored.count < 4) { diagCard(model.derived.profile, shown: scored.count) }
+            }.padding(.vertical, Space.m)
         }
         .accessibilityIdentifier("discover.scroll")
         .background(Theme.bg)
         .navigationTitle("اكتشف")
         .sectionsEntry(.discover)
         .toolbar {
-            NavigationLink { SimulatorView(st: st, profile: model.derived.profile).themedScreen() } label: { Image(systemName: "slider.horizontal.3") }
-            NavigationLink { TasteMapView().themedScreen() } label: { Image(systemName: "map") }
-            Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }.disabled(st.loading)
+            NavigationLink { SimulatorView(st: st, profile: model.derived.profile).themedScreen() } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("ماذا لو؟")
+            NavigationLink { TasteMapView().themedScreen() } label: { Image(systemName: "map") }.accessibilityLabel("خريطة الذوق")
+            Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }.disabled(st.loading).accessibilityLabel("تحديث المرشحات")
         }
         .task(id: laneKey) {
             let k = laneKey
@@ -426,29 +427,34 @@ struct DiscoverView: View {
         return cc.sorted { $0.value > $1.value }.map(\.key)
     }
 
-    /// الحالة بوضوح: بلا مفتاح ⇒ وين تضيفه؛ خطأ ⇒ نصه وزر إعادة؛ تحميل ⇒ وش يسوي الحين؛ وإلا آخر تحديث.
-    @ViewBuilder func stateCard(total: Int, shown: Int) -> some View {
-        if !hasKeys {
-            Card {
-                Label("اربط مصدر عشان نجيب لك وجوه جديدة", systemImage: "key.fill").font(Theme.font(15, .bold))
-                Text("أضف مفتاح StashDB أو ThePornDB (أو الاثنين) من «المزيد ← المفاتيح». المفتاح يبقى في جهازك، ويُرسل بس للتلفزيون المربوط.").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
-                NavigationLink { KeysView().themedScreen() } label: { Label("افتح المفاتيح", systemImage: "arrow.forward.circle.fill") }.buttonStyle(.borderedProminent)
-            }.padding(.horizontal, 16)
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                if st.loading {
-                    HStack(spacing: 8) { ProgressView(); Text(st.msg.isEmpty ? "أجمع المرشحات…" : st.msg).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
-                } else {
-                    Text(st.at == 0 ? "ما جمعنا مرشحات للحين — اسحب للأسفل" : "آخر تحديث \(Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named))) · يتجدد كل 12 ساعة")
-                        .font(Theme.font(12)).foregroundStyle(Theme.muted)
-                    if total > 0 { Text("\(shown) معروضة من \(total) مرشحة").font(Theme.font(12)).foregroundStyle(Theme.gold) }
-                }
-                ForEach(st.errors, id: \.self) { e in Label(e, systemImage: "exclamationmark.triangle.fill").font(Theme.font(12)).foregroundStyle(Theme.rose) }
-                if !st.loading && !st.errors.isEmpty { Button("جرّب مرة ثانية") { Task { await st.refresh(model) } }.font(Theme.font(13, .semibold)) }
-                if !st.loading && st.errors.isEmpty && !st.msg.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                Button(showDiag ? "إخفاء التشخيص" : "ليش ما تطلع اقتراحات؟") { showDiag.toggle() }.font(Theme.font(12))
-            }.padding(.horizontal, 16)
-        }
+    static let keyNote = "أضف مفتاح StashDB أو ThePornDB (أو الاثنين) من «المزيد ← المفاتيح». المفتاح يبقى في جهازك، ويُرسل بس للتلفزيون المربوط."
+
+    /// زر أساسي واحد (المراجعة بالسحب) وجنبه الفلاتر.
+    func actionRow(_ scored: [Scored], _ filter: DiscoverFilter) -> some View {
+        HStack(spacing: Space.s) {
+            Button { swiping = SwipeBatch(items: scored.filter { !st.saved.contains($0.id) }) } label: { PrimaryLabel(text: "مراجعة بالسحب (\(scored.count))", icon: "hand.draw.fill") }
+                .buttonStyle(PressScale()).disabled(scored.isEmpty)
+            Button { showFilter = true } label: { MenuChip(text: filter.isDefault ? "فلاتر" : "فلاتر مفعّلة", icon: "line.3.horizontal.decrease", on: !filter.isDefault, chevron: false) }.buttonStyle(PressScale())
+        }.padding(.horizontal, Space.l)
+    }
+
+    /// تحميل ⇒ وش يسوي الحين؛ خطأ ⇒ نصه وزر إعادة.
+    var statusBlock: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            if st.loading { HStack(spacing: Space.s) { ProgressView(); Text(st.msg.isEmpty ? "أجمع المرشحات…" : st.msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+            ForEach(st.errors, id: \.self) { e in Label(e, systemImage: "exclamationmark.triangle.fill").font(Theme.font(TextSize.small)).foregroundStyle(Theme.rose) }
+            if !st.loading { Button("جرّب مرة ثانية") { Task { await st.refresh(model) } }.font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44) }
+        }.padding(.horizontal, Space.l)
+    }
+
+    /// آخر الصفحة: متى تحدثت، وكم معروضة، و«ليش ما تطلع اقتراحات؟».
+    func lastUpdate(total: Int, shown: Int) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(st.at == 0 ? "ما جمعنا مرشحات للحين — اسحب للأسفل" : "آخر تحديث \(Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named))) · يتجدد كل 12 ساعة")
+            if total > 0 { Text("\(shown) معروضة من \(total) مرشحة") }
+            if st.errors.isEmpty && !st.msg.isEmpty { Text(st.msg) }
+            Button(showDiag ? "إخفاء التشخيص" : "ليش ما تطلع اقتراحات؟") { showDiag.toggle() }.foregroundStyle(Theme.gold).frame(minHeight: 44)
+        }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).padding(.horizontal, Space.l)
     }
 
     /// «لماذا لا تظهر اقتراحات؟» — أين تنقطع السلسلة بالأرقام.
@@ -477,32 +483,28 @@ struct DiscoverView: View {
     }
 
     func skeleton(_ title: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(Theme.font(17, .bold)).padding(.horizontal, 16)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(0..<4, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: 6) {
-                            RoundedRectangle(cornerRadius: 14).fill(Theme.surface).frame(width: 140, height: 186)
-                            RoundedRectangle(cornerRadius: 4).fill(Theme.surface).frame(width: 100, height: 12)
-                            RoundedRectangle(cornerRadius: 4).fill(Theme.surface).frame(width: 130, height: 10)
-                        }
+        VStack(alignment: .leading, spacing: Space.m) {
+            SectionHeader(title: title).padding(.horizontal, Space.l)
+            HStack(spacing: Space.m) {
+                ForEach(0..<3, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 6) {
+                        RoundedRectangle(cornerRadius: Radius.m).fill(Theme.surface).frame(width: 132, height: 198)
+                        RoundedRectangle(cornerRadius: 4).fill(Theme.surface).frame(width: 100, height: 12)
                     }
-                }.padding(.horizontal, 16)
-            }.disabled(true)
-        }.accessibilityLabel("جاري التحميل")
+                }
+            }.padding(.leading, Space.l).frame(maxWidth: .infinity, alignment: .leading).clipped()
+        }.accessibilityElement(children: .ignore).accessibilityLabel("جاري التحميل")
     }
 
     @ViewBuilder func youngLane(_ l: [Scored]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("من 18 إلى 21").font(Theme.font(17, .bold))
-                Text("تاريخ ميلاد كامل فقط").font(Theme.font(11)).foregroundStyle(Theme.muted)
-                Spacer()
-                if !l.isEmpty { NavigationLink { DiscoverAllView(title: "من 18 إلى 21", note: "تظهر بس اللي تاريخ ميلادها كامل (يوم وشهر وسنة) وعمرها اليوم بين 18 و21. التاريخ الناقص أو المجهول ما يطلع هنا.", items: l).themedScreen() } label: { Text("الكل (\(l.count))").font(Theme.font(13)) } }
-            }.padding(.horizontal, 16)
-            if l.isEmpty { Text(st.pool.isEmpty ? "تطلع هنا بعد أول جمع للمرشحات." : "ما فيه أحد بتاريخ كامل بين 18 و21 يطابق فلاترك الحين — تتجدد تلقائيًا.").font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
-            else { row(Array(l.prefix(12))) }
+        if l.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s) {
+                SectionHeader(title: "من 18 إلى 21")
+                Text(st.pool.isEmpty ? "تطلع هنا بعد أول جمع للمرشحات." : "ما فيه أحد بتاريخ كامل بين 18 و21 يطابق فلاترك الحين — تتجدد تلقائيًا.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            }.padding(.horizontal, Space.l)
+        } else {
+            lane("من 18 إلى 21", "تاريخ ميلاد كامل فقط", Array(l.prefix(12)), all: l, always: true,
+                 allNote: "تظهر بس اللي تاريخ ميلادها كامل (يوم وشهر وسنة) وعمرها اليوم بين 18 و21. التاريخ الناقص أو المجهول ما يطلع هنا.")
         }
     }
 
@@ -513,66 +515,89 @@ struct DiscoverView: View {
                 Text(title).font(Theme.font(14, .bold)).foregroundStyle(.primary)
                 Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
-        }.buttonStyle(.plain)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous)).overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
+        }.buttonStyle(PressScale())
     }
 
-    @ViewBuilder func lane(_ title: String, _ sub: String?, _ l: [Scored], all: [Scored]) -> some View {
+    /// رف مرشحات. [always]: رابط «الكل» يطلع حتى لو كلهن ظاهرات (فيه شرح القسم).
+    @ViewBuilder func lane(_ title: String, _ sub: String?, _ l: [Scored], all: [Scored], always: Bool = false, allNote: String? = nil) -> some View {
         if !l.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(Theme.font(17, .bold))
-                    if let sub { Text(sub).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1) }
-                    Spacer()
-                    if all.count > l.count { NavigationLink { DiscoverAllView(title: title, note: nil, items: all).themedScreen() } label: { Text("الكل (\(all.count))").font(Theme.font(13)) } }
-                }.padding(.horizontal, 16)
-                row(l)
-            }
-        }
-    }
-
-    func row(_ l: [Scored]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 12) {
+            Shelf(title: title, note: sub ?? "") {
+                if always || all.count > l.count { NavigationLink { DiscoverAllView(title: title, note: allNote, items: all).themedScreen() } label: { MoreLabel(text: "الكل (\(all.count))") } }
+            } items: {
                 ForEach(l) { s in
-                    NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(.plain)
+                    NavigationLink(value: Route.candidate(s.c)) { CandCard(s: s) }.buttonStyle(PressScale())
                         .contextMenu { CandActions(s: s) }
                         .onAppear { st.markSeen(s.id, model.store) }
                 }
-            }.padding(.horizontal, 16)
+            }
         }
     }
 }
 
-/// «ذوقك»: اللي تحبه واللي تقيّمه أقل، بأوزان واضحة.
-struct TasteCard: View {
+/// «ذوقك» في سطر واحد يفتح ملف الذوق الكامل.
+struct TasteRow: View {
+    let taste: TasteModel
+    private var line: String {
+        if !taste.sufficient { return "قيّم 3 ممثلات على الأقل عشان أفهم ذوقك" }
+        let l = taste.likes.prefix(3).map(TasteWeights.name)
+        return l.isEmpty ? "للحين ما فيه نمط واضح — ذوقك متنوع" : l.joined(separator: "، ")
+    }
+    var body: some View {
+        NavigationLink(value: Route.taste) { NavRowFace(icon: "sparkles", title: "ذوقك", note: line) }.buttonStyle(PressScale()).accessibilityIdentifier("discover.taste")
+    }
+}
+
+/// صف بطاقة مضغوط يفتح شاشة: أيقونة، عنوان، سطر، وسهم.
+struct NavRowFace: View {
+    let icon: String, title: String, note: String
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.gold).frame(width: 28).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text)
+                Text(note).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: Space.s)
+            Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+        }
+        .padding(.horizontal, Space.l).padding(.vertical, Space.m).frame(minHeight: 44)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
+        .contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+}
+
+/// أوزان ذوقك (في ملف الذوق): اللي تحبه واللي تقيّمه أقل، وتحديث البيانات، وضبط التحليل.
+struct TasteWeights: View {
     @Environment(AppModel.self) private var model
     let taste: TasteModel
-    func name(_ t: TasteTrait) -> String { t.field == "st" ? "استوديو \(t.label)" : t.field == "tg" ? "#\(t.label)" : t.label }
+    nonisolated static func name(_ t: TasteTrait) -> String {
+        t.field == "st" ? (t.label.hasPrefix("استوديو") ? t.label : "استوديو \(t.label)") : t.field == "tg" ? "#\(t.label)" : t.label
+    }
     var body: some View {
-        Card {
-            HStack { Text("ذوقك").font(Theme.font(17, .bold)); Spacer(); Text("من \(taste.performersUsed) ممثلة و\(taste.worksUsed) عمل").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+        Section {
             if !taste.sufficient {
-                Text("قيّم 3 ممثلات على الأقل (أو علّمهن مفضلة) عشان أفهم ذوقك. التقييم العالي والمنخفض كلهم يفيدون.").font(Theme.font(13)).foregroundStyle(Theme.muted)
+                Text("قيّم 3 ممثلات على الأقل (أو علّمهن مفضلة) عشان أفهم ذوقك. التقييم العالي والمنخفض كلهم يفيدون.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             } else {
-                let likes = Array(taste.likes.prefix(6)), dislikes = Array(taste.dislikes.prefix(4))
-                if likes.isEmpty { Text("للحين ما فيه نمط واضح — ذوقك متنوع.").font(Theme.font(13)).foregroundStyle(Theme.muted) }
-                ForEach(likes) { t in BarRow(label: name(t), value: t.weight, max: 1, text: "+\(Int((t.weight * 100).rounded()))") }
-                if !dislikes.isEmpty {
-                    Text("تقيّمها أقل").font(Theme.font(13, .semibold)).foregroundStyle(Theme.rose).padding(.top, 2)
-                    ForEach(dislikes) { t in
-                        HStack { Text(name(t)).font(Theme.font(13)); Spacer(); Text("\(Int((t.weight * 100).rounded()))").font(Theme.font(12)).foregroundStyle(Theme.rose) }
-                    }
+                let likes = Array(taste.likes.prefix(6))
+                if likes.isEmpty { Text("للحين ما فيه نمط واضح — ذوقك متنوع.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                ForEach(likes) { t in BarRow(label: Self.name(t), value: t.weight, max: 1, text: "+\(Int((t.weight * 100).rounded()))") }
+            }
+        } header: { Text("ذوقك من \(taste.performersUsed) ممثلة و\(taste.worksUsed) عمل") } footer: {
+            Text("الأوزان من تقييماتك العالية مقابل المنخفضة، ومفضلاتك، واللي كمّلته أو تخطيته، والمقاطع اللي عجبتك.").font(Theme.font(TextSize.small))
+        }
+        if taste.sufficient && !taste.dislikes.isEmpty {
+            Section("تقيّمها أقل") {
+                ForEach(Array(taste.dislikes.prefix(4))) { t in
+                    HStack { Text(Self.name(t)).font(Theme.font(TextSize.note)); Spacer(); Text("\(Int((t.weight * 100).rounded()))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.rose) }
                 }
             }
-            HStack {
-                Button { Task { let n = await model.refreshAttributes(); model.toast = "حُدّثت بيانات \(n) ممثلة" } } label: { Label("تحديث بيانات مكتبتك", systemImage: "arrow.down.circle") }.font(Theme.font(13))
-                Spacer()
-                NavigationLink(value: Route.taste) { Text("الملف الكامل").font(Theme.font(13, .semibold)) }
-                NavigationLink { TasteSettingsView().themedScreen() } label: { Image(systemName: "gearshape") }
-            }
-            Text("الأوزان من تقييماتك العالية مقابل المنخفضة، ومفضلاتك، واللي كمّلته أو تخطيته، والمقاطع اللي عجبتك.").font(Theme.font(11)).foregroundStyle(Theme.muted)
-        }.padding(.horizontal, 16)
+        }
+        Section {
+            Button { Task { let n = await model.refreshAttributes(); model.toast = "حُدّثت بيانات \(n) ممثلة" } } label: { Label("تحديث بيانات مكتبتك", systemImage: "arrow.down.circle") }
+            NavigationLink { TasteSettingsView().themedScreen() } label: { Label("ضبط التحليل", systemImage: "gearshape") }
+        }
     }
 }
 
@@ -619,7 +644,7 @@ struct CandRow: View {
     let s: Scored
     var body: some View {
         HStack(spacing: 12) {
-            Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
+            Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 48, height: 72).clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(s.c.name).font(Theme.font(15, .semibold))
                 Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country), s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
@@ -631,21 +656,24 @@ struct CandRow: View {
     }
 }
 
+/// بطاقة مرشحة: نفس شكل `PerformerTile`، ونسبة التطابق فوق الصورة والسبب تحتها.
 struct CandCard: View {
     let s: Scored
+    private var line: String { [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: " · ") }
+    private var match: String? { s.match >= 0 ? "\(Int((s.match * 100).rounded()))٪" : nil }
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 140, height: 186).clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(alignment: .topLeading) {
-                    if s.match >= 0 {
-                        Text("\(Int((s.match * 100).rounded()))٪").font(Theme.font(12, .bold)).foregroundStyle(.black)
-                            .padding(.horizontal, 7).padding(.vertical, 3).background(s.match >= minTasteMatch ? Theme.gold : Theme.muted, in: Capsule()).padding(6)
-                    }
-                }
-            Text(s.c.name).font(Theme.font(13.5, .semibold)).lineLimit(1)
-            Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(11)).foregroundStyle(Theme.gold).lineLimit(1)
-            if let w = s.why.first { Text(w).font(Theme.font(10.5)).foregroundStyle(Theme.muted).lineLimit(3).fixedSize(horizontal: false, vertical: true) }
-        }.frame(width: 140, alignment: .topLeading)
+        VStack(alignment: .leading, spacing: 6) {
+            CardImage(width: 132) { PhotoView(ref: s.c.image) }
+                .overlay(alignment: .topLeading) { if let match { ImageBadge(text: match, tint: s.match >= minTasteMatch ? Theme.gold : .white) } }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(s.c.name).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(line.isEmpty ? " " : line).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
+                Text(s.why.first ?? "").font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+            }
+        }
+        .frame(width: 132, alignment: .topLeading).contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([s.c.name, line, match.map { "تطابق \($0)" } ?? "", s.why.first ?? ""].filter { !$0.isEmpty }.joined(separator: "، "))
     }
 }
 
@@ -664,7 +692,7 @@ struct CandidateScreen: View {
         let s = model.derived.scored.first { $0.id == c.id }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(height: 420).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 22))
+                Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(height: 420).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                 HStack(alignment: .firstTextBaseline) {
                     Text(c.name).font(Theme.font(26, .bold))
                     Spacer()
