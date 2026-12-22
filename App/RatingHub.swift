@@ -40,7 +40,7 @@ struct RatingHubView: View {
 
     var body: some View {
         let cur = RatingSession(json: model.store.kv("rt_sessions")?["current"])
-        List {
+        ThemedList {
             if let cur, !cur.finished {
                 Section {
                     Button { running = cur } label: {
@@ -281,7 +281,7 @@ struct CompareRankingView: View {
         let ranked = bt.sorted { $0.value > $1.value }.compactMap { x in model.performer(x.key).map { ($0, x.value) } }
         let ratings = Dictionary(model.performers.map { ($0.id, $0.rating) }, uniquingKeysWith: { a, _ in a })
         let contra = criterion == "all" ? contradictions(cmp, ratings: ratings) : [:]
-        List {
+        ThemedList {
             if !contra.isEmpty {
                 Section("تناقضات تحتاج نظرة") {
                     ForEach(Array(contra.values).sorted { $0.count > $1.count }, id: \.id) { c in
@@ -322,7 +322,7 @@ struct RatingReviewView: View {
     @State private var loading = true
     var body: some View {
         let byP = Dictionary(grouping: items, by: \.pid)
-        List {
+        ThemedList {
             if loading { ProgressView() } else if items.isEmpty { Text("ما فيه تقييمات تحتاج مراجعة").foregroundStyle(Theme.muted) }
             ForEach(byP.keys.sorted { (byP[$0]?.count ?? 0) > (byP[$1]?.count ?? 0) }, id: \.self) { pid in
                 if let p = model.performer(pid) {
@@ -458,7 +458,7 @@ struct RatingTasteView: View {
         let lib = model.performers
         let inf = criteriaInfluence(lib)
         let t10 = topCriteriaTraits(lib, top: 10), t20 = topCriteriaTraits(lib, top: 20)
-        List {
+        ThemedList {
             Section {
                 if inf.isEmpty { Text("قيّم بالمعايير 5 ممثلات أو أكثر عشان يطلع التحليل").foregroundStyle(Theme.muted) }
                 ForEach(inf, id: \.key) { x in
@@ -545,7 +545,7 @@ struct MediaFeedbackManager: View {
     var body: some View {
         let _ = engine.revision
         let ps = model.performers.filter { !$0.mediaFeedback.isEmpty }
-        List {
+        ThemedList {
             if ps.isEmpty { Text("ما فيه صور مثبتة أو مستبعدة").foregroundStyle(Theme.muted) }
             ForEach(ps) { p in
                 let f = p.mediaFeedback
@@ -585,7 +585,7 @@ struct RatingHistoryView: View {
     var body: some View {
         let p = model.performer(pid)
         let h = p?.ratingHistory ?? []
-        List {
+        ThemedList {
             if h.count >= 2 {
                 Section {
                     Chart(Array(h.enumerated()), id: \.offset) { i, e in
@@ -653,7 +653,7 @@ struct RatingErasView: View {
         let eras = p?.eras ?? []
         let first = p?.firstAdultYear
         let thisYear = Calendar.current.component(.year, from: Date())
-        List {
+        ThemedList {
             if first == nil {
                 Text("تقييم الفترات يحتاج تاريخ ميلاد كامل، عشان نتأكد إن كل فترة كانت فيها 18 وفوق.").foregroundStyle(Theme.muted)
             }

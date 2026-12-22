@@ -205,7 +205,7 @@ struct DataReviewView: View {
     @State private var canUndo = false
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(issues.isEmpty ? "ما فيه شي للمراجعة" : "\(issues.count) ملاحظة").font(Theme.font(18, .bold))
@@ -310,7 +310,7 @@ struct ReviewKindView: View {
     @State private var confirmDelete: ReviewIssue?
 
     var body: some View {
-        List {
+        ThemedList {
             if issues.isEmpty { Label("خلصت هذي القائمة", systemImage: "checkmark.circle").foregroundStyle(Theme.ok) }
             ForEach(issues.prefix(150)) { i in
                 if let p = model.performer(i.performerId) { row(i, p) }
@@ -415,7 +415,7 @@ struct PerformerReviewView: View {
 
     var body: some View {
         let p = model.performer(id)
-        List {
+        ThemedList {
             if let p {
                 Section {
                     HStack(spacing: 12) {

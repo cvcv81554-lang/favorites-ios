@@ -213,7 +213,7 @@ struct StudioView: View {
 
     func albums(_ all: [StudioImg]) -> some View {
         let groups = albumGroups(all)
-        return List {
+        return ThemedList {
             Section("ألبومات ذكية وحقب") {
                 ForEach(groups.filter { !$0.1.isEmpty }, id: \.0) { g in NavigationLink { grid(g.1).navigationTitle(g.0) } label: { HStack { Text(g.0); Spacer(); Text("\(g.1.count)").foregroundStyle(Theme.muted) } } }
             }

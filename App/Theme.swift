@@ -344,7 +344,7 @@ struct EmptyStateText: View {
 struct PrimaryLabel: View {
     let text: String; var icon: String? = nil
     var body: some View {
-        HStack(spacing: Space.s) { if let icon { Image(systemName: icon) }; Text(text) }
+        HStack(spacing: Space.s) { if let icon { Image(systemName: icon) }; Text(text).fixedSize() }
             .font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.black)
             .padding(.horizontal, 20).frame(minHeight: 44).background(Theme.gold, in: Capsule())
     }

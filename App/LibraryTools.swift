@@ -16,7 +16,7 @@ struct DuplicatesView: View {
         }
     }
     func list(_ groups: [[Performer]]) -> some View {
-        List {
+        ThemedList {
             Section { Text("يبقى السجل الأغنى بالبيانات، وتُضاف إليه الأعمال والصور والمعرّفات والقوائم والملاحظات من البقية، ويؤخذ أعلى تقييم.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             ForEach(groups, id: \.first!.id) { g in
                 Section {
@@ -58,7 +58,7 @@ struct PhotoTidyView: View {
     @State private var removed = Set<String>()
     @State private var changed = false
     var body: some View {
-        List {
+        ThemedList {
             Section { Text("اسحب لإعادة الترتيب • الأولى هي الغلاف • اسحب يسارًا للحذف").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             ForEach(refs, id: \.self) { r in
                 HStack(spacing: 12) {

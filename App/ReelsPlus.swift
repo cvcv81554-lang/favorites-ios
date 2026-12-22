@@ -168,7 +168,7 @@ struct SourceHealthView: View {
         let h = model.store.kv("social_health")?.object ?? [:]
         let cfg = SocialCfg(model.store.kv("social_cfg"))
         let diag = (model.store.kv("social_diag")?["lines"]?.array ?? []).compactMap(\.string)
-        List {
+        ThemedList {
             Section {
                 ForEach(SocialPlatform.allCases, id: \.self) { p in
                     let o = h[p.rawValue]?.object ?? [:]

@@ -240,7 +240,7 @@ struct TabsEditorView: View {
     var body: some View {
         let all = TabsConfig.choices(model)
         let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        List {
+        ThemedList {
             Section {
                 ForEach(picked, id: \.self) { id in
                     if let c = byId[id] { Label(c.title, systemImage: c.icon) }

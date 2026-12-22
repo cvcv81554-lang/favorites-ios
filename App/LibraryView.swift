@@ -342,7 +342,7 @@ struct AddChooser: View {
     @State private var pasted: String?
     @State private var resolving = false
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 PasteButton(payloadType: String.self) { s in Task { await resolve(s.first ?? "") } }
                     .tint(Theme.gold)
@@ -375,7 +375,7 @@ struct ListsManager: View {
     @Environment(\.dismiss) private var dismiss
     @State private var newName = ""
     var body: some View {
-        List {
+        ThemedList {
             Section("قائمة جديدة") {
                 HStack { TextField("اسم القائمة", text: $newName); Button("إضافة") {
                     let n = newName.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }

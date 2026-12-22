@@ -64,6 +64,7 @@ struct WorksView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Color.clear.frame(height: 1)   // iOS 26: أول صف أفقي ملاصق لشريط البحث كان ينرسم فاضي
             shelvesRow
             if showsList { facetsRow }
             content

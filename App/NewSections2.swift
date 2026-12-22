@@ -88,7 +88,7 @@ struct TagsBrowseView: View {
             .navigationTitle("الوسوم")
     }
     func list(_ total: Int, _ next: [(tag: String, count: Int)], _ works: [FavCore.WorkGroup]) -> some View {
-        List {
+        ThemedList {
             Section {
                 Toggle("أعمال مفضلاتي فقط", isOn: $favOnly)
                 if !chosen.isEmpty {
@@ -122,7 +122,7 @@ struct MyStudiosView: View {
     @State private var ranked: [(String, Int)] = []
     @State private var libNames = Set<String>()
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 HStack {
                     Text(followed.isEmpty ? "لا تتابع استوديوهات بعد" : "تتابع \(followed.count)").font(Theme.font(13)).foregroundStyle(Theme.muted)
@@ -202,7 +202,7 @@ struct AppearanceView: View {
     @State private var iconMsg = ""
     let icons: [(String?, String, String)] = [(nil, "AppIcon", "الأصلية"), ("AltNotes", "AltNotes", "ملاحظات (متخفية)"), ("AltFiles", "AltFiles", "ملفات (متخفية)")]
     var body: some View {
-        List {
+        ThemedList {
             Section("أيقونة التطبيق") {
                 ForEach(icons.indices, id: \.self) { i in
                     Button { setIcon(icons[i].0) } label: {

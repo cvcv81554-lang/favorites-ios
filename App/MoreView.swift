@@ -69,16 +69,15 @@ struct MoreView: View {
     }
 
     /// صف قسم؛ «اكتمال مكتبتك» يعرض نسبته.
-    @ViewBuilder func row(_ s: AppSection) -> some View {
-        if s.id == "health", let health { s.link.badge("\(health)٪").accessibilityIdentifier("more.\(s.id)") }
-        else { s.link.accessibilityIdentifier("more.\(s.id)") }
+    func row(_ s: AppSection) -> some View {
+        s.linkRow(badge: s.id == "health" ? health.map { "\($0)٪" } : nil).accessibilityIdentifier("more.\(s.id)")
     }
 
     /// آخر ما فتحت: رقائق في سطر واحد (اختصار، وليست صفوفًا مكررة).
     func recentChips(_ items: [AppSection]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Space.s) {
-                ForEach(items) { s in NavigationLink(value: s.route) { LinkChip(text: TabsConfig.short(s.title), icon: s.icon) }.buttonStyle(PressScale()) }
+                ForEach(items) { s in NavigationLink(value: s.route) { LinkChip(text: s.shortTitle, icon: s.icon) }.buttonStyle(PressScale()) }
             }
         }
         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -115,7 +114,7 @@ struct KeysView: View {
     @State private var stash = Keychain.get(APIKeyName.stash.rawValue)
     @State private var msg: [String: String] = [:]
     var body: some View {
-        List {
+        ThemedList {
             Section("ThePornDB") {
                 SecureField("API Token", text: $tpdb).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("حفظ واختبار") { Keychain.set(APIKeyName.tpdb.rawValue, tpdb.trimmingCharacters(in: .whitespacesAndNewlines)); Task { await test("t") } }
@@ -148,7 +147,7 @@ struct PrivacySettingsView: View {
     @State private var setting = false
     var body: some View {
         @Bindable var pv = model.privacy
-        List {
+        ThemedList {
             Section("الرمز السري") {
                 if pv.hasPin {
                     Text("الرمز مفعّل (\(pv.pinLength) أرقام)").foregroundStyle(Theme.ok)
@@ -178,7 +177,7 @@ struct NotificationsView: View {
     @Environment(AppModel.self) private var model
     @State private var status = ""
     var body: some View {
-        List {
+        ThemedList {
             Button("السماح بالتنبيهات") { Task { await allow() } }
             if !status.isEmpty { Text(status).foregroundStyle(Theme.muted) }
             Toggle("تذكير قبل إصدار أعمال مفضلاتك بيوم", isOn: Binding(get: { model.pref("notify_release")?.bool ?? true }, set: { model.setPref("notify_release", .bool($0)) }))
@@ -208,7 +207,7 @@ struct ImportView: View {
     @State private var error: String?
 
     var body: some View {
-        List {
+        ThemedList {
             if let report { reportSection(report) }
             else if let plan { previewSection(plan) }
             else if encryptedText != nil { passwordSection }
@@ -331,7 +330,7 @@ struct RollbackView: View {
     @State private var done = false
     @State private var confirm = false
     var body: some View {
-        List {
+        ThemedList {
             Text("يعيد مكتبتك كما كانت قبل آخر استيراد تمامًا. ما أضفته أو عدّلته بعد الاستيراد سيضيع.").foregroundStyle(Theme.muted)
             if done { Text("✓ أُعيدت المكتبة لما قبل الاستيراد").foregroundStyle(Theme.ok) }
             else { Button("التراجع عن آخر استيراد", role: .destructive) { confirm = true } }
@@ -353,7 +352,7 @@ struct ExportView: View {
     @State private var error: String?
 
     var body: some View {
-        List {
+        ThemedList {
             Section("نسخة عادية (JSON)") { Button("إنشاء النسخة") { make(encrypted: false) } }
             Section("نسخة مشفّرة (.vkte)") {
                 SecureField("كلمة مرور (8 أحرف على الأقل)", text: $password)
@@ -413,7 +412,7 @@ struct LibraryCareView: View {
     @State private var error = ""
 
     var body: some View {
-        List {
+        ThemedList {
             Section("صور المكتبة") { Text(report) }
             Section("المحذوفات على هالجهاز") {
                 Text("الاسترجاع يرجّع السجل بدون ما يستبدل سجل موجود. المحذوفات ما تدخل في النسخ الجديدة.")

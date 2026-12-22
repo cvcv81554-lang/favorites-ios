@@ -44,7 +44,7 @@ struct SimilarView: View {
         } else { EmptyStateView(icon: "person.slash", title: "غير موجودة", message: "") }
     }
     func list(_ p: Performer, _ f: Features, _ newOnes: [SimItem], _ mine: [SimItem]) -> some View {
-            List {
+            ThemedList {
                 Section {
                     HStack { Avatar(p: p, size: 54); VStack(alignment: .leading) { Text("يشبهن \(p.name)").font(Theme.font(17, .bold)); Text("من خصائصها الموثّقة (الشعر، العرق، العيون، الطول، العمر، القوام…) — تطابق 70٪ فأكثر").font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
                     if f.isEmpty { Text("لا بيانات وصفية لها بعد — افتح ملفها ← ⋯ ← «تحديث من المصدرين».").foregroundStyle(Theme.gold) }
@@ -106,7 +106,7 @@ struct TopListView: View {
     var body: some View {
         let before = (model.store.kv("my_rank_snap")?["ids"]?.array ?? []).compactMap { $0.string }
         let moves = rankMovement(current: ids, before: before)
-        List {
+        ThemedList {
             Section { Text("اسحب لإعادة الترتيب. يُحفظ تلقائيًا، وتظهر حركة كل واحدة منذ بداية الشهر.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             ForEach(Array(ids.enumerated()), id: \.element) { e in
                 if let p = model.performer(e.element) {

@@ -19,7 +19,7 @@ struct JourneyView: View {
     }
 
     var body: some View {
-        List {
+        ThemedList {
             if path.isEmpty {
                 Section("ابدأ من ممثلة تحبها") {
                     let favs = model.performers.filter { $0.fav || $0.rating >= 4 }.sorted { $0.rating > $1.rating }.prefix(30)

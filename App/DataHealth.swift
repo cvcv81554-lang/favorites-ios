@@ -65,7 +65,7 @@ struct DataHealthView: View {
     @State private var msg = ""
     @State private var reviewCount = 0
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 HStack {
                     ZStack {

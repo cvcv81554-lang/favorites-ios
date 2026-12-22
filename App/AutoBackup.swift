@@ -150,7 +150,7 @@ struct AutoBackupView: View {
     @State private var restore: URL?
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 Toggle("نسخ احتياطي تلقائي", isOn: $cfg.on)
                 Picker("كل", selection: $cfg.days) { Text("يوم").tag(1); Text("3 أيام").tag(3); Text("أسبوع").tag(7); Text("أسبوعين").tag(14) }

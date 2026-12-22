@@ -65,7 +65,7 @@ struct DuelView: View {
 struct TiersView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        List {
+        ThemedList {
             Button("تعيين تلقائي من التقييم (لمن بلا مستوى)") { model.save(model.performers.filter { $0.tier.isEmpty && $0.rating > 0 }.map { $0.with(["tier": .string(tierFromRating($0.rating))]) }) }
             ForEach(["S", "A", "B", "C", "D", ""], id: \.self) { t in
                 let l = model.performers.filter { $0.tier == t }
@@ -134,7 +134,7 @@ struct CompletenessView: View {
             .navigationTitle("اكتمال المكتبة")
     }
     func list(_ score: Int, _ least: [(Performer, [(String, Bool)])]) -> some View {
-        List {
+        ThemedList {
             Section { HStack { Text("صحة المكتبة"); Spacer(); Text("\(score)/100").font(Theme.font(20, .bold)).foregroundStyle(Theme.gold) } }
             Section("الأقل اكتمالًا") {
                 ForEach(least, id: \.0.id) { x in
@@ -150,7 +150,7 @@ struct OnThisDayView: View {
     var body: some View {
         let d = onThisDay(model.works)
         let b = upcomingBirthdays(model.performers, days: 0)
-        List {
+        ThemedList {
             if !b.isEmpty { Section("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in Text("\(x.0.name) — تكمل \(x.2)") } } }
             Section("شاهدته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("لا شيء").foregroundStyle(Theme.muted) } }
             Section("صدر في مثل هذا اليوم") { ForEach(d.released.prefix(30)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
@@ -163,7 +163,7 @@ struct WishListView: View {
     @State private var items: [String] = []
     @State private var name = ""
     var body: some View {
-        List {
+        ThemedList {
             HStack { TextField("اسم تضيفه لاحقًا", text: $name); Button("إضافة") { add() }.disabled(name.isEmpty) }
             ForEach(items, id: \.self) { n in NavigationLink { SourceSearchView(initial: n, linkTo: nil).themedScreen() } label: { Text(n) } }.onDelete { items.remove(atOffsets: $0); persist() }
         }
@@ -182,7 +182,7 @@ struct WorkListsManager: View {
     @Environment(AppModel.self) private var model
     @State private var newName = ""
     var body: some View {
-        List {
+        ThemedList {
             HStack { TextField("قائمة أعمال جديدة", text: $newName); Button("إضافة") { model.setWLists(model.wlists + [["id": .string("W" + UUID().uuidString.prefix(8)), "name": .string(newName)]]); newName = "" }.disabled(newName.isEmpty) }
             ForEach(model.wlists.indices, id: \.self) { i in
                 let id = model.wlists[i]["id"]?.string ?? ""
@@ -199,7 +199,7 @@ struct SmartListsView: View {
     @State private var name = ""
     @State private var rule = ""
     var body: some View {
-        List {
+        ThemedList {
             Section("قائمة ذكية جديدة") {
                 TextField("الاسم", text: $name)
                 TextField("الشرط، مثل: شقراء تقييمها 4 فما فوق", text: $rule)

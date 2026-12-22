@@ -111,7 +111,7 @@ struct HomeView: View {
                         HomeSpotlight(shown: $spotKey)
                         shortcuts
                     }
-                    ForEach(ready ? filled.dropFirst() : []) { blk in block(blk, t, ps, shelves) }
+                    ForEach(ready ? filled.dropFirst() : filled[...]) { blk in block(blk, t, ps, shelves) }
                     Button { editing = true } label: { Label("رتّب الرئيسية", systemImage: "slider.horizontal.3").font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 32) }
                         .buttonStyle(.bordered).frame(maxWidth: .infinity)
                 } else { homeSkeleton }
@@ -423,7 +423,7 @@ struct HomeView: View {
                     link("ملخص الشهر", "calendar.badge.clock", .recap)
                     link("رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", .journey)
                 } else {
-                    ForEach(Array(pinned)) { sec in link(TabsConfig.short(sec.title), sec.icon, sec.route) }
+                    ForEach(Array(pinned)) { sec in link(sec.shortTitle, sec.icon, sec.route) }
                 }
             }.padding(.horizontal, Space.l)
         }

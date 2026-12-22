@@ -40,7 +40,9 @@ final class FavoritesUITests: XCTestCase {
         }
         guard home.waitForExistence(timeout: 180) else { shot("00-no-home"); note("home: not found"); flushNotes(); return }
         note("launch_to_home_ms=\(ms(t0))")
-        sleep(3)
+        // الرفوف تنحسب في الخلفية: ننتظر الصفحة كاملة قبل اللقطة وقياس التمرير
+        note("home_ready=\(app.staticTexts["اختيار اليوم"].waitForExistence(timeout: 90)) after_ms=\(ms(t0))")
+        sleep(2)
         shot("01-home-top")
 
         // التمرير في الرئيسية (+ تقطيع الإطارات من داخل التطبيق)
@@ -127,6 +129,8 @@ final class FavoritesUITests: XCTestCase {
             } else { XCTFail("section.gallery not reachable") }
         } else { XCTFail("sections button not found") }
         openTab("الأعمال", "09-works")
+        let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'الأحدث'")).firstMatch
+        note("works_first_chip=\(chip.exists ? "\(chip.frame)" : "missing")")
         openTab("المزيد", "09c-more")
         app.swipeUp(); sleep(1); shot("09d-more-middle")
         app.swipeUp(); app.swipeUp(); sleep(1); shot("09e-more-end")

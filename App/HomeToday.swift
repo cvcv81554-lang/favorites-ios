@@ -61,7 +61,7 @@ struct HomeLayoutEditor: View {
     @State private var hidden: Set<HomeBlock> = []
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 Section { Text("اسحب لترتيب أقسام الرئيسية، وأطفئ ما لا تريده. الأقسام الفارغة تختفي وحدها.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
                 ForEach(order) { b in
                     Toggle(b.title, isOn: Binding(get: { !hidden.contains(b) }, set: { on in if on { hidden.remove(b) } else { hidden.insert(b) } }))
@@ -103,7 +103,7 @@ struct MixCard: View {
 struct MixView: View {
     let mix: WorkMix
     var body: some View {
-        List {
+        ThemedList {
             Section { Text(mix.subtitle + " · تتجدد كل أسبوع").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             ForEach(mix.works, id: \.key) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
         }.navigationTitle(mix.title)
@@ -116,7 +116,7 @@ struct DreamPairsView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         let t = model.derived.today
-        List {
+        ThemedList {
             if !t.dreamHits.isEmpty {
                 Section("تحقّقت مؤخرًا") {
                     ForEach(t.dreamHits, id: \.1.key) { h in NavigationLink(value: Route.work(h.1.key)) { VStack(alignment: .leading) { Text("\(h.0.a.name) و\(h.0.b.name)").font(Theme.font(14, .bold)); WorkRow(g: h.1) } } }
@@ -147,7 +147,7 @@ struct RaceView: View {
     @State private var rows: [RaceRow] = []
     var body: some View {
         let cy = Calendar.current.component(.year, from: Date())
-        List {
+        ThemedList {
             Section {
                 Picker("السنة", selection: $year) { ForEach((cy - 5...cy).reversed(), id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.segmented)
                 Text("مفضلاتك ومن تقيّمها 4★ فأكثر، بعدد أعمال السنة، والسهم مقارنة بالسنة التي قبلها.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
@@ -240,7 +240,7 @@ struct SeriesListView: View {
     var embedded = false
     var body: some View {
         let ss = model.derived.today.series
-        List {
+        ThemedList {
             Section { Text("أعمال لها أجزاء (Part 2، Vol 3، II…) من نفس الاستوديو، مجمّعة. الناقص يظهر بالرقم.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             if ss.isEmpty { Text("لا سلاسل في مكتبتك بعد").foregroundStyle(Theme.muted) }
             ForEach(ss) { s in
@@ -262,7 +262,7 @@ struct SeriesListView: View {
 struct SeriesView: View {
     let series: WorkSeries
     var body: some View {
-        List {
+        ThemedList {
             if !series.missing.isEmpty { Section { Label("ناقص من مكتبتك: الجزء " + series.missing.map(String.init).joined(separator: "، "), systemImage: "exclamationmark.triangle").font(Theme.font(13)).foregroundStyle(Theme.gold) } }
             ForEach(series.parts, id: \.n) { p in
                 NavigationLink(value: Route.work(p.g.key)) { HStack(spacing: 10) { Text("\(p.n)").font(Theme.font(17, .bold)).foregroundStyle(Theme.gold).frame(width: 26); WorkRow(g: p.g) } }

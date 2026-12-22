@@ -155,7 +155,7 @@ struct YoungView: View {
         VStack(spacing: 0) {
             Picker("", selection: $tab) { Text("مقترحات (\(shown.count))").tag(0); Text("في مكتبتك (\(mine.count))").tag(1) }.pickerStyle(.segmented).padding()
             if tab == 0 {
-                List {
+                ThemedList {
                     Section {
                         Toggle("تطابق 70٪ فأكثر فقط", isOn: $onlyMatch)
                         HStack {

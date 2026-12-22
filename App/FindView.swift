@@ -61,7 +61,7 @@ struct FindView: View {
         let perf = found.perf, works = found.works, studios = found.studios, tags = found.tags, clips = found.clips
         let secs = nlMode || nq.isEmpty ? [] : AppSection.catalog(model).filter { $0.matches(nq) }
         let key = SearchKey(q: nq, nl: nl.labels + [nl.text], rev: model.revision, clips: clipIndex.count)
-        List {
+        ThemedList {
             if !secs.isEmpty { Section("الأقسام والإعدادات") { ForEach(secs) { $0.link } } }
             if nlMode {
                 Section(byAI ? "فهمت (بنموذج Apple على جهازك)" : "فهمت") {

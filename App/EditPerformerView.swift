@@ -187,7 +187,7 @@ struct SourceSearchView: View {
     @State private var busy = false
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 HStack { TextField("اسم الممثلة", text: $q).onSubmit { Task { await search() } }; Button("بحث") { Task { await search() } }.disabled(q.count < 2 || busy) }
                 if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }

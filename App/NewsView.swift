@@ -123,13 +123,13 @@ struct NewsView: View {
                 }.buttonStyle(.borderless)
                 if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.gold) }
                 if let st = model.store.kv("press_status")?.string, !st.isEmpty { Text("مصادر الأخبار: \(st) — نعيد المحاولة تلقائيًا.").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-            }
+            }.listRowBackground(Theme.surface)
             if !shown.isEmpty {
                 Section(unread > 0 ? "الأخبار · \(unread) جديد" : "الأخبار") {
                     ForEach(shown.prefix(150)) { s in
                         NavigationLink { NewsStoryView(story: s) } label: { storyRow(s) }
                     }
-                }
+                }.listRowBackground(Theme.surface)
             } else if ready {
                 Section {
                     if mine {
@@ -146,7 +146,7 @@ struct NewsView: View {
             if mine && !profile.isEmpty {
                 Section("من ملفاتهن الرسمية") {
                     ForEach(profile.prefix(60)) { n in NavigationLink(value: Route.performer(n.performerId)) { profileRow(n) } }
-                }
+                }.listRowBackground(Theme.surface)
             }
         }
         .accessibilityIdentifier("news.list")

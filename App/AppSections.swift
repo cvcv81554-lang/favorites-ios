@@ -20,10 +20,19 @@ struct AppSection: Identifiable {
         self.id = id; self.title = title; self.icon = icon; self.keys = keys; self.route = .section(id); self.view = view
     }
 
+    /// العنوان بلا الشرح بين القوسين (للرقائق).
+    var shortTitle: String { title.components(separatedBy: " (").first ?? title }
+
     func matches(_ nq: String) -> Bool { !nq.isEmpty && (norm(title).contains(nq) || norm(keys).contains(nq) || norm(SectionMap.searchWords(id)).contains(nq)) }
 
-    @ViewBuilder var link: some View {
-        NavigationLink(value: route) { Label(title, systemImage: icon) }.sectionPinning(id)
+    var link: some View { linkRow(badge: nil) }
+    func linkRow(badge: String?) -> some View {
+        NavigationLink(value: route) {
+            HStack {
+                Label(title, systemImage: icon)
+                if let badge { Spacer(); Text(badge).foregroundStyle(Theme.muted) }
+            }
+        }.sectionPinning(id)
     }
 
     /// كل الأقسام بترتيب عرضها.

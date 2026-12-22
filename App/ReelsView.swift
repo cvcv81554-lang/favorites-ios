@@ -1123,7 +1123,7 @@ struct ReelMenu: View {
     @Environment(\.dismiss) private var dismiss
     let reel: Reel; @Binding var speed: Float; @Binding var clean: Bool; let st: ReelsState; let onRemove: () -> Void
     var body: some View {
-        List {
+        ThemedList {
             Picker("السرعة", selection: $speed) { Text("0.5").tag(Float(0.5)); Text("1").tag(Float(1)); Text("1.5").tag(Float(1.5)); Text("2").tag(Float(2)) }.pickerStyle(.segmented)
             Button { model.reelSig = recordAction(model.reelSig, reel.g, "nope"); model.saveReelSig(); onRemove(); dismiss() } label: { Label("غير مهتم", systemImage: "heart.slash") }
             if let c = st.socialMeta[reel.g.key], let w = reel.g.who.first {
@@ -1171,7 +1171,7 @@ struct ReelsLibraryView: View {
     @State private var tab = 0
     var body: some View {
         let keys = tab == 0 ? reelHistory(model.reelSig) : tab == 1 ? reelSaved(model.reelSig) : reelLiked(model.reelSig)
-        List {
+        ThemedList {
             Picker("", selection: $tab) { Text("سجلّي").tag(0); Text("المحفوظة").tag(1); Text("أعجبتني").tag(2) }.pickerStyle(.segmented)
             ForEach(keys.compactMap { model.work($0) ?? groups[$0] }) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
             if keys.isEmpty { Text("لا شيء هنا بعد").foregroundStyle(Theme.muted) }

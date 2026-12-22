@@ -226,7 +226,7 @@ struct FaceSearchView: View {
     @State private var msg = ""
     var body: some View {
         FaceModelGate {
-            List {
+            ThemedList {
                 Section {
                     Text("\(profiles.count) ممثلة جاهزة للمقارنة").foregroundStyle(Theme.muted)
                     Button(building ? progress : "تجهيز/تحديث بصمات المفضلات") { Task { await build() } }.disabled(building)

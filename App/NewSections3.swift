@@ -93,7 +93,7 @@ struct PairingsView: View {
     func list(_ pairs: [Pairing]) -> some View {
         let all = pairs.filter { !favOnly || ($0.a.fav || $0.a.rating >= 4) && ($0.b.fav || $0.b.rating >= 4) }
         let l = byRating ? all.filter { $0.avgRating != nil }.sorted { ($0.avgRating ?? 0) > ($1.avgRating ?? 0) } : all
-        return List {
+        return ThemedList {
             Section {
                 Picker("", selection: $byRating) { Text("الأكثر معًا").tag(false); Text("الأعلى تقييمًا").tag(true) }.pickerStyle(.segmented)
                 Toggle("بين مفضلاتي فقط", isOn: $favOnly)

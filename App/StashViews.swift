@@ -13,7 +13,7 @@ struct NetworkView: View {
     @State private var embedMsg = ""
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 NavigationLink(value: Route.social) { Label("مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)", systemImage: "person.crop.square.badge.video") }
             }
@@ -229,7 +229,7 @@ struct MissingView: View {
     @State private var rows: [RowData]?
     @State private var msg = ""
     var body: some View {
-        List {
+        ThemedList {
             if !msg.isEmpty && rows != nil {
                 EmptyStateView(icon: "server.rack", title: StashServer.configured ? "ما قدرنا نقارن مع خادمك" : "خادم Stash غير مضبوط", message: msg,
                                actionTitle: StashServer.configured ? "جرّب مرة ثانية" : nil) { Task { await load() } }

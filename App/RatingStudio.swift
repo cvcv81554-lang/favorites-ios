@@ -600,7 +600,7 @@ struct RatingPhotoViewer: View {
 struct MediaInfoSheet: View {
     let pick: GalleryPick
     var body: some View {
-        List {
+        ThemedList {
             Section("المصدر") {
                 Text(pick.item.origin.isEmpty ? pick.item.sourceLabel : pick.item.origin)
                 if !pick.item.date.isEmpty { LabeledContent("التاريخ", value: pick.item.date) }
@@ -716,7 +716,7 @@ struct MediaReviewSheet: View {
             return r == nil || r == .identity
         }
         NavigationStack {
-            List {
+            ThemedList {
                 Section {
                     Text("مراجع ما قدرنا نتأكد إنها لها (مثلًا الاسم يطابق بس). حماية العمر تنطبق عليها بعد التأكيد.").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }

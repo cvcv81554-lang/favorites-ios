@@ -597,7 +597,7 @@ struct DiscoverAllView: View {
     var body: some View {
         let hidden = model.discover.hidden
         let l = items.filter { !hidden.contains($0.id) }
-        List {
+        ThemedList {
             if let note { Text(note).font(Theme.font(12)).foregroundStyle(Theme.muted) }
             ForEach(l.prefix(limit)) { s in
                 NavigationLink(value: Route.candidate(s.c)) { CandRow(s: s) }
@@ -728,7 +728,7 @@ struct TasteSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var ignore = Set<String>()
     var body: some View {
-        List {
+        ThemedList {
             Section("الخصائص المحسوبة في تحليل ذوقك") {
                 ForEach(catFields + numFields, id: \.self) { k in
                     Toggle(fieldNames[k] ?? k, isOn: Binding(get: { !ignore.contains(k) }, set: { if $0 { ignore.remove(k) } else { ignore.insert(k) }; try? model.store.setKV("taste_ignore", .array(ignore.sorted().map { .string($0) })); model.derived.refresh(model, force: true) }))
@@ -750,7 +750,7 @@ struct SimulatorView: View {
     var body: some View {
         let base = userFieldWeights((model.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string })
         let trial = base.merging(w) { _, b in b }
-        List {
+        ThemedList {
             Section("أوزان مؤقتة (ماذا لو؟)") {
                 ForEach(catFields + ["height", "age"], id: \.self) { k in
                     HStack { Text(fieldNames[k] ?? k).frame(width: 110, alignment: .leading); Slider(value: Binding(get: { w[k] ?? base[k] ?? 1 }, set: { w[k] = $0 }), in: 0...2); Text(String(format: "×%.1f", w[k] ?? base[k] ?? 1)).font(Theme.font(12)) }

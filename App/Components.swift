@@ -114,10 +114,16 @@ struct LinkChip: View {
     }
 }
 
+/// قائمة بصفوف لون السطح (بدل رمادي النظام).
+struct ThemedList<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View { List { Group { content }.listRowBackground(Theme.surface) } }
+}
+
 /// صف رقائق أفقي.
 struct ChipRow<Content: View>: View {
     @ViewBuilder var content: Content
-    var body: some View { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { content }.padding(.horizontal, 16).padding(.vertical, 5) } }
+    var body: some View { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { content }.padding(.horizontal, 16).padding(.vertical, 5) }.noTopEdgeEffect() }
 }
 
 /// تخطيط ينساب أسطرًا (للوسوم).
