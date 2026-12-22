@@ -113,3 +113,13 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Memory (work/rv-perf): likely root cause of the CRASH_NATIVE aborts — Kotlin `Regex.findAll` makes a Matcher per match and Android copies the whole input natively each time; new `sites/Scan.kt` `Regex.scan()` used in Sites/CreatorCatalog/Extract/Capture (References uses one matcher). Native-heap watch (GC on +64 MB), `tooFullForWebView()` before every capture/visible page (CaptureFail.MEMORY), capture destroyed before the player, library maps built off-main, OkHttp clients share AddonClient's pool, ported tv-mem memory relief + smaps/threads breakdown + ABIs in the diag header.
 - Cloud (work/rv-cloud): stricter auto-link (must beat every other work by ≥6 without an exact title), cached per-file short lists, vault writes ≤ every 30 s, one decoder at a time (Probe lock), shared client, cancellation, dialog focus/keyboards. Open: TV is signed with the repo debug keystore (owner should add TV_KEYSTORE_* secrets), `local:` ids reach the phone via sync, quota message in the player.
 - Proposal: run the capture WebView in a separate `:web` process. Not tested on the TCL yet.
+
+## 2026-12-22 — Claude: full review of both apps, stage 1 (fixes, no redesign)
+- iPhone rating galleries: photos/clips planned across all 16 criteria (`RatingPlan`), zoom to the criterion's area (`RatingRegions`, `RegionPhoto`), per-source state and retry (a failed fetch is no longer cached 7 days), analysis v3, `RatingAuditTests` guards overlap.
+- iPhone screens: heavy work off main (`Computed`), quick edits patch works in place (`WorksPatch`), Reels/Discover/Stash/Privacy/Intelligence fixes. Frozen watch files untouched.
+- Data: `Store.update` (read-modify-write in one transaction) for background jobs, rollback on any write error, import re-plans on the live library, 17 more owner kv keys in backups (posters blanked), merged StashDB records followed (`followStashMerge`, issue kind `mergedRecord`), bad source replies are failures, stricter age gate for co-stars.
+- Sync: wire format unchanged; TV drops edits the phone ignored; TV timestamps always follow the entry they replace.
+- TV: focus never lost, Back returns to the same card, trailer stops in background, update/install flow, PIN lock returns after Back or 60 s in the background.
+- UI tour: cards under the bars are no longer tapped (that opened Search and failed the tour).
+- Open: TV favourite/seen edits carry no conflict time; `RatingStatsView` computes on main; Home shelves are not lazy. Not tested on the owner's devices yet.
+- Stage 2 (redesign) approved by the owner 2026-12-22: plan in docs/DESIGN.md.

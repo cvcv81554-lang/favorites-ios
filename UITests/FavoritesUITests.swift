@@ -25,7 +25,8 @@ final class FavoritesUITests: XCTestCase {
     func ms(_ t0: Date) -> Int { Int(Date().timeIntervalSince(t0) * 1000) }
 
     func back() {
-        let b = app.navigationBars.buttons.element(boundBy: 0)
+        let named = app.navigationBars.buttons["BackButton"].firstMatch
+        let b = named.exists ? named : app.navigationBars.buttons.element(boundBy: 0)
         if b.exists && b.isHittable { b.tap() } else { app.swipeRight() }
     }
 
@@ -57,8 +58,10 @@ final class FavoritesUITests: XCTestCase {
         for k in 0..<5 {
             let card = cards.element(boundBy: k)
             var tries = 0
-            while !(card.exists && card.isHittable) && tries < 6 { home.swipeUp(); tries += 1 }
-            guard card.exists && card.isHittable else { note("card \(k): not hittable"); continue }
+            // تحت شريط العنوان أو شريط التبويبات الضغطة تروح لزر ثاني (كانت تفتح «بحث» وتوقف الجولة)
+            func clear() -> Bool { guard card.exists && card.isHittable else { return false }; let y = card.frame.midY; return y > 150 && y < app.frame.height - 150 }
+            while !clear() && tries < 6 { home.swipeUp(velocity: .slow); tries += 1 }
+            guard clear() else { note("card \(k): not hittable"); continue }
             t = Date()
             card.tap()
             if app.scrollViews["performer.screen"].waitForExistence(timeout: 20) {
