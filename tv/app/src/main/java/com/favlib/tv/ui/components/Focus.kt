@@ -3,6 +3,7 @@ package com.favlib.tv.ui.components
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
@@ -86,3 +87,22 @@ fun Modifier.bringIntoViewOnFocus(): Modifier {
 @OptIn(ExperimentalComposeUiApi::class)
 fun Modifier.enterAt(requester: FocusRequester): Modifier =
     this.focusProperties { enter = { requester } }.focusGroup()
+
+/**
+ * How far a list scrolls for the focused item: only when it is not fully on screen (with some room around it).
+ * The TV default moves the list on every arrow press to pin the item at 30% of the screen, which redrew the whole page
+ * even when the next card was already visible, and slid a header away while its own buttons had the focus.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+object CalmScroll : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val lead = containerSize * 0.08f
+        val trail = containerSize * 0.12f   // the next card / the next shelf's title keeps showing
+        val end = offset + size
+        return when {
+            size > containerSize - lead - trail || offset < lead -> offset - lead
+            end > containerSize - trail -> end - (containerSize - trail)
+            else -> 0f
+        }
+    }
+}

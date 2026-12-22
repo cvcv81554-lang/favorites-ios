@@ -40,9 +40,9 @@ import com.favlib.tv.clips.FeedInput
 import com.favlib.tv.data.Clip
 import com.favlib.tv.data.Performer
 import com.favlib.tv.ui.AppNav
-import com.favlib.tv.ui.components.CardShape
 import com.favlib.tv.ui.components.Dims
-import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.MediaCard
+import com.favlib.tv.ui.components.StatusBadge
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.Shelf
 import com.favlib.tv.ui.components.focusKey
@@ -84,45 +84,14 @@ fun ClipsHomeRow(nav: AppNav, mem: FocusMemory? = null) {
 
 @Composable
 fun ClipCard(c: Clip, byId: Map<String, Performer>, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = Dims.card16x9) {
-    val h = width * 0.5625f
-    Card(
-        onClick = onClick,
-        modifier = modifier.width(width),
-        shape = CardDefaults.shape(CardShape),
-        colors = CardDefaults.colors(
-            containerColor = Fav.surface,
-            contentColor = Fav.text,
-            focusedContainerColor = Fav.surface2,
-            focusedContentColor = Fav.text,
-        ),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = CardShape)),
+    val names = c.who.mapNotNull { byId[it]?.name?.takeIf { n -> n.isNotEmpty() } }.take(2).joinToString("، ")
+    MediaCard(
+        c.thumb, names.ifEmpty { c.title.ifEmpty { "مقطع" } }, listOf(if (names.isEmpty()) "" else c.title), onClick, modifier, width = width,
     ) {
-        Box {
-            FavImage(c.thumb, width, h, Modifier.size(width, h), alignment = Alignment.Center)
-            Box(
-                Modifier.align(Alignment.Center).size(34.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
-            val src = ClipFeed.sourceLabel(c.src)
-            if (src.isNotEmpty()) {
-                Text(
-                    src, style = MaterialTheme.typography.labelSmall, color = Fav.text,
-                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                )
-            }
-        }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            val names = c.who.mapNotNull { byId[it]?.name?.takeIf { n -> n.isNotEmpty() } }.take(2).joinToString("، ")
-            Text(
-                names.ifEmpty { c.title.ifEmpty { "مقطع" } },
-                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (c.title.isNotEmpty() && names.isNotEmpty()) {
-                Text(c.title, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        Box(
+            Modifier.align(Alignment.Center).size(34.dp).background(Fav.badgeBg, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+        StatusBadge(false, ClipFeed.sourceLabel(c.src))
     }
 }

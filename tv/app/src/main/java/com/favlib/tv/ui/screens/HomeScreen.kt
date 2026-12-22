@@ -65,6 +65,7 @@ import com.favlib.tv.ui.libraryFilter
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.watch.ContinueWatchingRow
 import com.favlib.tv.ui.worksTab
 import java.time.LocalDate
@@ -129,9 +130,9 @@ private fun computeHome(x: LibIndex, available: Set<String>): HomeData {
 
     // Today's pick: the watch list first, then new from favourites, then top-rated unseen. Stable for the day.
     val picks = ArrayList<Pair<Work, String>>()
-    queuedAll.filter { x.released(it) }.take(5).forEach { picks.add(it to "من قائمة المشاهدة") }
+    queuedAll.filter { x.released(it) }.take(5).forEach { picks.add(it to "من قائمتك") }
     freshAll.filter { w -> w.who.any { it in favIds } }.take(5).forEach { picks.add(it to "جديد لمفضلاتك") }
-    topAll.take(5).forEach { picks.add(it to "تقييم عالي وما شفته") }
+    topAll.take(5).forEach { picks.add(it to "تقييمها عالي") }
     unseenReleased.filter { it.key in available }.take(3).forEach { picks.add(it to "جاهز من ملفاتك") }
     val pickPool = picks.distinctBy { it.first.key }
     val chosen = if (pickPool.isEmpty()) null else pickPool[Math.floorMod(now.toEpochDay(), pickPool.size.toLong()).toInt()]
@@ -202,9 +203,8 @@ fun HomeScreen(nav: AppNav) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "hero") {
             if (d == null) Box(Modifier.fillMaxWidth().height(HERO_H))
-            else Hero(d, nav, heroFocus, mem)
+            else Hero(d, nav, heroFocus, mem, quick = snap.works.isNotEmpty())
         }
-        if (d != null && snap.works.isNotEmpty()) item(key = "quick") { QuickActions(d, nav, mem) }
         item(key = "continue") { ContinueWatchingRow(nav, mem) }
         if (d == null) {
             item(key = "skeleton") { SkeletonShelf(Dims.workW, Dims.workW * 0.5625f) }
@@ -253,16 +253,14 @@ fun HomeScreen(nav: AppNav) {
     }
 }
 
-/** Hero height: low enough that the first shelf's cards show on landing. */
-private val HERO_H = 240.dp
+/** Hero height, quick actions included: low enough that the first shelf's cards show on landing. */
+private val HERO_H = 320.dp
 
-/** One row of big, clear actions under the hero: same height (each has a short second line), one primary. */
+/** One row of clear actions at the bottom of the hero: same height (each has a short second line); «افتح ملفها» stays the one primary. */
 @Composable
 private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
     Row(
-        Modifier.fillMaxWidth().bringIntoViewOnFocus()
-            .padding(start = Dims.padH, end = Dims.padH, top = 2.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val pick = d.pick
@@ -270,12 +268,12 @@ private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
         if (pick != null) {
             FavButton(
                 "اختيار اليوم", { nav.work(pick.key) }, Modifier.focusKey(mem, "todayPick"),
-                icon = Icons.Filled.PlayArrow, primary = true, sub = d.pickWhy.ifBlank { "عمل لك اليوم" },
+                icon = Icons.Filled.PlayArrow, sub = d.pickWhy.ifBlank { "عمل لك اليوم" },
             )
         }
         if (d.surprise.isNotEmpty()) {
             FavButton("مفاجأة", { nav.work(d.surprise.random().key) }, Modifier.focusKey(mem, "surprise"),
-                icon = Icons.Filled.Shuffle, primary = pick == null, sub = "عمل ما شفته")
+                icon = Icons.Filled.Shuffle, sub = "عمل ما شفته")
         }
         FavButton("للمشاهدة", { nav.worksTab(WorksTab.QUEUE) }, Modifier.focusKey(mem, "queue"), icon = Icons.Filled.Bookmark,
             sub = if (d.queuedCount > 0) Fmt.works(d.queuedCount) else "القائمة فاضية")
@@ -284,64 +282,66 @@ private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
     }
 }
 
-/** «نجمة اليوم»: photo at the end side, facts and actions at the start side. */
+/** «نجمة اليوم»: her photo fills a column at the end side, top to bottom; facts, actions and the quick row beside it. */
 @Composable
-private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: FocusMemory) {
+private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: FocusMemory, quick: Boolean) {
     val p = d.hero
     if (p == null) {
         // No photos synced yet: keep a real first focus target.
-        Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 32.dp, bottom = 8.dp)) {
-            Text("الرئيسية", style = MaterialTheme.typography.headlineMedium, color = Fav.text)
+        Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = Dims.padTop, bottom = 8.dp)) {
+            Text("الرئيسية", style = FavType.pageTitle, color = Fav.text)
             Spacer(Modifier.height(4.dp))
             Text("الصور توصل مع المزامنة الجاية من جوالك.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             FavButton("افتح المكتبة", { nav.library() }, Modifier.focusRequester(heroFocus), icon = Icons.Filled.RecentActors, primary = true)
+            if (quick) { Spacer(Modifier.height(16.dp)); QuickActions(d, nav, mem) }
         }
         return
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val photoW = 320.dp
+    // 2:3 like the photos themselves (nothing cropped off), fewer decoded pixels than the old 320 × 240 strip.
+    val photoW = HERO_H * 2 / 3
+    val clear = Fav.bg.copy(alpha = 0f)
     Box(Modifier.fillMaxWidth().height(HERO_H).bringIntoViewOnFocus()) {
-        // Her photos change slowly (every 4 s) with a crossfade; one photo = just the cover.
-        RotatingPortrait(
-            listOf(p.cover) + p.photos, photoW, HERO_H, initials(p.name),
-            Modifier.align(Alignment.CenterEnd),
-            intervalMs = 4000L,
-        )
-        // Blend the photo's inner edge and bottom into the background so the text stays readable.
-        val edge = if (rtl) listOf(Color.Transparent, Color.Transparent, Fav.bg) else listOf(Fav.bg, Color.Transparent, Color.Transparent)
-        Box(Modifier.align(Alignment.CenterEnd).width(photoW).fillMaxHeight().background(Brush.horizontalGradient(edge)))
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(70.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Fav.bg))),
-        )
-        Column(Modifier.align(Alignment.CenterStart).padding(start = Dims.padH).width(440.dp)) {
+        Box(Modifier.align(Alignment.CenterEnd)) {
+            // Her photos change slowly (every 4 s) with a crossfade; one photo = just the cover.
+            RotatingPortrait(listOf(p.cover) + p.photos, photoW, HERO_H, initials(p.name), intervalMs = 4000L)
+            // Only the inner edge and the foot melt into the page; no text sits on the photo.
+            Box(
+                Modifier.align(Alignment.CenterStart).width(56.dp).height(HERO_H)
+                    .background(Brush.horizontalGradient(if (rtl) listOf(clear, Fav.bg) else listOf(Fav.bg, clear))),
+            )
+            Box(
+                Modifier.align(Alignment.BottomCenter).width(photoW).height(40.dp)
+                    .background(Brush.verticalGradient(listOf(clear, Fav.bg))),
+            )
+        }
+        Column(
+            Modifier.fillMaxSize().padding(start = Dims.padH, end = photoW, top = Dims.padTop, bottom = 4.dp),
+        ) {
             Text("نجمة اليوم", style = MaterialTheme.typography.labelLarge, color = Fav.rose)
+            Text(p.name, style = FavType.pageTitle, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
-            Text(p.name, style = MaterialTheme.typography.displaySmall, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (p.rating > 0) {
                     Stars(p.rating, 18.dp)
                     Spacer(Modifier.width(10.dp))
                 }
-                val facts = listOfNotNull(Fmt.age(p.birth)?.let { "$it سنة" }, Fmt.country(p.country).ifEmpty { null })
-                Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
+                val facts = listOfNotNull(
+                    Fmt.age(p.birth)?.let { "$it سنة" }, Fmt.country(p.country).ifEmpty { null }, Fmt.works(d.heroWorks),
+                    if (d.heroUnseen > 0) "${d.heroUnseen} ما شفتها" else if (d.heroWorks > 0) "شفت الكل" else null,
+                )
+                Text(facts.joinToString(" · "), style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (d.heroUnseen > 0) "${Fmt.works(d.heroWorks)} · ${d.heroUnseen} ما شفتها" else "${Fmt.works(d.heroWorks)} · شفت الكل",
-                style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
-            )
             val fresh = d.heroFresh
             if (fresh != null) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "جديد لها: ${fresh.t.ifEmpty { "بدون عنوان" }} · ${Fmt.workDate(fresh)}",
-                    style = MaterialTheme.typography.bodyMedium, color = Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    "جديد لها: ${fresh.t.ifEmpty { "بدون عنوان" }} · ${Fmt.shortDate(fresh)}",
+                    style = FavType.meta, color = Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FavButton(
                     "افتح ملفها", { nav.performer(p.id) },
@@ -353,6 +353,8 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
                     FavButton(if (d.heroFresh != null) "شوف الجديد" else "أحدث عمل لها", { nav.work(newest.key) }, Modifier.focusKey(mem, "heroWork"), icon = Icons.Filled.Movie)
                 }
             }
+            Spacer(Modifier.weight(1f))
+            if (quick) QuickActions(d, nav, mem)
         }
     }
 }

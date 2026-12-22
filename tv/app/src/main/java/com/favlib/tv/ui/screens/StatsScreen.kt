@@ -1,9 +1,6 @@
-@file:OptIn(ExperimentalTvMaterial3Api::class)
-
 package com.favlib.tv.ui.screens
 
 import com.favlib.tv.ui.components.returning
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,11 +26,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.Performer
@@ -44,6 +37,7 @@ import com.favlib.tv.ui.LibFilter
 import com.favlib.tv.ui.LibIndex
 import com.favlib.tv.ui.WorksTab
 import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.FavCard
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.PerformerCard
@@ -190,19 +184,8 @@ fun StatsScreen(nav: AppNav) {
 
 @Composable
 private fun StatTile(value: String, label: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        // Tall enough for a two-line subtitle (e.g. «32 قادم · 35 للمشاهدة» at 16 sp).
-        modifier = modifier.height(150.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Fav.surface, contentColor = Fav.text,
-            focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text,
-            pressedContainerColor = Fav.surface2, pressedContentColor = Fav.text,
-        ),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = RoundedCornerShape(12.dp))),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
-    ) {
+    // Tall enough for a two-line subtitle (e.g. «32 قادم · 35 للمشاهدة» at 16 sp).
+    FavCard(onClick, modifier.height(150.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(value, style = MaterialTheme.typography.headlineLarge, color = Fav.text, maxLines = 1)
             Text(label, style = MaterialTheme.typography.titleSmall, color = Fav.text, maxLines = 1)
@@ -213,18 +196,7 @@ private fun StatTile(value: String, label: String, sub: String, modifier: Modifi
 
 @Composable
 private fun Panel(title: String, modifier: Modifier, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Fav.surface, contentColor = Fav.text,
-            focusedContainerColor = Fav.surface, focusedContentColor = Fav.text,
-            pressedContainerColor = Fav.surface2, pressedContentColor = Fav.text,
-        ),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = RoundedCornerShape(12.dp))),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-    ) {
+    FavCard(onClick, modifier, scale = 1f) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Fav.text)
             content()
@@ -238,7 +210,7 @@ private fun BarRow(label: String, fraction: Float, value: String, labelWidth: In
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(labelWidth.dp))
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f).height(10.dp).background(Fav.surface2, RoundedCornerShape(5.dp))) {
+        Box(Modifier.weight(1f).height(10.dp).background(Fav.line, RoundedCornerShape(5.dp))) {
             if (fraction > 0f) {
                 Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).height(10.dp).background(Fav.text.copy(alpha = 0.72f), RoundedCornerShape(5.dp)))
             }

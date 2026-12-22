@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Lock
@@ -70,6 +71,7 @@ import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.settings.UpdateState
 import com.favlib.tv.ui.settings.Updater
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.launch
 
 private enum class PinFlow { None, Set, Change, Clear }
@@ -168,7 +170,13 @@ fun SettingsScreen(nav: AppNav) {
             }
         }
 
-        item(key = "cloud") { FavButton("ربط التخزين السحابي", { cloud=true }, Modifier.padding(start = Dims.padH, top = 14.dp).focusKey(mem, "cloud")) }
+        item(key = "cloud") {
+            Section("التخزين السحابي") {
+                Text("ملفاتك في MEGA. لربط ممثلة معيّنة افتح صفحتها من المكتبة.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+                FavButton("ربط التخزين السحابي", { cloud = true }, Modifier.focusKey(mem, "cloud"), icon = Icons.Filled.Cloud)
+            }
+        }
         item(key = "performance") {
             Section("الأداء") {
                 FavButton(if (light) "الوضع الخفيف شغّال · طفه" else "شغّل الوضع الخفيف", {
@@ -332,7 +340,7 @@ private fun Section(
 ) {
     Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 18.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = Fav.text)
+            Text(title, style = FavType.section, color = Fav.text)
             if (note != null) {
                 Spacer(Modifier.width(10.dp))
                 Text(note, style = MaterialTheme.typography.bodySmall, color = Fav.muted, modifier = Modifier.padding(bottom = 3.dp))

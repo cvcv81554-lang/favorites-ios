@@ -2,7 +2,6 @@ package com.favlib.tv.ui.watch
 
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -12,14 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,15 +31,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
@@ -50,7 +42,9 @@ import com.favlib.tv.data.WatchItem
 import com.favlib.tv.data.Work
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
+import com.favlib.tv.ui.components.FavCard
 import com.favlib.tv.ui.components.FavChip
+import com.favlib.tv.ui.components.WorkCard
 import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.Fmt
@@ -123,8 +117,7 @@ fun rememberWorkOpener(nav: AppNav): WorkOpener {
     return remember(index) { WorkOpener(nav, scope, index, context) }
 }
 
-/** Wide 16:9 library work card: image, title, studio · date (16 sp). Only a small check when seen. */
-@OptIn(ExperimentalTvMaterial3Api::class)
+/** The library work card in the watch rows: reports its focus to the header and covers itself while a link is searched. */
 @Composable
 fun WideWorkCard(
     w: Work,
@@ -134,38 +127,12 @@ fun WideWorkCard(
     width: Dp = WIDE,
     focusRequester: FocusRequester? = null,
 ) {
-    val shape = RoundedCornerShape(12.dp)
     val hero = LocalHero.current
     val withFocus = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
-    Card(
-        onClick = onClick,
-        modifier = (if (hero != null) withFocus.onFocusChanged { if (it.isFocused) hero.show(Hero.of(w)) } else withFocus).width(width),
-        shape = CardDefaults.shape(shape = shape),
-        colors = CardDefaults.colors(containerColor = Fav.surface, contentColor = Fav.text, focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = shape)),
-    ) {
-        Box(Modifier.fillMaxWidth().height(width * 9 / 16)) {
-            FavImage(w.p, width, width * 9 / 16, Modifier.fillMaxSize(), alignment = Alignment.Center)
-            if (w.seen && !busy) {
-                Box(Modifier.fillMaxSize().background(Color(0x59000000)))
-                SeenBadge(Modifier.align(Alignment.TopEnd).padding(8.dp))
-            }
-            if (busy) {
-                Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spinner(36.dp)
-                        Text("أدوّر على رابط…", style = MaterialTheme.typography.bodySmall, color = Color.White)
-                    }
-                }
-            }
-        }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(w.t.ifEmpty { "بدون عنوان" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val meta = Fmt.meta(w.s, Fmt.workDate(w))
-            if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
+    WorkCard(
+        w, onClick, if (hero != null) withFocus.onFocusChanged { if (it.isFocused) hero.show(Hero.of(w)) } else withFocus,
+        width = width, busy = if (busy) "أدوّر على رابط…" else null,
+    )
 }
 
 /** A titled row of library works. Hidden below [minItems] works (3; a duo's works show from 2). */
@@ -201,7 +168,6 @@ fun WorksRow(
 }
 
 /** Pair card: the two performers side by side, «A و B», how many works together. */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun PairCard(
     a: String,
@@ -213,24 +179,12 @@ private fun PairCard(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    val shape = RoundedCornerShape(12.dp)
     val hero = LocalHero.current
     val count = works.size
-    Card(
-        onClick = onClick,
-        modifier = (if (hero != null) modifier.onFocusChanged { if (it.isFocused) hero.show(Hero.pair(a, b, works)) } else modifier).width(WIDE),
-        shape = CardDefaults.shape(shape = shape),
-        colors = CardDefaults.colors(
-            containerColor = if (selected) Fav.wine else Fav.surface,
-            contentColor = Fav.text,
-            focusedContainerColor = Fav.surface2,
-            focusedContentColor = Fav.text,
-        ),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(
-            border = if (selected) Border(border = BorderStroke(2.dp, Fav.gold.copy(alpha = 0.5f)), shape = shape) else Border.None,
-            focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = shape),
-        ),
+    FavCard(
+        onClick,
+        (if (hero != null) modifier.onFocusChanged { if (it.isFocused) hero.show(Hero.pair(a, b, works)) } else modifier).width(WIDE),
+        selected = selected,
     ) {
         Row(Modifier.fillMaxWidth().height(WIDE * 9 / 16)) {
             FavImage(coverA, WIDE / 2, WIDE * 9 / 16, Modifier.weight(1f).fillMaxHeight(), placeholder = initials(a))

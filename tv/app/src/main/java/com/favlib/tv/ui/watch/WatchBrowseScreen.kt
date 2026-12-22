@@ -40,6 +40,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
@@ -105,6 +107,10 @@ import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.Fmt
+import com.favlib.tv.ui.components.MediaCard
+import com.favlib.tv.ui.components.StatusBadge
+import com.favlib.tv.ui.components.TimeBadge
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.components.tryFocus
@@ -698,7 +704,6 @@ private fun TabPicker(
 
 @Composable
 internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit, busy: Boolean, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(12.dp)
     // «site · names» for site results, «names · date» otherwise
     val meta = remember(e.id, e.performerIds, e.page, e.quality, e.siteName, e.siteHit) {
         // every library performer in it (site results: all of his performers the video names), the first three by name
@@ -707,44 +712,24 @@ internal fun BrowseCard(e: BrowseEntry, onClick: () -> Unit, onMenu: () -> Unit,
         if (e.siteName.isNotBlank()) {
             val more = e.siteHit?.others?.size ?: 0
             listOf(e.siteName + if (more > 0) " +$more" else "", names)
-        } else listOf(names, e.date.take(10))
+        } else listOf(names, Fmt.shortDate(e.date.take(10)))
     }
-    Card(
+    MediaCard(
+        httpsRef(e.poster), e.title, meta,
         onClick = { e.siteHit?.let { com.favlib.tv.sites.SitePlay.note(listOf(it)) }; onClick() },
-        onLongClick = onMenu,
         modifier = modifier.onPreviewKeyEvent { ev ->
             if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) { onMenu(); true } else false
         },
-        shape = CardDefaults.shape(shape = shape),
-        colors = CardDefaults.colors(containerColor = Fav.surface, contentColor = Fav.text, focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = shape)),
+        decode = 220.dp, onLongClick = onMenu, seen = e.seen, progress = e.progress.toFloat(),
+        busy = if (busy) "أدوّر على أفضل مصدر…" else null,
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            FavImage(httpsRef(e.poster), 220.dp, 124.dp, Modifier.fillMaxSize(), alignment = Alignment.Center)
-            if (e.seen && !busy) {
-                Box(Modifier.fillMaxSize().background(Color(0x59000000)))
-                SeenBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
-            }
-            // one status at the top-start: ready (green bolt) before quality
-            val status = Modifier.align(Alignment.TopStart).padding(6.dp)
-            when {
-                com.favlib.tv.ui.components.inCloud(e.workKey) -> CardBadge("MEGA", status)
-                e.cached -> ReadyBadge(status)
-                e.quality > 0 -> CardBadge(Browse.qualityLabel(e.quality), status)
-            }
-            DurationBadge(e.durSec, Modifier.align(Alignment.BottomEnd).padding(start = 6.dp, end = 6.dp, bottom = if (e.progress > 0) 10.dp else 6.dp))
-            if (e.progress > 0) ProgressLine(e.progress.toFloat(), Modifier.align(Alignment.BottomCenter).fillMaxWidth())
-            if (busy) {
-                Box(Modifier.fillMaxSize().background(Fav.overlay), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spinner(30.dp)
-                        Text("أدوّر على أفضل مصدر…", style = MaterialTheme.typography.bodySmall, color = Color.White)
-                    }
-                }
-            }
+        // one status: his own file, then ready (green bolt), then the quality
+        when {
+            com.favlib.tv.ui.components.inCloud(e.workKey) -> StatusBadge(e.seen, "MEGA", Icons.Filled.Cloud)
+            e.cached -> StatusBadge(e.seen, "جاهز", Icons.Filled.Bolt, Fav.ok)
+            else -> StatusBadge(e.seen, if (e.quality > 0) Browse.qualityLabel(e.quality) else "")
         }
-        CardText(e.title, meta)
+        TimeBadge(Fmt.duration(e.durSec), progress = e.progress > 0)
     }
 }
 

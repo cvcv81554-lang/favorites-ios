@@ -65,12 +65,12 @@ object Radius {
     val chip = RoundedCornerShape(50)
 }
 
-/** Named text roles of the watch section (nothing below 14 sp). */
+/** The named text roles of every screen (docs/DESIGN.md: 34 · 24 · 17 · 16 · 14, nothing below 14 sp). */
 object FavType {
-    val pageTitle = style(34, FontWeight.Bold)
+    val pageTitle = style(34, FontWeight.Bold, 1.3)
     val section = style(24, FontWeight.SemiBold)
-    val cardTitle = style(17, FontWeight.SemiBold)
-    val meta = style(16)
+    val cardTitle = style(17, FontWeight.SemiBold, 1.4)
+    val meta = style(16, line = 1.4)
     val badge = style(14, FontWeight.Medium)
 }
 

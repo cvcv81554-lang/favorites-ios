@@ -85,6 +85,7 @@ import com.favlib.tv.ui.components.bringIntoViewOnFocus
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.watch.WatchApi
 import com.favlib.tv.watch.WatchLocalPrefs
@@ -198,7 +199,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                 Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 36.dp).width(560.dp)) {
                     if (w.s.isNotEmpty()) Text(w.s, style = MaterialTheme.typography.titleSmall, color = Fav.muted)
                     Text(
-                        w.t.ifEmpty { "بدون عنوان" }, style = MaterialTheme.typography.headlineLarge, color = Fav.text,
+                        w.t.ifEmpty { "بدون عنوان" }, style = FavType.pageTitle, color = Fav.text,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -266,7 +267,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                             if (w.q) "بقائمة المشاهدة" else "للمشاهدة",
                             { Graph.library.setWorkQueued(w.key, !w.q) },
                             (if (upcoming) Modifier.focusRequester(firstFocus) else Modifier).focusKey(mem, "queue"),
-                            icon = if (w.q) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                            icon = if (w.q) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, primary = upcoming,
                         )
                         FavButton(
                             if (w.r > 0) "تقييمك ${w.r}" else "قيّمه",
