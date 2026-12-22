@@ -127,3 +127,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 ## 2026-12-22 — Claude: TV redesign batch one (docs/DESIGN.md WP6–8)
 - Rail of nine 44 dp items («اكتشف» above «المشاهدة»); one card shell (`MediaCard`/`FavCard`), badge, header, empty state (old names are thin wrappers); two-line titles; `CalmScroll` scrolls only when the focused item isn't fully visible (whole app).
 - Home photo column, performer facts + latest work in the header, Settings starts with «التطبيق», watch header two rows, add-ons notice can be hidden. Not tested on the TCL yet.
+
+## 2026-12-22 — Claude: iPhone redesign batch one (docs/DESIGN.md WP1–3)
+- Wine tokens (Theme/DesignKit), one performer/work card, shelf header, chip, badge, empty state (old names are wrappers), dark launch screen. Watch files untouched; they take the colours through Theme (owner approved).
+- `SectionMap` (FavCore) gives every catalogue section one home; «أقسام» sheets in المكتبة/الأعمال/اكتشف; tools added to the catalogue; More without duplicate rows. Ids, routes, pins and search unchanged.
+- Home: hero ~42%, «يومك», first shelf; lazy shelves (smoothness not proven on a device). UI tour opens all sections; CI uitest limits raised.
+- Next: batch two = LibraryView, PerformerView, ContentViews, WorksView, DiscoverView, NewsView.
