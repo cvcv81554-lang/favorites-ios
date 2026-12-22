@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -316,7 +317,7 @@ private fun InfoLine(t: String) {
 
 /** Compact call to action above the library rows when no add-on is set up yet. */
 @Composable
-internal fun NoAddons(nav: AppNav, focus: FocusRequester, modifier: Modifier = Modifier.padding(horizontal = Dims.padH)) {
+internal fun NoAddons(nav: AppNav, focus: FocusRequester, modifier: Modifier = Modifier.padding(horizontal = Dims.padH), onClose: (() -> Unit)? = null) {
     // a slim 48 dp strip: the grid below stays the main thing on screen
     Row(
         modifier
@@ -335,6 +336,7 @@ internal fun NoAddons(nav: AppNav, focus: FocusRequester, modifier: Modifier = M
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
         FavButton("الإعدادات والمزامنة", { nav.settings() }, Modifier.focusRequester(focus), icon = Icons.Filled.Settings, dense = true)
+        if (onClose != null) FavButton("إخفاء", onClose, icon = Icons.Filled.Close, dense = true)
     }
 }
 

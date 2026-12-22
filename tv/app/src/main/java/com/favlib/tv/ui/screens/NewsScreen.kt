@@ -144,7 +144,7 @@ fun NewsScreen(nav: AppNav) {
             Column(Modifier.weight(1f)) {
                 Text(
                     if (unread > 0) "الأخبار · $unread جديد" else "الأخبار",
-                    style = MaterialTheme.typography.headlineMedium, color = Fav.text,
+                    style = com.favlib.tv.ui.theme.FavType.pageTitle, color = Fav.text, maxLines = 1,
                 )
                 // RLM أول السطر: يبدأ بلاتيني لكنه يُقرأ من اليمين.
                 val sub = when {
@@ -257,7 +257,7 @@ private fun NewsRow(story: NewsRules.Story, unread: Boolean, modifier: Modifier,
         modifier = modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (highlighted) Fav.wine else Fav.surface,
+            containerColor = Fav.surface,   // wine means «selected» everywhere; her name on the row says whose news it is
             contentColor = Fav.text,
             focusedContainerColor = Fav.surface2,
             focusedContentColor = Fav.text,
@@ -283,7 +283,7 @@ private fun NewsRow(story: NewsRules.Story, unread: Boolean, modifier: Modifier,
                     Spacer(Modifier.width(8.dp))
                     Text(
                         story.performers.take(2).joinToString("، ") { it.name },
-                        style = MaterialTheme.typography.labelLarge, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge, color = Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

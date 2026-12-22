@@ -13,6 +13,7 @@ object WatchLocalPrefs {
     private const val K_ASK = "ask_source"
     private const val K_VIEWS = "browse_views"
     private const val K_TAB = "browse_tab"
+    private const val K_NOTICE = "addons_notice_hidden"
 
     @Volatile private var sp: SharedPreferences? = null
     private val _trailerHero = MutableStateFlow(true)
@@ -29,12 +30,24 @@ object WatchLocalPrefs {
     /** Saved browser views (name + tab + filters), newest first. */
     val views: StateFlow<List<SavedView>> = _views.asStateFlow()
 
+    private val _noticeHidden = MutableStateFlow(false)
+
+    /** «أضف إضافاتك…» was closed; comes back only if add-ons are added and all removed again. */
+    val noticeHidden: StateFlow<Boolean> = _noticeHidden.asStateFlow()
+
+    fun setNoticeHidden(on: Boolean) {
+        if (_noticeHidden.value == on) return
+        _noticeHidden.value = on
+        sp?.edit()?.putBoolean(K_NOTICE, on)?.apply()
+    }
+
     fun attach(ctx: Context) {
         if (sp != null) return
         val p = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         sp = p
         _trailerHero.value = p.getBoolean(K_TRAILER, true)
         _askSource.value = p.getBoolean(K_ASK, false)
+        _noticeHidden.value = p.getBoolean(K_NOTICE, false)
         _views.value = Browse.decodeViews(p.getString(K_VIEWS, null))
     }
 

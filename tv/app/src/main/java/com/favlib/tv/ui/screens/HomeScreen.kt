@@ -254,7 +254,7 @@ fun HomeScreen(nav: AppNav) {
 }
 
 /** Hero height, quick actions included: low enough that the first shelf's cards show on landing. */
-private val HERO_H = 320.dp
+private val HERO_H = 300.dp
 
 /** One row of clear actions at the bottom of the hero: same height (each has a short second line); «افتح ملفها» stays the one primary. */
 @Composable

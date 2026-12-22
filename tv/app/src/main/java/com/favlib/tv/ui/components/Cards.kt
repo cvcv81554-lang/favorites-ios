@@ -505,9 +505,10 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, subtitle: String
 @Composable
 fun ScrollRow(modifier: Modifier = Modifier, spacing: Dp = 8.dp, start: Dp = Dims.padH, end: Dp = Dims.padH, content: @Composable RowScope.() -> Unit) {
     val state = rememberScrollState()
-    Box(modifier.fillMaxWidth()) {
+    // the row is cut at the overscan-safe edge, so the arrow is always visible; 4 dp keep the focused chip's lift whole
+    Box(modifier.fillMaxWidth().padding(start = start - 4.dp, end = end - 4.dp)) {
         Row(
-            Modifier.horizontalScroll(state).padding(start = start, end = end),
+            Modifier.horizontalScroll(state).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically, content = content,
         )
         ScrollCues(state)
@@ -530,14 +531,14 @@ private fun BoxScope.ScrollCue(side: Alignment, right: Boolean) {
     val clear = Fav.bg.copy(alpha = 0f)
     Box(Modifier.matchParentSize()) {
         Box(
-            Modifier.align(side).width(72.dp).fillMaxHeight()
+            Modifier.align(side).width(48.dp).fillMaxHeight()
                 .background(Brush.horizontalGradient(if (right) listOf(clear, Fav.bg, Fav.bg) else listOf(Fav.bg, Fav.bg, clear))),
             contentAlignment = side,
         ) {
             // an absolute direction: never mirrored
             Icon(
                 if (right) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft, contentDescription = null, tint = Fav.gold,
-                modifier = Modifier.padding(horizontal = 14.dp).size(24.dp),
+                modifier = Modifier.size(24.dp),
             )
         }
     }
