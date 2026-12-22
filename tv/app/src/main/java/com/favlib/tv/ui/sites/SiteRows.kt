@@ -47,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.sites.Match
+import com.favlib.tv.sites.SiteFacts
+import com.favlib.tv.sites.AliasGuard
+import com.favlib.tv.sites.HitRules
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.sites.SiteQuery
 import com.favlib.tv.sites.Sites
@@ -76,16 +79,17 @@ object SiteFeed {
     private const val FULL_PAGE = 20
     private const val FAST_MS = 12_000L
     private const val DEEP_MS = 20_000L
-    /**
-     * How many of her names are searched: the «من المواقع» tab / her results / the search screen ([WIDE_NAMES]) and the
-     * light home rows ([HOME_NAMES]). Every other safe name still counts as hers when a result carries it.
-     */
-    internal const val WIDE_NAMES = 10
-    internal const val HOME_NAMES = 3
+    /** Results of a second name change slowly: asked once a day (her main name every [TTL]). */
+    private const val TTL_ALIAS = 24 * 3_600_000L
+    /** Video pages read per pass to prove, date or grade a result (kept in [SiteFacts], so each pass gets further). */
+    private const val CHECKS_WIDE = 60
+    private const val CHECKS_HOME = 10
 
     @Serializable
     internal data class CHit(val s: String, val t: String, val p: String, val th: String = "", val d: Int = 0,
-                             val n: List<String> = emptyList(), val sc: Double = 0.0)
+                             val n: List<String> = emptyList(), val sc: Double = 0.0, val q: Int = 0,
+                             /** 1 = only maybe hers ([HitRules.Claim.CHECK]) */ val ck: Int = 0,
+                             /** uploader tags ([SiteHit.weak]): the age rule reads them too */ val w: List<String> = emptyList())
 
     /** One slice: when it was fetched, how many results the site gave (before filtering), and the ones that are hers. */
     @Serializable
@@ -94,11 +98,11 @@ object SiteFeed {
     /** Everything cached for one performer (her name + aliases), saved as one small file. */
     private class Perf(val key: String) {
         val slices = object : LinkedHashMap<String, Slice>(32, 0.75f, true) {
-            // names × sites × steps: 10 names on 13 sites already make ~260 slices (most of them small or empty)
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Slice>?) = size > 320
+            // names × sites × steps, all of her names: most slices are empty
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Slice>?) = size > 4_000
         }
         @Volatile var dirty = false
-        @Synchronized fun get(k: String, now: Long): Slice? = slices[k]?.takeIf { now - it.at < TTL }
+        @Synchronized fun get(k: String, now: Long, ttl: Long = TTL): Slice? = slices[k]?.takeIf { now - it.at < ttl }
         @Synchronized fun put(k: String, v: Slice) { slices[k] = v; dirty = true }
         @Synchronized fun snapshot(): Map<String, Slice> = HashMap(slices)
     }
@@ -110,7 +114,7 @@ object SiteFeed {
     }
     private val gate = Mutex()
     private val inflight = ConcurrentHashMap<String, CompletableDeferred<Slice?>>()
-    /** Two performers share the app-wide site request slots. */
+    /** One performer at a time on the app-wide site request slots. */
     private val running = Semaphore(1)
 
     /** Memory guard (diag/DiagMonitor): drops the in-memory slices; the disk cache stays, so nothing is fetched again. */
@@ -121,7 +125,8 @@ object SiteFeed {
     /**
      * Her works on the sites. [wide]: every enabled site (the «من المواقع» tab), else the light home set.
      * [deep]: after the first pages, the next result pages too (only for [wide]). [onUpdate] gets the growing list
-     * every time a site answers (called from background threads; see [stream]).
+     * every time a site answers. [first]: a quick look with her two main names (the «من المواقع» tab opens with it and
+     * goes on to all of them; the daily row needs no more) (called from background threads; see [stream]).
      */
     suspend fun forPerformer(
         name: String,
@@ -129,19 +134,22 @@ object SiteFeed {
         limit: Int = 20,
         aliases: String = "",
         deep: Boolean = false,
+        first: Boolean = false,
         onUpdate: ((List<SiteHit>) -> Unit)? = null,
     ): List<SiteHit> {
         val library = com.favlib.tv.data.Graph.library.snapshot.value.performers
-        val every = safeSiteNames(name, aliases, library)
-        // each name searched is one more pass over every site (queued on the same slots, never more requests at once)
-        val names = every.take(if (wide) WIDE_NAMES else HOME_NAMES)
-        if (names.isEmpty()) return emptyList()
+        // the age rule first: a name in the library more than once is searched only when every one of them is a confirmed adult
+        if (safeSiteNames(name, "", library).isEmpty()) return emptyList()
+        val owner = library.first { PerformerMatcher.tokens(it.name) == PerformerMatcher.tokens(name) }
+        // every name of hers is searched, the main one first; names other women share need the video's page to agree
+        val her = AliasGuard.of(owner.copy(name = name, aliases = aliases), library)
+        val names = if (first) her.firm.take(2) else her.all
+        val works = HitRules.Works(com.favlib.tv.data.Graph.library.snapshot.value.works.filter { owner.id in it.who }, her.all)
         val today = java.time.LocalDate.now()
         val blocked = library.filter { com.favlib.tv.watch.isMinorBirth(it.birth, today) }
         val blockedMatcher = if (blocked.isEmpty()) null else PerformerMatcher(blocked)
         // one cache per performer whichever list asked (slices are per name, so the home rows reuse the tab's)
-        val key = "v3|" + every.joinToString("|") { normTitle(it) }
-        val her = herMatcher(name, every.drop(1).joinToString(",") { "=$it" })
+        val key = "v5|" + her.firm.joinToString("|") { normTitle(it) } + "||" + her.loose.joinToString("|") { normTitle(it) }
         val selected = Sites.enabled.value
         val pool = SourceChoice.ordered().filter { it.id in selected && (wide || selected.size <= 7 || it.id in Sites.homeSet || Sites.isOptional(it.id)) }
             .let { if (wide) it else it.take(12) }   // a row asks the first dozen sites; the sites tab asks them all
@@ -150,18 +158,21 @@ object SiteFeed {
         val acc = LinkedHashMap<String, SiteHit>()
         val origins = HashMap<String, String>()
         var lastEmit = 0L
+        val marks = com.favlib.tv.sites.SiteMarks.state.value
+        fun mine(h: SiteHit): SiteHit? = if (h.page in marks.hidden || owner.id + "|" + h.page in marks.notHer) null else known(h, her, works)
+            ?.takeIf { x -> blockedMatcher == null || blockedMatcher.matchSite(x.title, x.names + x.weak).isEmpty() }
         fun assemble(): List<SiteHit> = synchronized(acc) {
             // Alternate the matching queries too: a large first page should not hide later aliases.
-            rotateQueries(acc.values) { origins[it.page] }
+            rotateQueries(if (wide) acc.values else acc.values.filter { it.sure }) { origins[it.page] }
         }.let { order(SourceChoice.group(it), wide, limit) }.also { SitePlay.note(it) }
         fun add(sl: Slice?, query: String) {
             if (sl == null || sl.hits.isEmpty()) return
             var fresh = 0
             synchronized(acc) {
                 for (c in sl.hits) {
-                    if (c.p in acc || c.s !in Sites.enabled.value) continue
-                    val h = toHit(c) ?: continue
-                    if (blockedMatcher != null && blockedMatcher.matchSite(h.title, h.names).isNotEmpty()) continue
+                    if (acc[c.p]?.sure == true || c.s !in Sites.enabled.value) continue
+                    val h = mine(toHit(c) ?: continue) ?: continue
+                    if (c.p in acc && !h.sure) continue
                     acc[c.p] = h
                     origins[c.p] = query
                     fresh++
@@ -170,7 +181,7 @@ object SiteFeed {
             if (fresh > 0 && onUpdate != null) {
                 val emit = synchronized(acc) {
                     val now = System.nanoTime()
-                    (lastEmit == 0L || now - lastEmit >= 900_000_000L).also { if (it) lastEmit = now }
+                    (lastEmit == 0L || now - lastEmit >= 1_500_000_000L).also { if (it) lastEmit = now }
                 }
                 if (emit) onUpdate(assemble())
             }
@@ -180,20 +191,45 @@ object SiteFeed {
         // searches that are running (the «من المواقع» tab can keep both turns busy for minutes)
         val allCached = withContext(Dispatchers.Default) {
             var ok = true
-            for (n in names) for (def in pool) if (!cachedPass(perf, def, n, deep && wide, now) { add(it, n) }) ok = false
+            for (n in names) for (def in pool) if (!cachedPass(perf, def, n, deep && wide, now, ttl(her.all.first(), n)) { add(it, n) }) ok = false
             ok
         }
-        if (allCached) return assemble()
+        /** Reads the pages of results that are not proven, or lack their length / quality; the first ones shown first. */
+        suspend fun verify() {
+            val todo = synchronized(acc) { acc.values.filter { h -> SiteFacts.get(h.page) == null && (!h.sure || h.q == 0 || h.durSec == 0) } }
+                .sortedWith(compareBy<SiteHit> { it.sure }.thenByDescending { it.durSec >= HitRules.FULL_SEC }).take(if (wide) CHECKS_WIDE else CHECKS_HOME)
+            val next = java.util.concurrent.atomic.AtomicInteger()
+            coroutineScope {
+                repeat(2) {
+                    launch(Dispatchers.IO) {
+                        while (true) {
+                            val h = todo.getOrNull(next.getAndIncrement()) ?: break
+                            if (h.site.id !in Sites.enabled.value || Sites.recentlyFailed(h.site.id)) continue
+                            Sites.readPage(h) ?: continue
+                            synchronized(acc) { mine(h).let { if (it == null) acc.remove(h.page) else acc[h.page] = it } }
+                            if (onUpdate != null && synchronized(acc) { val t = System.nanoTime(); (t - lastEmit >= 2_500_000_000L).also { if (it) lastEmit = t } }) onUpdate(assemble())
+                        }
+                    }
+                }
+            }
+            SiteFacts.save()
+        }
+        if (allCached) {
+            if (onUpdate != null) onUpdate(assemble())
+            running.withPermit { verify() }
+            return assemble()
+        }
         try {
             running.withPermit {
-                // Bounded workers, not one IO task for every (alias, site) combination.
-                coroutineScope {
+                // Bounded workers, not one IO task for every (alias, site) combination. Her main name on every site and its
+                // proofs come before the other names, so the first screen is right early.
+                for (part in listOf(names.take(1), names.drop(1))) if (part.isNotEmpty()) { coroutineScope {
                     val next = java.util.concurrent.atomic.AtomicInteger()
                     repeat(2) {
                         launch(Dispatchers.IO) {
                             while (true) {
                                 val i = next.getAndIncrement()
-                                val n = names.getOrNull(i / pool.size) ?: break
+                                val n = part.getOrNull(i / pool.size) ?: break
                                 val def = pool[i % pool.size]
                                 if (def.id !in Sites.enabled.value) continue
                                 try { pass(perf, def, n, her, deep && wide, now) { add(it, n) } }
@@ -203,6 +239,7 @@ object SiteFeed {
                         }
                     }
                 }
+                verify() }
             }
         } finally {
             save(perf)   // what arrived is kept even when the screen was left
@@ -214,17 +251,17 @@ object SiteFeed {
      * [pass] from the cache only: adds what is there and says whether nothing more would be asked. A site that failed
      * recently counts as done ([Sites.guarded] would skip it anyway).
      */
-    private fun cachedPass(perf: Perf, def: SiteDef, n: String, deep: Boolean, now: Long, add: (Slice?) -> Unit): Boolean {
+    private fun cachedPass(perf: Perf, def: SiteDef, n: String, deep: Boolean, now: Long, ttl: Long, add: (Slice?) -> Unit): Boolean {
         val skip = Sites.recentlyFailed(def.id)
         val steps = Sites.steps(def)
-        val first = perf.get(sliceKey(def, steps[0], n), now) ?: return skip
+        val first = perf.get(sliceKey(def, steps[0], n), now, ttl) ?: return skip
         add(first)
-        if (steps[0] == 0 && steps.size > 1 && first.raw < 8) add(perf.get(sliceKey(def, 1, n), now) ?: return skip)
+        if (steps[0] == 0 && steps.size > 1 && first.raw < 8) add(perf.get(sliceKey(def, 1, n), now, ttl) ?: return skip)
         if (!deep) return true
         var prev: Slice? = null
         for (st in steps) {
             if (st >= 2 && (prev == null || prev.raw < FULL_PAGE)) break
-            val sl = perf.get(sliceKey(def, st, n), now) ?: return skip
+            val sl = perf.get(sliceKey(def, st, n), now, ttl) ?: return skip
             add(sl)
             if (st >= 1) prev = sl
         }
@@ -232,7 +269,7 @@ object SiteFeed {
     }
 
     /** One name on one site: the first pass, then (deep) the following result pages while they come back full. */
-    private suspend fun pass(perf: Perf, def: SiteDef, n: String, her: PerformerMatcher, deep: Boolean, now: Long, add: (Slice?) -> Unit) {
+    private suspend fun pass(perf: Perf, def: SiteDef, n: String, her: HitRules.Her, deep: Boolean, now: Long, add: (Slice?) -> Unit) {
         val steps = Sites.steps(def)
         // first pass: her page, and the first result page when her page gave little
         val first = slice(perf, def, steps[0], n, her, FAST_MS, now)
@@ -250,15 +287,21 @@ object SiteFeed {
     }
 
     /** [forPerformer] as a flow: the growing list (conflated — a slow collector only gets the newest), then the final one. */
-    fun stream(name: String, wide: Boolean = false, limit: Int = 20, aliases: String = "", deep: Boolean = false): Flow<List<SiteHit>> =
+    fun stream(name: String, wide: Boolean = false, limit: Int = 20, aliases: String = "", deep: Boolean = false, first: Boolean = false): Flow<List<SiteHit>> =
         channelFlow {
-            val last = forPerformer(name, wide, limit, aliases, deep) { trySend(it) }
+            val last = forPerformer(name, wide, limit, aliases, deep, first) { trySend(it) }
             send(last)
         }.flowOn(Dispatchers.Default).conflate()
 
     /** Full videos first; in the wide list sites take turns so one site doesn't fill the screen. */
     internal fun order(hits: List<SiteHit>, wide: Boolean, limit: Int): List<SiteHit> =
-        hits.sortedByDescending { it.durSec >= 300 }.let { if (wide) interleave(it) else it }.take(limit)
+        hits.sortedByDescending { grade(it) }.let { l -> if (wide) l.groupBy { grade(it) }.values.flatMap { interleave(it) } else l }.take(limit)
+
+    /** Proven and whole first, then by picture: 1080 and up, 720 or not known, less. */
+    internal fun grade(h: SiteHit): Int {
+        val q = SourceChoice.quality(h)
+        return (if (h.sure) 100 else 0) + (if (h.durSec >= HitRules.FULL_SEC) 40 else if (h.durSec >= 300) 20 else 0) + (if (q >= 1080) 9 else if (q >= 720) 6 else if (q == 0) (if ((SourceChoice.stats.value[h.site.id]?.height ?: 0) in 1..719) 3 else 5) else 0)
+    }
 
     /** Her own matcher: her name and usable aliases (one-word aliases only when forced with «=»). */
     internal fun herMatcher(name: String, aliases: String) =
@@ -271,9 +314,9 @@ object SiteFeed {
 
     private fun sliceKey(def: SiteDef, step: Int, name: String) = def.id + "|" + step + "|" + normTitle(name)
 
-    private suspend fun slice(perf: Perf, def: SiteDef, step: Int, name: String, her: PerformerMatcher, timeout: Long, now: Long): Slice? {
+    private suspend fun slice(perf: Perf, def: SiteDef, step: Int, name: String, her: HitRules.Her, timeout: Long, now: Long): Slice? {
         val k = sliceKey(def, step, name)
-        perf.get(k, now)?.let { return it }
+        perf.get(k, now, ttl(her.all.first(), name))?.let { return it }
         val fk = perf.key + "#" + k
         val mine = CompletableDeferred<Slice?>()
         inflight.putIfAbsent(fk, mine)?.let { return it.await() }   // the same request is already on its way
@@ -281,9 +324,15 @@ object SiteFeed {
             val (raw, state) = Sites.guarded(def, timeout, skipFailed = true) { Sites.performerStep(def, name, step) }
             val q = SiteQuery(title = "", performers = listOf(name))
             val sl = if (state == SiteState.OK || state == SiteState.EMPTY)
-                Slice(System.currentTimeMillis(), raw.size, raw.filter { isHers(her, it) }.take(200).map { chit(it, Match.score(q, it)) })
+                Slice(System.currentTimeMillis(), raw.size, raw.mapNotNull { h ->
+                    when (HitRules.claim(her, h)) {
+                        HitRules.Claim.YES -> chit(h, Match.score(q, h), 0)
+                        HitRules.Claim.CHECK -> chit(h, Match.score(q, h), 1)
+                        HitRules.Claim.NO -> null
+                    }
+                }.let { l -> if (name in her.loose) l.filter { it.ck == 0 } + l.filter { it.ck == 1 }.take(12) else l }.take(200))
             else null   // failures and skipped sites are not cached
-            if (sl != null) perf.put(k, if (raw.isEmpty()) sl.copy(at = sl.at - TTL + 180_000L) else sl)
+            if (sl != null) perf.put(k, if (raw.isEmpty() && name == her.all.first()) sl.copy(at = sl.at - TTL + 180_000L) else sl)
             mine.complete(sl)
             return sl
         } catch (e: Throwable) {
@@ -294,13 +343,32 @@ object SiteFeed {
         }
     }
 
-    private fun chit(h: SiteHit, score: Double) = CHit(h.site.id, h.title, h.page, h.thumb, h.durSec, h.names, score)
+    private fun ttl(main: String, name: String) = if (name == main) TTL else TTL_ALIAS
+
+    private fun chit(h: SiteHit, score: Double, check: Int) = CHit(h.site.id, h.title, h.page, h.thumb, h.durSec, h.names, score, h.q, check, h.weak)
+
+    /** [h] with what its page said (when it was read) and the library work it is; null = not hers after all, or gone. */
+    private fun known(h: SiteHit, her: HitRules.Her, works: HitRules.Works): SiteHit? {
+        var x = h
+        SiteFacts.get(h.page)?.let { f ->
+            if (f.d < 0) return null
+            x = x.copy(q = maxOf(x.q, f.h), durSec = if (f.d > 0) f.d else x.durSec, names = (x.names + f.cast).distinct())
+            if (!x.sure) when (HitRules.settle(her, x, f)) {
+                HitRules.Claim.YES -> x = x.copy(sure = true)
+                HitRules.Claim.NO -> return null
+                HitRules.Claim.CHECK -> Unit
+            }
+        }
+        // a title that is one of her works, whole, is proof too
+        val w = works.find(x)
+        return if (w == null) x else x.copy(work = w.key, sure = true)
+    }
 
     private fun toHit(c: CHit): SiteHit? {
         // the disk cache outlives rule updates: the house rule is checked again on the way out
         if (Match.isExcluded(c.t)) return null
         val def = Sites.all.firstOrNull { it.id == c.s } ?: return null
-        return SiteHit(def, c.t, c.p, c.th, c.d, c.n, c.sc)
+        return SiteHit(def, c.t, c.p, c.th, c.d, c.n, c.sc, q = c.q, sure = c.ck == 0, weak = c.w)
     }
 
     // ── memory + disk ──────────────────────────────────────────────────────────────────────────────
@@ -320,7 +388,7 @@ object SiteFeed {
         try {
             val now = System.currentTimeMillis()
             val m = json.decodeFromString(mapSer, f.readText())
-            synchronized(p) { for ((k, v) in m) if (now - v.at < TTL) p.slices[k] = v }
+            synchronized(p) { for ((k, v) in m) if (now - v.at < TTL_ALIAS) p.slices[k] = v }
         } catch (e: Exception) {
             Log.w(TAG, "cache read failed: ${e.javaClass.simpleName}")
             f.delete()
@@ -338,7 +406,7 @@ object SiteFeed {
                 val f = file(p.key) ?: return@withContext
                 val now = System.currentTimeMillis()
                 val tmp = java.io.File(dir, f.name + ".tmp")
-                tmp.writeText(json.encodeToString(mapSer, p.snapshot().filterValues { now - it.at < TTL }))
+                tmp.writeText(json.encodeToString(mapSer, p.snapshot().filterValues { now - it.at < TTL_ALIAS }))
                 if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
                 // keep the folder small: the 60 newest performers
                 dir.listFiles()?.filter { it.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }?.drop(60)?.forEach { it.delete() }
@@ -419,7 +487,7 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
         Spacer(Modifier.height(12.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(Dims.gap)) {
             items(list, key = { it.page }) { h ->
-                HitCard(h, { nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}")) { nav.web(it.page, it.title) }
+                HitCard(h, { SitePlay.line(hits); nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}")) { nav.web(it.page, it.title) }
             }
             item(key = "all") {
                 FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name), aliases = aliases)) },

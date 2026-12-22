@@ -103,9 +103,9 @@ class SitesTest {
         assertEquals("https://thumb/2.jpg", hits[1].thumb)
     }
 
-    @Test fun epornerKeywordsBecomeNames() {
+    @Test fun epornerKeywordsAreOnlyAHint() {
         val body = """{"videos":[{"id":"a1","title":"Golden Hour","keywords":"Alina Vale, blonde, hd porn","length_sec":60,"default_thumb":{"src":"https://t"}}]}"""
-        assertEquals(listOf("Alina Vale", "hd porn"), Sites.parseEporner(def("eporner"), body)[0].names)
+        assertEquals(listOf("Alina Vale", "hd porn"), Sites.parseEporner(def("eporner"), body)[0].weak)
     }
 
     @Test fun performerOnlyScoresByName() {

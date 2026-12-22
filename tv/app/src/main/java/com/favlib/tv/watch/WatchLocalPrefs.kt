@@ -49,6 +49,8 @@ object WatchLocalPrefs {
         _askSource.value = p.getBoolean(K_ASK, false)
         _noticeHidden.value = p.getBoolean(K_NOTICE, false)
         _views.value = Browse.decodeViews(p.getString(K_VIEWS, null))
+        _siteKind.value = p.getString("site_kind", null)?.takeIf { it != "saved" } ?: "full"
+        _siteHd.value = p.getBoolean("site_hd", true)
     }
 
     fun setAskSource(on: Boolean) {
@@ -60,6 +62,17 @@ object WatchLocalPrefs {
         _views.value = v
         sp?.edit()?.putString(K_VIEWS, Browse.encodeViews(v))?.apply()
     }
+
+    private val _siteKind = MutableStateFlow("full")
+    private val _siteHd = MutableStateFlow(true)
+
+    /** «من المواقع»: which videos show: "full", "clips", "maybe" (not proven), "saved". */
+    val siteKind: StateFlow<String> = _siteKind.asStateFlow()
+
+    /** «جودة عالية»: results known to be under 720 are left out. */
+    val siteHd: StateFlow<Boolean> = _siteHd.asStateFlow()
+    fun setSiteKind(k: String) { _siteKind.value = k; sp?.edit()?.putString("site_kind", k)?.apply() }
+    fun setSiteHd(on: Boolean) { _siteHd.value = on; sp?.edit()?.putBoolean("site_hd", on)?.apply() }
 
     /** Last browser tab (the screen opens where you left it). */
     var lastTab: String

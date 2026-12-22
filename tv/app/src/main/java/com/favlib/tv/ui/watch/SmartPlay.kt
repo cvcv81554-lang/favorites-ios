@@ -17,7 +17,9 @@ import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.RemoveDone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -137,7 +139,9 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
                 val partial = java.util.concurrent.atomic.AtomicReference<List<com.favlib.tv.sites.SiteHit>>(emptyList())
                 val hits = quietly { withTimeoutOrNull(22_000) { Sites.searchAll(q, onPartial = { partial.set(it) }) } } ?: partial.get()
                 com.favlib.tv.sites.SitePlay.offer(q, hits)
-                val best = hits.firstOrNull()
+                // among results that fit equally well: the whole one with the better picture
+                val top = hits.firstOrNull()?.score ?: 0.0
+                val best = hits.filter { it.score >= top - 0.06 }.maxByOrNull { com.favlib.tv.ui.sites.SiteFeed.grade(it) }
                 if (best != null && Browse.pick(false, best.score) == Browse.Pick.SITE) nav.web(best.page, best.title)
                 else { toast("ما لقيت رابط أكيد — اختر من المواقع"); nav.sites(q) }
             } finally {
@@ -182,13 +186,19 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         }
     }
 
+    fun openWork(key: String) = nav.work(key)
+
     fun toggleQueue(e: BrowseEntry) {
         val wk = e.workKey
         val item = e.itemKey?.let { WatchCache.get(it) }
         when {
             item != null -> Graph.watch.toggleQueue(item)
             wk != null -> Graph.library.setWorkQueued(wk, !e.queued)
-            else -> toast("نتايج المواقع ما تنضاف للقائمة")
+            e.siteHit != null -> {
+                com.favlib.tv.sites.SiteMarks.toggleSaved(e.siteHit, e.performerIds)
+                toast(if (com.favlib.tv.sites.SiteMarks.isSaved(e.siteHit.page)) "انحفظ في «المحفوظة» و«للمشاهدة»" else "شلته من المحفوظة")
+            }
+            else -> Unit
         }
     }
 
@@ -198,7 +208,11 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         when {
             wk != null -> Graph.library.setWorkSeen(wk, !e.seen)
             item != null -> Graph.watch.markDone(item, !e.seen)
-            else -> toast("نتايج المواقع ما تتعلّم")
+            e.siteHit != null -> {
+                com.favlib.tv.sites.SiteMarks.setSeen(e.siteHit, !e.seen)
+                e.link?.let { if (e.full) Graph.library.setWorkSeen(it, !e.seen) }   // the whole library work, not a clip of it
+            }
+            else -> Unit
         }
     }
 }
@@ -258,13 +272,20 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
                 sub = if (options.size > 1) options.joinToString(" · ") { it.site.name } else if (e.page != null) "افتح الصفحة" else com.favlib.tv.ui.sites.enabledSitesLine())
             // … then the list actions
             MenuDivider()
-            if (e.page == null) {
+            if (e.page == null || e.siteHit != null) {
                 FavButton(if (queued) "شيله من «للمشاهدة»" else "أضفه لـ«للمشاهدة»", { close(); sp.toggleQueue(e) }, w,
                     icon = if (queued) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd, dense = true)
                 FavButton(if (e.seen) "ما شفته" else "علّمه شفته", { close(); sp.toggleSeen(e) }, w,
                     icon = if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, dense = true)
             }
-            FavButton("صفحة العمل", { close(); sp.openPage(e, null) }, w, icon = Icons.Filled.Info, dense = true)
+            e.siteHit?.let { h ->
+                FavButton("أخفه", { close(); com.favlib.tv.sites.SiteMarks.hide(h) }, w, icon = Icons.Filled.VisibilityOff, dense = true)
+                e.performerIds.firstOrNull()?.let { pid ->
+                    val who = remember(pid) { runCatching { Graph.library.performer(pid)?.name }.getOrNull().orEmpty() }
+                    FavButton("مو $who", { close(); com.favlib.tv.sites.SiteMarks.notHer(h, pid) }, w, icon = Icons.Filled.PersonOff, dense = true)
+                }
+            }
+            if (e.page == null || e.link != null) FavButton("صفحة العمل", { close(); e.link?.let { sp.openWork(it) } ?: sp.openPage(e, null) }, w, icon = Icons.Filled.Info, dense = true)
         }
     }
     LaunchedEffect(Unit) { delay(60); first.tryFocus() }

@@ -105,6 +105,7 @@ import com.favlib.tv.data.WatchProgress
 import com.favlib.tv.data.Work
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.sites.Sites
+import com.favlib.tv.sites.HitRules
 import com.favlib.tv.sites.SourceChoice
 import kotlinx.coroutines.cancelChildren
 import com.favlib.tv.ui.AppNav
@@ -184,6 +185,10 @@ fun WatchBrowseScreen(nav: AppNav) {
     val ready by Prefetch.readyKeys.collectAsState()
     val views by WatchLocalPrefs.views.collectAsState()
     val askEvery by WatchLocalPrefs.askSource.collectAsState()
+    val marks by com.favlib.tv.sites.SiteMarks.state.collectAsState()
+    val news by com.favlib.tv.sites.SiteNews.state.collectAsState()
+    val siteKind by WatchLocalPrefs.siteKind.collectAsState()
+    val siteHd by WatchLocalPrefs.siteHd.collectAsState()
     val enabledCount = addons.count { it.on }
     val hasAddons = enabledCount > 0
     val today = remember { LocalDate.now() }
@@ -251,7 +256,7 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
     // site results depend on the names / aliases / ages only: a sync that changes a rating keeps them (and the grid)
     val namesKey = remember(lib.performers) { com.favlib.tv.ui.sites.siteNamesKey(lib.performers) }
-    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick, enabled, full, sourceOrder, namesKey) {
+    LaunchedEffect(wantedIds, tab, hasAddons, byId, refreshTick, enabled, full, sourceOrder, namesKey, BrowseFetch.reload) {
         BrowseFetch.configure(enabled, namesKey, full, sourceOrder)
         val ids = wantedIds ?: run { BrowseFetch.leave(); return@LaunchedEffect }
         BrowseFetch.want(ids.mapNotNull { byId[it] }, sitesTab = tab == BrowseTab.Sites, addons = tab == BrowseTab.Performers && hasAddons)
@@ -261,8 +266,8 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     // the tab's entries (off the main thread). Bursts of changes (feed pages, prefetch flags, site results) are
     // coalesced: a restarted produceState cancels the wait, so only the last of them is computed.
-    val data by produceState<BrowseData?>(null, lib, history, queue, feed, ready, today) {
-        value = withContext(Dispatchers.Default) { BrowseData(lib, history, queue.items, feed, ready, today) }
+    val data by produceState<BrowseData?>(null, lib, history, queue, feed, ready, today, marks) {
+        value = withContext(Dispatchers.Default) { BrowseData(lib, history, queue.items, feed, ready, today, marks) }
     }
     val base by produceState(initialValue = TabEntries(null, emptyList()), tab, data, plan, fetchRev, f.performers, favIds) {
         val source = data?.takeIf { it.lib === lib } ?: return@produceState
@@ -275,13 +280,24 @@ fun WatchBrowseScreen(nav: AppNav) {
         value = TabEntries(tab, l)
     }
     // «لك» opens with the shelves (tonight, forgotten, again); any filter shows the plain grid
-    val allShelves by produceState(initialValue = BrowseFetch.shelves, data, plan) {
+    val allShelves by produceState(initialValue = BrowseFetch.shelves, data, plan, news) {
         val source = data?.takeIf { it.lib === lib } ?: return@produceState
         if (plan.isEmpty()) return@produceState
-        value = withContext(Dispatchers.Default) { source.shelves(plan) }
+        value = withContext(Dispatchers.Default) { source.shelves(plan) + listOfNotNull(source.news(news.items)) }
         BrowseFetch.shelves = value
     }
-    val shelves = if (tab == BrowseTab.ForYou && f == Browse.defaultFilter(tab)) allShelves else emptyList()
+    val plain = f == Browse.defaultFilter(tab)
+    val shelves = when {
+        plain && tab == BrowseTab.ForYou -> allShelves
+        plain && tab == BrowseTab.Sites && siteKind == "full" -> allShelves.filter { it.id == "sitenews" }
+        else -> emptyList()
+    }
+    // the daily look at his favourites, only while nothing else asks the sites
+    LaunchedEffect(tab, favIds, namesKey) {
+        if (tab == BrowseTab.Sites || tab == BrowseTab.Performers) return@LaunchedEffect
+        delay(12_000)
+        com.favlib.tv.sites.SiteNews.run(favIds.mapNotNull { byId[it] })
+    }
     // Back from a work page / the player: the last list of this tab + filters is on screen from the first frame,
     // so the grid keeps its scroll position and focus lands on the card you left
     val shownKey = tab.id + "|" + f + "|" + enabled + "|" + full + "|" + sourceOrder
@@ -307,9 +323,19 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     // focus: back on the card you left, else the current tab
     val mem = rememberFocusMemory()
-    val shown = remember(rawShown, enabled, full) {
+    // «من المواقع»: what each choice would show, so an empty one can point to the others
+    val kinds = remember(rawShown, tab, siteHd, marks) {
+        if (tab != BrowseTab.Sites) emptyMap() else {
+            val good = rawShown.filter { !siteHd || it.quality == 0 || it.quality >= 720 }
+            mapOf("full" to good.filter { it.sure && it.full }, "clips" to good.filter { it.sure && !it.full && it.durSec > 0 },
+                "all" to good.filter { it.sure }, "maybe" to good.filter { !it.sure }, "saved" to emptyList())
+        }
+    }
+    val savedHits by produceState(emptyList<BrowseEntry>(), data) { value = withContext(Dispatchers.Default) { data?.saved().orEmpty() } }
+    val shown = remember(rawShown, enabled, full, kinds, siteKind, savedHits) {
         val allowed = Sites.all.filter { it.id in enabled }.map { it.name }.toSet()
-        rawShown.filter { it.siteName.isBlank() || (it.siteName in allowed && (!full || it.durSec >= 600)) }
+        val list = if (tab != BrowseTab.Sites) rawShown else if (siteKind == "saved") savedHits else kinds[siteKind].orEmpty()
+        list.filter { it.siteName.isBlank() || it.workKey != null || (it.siteName in allowed && (!full || it.durSec >= 600)) }
     }
     val tabFocus = remember { FocusRequester() }
     val setupFocus = remember { FocusRequester() }
@@ -399,6 +425,14 @@ fun WatchBrowseScreen(nav: AppNav) {
                         item(key = "manage") {
                             FavButton("إدارة المواقع (${enabled.size})", { manager = true }, Modifier.focusKey(mem, "manageSites"), icon = Icons.Filled.Language, dense = true)
                         }
+                        for ((id, label) in SITE_KINDS) item(key = "kind:$id") {
+                            val n = if (id == "saved") savedHits.size else kinds[id]?.size ?: 0
+                            FavChip(if (n > 0) "$label ($n)" else label, siteKind == id, { WatchLocalPrefs.setSiteKind(id) }, Modifier.focusKey(mem, "kind:$id"), dense = true)
+                        }
+                        item(key = "siteHd") { FavChip("جودة عالية", siteHd, { WatchLocalPrefs.setSiteHd(!siteHd) }, Modifier.focusKey(mem, "siteHd"), dense = true) }
+                        if (marks.hidden.isNotEmpty() || marks.notHer.isNotEmpty()) item(key = "unhide") {
+                            FavChip("رجّع المخفي (${marks.hidden.size + marks.notHer.size})", false, { com.favlib.tv.sites.SiteMarks.showHidden(); BrowseFetch.again() }, dense = true)
+                        }
                         item(key = "creator") { FavChip("منصات ممثلاتي", false, { creators = true }, dense = true) }
                         item(key = "fullOnly") {
                             FavChip("١٠ دقايق وفوق", full, { SourceChoice.save(sourceOrder, !full) }, dense = true)
@@ -434,6 +468,18 @@ fun WatchBrowseScreen(nav: AppNav) {
                 FavButton("المواقع مقفّلة — اختر مواقعك", { manager = true }, dense = true)
             }
             shown.isEmpty() && computing -> GridSkeleton(Modifier.fillMaxWidth().weight(1f).padding(gridPad))
+            shown.isEmpty() && tab == BrowseTab.Sites && f.activeCount == 0 && (siteKind == "saved" || rawShown.isNotEmpty()) ->
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    val saved = siteKind == "saved"
+                    EmptyState(
+                        if (saved) Icons.Filled.BookmarkAdd else Icons.Filled.Language,
+                        if (saved) "ما حفظت شي للحين" else if (BrowseFetch.siteBusy) "أتأكد من النتايج…" else "ما فيه شي هنا بهذا الاختيار",
+                        if (saved) "اضغط مطوّل على أي فيديو من المواقع واختر «للمشاهدة»." else "فيه ${rawShown.size} نتيجة ثانية: قصيرة أو جودتها أقل أو ما تأكدت إنها لها.",
+                        Modifier.focusKey(mem, "showAll"),
+                        actionLabel = if (saved) "الأعمال الكاملة" else "اعرض الكل",
+                        onAction = { tabFocus.tryFocus(); WatchLocalPrefs.setSiteKind(if (saved) "full" else if (kinds["all"].isNullOrEmpty() && !kinds["maybe"].isNullOrEmpty()) "maybe" else "all"); if (!saved && kinds["all"].isNullOrEmpty() && kinds["maybe"].isNullOrEmpty()) WatchLocalPrefs.setSiteHd(false) },
+                    )
+                }
             shown.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 val e = emptyInfo(tab, f, BrowseFetch.siteBusy)
                 if (f.activeCount > 0) {
@@ -460,8 +506,8 @@ fun WatchBrowseScreen(nav: AppNav) {
                 items(shown, key = { it.id }, contentType = { "card" }) { e ->
                     BrowseCard(
                         e,
-                        onClick = { sp.play(e) },
-                        onMenu = { sp.menu = e },
+                        onClick = { lineUp(e, shown); sp.play(e) },
+                        onMenu = { lineUp(e, shown); sp.menu = e },
                         busy = sp.busy == e.id,
                         modifier = Modifier.focusKey(mem, "e:" + e.id),
                     )
@@ -495,6 +541,15 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
 }
 
+private val SITE_KINDS = listOf("full" to "كاملة", "clips" to "مقاطع", "all" to "الكل", "maybe" to "غير مؤكدة", "saved" to "المحفوظة")
+
+/** «التالي» of a site video: the same performer's next one in the list it was started from. */
+private fun lineUp(e: BrowseEntry, list: List<BrowseEntry>) {
+    if (e.siteHit == null) return
+    val pid = e.performerIds.firstOrNull()
+    com.favlib.tv.sites.SitePlay.line(list.filter { it.siteHit != null && it.performerIds.firstOrNull() == pid }.mapNotNull { it.siteHit })
+}
+
 private class EmptyInfo(val icon: ImageVector, val title: String, val body: String)
 
 private fun emptyInfo(tab: BrowseTab, f: BrowseFilter, siteBusy: Boolean): EmptyInfo = when {
@@ -516,6 +571,7 @@ private class BrowseData(
     val feed: List<WatchItem>,
     val ready: Set<String>,
     val today: LocalDate,
+    val marks: com.favlib.tv.sites.SiteMarks.State,
 ) {
     private val minors = lib.performers.filter { isMinorBirth(it.birth, today) }.map { it.id }.toHashSet()
     private val works by lazy { lib.works.filter { w -> w.who.none { it in minors } } }
@@ -574,17 +630,54 @@ private class BrowseData(
     /** Every library performer in a site video (site cast list + title, whole names; one-word aliases only when forced). */
     private val siteMatcher by lazy { SiteMatcherMemo.of(lib.performers) }
 
+    private val primaryMatcher by lazy { SiteMatcherMemo.primary(lib.performers) }
+
     /**
-     * A site result found for [pid]: dropped when she isn't really in it (or a minor of the library is); otherwise it
-     * carries every library performer in it, [pid] first, so the card can name them all.
+     * A site result [com.favlib.tv.ui.sites.SiteFeed] found for [pid]: dropped when a minor of the library is in it, or he
+     * hid it. The card names the other library performers in it by their main names only (an alias can be another woman's).
+     * A whole library work carries that work's title, date, rating and poster.
      */
     private fun site(h: SiteHit, pid: String): BrowseEntry? {
-        val ids = siteMatcher.matchSite(h.title, h.names)
-        if (pid !in ids || ids.any { it in minors }) return null
+        if (h.page in marks.hidden || "$pid|${h.page}" in marks.notHer) return null
+        if (siteMatcher.matchSite(h.title, h.names + h.weak).any { it in minors }) return null
+        val w = h.work?.let { worksByKey[it] }
+        val whole = HitRules.full(h.durSec, (w?.minutes ?: 0) * 60)
+        val link = w?.takeIf { whole }
         return BrowseEntry(
-            id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = listOf(pid) + ids.filter { it != pid },
-            sources = setOf(BrowseSrc.SITE), quality = SourceChoice.pixels(h.title), match = h.score.coerceIn(0.0, 1.0), poster = h.thumb, page = h.page, siteName = h.site.name, siteHit = h,
+            id = "site:" + h.page, title = link?.t ?: h.title, date = link?.date.orEmpty(), durSec = h.durSec,
+            performerIds = (listOf(pid) + (link?.who.orEmpty()) + primaryMatcher.matchSite(h.title, h.names)).distinct(),
+            studio = link?.s.orEmpty(), tags = link?.tg.orEmpty(), rating = (link?.r ?: 0).toDouble(),
+            seen = h.page in marks.seen || (link != null && (link.seen || link.key in doneKeys)), queued = h.page in savedPages,
+            sources = setOf(BrowseSrc.SITE), quality = SourceChoice.quality(h), match = com.favlib.tv.ui.sites.SiteFeed.grade(h) / 200.0,
+            poster = link?.p.orEmpty().ifEmpty { h.thumb }, page = h.page, siteName = h.site.name, siteHit = h,
+            link = w?.key, sure = h.sure, full = whole,
         )
+    }
+
+    private val savedPages by lazy { marks.saved.map { it.page }.toHashSet() }
+
+    /** A video he kept or the daily row found: under the first of its performers still in the library. */
+    private fun kept(k: com.favlib.tv.sites.KeptHit): BrowseEntry? {
+        val pid = k.who.firstOrNull { id -> id !in minors && lib.performers.any { it.id == id } } ?: return null
+        return k.hit()?.takeIf { it.site.id in Sites.enabled.value }?.let { site(it, pid) }
+    }
+    fun saved(): List<BrowseEntry> = marks.saved.mapNotNull { kept(it) }
+
+    fun news(l: List<com.favlib.tv.sites.SiteNews.Item>): Shelf? {
+        val e = l.mapNotNull { i -> kept(i.hit)?.takeIf { !it.seen }?.copy(why = if (i.fresh) "جديد" else "") }
+        val fresh = l.any { it.fresh }
+        return if (e.isEmpty()) null else Shelf("sitenews", if (fresh) "جديد مفضلاتك في المواقع" else "لمفضلاتك من المواقع",
+            if (fresh) "يتحدث كل يوم" else "أول ما ينزل شي جديد لهن يطلع هنا", e.take(30))
+    }
+
+    /** One card per work: a site copy of a library work goes onto that work's card (it plays from there when nothing is on Real-Debrid). */
+    private fun onto(works: List<BrowseEntry>, sites: List<BrowseEntry>): List<List<BrowseEntry>> {
+        val have = works.mapNotNull { it.workKey }.toHashSet()
+        val copies = sites.filter { it.full && it.sure && it.link in have }.groupBy { it.link }
+        return listOf(works.map { w ->
+            val c = copies[w.workKey]?.maxByOrNull { it.match } ?: return@map w
+            w.copy(page = c.page, siteName = c.siteName, siteHit = c.siteHit, quality = maxOf(w.quality, c.quality), sources = w.sources + BrowseSrc.SITE, durSec = if (w.durSec > 0) w.durSec else c.durSec)
+        }, sites.filter { it.sure && !(it.full && it.link in have) })
     }
 
     private fun ranked(l: List<BrowseEntry>): List<BrowseEntry> = l.mapIndexed { i, e -> e.copy(match = maxOf(e.match, 1.0 - i.toDouble() / maxOf(1, l.size))) }
@@ -625,12 +718,11 @@ private class BrowseData(
             BrowseTab.Continue -> ranked(continueList(history).map { item(it.item) }.filter { it.performerIds.none { p -> p in minors } })
             BrowseTab.Performers -> {
                 val ids = picked.ifEmpty { favIds }.toHashSet()
-                Browse.merge(listOf(
+                Browse.merge(onto(Browse.merge(listOf(
                     works.filter { w -> released(w) && w.who.any { it in ids } }.map { work(it) },
                     feed.filter { x -> okItem(x) && x.performerIds.any { it in ids } }.map { item(it) },
                     picked.flatMap { perfAddon[it].orEmpty() }.filter { okItem(it) }.map { item(it) },
-                    picked.flatMap { pid -> perfSites[pid].orEmpty().mapNotNull { site(it, pid) } },
-                ))
+                )), picked.flatMap { pid -> perfSites[pid].orEmpty().mapNotNull { site(it, pid) } }))
             }
             BrowseTab.Studios -> Browse.merge(listOf(
                 works.filter { released(it) && it.s.isNotBlank() }.map { work(it) },
@@ -647,6 +739,7 @@ private class BrowseData(
             BrowseTab.Watchlist -> Browse.merge(listOf(
                 queue.filter { okItem(it) }.map { item(it) },
                 works.filter { it.q && !it.seen }.map { work(it) },
+                saved().filter { !it.seen },
             ))
         }
         return out
@@ -677,7 +770,7 @@ private fun rememberTabPicker(tab: BrowseTab, f: BrowseFilter, adults: List<Perf
         value = if (tab != BrowseTab.Sites) emptyList() else withContext(Dispatchers.Default) {
             f.performers.take(6).mapNotNull { id ->
                 val p = byId[id] ?: return@mapNotNull null
-                p to com.favlib.tv.ui.sites.safeSiteNames(p.name, p.aliases, library.performers)
+                p to com.favlib.tv.sites.AliasGuard.names(p)
             }
         }
     }
@@ -715,9 +808,6 @@ private fun LazyListScope.tabPicker(
                             Column(Modifier.background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp)) {
                                 Text(p.name, style = FavType.section, color = Fav.text)
                                 Text("أدوّر بهالأسماء وأجمع النتايج بدون تكرار", color = Fav.muted)
-                                if (names.size > com.favlib.tv.ui.sites.SiteFeed.WIDE_NAMES) Text(
-                                    "أدوّر بأول ${com.favlib.tv.ui.sites.SiteFeed.WIDE_NAMES} أسماء، والباقي ينحسب لها لو طلع في النتايج",
-                                    color = Fav.muted)
                                 val back = remember { FocusRequester() }
                                 LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -780,7 +870,7 @@ private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.F
             ) {
                 items(s.entries, key = { it.id }) { e ->
                     BrowseCard(
-                        e, onClick = { sp.play(e) }, onMenu = { sp.menu = e }, busy = sp.busy == e.id,
+                        e, onClick = { lineUp(e, s.entries); sp.play(e) }, onMenu = { lineUp(e, s.entries); sp.menu = e }, busy = sp.busy == e.id,
                         modifier = Modifier.focusKey(mem, "s:" + s.id + ":" + e.id), width = cell, showWhy = true,
                     )
                 }
@@ -1035,6 +1125,11 @@ private class HeldKeyThrottle(private val minMs: Long = 90L) {
  */
 private object SiteMatcherMemo {
     @Volatile private var last: Pair<List<Performer>, com.favlib.tv.watch.PerformerMatcher>? = null
+    @Volatile private var main: Pair<List<Performer>, com.favlib.tv.watch.PerformerMatcher>? = null
+    fun primary(ps: List<Performer>): com.favlib.tv.watch.PerformerMatcher {
+        main?.let { if (it.first === ps) return it.second }
+        return com.favlib.tv.watch.PerformerMatcher(ps.map { it.copy(aliases = "") }, strictAliases = true).also { main = ps to it }
+    }
     fun of(ps: List<Performer>): com.favlib.tv.watch.PerformerMatcher {
         last?.let { if (it.first === ps) return it.second }
         return com.favlib.tv.watch.PerformerMatcher(ps, strictAliases = true).also { last = ps to it }
@@ -1141,7 +1236,7 @@ private object BrowseFetch {
                         var last: List<SiteHit>? = null
                         var pushed = 0L
                         try {
-                            com.favlib.tv.ui.sites.SiteFeed.stream(p.name, wide = sitesTab, limit = if (sitesTab) Int.MAX_VALUE else 20, aliases = p.aliases)
+                            com.favlib.tv.ui.sites.SiteFeed.stream(p.name, wide = sitesTab, limit = if (sitesTab) Int.MAX_VALUE else 60, aliases = p.aliases, first = sitesTab)
                                 .collect { l ->
                                     last = l
                                     val now = SystemClock.elapsedRealtime()
@@ -1202,6 +1297,11 @@ private object BrowseFetch {
 
     /** Release site workers when the screen is gone. */
     fun leave() { wanted = emptySet(); stopSites() }
+
+    /** Hidden results were brought back: the lists are put together again (from the cache). */
+    fun again() { sites.clear(); light.clear(); wide.clear(); deep.clear(); shownList = emptyList(); rev++; reload++ }
+    var reload by mutableIntStateOf(0)
+        private set
 
     /** «حدّث»: add-on results are fetched again on the next visit of a tab that needs them. */
     fun refreshAddons() { addon.clear(); rev++ }

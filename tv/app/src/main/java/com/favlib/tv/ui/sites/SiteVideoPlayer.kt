@@ -82,6 +82,9 @@ internal fun SiteVideoPlayer(
     onFail: (String) -> Unit,
     onStarted: (Int) -> Unit,
     onPosition: (t: Double, dur: Double) -> Unit,
+    /** Another copy can still be tried: a video cut much shorter than listed is given up for it. */
+    strict: Boolean = false,
+    onEnded: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val player = remember(media.url) { buildPlayer(ctx, media) }
@@ -103,6 +106,7 @@ internal fun SiteVideoPlayer(
     DisposableEffect(player) {
         var started = false
         var counted = false
+        var stalls = 0
         val l = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 val status = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
@@ -110,6 +114,12 @@ internal fun SiteVideoPlayer(
             }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
+                // starts at the best picture; a connection that can't keep up (two stops) goes back to adapting
+                if (buffering && counted) {
+                    stalls++
+                    if (stalls == 2) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setForceHighestSupportedBitrate(false).build()
+                }
+                if (state == Player.STATE_ENDED && started && !failed) onEnded()
                 if (state == Player.STATE_READY && !started) {
                     started = true
                     ready = true
@@ -119,6 +129,7 @@ internal fun SiteVideoPlayer(
                     if (media.web && d != C.TIME_UNSET && d in 1L..45_000L && expected !in 1..45) {
                         fail("preview"); return
                     }
+                    if (strict && d != C.TIME_UNSET && d > 0 && expected >= 300 && d < expected * 500L) { fail("short"); return }
                     val at = Sites.position(page)
                     if (at > 30 && (d == C.TIME_UNSET || at * 1000 < d - 60_000)) player.seekTo((at * 1000).toLong())
                 }
@@ -127,6 +138,8 @@ internal fun SiteVideoPlayer(
                 paused = !isPlaying && !player.playWhenReady
                 if (isPlaying && ready && !failed && !counted) {
                     counted = true
+                    val d = player.duration
+                    com.favlib.tv.sites.SiteFacts.played(page, player.videoSize.height, if (d > 0) (d / 1000).toInt() else 0)
                     onStarted(player.videoSize.height)
                 }
             }
@@ -225,7 +238,7 @@ internal fun SiteVideoPlayer(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.PlayCircle, null, tint = Fav.gold, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
-                        val q = media.label
+                        val q = player.videoSize.height.let { if (it > 0) "${it}p" else media.label }
                         Text(siteHost(page) + " · مشغّل التطبيق" + (if (q.isNotEmpty()) " · $q" else ""),
                             style = MaterialTheme.typography.labelLarge, color = Fav.gold)
                     }
@@ -274,7 +287,7 @@ private fun buildPlayer(ctx: Context, media: SiteMedia): ExoPlayer {
     else if (path.endsWith(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD)
     runCatching { HeroPlayback.releaseAll() }   // 2 GB TV: free the home preview decoder first
     return ExoPlayer.Builder(ctx, renderers).setLoadControl(load).build().also {
-        it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setMaxVideoSize(1920, 1080).build()
+        it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setMaxVideoSize(1920, 1080).setForceHighestSupportedBitrate(true).build()
         it.setMediaSource(DefaultMediaSourceFactory(ds).createMediaSource(item.build()))
     }
 }

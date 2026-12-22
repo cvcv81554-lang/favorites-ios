@@ -135,6 +135,10 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     var note by remember(page) { mutableStateOf("") }
     LaunchedEffect(note) { if (note.isNotEmpty()) { delay(6_000); note = "" } }
     val cur = tries[idx.coerceIn(0, tries.size - 1)]
+    // a poor copy found first is kept while a better one is looked for (once)
+    var poor by remember(page) { mutableStateOf<Pair<Int, List<SiteMedia>>?>(null) }
+    val nextUp = remember(page) { SitePlay.next(page) }
+    var ended by remember(page) { mutableStateOf(false) }
     var lastHist by remember(page) { mutableLongStateOf(0L) }
     var attemptStart by remember(cur.first, idx) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     var recorded by remember(cur.first, idx) { mutableStateOf(false) }
@@ -186,14 +190,29 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             Log.i("FavSites", "try next n=${idx + 1} host=${siteHost(tries[idx].first)} after=$f")
             note = Capture.message(f, AppVpn.state.value == AppVpn.State.On) + " — أجرّب نتيجة ثانية (${idx + 1} من ${tries.size})"
             skipQuick = false; queue = emptyList(); round++; mode = SiteMode.Resolving
-        } else { fail = f; mode = SiteMode.Failed }
+        } else poor?.let { (i, l) -> poor = null; idx = i; queue = l; fromQuick = true; note = ""; mode = SiteMode.Native }
+            ?: run { fail = f; mode = SiteMode.Failed }
+    }
+
+    /** A link was found: played, unless it is poor and another copy is left to look at. */
+    fun found(list: List<SiteMedia>, quick: Boolean) {
+        val q = list.firstOrNull()?.quality ?: 0
+        val kept = poor
+        when {
+            kept == null && q in 1..719 && idx + 1 < tries.size -> {
+                poor = idx to list
+                idx++; note = "لقيته بجودة ${q}p — أدوّر على أحسن"; skipQuick = false; round++; mode = SiteMode.Resolving
+            }
+            kept != null && q in 1..(kept.second.firstOrNull()?.quality ?: 0) -> { poor = null; idx = kept.first; queue = kept.second; fromQuick = true; note = ""; mode = SiteMode.Native }
+            else -> { poor = null; queue = list; fromQuick = quick; mode = SiteMode.Native }
+        }
     }
 
     when (mode) {
         SiteMode.Resolving -> key(cur.first, round) {
             CaptureStage(cur.first, cur.second, step = if (tries.size > 1) "نتيجة ${idx + 1} من ${tries.size}" else "", note = note,
                 quick = !skipQuick,
-                onDone = { list, quick -> queue = list; fromQuick = quick; mode = SiteMode.Native },
+                onDone = { list, quick -> found(list, quick) },
                 onFail = { f -> next(f) },
                 onOpenPage = { note = ""; mode = SiteMode.Web },
                 onCancel = { nav.back() })
@@ -215,8 +234,11 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                                 else -> next(CaptureFail.PLAYER)
                             }
                         },
-                        onPosition = { t, d -> savePos(t, d) })
+                        onPosition = { t, d -> savePos(t, d); if (d > 60 && t > d * 0.85) com.favlib.tv.sites.SiteMarks.seen(page) },
+                        strict = idx + 1 < tries.size,
+                        onEnded = { com.favlib.tv.sites.SiteMarks.seen(page); if (nextUp != null && autonext()) ended = true })
                 }
+                if (ended && nextUp != null) NextUp(nextUp, { nav.webNext(nextUp.page, nextUp.title) }, { ended = false; nav.back() })
                 if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
             } else LaunchedEffect(Unit) { next(CaptureFail.NO_VIDEO) }
         }
@@ -243,6 +265,28 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                 Capture.lastDiag = "host=${siteHost(cur.first)} · webview=skipped · ${com.favlib.tv.diag.DiagMonitor.memShort()}"
                 logFail(CaptureFail.MEMORY); fail = CaptureFail.MEMORY; mode = SiteMode.Failed
             } else WebPage(nav, cur.first, cur.second, "") { m -> queue = listOf(m); fromQuick = false; note = ""; mode = SiteMode.Native }
+        }
+    }
+}
+
+private fun autonext(): Boolean = runCatching { com.favlib.tv.data.Graph.watch.prefs.value.autonext }.getOrDefault(true)
+
+/** The video ended: the next one of the same list after ten seconds, or now, or not at all. */
+@Composable
+private fun NextUp(h: com.favlib.tv.sites.SiteHit, go: () -> Unit, stop: () -> Unit) {
+    var left by remember(h.page) { mutableIntStateOf(10) }
+    val focus = remember { FocusRequester() }
+    BackHandler { stop() }
+    LaunchedEffect(h.page) { delay(80); focus.tryFocus(); while (left > 0) { delay(1_000); left-- }; go() }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 620.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("التالي بعد $left ثواني", style = MaterialTheme.typography.titleMedium, color = Fav.muted)
+            Text(h.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(h.site.name, style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FavButton("شغّله الحين", go, Modifier.focusRequester(focus), primary = true)
+                FavButton("وقّف", stop)
+            }
         }
     }
 }

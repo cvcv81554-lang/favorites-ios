@@ -49,10 +49,14 @@ data class UserSite(
     val at: Long = 0,
     /** Stopped by the app after repeated failures; tried again once a day. */
     val paused: Boolean = false,
+    /** Its performers' pages ({slug}), empty = none found. */
+    val performer: String = "",
+    /** Which version of the test it passed ([UserSites.TEST]): older ones are tested again by themselves. */
+    val v: Int = 0,
 ) {
     val id: String get() = "u." + host
     fun def(): SiteDef? = if (!test.searchable || paused || search.isEmpty() || link.isEmpty()) null else SiteDef(
-        id, name.ifEmpty { host }, SiteKind.HTML, search, link = link, base = base,
+        id, name.ifEmpty { host }, SiteKind.HTML, search, link = link, base = base, performer = performer,
         media = if (kvs) SiteMediaKind.KVS else SiteMediaKind.GENERIC, domains = domains,
     )
 }
@@ -117,11 +121,12 @@ object UserSites {
     private suspend fun run(host: String, ready: Boolean): UserSite? {
         busy.update { it + host }
         try {
-            val r = withTimeoutOrNull(90_000) { examine(host) } ?: UserSite(host, test = SiteTest.OFFLINE)
+            val r = (withTimeoutOrNull(100_000) { examine(host) } ?: UserSite(host, test = SiteTest.OFFLINE)).copy(v = TEST)
             val old = _sites.value.firstOrNull { it.host == host }
             if (old == null && !ready) return r   // deleted meanwhile
             // a site that worked before and does not answer now keeps what is known about it
-            val s = if (old != null && old.test.searchable && r.test in setOf(SiteTest.BLOCKED, SiteTest.OFFLINE)) old.copy(paused = true, at = System.currentTimeMillis())
+            val s = if (old != null && old.test.searchable && !r.test.searchable && r.test == SiteTest.PAGE) old.copy(v = TEST)
+                else if (old != null && old.test.searchable && r.test in setOf(SiteTest.BLOCKED, SiteTest.OFFLINE)) old.copy(paused = true, at = System.currentTimeMillis(), v = TEST)
                 else r.copy(ready = ready, at = System.currentTimeMillis())
             if (ready && old == null && !s.test.searchable) return s   // only the ready sites that work are kept
             put(s)
@@ -138,7 +143,7 @@ object UserSites {
     }
 
     /** Reads the site's home page, finds its search, tries it, then reads one video page. At most ~16 requests. */
-    private suspend fun examine(host: String): UserSite {
+    internal suspend fun examine(host: String, names: List<String> = names()): UserSite {
         val out = UserSite(host)
         if (SiteFinder.refused(host, "")) return out.copy(test = SiteTest.REFUSED)
         val home = try { page("https://$host/") } catch (e: SiteBlocked) { return out.copy(test = SiteTest.BLOCKED) } catch (e: java.io.IOException) {
@@ -160,7 +165,7 @@ object UserSites {
         var forms = (listOfNotNull(announced) + SiteFinder.forms(home.body, base) + SiteFinder.guesses(base)).distinct().take(9)
         var requests = 0
         var blocked = false
-        for (name in names()) {
+        for (name in names) {
             val words = Match.words(name)
             val alive = ArrayList<String>()
             for (form in forms) {
@@ -175,14 +180,24 @@ object UserSites {
                 val hits = Sites.parseHtml(def, res.body, "").filter { SiteFinder.relevant(it.title + " " + it.page.replace('/', ' '), words) && !Match.isExcluded(it.title) }
                 if (hits.size < 2) continue
                 val video = quiet { page(hits.first().page) } ?: return found
+                val stars = if (words.size < 2) "" else performer(def, name, res.body + "\n" + video.body, base) { h -> Sites.baseDomain(h) in domains }
                 val kvs = SiteFinder.isKvs(video.body)
                 val media = quiet { Extract.candidates(def.copy(media = if (kvs) SiteMediaKind.KVS else SiteMediaKind.GENERIC), video.url.ifEmpty { hits.first().page }, video.body) }
-                return found.copy(kvs = kvs, test = if (media != null && Extract.pick(media) != null) SiteTest.WORKS else SiteTest.SEARCH)
+                return found.copy(kvs = kvs, performer = stars, test = if (media != null && Extract.pick(media) != null) SiteTest.WORKS else SiteTest.SEARCH)
             }
             if (alive.isEmpty()) break
             forms = alive.take(4)
         }
         return if (blocked && requests > 0 && site.search.isEmpty()) site.copy(test = SiteTest.BLOCKED) else site
+    }
+
+    /** The site's performer pages: her link on the pages just read, else the usual addresses; kept only when the page is hers and lists videos. */
+    private suspend fun performer(def: SiteDef, name: String, html: String, base: String, own: (String) -> Boolean): String {
+        for (t in (listOfNotNull(SiteFinder.performerPath(html, name, base, own)) + SiteFinder.performerGuesses(base)).distinct()) {
+            val hits = quiet { Sites.performerPage(def.copy(performer = t), name) }.orEmpty()
+            if (hits.count { it.credited } >= 4) return t
+        }
+        return ""
     }
 
     private suspend fun page(url: String) = Sites.fetchRaw(url, maxBytes = 2L * 1024 * 1024).also { Sites.checkCode(it) }
@@ -243,9 +258,36 @@ object UserSites {
     fun tick() {
         val now = System.currentTimeMillis()
         for (s in _sites.value) if (s.paused && now - s.at > 24 * 3600_000L && s.host !in busy.value) test(s.host)
+        catchUp()
+    }
+
+    private var later: Job? = null
+
+    /**
+     * By itself, a few at each opening and never beside a video: the ready sites this TV has not tried yet, and the added
+     * ones that passed an older test (they get their performers' pages this way).
+     */
+    private fun catchUp() {
+        if (later?.isActive == true || job?.isActive == true) return
+        val p = prefs ?: return
+        val tried = p.getStringSet("readyTried", emptySet()).orEmpty()
+        val have = _sites.value.map { it.host }.toSet()
+        val fresh = READY.filter { it !in tried && it !in have && Sites.byHost(it) == null }
+        val old = _sites.value.filter { it.v < TEST && !it.paused }.map { it.host }
+        val todo = (fresh.map { it to true } + old.map { it to false }).take(10)
+        if (todo.isEmpty()) return
+        later = scope.launch {
+            delay(20_000)
+            for ((h, isNew) in todo) {
+                idle()
+                gate.withPermit { run(h, ready = isNew || _sites.value.firstOrNull { it.host == h }?.ready == true) } ?: continue
+                if (isNew) p.edit().putStringSet("readyTried", p.getStringSet("readyTried", emptySet()).orEmpty() + h).apply()
+            }
+        }
     }
 
     private const val MAX = 40
+    private const val TEST = 2
 
     /** Ready batch: known English-language video sites, not checked from here. Only those that pass the test on the owner's network are added. */
     internal val READY = listOf(

@@ -1,0 +1,218 @@
+package com.favlib.tv.sites
+
+import com.favlib.tv.data.Performer
+import com.favlib.tv.data.Work
+import com.favlib.tv.ui.minutes
+import com.favlib.tv.watch.PerformerMatcher
+import java.util.TreeMap
+import kotlin.math.abs
+
+/**
+ * What a site result really is: whose video, how good, how complete, and which results are the same video.
+ * Pure (HitRulesTest). The page of a video ([SiteFacts]) is read only where the result list leaves one of these open.
+ */
+object HitRules {
+    enum class Claim { YES, CHECK, NO }
+
+    /**
+     * Her names. [firm]: hers alone, enough on their own. [loose]: also used by other women (StashDB / the library) or a
+     * single word: searched like the others, but a result needs one of the firm names on the video's own page.
+     */
+    class Her(val firm: List<String>, val loose: List<String> = emptyList()) {
+        private fun matcher(l: List<String>) = PerformerMatcher(
+            listOf(Performer(id = ID, name = l.first(), aliases = l.drop(1).joinToString(",") { "=" + it.replace(',', ' ') })), strictAliases = true)
+        private val sure = matcher(firm)
+        private val any = if (loose.isEmpty()) sure else matcher(firm + loose)
+        fun firm(title: String, cast: List<String>) = ID in sure.matchSite(title, cast)
+        fun any(title: String, cast: List<String>) = ID in any.matchSite(title, cast)
+        val all: List<String> get() = firm + loose
+        private companion object { const val ID = "her" }
+    }
+
+    /** Her name used to sell someone else. */
+    private val BAIT = Regex("""(?i)\b(?:look[- ]?a?likes?|looks? (?:just )?like|resembl\w+|similar to|deep ?fakes?|face ?swap|ai[- ]generated|cosplay(?:ing)? as)\b""")
+
+    /**
+     * Is this result hers? Her firm name in the title or in the site's own cast list says yes. A tag, her page on the site
+     * (it also lists suggested videos) or a loose name only says maybe.
+     */
+    fun claim(her: Her, h: SiteHit): Claim = when {
+        BAIT.containsMatchIn(h.title) -> Claim.NO
+        her.firm(h.title, h.names) -> Claim.YES
+        h.credited || her.any(h.title, h.names + h.weak) -> Claim.CHECK
+        else -> Claim.NO
+    }
+
+    /** The same with the video's own page read: its cast decides; no cast on the page leaves it open. */
+    fun settle(her: Her, h: SiteHit, f: SiteFact): Claim = when {
+        f.cast.isEmpty() -> Claim.CHECK
+        her.firm("", f.cast) -> Claim.YES
+        her.any("", f.cast) -> Claim.CHECK
+        else -> Claim.NO
+    }
+
+    // ── read from the markup ────────────────────────────────────────────────────
+
+    private val Q_BADGE = Regex("""(?i)>\s*(?:full\s*)?(4k|2160p?|1440p?|1080p?|720p?|480p?|360p?|240p?|uhd|fhd|qhd|hd)(?:\s*(?:hd|60\s*fps|\+))?\s*<""")
+    private val Q_CLASS = Regex("""(?i)class=["'][^"']*\b(?:is-hd|hd-icon|icon-hd|video-hd|thumb-hd|ico-hd|flag-hd)\b""")
+    private val Q_4K = Regex("""(?i)class=["'][^"']*\b(?:is-4k|icon-4k|video-4k|ico-4k|flag-4k)\b""")
+
+    /** The quality badge on a result card, 0 = none. «HD» alone means 720 at least. */
+    fun cardQuality(card: String): Int {
+        val m = Q_BADGE.find(card)?.groupValues?.get(1)?.lowercase()?.removeSuffix("p")
+        return when (m) {
+            "4k", "2160", "uhd" -> 2160
+            "1440", "qhd" -> 1440
+            "1080", "fhd" -> 1080
+            "720", "hd" -> 720
+            "480" -> 480
+            "360" -> 360
+            "240" -> 240
+            else -> if (Q_4K.containsMatchIn(card)) 2160 else if (Q_CLASS.containsMatchIn(card)) 720 else 0
+        }
+    }
+
+    private val CAST_LINK = Regex("""(?is)<a\b[^>]{0,400}?href=["'][^"']*/(?:models?|pornstars?|porn-stars?|pornostars?|actress(?:es)?|stars?|performers?|cast|babes?|girls?)/([a-z0-9%._+-]{3,60})/?["'][^>]{0,400}>(.{0,300}?)</a>""")
+    private val LD_ACTOR = Regex("""(?s)"actors?"\s*:\s*(\[.{0,2000}?]|\{.{0,300}?\})""")
+    private val LD_NAME = Regex(""""name"\s*:\s*"([^"]{3,60})"""")
+    private val RELATED = Regex("""(?i)(?:id|class)=["'][^"']*(?:related|recommended|suggest|similar|more-videos|also-like)[^"']*["']|>\s*(?:related|recommended|similar) (?:videos|porn)|you may also like""")
+    private val TAG = Regex("(?s)<[^>]*>")
+    private val NOT_A_NAME = setOf("all", "top", "new", "popular", "top-rated", "most-viewed", "most-popular", "list", "a-z", "female", "male", "newest", "latest", "trending", "random")
+
+    /** The performers a video's page names: its structured data, else the model links around its title. Empty = not said. */
+    fun cast(html: String): List<String> {
+        LD_ACTOR.find(html)?.let { m ->
+            val l = LD_NAME.scan(m.groupValues[1]).map { Sites.unescape(Sites.jsonUnescape(it.groupValues[1])) }.toList().distinct()
+            if (l.isNotEmpty() && l.size <= 12) return l
+        }
+        val h1 = html.indexOf("<h1", ignoreCase = true).let { if (it < 0) 0 else it }
+        val end = RELATED.find(html, (h1 + 200).coerceAtMost(html.length))?.range?.first ?: html.length
+        val region = html.substring(h1, end.coerceAtMost(h1 + 60_000).coerceAtLeast(h1))
+        val out = LinkedHashSet<String>()
+        for (m in CAST_LINK.scan(region)) {
+            val slug = m.groupValues[1].lowercase()
+            if (slug in NOT_A_NAME || slug.all { it.isDigit() }) continue
+            val text = Sites.unescape(TAG.replace(m.groupValues[2], " ")).trim()
+            val name = text.takeIf { it.length in 3..40 && it.count { c -> c == ' ' } <= 4 && it.any { c -> c.isLetter() } && it.none { c -> c.isDigit() } }
+                ?: slug.replace(Regex("[-_+]|%20"), " ").replace(Regex("\\d+"), "").trim()
+            if (name.length >= 3) out += name
+        }
+        return if (out.size > 12) emptyList() else out.toList()   // a menu of models, not a cast
+    }
+
+    private val ISO = Regex("""(?i)"duration"\s*:\s*"P(?:\d+D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?"|(?:duration)["'][^>]{0,60}content=["']PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""")
+    private val META = Regex("""(?i)(?:video:duration|og:duration|og:video:duration)["'][^>]{0,40}content=["'](\d{2,5})""")
+
+    fun pageSeconds(html: String): Int {
+        META.find(html)?.let { return it.groupValues[1].toInt() }
+        val g = ISO.find(html)?.groupValues ?: return 0
+        val p = if (g.subList(1, 4).any { it.isNotEmpty() }) g.subList(1, 4) else g.subList(4, 7)
+        return (p[0].toIntOrNull() ?: 0) * 3600 + (p[1].toIntOrNull() ?: 0) * 60 + (p[2].toIntOrNull() ?: 0)
+    }
+
+    // ── complete or a clip ──────────────────────────────────────────────────────
+
+    const val FULL_SEC = 15 * 60
+
+    /** A whole work: three quarters of the library work it is, else 15 minutes and more. Unknown length = not known to be. */
+    fun full(sec: Int, workSec: Int): Boolean = when {
+        sec <= 0 -> false
+        workSec >= 300 -> sec >= workSec * 3 / 4
+        else -> sec >= FULL_SEC
+    }
+
+    // ── the same video twice ────────────────────────────────────────────────────
+
+    private val QUALITY = Regex("""(?i)\b(4k|2160p?|1440p?|1080p?|720p?|480p?|360p?|uhd|fhd|hd|60\s*fps)\b""")
+    private val NUMBER = Regex("""\d+""")
+    private val YEAR = Regex("""\b(?:19|20)\d{2}\b|\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b""")
+
+    internal class Key(val h: SiteHit, noise: Set<String>) {
+        private val bare = YEAR.replace(QUALITY.replace(h.title, " "), " ")
+        val words: Set<String> = Match.words(bare).filterTo(HashSet()) { it !in noise && !it.all { c -> c.isDigit() } }
+        val numbers: Set<String> = NUMBER.scan(bare).map { it.value.trimStart('0') }.toSet()
+    }
+
+    internal fun sameVideo(a: Key, b: Key): Boolean {
+        val x = a.h; val y = b.h
+        if (x.page == y.page) return true
+        val d = abs(x.durSec - y.durSec)
+        val long = maxOf(x.durSec, y.durSec)
+        if (x.durSec < 60 || y.durSec < 60) return false
+        if (x.work != null && x.work == y.work) return d <= long / 10
+        if (x.thumb.isNotEmpty() && x.thumb == y.thumb && d <= long / 20) return true
+        if (x.names.isNotEmpty() && y.names.isNotEmpty() && x.names.none { n -> y.names.any { it.equals(n, true) } }) return false
+        if (a.numbers != b.numbers) return false   // part 1 / part 2
+        val shared = a.words.count { it in b.words }
+        val least = minOf(a.words.size, b.words.size)
+        return when {
+            d <= 2 -> shared >= 1 || (least == 0 && long >= 900)
+            d <= maxOf(3, long / 100) -> shared >= 2 && shared * 2 >= least
+            d <= long / 16 -> shared >= 3 && shared * 10 >= least * 8
+            else -> false
+        }
+    }
+
+    /** Words most titles of the list have (her own name): they say nothing about which video it is. */
+    internal fun noise(hits: List<SiteHit>): Set<String> {
+        if (hits.size < 6) return emptySet()
+        val n = HashMap<String, Int>()
+        for (h in hits) for (w in Match.words(h.title).toSet()) n[w] = (n[w] ?: 0) + 1
+        return n.filterValues { it * 5 >= hits.size * 2 }.keys
+    }
+
+    /** The list as groups of the same video, in the order the first of each came. */
+    fun groups(hits: List<SiteHit>): List<List<SiteHit>> {
+        val noise = noise(hits)
+        val groups = ArrayList<MutableList<Key>>()
+        val byLength = TreeMap<Int, MutableList<MutableList<Key>>>()
+        val pages = HashSet<String>()
+        for (h in hits) {
+            if (!pages.add(h.page)) continue
+            val k = Key(h, noise)
+            val near = if (h.durSec < 60) null else byLength.subMap(h.durSec * 88 / 100, true, h.durSec * 114 / 100 + 3, true)
+                .values.asSequence().flatten().firstOrNull { g -> sameVideo(g.first(), k) }
+            if (near != null) near.add(k) else {
+                val g = arrayListOf(k)
+                groups.add(g)
+                if (h.durSec >= 60) byLength.getOrPut(h.durSec) { ArrayList() }.add(g)
+            }
+        }
+        return groups.map { g -> g.map { it.h } }
+    }
+
+    // ── which library work it is ────────────────────────────────────────────────
+
+    /** Her library works, looked up by the words of their titles. */
+    class Works(works: List<Work>, names: List<String>) {
+        private class W(val w: Work, val words: Set<String>, val sec: Int, val studio: String)
+        private val own = names.flatMap { Match.words(it) }.toSet()
+        private val byWord = HashMap<String, MutableList<W>>()
+        init {
+            for (w in works) {
+                val x = W(w, Match.words(Match.cleanTitle(w.t)).filterTo(HashSet()) { it !in own }, w.minutes * 60, Match.words(w.s).joinToString(""))
+                for (t in x.words) byWord.getOrPut(t) { ArrayList() }.add(x)
+            }
+        }
+
+        /**
+         * The work whose whole title is in the result's title, never one much shorter than the video. A title of one word
+         * needs its studio in the result too, one of two words the studio or the same length. Two that fit equally well = none.
+         */
+        fun find(h: SiteHit): Work? {
+            val have = Match.words(h.title).toHashSet()
+            val glued = Match.words(h.title).joinToString("")
+            var best: W? = null; var top = 0.0; var tie = false
+            for (x in have.asSequence().flatMap { byWord[it].orEmpty().asSequence() }.distinct()) {
+                if (!x.words.all { it in have }) continue
+                if (x.sec > 0 && h.durSec > x.sec * 5 / 4 + 120) continue
+                val studio = x.studio.length >= 4 && x.studio in glued
+                val length = x.sec > 0 && h.durSec > 0 && abs(x.sec - h.durSec) <= maxOf(75, x.sec / 25)
+                if (!studio && x.words.size < (if (length) 2 else 3)) continue
+                val s = x.words.size + (if (studio) 1.5 else 0.0) + if (length) 1.0 else 0.0
+                if (s > top) { best = x; top = s; tie = false } else if (s == top && x.w.key != best?.w?.key) tie = true
+            }
+            return if (tie) null else best?.w
+        }
+    }
+}

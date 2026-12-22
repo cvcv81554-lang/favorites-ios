@@ -91,6 +91,16 @@ data class SiteHit(
     val names: List<String> = emptyList(),
     val score: Double = 0.0,
     val others: List<SiteHit> = emptyList(),
+    /** Best height the site shows for it (card badge, its page, or what played), 0 = not known. */
+    val q: Int = 0,
+    /** Uploader's tags that look like names (Eporner keywords): often advertising other performers, never a cast. */
+    val weak: List<String> = emptyList(),
+    /** Found on the asked performer's page of the site (which also lists suggested videos). */
+    val credited: Boolean = false,
+    /** false = found for her, not proven to be hers ([HitRules]). */
+    val sure: Boolean = true,
+    /** Key of the library work it is, when recognised. */
+    val work: String? = null,
 )
 
 /** What we are looking for: built from a library work or a watch item. */
@@ -294,6 +304,8 @@ object Sites {
     /** Light set used for the watch-home performer rows (official APIs + the big sites), to keep the TV fast. */
     val homeSet = setOf("eporner", "pornhub", "redtube", "xvideos", "xnxx", "xhamster", "youporn")
 
+    fun byId(id: String): SiteDef? = all.firstOrNull { it.id == id }
+
     fun byHost(host: String): SiteDef? {
         val d = baseDomain(host)
         return all.firstOrNull { s -> s.domains.any { it == d } || baseDomain(s.base.substringAfter("://")) == d }
@@ -343,6 +355,10 @@ object Sites {
         if (prefs != null) return
         val p = ctx.applicationContext.getSharedPreferences("sites", Context.MODE_PRIVATE)
         cacheDir = java.io.File(ctx.applicationContext.cacheDir, "sitefeed")
+        SiteFacts.init(ctx.applicationContext.filesDir)
+        SiteMarks.init(ctx.applicationContext.filesDir)
+        SiteNews.init(ctx.applicationContext.filesDir)
+        AliasGuard.init(p)
         prefs = p
         UserSites.init(p)
         SourceChoice.init(p)
@@ -535,7 +551,7 @@ object Sites {
     // ── search ────────────────────────────────────────────────────────────────────
 
     /** Shared by every search in the app (rows, tabs, works), so a busy screen can't open dozens of requests. */
-    private val searchSlots = Semaphore(2)
+    private val searchSlots = Semaphore(3)
 
     /**
      * Searches every enabled site in parallel (2 at a time, 18 s per site): each tries the query [SiteQuery.variants]
@@ -605,6 +621,9 @@ object Sites {
         hits to state
     }
 
+    /** One video page through the same slots as the searches, with a timeout ([SiteFacts.read]). */
+    internal suspend fun readPage(h: SiteHit): SiteFact? = searchSlots.withPermit { withTimeoutOrNull(12_000) { SiteFacts.read(h) } }
+
     internal fun classify(e: Throwable): SiteState = when (e) {
         is SiteBlocked -> SiteState.BLOCKED
         is UnknownHostException, is ConnectException, is SSLException -> SiteState.OFFLINE
@@ -649,7 +668,7 @@ object Sites {
     }
 
     /**
-     * Her page on the site ("/pornstars/first-last"). Its videos are credited to her (her name added to [SiteHit.names])
+     * Her page on the site ("/pornstars/first-last"). Its videos are marked [SiteHit.credited]
      * only when the page really is hers ([isHerPage]); a missing page (404, redirect) is just "nothing here" and does not
      * count as the site failing. Blocks and network errors are thrown.
      */
@@ -660,7 +679,7 @@ object Sites {
         catch (e: SiteBlocked) { throw e }
         catch (e: IOException) { if (classify(e) == SiteState.OFFLINE || e is SocketTimeoutException) throw e else return emptyList() }
         val hits = parsePage(def, res.body, res.url)
-        return if (isHerPage(res.url, res.body, name)) hits.map { it.copy(names = (it.names + name).distinct()) } else hits
+        return if (isHerPage(res.url, res.body, name)) hits.map { it.copy(credited = true) } else hits
     }
 
     /**
@@ -863,9 +882,9 @@ object Sites {
             val page = o.str("embed").ifEmpty { if (id.isNotEmpty()) "https://www.eporner.com/embed/$id/" else o.str("url") }
             if (page.isEmpty()) return@mapNotNull null
             val thumb = o["default_thumb"].obj()?.str("src") ?: ""
-            // keywords carry the cast on Eporner ("Alina Vale, blonde, …"): kept as names for matching
+            // keywords carry the cast on Eporner ("Alina Vale, blonde, …") and often names of others too: only a hint
             val kw = o.str("keywords").split(',').map { it.trim() }.filter { it.contains(' ') && it.length in 5..40 }
-            SiteHit(def, unescape(o.str("title")), https(page), https(thumb), o.str("length_sec").toIntOrNull() ?: 0, kw.take(12))
+            SiteHit(def, unescape(o.str("title")), https(page), https(thumb), o.str("length_sec").toIntOrNull() ?: 0, weak = kw.take(20))
         }
     }
 
@@ -915,7 +934,8 @@ object Sites {
             val title = nearest(win, at, RE_XH_TITLE)?.let { jsonUnescape(it) } ?: slugTitle(url)
             val dur = nearest(win, at, RE_XH_DUR)?.toIntOrNull() ?: 0
             val thumb = nearest(win, at, RE_XH_THUMB) ?: ""
-            out += SiteHit(def, unescape(title), url, thumb, dur)
+            val q = if (RE_XH_UHD.containsMatchIn(win)) 2160 else if (RE_XH_HD.containsMatchIn(win)) 720 else 0
+            out += SiteHit(def, unescape(title), url, thumb, dur, q = q)
             if (out.size >= 40) break
         }
         return out
@@ -925,6 +945,8 @@ object Sites {
     private val RE_XH_TITLE = Regex(""""title"\s*:\s*"((?:[^"\\]|\\.){4,200})"""")
     private val RE_XH_DUR = Regex(""""duration"\s*:\s*(\d{1,5})""")
     private val RE_XH_THUMB = Regex(""""thumbURL"\s*:\s*"(https://[^"]+)"""")
+    private val RE_XH_UHD = Regex(""""isUHD"\s*:\s*true""")
+    private val RE_XH_HD = Regex(""""isHD"\s*:\s*true""")
     private val RE_TITLE_ATTR = Regex("""title="([^"]{6,250})"""")
     private val RE_ALT_ATTR = Regex("""alt="([^"]{6,250})"""")
     private val RE_THUMB = Regex("""(?:data-src|data-original|data-thumb_url|data-mediumthumb|data-poster|data-thumbnail|poster|src)="((?:https?:)?//[^"]+\.(?:jpe?g|webp|png)[^"]*)"""")
@@ -990,8 +1012,8 @@ object Sites {
                 ?: slugTitle(url)
             val thumbRx = RE_THUMB
             val thumb = thumbRx.find(block)?.groupValues?.get(1) ?: thumbRx.scan(before).lastOrNull()?.groupValues?.get(1) ?: ""
-            out += SiteHit(def, unescape(title), url, https(thumb), Match.durationIn(block))
-            if (out.size >= 40) break
+            out += SiteHit(def, unescape(title), url, https(thumb), Match.durationIn(block), q = HitRules.cardQuality(block))
+            if (out.size >= 80) break
         }
         return out
     }
@@ -1066,6 +1088,9 @@ object Match {
             if (total > 0) return total
         }
         Regex(""""(?:duration|length)"\s*:\s*"?(\d{2,5})"?""").find(block)?.let { return it.groupValues[1].toIntOrNull() ?: 0 }
+        Regex("""data-(?:duration|length|time)\s*=\s*["'](\d{1,2}:\d{2}(?::\d{2})?|\d{2,5})["']""").find(block)?.let { return clock(it.groupValues[1]) }
+        // «Full video 23:10», «23:10 HD»: any clock inside the card's text
+        Regex("""(?<![\d:])(\d{1,2}:[0-5]\d(?::[0-5]\d)?)(?![\d:])""").find(block.replace(Regex("<[^>]*>"), " "))?.let { return clock(it.groupValues[1]) }
         return 0
     }
 
@@ -1086,7 +1111,7 @@ object Match {
      */
     fun score(q: SiteQuery, h: SiteHit): Double {
         val hitTitle = words(h.title)
-        val hw = (hitTitle + words(h.names.joinToString(" "))).toSet()
+        val hw = (hitTitle + words((h.names + h.weak).joinToString(" "))).toSet()
         val names = q.performers.filter { it.isNotBlank() }
         val alsoAs = names.map { n -> q.credits.getOrNull(q.performers.indexOf(n)).orEmpty() }
         val nameWords = (names + alsoAs).flatMap { words(it) }.toSet()

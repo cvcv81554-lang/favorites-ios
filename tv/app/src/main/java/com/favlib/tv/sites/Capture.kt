@@ -455,6 +455,16 @@ object SitePlay {
         seen[choice.page] = choice.copy(others = group.filter { it.page != choice.page }.map { it.copy(others = emptyList()) })
     }
 
+    private var line: List<SiteHit> = emptyList()
+
+    /** The list a video was started from (one performer's results, a shelf): «التالي» comes from it. */
+    @Synchronized fun line(l: List<SiteHit>) { line = l.take(400) }
+    @Synchronized fun next(page: String): SiteHit? {
+        val i = line.indexOfFirst { h -> h.page == page || h.others.any { it.page == page } }
+        if (i < 0) return null
+        return line.drop(i + 1).firstOrNull { it.site.id in Sites.enabled.value && it.page !in SiteMarks.state.value.seen && it.page !in SiteMarks.state.value.hidden }?.also { seen[it.page] = it }
+    }
+
     /** The hit for [page] from the last result lists (for its thumbnail / title), or null. */
     @Synchronized fun hit(page: String): SiteHit? {
         seen[page]?.let { return it }

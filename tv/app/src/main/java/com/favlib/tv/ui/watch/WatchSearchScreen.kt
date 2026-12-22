@@ -504,7 +504,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                 val today = java.time.LocalDate.now()
                 val entries = withContext(Dispatchers.Default) {
                     val valid = got.filter {
-                        com.favlib.tv.watch.manualHitPerformers(it.title, it.names, library.performers, m, today) != null &&
+                        com.favlib.tv.watch.manualHitPerformers(it.title, it.names + it.weak, library.performers, m, today) != null &&
                             !com.favlib.tv.sites.Match.isExcluded(it.title)
                     }
                     com.favlib.tv.sites.SourceChoice.group(valid).also { com.favlib.tv.sites.SitePlay.note(it) }.asSequence()
@@ -514,7 +514,7 @@ private class ManualSiteSearch(private val scope: kotlinx.coroutines.CoroutineSc
                             val who = com.favlib.tv.watch.manualHitPerformers(h.title, h.names, library.performers, m, today) ?: return@mapNotNull null
                             com.favlib.tv.watch.BrowseEntry(
                                 id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
-                                sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), poster = h.thumb, page = h.page, siteName = h.site.name, siteHit = h, quality = com.favlib.tv.sites.SourceChoice.pixels(h.title),
+                                sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), poster = h.thumb, page = h.page, siteName = h.site.name, siteHit = h, quality = com.favlib.tv.sites.SourceChoice.quality(h),
                             )
                         }.toList()
                 }
@@ -640,20 +640,22 @@ private suspend fun searchSites(lib: com.favlib.tv.data.LibrarySnapshot, q: Stri
         hits.asSequence()
             .distinctBy { it.page }
             .mapNotNull { h ->
-                val ids = m.matchSite(h.title, h.names)
-                if (ids.any { it in blocked }) return@mapNotNull null
-                val who = ids.filter { id -> named.any { it.id == id } }
+                if (!h.sure || h.page in com.favlib.tv.sites.SiteMarks.state.value.hidden || m.matchSite(h.title, h.names + h.weak).any { it in blocked }) return@mapNotNull null
+                // her own search already proved every result; a page's cast list may name her differently than the title
+                val who = if (onlyName && person != null) listOf(person.id) else m.matchSite(h.title, h.names).filter { id -> named.any { it.id == id } }
                 if (who.isEmpty()) return@mapNotNull null
                 com.favlib.tv.watch.BrowseEntry(
                     id = "site:" + h.page, title = h.title, durSec = h.durSec, performerIds = who,
                     sources = setOf(com.favlib.tv.watch.BrowseSrc.SITE), match = h.score, poster = h.thumb, page = h.page,
-                    siteName = h.site.name, siteHit = h, quality = com.favlib.tv.sites.SourceChoice.pixels(h.title),
+                    siteName = h.site.name, siteHit = h, quality = com.favlib.tv.sites.SourceChoice.quality(h),
                 )
             }
             .take(120)
             .toList()
     }
     if (onlyName && person != null) {
+        com.favlib.tv.ui.sites.SiteFeed.stream(person.name, wide = true, limit = Int.MAX_VALUE, aliases = person.aliases, first = true)
+            .collect { publish(entries(it)) }
         com.favlib.tv.ui.sites.SiteFeed.stream(person.name, wide = true, limit = Int.MAX_VALUE, aliases = person.aliases)
             .collect { publish(entries(it)) }
     } else {

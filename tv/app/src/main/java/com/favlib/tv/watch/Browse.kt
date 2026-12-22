@@ -87,6 +87,10 @@ data class BrowseEntry(
     val siteName: String = "",
     // TV UI only. Never persisted or sent to the phone.
     val siteHit: com.favlib.tv.sites.SiteHit? = null,
+    /** Site video: the library work it is, if it is proven to be hers, and if it is the whole work. */
+    val link: String? = null,
+    val sure: Boolean = true,
+    val full: Boolean = true,
     /** «ليش طلع لي هذا؟» («لك» only): on the shelf cards and at the top of the card menu. */
     val why: String = "",
 )

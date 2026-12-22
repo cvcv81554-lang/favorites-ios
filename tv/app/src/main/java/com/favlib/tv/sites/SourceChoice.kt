@@ -3,8 +3,6 @@ package com.favlib.tv.sites
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.text.Normalizer
-import kotlin.math.abs
 
 /** Only totals and order are saved. No queries, titles, accounts or media URLs. */
 internal data class SiteStats(val starts: Int = 0, val failures: Int = 0, val ms: Long = 0L, val height: Int = 0) {
@@ -61,54 +59,52 @@ internal object SourceChoice {
 
     fun ordered(): List<SiteDef> {
         val rank = priority.value.withIndex().associate { it.value to it.index }
-        return Sites.all.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+        // the owner's own order first, then the sites that have worked best here (ties keep the built-in order)
+        return Sites.all.sortedWith(compareBy<SiteDef> { rank[it.id] ?: Int.MAX_VALUE }.thenByDescending { standing(history.value[it.id] ?: SiteStats()) })
     }
 
     private val preview = Regex("""(?i)\b(trailer|preview|sample|teaser|promo|excerpt|highlights?)\b""")
     private val quality = Regex("""(?i)\b(4k|2160p|1080p|720p|480p|360p|uhd|hd)\b""")
-    private val spaces = Regex("""[^\p{L}\p{N}]+""")
     fun longForm(h: SiteHit) = h.durSec >= 600 && !preview.containsMatchIn(h.title)
+    /** The best known height of a result. */
+    fun quality(h: SiteHit): Int = maxOf(h.q, pixels(h.title))
     fun pixels(title: String): Int = when (val q = quality.find(title)?.value?.lowercase()) {
         "4k","uhd" -> 2160
         "hd" -> 720
         else -> q?.removeSuffix("p")?.toIntOrNull() ?: 0
     }
-    // Keep scene numbers and sequels. An unverified duration or generic title cannot establish identity.
-    private fun titleKey(h: SiteHit): String {
-        if (h.durSec < 60) return h.page
-        val key = Normalizer.normalize(quality.replace(h.title.lowercase(), " "), Normalizer.Form.NFC)
-            .replace(spaces, " ").trim()
-        return if (key.length < 15 || key.count { it == ' ' } < 2) h.page else key
-    }
     fun merit(h: SiteHit, stat: SiteStats, preference: Int): Double {
-        val resolution = pixels(h.title).takeIf { it > 0 } ?: stat.height
+        val resolution = quality(h).takeIf { it > 0 } ?: stat.height
         val reliability = (stat.starts + 2.0) / (stat.attempts + 4.0)
         val speed = if (stat.starts == 0) 0.5 else 1.0 / (1.0 + stat.mean / 4000.0)
-        return 4 * reliability + 2 * speed + resolution.coerceAtMost(1080) / 540.0 +
+        return 4 * reliability + 2 * speed + resolution.coerceAtMost(1080) / 360.0 +
             h.score + if (preference < 0) 0.0 else 1.5 / (1 + preference)
     }
 
     fun group(hits: List<SiteHit>, fullOnly: Boolean = full.value, preferences: List<String> = priority.value,
               metrics: Map<String, SiteStats> = history.value): List<SiteHit> {
-        val seen = HashSet<String>()
-        val buckets = HashMap<String, MutableList<MutableList<SiteHit>>>()
-        val groups = ArrayList<MutableList<SiteHit>>()
-        for (h in hits) {
-            if (!seen.add(h.page) || (fullOnly && !longForm(h))) continue
-            val bucket = buckets.getOrPut(titleKey(h)) { ArrayList() }
-            val group = bucket.firstOrNull { list ->
-                val a = list.first()
-                a.site.id != h.site.id && abs(a.durSec - h.durSec) <= minOf(40, a.durSec / 20) &&
-                    (a.names.isEmpty() || h.names.isEmpty() || a.names.any { x -> h.names.any { x.equals(it, true) } })
-            } ?: ArrayList<SiteHit>().also { bucket.add(it); groups.add(it) }
-            group.add(h)
-        }
-        return groups.map { list ->
+        return HitRules.groups(if (fullOnly) hits.filter { longForm(it) } else hits).map { list ->
             if (list.size == 1) list.first() else {
-                val choices = list.sortedByDescending { merit(it, metrics[it.site.id] ?: SiteStats(), preferences.indexOf(it.site.id)) }
-                    .distinctBy { it.site.id }
-                choices.first().copy(others = choices.drop(1))
+                // a copy cut much shorter than the others only backs them up
+                val longest = list.maxOf { it.durSec }
+                val choices = list.sortedWith(compareByDescending<SiteHit> { it.durSec >= longest * 9 / 10 }
+                    .thenByDescending { merit(it, metrics[it.site.id] ?: SiteStats(), preferences.indexOf(it.site.id)) })
+                val first = choices.first()
+                // one proven copy proves them all; the best picture / length known goes on the card
+                first.copy(
+                    others = choices.drop(1).take(9), sure = list.any { it.sure }, work = list.firstNotNullOfOrNull { it.work },
+                    names = first.names.ifEmpty { list.firstOrNull { it.names.isNotEmpty() }?.names.orEmpty() },
+                    thumb = first.thumb.ifEmpty { list.firstOrNull { it.thumb.isNotEmpty() }?.thumb.orEmpty() },
+                )
             }
         }
+    }
+
+    /** 0…1 how well a site has worked on this TV: plays when asked, starts fast, good picture. Not tried enough = the middle. */
+    internal fun standing(s: SiteStats): Double {
+        if (s.attempts < 3) return 0.55
+        val reliability = (s.starts + 1.0) / (s.attempts + 2.0)
+        val speed = if (s.starts == 0) 0.0 else 1.0 / (1.0 + s.mean / 6000.0)
+        return 0.6 * reliability + 0.2 * speed + 0.2 * s.height.coerceAtMost(1080) / 1080.0
     }
 }

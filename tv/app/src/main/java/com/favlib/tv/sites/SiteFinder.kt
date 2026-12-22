@@ -191,6 +191,21 @@ internal object SiteFinder {
         return words.all { it in w }
     }
 
+    private const val PEOPLE = "models?|pornstars?|porn-stars?|pornostars?|actress(?:es)?|stars?|performers?|babes?|girls?"
+
+    /** The address of performers' pages ({slug}), read from a link to [name]'s page anywhere on [html]; null = no such link. */
+    fun performerPath(html: String, name: String, base: String, own: (String) -> Boolean): String? {
+        val slug = Match.words(name).joinToString("-")
+        if (slug.isEmpty()) return null
+        val m = Regex("""(?i)href=["']((?:https?:)?//[^/"']+)?(/(?:[a-z]{2}/)?(?:$PEOPLE)/)${Regex.escape(slug)}(/|\.html)?["'?#]""").find(Sites.normalizeMarkup(html)) ?: return null
+        val host = m.groupValues[1]
+        if (host.isNotEmpty() && !own(Capture.host(if (host.startsWith("//")) "https:$host" else host))) return null
+        return base + m.groupValues[2] + "{slug}" + m.groupValues[3]
+    }
+
+    /** The commonest addresses of performers' pages, tried when no page links to one. */
+    fun performerGuesses(base: String): List<String> = listOf("/models/{slug}/", "/pornstars/{slug}/", "/pornstar/{slug}/").map { base + it }
+
     /** The page's player is Kernel Video Sharing (one of the few engines the app reads by itself). */
     fun isKvs(html: String): Boolean = "kt_player" in html || "license_code" in html && "video_url" in html
 }

@@ -70,6 +70,7 @@ import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 
 /** «من المواقع»: results for one work from every enabled site, best match first. */
@@ -97,10 +98,10 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
         startedAt = System.currentTimeMillis()
         try {
             if (q.performerOnly && q.performers.size == 1) {
-                SiteFeed.stream(q.performers.single(), wide = true, limit = Int.MAX_VALUE, aliases = q.aliases, deep = true)
+                SiteFeed.stream(q.performers.single(), wide = true, limit = Int.MAX_VALUE, aliases = q.aliases, deep = true).map { l -> l.filter { it.sure } }
                     .collect { hits = it }
                 for (id in enabled) Sites.lastResult(id)?.takeIf { it.at >= startedAt }?.let { perSite[id] = it }
-            } else hits = Sites.searchAll(q, deep = q.performerOnly) { id, r -> perSite[id] = r }
+            } else hits = Sites.searchAll(q, deep = q.performerOnly, onPartial = { l -> if (l.isNotEmpty()) hits = l }) { id, r -> perSite[id] = r }
         } finally { searching = false }
     }
     LaunchedEffect(hits?.isEmpty()) {
@@ -178,7 +179,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
         }
         if (list != null) {
             items(list, key = { it.page }) { h ->
-                HitCard(h, { nav.web(h.page, h.title) }, (if (h == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "hit:${h.page}")) { nav.web(it.page, it.title) }
+                HitCard(h, { if (q.performerOnly) com.favlib.tv.sites.SitePlay.line(list); nav.web(h.page, h.title) }, (if (h == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "hit:${h.page}")) { nav.web(it.page, it.title) }
             }
             // Manual fallback: open each site's own search page in the browser mode.
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -213,7 +214,7 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, onChoi
         h.thumb, h.title, emptyList(), { com.favlib.tv.sites.SitePlay.note(listOf(h)); onClick() }, modifier, width = Dims.card16x9,
         alignment = Alignment.TopCenter,
         onLongClick = if (h.others.isNotEmpty() && onChoice != null) ({ showChoices = true }) else null,
-        extra = Match.label(h.score),
+        extra = listOf(com.favlib.tv.sites.SourceChoice.quality(h).let { if (it > 0) com.favlib.tv.watch.Browse.qualityLabel(it) else "" }, Match.label(h.score)).filter { it.isNotEmpty() }.joinToString(" · "),
     ) {
         StatusBadge(false, h.site.name + if (h.others.isEmpty()) "" else " +${h.others.size}")
         TimeBadge(Fmt.duration(h.durSec))
