@@ -156,6 +156,11 @@ struct PerformerScreen: View {
     /// كل معلوماتها في بطاقة واحدة: الأرقام فوق، وتحتها السطور (تعديلاتها + بياناتها الموثّقة) بلا تكرار.
     func factsCard(_ p: Performer) -> some View {
         let n = info?.numbers
+        // المعلومة المضافة من «تعبئة المعلومات» مكتوب جنبها مصدرها
+        let extra = model.store.kv("enrich")?[p.id]
+        let from = Dictionary(enrichLabels.compactMap { l in extra?["fs"]?[l.key]?.string.map { (l.label, $0) } }, uniquingKeysWith: { a, _ in a })
+        let known = Dictionary(officialFacts(model.store.kv("attr_cache")?[p.id]?["d"]?.object ?? [:]), uniquingKeysWith: { a, _ in a })
+        let hasExtra = !(extra?["f"]?.object ?? [:]).isEmpty || !(extra?["al"]?.array ?? []).isEmpty || extra?["bio"] != nil
         let official = officialData(p).map(officialFacts) ?? []
         func fact(_ k: String) -> String { official.first { $0.0 == k }?.1 ?? "" }
         let height = p.height.map { "\(Int($0)) سم" } ?? fact("الطول")
@@ -183,10 +188,16 @@ struct PerformerScreen: View {
             }.padding(.vertical, Space.xs)
             if p.age == nil { row("تاريخ الميلاد", p.birth.isEmpty ? "غير معروف — غير موثّق" : p.birth) }
             row("المسيرة", years.isEmpty ? fact("المسيرة") : years)
-            ForEach(rest.indices, id: \.self) { i in row(rest[i].0, rest[i].1) }
+            ForEach(rest.indices, id: \.self) { i in row(rest[i].0, rest[i].1 + (known[rest[i].0] == rest[i].1 ? "" : from[rest[i].0].map { " · \($0)" } ?? "")) }
             row("المواجهات", p.raw["duels"] == nil ? "" : "\(Int(p.elo)) · \(p.raw["duels"]?.int ?? 0) مواجهة")
             row("المصادر", [p.stashIds.isEmpty ? "" : "StashDB ×\(p.stashIds.count)", p.pdbIds.isEmpty ? "" : "ThePornDB ×\(p.pdbIds.count)"].filter { !$0.isEmpty }.joined(separator: " · "))
             row("المصدر", p.raw["source"]?.text ?? "")
+            if hasExtra {
+                NavigationLink { EnrichedView(id: p.id).themedScreen() } label: {
+                    HStack { Text("معلومات مضافة ومصادرها"); Spacer(); Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)) }
+                        .font(Theme.font(14)).foregroundStyle(Theme.gold).frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
             if !note.isEmpty { Text(note).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
             if !tags.isEmpty {
                 Text("أكثر ما يتكرر في أعمالها").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
@@ -312,7 +323,7 @@ struct PerformerScreen: View {
     }
 
     /// ملفها الموثّق كاملًا من المصادر (ذاكرة attr_cache).
-    func officialData(_ p: Performer) -> JSONObject? { model.store.kv("attr_cache")?[p.id]?["d"]?.object }
+    func officialData(_ p: Performer) -> JSONObject? { AppModel.withExtra(model.store.kv("attr_cache")?[p.id]?["d"]?.object, model.store.kv("enrich")?[p.id]) }
     /// سطر الحالة تحت الاسم: من تواريخ أعمالها الفعلية. سنة البداية في بطاقة المعلومات.
     func statusLine(_ p: Performer) -> String {
         let st = model.derived.today.status[p.id] ?? careerStatus(p, activeFlag: model.feats[p.id]?["active"]?.str, endYear: model.feats[p.id]?["career_end_year"]?.num.map { Int($0) })

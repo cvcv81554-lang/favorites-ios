@@ -91,6 +91,7 @@ struct DataHealthView: View {
                     }
                 }
             }
+            EnrichSection()
             Section("الممثلات (\(h.performers))") {
                 line("مرتبطة بمصدر", h.linked, h.performers)
                 line("لها بيانات وصفية (شعر، عرق، طول…)", h.withAttrs, h.performers)

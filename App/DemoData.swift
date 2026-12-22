@@ -50,6 +50,10 @@ enum DemoData {
             if batch.count >= 100 { _ = try? store.save(batch); batch.removeAll() }
         }
         _ = try? store.save(batch)
+        // «معلومات مضافة» لممثلة وحدة: تبين في صفحتها بمصدرها
+        if var d = attrs["demo-23"]?["d"]?.object { d["height"] = nil; attrs["demo-23"] = ["t": .double(Double(nowMs)), "d": .object(d)] }
+        try? store.setKV("enrich", ["demo-23": ["s": ["iafd": ["st": "ok", "at": 1], "babepedia": ["st": "none", "at": 1]], "f": ["height": 168, "band_size": 34, "waist_size": 24, "hip_size": 35],
+                                                "fs": ["height": "IAFD", "band_size": "FreeOnes", "cup_size": "FreeOnes", "waist_size": "FreeOnes", "hip_size": "FreeOnes"], "al": ["Demo Alias"]]])
         try? store.setKV("attr_cache", .object(attrs))
         // مرشحات اكتشاف (بلا صور ولا شبكة): يعمل معها الترتيب والعرض كاملًا
         var pool: [JSONValue] = [], cand: JSONObject = [:]

@@ -123,6 +123,7 @@ final class AppModel {
         await AutoBackup.runBeforeRating2(self)   // نسخة قبل أي تعديل من نظام التقييم الجديد (مرة وحدة)
         await autoUpdate()
         Task { await socialLoop() }
+        Task { await Enricher.shared.loop(self) }
     }
 
     /// والتطبيق مفتوح: «الحسابات» تتحدث كل ساعة من نفسها (الخلاصات + حسابات ممثلاتك + التحليل).
@@ -155,7 +156,8 @@ final class AppModel {
         wlists = (store.kv("wlists")?.array ?? []).compactMap { $0.object }
         let cache = store.kv("attr_cache")?.object ?? [:]
         var f: [String: Features] = [:]
-        for p in performers { if let d = cache[p.id]?["d"]?.object { f[p.id] = featuresOf(d) } }
+        let extra = store.kv("enrich")?.object ?? [:]   // ما كمّلناه من المواقع (App/Enrich.swift): يعبّي الناقص فقط
+        for p in performers { if let d = Self.withExtra(cache[p.id]?["d"]?.object, extra[p.id]) { f[p.id] = featuresOf(d) } }
         feats = f
         revision += 1
         tasteRevision += 1
@@ -322,11 +324,21 @@ final class AppModel {
         return "تم من \(d.sources.joined(separator: " + ")): \(merged.added) عمل جديد، \(photos.count - cur.photos.count) صورة جديدة\(errs)"
     }
 
+    /// بياناتها الموثّقة، والناقص منها من «تعبئة المعلومات».
+    static func withExtra(_ d: JSONObject?, _ e: JSONValue?) -> JSONObject? {
+        guard let f = e?["f"]?.object, !f.isEmpty else { return d }
+        return fillFrom(d ?? [:], f)
+    }
+    func enrichedChanged(_ ids: Set<String>) {
+        let cache = store.kv("attr_cache"), extra = store.kv("enrich")
+        for id in ids where performer(id) != nil { if let d = Self.withExtra(cache?[id]?["d"]?.object, extra?[id]) { feats[id] = featuresOf(d) } }
+        touch()
+    }
     func cacheAttrs(_ id: String, _ d: JSONObject) {
         var cache = store.kv("attr_cache")?.object ?? [:]
         cache[id] = ["t": .double(Date().timeIntervalSince1970 * 1000), "d": .object(d)]
         try? store.setKV("attr_cache", .object(cache))
-        if performer(id) != nil { feats[id] = featuresOf(d) }
+        if performer(id) != nil { feats[id] = featuresOf(Self.withExtra(d, store.kv("enrich")?[id]) ?? d) }
         touch()
     }
 
@@ -348,7 +360,7 @@ final class AppModel {
         guard !fresh.isEmpty else { return 0 }
         // الجلب يطول: ندمج في النسخة الحالية حتى ما نمسح بيانات انحفظت أثناءه
         try? store.setKV("attr_cache", .object((store.kv("attr_cache")?.object ?? [:]).merging(fresh) { _, n in n }))
-        for (id, v) in fresh where performer(id) != nil { if let d = v["d"]?.object { feats[id] = featuresOf(d) } }
+        for (id, v) in fresh where performer(id) != nil { if let d = v["d"]?.object { feats[id] = featuresOf(Self.withExtra(d, store.kv("enrich")?[id]) ?? d) } }
         touch()
         return fresh.count
     }
