@@ -30,11 +30,27 @@ final class StudioState {
     var msg = ""
     var running = false
     func load(_ s: Store) { imgs = Dictionary(uniqueKeysWithValues: (s.kv("studio")?.object ?? [:]).compactMap { k, v in StudioImg(id: k, v).map { (k, $0) } }) }
-    func save(_ s: Store) { try? s.setKV("studio", .object(imgs.mapValues(\.json))) }
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    /// حفظ مؤجل ومدمج، والترميز خارج خيط الواجهة: كان ترميز الاستديو كامل (آلاف الصور) مع كل سحبة في العارض.
+    func save(_ s: Store) {
+        saving?.cancel()
+        saving = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 700_000_000) } catch { return }
+            guard let imgs = self?.imgs else { return }
+            await Task.detached(priority: .utility) { try? s.setKV("studio", .object(imgs.mapValues(\.json))) }.value
+        }
+    }
+    /// فورًا (عند ترك الشاشة أو التطبيق).
+    func flush(_ s: Store) {
+        guard saving != nil else { return }
+        saving?.cancel(); saving = nil
+        try? s.setKV("studio", .object(imgs.mapValues(\.json)))
+    }
     static func key(_ u: String) -> String { var h: UInt64 = 1469598103934665603; for b in u.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }; return "i" + String(h, radix: 36) }
 
     /// البحث عن صور جديدة: المفضلات المرتبطة (القاصر مستبعد قبل أي طلب).
     @MainActor func discover(_ m: AppModel) async {
+        guard !running else { return }
         running = true; defer { running = false; save(m.store) }
         let now = Date().timeIntervalSince1970
         var added = 0
@@ -54,14 +70,16 @@ final class StudioState {
 
     /// إزالة المكرر: بصمة مرئية (dHash 64 بت) لكل صورة؛ المتطابقة لنفس الممثلة (فرق ≤ 4) تُخفى ويبقى الأوضح.
     @MainActor func dedupe(_ m: AppModel) async {
+        guard !running else { return }
         running = true; defer { running = false; save(m.store) }
         var n = 0
         var hidden = 0
         for k in Array(imgs.keys) {
-            guard var x = imgs[k], x.dh == nil, !x.hide else { continue }
+            guard let x = imgs[k], x.dh == nil, !x.hide else { continue }
             n += 1; if n % 10 == 0 { msg = "بصمات الصور \(n)…" }
-            guard let u = URL(string: x.url), let res = try? await URLSession.shared.data(from: u), let img = UIImage(data: res.0) else { continue }
-            x.dh = dHash(img); imgs[k] = x
+            guard let u = URL(string: x.url), let res = try? await URLSession.shared.data(from: u) else { continue }
+            let h = await Task.detached(priority: .utility) { UIImage(data: res.0).flatMap(dHash) }.value
+            imgs[k]?.dh = h   // الحقل فقط: إعجاب أو إخفاء صار أثناء التحميل يبقى
         }
         for (_, l) in Dictionary(grouping: imgs.values.filter { !$0.hide && $0.dh != nil }, by: \.pid) {
             var kept: [StudioImg] = []
@@ -89,6 +107,7 @@ func dHash(_ img: UIImage) -> UInt64? {
 
 struct StudioView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
     @State private var st = StudioState()
     @State private var tab = 0
     @State private var sorting = false
@@ -97,7 +116,7 @@ struct StudioView: View {
     @State private var shuffleSeed = 0
 
     var visible: [StudioImg] {
-        let ids = Set(model.performers.filter { !$0.isMinor }.map(\.id))
+        let ids = Set(model.performers.map(\.id))   // المكتبة نفسها تمر على بوابة +18 عند التحميل وكل حفظ
         return st.imgs.values.filter { !$0.hide && ids.contains($0.pid) }.sorted { $0.found > $1.found }
     }
 
@@ -135,6 +154,8 @@ struct StudioView: View {
         .fullScreenCover(item: $viewing) { v in StudioViewer(st: st, items: v.items, start: v.start) { x in addToPerformer(x) } }
         .fullScreenCover(isPresented: $sorting) { SwipeSorter(st: st, items: all.filter { !$0.seen }) }
         .onAppear { if st.imgs.isEmpty { st.load(model.store) } }
+        .onDisappear { st.flush(model.store) }
+        .onChange(of: phase) { _, p in if p == .background { st.flush(model.store) } }
         .overlay { if st.imgs.isEmpty && !st.running { EmptyStateView(icon: "photo.stack", title: "الاستديو فارغ", message: "أجيب لك صور مفضلاتك الرسمية من المصادر.", actionTitle: "ابحث عن صور جديدة") { Task { await st.discover(model) } } } }
     }
 
@@ -248,8 +269,9 @@ struct SwipeSorter: View {
         if a == "like" { st.imgs[x.id]?.like = true }
         if a == "hide" { st.imgs[x.id]?.hide = true }
         i += 1
+        st.save(model.store)
     }
-    func undo() { guard let last = history.popLast() else { return }; st.imgs[last.0] = last.1; i = max(0, i - 1) }
+    func undo() { guard let last = history.popLast() else { return }; st.imgs[last.0] = last.1; i = max(0, i - 1); st.save(model.store) }
 }
 
 struct StudioViewing: Identifiable { let id = UUID(); let items: [StudioImg]; let start: Int }
@@ -270,7 +292,7 @@ struct StudioViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $i) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { e in
-                    PhotoView(ref: e.element.url, fit: true)
+                    Group { if abs(e.offset - i) <= 1 { PhotoView(ref: e.element.url, fit: true) } else { Color.black } }   // الظاهرة وجارتاها فقط
                         .scaleEffect(i == e.offset ? scale : 1)
                         .gesture(MagnificationGesture().onChanged { scale = max(1, $0) }.onEnded { _ in withAnimation { scale = 1 } })
                         .onTapGesture { withAnimation { chrome.toggle() } }

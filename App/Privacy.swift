@@ -96,14 +96,15 @@ struct LockGate<Content: View>: View {
             content
             if pv.locked { lock(pv).transition(.opacity) }
             else if pv.showCover { ZStack { Theme.bg.ignoresSafeArea(); Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Theme.gold) } }
-            if let t = model.toast {
+            if let t = model.toast, !pv.locked {   // الرسائل فيها أسماء: ما تطلع فوق شاشة القفل
                 VStack { Spacer(); ToastBar(text: t).padding(.bottom, 90).padding(.horizontal, 20) }.id(t)
             }
-            if let b = model.busy {
+            if let b = model.busy, !pv.locked {
                 VStack { HStack(spacing: 10) { ProgressView(); Text(b).font(Theme.font(13)).lineLimit(1) }.padding(10).background(.ultraThinMaterial, in: Capsule()); Spacer() }.padding(.top, 8)
             }
         }
-        .onAppear { if pv.locked { pv.biometric() } }
+        // الرمز يُقرأ بعد ظهور الواجهة، والقفل يرجع بعد الخلفية: نطلب Face ID في الحالتين بدل انتظار ضغطة
+        .onChange(of: pv.locked && pv.hasPin, initial: true) { _, ask in if ask { pv.biometric() } }
     }
 
     func lock(_ pv: Privacy) -> some View {
@@ -173,7 +174,7 @@ enum Background {
         guard let store = try? Store(directory: base) else { return 0 }
         Net.shared.keys = { Keychain.get($0.rawValue) }
         var added = 0
-        var changed: [Performer] = []
+        var results: [(Performer, [JSONObject])] = []
         var log = (store.kv("news_log")?.array ?? []).compactMap { $0.object }
         let follow = store.loadAll().filter { $0.fav && !$0.isMinor && (!$0.stashIds.isEmpty || !$0.pdbIds.isEmpty) }
         // تناوب: كل مرة 12 مختلفة (مهلة iOS للخلفية قصيرة)
@@ -189,11 +190,26 @@ enum Background {
                 if !p.works.isEmpty, let ms = worksMilestone(before: p.works.count, after: m.list.count) {
                     log.append(newsLogEntry(performerId: p.id, kind: .milestone, text: "وصلت إلى \(ms) عمل في مسيرتها"))
                 }
-                changed.append(p.with(["works": .array(m.list.map { .object($0) })]))
+                results.append((p, r.works))
             }
         }
-        if !changed.isEmpty { _ = try? store.save(changed); try? store.setKV("news_log", .array(trimNewsLog(log).map { .object($0) })) }
+        if !results.isEmpty {
+            await saveNewWorks(results, store)
+            try? store.setKV("news_log", .array(trimNewsLog(log).map { .object($0) }))
+        }
         return added
+    }
+    /// يدمج الأعمال الجديدة في السجل الحالي (لا في لقطة بداية الفحص) حتى ما يضيع تعديل صار أثناءه،
+    /// وعبر النموذج الحي إن وُجد حتى تظهر بلا إعادة فتح ولا يكتب فوقها سجل قديم من الذاكرة.
+    @MainActor static func saveNewWorks(_ results: [(Performer, [JSONObject])], _ store: Store) {
+        let live = AppModel.shared
+        let out = results.compactMap { p, works -> Performer? in
+            guard let cur = live == nil ? p : live?.performer(p.id) else { return nil }
+            let m = mergeWorks(cur.works, works)
+            return m.added > 0 ? cur.with(["works": .array(m.list.map { .object($0) })]) : nil
+        }
+        guard !out.isEmpty else { return }
+        if let live { live.save(out) } else { _ = try? store.save(out) }
     }
     /// تذكير بإصدارات المفضلات (مساء اليوم السابق) — إشعارات محلية بلا إنترنت، بنص عام.
     static func scheduleReleaseReminders(_ works: [FavCore.WorkGroup]) async {
@@ -212,18 +228,29 @@ enum Background {
 /// بيانات الويدجت في حاوية مجموعة التطبيق (إن توفرت): «نجمة اليوم» وأقرب إصدار. الوضع الخاص بلا صورة ولا اسم.
 enum WidgetBridge {
     static let group = "group.com.favlib.favoritesnative"
-    static func publish(_ m: AppModel) {
+    @MainActor static func publish(_ m: AppModel) {
         guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return }
         let priv = m.privacy.widgetPrivate || m.privacy.hasPin
-        let star = HomeView.starOfDay(m.performers)
-        let next = m.works.filter { $0.isUpcoming() && !$0.d.isEmpty && $0.who.contains(where: \.fav) }.min { $0.d < $1.d }
+        let ps = m.performers, ws = m.works, store = m.store
+        // المرور على كل الأعمال وفك الصورة خارج خيط الواجهة؛ المهلة تكمله لو انتقل التطبيق للخلفية
+        let bg = UIApplication.shared.beginBackgroundTask(withName: "widget")
+        Task.detached(priority: .utility) {
+            write(ps, ws, store, priv: priv, dir: dir)
+            await MainActor.run { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) } }
+        }
+    }
+    private static func write(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ store: Store, priv: Bool, dir: URL) {
+        let star = HomeView.starOfDay(ps)
+        let next = ws.filter { !$0.d.isEmpty && $0.who.contains(where: \.fav) && $0.isUpcoming() }.min { $0.d < $1.d }
         var o: JSONObject = ["private": .bool(priv), "at": .double(Date().timeIntervalSince1970)]
+        let pic = dir.appendingPathComponent("star.jpg")
+        if priv { try? FileManager.default.removeItem(at: pic) }   // الوضع الخاص: لا تبقى صورة قديمة في المجلد المشترك
         if !priv, let s = star {
             o["star"] = .string(s.name)
-            if let ref = s.photos.first(where: { $0.hasPrefix("file:") }), let u = m.store.photoURL(ref), let img = UIImage(contentsOfFile: u.path),
+            if let ref = s.photos.first(where: { $0.hasPrefix("file:") }), let u = store.photoURL(ref), let img = UIImage(contentsOfFile: u.path),
                let small = img.preparingThumbnail(of: CGSize(width: 400, height: 400))?.jpegData(compressionQuality: 0.8) {
-                try? small.write(to: dir.appendingPathComponent("star.jpg"))
-            }
+                try? small.write(to: pic)
+            } else { try? FileManager.default.removeItem(at: pic) }   // نجمة بلا صورة محلية: لا تظهر صورة نجمة أمس باسمها
         }
         if let n = next { o["next"] = .string(priv ? "إصدار قادم" : n.t); o["nextDate"] = .string(n.d) }
         try? JSONValue.object(o).encoded().write(to: dir.appendingPathComponent("widget.json"))

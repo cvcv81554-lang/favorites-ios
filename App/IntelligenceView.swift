@@ -17,7 +17,16 @@ struct IntelligenceView: View {
 
     var excluded: Set<String> { Set((model.store.kv("intel_excluded")?.array ?? []).compactMap { $0.string }) }
     var learning: Bool { model.store.kv("intel_cfg")?["learn"]?.bool ?? true }
-    var s: [Sample] { samples(model.performers, model.feats, excluded: excluded) }
+
+    /// لقطة للحسابات الثقيلة (تجميع وإحصاء على المكتبة كلها) خارج خيط الواجهة.
+    struct Snap: @unchecked Sendable {
+        let lib: [Performer], works: [FavCore.WorkGroup], feats: [String: Features], excluded: Set<String>
+        var s: [Sample] { samples(lib, feats, excluded: excluded) }
+    }
+    func heavy<V, C: View>(_ id: String, _ f: @escaping @Sendable (Snap) -> V, @ViewBuilder content: @escaping (V) -> C) -> some View {
+        let snap = Snap(lib: model.performers, works: model.works, feats: model.feats, excluded: excluded)
+        return Computed(key: "\(id)|\(model.revision)", compute: { f(snap) }, content: content)
+    }
 
     @ViewBuilder var content: some View {
         if !learning && tab != 11 { Card { Text("التعلم متوقف — فعّله من «التحكم».").foregroundStyle(Theme.muted) } }
@@ -29,8 +38,8 @@ struct IntelligenceView: View {
             case 3: ShiftsView()
             case 4: insightsTab
             case 5: anomaliesTab
-            case 6: QuestionView(dna: tasteDNA(s))
-            case 7: MemoryView(dna: tasteDNA(s), arch: archetypes(s))
+            case 6: heavy("q") { tasteDNA($0.s) } content: { dna in VStack(alignment: .leading, spacing: 12) { QuestionView(dna: dna) } }
+            case 7: heavy("mem") { (tasteDNA($0.s), archetypes($0.s)) } content: { r in VStack(alignment: .leading, spacing: 12) { MemoryView(dna: r.0, arch: r.1) } }
             case 8: accuracyTab
             case 9: healthTab
             case 10: GraphView()
@@ -39,8 +48,8 @@ struct IntelligenceView: View {
         }
     }
 
-    @ViewBuilder var dnaTab: some View {
-        let dna = tasteDNA(s)
+    var dnaTab: some View { heavy("dna") { tasteDNA($0.s) } content: { dna in VStack(alignment: .leading, spacing: 12) { dnaBody(dna) } } }
+    @ViewBuilder func dnaBody(_ dna: TasteDNA) -> some View {
         if !dna.sufficient { Card { Text("يحتاج 6 ممثلات مقيّمات لها بيانات وصفية (لديك \(dna.count)). قيّم أكثر وحدّث بيانات مفضلاتك من «اكتشف».").foregroundStyle(Theme.muted) } }
         else {
             Text("متوسط تقييمك \(String(format: "%.2f", dna.baseline)) من \(dna.count) ممثلة. الأثر = متوسط تقييمك لمن لها الخاصية ناقص متوسطك.").font(Theme.font(12)).foregroundStyle(Theme.muted)
@@ -79,23 +88,32 @@ struct IntelligenceView: View {
         }
     }
 
-    @ViewBuilder var archetypesAndPatterns: some View {
+    var archetypesAndPatterns: some View {
+        heavy("arch") { (archetypes($0.s), hiddenPatterns($0.works)) } content: { r in VStack(alignment: .leading, spacing: 12) { archBody(r.0, r.1) } }
+    }
+    @ViewBuilder func archBody(_ found: [Archetype], _ p: [FavCore.Pattern]) -> some View {
         let names = model.store.kv("intel_arch")?.object ?? [:]
-        let arch = archetypes(s).filter { names[$0.id]?.string != "__dismissed" }
+        let arch = found.filter { names[$0.id]?.string != "__dismissed" }
         Text("أنماط ذوقك (عناقيد)").font(Theme.font(17, .bold))
         if arch.isEmpty { Text("تحتاج 6 مفضلات أو تقييمات 3.5+ ببيانات وصفية.").foregroundStyle(Theme.muted) }
         ForEach(arch) { a in ArchetypeCard(a: a, name: names[a.id]?.string ?? a.name) }
-        let p = hiddenPatterns(model.works)
         Text("أنماط مخفية في أعمالك").font(Theme.font(17, .bold)).padding(.top, 8)
         if p.isEmpty { Text("لا أنماط ذات دلالة بعد (تحتاج 10 أعمال مقيّمة على الأقل).").foregroundStyle(Theme.muted) }
         ForEach(p) { x in Card { Text(x.title).font(Theme.font(14, .semibold)); Text(x.evidence).font(Theme.font(12)).foregroundStyle(Theme.muted) } }
     }
 
-    @ViewBuilder var insightsTab: some View {
-        let dna = tasteDNA(s)
-        let sh = preferenceShifts(lib: model.performers, feats: model.feats, works: model.works, days: 90)
-        var seen = (model.store.kv("intel_insights_seen")?.object ?? [:]).compactMapValues { $0.number }
-        let l = insights(dna: dna, shifts: sh, works: model.works, lib: model.performers, workTaste: buildWorkTaste(model.works), seen: seen)
+    var insightsTab: some View {
+        let seen = (model.store.kv("intel_insights_seen")?.object ?? [:]).compactMapValues { $0.number }
+        return heavy("ins") { x in
+            insights(dna: tasteDNA(x.s), shifts: preferenceShifts(lib: x.lib, feats: x.feats, works: x.works, days: 90), works: x.works, lib: x.lib, workTaste: buildWorkTaste(x.works), seen: seen)
+        } content: { l in
+            VStack(alignment: .leading, spacing: 12) { insightsBody(l) }.onAppear {   // تاريخ الاكتشاف يُحفظ مرة (كان يُكتب أثناء الرسم)
+                var s = seen; for i in l where s[i.id] == nil { s[i.id] = i.discovered }
+                if s.count != seen.count { try? model.store.setKV("intel_insights_seen", .object(s.mapValues { .double($0) })) }
+            }
+        }
+    }
+    @ViewBuilder func insightsBody(_ l: [Insight]) -> some View {
         if l.isEmpty { Text("لا ملاحظات كافية بعد — كلما قيّمت وشاهدت أكثر ظهرت.").foregroundStyle(Theme.muted) }
         ForEach(l) { i in
             Card {
@@ -106,11 +124,10 @@ struct IntelligenceView: View {
                 if !i.related.isEmpty { FlowLayout { ForEach(i.related.prefix(6), id: \.self) { id in if let p = model.performer(id) { NavigationLink(p.name, value: Route.performer(id)).font(Theme.font(12)) } } } }
             }
         }
-        let _ = { for i in l where seen[i.id] == nil { seen[i.id] = i.discovered }; try? model.store.setKV("intel_insights_seen", .object(seen.mapValues { .double($0) })) }()
     }
 
-    @ViewBuilder var anomaliesTab: some View {
-        let a = tasteAnomalies(s)
+    var anomaliesTab: some View { heavy("anom") { tasteAnomalies($0.s) } content: { a in VStack(alignment: .leading, spacing: 12) { anomaliesBody(a) } } }
+    @ViewBuilder func anomaliesBody(_ a: [Anomaly]) -> some View {
         Text("تقييمات تخالف نمطك المعتاد — استثناءات مثيرة، لا أخطاء. كل ممثلة قورنت بنموذج لم يرها.").font(Theme.font(12)).foregroundStyle(Theme.muted)
         if a.isEmpty { Text("لا استثناءات واضحة (أو البيانات قليلة: تحتاج 10 مقيّمات).").foregroundStyle(Theme.muted) }
         ForEach(a) { x in
@@ -137,8 +154,8 @@ struct IntelligenceView: View {
         }
     }
 
-    @ViewBuilder var healthTab: some View {
-        let h = libraryHealth(model.performers)
+    var healthTab: some View { heavy("health") { (libraryHealth($0.lib), hiddenGems($0.lib, $0.works)) } content: { r in VStack(alignment: .leading, spacing: 12) { healthBody(r.0, r.1) } } }
+    @ViewBuilder func healthBody(_ h: (score: Int, issues: [HealthIssue]), _ gems: [Performer]) -> some View {
         Card {
             HStack { Text("صحة المكتبة").font(Theme.font(16, .bold)); Spacer(); Text("\(h.score)/100").font(Theme.font(24, .bold)).foregroundStyle(Theme.gold) }
             Text("اكتمال البيانات ناقص المشكلات (التكرار، التواريخ غير الصالحة، الأعمال المكررة). لا يُطبَّق أي تنظيف بلا تأكيدك.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
@@ -149,7 +166,6 @@ struct IntelligenceView: View {
                 model.save(dupWorks.compactMap { model.performer($0.performerIds[0]) }.map { p in p.with(["works": .array(dedupeWorks(p.works).list.map { .object($0) })]) })
             }.buttonStyle(.borderedProminent)
         }
-        let gems = hiddenGems(model.performers, model.works)
         if !gems.isEmpty { PerformerShelf(title: "جواهر مخفية (مقيّمة عاليًا ونادرًا ما تزورها)", items: gems) }
         ForEach(h.issues.prefix(80)) { i in
             NavigationLink(value: Route.performer(i.performerIds.first ?? "")) { VStack(alignment: .leading) { Text(i.title).font(Theme.font(13.5, .semibold)); Text(i.detail).font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }.buttonStyle(.plain)
@@ -171,14 +187,17 @@ struct ArchetypeCard: View {
         }
         .alert("اسم النمط", isPresented: $renaming) { TextField("الاسم", text: $text); Button("حفظ") { set(text) }; Button("إلغاء", role: .cancel) {} }
     }
-    func set(_ v: String) { var o = model.store.kv("intel_arch")?.object ?? [:]; o[a.id] = .string(v); try? model.store.setKV("intel_arch", .object(o)) }
+    func set(_ v: String) { var o = model.store.kv("intel_arch")?.object ?? [:]; o[a.id] = .string(v); try? model.store.setKV("intel_arch", .object(o)); model.touch() }   // بدونها «تجاهل» و«إعادة تسمية» ما يبانون
 }
 
 struct ShiftsView: View {
     @Environment(AppModel.self) private var model
     @State private var days = 90
     var body: some View {
-        let s = preferenceShifts(lib: model.performers, feats: model.feats, works: model.works, days: days)
+        let lib = model.performers, feats = model.feats, ws = model.works, d = days
+        Computed(key: "\(model.tasteRevision)|\(d)") { preferenceShifts(lib: lib, feats: feats, works: ws, days: d) } content: { page($0) }
+    }
+    func page(_ s: (rising: [Shift], falling: [Shift], emerging: [Shift])) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("الفترة", selection: $days) { Text("30 يومًا").tag(30); Text("90").tag(90); Text("6 أشهر").tag(180); Text("سنة").tag(365) }.pickerStyle(.segmented)
             Text("نسبة كل خاصية فيما أضفته (مفضلة أو 4+) وفيما شاهدته — الفترة الأخيرة مقابل ما قبلها.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
@@ -217,7 +236,7 @@ struct QuestionView: View {
         } else { Card { Text("لا أسئلة الآن — لا شك يستحق السؤال.").foregroundStyle(Theme.muted) } }
         if !answers.isEmpty { Card { Text("إجاباتك").font(Theme.font(14, .semibold)); ForEach(answers.sorted { $0.key < $1.key }, id: \.key) { e in Text("\(fieldNames[e.key] ?? e.key): \(e.value == "more" ? "مهم جدًا" : e.value == "less" ? "غير مهم" : e.value == "skip" ? "تخطّيت" : "عادي")").font(Theme.font(12.5)) } } }
     }
-    func answer(_ f: String, _ v: String) { var a = model.store.kv("intel_answers")?.object ?? [:]; a[f] = .string(v); try? model.store.setKV("intel_answers", .object(a)); model.reload() }
+    func answer(_ f: String, _ v: String) { var a = model.store.kv("intel_answers")?.object ?? [:]; a[f] = .string(v); try? model.store.setKV("intel_answers", .object(a)); model.touch() }
 }
 
 struct MemoryView: View {
@@ -244,7 +263,7 @@ struct MemoryView: View {
             e["h"] = .array((e["h"]?.array ?? []) + [.string("\(status) \(Date().formatted(date: .abbreviated, time: .omitted))")])
             m[id] = .object(e)
         } else { m[id] = nil }
-        try? model.store.setKV("intel_memory", .object(m)); model.reload()
+        try? model.store.setKV("intel_memory", .object(m)); model.touch()
     }
 }
 
@@ -271,15 +290,18 @@ struct AnalystView: View {
         }
     }
     func ask(_ question: String) {
-        guard !question.isEmpty else { return }
+        guard !question.isEmpty, !busy else { return }
         busy = true
-        let ctx = AnalystContext(lib: model.performers, works: model.works, feats: model.feats, dna: tasteDNA(samples(model.performers, model.feats)), predictions: PredictionLog(json: model.store.kv("intel_pred")), workTaste: buildWorkTaste(model.works))
+        let lib = model.performers, ws = model.works, feats = model.feats, log0 = PredictionLog(json: model.store.kv("intel_pred"))
+        let run: @Sendable (String) -> AnalystAnswer = { q in
+            analyze(q, AnalystContext(lib: lib, works: ws, feats: feats, dna: tasteDNA(samples(lib, feats)), predictions: log0, workTaste: buildWorkTaste(ws)))
+        }
         Task {
-            var a = analyze(question, ctx)
+            var a = await Task.detached(priority: .userInitiated) { run(question) }.value
             // سؤال لم يُفهم ⇒ نموذج Apple على الجهاز (إن توفّر) يعيد صياغته لأحد الأسئلة المدعومة فقط
             if a.uncertainty.hasPrefix("لم أفهم"), let r = await AppleAI.ask(question, instructions: "Rewrite the user's question as exactly one of these Arabic questions, output it only: " + examples.joined(separator: " | ")),
                examples.contains(r.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                a = analyze(r, ctx)
+                a = await Task.detached(priority: .userInitiated) { run(r) }.value
             }
             await MainActor.run { log.append((question, a)); q = ""; busy = false }
         }
@@ -291,8 +313,10 @@ struct GraphView: View {
     @State private var a = ""
     @State private var b = ""
     var body: some View {
-        let ps = model.performers.sorted { $0.name < $1.name }
-        let kg = KnowledgeGraph(lib: model.performers, works: model.works, lists: model.lists)
+        let lib = model.performers, ws = model.works, lists = model.lists
+        Computed(key: model.revision) { (lib.sorted { $0.name < $1.name }, KnowledgeGraph(lib: lib, works: ws, lists: lists)) } content: { page($0.0, $0.1) }
+    }
+    func page(_ ps: [Performer], _ kg: KnowledgeGraph) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("ما الذي يربط ممثلتين في مكتبتك؟ (أعمال مشتركة، استوديوهات، وسوم، قوائم — من بياناتك فقط)").font(Theme.font(12)).foregroundStyle(Theme.muted)
             Picker("الأولى", selection: $a) { Text("—").tag(""); ForEach(ps) { Text($0.name).tag($0.id) } }
@@ -323,9 +347,9 @@ struct ControlsView: View {
             Text("لا يمس تقييماتك ولا سجلاتك — فقط الذاكرة المتعلَّمة والإجابات والتنبؤات.").font(Theme.font(11)).foregroundStyle(Theme.muted)
         }
         .confirmationDialog("إعادة ضبط التعلم؟", isPresented: $confirmReset) {
-            Button("إعادة الضبط", role: .destructive) { for k in ["intel_memory", "intel_answers", "intel_pred", "rec_fb", "intel_arch", "intel_insights_seen"] { try? model.store.setKV(k, .object([:])) }; model.reelSig = ReelSignals(); model.saveReelSig(); model.reload() }
+            Button("إعادة الضبط", role: .destructive) { for k in ["intel_memory", "intel_answers", "intel_pred", "rec_fb", "intel_arch", "intel_insights_seen"] { try? model.store.setKV(k, .object([:])) }; model.discover.feedback = [:]; model.reelSig = ReelSignals(); model.saveReelSig(); model.touch() }
         }
     }
-    func set(_ k: String, _ v: Bool) { var c = model.store.kv("intel_cfg")?.object ?? [:]; c[k] = .bool(v); try? model.store.setKV("intel_cfg", .object(c)); model.reload() }
-    func setExcluded(_ l: [String]) { try? model.store.setKV("intel_excluded", .array(l.map { .string($0) })); model.reload() }
+    func set(_ k: String, _ v: Bool) { var c = model.store.kv("intel_cfg")?.object ?? [:]; c[k] = .bool(v); try? model.store.setKV("intel_cfg", .object(c)); model.touch() }
+    func setExcluded(_ l: [String]) { try? model.store.setKV("intel_excluded", .array(l.map { .string($0) })); model.touch() }
 }

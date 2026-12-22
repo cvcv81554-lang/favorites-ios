@@ -98,6 +98,23 @@ struct NetworkView: View {
     }
 }
 
+extension AppModel {
+    /// ربط ممثلاتك بخادم Stash (kv: stash_local_map، الفارغ = غير موجودة فيه). تعذّر الاتصال لا يُحفظ «غير موجودة»:
+    /// يرجع الخطأ ويُعاد لاحقًا. نسخ قديمة حفظت أعطال الاتصال كفارغ ⇒ يُعاد فحص الفارغ مرة واحدة.
+    @MainActor func stashLinks(_ want: [Performer], progress: ((String) -> Void)? = nil) async -> (map: [String: String], error: String?) {
+        var map = (store.kv("stash_local_map")?.object ?? [:]).compactMapValues { $0.string }
+        if store.kv("stash_map_v")?.int != 2 { map = map.filter { !$0.value.isEmpty }; try? store.setKV("stash_map_v", .int(2)) }
+        var error: String?
+        for p in want where map[p.id] == nil && !p.isMinor {
+            if Task.isCancelled { break }
+            progress?("ربط \(p.name)…")
+            do { map[p.id] = try await StashServer.localPerformer(p) ?? "" } catch let e { error = e.localizedDescription; break }
+        }
+        try? store.setKV("stash_local_map", .object(map.mapValues { .string($0) }))
+        return (map, error)
+    }
+}
+
 /// «مكتبة Stash»: كل فيديوهات خادمك — بحث، ترتيب، «ممثلاتي فقط»، ممثلات الخادم، و«تابع المشاهدة».
 struct StashLibraryView: View {
     @Environment(AppModel.self) private var model
@@ -114,6 +131,9 @@ struct StashLibraryView: View {
     @State private var msg = ""
     @State private var playing: PlayItem?
     @State private var seed = Int.random(in: 1...9_999_999)
+    @State private var loading = false
+    /// رقم الطلب: نتيجة بحث قديم تأخرت ما تدخل على الجديد.
+    @State private var gen = 0
 
     struct PlayItem: Identifiable { let g: FavCore.WorkGroup; let ex: StashExtra; var id: String { g.key } }
     let sorts = [("random", "عشوائي"), ("date", "الأحدث"), ("created_at", "أُضيف حديثًا"), ("play_count", "الأكثر مشاهدة"), ("last_played_at", "آخر ما شاهدته"), ("title", "العنوان")]
@@ -142,8 +162,11 @@ struct StashLibraryView: View {
                 else { Chip(text: "ممثلاتي فقط", on: mine) { mine.toggle(); Task { await reload() } } }
                 ForEach(sorts, id: \.0) { s in Chip(text: s.1, on: sort == s.0) { sort = s.0; seed += 1; Task { await reload() } } }
             }
-            if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.gold).padding(6) }
+            if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.gold).padding(6); Button("جرّب مرة ثانية") { Task { await more() } }.font(Theme.font(12.5)) }
             ScrollView {
+                if items.isEmpty && msg.isEmpty {
+                    if loading { ProgressView().padding(40) } else { Text("لا فيديوهات بهالبحث").foregroundStyle(Theme.muted).padding(40) }
+                }
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                     ForEach(items, id: \.0.key) { it in
                         Button { playing = PlayItem(g: it.0, ex: it.1) } label: { sceneCard(it.0, it.1) }.buttonStyle(.plain)
@@ -166,9 +189,10 @@ struct StashLibraryView: View {
         }
     }
     var performersList: some View {
-        List(perfs) { p in
+        let linked = localMap   // مرة لكل رسم بدل مرة لكل صف
+        return List(perfs) { p in
             Button { performer = (p.id, p.name); tab = 0; Task { await reload() } } label: {
-                HStack { PhotoView(ref: p.image).frame(width: 44, height: 44).clipShape(Circle()); VStack(alignment: .leading) { Text(p.name); Text("\(p.scenes) فيديو\(localMap[p.id] != nil ? " · في مكتبتك" : "")").font(Theme.font(12)).foregroundStyle(Theme.muted) } }
+                HStack { PhotoView(ref: p.image).frame(width: 44, height: 44).clipShape(Circle()); VStack(alignment: .leading) { Text(p.name); Text("\(p.scenes) فيديو\(linked[p.id] != nil ? " · في مكتبتك" : "")").font(Theme.font(12)).foregroundStyle(Theme.muted) } }
             }
         }.scrollContentBackground(.hidden)
     }
@@ -181,14 +205,18 @@ struct StashLibraryView: View {
         }.scrollContentBackground(.hidden).overlay { if resume.isEmpty { Text("لا فيديوهات متوقفة في منتصفها").foregroundStyle(Theme.muted) } }
     }
 
-    @MainActor func reload() async { page = 0; items = []; count = 0; await more() }
+    @MainActor func reload() async { gen += 1; page = 0; items = []; count = 0; msg = ""; loading = false; await more() }
     @MainActor func more() async {
-        if page > 0 && items.count >= count { return }
+        if loading || !StashServer.configured || (page > 0 && items.count >= count) { return }
+        let g = gen
+        loading = true; defer { if g == gen { loading = false } }
         do {
             let r = try await StashServer.browse(query: q, sort: sort == "random" ? "random_\(seed)" : sort, desc: sort != "title", page: page + 1,
                                                   performer: performer?.0, mine: mine && performer == nil ? Array(localMap.keys) : nil, byLocal: localMap)
-            page += 1; items += r.0; count = r.1; msg = ""
-        } catch { msg = error.localizedDescription }
+            guard g == gen else { return }
+            let have = Set(items.map(\.0.key))
+            page += 1; items += r.0.filter { !have.contains($0.0.key) }; count = r.1; msg = ""
+        } catch { if g == gen { msg = error.localizedDescription } }
     }
     @MainActor func loadResume() async { resume = (try? await StashServer.browse(sort: "last_played_at", perPage: 60, mode: "resume", byLocal: localMap).0) ?? [] }
 }
@@ -202,7 +230,10 @@ struct MissingView: View {
     @State private var msg = ""
     var body: some View {
         List {
-            if let rows {
+            if !msg.isEmpty && rows != nil {
+                EmptyStateView(icon: "server.rack", title: StashServer.configured ? "ما قدرنا نقارن مع خادمك" : "خادم Stash غير مضبوط", message: msg,
+                               actionTitle: StashServer.configured ? "جرّب مرة ثانية" : nil) { Task { await load() } }
+            } else if let rows {
                 if performerId == nil { Text("ينقصك \(rows.reduce(0) { $0 + ($1.linked ? $1.missing.count : 0) }) عملًا لـ\(rows.count) ممثلة").font(Theme.font(14, .semibold)) }
                 Text("مقارنة أعمالها في StashDB وThePornDB بما في خادمك (بالمعرّف، وإلا العنوان والاستوديو والتاريخ). القادمة لا تُحسب.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                 ForEach(rows) { r in
@@ -223,12 +254,18 @@ struct MissingView: View {
         .task { await load() }
     }
     @MainActor func load() async {
-        guard StashServer.configured else { rows = []; msg = "اضبط خادم Stash أولًا"; return }
-        var map = (model.store.kv("stash_local_map")?.object ?? [:]).compactMapValues { $0.string }
+        guard StashServer.configured else { rows = []; msg = "أضف عنوانه من «الشبكة والمقاطع»."; return }
+        rows = nil; msg = ""
         let want = model.performers.filter { !$0.isMinor && !$0.works.isEmpty && (performerId == nil ? ($0.fav || $0.rating >= 4) : $0.id == performerId) }
-        for p in want where map[p.id] == nil { msg = "ربط \(p.name)…"; map[p.id] = (try? await StashServer.localPerformer(p)) ?? "" }
-        try? model.store.setKV("stash_local_map", .object(map.mapValues { .string($0) }))
-        let owned = (try? await StashServer.owned(want.compactMap { map[$0.id].flatMap { $0.isEmpty ? nil : $0 } })) ?? [:]
+        let links = await model.stashLinks(want) { msg = $0 }
+        if Task.isCancelled { return }
+        if let e = links.error { rows = []; msg = e; return }
+        let map = links.map
+        let owned: [String: [JSONObject]]
+        // تعذّر قراءة أعمال الخادم كان يظهر كأن كل الأعمال ناقصة
+        do { owned = try await StashServer.owned(Array(Set(want.compactMap { map[$0.id].flatMap { $0.isEmpty ? nil : $0 } }))) }
+        catch { if !Task.isCancelled { rows = []; msg = error.localizedDescription }; return }
+        msg = ""
         rows = want.map { p in
             let l = map[p.id] ?? ""
             let m = missingWorks(p.works, owned: l.isEmpty ? [] : owned[l] ?? [])

@@ -28,7 +28,7 @@ extension Haptic {
     /// يعدّل عملًا (في كل سجلات ممثلاته) ويعرض «تراجع» يرجع الحقول اللي تغيّرت بس
     /// (مو السجل كامل — عشان ما يمسح تحديث صار بنفس اللحظة).
     static func work(_ m: AppModel, _ g: FavCore.WorkGroup, _ msg: String, _ fn: (inout JSONObject) -> Void) {
-        let cur = m.works.first { $0.key == g.key } ?? g
+        let cur = m.work(g.key) ?? g
         let lib = Dictionary(m.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var olds: [String: [Int: (id: String, vals: [String: JSONValue?])]] = [:]   // ممثلة → رقم العمل → (هويته، القيم القديمة)
         for r in cur.refs {
@@ -145,7 +145,7 @@ struct WorkQuickMenu: View {
     @Environment(AppModel.self) private var model
     let g: FavCore.WorkGroup
     var body: some View {
-        let cur = model.works.first { $0.key == g.key } ?? g
+        let cur = model.work(g.key) ?? g
         Button { QuickEdit.toggleSeen(model, cur) } label: { Label(cur.seen ? "إلغاء المشاهدة" : "شاهدته اليوم", systemImage: cur.seen ? "eye.slash" : "checkmark.circle") }
         if !cur.seen { Button { QuickEdit.toggleQueue(model, cur) } label: { Label(cur.q ? "إزالة من «للمشاهدة»" : "أضف إلى «للمشاهدة»", systemImage: "bookmark") } }
         Menu {

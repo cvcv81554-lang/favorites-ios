@@ -27,9 +27,11 @@ struct JournalView: View {
         }
     }
 
-    var monthTab: some View {
-        let y = month.year!, m = month.month!
-        let r = monthReview(model.works, model.performers, year: y, month: m)
+    @ViewBuilder var monthTab: some View {
+        let y = month.year!, m = month.month!, ws = model.works, ps = model.performers
+        Computed(key: "\(model.revision)|\(y)-\(m)") { monthReview(ws, ps, year: y, month: m) } content: { monthBody($0, y, m) }
+    }
+    func monthBody(_ r: MonthReview, _ y: Int, _ m: Int) -> some View {
         let now = Calendar.current.dateComponents([.year, .month], from: Date())
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -60,11 +62,18 @@ struct JournalView: View {
         VStack(alignment: .leading) { Text(cur >= goal ? "حققت هدف الشهر (\(cur)/\(goal))" : "هدف الشهر: \(cur) من \(goal)").font(Theme.font(14, .semibold)); ProgressView(value: min(1, Double(cur) / Double(goal))).tint(Theme.gold) }
     }
 
-    var goalsTab: some View {
-        let total = model.works.filter(\.seen).count
+    struct Goals { let total, cur: Int; let streak: (best: Int, current: Int); let rows: [(p: Performer, seen: Int, total: Int)] }
+    @ViewBuilder var goalsTab: some View {
+        let ws = model.works, ps = model.performers
+        Computed(key: model.revision) { () -> Goals in
+            let seen = ws.filter(\.seen), now = Calendar.current.dateComponents([.year, .month], from: Date())
+            return Goals(total: seen.count, cur: monthReview(ws, ps, year: now.year!, month: now.month!).watched, streak: streaks(seen.map(\.wd)),
+                         rows: Array(performerMilestones(ws, ps).prefix(40)))
+        } content: { goalsBody($0) }
+    }
+    func goalsBody(_ g: Goals) -> some View {
+        let total = g.total, cur = g.cur, st = g.streak
         let ms = nextMilestone(total)
-        let cur = monthReview(model.works, model.performers, year: Calendar.current.component(.year, from: Date()), month: Calendar.current.component(.month, from: Date())).watched
-        let st = streaks(model.works.filter(\.seen).map(\.wd))
         return VStack(alignment: .leading, spacing: 14) {
             Card {
                 HStack { Text("هدف الشهر").font(Theme.font(16, .bold)); Spacer(); Button(goal > 0 ? "تغيير" : "حدّد هدفًا") { goalText = goal > 0 ? "\(goal)" : ""; editGoal = true } }
@@ -77,7 +86,7 @@ struct JournalView: View {
                 Text("سلسلتك الحالية: \(st.current) يوم · الأطول: \(st.best) يوم").font(Theme.font(13)).foregroundStyle(Theme.gold)
             }
             SectionHeader(title: "إكمال أعمال مفضلاتك")
-            ForEach(performerMilestones(model.works, model.performers).prefix(40), id: \.p.id) { m in
+            ForEach(g.rows, id: \.p.id) { m in
                 NavigationLink(value: Route.performer(m.p.id)) {
                     HStack { Avatar(p: m.p, size: 36); VStack(alignment: .leading) { Text(m.p.name); ProgressView(value: Double(m.seen) / Double(m.total)).tint(Theme.gold) }; Text(m.seen == m.total ? "✓ \(m.total)" : "\(m.seen)/\(m.total)").font(Theme.font(12)) }
                 }.buttonStyle(.plain)
@@ -116,32 +125,43 @@ struct JournalView: View {
 struct StatsView: View {
     @Environment(AppModel.self) private var model
     @State private var year = Calendar.current.component(.year, from: Date())
-    var body: some View {
-        let ps = model.performers, ws = model.works
+    struct Data { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double }
+    nonisolated static func data(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ year: Int) -> Data {
         let seenYear = ws.filter { $0.seen && $0.wd.hasPrefix("\(year)") }
-        var byMonth = [Int](repeating: 0, count: 12); for g in seenYear { if let m = Int(g.wd.dropFirst(5).prefix(2)) { byMonth[m - 1] += 1 } }
+        var byMonth = [Int](repeating: 0, count: 12); for g in seenYear { if let m = Int(g.wd.dropFirst(5).prefix(2)), (1...12).contains(m) { byMonth[m - 1] += 1 } }
         let hof = hallOfFame(ps, ws, year: year)
         var cc: [String: Int] = [:]; for p in ps where !p.country.isEmpty { cc[p.country.uppercased(), default: 0] += 1 }
         var ages: [String: Int] = ["18–24": 0, "25–29": 0, "30–34": 0, "35–39": 0, "40+": 0]
         for p in ps { guard let a = p.age else { continue }; ages[a < 25 ? "18–24" : a < 30 ? "25–29" : a < 35 ? "30–34" : a < 40 ? "35–39" : "40+", default: 0] += 1 }
         let minutes = seenYear.reduce(0) { $0 + ($1.du > 0 ? $1.du : 30) }
+        let rated = ps.map(\.rating).filter { $0 > 0 }
+        return Data(seen: seenYear.count, minutes: minutes, byMonth: byMonth, hof: hof, cc: cc, ages: ages, ratings: Dictionary(rated.map { ($0, 1) }, uniquingKeysWith: +),
+                    favs: ps.filter(\.fav).count, avg: rated.isEmpty ? 0 : rated.reduce(0, +) / Double(rated.count))
+    }
+    var body: some View {
+        let ps = model.performers, ws = model.works, y = year
+        Computed(key: "\(model.tasteRevision)|\(y)") { Self.data(ps, ws, y) } content: { page($0) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle("الإحصائيات وملخص السنة")
+    }
+    func page(_ d: Data) -> some View {
+        let hof = d.hof, cc = d.cc, ages = d.ages, byMonth = d.byMonth
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Picker("السنة", selection: $year) { ForEach((2015...Calendar.current.component(.year, from: Date())).reversed(), id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.menu)
-                HStack(spacing: 8) { StatTile(value: "\(seenYear.count)", label: "شاهدت"); StatTile(value: "\(minutes / 60) س", label: "وقت المشاهدة"); StatTile(value: "\(hof.performers.count)", label: "أضفت (مقيّمات)") }
+                HStack(spacing: 8) { StatTile(value: "\(d.seen)", label: "شاهدت"); StatTile(value: "\(d.minutes / 60) س", label: "وقت المشاهدة"); StatTile(value: "\(hof.performers.count)", label: "أضفت (مقيّمات)") }
                 Chart(0..<12, id: \.self) { m in BarMark(x: .value("الشهر", arMonths[m]), y: .value("العدد", byMonth[m])).foregroundStyle(Theme.gold) }.frame(height: 160)
                 if !hof.performers.isEmpty { SectionHeader(title: "قاعة المشاهير \(year)"); ForEach(hof.performers.prefix(5)) { p in HStack { Avatar(p: p, size: 34); Text(p.name); Spacer(); Stars(value: p.rating, size: 10) } } }
                 if !hof.works.isEmpty { SectionHeader(title: "أعمال العام"); ForEach(hof.works.prefix(5)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) } }
                 if !hof.studios.isEmpty { SectionHeader(title: "استوديوهات العام"); ForEach(hof.studios, id: \.0) { s in BarRow(label: s.0, value: s.1, max: 5, text: String(format: "%.1f (%d)", s.1, s.2)) } }
                 SectionHeader(title: "مكتبتك")
-                HStack(spacing: 8) { StatTile(value: "\(ps.count)", label: "ممثلة"); StatTile(value: "\(ps.filter(\.fav).count)", label: "مفضلة"); StatTile(value: String(format: "%.1f", ps.filter { $0.rating > 0 }.map(\.rating).reduce(0, +) / Double(max(1, ps.filter { $0.rating > 0 }.count))), label: "متوسط التقييم") }
+                HStack(spacing: 8) { StatTile(value: "\(model.performers.count)", label: "ممثلة"); StatTile(value: "\(d.favs)", label: "مفضلة"); StatTile(value: String(format: "%.1f", d.avg), label: "متوسط التقييم") }
                 SectionHeader(title: "البلدان")
                 ForEach(cc.sorted { $0.value > $1.value }.prefix(8), id: \.key) { e in BarRow(label: e.key, value: Double(e.value), max: Double(cc.values.max() ?? 1), text: "\(e.value)") }
                 SectionHeader(title: "الأعمار")
                 ForEach(["18–24", "25–29", "30–34", "35–39", "40+"], id: \.self) { k in BarRow(label: k, value: Double(ages[k] ?? 0), max: Double(max(1, ages.values.max() ?? 1)), text: "\(ages[k] ?? 0)") }
                 SectionHeader(title: "توزيع تقييماتك")
-                Chart(Array(stride(from: 0.5, through: 5.0, by: 0.5)), id: \.self) { r in BarMark(x: .value("التقييم", String(r)), y: .value("العدد", ps.filter { $0.rating == r }.count)).foregroundStyle(Theme.copper) }.frame(height: 140)
+                Chart(Array(stride(from: 0.5, through: 5.0, by: 0.5)), id: \.self) { r in BarMark(x: .value("التقييم", String(r)), y: .value("العدد", d.ratings[r] ?? 0)).foregroundStyle(Theme.copper) }.frame(height: 140)
             }.padding(16)
-        }.background(Theme.bg).navigationTitle("الإحصائيات وملخص السنة")
+        }
     }
 }

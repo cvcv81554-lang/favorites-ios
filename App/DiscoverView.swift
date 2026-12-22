@@ -76,7 +76,12 @@ final class DiscoverState {
     /// • المجموعة تُدمج مع السابقة (تُحفظ 45 يومًا) بدل أن تُستبدل؛
     /// • البيانات الوصفية تأتي مع كل مرشحة فيُحلَّل الجميع، لا أعلى 30 فقط.
     /// بوابة +18 قبل أي صورة أو تحليل.
+    /// يكمل لو تركت الشاشة: كان الدخول على مرشحة أثناء التحديث يلغيه، فيضيع اللي انجمع ويطلع «توقّف التحديث».
     @MainActor func refresh(_ m: AppModel) async {
+        guard !loading else { return }
+        await Task { @MainActor in await self.collect(m) }.value
+    }
+    @MainActor private func collect(_ m: AppModel) async {
         guard !loading else { return }
         loading = true; defer { loading = false }
         // بيانات مفضلاتك أولًا (بدونها يبقى ملف الذوق فارغًا وتختفي كل النسب) — تُجلب تلقائيًا الآن
@@ -216,13 +221,18 @@ final class DiscoverState {
             }
             let keep = Set(pool.map(\.id))
             cache = cache.filter { keep.contains($0.key) }
-            try? m.store.setKV("rec_pool", .array(pool.map(\.json))); try? m.store.setKV("rec_pool_at", .double(at)); try? m.store.setKV("rec_ver", .double(Double(Self.version)))
-            try? m.store.setKV("cand_attrs", .object(cache))
-            try? m.store.setKV("rec_first", .object(firstSeen.filter { keep.contains($0.key) }.mapValues { .double($0) }))
+            // ترميز وكتابة مئات السجلات وتحويلها لصفات: خارج خيط الواجهة (كانت توقف التمرير لحظة نهاية التحديث)
+            let store = m.store, snapPool = pool, snapAt = at, snapCache = cache, snapFirst = firstSeen.filter { keep.contains($0.key) }
+            let (newFeats, newExtra) = await Task.detached(priority: .utility) { () -> ([String: Features], [String: CandExtra]) in
+                try? store.setKV("rec_pool", .array(snapPool.map(\.json))); try? store.setKV("rec_pool_at", .double(snapAt)); try? store.setKV("rec_ver", .double(Double(Self.version)))
+                try? store.setKV("cand_attrs", .object(snapCache))
+                try? store.setKV("rec_first", .object(snapFirst.mapValues { .double($0) }))
+                return (snapCache.compactMapValues { $0.object.map { featuresOf($0) } }, snapCache.compactMapValues { $0.object.map { candExtraOf($0) } })
+            }.value
             try? m.store.setKV("rec_seed_cursor", .int(Int64(cursor)))
             try? m.store.setKV("rec_last_new", .array(lastNew.sorted().map { .string($0) }))
-            candFeats = cache.compactMapValues { $0.object.map { featuresOf($0) } }
-            candExtra = cache.compactMapValues { $0.object.map { candExtraOf($0) } }
+            candFeats = newFeats
+            candExtra = newExtra
             msg = "التحقق من أعمار 18–21 من مصدر ثانٍ…"
             if hasTP { await verifyYoung(m) }
             persist(m.store)
@@ -310,26 +320,45 @@ struct DiscoverView: View {
     @State private var showDiag = false
     var st: DiscoverState { model.discover }
 
-    var hasKeys: Bool { !Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty }
+    /// يُقرأ من Keychain عند الظهور فقط (كان يُسأل مرتين في كل رسم).
+    @State private var hasKeys = true
+    static func keysPresent() -> Bool { !Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty }
+
+    /// المسارات بعد الفلاتر — محسوبة في الخلفية (حساب عمر مئات المرشحات كان يتكرر مع كل رسالة تقدّم أثناء التحديث).
+    struct Lanes: Sendable {
+        var scored: [Scored] = [], young: [Scored] = [], main: [Scored] = [], costar: [Scored] = [], alike: [Scored] = [], saved: [Scored] = []
+        init(_ all: [Scored], filter: DiscoverFilter, feats: [String: Features], saved kept: Set<String>, verify: [String: String]) {
+            scored = all.filter { filter.accepts($0, feats[$0.id] ?? [:]) }
+            young = discoverYoung(scored).filter { verify[$0.id] != "x" }
+            main = Array(scored.filter { !kept.contains($0.id) }.prefix(12))
+            let used = Set(main.map(\.id))
+            costar = scored.filter { !used.contains($0.id) && $0.why.contains { $0.hasPrefix("اشتغلت مع") } }
+            alike = scored.filter { !used.contains($0.id) && $0.why.contains { $0.hasPrefix("تشبه ") } }
+            saved = scored.filter { kept.contains($0.id) }
+        }
+    }
+    @State private var lanes: Lanes?
+    @State private var lanesKey = 0
+    var laneKey: Int {
+        var h = Hasher()
+        for s in model.derived.scored { h.combine(s.id); h.combine(s.match) }
+        h.combine(st.revision); h.combine(st.candFeats.count); h.combine(st.youngVerify.count); h.combine(todayStr())
+        return h.finalize()
+    }
 
     var body: some View {
         let taste = model.derived.taste
         let all = model.derived.scored
         let _ = st.revision
         let filter = DiscoverFilter(model.store.kv("disc_filter"))
-        let scored = all.filter { filter.accepts($0, st.candFeats[$0.id] ?? [:]) }
-        let young = discoverYoung(scored).filter { st.youngVerify[$0.id] != "x" }
-        let main = Array(scored.filter { !st.saved.contains($0.id) }.prefix(12))
-        let used = Set(main.map(\.id))
-        let costar = scored.filter { !used.contains($0.id) && $0.why.contains { $0.hasPrefix("اشتغلت مع") } }
-        let alike = scored.filter { !used.contains($0.id) && $0.why.contains { $0.hasPrefix("تشبه ") } }
-        let saved = scored.filter { st.saved.contains($0.id) }
+        let scored = lanes?.scored ?? [], young = lanes?.young ?? [], main = lanes?.main ?? []
+        let costar = lanes?.costar ?? [], alike = lanes?.alike ?? [], saved = lanes?.saved ?? []
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 TasteCard(taste: taste)
                 stateCard(total: all.count, shown: scored.count)
-                if showDiag || (model.derived.ready && hasKeys && !st.loading && scored.count < 4) { diagCard(model.derived.profile, shown: scored.count) }
-                if st.loading && all.isEmpty { skeleton("مقترحات لك"); skeleton("من 18 إلى 21") }
+                if showDiag || (lanes != nil && model.derived.ready && hasKeys && !st.loading && scored.count < 4) { diagCard(model.derived.profile, shown: scored.count) }
+                if (st.loading && all.isEmpty) || (lanes == nil && !all.isEmpty) { skeleton("مقترحات لك"); skeleton("من 18 إلى 21") }
                 else {
                     if !all.isEmpty {
                         HStack(spacing: 10) {
@@ -370,12 +399,19 @@ struct DiscoverView: View {
             NavigationLink { TasteMapView().themedScreen() } label: { Image(systemName: "map") }
             Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }.disabled(st.loading)
         }
-        .onAppear { if st.pool.isEmpty { st.load(model.store) } }
+        .task(id: laneKey) {
+            let k = laneKey
+            guard lanes == nil || lanesKey != k else { return }
+            let all = model.derived.scored, filter = DiscoverFilter(model.store.kv("disc_filter")), feats = st.candFeats, kept = st.saved, verify = st.youngVerify
+            let l = await Task.detached(priority: .userInitiated) { Lanes(all, filter: filter, feats: feats, saved: kept, verify: verify) }.value
+            if !Task.isCancelled { lanes = l; lanesKey = k }
+        }
+        .onAppear { hasKeys = Self.keysPresent(); if st.pool.isEmpty { st.load(model.store) } }
         .onDisappear { st.persistSeen(model.store, recompute: true) }
         .task {
             // الذاكرة 12 ساعة — وفورًا أول مرة بعد تحديث طريقة الجمع
             let stale = Date().timeIntervalSince1970 - st.at > 12 * 3600 || (model.store.kv("rec_ver")?.number ?? 0) < Double(DiscoverState.version)
-            if (stale || st.pool.isEmpty) && !st.loading && hasKeys { await st.refresh(model) }
+            if (stale || st.pool.isEmpty) && !st.loading && Self.keysPresent() { await st.refresh(model) }
         }
         .refreshable { await st.refresh(model) }
         .sheet(isPresented: $showFilter, onDismiss: { st.revision += 1 }) { NavigationStack { DiscoverFilterView(countries: countryList) } }
@@ -619,12 +655,12 @@ struct CandidateScreen: View {
     let c: RecCand
     var st: DiscoverState { model.discover }
     @State private var busy = false
+    @State private var pred: Prediction?
 
     var body: some View {
         let f = st.candFeats[c.id] ?? [:]
         let x = st.candExtra[c.id] ?? CandExtra()
         let s = model.derived.scored.first { $0.id == c.id }
-        let pred = f.isEmpty ? nil : predictRating(f, samples: samples(model.performers, model.feats))
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(height: 420).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 22))
@@ -659,6 +695,11 @@ struct CandidateScreen: View {
             }.padding(16)
         }
         .background(Theme.bg).navigationTitle(c.name).navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(model.tasteRevision)|\(f.count)") {
+            let lib = model.performers, feats = model.feats
+            let r = await Task.detached(priority: .userInitiated) { f.isEmpty ? nil : predictRating(f, samples: samples(lib, feats)) }.value
+            if !Task.isCancelled { pred = r }
+        }
         .onAppear { if st.pool.isEmpty { st.load(model.store) } }
     }
 
@@ -703,10 +744,11 @@ struct SimulatorView: View {
     @Environment(AppModel.self) private var model
     let st: DiscoverState; let profile: TasteProfile
     @State private var w: [String: Double] = [:]
+    @State private var res: [(c: RecCand, before: Int, after: Int)] = []
+    @State private var loaded = false
     var body: some View {
         let base = userFieldWeights((model.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string })
         let trial = base.merging(w) { _, b in b }
-        let res = simulate(rankRecs(st.pool, model.performers, hidden: st.hidden), feats: st.candFeats, profile: profile, base: base, trial: trial)
         List {
             Section("أوزان مؤقتة (ماذا لو؟)") {
                 ForEach(catFields + ["height", "age"], id: \.self) { k in
@@ -720,8 +762,8 @@ struct SimulatorView: View {
                 Button("إعادة") { w = [:] }
             }
             Section("الترتيب بعد المحاكاة") {
-                if res.isEmpty { Text("اجمع المرشحات من «اكتشف» أولًا.").foregroundStyle(Theme.muted) }
-                ForEach(res.prefix(25), id: \.c.id) { r in
+                if !loaded { ProgressView() } else if res.isEmpty { Text("اجمع المرشحات من «اكتشف» أولًا.").foregroundStyle(Theme.muted) }
+                ForEach(res, id: \.c.id) { r in
                     HStack { Text("\(r.after + 1).").frame(width: 30); Text(r.c.name); Spacer()
                         let d = r.before - r.after
                         Text(d > 0 ? "↑\(d)" : d < 0 ? "↓\(-d)" : "—").foregroundStyle(d > 0 ? Theme.ok : d < 0 ? Theme.rose : Theme.muted)
@@ -730,6 +772,12 @@ struct SimulatorView: View {
             }
         }
         .navigationTitle("ماذا لو؟")
+        .task(id: [st.revision, st.pool.count, trial.hashValue]) {
+            if loaded { do { try await Task.sleep(nanoseconds: 120_000_000) } catch { return } }   // سحب المؤشر ⇒ حساب واحد لما يهدأ
+            let pool = st.pool, lib = model.performers, hidden = st.hidden, feats = st.candFeats, prof = profile
+            let r = await Task.detached(priority: .userInitiated) { Array(simulate(rankRecs(pool, lib, hidden: hidden), feats: feats, profile: prof, base: base, trial: trial).prefix(25)) }.value
+            if !Task.isCancelled { res = r; loaded = true }
+        }
     }
 }
 
@@ -737,9 +785,14 @@ struct SimulatorView: View {
 struct TasteMapView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let ps = model.performers.filter { ($0.fav || $0.rating >= 4) && model.feats[$0.id] != nil }
-        let pts = tasteMap(ps.map { model.feats[$0.id]! })
-        let years = tasteOverTime(model.performers, model.works, model.feats)
+        let lib = model.performers, ws = model.works, feats = model.feats
+        Computed(key: model.tasteRevision) { () -> ([Performer], [(Double, Double)], [TasteYear]) in
+            let ps = lib.filter { ($0.fav || $0.rating >= 4) && feats[$0.id] != nil }
+            return (ps, tasteMap(ps.map { feats[$0.id]! }), tasteOverTime(lib, ws, feats))
+        } content: { map($0.0, $0.1, $0.2) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle("خريطة الذوق")
+    }
+    func map(_ ps: [Performer], _ pts: [(Double, Double)], _ years: [TasteYear]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if ps.count < 3 { EmptyStateView(icon: "map", title: "لا تكفي البيانات", message: "تحتاج 3 مفضلات لها بيانات وصفية (عندك \(ps.count)). أجيبها لك من المصادر؟", actionTitle: "حدّث بيانات مفضلاتك") { Task { let n = await model.refreshAttributes(); model.flash("حُدّثت بيانات \(n) ممثلة") } }.frame(height: 340) }
@@ -763,7 +816,7 @@ struct TasteMapView: View {
                     }
                 }
             }.padding(16)
-        }.background(Theme.bg).navigationTitle("خريطة الذوق")
+        }
     }
 }
 

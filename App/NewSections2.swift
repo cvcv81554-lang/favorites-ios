@@ -80,17 +80,21 @@ struct TagsBrowseView: View {
     @State private var chosen: [String] = []
     @State private var favOnly = false
     var body: some View {
-        let keys = Set(chosen.map { norm($0) })
-        let base = model.works.filter { !favOnly || $0.who.contains(where: \.fav) }
-        let hits = worksWithTags(base, keys)
-        let next = Array(tagCounts(hits, excluding: keys).prefix(40))
+        let ws = model.works, fav = favOnly, keys = Set(chosen.map { norm($0) })
+        Computed(key: "\(model.tasteRevision)|\(fav)|\(keys.sorted().joined(separator: "|"))") { () -> (count: Int, next: [(tag: String, count: Int)], works: [FavCore.WorkGroup]) in
+            let hits = worksWithTags(ws.filter { !fav || $0.who.contains(where: \.fav) }, keys)
+            return (hits.count, tagCounts(hits, excluding: keys).prefix(40).map { ($0.tag, $0.count) }, keys.isEmpty ? [] : Array(hits.sorted { $0.date > $1.date }.prefix(150)))
+        } content: { list($0.count, $0.next, $0.works) }
+            .navigationTitle("الوسوم")
+    }
+    func list(_ total: Int, _ next: [(tag: String, count: Int)], _ works: [FavCore.WorkGroup]) -> some View {
         List {
             Section {
                 Toggle("أعمال مفضلاتي فقط", isOn: $favOnly)
                 if !chosen.isEmpty {
                     FlowLayout { ForEach(chosen, id: \.self) { t in Button { chosen.removeAll { $0 == t } } label: { Label(t, systemImage: "xmark").font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.gold.opacity(0.2), in: Capsule()) }.buttonStyle(.plain) } }
                 }
-                Text(chosen.isEmpty ? "اختر وسمًا للبدء" : "\(hits.count) عمل").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text(chosen.isEmpty ? "اختر وسمًا للبدء" : "\(total) عمل").font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
             if !next.isEmpty {
                 Section(chosen.isEmpty ? "الوسوم" : "ضيّق أكثر") {
@@ -101,9 +105,8 @@ struct TagsBrowseView: View {
                     }
                 }
             }
-            if !chosen.isEmpty { Section("الأعمال") { ForEach(hits.sorted { $0.date > $1.date }.prefix(150)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
+            if !chosen.isEmpty { Section("الأعمال") { ForEach(works) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
         }
-        .navigationTitle("الوسوم")
     }
 }
 
@@ -116,6 +119,8 @@ struct MyStudiosView: View {
     @State private var feed: [String: [JSONObject]] = [:]
     @State private var loading = false
     @State private var msg = ""
+    @State private var ranked: [(String, Int)] = []
+    @State private var libNames = Set<String>()
     var body: some View {
         List {
             Section {
@@ -145,20 +150,27 @@ struct MyStudiosView: View {
             }
         }
         .navigationTitle("استوديوهاتي")
+        .task(id: model.tasteRevision) {
+            let ws = model.works, ps = model.performers
+            let r = await Task.detached(priority: .userInitiated) { () -> ([(String, Int)], Set<String>) in
+                var c: [String: Int] = [:]
+                for g in ws where !g.s.isEmpty && g.who.contains(where: { $0.fav || $0.rating >= 4 }) { c[g.s, default: 0] += 1 }
+                return (c.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.map { ($0.key, $0.value) }, Set(ps.map { norm($0.name) }))
+            }.value
+            if !Task.isCancelled { ranked = r.0; libNames = r.1 }
+        }
         .onAppear {
             followed = (model.store.kv("my_studios")?.array ?? []).compactMap { $0.string }
             feed = (model.store.kv("studio_feed")?.object ?? [:]).mapValues { ($0.array ?? []).compactMap { $0.object } }
         }
     }
     var suggestions: [(String, Int)] {
-        var c: [String: Int] = [:]
-        for g in model.works where !g.s.isEmpty && g.who.contains(where: { $0.fav || $0.rating >= 4 }) { c[g.s, default: 0] += 1 }
         let f = Set(followed.map { norm($0) })
-        return c.filter { !f.contains(norm($0.key)) }.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+        return ranked.filter { !f.contains(norm($0.0)) }
     }
     func releaseRow(_ w: JSONObject) -> some View {
         let names = (w["who"]?.array ?? []).compactMap { $0.string }
-        let mine = names.filter { n in model.performers.contains { norm($0.name) == norm(n) } }
+        let mine = names.filter { libNames.contains(norm($0)) }
         return HStack(spacing: 10) {
             PhotoView(ref: w["p"]?.text ?? "").frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 2) {
@@ -206,7 +218,7 @@ struct AppearanceView: View {
             }
             Section("لون التمييز") {
                 ForEach(Theme.accents, id: \.id) { a in
-                    Button { accent = a.id; Haptic.tap() } label: {
+                    Button { accent = a.id; Theme.reloadAccent(); Haptic.tap() } label: {
                         HStack { Circle().fill(a.color).frame(width: 22, height: 22); Text(a.name); Spacer(); if accent == a.id { Image(systemName: "checkmark").foregroundStyle(a.color) } }
                     }.buttonStyle(.plain)
                 }

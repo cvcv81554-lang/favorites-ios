@@ -59,6 +59,8 @@ struct DuelView: View {
         }.buttonStyle(.plain)
     }
     func vote(_ w: Performer, _ l: Performer) {
+        // السجلات الحالية لا لقطة بداية المواجهة: ما نكتب فوق تعديل أو تحديث أعمال صار بينهما
+        let w = model.performer(w.id) ?? w, l = model.performer(l.id) ?? l
         let (nw, nl) = eloUpdate(winner: w.elo, loser: l.elo)
         model.save([w.with(["elo": .double(nw), "duels": .int(Int64(duelsOf(w) + 1)), "dw": .int(Int64((w.raw["dw"]?.int ?? 0) + 1))]),
                     l.with(["elo": .double(nl), "duels": .int(Int64(duelsOf(l) + 1))])])
@@ -111,7 +113,12 @@ struct RatingSessionView: View {
 struct AchievementsView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        List(achievements(model.performers, model.works, lists: model.lists.count + model.wlists.count), id: \.title) { a in
+        let ps = model.performers, ws = model.works, n = model.lists.count + model.wlists.count
+        Computed(key: model.revision) { achievements(ps, ws, lists: n) } content: { list($0) }
+            .navigationTitle("الإنجازات")
+    }
+    func list(_ l: [Achievement]) -> some View {
+        List(l, id: \.title) { a in
             HStack {
                 Image(systemName: a.icon).foregroundStyle(a.reached > 0 ? Theme.gold : Theme.muted).frame(width: 30)
                 VStack(alignment: .leading) {
@@ -121,22 +128,28 @@ struct AchievementsView: View {
                 }
                 Text(String(repeating: "★", count: a.reached)).foregroundStyle(Theme.gold)
             }
-        }.navigationTitle("الإنجازات")
+        }
     }
 }
 
 struct CompletenessView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let h = libraryHealth(model.performers)
+        let ps = model.performers
+        Computed(key: model.revision) { () -> (Int, [(Performer, [(String, Bool)])]) in
+            (libraryHealth(ps).score, Array(ps.map { ($0, completeness($0)) }.sorted { $0.1.filter(\.1).count < $1.1.filter(\.1).count }.prefix(40)))
+        } content: { list($0.0, $0.1) }
+            .navigationTitle("اكتمال المكتبة")
+    }
+    func list(_ score: Int, _ least: [(Performer, [(String, Bool)])]) -> some View {
         List {
-            Section { HStack { Text("صحة المكتبة"); Spacer(); Text("\(h.score)/100").font(Theme.font(20, .bold)).foregroundStyle(Theme.gold) } }
+            Section { HStack { Text("صحة المكتبة"); Spacer(); Text("\(score)/100").font(Theme.font(20, .bold)).foregroundStyle(Theme.gold) } }
             Section("الأقل اكتمالًا") {
-                ForEach(model.performers.map { ($0, completeness($0)) }.sorted { $0.1.filter(\.1).count < $1.1.filter(\.1).count }.prefix(40), id: \.0.id) { x in
+                ForEach(least, id: \.0.id) { x in
                     NavigationLink(value: Route.performer(x.0.id)) { VStack(alignment: .leading) { Text(x.0.name); Text("ينقص: " + x.1.filter { !$0.1 }.map(\.0).joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
                 }
             }
-        }.navigationTitle("اكتمال المكتبة")
+        }
     }
 }
 

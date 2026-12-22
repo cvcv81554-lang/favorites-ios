@@ -58,6 +58,26 @@ struct LibraryView: View {
     @State private var adding = false
     @State private var manageLists = false
     @State private var confirmDelete = false
+    /// النتيجة والدول محسوبة في الخلفية (البحث يمر على كل الأعمال) — الرسم يقرأ الجاهز فقط.
+    @State private var items: [Performer] = []
+    @State private var countries: [(String, Int)] = []
+    @State private var shownRun: Run?
+
+    /// ما يغيّر النتيجة: الفلاتر، نسخة المكتبة، والمشتقات (للحالات وعدد غير المشاهد والذوق).
+    struct Run: Hashable, Sendable {
+        var query = "", sort = Sort.recent, favOnly = false, list: String?, smart: Smart?, quick: Quick?, reversed = false, country: String?
+        var rev = 0, derived = 0
+    }
+    /// لقطة ثابتة من البيانات للحساب خارج خيط الواجهة.
+    struct Source: Sendable {
+        let performers: [Performer], works: [FavCore.WorkGroup], feats: [String: Features], today: TodayData, profile: TasteProfile, rank: [String]
+    }
+    var run: Run {
+        var h = Hasher()
+        if quick != nil || sort == .unseenN || sort == .taste { h.combine(model.derived.today.unseen); h.combine(model.derived.today.returned.count); h.combine(model.derived.profile.analyzed) }
+        return Run(query: norm(query), sort: sort, favOnly: favOnly, list: list, smart: smart, quick: quick, reversed: reversed, country: country,
+                   rev: model.revision, derived: h.finalize())
+    }
 
     enum Sort: String, CaseIterable, Identifiable { case recent = "آخر تعديل", rating = "التقييم", name = "الاسم", added = "المضافة حديثًا", works = "عدد الأعمال", lastWork = "آخر عمل", unseenN = "الأكثر غير مشاهد", taste = "الأقرب لذوقك", youngest = "الأصغر", elo = "المواجهات", rank = "ترتيبي"; var id: String { rawValue } }
     enum Quick: String, CaseIterable, Identifiable { case active = "نشطة", returned = "رجعت", quiet = "هادئة", stopped = "متوقفة", unseen = "ما شفت أعمالها", incomplete = "ناقصة بيانات"; var id: String { rawValue } }
@@ -67,7 +87,7 @@ struct LibraryView: View {
         var id: String { rawValue }
     }
 
-    func passes(_ p: Performer, _ s: Smart, upcomingIds: Set<String> = []) -> Bool {
+    nonisolated static func passes(_ p: Performer, _ s: Smart, upcomingIds: Set<String> = []) -> Bool {
         switch s {
         case .top: return p.rating >= 4.5
         case .unrated: return p.rating == 0
@@ -82,15 +102,15 @@ struct LibraryView: View {
         }
     }
 
-    func passesQuick(_ p: Performer, _ q: Quick) -> Bool {
-        let st = model.derived.today.status[p.id]?.key ?? "unknown"
+    nonisolated static func passesQuick(_ p: Performer, _ q: Quick, _ src: Source) -> Bool {
+        let st = src.today.status[p.id]?.key ?? "unknown"
         switch q {
         case .active: return st == "active" || st == "returned"
         case .returned: return st == "returned"
         case .quiet: return st == "quiet"
         case .stopped: return st == "stopped"
-        case .unseen: return (model.derived.today.unseen[p.id] ?? 0) > 0
-        case .incomplete: return model.feats[p.id] == nil || p.birth.isEmpty || p.photos.isEmpty || (p.stashIds.isEmpty && p.pdbIds.isEmpty)
+        case .unseen: return (src.today.unseen[p.id] ?? 0) > 0
+        case .incomplete: return src.feats[p.id] == nil || p.birth.isEmpty || p.photos.isEmpty || (p.stashIds.isEmpty && p.pdbIds.isEmpty)
         }
     }
 
@@ -104,22 +124,22 @@ struct LibraryView: View {
     }
 
     /// الدول الموجودة في مكتبتك، الأكثر أولًا.
-    var countries: [(String, Int)] {
+    nonisolated static func countries(_ ps: [Performer]) -> [(String, Int)] {
         var c: [String: Int] = [:]
-        for p in model.performers where !p.country.isEmpty { c[p.country, default: 0] += 1 }
+        for p in ps where !p.country.isEmpty { c[p.country, default: 0] += 1 }
         return c.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(40).map { ($0.key, $0.value) }
     }
 
-    var filtered: [Performer] {
-        let q = norm(query)
+    nonisolated static func filtered(_ r: Run, _ src: Source) -> [Performer] {
+        let q = r.query, sort = r.sort
         // «لها جديد قادم»: مرة وحدة على كل الأعمال بدل بحث لكل ممثلة
-        let upIds: Set<String> = smart == .upcoming ? Set(model.works.filter { $0.isUpcoming() }.flatMap { $0.who.map(\.id) }) : []
-        var l = model.performers.filter { p in
-            if favOnly && !p.fav { return false }
-            if let list, !p.lists.contains(list) { return false }
-            if let country, p.country != country { return false }
-            if let smart, !passes(p, smart, upcomingIds: upIds) { return false }
-            if let quick, !passesQuick(p, quick) { return false }
+        let upIds: Set<String> = r.smart == .upcoming ? Set(src.works.filter { $0.isUpcoming() }.flatMap { $0.who.map(\.id) }) : []
+        var l = src.performers.filter { p in
+            if r.favOnly && !p.fav { return false }
+            if let list = r.list, !p.lists.contains(list) { return false }
+            if let country = r.country, p.country != country { return false }
+            if let smart = r.smart, !passes(p, smart, upcomingIds: upIds) { return false }
+            if let quick = r.quick, !passesQuick(p, quick, src) { return false }
             if q.isEmpty { return true }
             if [p.name, p.aliases, p.country, p.notes].contains(where: { norm($0).contains(q) }) || p.tags.contains(where: { norm($0).contains(q) }) { return true }
             return p.works.contains { norm($0["t"]?.text ?? "").contains(q) || norm($0["s"]?.text ?? "").contains(q) }
@@ -129,26 +149,28 @@ struct LibraryView: View {
         case .rating: l.sort { $0.rating > $1.rating }
         case .name: l.sort { $0.name.localizedCompare($1.name) == .orderedAscending }
         case .added: l.sort { $0.added > $1.added }
-        case .works: l.sort { $0.works.count > $1.works.count }
+        case .works:
+            let n = Dictionary(l.map { ($0.id, $0.raw["works"]?.array?.count ?? 0) }, uniquingKeysWith: { a, _ in a })
+            l.sort { (n[$0.id] ?? 0) > (n[$1.id] ?? 0) }
         case .lastWork:
-            let last = Dictionary(l.map { p in (p.id, p.works.compactMap { $0["d"]?.text }.filter { $0 <= todayStr() }.max() ?? "") }, uniquingKeysWith: { a, _ in a })
+            let today = todayStr()
+            let last = Dictionary(l.map { p in (p.id, p.works.compactMap { $0["d"]?.text }.filter { $0 <= today }.max() ?? "") }, uniquingKeysWith: { a, _ in a })
             l.sort { (last[$0.id] ?? "") > (last[$1.id] ?? "") }
-        case .unseenN: let u = model.derived.today.unseen; l.sort { (u[$0.id] ?? 0) > (u[$1.id] ?? 0) }
+        case .unseenN: let u = src.today.unseen; l.sort { (u[$0.id] ?? 0) > (u[$1.id] ?? 0) }
         case .taste:
-            let prof = model.derived.profile, feats = model.feats
+            let prof = src.profile, feats = src.feats
             let m = Dictionary(l.map { p in (p.id, feats[p.id].map { tasteMatch(similarity(prof, $0)) } ?? -1) }, uniquingKeysWith: { a, _ in a })
             l.sort { (m[$0.id] ?? -1) > (m[$1.id] ?? -1) }
         case .youngest: l.sort { $0.birth > $1.birth }
         case .elo: l.sort { $0.elo > $1.elo }
         case .rank:
-            let r = Dictionary((model.store.kv("my_rank")?.array ?? []).enumerated().compactMap { e in e.element.string.map { ($0, e.offset) } }, uniquingKeysWith: { a, _ in a })
-            l.sort { (r[$0.id] ?? 99_999) < (r[$1.id] ?? 99_999) }
+            let pos = Dictionary(src.rank.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+            l.sort { (pos[$0.id] ?? 99_999) < (pos[$1.id] ?? 99_999) }
         }
-        return reversed ? Array(l.reversed()) : l
+        return r.reversed ? Array(l.reversed()) : l
     }
 
     var body: some View {
-        let items = filtered
         ScrollView {
             VStack(spacing: 10) {
                 filterBar(items.count)
@@ -161,10 +183,23 @@ struct LibraryView: View {
                 } else {
                     LazyVStack(spacing: 8) { ForEach(items) { p in cell(p) { PerformerRow(p: p, rotate: livePhotos && !reduceMotion) } } }.padding(.horizontal, 16)
                 }
-                if items.isEmpty && !model.performers.isEmpty { Text("لا نتائج").foregroundStyle(Theme.muted).padding(30) }
+                if shownRun == nil && !model.performers.isEmpty { ProgressView().padding(40) }
+                else if items.isEmpty && !model.performers.isEmpty { Text("لا نتائج").foregroundStyle(Theme.muted).padding(30) }
             }.padding(.bottom, 24)
         }
         .pausesLivePhotosWhileScrolling()
+        .task(id: run) {
+            let r = run
+            guard shownRun != r else { return }
+            // كتابة سريعة أو تعديلات متتالية ⇒ حساب واحد؛ الفلاتر والترتيب فورًا
+            if let s = shownRun, s.query != r.query || s.rev != r.rev { do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return } }
+            let src = Source(performers: model.performers, works: r.smart == .upcoming ? model.works : [], feats: model.feats, today: model.derived.today,
+                             profile: model.derived.profile, rank: r.sort == .rank ? (model.store.kv("my_rank")?.array ?? []).compactMap { $0.string } : [])
+            let sameLib = shownRun?.rev == r.rev, had = countries
+            let out = await Task.detached(priority: .userInitiated) { (Self.filtered(r, src), sameLib ? had : Self.countries(src.performers)) }.value
+            if Task.isCancelled { return }
+            items = out.0; countries = out.1; shownRun = r
+        }
         .background(Theme.bg)
         .navigationTitle("المكتبة")
         .searchable(text: $query, prompt: "اسم، اسم آخر، بلد، وسم، عمل…")
@@ -224,9 +259,9 @@ struct LibraryView: View {
                     ForEach(cs, id: \.0) { c in Button("\(c.0) (\(c.1))") { country = c.0 } }
                 } label: { menuLabel(country ?? "الدولة", icon: "globe", on: country != nil) }
             }
-            ForEach(model.lists.indices, id: \.self) { i in
-                let id = model.lists[i]["id"]?.string ?? ""
-                Chip(text: model.lists[i]["name"]?.text ?? id, on: list == id) { list = list == id ? nil : id }
+            ForEach(model.lists, id: \.self) { l in
+                let id = l["id"]?.string ?? ""
+                Chip(text: l["name"]?.text ?? id, on: list == id) { list = list == id ? nil : id }
             }
         }
     }
@@ -389,9 +424,9 @@ struct ListsManager: View {
                 }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty) }
             }
             Section("قوائمي") {
-                ForEach(model.lists.indices, id: \.self) { i in
-                    let id = model.lists[i]["id"]?.string ?? ""
-                    HStack { Text(model.lists[i]["name"]?.text ?? id); Spacer(); Text("\(model.performers.filter { $0.lists.contains(id) }.count)").foregroundStyle(Theme.muted) }
+                ForEach(model.lists, id: \.self) { l in
+                    let id = l["id"]?.string ?? ""
+                    HStack { Text(l["name"]?.text ?? id); Spacer(); Text("\(model.performers.filter { $0.lists.contains(id) }.count)").foregroundStyle(Theme.muted) }
                 }
                 .onDelete { idx in model.setLists(model.lists.enumerated().filter { !idx.contains($0.offset) }.map(\.element)) }
             }

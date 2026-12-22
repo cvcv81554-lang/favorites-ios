@@ -54,13 +54,21 @@ enum ClipCache {
     static func download(_ url: String) async -> URL? {
         if isHLS(url) { return nil }
         if let c = cached(url) { return c }
+        return await ClipDownloads.shared.get(url)
+    }
+    fileprivate static func fetch(_ url: String) async -> URL? {
         guard let u = URL(string: url) else { return nil }
         var req = URLRequest(url: u)
         if u.host?.lowercased().contains("redgifs.com") == true { req.setValue(SocialUA.value, forHTTPHeaderField: "User-Agent") }
         guard let res = try? await URLSession.shared.download(for: req), ((res.1 as? HTTPURLResponse)?.statusCode ?? 0) < 400 else { return nil }
+        // صفحة حجب أو خطأ برمز 200 ليست مقطعًا: لا تُحفظ باسمه
+        if let t = res.1.mimeType?.lowercased(), t.hasPrefix("text/") || t.contains("json") || t.contains("xml") { return nil }
         try? FileManager.default.moveItem(at: res.0, to: file(url))
         return cached(url)
     }
+    /// أسماء الملفات المحفوظة — فحص آلاف الروابط مرة وحدة بدل سؤال القرص لكل رابط.
+    static func names() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []) }
+    static func name(_ url: String) -> String { StudioState.key(url) + ".mp4" }
     static func stats() -> (Int, Int64) {
         let fs = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
         return (fs.count, fs.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) })
@@ -72,6 +80,20 @@ enum ClipCache {
         var total = fs.reduce(Int64(0)) { $0 + Int64($1.1?.fileSize ?? 0) }
         let limit = Int64(limitGB) << 30
         for (u, v) in fs where total > limit { try? FileManager.default.removeItem(at: u); total -= Int64(v?.fileSize ?? 0) }
+    }
+}
+
+/// تنزيل واحد لكل رابط: السحب السريع والتحميل المسبق كانا ينزّلان نفس المقطع أكثر من مرة.
+actor ClipDownloads {
+    static let shared = ClipDownloads()
+    private var running: [String: Task<URL?, Never>] = [:]
+    func get(_ url: String) async -> URL? {
+        if let t = running[url] { return await t.value }
+        let t = Task { await ClipCache.fetch(url) }
+        running[url] = t
+        let r = await t.value
+        running[url] = nil
+        return r
     }
 }
 
@@ -89,7 +111,23 @@ final class ReelsState {
     /// مقاطع نجح فحصها، ورابط الجودة الأعلى إن وُجد.
     var good = Set<String>()
     var alt: [String: String] = [:]
-    private var probing = Set<String>()
+    @ObservationIgnored private var probing = Set<String>()
+    /// رقم البناء: بناء قديم تأخر (بدّلت التبويب أثناءه) ما يكتب فوق الجديد.
+    @ObservationIgnored private(set) var gen = 0
+    @ObservationIgnored private var prefetching: Task<Void, Never>?
+    @ObservationIgnored private var qualitySave: Task<Void, Never>?
+
+    /// تحميل مسبق (Wi‑Fi، أو بيانات الجوال إن أطفأت «توفير البيانات»). البناء الجديد أو ترك الشاشة يوقفه.
+    @MainActor func prefetch(_ m: AppModel, _ urls: [String]) {
+        prefetching?.cancel()
+        guard cfg.prefetch, !DataSaver.active(m) else { prefetching = nil; return }
+        let gb = cfg.gb
+        prefetching = Task.detached(priority: .utility) {
+            for u in urls { if Task.isCancelled { return }; _ = await ClipCache.download(u) }
+            ClipCache.prune(limitGB: gb)
+        }
+    }
+    func stopPrefetch() { prefetching?.cancel(); prefetching = nil }
     /// مرشحات الاكتشاف الظاهرة في المقاطع (معرّف الممثلة المؤقت ⇒ المرشحة).
     var candById: [String: RecCand] = [:]
     /// تفاصيل مقاطع «الحسابات» (المنصة، صاحب الحساب، الشعبية، الوقت) — للواجهة.
@@ -201,8 +239,11 @@ final class ReelsState {
         }
     }
 
-    @MainActor func build(_ m: AppModel, favs: Bool, social: Bool = false, focus: (String, String)? = nil, seed: UInt64) async {
-        loading = true; defer { loading = false }
+    /// يرجع false لو بدأ بناء أحدث أثناءه (نتيجته ما تُستخدم).
+    @discardableResult @MainActor func build(_ m: AppModel, favs: Bool, social: Bool = false, focus: (String, String)? = nil, seed: UInt64, suggest: Bool = true) async -> Bool {
+        gen += 1
+        let g0 = gen
+        loading = true; defer { if gen == g0 { loading = false } }
         cfg = ReelsCfg(m.store.kv("reels_cfg"))
         hosts = m.store.kv("reel_hosts")?.object ?? [:]
         quality = (m.store.kv("reel_quality")?.object ?? [:]).mapValues { ($0.object ?? [:]).compactMapValues { $0.number } }
@@ -210,25 +251,36 @@ final class ReelsState {
             bad = []; good = []; alt = [:]
             feed = socialReels(m, focus: focus, seed: seed)
             if !feed.isEmpty { msg = "فحص المقاطع…"; await probeAhead(m, from: nil, n: 8) }
+            guard gen == g0 else { return false }
             msg = visible.isEmpty ? (SocialCfg(m.store.kv("social_cfg")).on
                 ? "لا مقاطع بعد — سجّل الدخول من ⋯ ← «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)» (وراجع إعدادات العرض هناك)، ثم اسحب للأسفل للتحديث."
                 : "مقاطع X وانستقرام متوقفة — شغّلها من ⋯ ← «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)».") : ""
-            if cfg.prefetch { Task.detached { [feed = feed] in for r in feed.prefix(15) { _ = await ClipCache.download(r.url) } } }
-            return
+            prefetch(m, feed.prefix(15).map(\.url))
+            return true
         }
-        let taste = buildWorkTaste(m.works)
-        func inFocus(_ g: FavCore.WorkGroup) -> Bool { focus.map { reelFocusMatch(g, kind: $0.0, value: $0.1) } ?? true }
+        @Sendable func inFocus(_ g: FavCore.WorkGroup) -> Bool { focus.map { reelFocusMatch(g, kind: $0.0, value: $0.1) } ?? true }
         let fav = favs && focus == nil
-        let trailers = rankReels(m.works.filter(inFocus), taste, m.reelSig, favsOnly: fav, seed: seed, n: 200,
-                                 playable: { u in hostUsable(self.hosts, u) && qualityOk(self.quality, u, hqOnly: self.cfg.hqOnly) }, isCached: { ClipCache.cached($0) != nil })
+        // الذوق والترتيب على كل الأعمال خارج خيط الواجهة (كان فتح «مقاطع» يعلّق، ويسأل القرص لكل عمل)
+        let ws = m.works, sig = m.reelSig, hosts0 = hosts, quality0 = quality, hq0 = cfg.hqOnly
+        let (taste, trailers) = await Task.detached(priority: .userInitiated) { () -> (WorkTaste, [Reel]) in
+            let taste = buildWorkTaste(ws), have = ClipCache.names()
+            // جودة المضيف تُحسب مرة لكل مضيف (كانت تمر على كل السجل لكل عمل)
+            var stat: [String: (n: Int, bad: Int)] = [:]
+            if hq0 { for (u, q) in quality0 { let h = hostOf(u); stat[h, default: (0, 0)].n += 1; if isPreviewClip(q) { stat[h]!.bad += 1 } } }
+            let weak = Set(stat.filter { $0.value.n >= 3 && Double($0.value.bad) / Double($0.value.n) >= 0.7 }.keys)
+            let list = rankReels(ws.filter(inFocus), taste, sig, favsOnly: fav, seed: seed, n: 200,
+                                 playable: { u in hostUsable(hosts0, u) && (!hq0 || (!isPreviewClip(quality0[u]) && !weak.contains(hostOf(u)))) },
+                                 isCached: { have.contains(ClipCache.name($0)) })
+            return (taste, list)
+        }.value
+        guard gen == g0 else { return false }
         var server: [Reel] = []
         if cfg.server && StashServer.configured {
             msg = "الاتصال بخادم Stash…"
-            var map = (m.store.kv("stash_local_map")?.object ?? [:]).compactMapValues { $0.string }
-            for p in m.performers where map[p.id] == nil && !p.isMinor { if let l = try? await StashServer.localPerformer(p) { map[p.id] = l } else { map[p.id] = "" }; if map.count > 400 { break } }
-            try? m.store.setKV("stash_local_map", .object(map.mapValues { .string($0) }))
+            let map = await m.stashLinks(Array(m.performers.prefix(400))).map
+            guard gen == g0 else { return false }
             let byLocal = Dictionary(m.performers.compactMap { p in map[p.id].flatMap { $0.isEmpty ? nil : ($0, p) } }, uniquingKeysWith: { a, _ in a })
-            if let sc = try? await StashServer.scenes(byLocal: byLocal) {
+            if let sc = try? await StashServer.scenes(byLocal: byLocal), gen == g0 {
                 for (g, ex) in sc { extras[g.key] = ex }
                 var k = 0
                 for r in rankReels(sc.map(\.0).filter(inFocus), taste, m.reelSig, favsOnly: fav, seed: seed, n: 200) {
@@ -253,19 +305,21 @@ final class ReelsState {
                 return r.variant(full: true, src: "\(src) · فيديو كامل")
             }
         }
+        guard gen == g0 else { return false }
         feed = weave(weave(trailers, server), embeds, bPerA: 1)
         bad = []; good = []; alt = [:]
         msg = "فحص المقاطع…"
         await probeAhead(m, from: nil, n: 8)
+        guard gen == g0 else { return false }
         let now = Date().timeIntervalSince1970 * 1000
         let blocked = hosts.filter { $0.value["ok"]?.bool == false && !hostStale($0.value.object, now: now) }.map(\.key).sorted()
         let blockedNote = blocked.isEmpty ? "" : "\n\(blocked.count) مصدر محجوب على شبكتك الحالية (\(blocked.prefix(3).joined(separator: "، "))) — يُعاد فحصها تلقائيًا عند تغيّر الشبكة أو بعد 6 ساعات."
         msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash، أو سجّل الدخول في «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)»." + blockedNote : ""
         // تبويب «لك»: إعلانات مرشحات تطابق ذوقك تُدمج بعد أول المقاطع (واحد كل 5)
-        if !favs && focus == nil {
+        if !favs && focus == nil && suggest {
             Task { @MainActor in
                 let cr = await self.candidateReels(m)
-                guard !cr.isEmpty else { return }
+                guard !cr.isEmpty, self.gen == g0 else { return }   // تبدّلت الخلاصة: ما ندخّل الإعلانات على «الحسابات» أو غيرها
                 var out = Array(self.feed.prefix(4)), rest = Array(self.feed.dropFirst(4)), j = 0
                 var k = 0
                 while !rest.isEmpty || j < cr.count {
@@ -275,7 +329,8 @@ final class ReelsState {
                 self.feed = out
             }
         }
-        if cfg.prefetch { Task.detached { [feed = feed, cfg = cfg] in for r in feed.prefix(min(cfg.count, 20)) where !r.g.key.hasPrefix("stash:") && !r.g.key.hasPrefix("emb:") { _ = await ClipCache.download(r.url) }; ClipCache.prune(limitGB: cfg.gb) } }
+        prefetch(m, feed.prefix(min(cfg.count, 20)).filter { !$0.g.key.hasPrefix("stash:") && !$0.g.key.hasPrefix("emb:") }.map(\.url))
+        return true
     }
 
     /// تبويب «الحسابات» وحده: مقاطع X وانستقرام (حسابات ممثلاتك + من تتابعهم + المقترح) — بلا إعلانات ولا مصادر أخرى.
@@ -353,7 +408,19 @@ final class ReelsState {
     func recordQuality(_ m: AppModel, _ url: String, h: Double, audio: Bool?) {
         var q: [String: Double] = ["h": h]; if let a = audio { q["a"] = a ? 1 : 0 }
         quality[url] = q
-        try? m.store.setKV("reel_quality", .object(quality.mapValues { .object($0.mapValues { .double($0) }) }))
+        // حفظ واحد بعد دفعة الفحوص، خارج خيط الواجهة، وبحد أعلى (روابط الحسابات تنتهي وكان السجل يكبر بلا توقف)
+        qualitySave?.cancel()
+        let store = m.store
+        qualitySave = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
+            guard let self else { return }
+            if self.quality.count > 4000 {
+                let live = Set(m.works.map(\.tr)).union(self.feed.map(\.url))
+                self.quality = self.quality.filter { live.contains($0.key) }
+            }
+            let snap = self.quality
+            await Task.detached(priority: .utility) { try? store.setKV("reel_quality", .object(snap.mapValues { .object($0.mapValues { .double($0) }) })) }.value
+        }
     }
 }
 
@@ -386,6 +453,10 @@ struct ReelsView: View {
     @State private var healthSheet = false
     @State private var showFilters = false
     @State private var resumed = false
+    @State private var started = false
+    /// إعدادات المقاطع والحسابات وقت ترك الشاشة — لو تغيّرت من صفحاتها نعيد البناء عند الرجوع.
+    @State private var leftWith: [JSONValue?] = []
+    var settingsNow: [JSONValue?] { [model.store.kv("reels_cfg"), model.store.kv("social_cfg")] }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -421,7 +492,7 @@ struct ReelsView: View {
                 .scrollPosition(id: $cur)
                 .refreshable {
                     if social { st.msg = "جلب الجديد من X وانستقرام…"; _ = await model.refreshSocialFeed(force: true) }
-                    seed &+= 1; await rebuild()
+                    seed &+= 1; _ = await Task { await rebuild() }.value
                 }
                 .onChange(of: cur) { _, c in
                     Task { await st.probeAhead(model, from: c) }
@@ -445,22 +516,27 @@ struct ReelsView: View {
             }
             if !clean { topBar } else { HStack { Spacer(); Button { clean = false } label: { Image(systemName: "eye").padding(10) } }.padding(.top, 50) }
         }
-        .onDisappear { keepPlace() }
+        .onDisappear { keepPlace(); st.stopPrefetch(); leftWith = settingsNow }
         .toolbar(.hidden, for: .navigationBar).toolbar(.hidden, for: .tabBar)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task {
+            guard !started else {   // رجعت من ملف ممثلة أو عمل: الخلاصة ومكانك فيها باقيين
+                if leftWith != settingsNow || st.visible.isEmpty { muted = !ReelsCfg(model.store.kv("reels_cfg")).sound; await Task { await rebuild(); await refreshSocialIfStale() }.value }
+                return
+            }
+            started = true
             let c = ReelsCfg(model.store.kv("reels_cfg"))
             favs = c.favTab; social = c.socialTab; muted = !c.sound
             plus = ReelsPlus.load(model)
             var saveNow = plus; saveNow.lastVisit = Date().timeIntervalSince1970; saveNow.save(model)   // الجلسة تقارن بآخر زيارة قبلها
             _ = DataSaver.monitor
-            await rebuild(); await refreshSocialIfStale()
+            await Task { await rebuild(); await refreshSocialIfStale() }.value   // ما ينقطع البناء لو فتحت صفحة قبل ما يخلص
         }
         .sheet(item: $grid) { t in
             SocialAccountGrid(target: t, st: st) { id in
                 focus = ("pf", t.id, t.title)
-                Task { await rebuild(); cur = id }
+                Task { if await rebuild() { cur = id } }
             }.presentationDetents([.large])
         }
         .sheet(isPresented: $savedSheet) { SocialSavedView() }
@@ -602,8 +678,8 @@ struct ReelsView: View {
     }
     /// مقاس الشاشة الكامل (ثابت) — يمنع تكبير الفيديو أو قفزه حين تختفي الأشرطة.
     var screen: CGSize { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.size ?? CGSize(width: 390, height: 844) }
-    func rebuild() async {
-        await st.build(model, favs: favs, social: social, focus: focus.map { ($0.0, $0.1) }, seed: seed)
+    @discardableResult func rebuild() async -> Bool {
+        guard await st.build(model, favs: favs, social: social, focus: focus.map { ($0.0, $0.1) }, seed: seed, suggest: mix == .all) else { return false }
         let lv = plus.lastVisit
         if mix != .all && focus == nil {
             st.feed = st.feed.filter { mix.accepts($0, model, meta: st.socialMeta[$0.g.key], lastVisit: lv) }
@@ -619,6 +695,7 @@ struct ReelsView: View {
         }
         applyResume()
         cur = st.visible.first?.id
+        return true
     }
     /// المقطع التالي: يُجهَّز مشغله صامتًا متوقفًا (بلا صوت) حتى يبدأ فورًا عند السحب.
     var warmId: String? {
@@ -676,7 +753,8 @@ struct ReelPage: View {
     @State private var tokens: [NSObjectProtocol] = []
     @State private var preparing: Task<Void, Never>?
     @State private var failed = ""
-    @State private var prog: Double = 0
+    /// في كائن مستقل: تحديثه مرتين كل ثانية يرسم الشريط فقط، لا الصفحة كلها.
+    @State private var progress = ReelProgress()
     @State private var expanded = false
     /// نسبة عرض/ارتفاع الفيديو الفعلية (تُقرأ عند الجاهزية).
     @State private var ratio: Double = 0
@@ -688,7 +766,7 @@ struct ReelPage: View {
     var body: some View {
         ZStack {
             Color.black
-            if !g.p.isEmpty { PhotoView(ref: g.p).blur(radius: 30).opacity(0.45) }
+            if !g.p.isEmpty && !(player != nil && ratio > 0 && fillScreen) { PhotoView(ref: g.p).blur(radius: 30).opacity(0.45) }   // فيديو يملأ الشاشة يغطيها: بلا تمويه يُحسب مع كل إطار
             if g.key.hasPrefix("emb:") { if active { EmbedWeb(url: reel.url).padding(.vertical, 90) } }
             else if let player { PlayerLayerView(player: player, fill: fillScreen).allowsHitTesting(false) }
             else if failed.isEmpty {
@@ -710,8 +788,7 @@ struct ReelPage: View {
             }
             if !clean { if let c = st.socialMeta[g.key] { socialOverlay(c) } else { overlay } }
             if player != nil && !g.key.hasPrefix("emb:") {   // شريط التقدم
-                VStack { Spacer(); GeometryReader { geo in Capsule().fill(.white.opacity(0.85)).frame(width: geo.size.width * min(1, max(0, prog)), height: 2.5) }
-                    .frame(height: 2.5).background(.white.opacity(0.15)).padding(.bottom, 34) }.allowsHitTesting(false)
+                ReelProgressBar(progress: progress)
             }
         }
         .onChange(of: active) { _, a in
@@ -777,8 +854,8 @@ struct ReelPage: View {
     }
     /// أزرار مشتركة: «للمشاهدة» للأعمال، «مو مهتم»، و«نافذة صغيرة».
     @ViewBuilder var extraSide: some View {
-        if !g.key.hasPrefix("soc:") && !g.key.hasPrefix("stash:") && !g.key.hasPrefix("emb:") && !g.key.hasPrefix("cand:") && model.works.contains(where: { $0.key == g.key }) {
-            let queued = model.works.first { $0.key == g.key }?.q == true
+        if !g.key.hasPrefix("soc:") && !g.key.hasPrefix("stash:") && !g.key.hasPrefix("emb:") && !g.key.hasPrefix("cand:"), let work = model.work(g.key) {
+            let queued = work.q
             side(queued ? "bookmark.circle.fill" : "text.badge.plus", queued ? Theme.gold : .white, queued ? "في قائمتك" : "للمشاهدة") { toggleQueue() }
         }
         if !g.key.hasPrefix("emb:") {   // يظهر بس لمن فيه تلفزيون موصول؛ ينجح ⇒ يوقف المقطع هنا
@@ -790,7 +867,7 @@ struct ReelPage: View {
         }
     }
     func toggleQueue() {
-        guard let cur = model.works.first(where: { $0.key == g.key }) else { return }
+        guard let cur = model.work(g.key) else { return }
         let on = !cur.q
         model.save(applyToGroup(cur, in: Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })) { $0["q"] = on ? .int(1) : nil })
         Haptic.tap(); model.toast = on ? "أُضيف إلى «للمشاهدة»" : "أُزيل من «للمشاهدة»"
@@ -837,7 +914,7 @@ struct ReelPage: View {
     /// صفحة صارت «التالي» بعد ما رجعت فوقها: يبقى مشغلها جاهزًا من البداية.
     func rewind() {
         guard let p = player else { return }
-        p.pause(); loops = 0; prog = 0
+        p.pause(); loops = 0; progress.value = 0
         p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600))
     }
     /// الفيديو الطولي (9:16 تقريبًا) يملأ الشاشة مثل تيك توك (قص بسيط من الجانبين)؛ الأفقي والمربع يظهران كاملين فوق الخلفية الضبابية.
@@ -855,7 +932,7 @@ struct ReelPage: View {
         if ratio == 0, let sz = p.currentItem?.presentationSize, sz.width > 0, sz.height > 0 { ratio = sz.width / sz.height }
         if p.currentItem?.status == .failed { fail(p.currentItem?.error?.localizedDescription ?? "") }
         let total = reel.len > 0 ? Double(reel.len) : (p.currentItem?.duration.seconds ?? 0)
-        if total.isFinite && total > 0 { prog = (t.seconds - Double(reel.start)) / total }
+        if total.isFinite && total > 0 { progress.value = (t.seconds - Double(reel.start)) / total }
         if live && reel.len > 0 && t.seconds >= Double(reel.start + reel.len) { loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
     }
     func fail(_ why: String) {
@@ -874,7 +951,7 @@ struct ReelPage: View {
     }
     func activate() {
         guard let p = player, live else { return }
-        prog = 0; failed = ""
+        progress.value = 0; failed = ""
         // صوت واحد فقط: النافذة الصغيرة تتوقف لما يبدأ مقطع جديد
         if PiPManager.shared.active { PiPManager.shared.stop() }
         ReelAudio.ensure()
@@ -1094,10 +1171,9 @@ struct ReelsLibraryView: View {
     @State private var tab = 0
     var body: some View {
         let keys = tab == 0 ? reelHistory(model.reelSig) : tab == 1 ? reelSaved(model.reelSig) : reelLiked(model.reelSig)
-        let all = Dictionary(model.works.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }).merging(groups) { a, _ in a }
         List {
             Picker("", selection: $tab) { Text("سجلّي").tag(0); Text("المحفوظة").tag(1); Text("أعجبتني").tag(2) }.pickerStyle(.segmented)
-            ForEach(keys.compactMap { all[$0] }) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
+            ForEach(keys.compactMap { model.work($0) ?? groups[$0] }) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
             if keys.isEmpty { Text("لا شيء هنا بعد").foregroundStyle(Theme.muted) }
         }.navigationTitle("مقاطعي").routes()
     }
@@ -1124,6 +1200,7 @@ struct FullVideoView: View {
     @State private var hideTask: Task<Void, Never>?
     /// المقطع لا يعمل في AVPlayer (صيغة webm أو صفحة أو رفض الخادم) ⇒ مشغّل الويب.
     @State private var web = false
+    @State private var closed = false
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -1191,7 +1268,7 @@ struct FullVideoView: View {
         var u = URL(string: url)
         if let c = ClipCache.cached(url) { u = c }
         if let s = stash, !s.direct, let h = await StashServer.hls(s.id) { u = URL(string: h) }
-        guard let u else { return }
+        guard let u, !closed, !Task.isCancelled else { return }   // أُغلق أثناء التجهيز: ما نشغّل صوتًا بلا شاشة
         if !u.isFileURL && stash == nil && !avPlayable(u.absoluteString) { web = true; return }
         let item = AVPlayerItem(asset: mediaAsset(u))
         let p = AVPlayer(playerItem: item)
@@ -1200,6 +1277,7 @@ struct FullVideoView: View {
             Task { @MainActor in
                 for _ in 0..<24 {
                     try? await Task.sleep(nanoseconds: 500_000_000)
+                    if closed { return }
                     if item.status == .failed { break }
                     if item.status == .readyToPlay && p.currentTime().seconds > 0.3 { return }
                 }
@@ -1212,6 +1290,7 @@ struct FullVideoView: View {
         let saved = model.store.kv("resume_pos")?[url]?.number ?? 0
         let from = start > 0 ? start : Int(stash?.resume ?? saved)
         if from > 10 || start > 0 { await p.seek(to: CMTime(seconds: Double(from), preferredTimescale: 600)) }
+        guard !closed, !Task.isCancelled else { p.replaceCurrentItem(with: nil); return }
         observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { t in pos = t.seconds; if let d = p.currentItem?.duration.seconds, d.isFinite { dur = d } }
         player = p; p.play(); began = Date(); autoHide()
         if let v = stash?.vtt, !v.isEmpty {
@@ -1221,9 +1300,11 @@ struct FullVideoView: View {
     }
     func seek(_ s: Double) { player?.seek(to: CMTime(seconds: max(0, s), preferredTimescale: 600)); autoHide() }
     func finish() {
+        closed = true
         hideTask?.cancel()
         player?.pause()
         if let o = observer { player?.removeTimeObserver(o) }; observer = nil
+        guard player != nil else { return }   // ما اشتغل: مكان التوقف المحفوظ يبقى
         if stash == nil {
             var r = model.store.kv("resume_pos")?.object ?? [:]
             r[url] = dur > 0 && pos > dur - 20 ? nil : (pos > 10 ? .double(pos) : nil)
@@ -1233,6 +1314,20 @@ struct FullVideoView: View {
         guard let s = stash else { return }
         let played = Date().timeIntervalSince(began), resume = dur > 0 && pos > dur - 20 ? 0 : pos
         if played >= 5 { Task { await StashServer.saveActivity(s.id, resume: resume, played: played); if played >= 60 || (dur > 0 && played >= dur * 0.5) { await StashServer.addPlay(s.id) } } }
+    }
+}
+
+@Observable final class ReelProgress { var value: Double = 0 }
+
+/// شريط التقدم أسفل المقطع.
+struct ReelProgressBar: View {
+    let progress: ReelProgress
+    var body: some View {
+        VStack {
+            Spacer()
+            GeometryReader { geo in Capsule().fill(.white.opacity(0.85)).frame(width: geo.size.width * min(1, max(0, progress.value)), height: 2.5) }
+                .frame(height: 2.5).background(.white.opacity(0.15)).padding(.bottom, 34)
+        }.allowsHitTesting(false)
     }
 }
 

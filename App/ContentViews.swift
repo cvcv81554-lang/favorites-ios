@@ -369,7 +369,7 @@ struct MissedWorksView: View {
         }
         .scrollContentBackground(.hidden)
         .navigationTitle(embedded ? "الأعمال" : "أعمال فاتتك")
-        .task(id: model.works.count) {
+        .task(id: model.tasteRevision) {
             let ws = model.works
             items = await Task.detached(priority: .userInitiated) { missedWorks(ws) }.value
         }
@@ -408,7 +408,7 @@ struct DirectorsView: View {
             } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .navigationTitle("المخرجون")
-        .task(id: model.works.count) { let ws = model.works; stats = await Task.detached { directorStats(ws) }.value }
+        .task(id: model.tasteRevision) { let ws = model.works; stats = await Task.detached { directorStats(ws) }.value }
     }
 }
 
@@ -416,7 +416,11 @@ struct DirectorView: View {
     @Environment(AppModel.self) private var model
     let name: String
     var body: some View {
-        let ws = model.works.filter { g in directorNames(g.dr).contains { norm($0) == norm(name) } }.sorted { $0.date > $1.date }
+        let all = model.works, key = norm(name)
+        Computed(key: model.tasteRevision) { all.filter { g in !g.dr.isEmpty && directorNames(g.dr).contains { norm($0) == key } }.sorted { $0.date > $1.date } } content: { list($0) }
+            .navigationTitle(name)
+    }
+    func list(_ ws: [FavCore.WorkGroup]) -> some View {
         var pc: [String: (Performer, Int)] = [:]
         for g in ws { for p in g.who { pc[p.id] = (p, (pc[p.id]?.1 ?? 0) + 1) } }
         let top = pc.values.sorted { $0.1 > $1.1 }.prefix(12).map(\.0)
@@ -428,7 +432,7 @@ struct DirectorView: View {
                 }
             }
             Section("\(ws.count) عمل · شاهدت \(ws.filter(\.seen).count)") { ForEach(ws) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
-        }.navigationTitle(name)
+        }
     }
 }
 
@@ -488,7 +492,7 @@ struct FreshView: View {
         }
         .scrollContentBackground(.hidden)
         .navigationTitle(embedded ? "الأعمال" : "الجديد في مكتبتك")
-        .task(id: "\(days)|\(model.works.count)") {
+        .task(id: "\(days)|\(model.tasteRevision)") {
             let ws = model.works, d = days
             let fol = Set((model.store.kv("my_studios")?.array ?? []).compactMap { $0.string.map(norm) })
             items = await Task.detached { freshInLibrary(ws, followedStudios: fol, days: d) }.value
@@ -509,6 +513,9 @@ struct StudioPageView: View {
     @State private var allWorks = false
     @State private var net: (parent: String?, sisters: [String], children: [String])?
     @State private var netBusy = false
+    /// عدد أعمالك لكل استوديو، وممثلات مكتبتك بالاسم (كانت تمر على المكتبة كلها لكل صف).
+    @State private var studioCounts: [String: Int] = [:]
+    @State private var libByName: [String: Performer] = [:]
     var body: some View {
         List {
             if let st {
@@ -540,7 +547,7 @@ struct StudioPageView: View {
                         if !sib.isEmpty {
                             Text(net.parent == nil ? "مواقعه (\(sib.count))" : "مواقع أخوات (\(sib.count))").font(Theme.font(12.5, .semibold)).foregroundStyle(Theme.muted)
                             ForEach(sib.prefix(30), id: \.self) { n in
-                                let c = model.works.filter { norm($0.s) == norm(n) }.count
+                                let c = studioCounts[norm(n)] ?? 0
                                 NavigationLink(value: Route.studio(n)) { HStack { Text(n); Spacer(); if c > 0 { Text("\(c) في مكتبتك").font(Theme.font(12)).foregroundStyle(Theme.gold) } } }
                             }
                         }
@@ -563,9 +570,16 @@ struct StudioPageView: View {
             } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .navigationTitle(name)
-        .task(id: model.works.count) {
-            let ws = model.works, n = name
-            st = await Task.detached { studioStats(n, ws) }.value
+        .task(id: model.tasteRevision) {
+            let ws = model.works, n = name, ps = model.performers
+            let r = await Task.detached(priority: .userInitiated) { () -> (StudioStats, [String: Int], [String: Performer]) in
+                var by: [String: Int] = [:]
+                for g in ws where !g.s.isEmpty { by[g.s, default: 0] += 1 }
+                return (studioStats(n, ws), Dictionary(by.map { (norm($0.key), $0.value) }, uniquingKeysWith: +),
+                        Dictionary(ps.map { (norm($0.name), $0) }, uniquingKeysWith: { a, _ in a }))
+            }.value
+            if Task.isCancelled { return }
+            st = r.0; studioCounts = r.1; libByName = r.2
             followed = (model.store.kv("my_studios")?.array ?? []).contains { norm($0.string ?? "") == norm(name) }
             if latest == nil, let feed = model.store.kv("studio_feed")?[name]?.array { latest = feed.compactMap { $0.object } }
             if net == nil, let c = model.store.kv("studio_net")?[name]?.object {
@@ -578,7 +592,7 @@ struct StudioPageView: View {
     }
     @ViewBuilder func latestRow(_ w: JSONObject) -> some View {
         let names = (w["who"]?.array ?? []).compactMap(\.string)
-        let inLib = names.compactMap { n in model.performers.first { norm($0.name) == norm(n) } }
+        let inLib = names.compactMap { libByName[norm($0)] }
         HStack(spacing: 10) {
             PhotoView(ref: w["p"]?.text ?? "", whole: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 7))
             VStack(alignment: .leading, spacing: 2) {
@@ -676,7 +690,7 @@ struct TasteView: View {
             }
         }
         .navigationTitle("ملف ذوقك")
-        .task(id: model.works.count) { let ws = model.works; extras = await Task.detached { tasteExtras(ws) }.value }
+        .task(id: model.tasteRevision) { let ws = model.works; extras = await Task.detached { tasteExtras(ws) }.value }
     }
     func bar(_ label: String, _ share: Double) -> some View {
         HStack(spacing: 8) {

@@ -7,6 +7,7 @@ struct FavoritesApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var phase
+    @State private var wasInBackground = false
 
     init() {
         Theme.registerFonts()
@@ -28,8 +29,12 @@ struct FavoritesApp: App {
         }
         .onChange(of: phase) { _, p in
             model.privacy.onPhase(p)
-            if p == .background { TVSync.shared.stopAuto(); model.flushReelSig(); Background.schedule(); WidgetBridge.publish(model); WatchFiles.flushAll() }
-            if p == .active { model.store.clearCache(); Task { await model.autoUpdate() }; TVSync.shared.startAuto() }
+            if p == .background { wasInBackground = true; TVSync.shared.stopAuto(); model.flushReelSig(); Background.schedule(); WidgetBridge.publish(model); WatchFiles.flushAll() }
+            if p == .active {
+                // مهمة الخلفية قد تكتب في القاعدة بنسختها — مركز التحكم والإشعارات ما تحتاج إعادة قراءة كل شي
+                if wasInBackground { wasInBackground = false; model.store.clearCache() }
+                Task { await model.autoUpdate() }; TVSync.shared.startAuto()
+            }
         }
     }
 }
@@ -85,6 +90,8 @@ final class AppModel {
     let derived = Derived()
     @ObservationIgnored private var index: [String: Int] = [:]
     @ObservationIgnored private var indexRev = -1
+    @ObservationIgnored private var workIndex: [String: Int] = [:]
+    @ObservationIgnored private var workIndexRev = -1
     /// حالة الاكتشاف مشتركة (تتحدث تلقائيًا وتُعرض في «اكتشف» و«18–21»).
     let discover = DiscoverState()
     var worksUpdating = false
@@ -184,7 +191,8 @@ final class AppModel {
             return o.raw["stashIds"] != n.raw["stashIds"] || o.raw["pdbIds"] != n.raw["pdbIds"] || o.raw["stashId"] != n.raw["stashId"] || o.raw["pdbId"] != n.raw["pdbId"] || o.birth != n.birth || o.country != n.country
                 || o.raw["criteria"] != n.raw["criteria"] || o.raw["bodyD"] != n.raw["bodyD"] || o.tier != n.tier
         }
-        if regroup { works = groupWorks(performers) }
+        // تعديل سريع (مفضلة، تقييم، شاهدته…) يحدّث مجموعاته فقط؛ التجميع الكامل لما يتغير تركيب الأعمال
+        if regroup { works = patchWorks(works, old: old, changed: saved.filter { !$0.isMinor }, library: performers) ?? groupWorks(performers) }
         revision += 1
         if tasteChange { tasteRevision += 1 }
     }
@@ -218,9 +226,26 @@ final class AppModel {
         if let i = index[id], i < ps.count, ps[i].id == id { return ps[i] }
         return ps.first { $0.id == id }
     }
+    /// عمل بمفتاحه عبر فهرس (الصفحات والقوائم تسأل عنه كثير، والمكتبة آلاف الأعمال).
+    func work(_ key: String) -> FavCore.WorkGroup? {
+        let ws = works
+        if workIndexRev != revision || workIndex.count > ws.count {
+            var m: [String: Int] = [:]; m.reserveCapacity(ws.count)
+            for (i, g) in ws.enumerated() where m[g.key] == nil { m[g.key] = i }
+            workIndex = m; workIndexRev = revision
+        }
+        if let i = workIndex[key], i < ws.count, ws[i].key == key { return ws[i] }
+        return nil
+    }
+    /// تغيّر إعداد يؤثر في التحليل (kv) بلا تغيير في السجلات: تُعاد المشتقات فقط، بلا إعادة قراءة القاعدة كلها.
+    func touch() { revision += 1; tasteRevision += 1 }
     func listName(_ id: String) -> String { lists.first { $0["id"]?.string == id }?["name"]?.text ?? id }
-    func setLists(_ l: [JSONObject]) { try? store.setKV("lists", .array(l.map { .object($0) })); reload() }
-    func setWLists(_ l: [JSONObject]) { try? store.setKV("wlists", .array(l.map { .object($0) })); reload() }
+    func setLists(_ l: [JSONObject]) {
+        do { try store.setKV("lists", .array(l.map { .object($0) })); lists = l; touch() } catch { toast = "ما انحفظت القوائم، جرّب مرة ثانية" }
+    }
+    func setWLists(_ l: [JSONObject]) {
+        do { try store.setKV("wlists", .array(l.map { .object($0) })); wlists = l; touch() } catch { toast = "ما انحفظت القوائم، جرّب مرة ثانية" }
+    }
 
     // MARK: إعدادات بسيطة (kv)
     func pref(_ k: String) -> JSONValue? { store.kv("pref_" + k) }
@@ -300,25 +325,31 @@ final class AppModel {
     func cacheAttrs(_ id: String, _ d: JSONObject) {
         var cache = store.kv("attr_cache")?.object ?? [:]
         cache[id] = ["t": .double(Date().timeIntervalSince1970 * 1000), "d": .object(d)]
-        try? store.setKV("attr_cache", .object(cache)); reload()
+        try? store.setKV("attr_cache", .object(cache))
+        if performer(id) != nil { feats[id] = featuresOf(d) }
+        touch()
     }
 
     /// جمع البيانات الوصفية للمفضلات المرتبطة (للتحليل) — مع ذاكرة 14 يومًا.
     @MainActor func refreshAttributes(limit: Int = 40) async -> Int {
-        var cache = store.kv("attr_cache")?.object ?? [:]
+        let cache = store.kv("attr_cache")?.object ?? [:]
         let now = Date().timeIntervalSince1970 * 1000
-        var n = 0
+        var fresh: JSONObject = [:]
         for p in performers where (p.fav || p.rating > 0) && (!p.stashIds.isEmpty || !p.pdbIds.isEmpty) {
             if let t = cache[p.id]?["t"]?.number, now - t < 14 * 86_400_000 { continue }
-            if n >= limit { break }
+            if fresh.count >= limit || Task.isCancelled { break }
             busy = "بيانات \(p.name)…"
             var d: JSONObject? = nil
             if let s = p.stashIds.first { d = try? await StashDB.performer(s) }
             if let t = p.pdbIds.first, let tp = try? await TPDB.performer(t) { d = d.map { fillFrom($0, tpdbAsStash(tp)) } ?? tpdbAsStash(tp) }
-            if let d { cache[p.id] = ["t": .double(now), "d": .object(d)]; n += 1 }
+            if let d { fresh[p.id] = ["t": .double(now), "d": .object(d)] }
         }
         busy = nil
-        try? store.setKV("attr_cache", .object(cache)); reload()
-        return n
+        guard !fresh.isEmpty else { return 0 }
+        // الجلب يطول: ندمج في النسخة الحالية حتى ما نمسح بيانات انحفظت أثناءه
+        try? store.setKV("attr_cache", .object((store.kv("attr_cache")?.object ?? [:]).merging(fresh) { _, n in n }))
+        for (id, v) in fresh where performer(id) != nil { if let d = v["d"]?.object { feats[id] = featuresOf(d) } }
+        touch()
+        return fresh.count
     }
 }

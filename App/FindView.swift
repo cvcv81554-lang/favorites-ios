@@ -46,29 +46,34 @@ struct FindView: View {
     @State private var aiTask: Task<Void, Never>?
     @State private var history: [String] = []
     @State private var clipIndex: [ClipHit] = []
+    @State private var found = Found()
+    @State private var foundKey: SearchKey?
+
+    /// نتيجة البحث على المكتبة والأعمال والمقاطع — تُحسب في الخلفية مرة لكل كلمة (كانت في كل رسم على خيط الواجهة).
+    struct Found: Sendable {
+        var perf: [Performer] = [], works: [FavCore.WorkGroup] = [], worksTotal = 0, studios: [String] = [], tags: [String] = [], clips: [ClipHit] = [], missing = 0
+    }
+    struct SearchKey: Hashable { let q: String; let nl: [String]; let rev: Int; let clips: Int }
 
     var body: some View {
         let nq = norm(q)
         let nlMode = !nl.isEmpty
-        let perf = performers(nq, nlMode)
-        let works = worksFound(nq, nlMode)
-        let studios = studiosFound(nq, nlMode)
-        let tags = tagsFound(nq, nlMode)
+        let perf = found.perf, works = found.works, studios = found.studios, tags = found.tags, clips = found.clips
         let secs = nlMode || nq.isEmpty ? [] : AppSection.catalog(model).filter { $0.matches(nq) }
-        let clips = nlMode || nq.count < 2 ? [] : Array(clipIndex.lazy.filter { $0.text.contains(nq) }.prefix(30))
+        let key = SearchKey(q: nq, nl: nl.labels + [nl.text], rev: model.revision, clips: clipIndex.count)
         List {
             if !secs.isEmpty { Section("الأقسام والإعدادات") { ForEach(secs) { $0.link } } }
             if nlMode {
                 Section(byAI ? "فهمت (بنموذج Apple على جهازك)" : "فهمت") {
                     FlowLayout { ForEach(nl.labels, id: \.self) { l in Button { nl = nl.without(l) } label: { Label(l, systemImage: "xmark.circle.fill").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
-                    let missing = model.performers.filter { model.feats[$0.id] == nil }.count
+                    let missing = found.missing
                     if missing > 0 && (!nl.hair.isEmpty || !nl.eth.isEmpty || !nl.eyes.isEmpty || nl.tattoos != nil || nl.breast != nil) {
                         Text("\(missing) ممثلة بلا بيانات وصفية بعد فلا تظهر — حدّث بيانات مفضلاتك من «اكتشف».").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                     }
                 }
             }
             if !perf.isEmpty { Section("الممثلات (\(perf.count))") { ForEach(perf.prefix(60)) { p in NavigationLink(value: Route.performer(p.id)) { PerformerRow(p: p) } } } }
-            if !works.isEmpty { Section("الأعمال (\(works.count))") { ForEach(works.prefix(40)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
+            if !works.isEmpty { Section("الأعمال (\(found.worksTotal))") { ForEach(works) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
             if !studios.isEmpty { Section("الاستوديوهات") { ForEach(studios.prefix(20), id: \.self) { s in NavigationLink(value: Route.studio(s)) { Text(s) } } } }
             if !tags.isEmpty { Section("الوسوم") { ForEach(tags.prefix(20), id: \.self) { t in NavigationLink(value: Route.tag(t)) { Text("#\(t)") } } } }
             if !clips.isEmpty {
@@ -94,38 +99,45 @@ struct FindView: View {
                 }
             }
             if q.isEmpty { Section { Text("اكتب اسمًا أو عملًا أو استوديو أو وسمًا… أو صف ما تريد: «شقراء برازيلية بين 20 و25 تقييمها 4 فما فوق».").foregroundStyle(Theme.muted) } }
+            else if foundKey != key && perf.isEmpty && works.isEmpty { ProgressView().frame(maxWidth: .infinity) }
             else if perf.isEmpty && works.isEmpty && studios.isEmpty && tags.isEmpty && secs.isEmpty && clips.isEmpty { Text("لا نتائج").foregroundStyle(Theme.muted) }
         }
         .navigationTitle("بحث")
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "اسم، عمل، استوديو… أو وصف")
         .onChange(of: q) { _, v in update(v) }
         .onSubmit(of: .search) { remember(q) }
-        .onAppear { history = (model.store.kv("search_hist")?.array ?? []).compactMap { $0.string }; if clipIndex.isEmpty { clipIndex = ClipHit.index(model) } }
+        .onAppear { history = (model.store.kv("search_hist")?.array ?? []).compactMap { $0.string }; }
+        .task { if clipIndex.isEmpty { clipIndex = await ClipHit.index(model) } }
+        .task(id: key) {
+            if foundKey == key { return }
+            if foundKey != nil { do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return } }   // كتابة سريعة ⇒ بحث واحد
+            let ps = model.performers, ws = model.works, feats = model.feats, clips = clipIndex, query = nl
+            let r = await Task.detached(priority: .userInitiated) { Self.search(nq, query, ps, ws, feats, clips) }.value
+            if !Task.isCancelled { found = r; foundKey = key }
+        }
     }
 
-    func performers(_ nq: String, _ nlMode: Bool) -> [Performer] {
-        if nlMode {
+    nonisolated static func search(_ nq: String, _ nl: NLQuery, _ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], _ clips: [ClipHit]) -> Found {
+        var r = Found()
+        if !nl.isEmpty {
             let t = norm(nl.text)
-            let l = model.performers.filter { p in nlMatch(nl, p, model.feats[p.id] ?? [:]) && (t.isEmpty || norm(p.name).contains(t)) }
-            return nlSort(nl, l)
+            r.perf = nlSort(nl, ps.filter { p in nlMatch(nl, p, feats[p.id] ?? [:]) && (t.isEmpty || norm(p.name).contains(t)) })
+            r.missing = ps.filter { feats[$0.id] == nil }.count
+            return r
         }
-        if nq.isEmpty { return [] }
-        return model.performers.filter { p in
+        if nq.isEmpty { return r }
+        r.perf = ps.filter { p in
             if norm(p.name).contains(nq) || norm(p.aliases).contains(nq) || norm(p.country).contains(nq) { return true }
             return p.tags.contains { norm($0).contains(nq) }
         }
-    }
-    func worksFound(_ nq: String, _ nlMode: Bool) -> [FavCore.WorkGroup] {
-        if nlMode || nq.isEmpty { return [] }
-        return model.works.filter { norm($0.t).contains(nq) || norm($0.s).contains(nq) }.sorted { $0.date > $1.date }
-    }
-    func studiosFound(_ nq: String, _ nlMode: Bool) -> [String] {
-        if nlMode || nq.isEmpty { return [] }
-        return Array(Set(model.works.map { $0.s }.filter { !$0.isEmpty && norm($0).contains(nq) })).sorted()
-    }
-    func tagsFound(_ nq: String, _ nlMode: Bool) -> [String] {
-        if nlMode || nq.isEmpty { return [] }
-        return Array(Set(model.works.flatMap { $0.tg }.filter { norm($0).contains(nq) })).sorted()
+        // الاستوديوهات والوسوم تتكرر في آلاف الأعمال: كل اسم يُفحص مرة وحدة
+        let studios = Set(ws.map(\.s)).filter { !$0.isEmpty && norm($0).contains(nq) }
+        let hits = ws.filter { studios.contains($0.s) || norm($0.t).contains(nq) }.sorted { $0.date > $1.date }
+        r.works = Array(hits.prefix(40)); r.worksTotal = hits.count
+        r.studios = studios.sorted()
+        r.tags = Set(ws.flatMap(\.tg)).filter { norm($0).contains(nq) }.sorted()
+        if nq.count >= 2 { r.clips = Array(clips.lazy.filter { $0.text.contains(nq) }.prefix(30)) }
+        return r
     }
 
     /// سجل البحث على جهازك فقط (آخر 12).
@@ -148,15 +160,19 @@ struct FindView: View {
 }
 
 /// فهرس مقاطع «الحسابات» للبحث (النص + الحساب + الاسم)، يُبنى مرة عند فتح البحث.
-struct ClipHit: Identifiable {
+struct ClipHit: Identifiable, Sendable {
     let clip: SocialClip
     let pid: String?
     let who: String
     let text: String
     var id: String { clip.key }
-    @MainActor static func index(_ m: AppModel) -> [ClipHit] {
+    @MainActor static func index(_ m: AppModel) async -> [ClipHit] {
+        let ps = m.performers, store = m.store
+        return await Task.detached(priority: .userInitiated) { build(ps, store) }.value
+    }
+    private static func build(_ ps: [Performer], _ store: Store) -> [ClipHit] {
         var out: [ClipHit] = [], seen = Set<String>(), byHandle: [String: Performer] = [:]
-        for p in m.performers { for (pl, h) in socialHandles(p) { byHandle["\(pl.rawValue):\(h.lowercased())"] = p } }
+        for p in ps { for (pl, h) in socialHandles(p) { byHandle["\(pl.rawValue):\(h.lowercased())"] = p } }
         func add(_ c: SocialClip, _ owner: Performer?) {
             guard seen.insert(c.key).inserted else { return }
             let p = owner ?? byHandle["\(c.platform.rawValue):\(c.handle.lowercased())"]
@@ -164,10 +180,10 @@ struct ClipHit: Identifiable {
             let who = p?.name ?? (c.name.isEmpty ? "@" + c.handle : c.name)
             out.append(ClipHit(clip: c, pid: p?.id, who: who, text: norm([c.text, c.handle, c.name, p?.name ?? ""].joined(separator: " "))))
         }
-        let cache = m.store.kv("social_cache")?.object ?? [:]
-        for p in m.performers { for v in cache[p.id]?.array ?? [] { if let c = SocialClip(v) { add(c, p) } } }
-        for v in m.store.kv("social_feed")?.array ?? [] { if let c = SocialClip(v) { add(c, nil) } }
-        for c in SocialSaved.entries(m.store) { add(c, nil) }
+        let cache = store.kv("social_cache")?.object ?? [:]
+        for p in ps { for v in cache[p.id]?.array ?? [] { if let c = SocialClip(v) { add(c, p) } } }
+        for v in store.kv("social_feed")?.array ?? [] { if let c = SocialClip(v) { add(c, nil) } }
+        for c in SocialSaved.entries(store) { add(c, nil) }
         return out.sorted { $0.clip.ts > $1.clip.ts }
     }
 }
