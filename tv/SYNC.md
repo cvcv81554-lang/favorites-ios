@@ -110,6 +110,11 @@ Allowed `set` fields:
 - work: `"seen": true|false` (phone sets `w=1, wd=today, q=nil` or removes `w`/`wd`), `"q": true|false`, `"r": 0…5` (0 = remove)
 - performer: `"fav": true|false`, `"rating": 0…5 (step 0.5, 0 = remove)`
   - Phone (Rating 2.0, Dec 2026): a `rating` edit whose `ts` is older than the performer's `ratingUpdated` on the phone is acknowledged and ignored, so an old TV edit can't overwrite a newer phone rating. Accepted TV ratings go into the phone's rating history (source `tv`). Wire format unchanged; old TVs keep working.
+An edit `ts` that cannot be right (before 2020, or later than the phone's clock) is read by the phone as "now".
+An edit for a record the phone does not have stays pending on the TV and is retried when the phone's library changes.
+When edits are acknowledged the TV shows the last phone snapshot with only its still-pending edits on top, so an
+ignored edit never stays on screen. TV changes to history, queue and fixes always get an `updated` later than the
+entry they replace, even when the TV clock runs behind the phone's.
 The phone applies edits in `ts` order to every record of the work group (same as its quick-edit path), saves, and reports their ids in the next `/v1/state` call (`appliedEdits`). It then sends a fresh `/v1/library` because its rev changed.
 
 ## Shared JSON shapes (must match iOS Codable)
