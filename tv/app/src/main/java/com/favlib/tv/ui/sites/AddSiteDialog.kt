@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -65,6 +66,8 @@ internal fun AddSiteDialog(open: ((String, String) -> Unit)?, close: () -> Unit)
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     val first = remember { FocusRequester() }
+    // the field takes focus only once the button had it: else the dialog opens with the keyboard over it
+    var armed by remember { mutableStateOf(false) }
     fun add() { if (text.isNotBlank()) { note = UserSites.add(text); text = "" } }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
@@ -83,7 +86,7 @@ internal fun AddSiteDialog(open: ((String, String) -> Unit)?, close: () -> Unit)
                 var focus by remember { mutableStateOf(false) }
                 BasicTextField(
                     text, { text = it.take(300) },
-                    Modifier.fillMaxWidth().border(2.dp, if (focus) Fav.gold else Fav.line, RoundedCornerShape(8.dp)).padding(10.dp).onFocusChanged { focus = it.isFocused },
+                    Modifier.focusProperties { canFocus = armed }.fillMaxWidth().border(2.dp, if (focus) Fav.gold else Fav.line, RoundedCornerShape(8.dp)).padding(10.dp).onFocusChanged { focus = it.isFocused },
                     singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Fav.text, textDirection = TextDirection.Ltr),
                     cursorBrush = SolidColor(Fav.gold),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -120,6 +123,6 @@ internal fun AddSiteDialog(open: ((String, String) -> Unit)?, close: () -> Unit)
                 }
             }
         }
-        LaunchedEffect(Unit) { delay(80); first.tryFocus() }
+        LaunchedEffect(Unit) { delay(80); first.tryFocus(); delay(120); armed = true }
     }
 }
