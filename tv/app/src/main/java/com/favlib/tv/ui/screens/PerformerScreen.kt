@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class)
+@file:OptIn(ExperimentalLayoutApi::class)
 
 package com.favlib.tv.ui.screens
 
@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,9 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PersonOff
@@ -43,10 +44,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
@@ -56,6 +53,7 @@ import com.favlib.tv.ui.components.CardShape
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.FavCard
 import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InfoChip
@@ -72,6 +70,7 @@ import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.watch.PerformerWatchRow
 
 private class PerfWorks(
@@ -82,6 +81,8 @@ private class PerfWorks(
     val unseen: List<Work>,
     val seen: List<Work>,
     val upcoming: List<Work>,
+    /** Year of her first known release, "" when unknown. */
+    val since: String,
 )
 
 @Composable
@@ -103,6 +104,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
             unseen = released.filter { !it.seen }.sortedByDescending { it.date },
             seen = all.filter { it.seen }.sortedByDescending { it.wd.ifEmpty { it.date } },
             upcoming = all.filter { x.upcoming(it) }.sortedBy { it.date.ifEmpty { "9999" } },
+            since = released.map { it.date.take(4) }.filter { it.length == 4 }.minOrNull() ?: "",
         )
     }
     val mem = rememberFocusMemory()
@@ -135,9 +137,9 @@ fun PerformerScreen(id: String, nav: AppNav) {
                 FavImage(photo, 200.dp, 300.dp, Modifier.size(200.dp, 300.dp).clip(CardShape), placeholder = initials(p.name))
                 Spacer(Modifier.width(28.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(p.name, style = MaterialTheme.typography.displaySmall, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(p.name, style = FavType.pageTitle, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (p.aliases.isNotBlank()) {
-                        Text(p.aliases, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.aliases, style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -146,13 +148,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                             Spacer(Modifier.width(8.dp))
                             Text(Fmt.one(p.rating), style = MaterialTheme.typography.titleMedium, color = Fav.text)
                         } else {
-                            Text("بدون تقييم", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-                        }
-                        if (w != null) {
-                            Text(
-                                "  ·  ${Fmt.works(w.total)} · شفت ${w.seenCount}",
-                                style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
-                            )
+                            Text("بدون تقييم", style = FavType.meta, color = Fav.muted)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -163,6 +159,15 @@ fun PerformerScreen(id: String, nav: AppNav) {
                         if (p.statusLabel.isNotBlank()) InfoChip(p.statusLabel)
                         if (p.careerSrc.isNotBlank() && p.careerSrc != p.statusLabel) InfoChip(p.careerSrc)
                         for (t in p.tags.take(6)) InfoChip(t)
+                    }
+                    if (w != null && w.total > 0) {
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                            Figure("${w.total}", "أعمالها")
+                            Figure("${w.seenCount}", "شفتها")
+                            Figure("${w.unseen.size}", "ما شفتها")
+                            if (w.since.isNotEmpty()) Figure(w.since, "أول عمل")
+                        }
                     }
                     if (p.notes.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
@@ -182,14 +187,30 @@ fun PerformerScreen(id: String, nav: AppNav) {
                             if (p.rating > 0) "غيّر التقييم" else "قيّمها",
                             { rating = true },
                             Modifier.focusRequester(rateFocus).focusKey(mem, "rate"),
-                            icon = Icons.Filled.Star,
+                            icon = Icons.Filled.Star, primary = true,
+                        )
+                    }
+                }
+                // The end side: her latest release, and the storage link under it.
+                val latest = w?.newest?.firstOrNull()
+                val canLink = (cloud.person.isBlank() || cloud.person == id) && com.favlib.tv.sites.CreatorCatalog.eligible(p)
+                if (latest != null || canLink) {
+                    Spacer(Modifier.width(24.dp))
+                    Column(Modifier.width(Dims.workW)) {
+                        if (latest != null) {
+                            Text("آخر عمل لها", style = FavType.cardTitle, color = Fav.muted)
+                            Spacer(Modifier.height(8.dp))
+                            WorkCard(latest, { nav.work(latest.key) }, Modifier.focusKey(mem, "latest:${latest.key}"), today = w?.today.orEmpty())
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        if (canLink) FavButton(
+                            "ربط التخزين السحابي", { connect = true }, Modifier.fillMaxWidth().focusKey(mem, "cloud"),
+                            icon = Icons.Filled.Cloud, dense = true,
                         )
                     }
                 }
             }
         }
-        if ((cloud.person.isBlank() || cloud.person==id) && com.favlib.tv.sites.CreatorCatalog.eligible(p))
-            item(key="cloud") { FavButton("ربط التخزين السحابي", { connect=true }, Modifier.padding(start = Dims.padH, top = 14.dp).focusKey(mem, "cloud"), dense=true) }
         if (p.photos.size > 1) item(key = "photos") {
             Column(Modifier.bringIntoViewOnFocus().padding(top = 18.dp)) {
                 SectionHeader("الصور", subtitle = "اختار صورة تطلع فوق")
@@ -239,18 +260,18 @@ fun PerformerScreen(id: String, nav: AppNav) {
     }
 }
 
+/** One number about her with its name under it. */
+@Composable
+private fun Figure(value: String, label: String) {
+    Column {
+        Text(value, style = FavType.section, color = Fav.text, maxLines = 1)
+        Text(label, style = FavType.badge, color = Fav.muted, maxLines = 1)
+    }
+}
+
 @Composable
 private fun PhotoThumb(ref: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.size(80.dp, 120.dp),
-        shape = CardDefaults.shape(CardShape),
-        scale = CardDefaults.scale(focusedScale = 1.06f),
-        border = CardDefaults.border(
-            border = if (selected) Border(BorderStroke(2.dp, Fav.text.copy(alpha = 0.7f)), shape = CardShape) else Border.None,
-            focusedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = CardShape),
-        ),
-    ) {
+    FavCard(onClick, modifier.size(80.dp, 120.dp), selected = selected) {
         FavImage(ref, 80.dp, 120.dp, Modifier.size(80.dp, 120.dp))
     }
 }

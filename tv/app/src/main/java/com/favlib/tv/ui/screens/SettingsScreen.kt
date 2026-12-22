@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Lock
@@ -70,6 +71,7 @@ import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.settings.UpdateState
 import com.favlib.tv.ui.settings.Updater
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.launch
 
 private enum class PinFlow { None, Set, Change, Clear }
@@ -104,12 +106,40 @@ fun SettingsScreen(nav: AppNav) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "title") { ScreenTitle("الإعدادات") }
 
+        // First: its update button is the screen's first focus, so the page opens at its top, title and pairing code in view.
+        item(key = "app") {
+            Section("التطبيق") {
+                Fact("الإصدار", BuildConfig.VERSION_NAME)
+                Spacer(Modifier.height(8.dp))
+                UpdateRow(update, Modifier.focusRequester(first).focusKey(mem, "update"),
+                    onCheck = { scope.launch { Updater.check() } },
+                    onDownload = { v, url -> scope.launch { Updater.download(app, v, url) } },
+                    onInstall = { Updater.install(context, it) },
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FavButton("VPN للتطبيق", { nav.vpn() }, Modifier.focusKey(mem, "vpn"), icon = Icons.Filled.VpnKey)
+                    // Crashes, freezes, low-memory kills and slow starts, with a log to send from the phone.
+                    FavButton("الأداء والأعطال", { nav.diagnostics() }, Modifier.focusKey(mem, "diag"), icon = Icons.Filled.Speed)
+                }
+                // Last crash (if any): shown so the owner can photograph it for a fix.
+                val crashFile = remember { java.io.File(context.filesDir, "last_crash.txt") }
+                var crash by remember { mutableStateOf(runCatching { if (crashFile.exists()) crashFile.readText() else "" }.getOrDefault("")) }
+                if (crash.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("آخر خطأ صار في التطبيق (صوّره وأرسله):", style = MaterialTheme.typography.titleSmall, color = Fav.rose)
+                    Text(crash.take(900), style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 14)
+                    FavButton("امسحه", { first.tryFocus(); runCatching { crashFile.delete() }; crash = "" }, Modifier.focusKey(mem, "crash"))
+                }
+            }
+        }
+
         item(key = "pair") {
             Section("الربط بالجوال") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val i = info
-                    if (i != null) QrCode(pairPayload(i), 168.dp)
-                    else Box(Modifier.size(168.dp).background(Fav.surface2, RoundedCornerShape(14.dp)))
+                    if (i != null) QrCode(pairPayload(i), 150.dp)
+                    else Box(Modifier.size(150.dp).background(Fav.surface2, RoundedCornerShape(14.dp)))
                     Spacer(Modifier.width(22.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -139,36 +169,13 @@ fun SettingsScreen(nav: AppNav) {
             }
         }
 
-        // Right under pairing: its update button is the screen's first focus, so it must be
-        // on screen (composed by the lazy list) when the screen opens.
-        item(key = "app") {
-            Section("التطبيق") {
-                Fact("الإصدار", BuildConfig.VERSION_NAME)
-                Spacer(Modifier.height(8.dp))
-                UpdateRow(update, Modifier.focusRequester(first).focusKey(mem, "update"),
-                    onCheck = { scope.launch { Updater.check() } },
-                    onDownload = { v, url -> scope.launch { Updater.download(app, v, url) } },
-                    onInstall = { Updater.install(context, it) },
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FavButton("VPN للتطبيق", { nav.vpn() }, Modifier.focusKey(mem, "vpn"), icon = Icons.Filled.VpnKey)
-                    // Crashes, freezes, low-memory kills and slow starts, with a log to send from the phone.
-                    FavButton("الأداء والأعطال", { nav.diagnostics() }, Modifier.focusKey(mem, "diag"), icon = Icons.Filled.Speed)
-                }
-                // Last crash (if any): shown so the owner can photograph it for a fix.
-                val crashFile = remember { java.io.File(context.filesDir, "last_crash.txt") }
-                var crash by remember { mutableStateOf(runCatching { if (crashFile.exists()) crashFile.readText() else "" }.getOrDefault("")) }
-                if (crash.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("آخر خطأ صار في التطبيق (صوّره وأرسله):", style = MaterialTheme.typography.titleSmall, color = Fav.rose)
-                    Text(crash.take(900), style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 14)
-                    FavButton("امسحه", { first.tryFocus(); runCatching { crashFile.delete() }; crash = "" }, Modifier.focusKey(mem, "crash"))
-                }
+        item(key = "cloud") {
+            Section("التخزين السحابي") {
+                Text("ملفاتك في MEGA. لربط ممثلة معيّنة افتح صفحتها من المكتبة.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+                FavButton("ربط التخزين السحابي", { cloud = true }, Modifier.focusKey(mem, "cloud"), icon = Icons.Filled.Cloud)
             }
         }
-
-        item(key = "cloud") { FavButton("ربط التخزين السحابي", { cloud=true }, Modifier.padding(start = Dims.padH, top = 14.dp).focusKey(mem, "cloud")) }
         item(key = "performance") {
             Section("الأداء") {
                 FavButton(if (light) "الوضع الخفيف شغّال · طفه" else "شغّل الوضع الخفيف", {
@@ -332,7 +339,7 @@ private fun Section(
 ) {
     Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 18.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = Fav.text)
+            Text(title, style = FavType.section, color = Fav.text)
             if (note != null) {
                 Spacer(Modifier.width(10.dp))
                 Text(note, style = MaterialTheme.typography.bodySmall, color = Fav.muted, modifier = Modifier.padding(bottom = 3.dp))

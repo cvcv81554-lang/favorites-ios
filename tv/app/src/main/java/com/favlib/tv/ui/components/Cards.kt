@@ -64,6 +64,31 @@ import com.favlib.tv.ui.countdownLabel
 import com.favlib.tv.ui.daysUntilDate
 import com.favlib.tv.ui.minutes
 import com.favlib.tv.ui.theme.Fav
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.theme.Radius
+import com.favlib.tv.ui.watch.ProgressLine
+import com.favlib.tv.ui.watch.Spinner
 
 /** Layout constants for a 960x540 dp TV canvas (5% overscan safe area = 48 x 27 dp). */
 object Dims {
@@ -74,26 +99,171 @@ object Dims {
     val railW = 94.dp
     val perfW = 124.dp
     val workW = 236.dp
-    /** One width for every 16:9 card row of the watch section and the clips rows. */
+    /** Width of the 16:9 cards in the rows of the watch section and the clips. */
     val card16x9 = 280.dp
 }
 
-val CardShape = RoundedCornerShape(12.dp)
+val CardShape = Radius.card
 
+/** The one focus look of everything card-shaped: a gold outline, a lighter surface and a slight lift. */
 @Composable
-private fun cardColors() = CardDefaults.colors(
-    containerColor = Fav.surface,
-    contentColor = Fav.text,
-    focusedContainerColor = Fav.surface2,
-    focusedContentColor = Fav.text,
-)
+fun FavCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    /** The current choice among cards (a pair, a photo): wine with a light outline. */
+    selected: Boolean = false,
+    /** Wide panels pass 1f: a lift would push them over the screen edge. */
+    scale: Float = 1.05f,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier,
+        shape = CardDefaults.shape(CardShape),
+        colors = CardDefaults.colors(
+            containerColor = if (selected) Fav.wine else Fav.surface,
+            contentColor = Fav.text,
+            focusedContainerColor = Fav.surface2,
+            focusedContentColor = Fav.text,
+            pressedContainerColor = Fav.surface2,
+            pressedContentColor = Fav.text,
+        ),
+        scale = CardDefaults.scale(focusedScale = scale),
+        border = CardDefaults.border(
+            border = if (selected) Border(BorderStroke(2.dp, Fav.text.copy(alpha = 0.7f)), shape = CardShape) else Border.None,
+            focusedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = CardShape),
+            pressedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = CardShape),
+        ),
+        content = content,
+    )
+}
 
+/**
+ * The one label chip: over an image (dark, default) or on the page ([bg] = surface2). At most two per image, in fixed
+ * places: status top-right, heart top-left, duration bottom-left, rating bottom-right (docs/DESIGN.md).
+ */
 @Composable
-private fun cardBorder() = CardDefaults.border(
-    focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = CardShape),
-)
+fun Badge(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    fg: Color = Fav.text,
+    bg: Color = Fav.badgeBg,
+    iconTint: Color = fg,
+    maxWidth: Dp = Dp.Unspecified,
+) {
+    Row(
+        modifier.widthIn(max = maxWidth).background(bg, Radius.badge).padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(text, style = FavType.badge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 
-/** Portrait performer card: photo 2:3, name, stars (or a custom subtitle). */
+/** Letters only: «،» between two Latin names does not make the line Arabic. */
+private fun hasArabic(s: String) = s.any { (it in '\u0600'..'\u06FF' || it in '\u0750'..'\u077F' || it in '\uFB50'..'\uFEFF') && it.isLetter() }
+
+/** The meta text and whether it is right-to-left. */
+private fun metaLine(parts: List<String>): Pair<String, Boolean> {
+    val p = parts.map { it.trim() }.filter { it.isNotEmpty() }
+    val rtl = p.any { hasArabic(it) }
+    return (if (rtl) p.joinToString(" · ") { if (hasArabic(it)) it else Fmt.iso(it) } else p.joinToString(" · ")) to rtl
+}
+
+/**
+ * A card's text: a title of up to two lines, one meta line and an optional gold line ([extra]; "" keeps its place
+ * empty, null = none). The height is the same for short and long titles, so a grid row lines up. A Latin-only line is
+ * laid out left-to-right but aligned right with the Arabic UI (the ellipsis then falls at its end).
+ */
+@Composable
+fun CardText(title: String, meta: List<String>, modifier: Modifier = Modifier, extra: String? = null) {
+    val right = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
+    val t = title.ifBlank { "بدون عنوان" }
+    val line = remember(meta) { metaLine(meta) }
+    val textH = with(LocalDensity.current) {
+        (FavType.cardTitle.lineHeight.value * 2 + FavType.meta.lineHeight.value * (if (extra != null) 2 else 1)).sp.toDp()
+    }
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = textH)) {
+        Text(
+            t, style = FavType.cardTitle.copy(textDirection = if (hasArabic(t)) TextDirection.Rtl else TextDirection.Ltr),
+            textAlign = right, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
+        )
+        if (line.first.isNotEmpty()) Text(
+            line.first, style = FavType.meta.copy(textDirection = if (line.second) TextDirection.Rtl else TextDirection.Ltr),
+            color = Fav.muted, textAlign = right, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
+        )
+        if (!extra.isNullOrEmpty()) Text(
+            extra, style = FavType.meta.copy(textDirection = if (hasArabic(extra)) TextDirection.Rtl else TextDirection.Ltr),
+            color = Fav.gold, textAlign = right, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * The one 16:9 card of the app (works, add-on items, site results, clips): image, [CardText] under it, dimmed when
+ * seen, a progress line and a busy cover. [width] null = as wide as its grid cell; [decode] is the image's decode width.
+ */
+@Composable
+fun MediaCard(
+    image: String,
+    title: String,
+    meta: List<String>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp? = null,
+    decode: Dp = width ?: Dims.workW,
+    alignment: Alignment = Alignment.Center,
+    onLongClick: (() -> Unit)? = null,
+    extra: String? = null,
+    seen: Boolean = false,
+    progress: Float = 0f,
+    /** Text of the busy cover; null = not busy. */
+    busy: String? = null,
+    badges: @Composable BoxScope.() -> Unit = {},
+) {
+    FavCard(onClick, if (width != null) modifier.width(width) else modifier, onLongClick) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            FavImage(image, decode, decode * 9 / 16, Modifier.fillMaxSize(), alignment = alignment)
+            if (busy == null) {
+                if (seen) Box(Modifier.fillMaxSize().background(Color(0x59000000)))
+                badges()
+                if (progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
+            } else Column(
+                Modifier.fillMaxSize().background(Fav.overlay),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Spinner(32.dp)
+                Text(busy, style = MaterialTheme.typography.bodySmall, color = Fav.text)
+            }
+        }
+        CardText(title, meta, extra = extra)
+    }
+}
+
+/** Status badge of a [MediaCard] (top-right): «شفته» leads, then what else is true («شفته · MEGA»). */
+@Composable
+fun BoxScope.StatusBadge(seen: Boolean, text: String, icon: ImageVector? = null, tint: Color = Fav.text) {
+    val label = if (!seen) text else if (text.isEmpty()) "شفته" else "شفته · $text"
+    if (label.isNotEmpty()) Badge(
+        label, Modifier.align(Alignment.TopStart).padding(8.dp),
+        icon = if (seen) Icons.Filled.CheckCircle else icon, iconTint = if (seen) Fav.ok else tint,
+        fg = if (seen) Fav.text else tint,
+    )
+}
+
+/** Bottom-left of a [MediaCard]: how long it is, or how much is left. */
+@Composable
+fun BoxScope.TimeBadge(text: String, progress: Boolean = false) {
+    if (text.isNotEmpty()) Badge(text, Modifier.align(Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp, bottom = if (progress) 10.dp else 8.dp))
+}
+
+/** The one performer card: photo 2:3, name, stars (or a custom subtitle). */
 @Composable
 fun PerformerCard(
     p: Performer,
@@ -102,34 +272,29 @@ fun PerformerCard(
     width: Dp = Dims.perfW,
     subtitle: String? = null,
     rotate: Boolean = false,
+    /** Fills its grid cell; [width] is then only the decode size. */
+    fill: Boolean = false,
 ) {
     val h = width * 1.5f
-    Card(
-        onClick = onClick,
-        modifier = modifier.width(width),
-        shape = CardDefaults.shape(CardShape),
-        colors = cardColors(),
-        scale = CardDefaults.scale(focusedScale = 1.06f),
-        border = cardBorder(),
-    ) {
+    FavCard(onClick, if (fill) modifier.fillMaxWidth() else modifier.width(width)) {
         Box {
             val cloud = com.favlib.tv.cloud.Cloud.state.collectAsState()
             // derived: a cloud scan publishes often, a card recomposes only when its own photos change
             val extra by remember(p.id) { derivedStateOf { cloud.value.let { if (p.id == it.person) it.photos.take(5) else emptyList() } } }
-            if (rotate) RotatingPortrait(listOf(p.cover) + extra + p.photos, width, h, initials(p.name))   // cover first, always
-            else FavImage(p.cover, width, h, Modifier.size(width, h), placeholder = initials(p.name))
+            val frame = if (fill) Modifier.fillMaxWidth().aspectRatio(2f / 3f) else Modifier.size(width, h)
+            if (rotate) RotatingPortrait(listOf(p.cover) + extra + p.photos, width, h, initials(p.name), frame)   // cover first, always
+            else FavImage(p.cover, width, h, frame, placeholder = initials(p.name))
             if (p.fav) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(4.dp),
-                ) { Icon(Icons.Filled.Favorite, contentDescription = "مفضلة", tint = Fav.rose, modifier = Modifier.size(14.dp)) }
+                    Modifier.align(Alignment.TopEnd).padding(8.dp).background(Fav.badgeBg, CircleShape).padding(4.dp),
+                ) { Icon(Icons.Filled.Favorite, contentDescription = "مفضلة", tint = Fav.rose, modifier = Modifier.size(16.dp)) }
             }
         }
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.name, style = FavType.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.height(26.dp), contentAlignment = Alignment.CenterStart) {
                 when {
-                    subtitle != null -> Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    subtitle != null -> Text(subtitle, style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     p.rating > 0 -> Stars(p.rating, 16.dp)
                 }
             }
@@ -137,81 +302,43 @@ fun PerformerCard(
     }
 }
 
-/** Landscape work card: poster 16:9 with a status badge (countdown when upcoming), my rating, length, title, studio · date, optional cast line. */
+/**
+ * A library work: status (seen / countdown / queued, and «MEGA» when his file is there) and my rating on the image, or
+ * the length when it has no rating; studio · date under the title. With both, the length moves to the meta line.
+ */
 @Composable
 fun WorkCard(
     w: Work,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = Dims.workW,
+    width: Dp? = Dims.workW,
     today: String = "",
-    /** Performer names (third line); "" = no line. */
-    cast: String = "",
+    /** Performer names (gold line); null = no line. */
+    cast: String? = null,
+    busy: String? = null,
 ) {
-    val h = width * 0.5625f
-    Card(
-        onClick = onClick,
-        modifier = modifier.width(width),
-        shape = CardDefaults.shape(CardShape),
-        colors = cardColors(),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = cardBorder(),
+    val upcoming = w.upc || (today.isNotEmpty() && w.date > today)
+    val cloud = inCloud(w.key)
+    val state = when {
+        w.seen -> ""   // StatusBadge says it
+        upcoming -> {
+            val days = if (today.isNotEmpty()) daysUntilDate(w.d, today) else null
+            if (days != null && days >= 0) countdownLabel(days) else if (w.d.isNotEmpty()) Fmt.date(w.d) else "قادم"
+        }
+        w.q -> "للمشاهدة"
+        else -> ""
+    }
+    val status = if (!cloud) state else if (state.isEmpty()) "MEGA" else "$state · MEGA"
+    val length = Fmt.duration(w.minutes * 60)
+    val rated = w.r > 0
+    val full = rated && (w.seen || status.isNotEmpty())   // two badges already
+    MediaCard(
+        w.p, w.t, listOf(if (full) length else "", w.s, Fmt.shortDate(w)), onClick, modifier, width = width,
+        extra = cast, seen = w.seen, busy = busy,
     ) {
-        Box {
-            FavImage(w.p, width, h, Modifier.size(width, h), alignment = Alignment.Center)
-            val upcoming = w.upc || (today.isNotEmpty() && w.date > today)
-            when {
-                w.seen -> Badge(Icons.Filled.CheckCircle, "شفته", Fav.gold, Modifier.align(Alignment.TopStart).padding(6.dp))
-                upcoming -> {
-                    val days = if (today.isNotEmpty()) daysUntilDate(w.d, today) else null
-                    val label = when {
-                        days != null && days >= 0 -> countdownLabel(days)
-                        w.d.isNotEmpty() -> Fmt.date(w.d)
-                        else -> "قادم"
-                    }
-                    Badge(Icons.Filled.Event, label, Fav.text, Modifier.align(Alignment.TopStart).padding(6.dp))
-                }
-                w.q -> Badge(Icons.Filled.Bookmark, "للمشاهدة", Fav.text, Modifier.align(Alignment.TopStart).padding(6.dp))
-            }
-            // side by side: a rated work with a file in MEGA showed one badge on top of the other
-            Row(
-                Modifier.align(Alignment.BottomStart).padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (w.r > 0) {
-                    // «★ 4.5» pill, same size as the duration pill: tiny stars are unreadable at 10 ft.
-                    Text(
-                        "★ " + Fmt.one(w.r.toDouble()),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Fav.gold,
-                        modifier = Modifier
-                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
-                if (inCloud(w.key)) Badge(Icons.Filled.CheckCircle, "MEGA", Fav.gold, Modifier)
-            }
-            if (w.minutes > 0) {
-                Text(
-                    Fmt.duration(w.minutes * 60),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Fav.text,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-        }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-            Text(w.t.ifEmpty { "بدون عنوان" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                Fmt.meta(w.s, Fmt.workDate(w)),
-                style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (cast.isNotEmpty()) {
-                Text(cast, style = MaterialTheme.typography.bodySmall, color = Fav.gold.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        StatusBadge(w.seen, status, if (upcoming) Icons.Filled.Event else if (w.q) Icons.Filled.Bookmark else Icons.Filled.Cloud)
+        if (rated) Badge("★ " + Fmt.one(w.r.toDouble()), Modifier.align(Alignment.BottomStart).padding(8.dp), fg = Fav.gold)
+        if (!full) TimeBadge(length)
     }
 }
 
@@ -222,32 +349,13 @@ fun inCloud(workKey: String?): Boolean {
     return remember(workKey) { derivedStateOf { workKey in cloud.value.works } }.value
 }
 
-@Composable
-private fun Badge(icon: ImageVector, text: String, tint: Color, modifier: Modifier) {
-    Row(
-        modifier.background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = Fav.text)
-    }
-}
-
 /** Last tile of a shelf: opens the full list. */
 @Composable
 fun MoreTile(onClick: () -> Unit, width: Dp, height: Dp, modifier: Modifier = Modifier, label: String = "الكل") {
-    Card(
-        onClick = onClick,
-        modifier = modifier.size(width, height),
-        shape = CardDefaults.shape(CardShape),
-        colors = cardColors(),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = cardBorder(),
-    ) {
+    FavCard(onClick, modifier.size(width, height)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(24.dp))
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(label, style = MaterialTheme.typography.titleSmall)
             }
@@ -314,7 +422,7 @@ fun FavChip(
     }
 }
 
-/** Action button. Primary = gold tint; every focused button turns solid gold. */
+/** Action button. Primary (one per screen) = gold outline and text on the plain button; every focused button turns solid gold. */
 @Composable
 fun FavButton(
     text: String,
@@ -337,7 +445,7 @@ fun FavButton(
         enabled = enabled,
         shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
         colors = ButtonDefaults.colors(
-            containerColor = if (primary) Fav.gold.copy(alpha = 0.22f) else Fav.surface2,
+            containerColor = Fav.surface2,
             contentColor = if (primary) Fav.gold else Fav.text,
             focusedContainerColor = Fav.gold,
             focusedContentColor = Color.Black,
@@ -347,6 +455,10 @@ fun FavButton(
             disabledContentColor = Fav.muted,
         ),
         scale = ButtonDefaults.scale(focusedScale = 1.04f),
+        border = ButtonDefaults.border(
+            border = if (primary && enabled) Border(BorderStroke(2.dp, Fav.gold), shape = CardShape) else Border.None,
+            focusedBorder = Border.None, pressedBorder = Border.None, disabledBorder = Border.None, focusedDisabledBorder = Border.None,
+        ),
         contentPadding = when {
             dense && text.isEmpty() -> PaddingValues(horizontal = 10.dp, vertical = 6.dp)
             dense -> PaddingValues(horizontal = 16.dp, vertical = 6.dp)
@@ -374,26 +486,60 @@ fun FavButton(
 
 /** Read-only fact chip (age, country, tag). */
 @Composable
-fun InfoChip(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
-    Row(
-        modifier.background(Fav.surface2, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(5.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelMedium, color = Fav.text, maxLines = 1)
-    }
-}
+fun InfoChip(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) =
+    Badge(text, modifier.heightIn(min = 28.dp), icon = icon, bg = Fav.surface2, iconTint = Fav.muted)
 
+/** The one shelf / section title: 24 sp with a muted note beside it. */
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
     Row(modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.Bottom) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = Fav.text)
+        Text(title, style = FavType.section, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (!subtitle.isNullOrEmpty()) {
-            Spacer(Modifier.width(10.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Fav.muted, modifier = Modifier.padding(bottom = 3.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(subtitle, style = FavType.meta, color = Fav.muted, maxLines = 1, modifier = Modifier.padding(bottom = 4.dp))
+        }
+    }
+}
+
+/** One row of chips that scrolls; the side with more chips fades out under a gold arrow, so a cut row never looks complete. */
+@Composable
+fun ScrollRow(modifier: Modifier = Modifier, spacing: Dp = 8.dp, start: Dp = Dims.padH, end: Dp = Dims.padH, content: @Composable RowScope.() -> Unit) {
+    val state = rememberScrollState()
+    // the row is cut at the overscan-safe edge, so the arrow is always visible; 4 dp keep the focused chip's lift whole
+    Box(modifier.fillMaxWidth().padding(start = start - 4.dp, end = end - 4.dp)) {
+        Row(
+            Modifier.horizontalScroll(state).padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically, content = content,
+        )
+        ScrollCues(state)
+    }
+}
+
+/** The fade + arrow on each cut side of a horizontally scrolling [state]; put it over the row, in the same box. */
+@Composable
+fun BoxScope.ScrollCues(state: ScrollableState) {
+    // before the first measure a ScrollState claims an endless range: wait for the real one
+    val more by remember(state) { derivedStateOf { state.canScrollForward && (state as? ScrollState)?.maxValue != Int.MAX_VALUE } }
+    val less by remember(state) { derivedStateOf { state.canScrollBackward } }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    if (more) ScrollCue(Alignment.CenterEnd, right = !rtl)
+    if (less) ScrollCue(Alignment.CenterStart, right = rtl)
+}
+
+@Composable
+private fun BoxScope.ScrollCue(side: Alignment, right: Boolean) {
+    val clear = Fav.bg.copy(alpha = 0f)
+    Box(Modifier.matchParentSize()) {
+        Box(
+            Modifier.align(side).width(48.dp).fillMaxHeight()
+                .background(Brush.horizontalGradient(if (right) listOf(clear, Fav.bg, Fav.bg) else listOf(Fav.bg, Fav.bg, clear))),
+            contentAlignment = side,
+        ) {
+            // an absolute direction: never mirrored
+            Icon(
+                if (right) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft, contentDescription = null, tint = Fav.gold,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }
@@ -439,7 +585,7 @@ fun EmptyState(
     Column(modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(44.dp))
         Spacer(Modifier.height(12.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = Fav.text, textAlign = TextAlign.Center)
+        Text(title, style = FavType.section, color = Fav.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(body, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, textAlign = TextAlign.Center, modifier = Modifier.width(420.dp))
         if (actionLabel != null && onAction != null) {
@@ -465,10 +611,10 @@ fun SkeletonShelf(cardW: Dp, cardH: Dp, modifier: Modifier = Modifier, count: In
 @Composable
 fun ScreenTitle(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
     Row(modifier.padding(start = Dims.padH, end = Dims.padH, top = Dims.padTop), verticalAlignment = Alignment.Bottom) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, color = Fav.text)
+        Text(title, style = FavType.pageTitle, color = Fav.text, maxLines = 1)
         if (!subtitle.isNullOrEmpty()) {
             Spacer(Modifier.width(12.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.padding(bottom = 4.dp))
+            Text(subtitle, style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
         }
     }
 }

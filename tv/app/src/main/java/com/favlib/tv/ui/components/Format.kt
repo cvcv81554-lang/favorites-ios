@@ -33,6 +33,14 @@ object Fmt {
         return "${d.dayOfMonth} ${months[d.monthValue - 1]} ${d.year}"
     }
 
+    /** Card date: the year only when it is not this one («21 ديسمبر»، «3 يناير 2027»). */
+    fun shortDate(iso: String, now: LocalDate = LocalDate.now()): String {
+        val d = parse(iso) ?: return iso
+        return if (d.year == now.year) "${d.dayOfMonth} ${months[d.monthValue - 1]}" else date(iso)
+    }
+
+    fun shortDate(w: Work): String = if (w.d.isNotEmpty()) shortDate(w.d) else w.y
+
     fun workDate(w: Work): String = if (w.d.isNotEmpty()) date(w.d) else w.y
 
     /** Months since a yyyy-mm-dd date, or null. */
@@ -102,11 +110,11 @@ object Fmt {
         }
     }
 
-    /** Seconds -> "31 د" or "1 س 5 د". */
+    /** Seconds -> "31 د", "1 س 5 د" or "2 س" (rounded, never "0 د"): the one duration format. */
     fun duration(sec: Int): String {
         if (sec <= 0) return ""
-        val m = sec / 60
-        return if (m < 60) "$m د" else "${m / 60} س ${m % 60} د"
+        val m = maxOf(1, (sec + 30) / 60)
+        return if (m < 60) "$m د" else "${m / 60} س" + (if (m % 60 > 0) " ${m % 60} د" else "")
     }
 
     /** Seconds -> "12.5 ساعة" */

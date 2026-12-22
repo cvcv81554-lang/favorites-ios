@@ -41,7 +41,7 @@ object DemoData {
             val d = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(t))
             Work(
                 key = "demo-w$i",
-                t = "Scene ${i + 1}: ${listOf("Morning Light", "City Lights", "Weekend", "Golden Hour", "Blue Room")[i % 5]}",
+                t = "Scene ${i + 1}: ${listOf("Morning Light", "City Lights", "Weekend", "Golden Hour by the Sea with the Whole Crew", "Blue Room")[i % 5]}",
                 s = studios[i % studios.size],
                 d = d, y = d.take(4),
                 p = "https://picsum.photos/seed/favtvw$i/800/450",

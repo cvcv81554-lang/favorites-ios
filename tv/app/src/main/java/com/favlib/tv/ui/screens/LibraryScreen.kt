@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -50,6 +48,7 @@ import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.LocalPortraitPaused
 import com.favlib.tv.ui.components.PerformerCard
 import com.favlib.tv.ui.components.ScreenTitle
+import com.favlib.tv.ui.components.ScrollRow
 import com.favlib.tv.ui.components.SearchPad
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
@@ -196,11 +195,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
             }
         }
         // Filters only.
-        Row(
-            Modifier.padding(top = 12.dp).enterAt(chipFocus).horizontalScroll(rememberScrollState())
-                .padding(horizontal = Dims.padH),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        ScrollRow(Modifier.padding(top = 12.dp).enterAt(chipFocus)) {
             for ((id, label) in filters) {
                 FavChip(
                     label, filter == id,
@@ -228,7 +223,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                     // Portraits hold still while the grid scrolls, and cycle again once it settles.
                     else -> CompositionLocalProvider(LocalPortraitPaused provides grid.isScrollInProgress) {
                         LazyVerticalGrid(
-                            columns = GridCells.FixedSize(Dims.perfW),
+                            columns = GridCells.Adaptive(Dims.perfW),   // the cards share the leftover width, no empty strip at the end
                             state = grid,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = if (searching) 20.dp else Dims.padH, end = Dims.padH, top = 6.dp, bottom = 40.dp),
@@ -241,6 +236,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                                     p, { nav.performer(p.id) }, Modifier.focusKey(mem, p.id),
                                     subtitle = row.sub,
                                     rotate = rotating && p.photos.size > 1,
+                                    fill = true,
                                 )
                             }
                         }

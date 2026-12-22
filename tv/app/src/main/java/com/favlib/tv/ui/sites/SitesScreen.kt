@@ -61,7 +61,9 @@ import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
-import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.MediaCard
+import com.favlib.tv.ui.components.StatusBadge
+import com.favlib.tv.ui.components.TimeBadge
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.ScreenTitle
 import com.favlib.tv.ui.components.focusKey
@@ -207,43 +209,14 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, onChoi
         com.favlib.tv.sites.SitePlay.select(h, chosen)
         if (chosen.page == h.page) onClick() else onChoice?.invoke(chosen)
     }
-    val w = Dims.card16x9
-    val ht = w * 0.5625f
-    Card(
-        onClick = { com.favlib.tv.sites.SitePlay.note(listOf(h)); onClick() },
+    MediaCard(
+        h.thumb, h.title, emptyList(), { com.favlib.tv.sites.SitePlay.note(listOf(h)); onClick() }, modifier, width = Dims.card16x9,
+        alignment = Alignment.TopCenter,
         onLongClick = if (h.others.isNotEmpty() && onChoice != null) ({ showChoices = true }) else null,
-        modifier = modifier.width(w),
-        shape = CardDefaults.shape(CardShape),
-        colors = CardDefaults.colors(containerColor = Fav.surface, contentColor = Fav.text, focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = CardShape)),
+        extra = Match.label(h.score),
     ) {
-        Box {
-            FavImage(h.thumb, w, ht, Modifier.size(w, ht))
-            Text(
-                (h.site.name + if (h.others.isEmpty()) "" else " +${h.others.size}"), style = MaterialTheme.typography.labelMedium, color = Color.White,
-                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
-                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-            if (h.durSec > 0) {
-                Text(
-                    Fmt.duration(h.durSec), style = MaterialTheme.typography.labelMedium, color = Fav.text,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-        }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-            Text(h.title.ifEmpty { "بدون عنوان" }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val label = Match.label(h.score)
-            if (label.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Verified, null, tint = Fav.gold, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = Fav.gold)
-                }
-            }
-        }
+        StatusBadge(false, h.site.name + if (h.others.isEmpty()) "" else " +${h.others.size}")
+        TimeBadge(Fmt.duration(h.durSec))
     }
 }
 

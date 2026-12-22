@@ -3,7 +3,6 @@ package com.favlib.tv.ui.screens
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -74,6 +72,7 @@ import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.ScreenTitle
+import com.favlib.tv.ui.components.ScrollRow
 import com.favlib.tv.ui.components.SearchPad
 import com.favlib.tv.ui.components.WorkCard
 import com.favlib.tv.ui.components.enterAt
@@ -83,6 +82,7 @@ import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -156,12 +156,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
         }
         ScreenTitle("الأعمال", subtitle = sub)
         // shelves (OK switches, like the Library chips: selected = wine, focused = gold); counts are muted.
-        // Both rows scroll; the padding sits inside the scroll so the first/last chip never ends at the edge.
-        Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState())
-                .padding(horizontal = Dims.padH).enterAt(tabFocus),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        ScrollRow(Modifier.padding(top = 4.dp).enterAt(tabFocus)) {
             for (s in WorkShelf.entries) {
                 val n = b?.counts?.get(s) ?: 0
                 FavChip(
@@ -173,10 +168,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
             }
         }
         // filters
-        Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()).padding(horizontal = Dims.padH),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        ScrollRow(Modifier.padding(top = 6.dp)) {
             FavChip(
                 if (query.isEmpty()) "بحث" else "بحث: $query", searching || query.isNotEmpty(),
                 onClick = {
@@ -222,7 +214,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.FixedSize(Dims.workW),
+                        columns = GridCells.Adaptive(Dims.workW),   // the cards share the leftover width, no empty strip at the end
                         state = grid,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = if (searching) 20.dp else Dims.padH, end = Dims.padH, top = 6.dp, bottom = 40.dp),
@@ -232,15 +224,15 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                         for (sec in clipSections(r.sections, limit)) {
                             if (sec.title.isNotEmpty()) item(key = "h:${sec.id}", span = { GridItemSpan(maxLineSpan) }) {
                                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
-                                    Text(sec.title, style = MaterialTheme.typography.titleMedium, color = Fav.gold)
+                                    Text(sec.title, style = FavType.section, color = Fav.text)
                                     Spacer(Modifier.width(10.dp))
-                                    Text(Fmt.works(sec.total), style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                                    Text(Fmt.works(sec.total), style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(bottom = 4.dp))
                                 }
                             }
                             items(sec.items, key = { it.key }) { w ->
                                 WorkCard(
                                     w, { nav.work(w.key) }, Modifier.focusKey(mem, "${shelf.name}:${w.key}"),
-                                    today = b.today, cast = b.cast(w),
+                                    width = null, today = b.today, cast = b.cast(w),
                                 )
                             }
                         }

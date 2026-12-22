@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
+@file:OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 
 package com.favlib.tv.ui
 
@@ -12,7 +12,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,6 +92,7 @@ import com.favlib.tv.data.DemoLaunch
 import com.favlib.tv.data.Graph
 import com.favlib.tv.player.PlayRequest
 import com.favlib.tv.player.PlayerScreen
+import com.favlib.tv.ui.components.CalmScroll
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.LocalPhotoEpoch
 import com.favlib.tv.ui.components.tryFocus
@@ -290,7 +294,7 @@ fun FavTvApp() {
     com.favlib.tv.ui.vpn.VpnAutoConnect()
 
     Box(Modifier.fillMaxSize().background(Fav.bg)) {
-        CompositionLocalProvider(LocalPhotoEpoch provides photoRevision) {
+        CompositionLocalProvider(LocalPhotoEpoch provides photoRevision, LocalBringIntoViewSpec provides CalmScroll) {
             if (!unlocked) {
                 SideEffect { com.favlib.tv.diag.Diag.screen = "القفل" }
                 LockScreen(pin) { Session.unlocked = true; unlocked = true }
@@ -322,13 +326,13 @@ private val railItems = listOf(
     RailItem(Routes.HOME, "الرئيسية", Icons.Filled.Home),
     RailItem(Routes.LIBRARY, "المكتبة", Icons.Filled.RecentActors),
     RailItem(Routes.WORKS, "الأعمال", Icons.Filled.VideoLibrary),
+    RailItem(Routes.DISCOVER, "اكتشف", Icons.Filled.Explore),
     RailItem(Routes.WATCH, "المشاهدة", Icons.Filled.PlayCircle),
     RailItem(Routes.CLIPS, "المقاطع", Icons.Filled.Slideshow),
-    RailItem(Routes.DISCOVER, "اكتشف", Icons.Filled.Explore),
     RailItem(Routes.NEWS, "الأخبار", Icons.AutoMirrored.Filled.Article),
     RailItem(Routes.STATS, "الإحصائيات", Icons.Filled.BarChart),
+    RailItem(Routes.SETTINGS, "الإعدادات", Icons.Filled.Settings),
 )
-private val settingsItem = RailItem(Routes.SETTINGS, "الإعدادات", Icons.Filled.Settings)
 
 private val fast = tween<Float>(150)
 
@@ -560,13 +564,12 @@ private fun SideRail(
             }
         }
         Spacer(Modifier.weight(1f))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // 9 × 44 + 8 × 6 = 444 dp in the 446 left under the mark: nothing is squeezed
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (item in railItems) {
                 RailButton(item, item.route == selected, expanded, focusRequester, onSelect)
             }
         }
-        Spacer(Modifier.weight(1f))
-        RailButton(settingsItem, settingsItem.route == selected, expanded, focusRequester, onSelect)
     }
 }
 
@@ -580,7 +583,7 @@ private fun RailButton(
 ) {
     Surface(
         onClick = { onSelect(item.route) },
-        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().height(44.dp),   // all nine fit in 540 dp (48 squeezed «الإعدادات»)
+        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().requiredHeight(44.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         // Current section: wine fill + gold icon, readable at a glance; focus is solid gold.
         colors = ClickableSurfaceDefaults.colors(

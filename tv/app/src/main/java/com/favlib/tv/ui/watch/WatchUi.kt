@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,10 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,10 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -44,23 +37,20 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.WatchItem
 import com.favlib.tv.data.WatchProgress
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
-import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.Badge
+import com.favlib.tv.ui.components.Fmt
+import com.favlib.tv.ui.components.MediaCard
+import com.favlib.tv.ui.components.SectionHeader
+import com.favlib.tv.ui.components.StatusBadge
+import com.favlib.tv.ui.components.TimeBadge
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.theme.Fav
@@ -74,18 +64,8 @@ import java.util.Locale
 fun isolate(s: String): String = com.favlib.tv.ui.components.Fmt.iso(s)
 
 @Composable
-fun Pill(text: String, bg: Color = Fav.surface2, fg: Color = Fav.text, modifier: Modifier = Modifier, icon: ImageVector? = null) {
-    Row(
-        modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
-    }
-}
+fun Pill(text: String, bg: Color = Fav.surface2, fg: Color = Fav.text, modifier: Modifier = Modifier, icon: ImageVector? = null) =
+    Badge(text, modifier, icon = icon, fg = fg, bg = bg)
 
 /** Thin left-to-right progress bar (time always reads LTR). */
 @Composable
@@ -113,12 +93,7 @@ fun Spinner(size: Dp = 56.dp, color: Color = Fav.gold) {
 }
 
 @Composable
-fun RowTitle(title: String, sub: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = Dims.padH)) {
-        Text(title, style = com.favlib.tv.ui.theme.FavType.section, color = Fav.text, maxLines = 1)
-        if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
-    }
-}
+fun RowTitle(title: String, sub: String? = null, modifier: Modifier = Modifier) = SectionHeader(title, modifier, sub)
 
 /** Seen = finished in history or marked seen in the library. */
 fun isSeen(item: WatchItem, history: Map<String, WatchProgress>): Boolean {
@@ -141,8 +116,7 @@ fun fmtLeft(sec: Double): String {
     return if (m >= 60) "باقي ${m / 60} س ${m % 60} د" else "باقي ${maxOf(1L, m)} د"
 }
 
-/** Poster card: 16:9 image, title, performers; progress / seen badges. */
-@OptIn(ExperimentalTvMaterial3Api::class)
+/** An add-on item: sources or «شفته», how much is left, performers · date. */
 @Composable
 fun WatchCard(
     item: WatchItem,
@@ -154,48 +128,19 @@ fun WatchCard(
     seen: Boolean = false,
     focusRequester: FocusRequester? = null,
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    val imgH = width * 9 / 16
     val names = remember(item.key) { performerNames(item) }
     val hero = LocalHero.current
     val withFocus = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier
     val base = if (hero != null) withFocus.onFocusChanged { if (it.isFocused) hero.show(Hero.of(item)) } else withFocus
+    val going = progress?.takeIf { !it.done && it.len > 0 }
     // no prefetch from cards (scrolling a row would add torrents to the Real-Debrid account): item page only
-    Card(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        modifier = base.width(width),
-        shape = CardDefaults.shape(shape = shape),
-        colors = CardDefaults.colors(containerColor = Fav.surface, contentColor = Fav.text, focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(focusedBorder = Border(border = BorderStroke(3.dp, Fav.gold), shape = shape)),
+    MediaCard(
+        httpsRef(item.poster), item.title, listOf(names, Fmt.shortDate(item.date)), onClick, base, width = width,
+        alignment = Alignment.TopCenter, onLongClick = onLongClick, seen = seen, progress = going?.fraction?.toFloat() ?: 0f,
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            FavImage(httpsRef(item.poster), width, imgH, Modifier.fillMaxSize())
-            if (seen) {
-                // seen: poster a little dimmer and a small gold check (no loud pill)
-                Box(Modifier.fillMaxSize().background(Color(0x59000000)))
-                SeenBadge(Modifier.align(Alignment.TopEnd).padding(8.dp))
-            }
-            if (item.metas.size > 1) {
-                CardBadge("${item.metas.size} مصادر", Modifier.align(Alignment.TopStart).padding(8.dp))
-            }
-            if (progress != null && !progress.done && progress.len > 0) {
-                CardBadge(fmtLeft(progress.remaining), Modifier.align(Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp, bottom = 10.dp))
-                ProgressLine(progress.fraction.toFloat(), Modifier.align(Alignment.BottomCenter))
-            }
-        }
-        CardText(item.title, listOf(names, item.date))
+        StatusBadge(seen, if (item.metas.size > 1) "${item.metas.size} مصادر" else "")
+        if (going != null) TimeBadge(fmtLeft(going.remaining), progress = true)
     }
-}
-
-/** Small gold check in a dark circle: «شفته» without a label. */
-@Composable
-fun SeenBadge(modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(26.dp).background(Fav.badgeBg, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Filled.Check, contentDescription = "شفته", tint = Fav.gold, modifier = Modifier.size(18.dp)) }
 }
 
 /** A titled horizontal row of watch cards. Opens the item screen on OK. */
