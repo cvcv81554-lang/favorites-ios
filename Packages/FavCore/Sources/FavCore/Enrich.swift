@@ -56,7 +56,7 @@ public func enrichRecord(_ source: EnrichSource, url: String, viaLink: Bool, raw
     guard !r.name.isEmpty, r.name.count < 80 else { return nil }
     var seen: Set<String> = [norm(r.name)]
     for a in raw["aliases"]?.array ?? [] {
-        let x = clean(a).replacingOccurrences(of: #"\s*\(.*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        let x = clean(a).replacingOccurrences(of: #"^(?i)(?:also known as|a\.?k\.?a\b\.?)\s*:?\s*|\s*\(.*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         if x.count >= 3, x.count <= 50, !x.lowercased().contains(" or "), seen.insert(norm(x)).inserted { r.aliases.append(x) }
     }
     r.birth = enrichDate(clean(raw["birth"]))

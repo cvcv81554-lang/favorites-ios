@@ -34,6 +34,15 @@ final class EnrichTests: XCTestCase {
         XCTAssertNil(enrichRecord(.iafd, url: "", viaLink: true, raw: ["name": ""]))
     }
 
+    /// شكل Babepedia الفعلي (ديسمبر 2026).
+    func testBabepediaShape() {
+        let r = rec(.babepedia, ["name": "Ana Lima", "aliases": ["Also known as: Ana Maria Lima", "Akari Lee"], "birth": "4th of March 1985", "country": "au", "height": "5'3\" (or 160 cm)",
+                                 "measurements": "40–28–38 in (B–W–H) · WHR 0.74", "cup": "32J show conversions - UK: 32GG, EU: 70J", "breast": "Real/Natural", "years": "2003-present (started around 18 years old; 23 years active)"])
+        XCTAssertEqual(r.aliases, ["Ana Maria Lima", "Akari Lee"]); XCTAssertEqual(r.birth, "1985-03-04"); XCTAssertEqual(r.facts["country"]?.string, "AU")
+        XCTAssertEqual(r.facts["height"]?.int, 160); XCTAssertEqual(r.facts["cup_size"]?.string, "J"); XCTAssertEqual(r.facts["waist_size"]?.int, 28)
+        XCTAssertEqual(r.facts["breast_type"]?.string, "NATURAL"); XCTAssertNil(r.facts["career_end_year"])
+    }
+
     func testOnlyTheSamePersonIsAccepted() {
         let me = p()
         XCTAssertTrue(enrichAccepts(me, rec(.iafd, link: false, ["name": "Ana Lima", "birth": "August 8, 1994"]), now: now))
