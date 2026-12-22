@@ -332,7 +332,7 @@ import FavCore
         if all || key == "bio", e["bio"] != nil { ch["bio"] = ""; e["bio"] = nil }
         if all || key == "ph", let ph = e["ph"]?.array { ch["photos"] = .array(p.photos.map { .string($0) }.filter { !ph.contains($0) }); e["ph"] = [] }
         if all || key == "w", e["w"] != nil {   // اللي قيّمته أو شفته من القائمة يبقى
-            ch["works"] = .array(p.works.filter { w in w["src"]?.string != "iafd" || w["w"]?.isOn == true || (w["r"]?.number ?? 0) > 0 || w["fav"]?.isOn == true || w["q"]?.isOn == true }.map { .object($0) }); e["w"] = nil
+            ch["works"] = .array(p.works.filter { w in w["src"]?.string != "iafd" || w["w"]?.isOn == true || workRating(w) > 0 || w["fav"]?.isOn == true || w["q"]?.isOn == true }.map { .object($0) }); e["w"] = nil
         }
         if all || key == "birth", let b = e["bd"] { ch["birth"] = b; e["bd"] = nil }
         e["f"] = .object(f); e["fs"] = .object(fs); e["off"] = .array(off.sorted().map { .string($0) })
