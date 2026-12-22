@@ -120,6 +120,6 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Data: `Store.update` (read-modify-write in one transaction) for background jobs, rollback on any write error, import re-plans on the live library, 17 more owner kv keys in backups (posters blanked), merged StashDB records followed (`followStashMerge`, issue kind `mergedRecord`), bad source replies are failures, stricter age gate for co-stars.
 - Sync: wire format unchanged; TV drops edits the phone ignored; TV timestamps always follow the entry they replace.
 - TV: focus never lost, Back returns to the same card, trailer stops in background, update/install flow, PIN lock returns after Back or 60 s in the background.
-- UI tour: cards under the bars are no longer tapped (that opened Search and failed the tour).
+- Tap area bug: a wide photo (`scaledToFill`) kept its full width as tap area over the neighbouring card, so taps did nothing or hit another card; `PhotoView` now has a content shape. Found by the UI tour, which was failing because of it.
 - Open: TV favourite/seen edits carry no conflict time; `RatingStatsView` computes on main; Home shelves are not lazy. Not tested on the owner's devices yet.
 - Stage 2 (redesign) approved by the owner 2026-12-22: plan in docs/DESIGN.md.

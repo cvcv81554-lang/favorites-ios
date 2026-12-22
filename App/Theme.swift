@@ -128,6 +128,8 @@ struct PhotoView: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            // الصورة العريضة تتمدد خارج الإطار: القص يخفيها بس منطقة اللمس كانت تبقى وتغطي الكرت اللي جنبه
+            .contentShape(Rectangle())
             .task(id: [key, allowedRef ?? "", scenePhase == .active ? "on" : "off"] + rotation) {
                 await load(key: key, px: px)
                 guard rotation.count > 1, scenePhase == .active else { return }
