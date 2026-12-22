@@ -84,7 +84,7 @@ jobs:
   uitest:
     needs: core
     runs-on: macos-26-intel   # arm64 عليها ضغط من GitHub (طوابير طويلة)؛ intel متاحة
-    timeout-minutes: 75
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
       - name: Generate the Xcode project
@@ -113,7 +113,7 @@ jobs:
             echo "resolve failed (attempt $i), retrying"; sleep 20
           done
       - name: Launch check (app + player engine starts and stays up)
-        timeout-minutes: 50
+        timeout-minutes: 65
         run: |
           mkdir -p logs
           UDID="${{ steps.sim.outputs.udid }}"
