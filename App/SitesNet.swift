@@ -67,6 +67,9 @@ enum SitesNet {
         c.timeoutIntervalForRequest = 12
         c.timeoutIntervalForResource = 25
         c.httpAdditionalHeaders = ["User-Agent": desktopUA, "Accept-Language": "en-US,en;q=0.8"]
+        // كوكيز العمر تنكتب مرة وحدة هنا قبل ما تبدأ الجلسة: كتابتها مع كل طلب من عدة خيوط كانت تطيّح التطبيق داخل CFNetwork (setCookie).
+        let hosts = Set(SiteCatalog.all.flatMap { $0.domains + [URL(string: $0.base)?.host ?? ""] }.map(SiteCatalog.baseDomain)).subtracting([""])
+        for h in hosts { for k in ageCookies(for: h) { c.httpCookieStorage?.setCookie(k) } }
         return URLSession(configuration: c)
     }()
 
@@ -84,10 +87,7 @@ enum SitesNet {
 
     /// مثل get، ويرجّع كمان الرابط النهائي بعد التحويلات.
     static func getFinal(_ urlString: String, referer: String? = nil, json: Bool = false) async throws -> (body: String, url: URL?) {
-        guard let url = URL(string: urlString), let host = url.host else { throw URLError(.badURL) }
-        if SiteCatalog.byHost(host) != nil, let store = session.configuration.httpCookieStorage {
-            for c in ageCookies(for: host) where !(store.cookies(for: url) ?? []).contains(where: { $0.name == c.name }) { store.setCookie(c) }
-        }
+        guard let url = URL(string: urlString), url.host != nil else { throw URLError(.badURL) }
         var req = URLRequest(url: url, timeoutInterval: 12)
         if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
         if json { req.setValue("application/json", forHTTPHeaderField: "Accept") }
