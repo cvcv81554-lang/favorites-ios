@@ -487,7 +487,7 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
         Spacer(Modifier.height(12.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(Dims.gap)) {
             items(list, key = { it.page }) { h ->
-                HitCard(h, { SitePlay.line(hits); nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}")) { nav.web(it.page, it.title) }
+                HitCard(h, { SitePlay.line(hits.orEmpty()); nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}")) { nav.web(it.page, it.title) }
             }
             item(key = "all") {
                 FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name), aliases = aliases)) },
