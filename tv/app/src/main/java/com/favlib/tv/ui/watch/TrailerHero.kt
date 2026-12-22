@@ -1,5 +1,8 @@
 package com.favlib.tv.ui.watch
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
 import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -34,6 +37,7 @@ fun TrailerHero(url: String, modifier: Modifier = Modifier) {
     var player by remember(url) { mutableStateOf<ExoPlayer?>(null) }
     var shown by remember(url) { mutableStateOf(false) }
     var ratio by remember(url) { mutableFloatStateOf(16f / 9f) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(url) {
         val p = HeroPlayback.acquire(ctx.applicationContext, url)
         val l = object : Player.Listener {
@@ -47,7 +51,14 @@ fun TrailerHero(url: String, modifier: Modifier = Modifier) {
         }
         p.addListener(l)
         player = p
+        // Released right here: the pages switch the trailer off on ON_STOP too, but recomposition is paused by then,
+        // so it went on playing (decoder + network) behind the TV's home screen.
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_STOP) { shown = false; HeroPlayback.release(p) }
+        }
+        lifecycle.addObserver(obs)
         onDispose {
+            lifecycle.removeObserver(obs)
             p.removeListener(l)
             HeroPlayback.release(p)
             player = null

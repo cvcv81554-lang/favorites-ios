@@ -61,8 +61,8 @@ fun VpnScreen(@Suppress("UNUSED_PARAMETER") nav: AppNav) {
     val scope = rememberCoroutineScope()
     val mainFocus = remember { FocusRequester() }
 
-    LaunchedEffect(hasConfig) { if (hasConfig) showQr = false }
-    LaunchedEffect(Unit) { delay(80); mainFocus.tryFocus() }
+    // again when the phone's settings arrive: the main button is another one then
+    LaunchedEffect(hasConfig) { if (hasConfig) showQr = false; delay(80); mainFocus.tryFocus() }
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) scope.launch { AppVpn.connect(ctx) }

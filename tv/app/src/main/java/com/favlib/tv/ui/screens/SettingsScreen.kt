@@ -98,6 +98,7 @@ fun SettingsScreen(nav: AppNav) {
     val mem = rememberFocusMemory()
     // First focus goes to «تحقق من تحديث» (always shown, never destructive), never to «إلغاء الربط».
     val first = remember { FocusRequester() }
+    val pinFocus = remember { FocusRequester() }
     InitialFocus(mem, first)
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
@@ -147,7 +148,7 @@ fun SettingsScreen(nav: AppNav) {
                 UpdateRow(update, Modifier.focusRequester(first).focusKey(mem, "update"),
                     onCheck = { scope.launch { Updater.check() } },
                     onDownload = { v, url -> scope.launch { Updater.download(app, v, url) } },
-                    onInstall = { f -> Updater.install(context, f) },
+                    onInstall = { Updater.install(context, it) },
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -162,12 +163,12 @@ fun SettingsScreen(nav: AppNav) {
                     Spacer(Modifier.height(12.dp))
                     Text("آخر خطأ صار في التطبيق (صوّره وأرسله):", style = MaterialTheme.typography.titleSmall, color = Fav.rose)
                     Text(crash.take(900), style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 14)
-                    FavButton("امسحه", { runCatching { crashFile.delete() }; crash = "" }, Modifier.focusKey(mem, "crash"))
+                    FavButton("امسحه", { first.tryFocus(); runCatching { crashFile.delete() }; crash = "" }, Modifier.focusKey(mem, "crash"))
                 }
             }
         }
 
-        item(key = "cloud") { FavButton("ربط التخزين السحابي", { cloud=true }) }
+        item(key = "cloud") { FavButton("ربط التخزين السحابي", { cloud=true }, Modifier.padding(start = Dims.padH, top = 14.dp).focusKey(mem, "cloud")) }
         item(key = "performance") {
             Section("الأداء") {
                 FavButton(if (light) "الوضع الخفيف شغّال · طفه" else "شغّل الوضع الخفيف", {
@@ -242,12 +243,10 @@ fun SettingsScreen(nav: AppNav) {
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (pinSet) {
-                        FavButton("غيّر الرمز", { pinFlow = PinFlow.Change }, Modifier.focusKey(mem, "pinChange"), icon = Icons.Filled.Lock)
-                        FavButton("شيل القفل", { pinFlow = PinFlow.Clear }, Modifier.focusKey(mem, "pinClear"), icon = Icons.Filled.LockOpen)
-                    } else {
-                        FavButton("حط رمز", { pinFlow = PinFlow.Set }, Modifier.focusKey(mem, "pinSet"), icon = Icons.Filled.Lock)
-                    }
+                    // one button for set / change, so it stays under the focus when the PIN is set
+                    FavButton(if (pinSet) "غيّر الرمز" else "حط رمز", { pinFlow = if (pinSet) PinFlow.Change else PinFlow.Set },
+                        Modifier.focusRequester(pinFocus).focusKey(mem, "pinChange"), icon = Icons.Filled.Lock)
+                    if (pinSet) FavButton("شيل القفل", { pinFlow = PinFlow.Clear }, Modifier.focusKey(mem, "pinClear"), icon = Icons.Filled.LockOpen)
                 }
             }
         }
@@ -271,6 +270,7 @@ fun SettingsScreen(nav: AppNav) {
         PinFlow.Change -> PinVerifyDialog(pins, "دخّل الرمز الحالي", onDismiss = { pinFlow = PinFlow.None }) { pinFlow = PinFlow.Set }
         PinFlow.Clear -> PinVerifyDialog(pins, "دخّل الرمز عشان تشيل القفل", onDismiss = { pinFlow = PinFlow.None }) {
             pins.clear(); pinSet = false; pinFlow = PinFlow.None
+            scope.launch { withFrameNanos { }; pinFocus.tryFocus() }   // «شيل القفل» is gone
         }
         PinFlow.None -> Unit
     }
@@ -282,7 +282,7 @@ private fun UpdateRow(
     modifier: Modifier,
     onCheck: () -> Unit,
     onDownload: (Int, String) -> Unit,
-    onInstall: (java.io.File) -> Unit,
+    onInstall: (UpdateState.Ready) -> Unit,
 ) {
     val (line, color) = when (state) {
         UpdateState.Idle -> "" to Fav.muted
@@ -290,16 +290,25 @@ private fun UpdateRow(
         UpdateState.UpToDate -> "عندك آخر إصدار" to Fav.ok
         is UpdateState.Available -> "فيه إصدار جديد 1.0.${state.version}" + (if (state.size > 0) " · ${state.size / (1024 * 1024)} MB" else "") to Fav.text
         is UpdateState.Downloading -> "يحمّل… ${(state.progress * 100).toInt()}%" to Fav.text
-        is UpdateState.Ready -> "جاهز للتثبيت: 1.0.${state.version}" to Fav.text
+        is UpdateState.Ready -> if (state.note.isEmpty()) "جاهز للتثبيت: 1.0.${state.version}" to Fav.text else state.note to Fav.rose
         is UpdateState.Error -> state.message to Fav.rose
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        when (state) {
-            is UpdateState.Available -> FavButton("حمّل وثبّت", { onDownload(state.version, state.url) }, modifier, icon = Icons.Filled.SystemUpdate, primary = true)
-            is UpdateState.Ready -> FavButton("ثبّت", { onInstall(state.file) }, modifier, icon = Icons.Filled.SystemUpdate, primary = true)
-            is UpdateState.Downloading, UpdateState.Checking -> FavButton("تحقق من تحديث", {}, modifier, icon = Icons.Filled.SystemUpdate, enabled = false)
-            else -> FavButton("تحقق من تحديث", onCheck, modifier, icon = Icons.Filled.SystemUpdate)
-        }
+        // One button for every state: a button per state was replaced the moment OK was pressed, and the focus went with it.
+        FavButton(
+            when (state) { is UpdateState.Available -> "حمّل وثبّت"; is UpdateState.Ready -> "ثبّت"; else -> "تحقق من تحديث" },
+            {
+                when (state) {
+                    is UpdateState.Available -> onDownload(state.version, state.url)
+                    is UpdateState.Ready -> onInstall(state)
+                    is UpdateState.Downloading, UpdateState.Checking -> Unit
+                    else -> onCheck()
+                }
+            },
+            modifier, icon = Icons.Filled.SystemUpdate,
+            primary = state is UpdateState.Available || state is UpdateState.Ready,
+            enabled = state !is UpdateState.Downloading && state != UpdateState.Checking,
+        )
         if (line.isNotEmpty()) {
             Spacer(Modifier.width(14.dp))
             Text(line, style = MaterialTheme.typography.bodyMedium, color = color)

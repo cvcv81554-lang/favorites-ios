@@ -30,7 +30,8 @@ sealed interface UpdateState {
     data object UpToDate : UpdateState
     data class Available(val version: Int, val url: String, val size: Long) : UpdateState
     data class Downloading(val version: Int, val progress: Float) : UpdateState
-    data class Ready(val version: Int, val file: File) : UpdateState
+    /** [note]: what to do before «ثبّت» works (the file is kept, so nothing downloads twice). */
+    data class Ready(val version: Int, val file: File, val note: String = "") : UpdateState
     data class Error(val message: String) : UpdateState
 }
 
@@ -123,21 +124,21 @@ object Updater {
     }
 
     /** Opens the system installer; first sends him to the permission screen if needed. */
-    fun install(ctx: Context, file: File) {
+    fun install(ctx: Context, ready: UpdateState.Ready) {
         try {
             if (!ctx.packageManager.canRequestPackageInstalls()) {
                 val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
                 ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                _state.value = UpdateState.Error("فعّل «السماح من هذا المصدر» وارجع اضغط «ثبّت» مرة ثانية")
+                _state.value = ready.copy(note = "فعّل «السماح من هذا المصدر» وارجع اضغط «ثبّت» مرة ثانية")
                 return
             }
-            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", ready.file)
             val i = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(i)
         } catch (e: ActivityNotFoundException) {
-            _state.value = UpdateState.Error("افتح إعدادات التلفزيون ← التطبيقات ← الوصول الخاص ← تثبيت تطبيقات غير معروفة")
+            _state.value = ready.copy(note = "افتح إعدادات التلفزيون ← التطبيقات ← الوصول الخاص ← تثبيت تطبيقات غير معروفة")
         }
     }
 

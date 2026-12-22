@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.returning
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -129,6 +130,7 @@ fun StatsScreen(nav: AppNav) {
     val d = data
     InitialFocus(mem, first, ready = d != null)
 
+    if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "title") { ScreenTitle("الإحصائيات", subtitle = "من مكتبتك وسجل المشاهدة على التلفزيون") }
         if (d == null) return@LazyColumn

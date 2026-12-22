@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui.screens
 
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -96,11 +98,11 @@ fun NewsScreen(nav: AppNav) {
         NewsRules.dedupe(NewsRules.stories(state.items, x.snap.performers) + NewsRules.socialStories(clips, x.snap.performers, since))
     }
     val all = stories ?: emptyList()
-    val personal = all.filter { it.performers.isNotEmpty() }
+    val personal = remember(all) { all.filter { it.performers.isNotEmpty() } }
     // ما فيه أخبار عن ممثلاته لكن فيه أخبار عامة: نعرض أخبار المجال مع سطر يوضح، بدل شاشة فاضية.
     val fallback = mine && who == null && personal.isEmpty() && all.isNotEmpty()
     val base = if (mine && !fallback) personal else all
-    val items = who?.let { id -> base.filter { s -> s.performers.any { it.id == id } } } ?: base
+    val items = remember(base, who) { who?.let { id -> base.filter { s -> s.performers.any { it.id == id } } } ?: base }
     val people = remember(personal) {
         personal.flatMap { it.performers }.groupingBy { it.id }.eachCount().entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(20)
@@ -127,7 +129,8 @@ fun NewsScreen(nav: AppNav) {
         }
     }
     // تأخير بسيط للوحة التفاصيل حتى لا يُبنى رمز QR لكل صف أثناء التمرير السريع.
-    LaunchedEffect(focusedId) { delay(180); shownId = focusedId }
+    // snapshotFlow: moving down the list must not recompose the whole screen on every step.
+    LaunchedEffect(Unit) { snapshotFlow { focusedId }.collectLatest { delay(180); shownId = it } }
     InitialFocus(mem, if (items.isEmpty()) refreshFocus else firstFocus, ready = state.cacheRead && stories != null)
 
     val shown = items.firstOrNull { it.id == shownId } ?: items.firstOrNull()
@@ -153,10 +156,10 @@ fun NewsScreen(nav: AppNav) {
             }
             // نفس الإجراء ما يتكرر: الحالة الفاضية تحت فيها زرها، وفي «fallback» إحنا أصلًا على أخبار المجال.
             if (!fallback && items.isNotEmpty()) {
-                FavButton(if (mine) "كل أخبار المجال" else "ممثلاتي فقط", { mine = !mine; who = null })
+                FavButton(if (mine) "كل أخبار المجال" else "ممثلاتي فقط", { refreshFocus.tryFocus(); mine = !mine; who = null })
             }
             if (unread > 0) {
-                FavButton("علّم الكل مقروء", { scope.launch { NewsRepo.markRead(context, items.flatMap { it.links }) } }, icon = Icons.Filled.DoneAll)
+                FavButton("علّم الكل مقروء", { refreshFocus.tryFocus(); scope.launch { NewsRepo.markRead(context, items.flatMap { it.links }) } }, icon = Icons.Filled.DoneAll)
             }
             FavButton(
                 "حدّث", { refresh(true) },
@@ -205,7 +208,7 @@ fun NewsScreen(nav: AppNav) {
                     Icons.Filled.Newspaper,
                     if (who == null) "ما فيه أخبار عن ممثلاتك الحين" else "ما فيه أخبار عنها الحين",
                     "نتابع XBIZ وAVN وأخبار Google بأسماء مفضلاتك، ومنشورات حساباتهن. إعلانات الأعمال الجديدة ما تنعرض هنا — مكانها «الأعمال».",
-                    actionLabel = "اعرض كل أخبار المجال", onAction = { mine = false; who = null },
+                    actionLabel = "اعرض كل أخبار المجال", onAction = { refreshFocus.tryFocus(); mine = false; who = null },
                 )
             }
             else -> Row(Modifier.fillMaxSize()) {

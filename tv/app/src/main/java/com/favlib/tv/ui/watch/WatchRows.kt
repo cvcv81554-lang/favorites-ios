@@ -95,7 +95,7 @@ class WorkOpener(
         if (opening != null) return
         opening = w.key
         scope.launch {
-            val found = try { withTimeoutOrNull(FIND_TIMEOUT_MS) { WatchApi.findForWork(w) } } catch (e: Exception) { null }
+            val found = quietly { withTimeoutOrNull(FIND_TIMEOUT_MS) { WatchApi.findForWork(w) } }   // cancelled = the screen was left
             opening = null
             if (found != null) { WatchCache.put(found); nav.watchItem(found.key) } else {
                 // a system toast survives the navigation, so it is still readable on the work page

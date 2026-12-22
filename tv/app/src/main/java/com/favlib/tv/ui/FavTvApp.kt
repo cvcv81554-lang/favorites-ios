@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalWindowInfo
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -201,7 +204,8 @@ class FavNav(private val nc: NavHostController) : AppNav {
     /** True when the full-screen work player is open. */
     fun inPlayer(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.PLAYER
     fun inClips(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.CLIPS
-    fun popPlayer() { if (inPlayer()) nc.popBackStack() }
+    /** Leaves the open player, the site player included (never a second video under the new one). */
+    fun popPlayer() { if (inPlayer() || Routes.base(nc.currentDestination?.route) == "web") nc.popBackStack() }
 
     fun worksTab(tab: Int) = top("${Routes.WORKS}?tab=$tab", restore = false)
     fun libraryFilter(filter: Int) = top("${Routes.LIBRARY}?filter=$filter", restore = false)
@@ -239,8 +243,16 @@ object PendingPlay {
     }
 }
 
-/** Survives recomposition and config changes; a new process (app start) locks again. */
-private object Session { var unlocked = false }
+/**
+ * Survives recomposition and config changes. Locks again on a new process, when the user leaves the app with Back, and
+ * after [LOCK_AFTER_MS] in the background (a short trip to a system screen — VPN or install permission — doesn't lock).
+ */
+internal object Session {
+    const val LOCK_AFTER_MS = 60_000L
+    var unlocked = false
+    var leftAt = 0L
+    fun mustLock(leftAt: Long, now: Long): Boolean = leftAt > 0L && now - leftAt >= LOCK_AFTER_MS
+}
 
 @Composable
 fun FavTvApp() {
@@ -250,6 +262,25 @@ fun FavTvApp() {
 
     // Photo revision from the data layer: images waiting for a synced file re-resolve when it changes.
     val photoRevision by Graph.photos.revision.collectAsState()
+
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    Session.leftAt = SystemClock.elapsedRealtime()
+                    if ((owner as? android.app.Activity)?.isFinishing == true) Session.unlocked = false
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    if (pin.isSet() && Session.mustLock(Session.leftAt, SystemClock.elapsedRealtime())) { Session.unlocked = false; unlocked = false }
+                    Session.leftAt = 0L
+                }
+                else -> {}
+            }
+        }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
 
     // While the PIN lock is up /v1/play answers "locked" (the phone asks to unlock first).
     LaunchedEffect(unlocked) { RemoteBus.locked.value = !unlocked }
@@ -316,11 +347,23 @@ private fun MainShell() {
     var remoteMsg by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
-    Box(Modifier.fillMaxSize()) {
+    // Safety net: when the focused control disappears (a cleared filter, a card that left its row) Compose keeps no
+    // focus at all and swallows the arrow keys. Screens place their own focus; this only acts when none did.
+    val contentFocus = remember { FocusRequester() }
+    var anyFocus by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused   // false while a dialog is up
+    LaunchedEffect(anyFocus, windowFocused, base) {
+        while (!anyFocus && windowFocused && base != "web") {      // the site player's WebView holds focus itself
+            delay(1_200)
+            contentFocus.tryFocus()                                // the first focusable control; tried again while loading
+        }
+    }
+
+    Box(Modifier.fillMaxSize().onFocusChanged { anyFocus = it.hasFocus }) {
         NavHost(
             navController = nc,
             startDestination = Routes.HOME,
-            modifier = Modifier.fillMaxSize().padding(start = if (showRail) Dims.railW else 0.dp),
+            modifier = Modifier.fillMaxSize().focusRequester(contentFocus).padding(start = if (showRail) Dims.railW else 0.dp),
             enterTransition = { fadeIn(fast) },
             exitTransition = { fadeOut(fast) },
             popEnterTransition = { fadeIn(fast) },
@@ -537,7 +580,7 @@ private fun RailButton(
 ) {
     Surface(
         onClick = { onSelect(item.route) },
-        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().height(48.dp),
+        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().height(44.dp),   // all nine fit in 540 dp (48 squeezed «الإعدادات»)
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         // Current section: wine fill + gold icon, readable at a glance; focus is solid gold.
         colors = ClickableSurfaceDefaults.colors(

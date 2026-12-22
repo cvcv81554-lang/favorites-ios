@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.screens
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -204,7 +205,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                 )
             }
             if (f.hasFacets || query.isNotEmpty()) {
-                FavChip("مسح", false, onClick = { clearFacets(); toTop() }, icon = Icons.Filled.Close, dense = true)
+                FavChip("مسح", false, onClick = { searchChip.tryFocus(); clearFacets(); toTop() }, icon = Icons.Filled.Close, dense = true)
             }
         }
         Row(Modifier.fillMaxSize().padding(top = 8.dp)) {
@@ -216,6 +217,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                     // first index still building
                 } else if (r.items.isEmpty()) {
                     WorksEmpty(shelf, f.hasFacets || query.isNotEmpty(), Modifier.align(Alignment.Center)) {
+                        tabFocus.tryFocus()   // this button goes away with the empty state
                         if (f.hasFacets || query.isNotEmpty()) clearFacets() else shelfName = WorkShelf.LATEST.name
                     }
                 } else {
@@ -298,7 +300,9 @@ private fun ChoiceDialog(
         ) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = Fav.text)
             Spacer(Modifier.height(14.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // opens at the current choice: far down a long list it was not composed, and nothing got the focus
+            val at = (selIx + (if (allLabel != null) 1 else 0) - 2).coerceAtLeast(0)
+            LazyColumn(state = rememberLazyListState(at), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (allLabel != null) item(key = "__all") {
                     FavButton(
                         allLabel, { onPick(null) },

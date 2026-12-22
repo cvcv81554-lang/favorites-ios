@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.returning
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -162,7 +163,8 @@ fun WorkScreen(key: String, nav: AppNav) {
     var choose by remember { mutableStateOf(false) }
     val smart = com.favlib.tv.ui.watch.rememberSmartPlay(nav)
     val scope = rememberCoroutineScope()
-    InitialFocus(mem, firstFocus)
+    val listReady = extras != null || !mem.returning
+    InitialFocus(mem, firstFocus, ready = listReady)
 
     fun startPlay(work: Work) {
         when (val s = play) {
@@ -191,7 +193,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Fav.bg))))
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 48.dp)) {
+        if (listReady) LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 48.dp)) {
             item(key = "header") {
                 Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 36.dp).width(560.dp)) {
                     if (w.s.isNotEmpty()) Text(w.s, style = MaterialTheme.typography.titleSmall, color = Fav.muted)
@@ -294,8 +296,9 @@ fun WorkScreen(key: String, nav: AppNav) {
                 Shelf("الممثلات", cast, { it.id }) { p ->
                     PerformerCard(
                         p, { nav.performer(p.id) }, Modifier.focusKey(mem, "p:${p.id}"),
+                        width = 148.dp,
                         subtitle = listOfNotNull(
-                            // Short enough for a 124dp card: age in this work · her unseen count.
+                            // Short enough for a 148dp card (124 cut it): age in this work · her unseen count.
                             ageAt(p.birth, w.d)?.let { "$it سنة" },
                             extras?.unseen?.get(p.id)?.takeIf { it > 0 }?.let { "$it جديدة" },
                         ).joinToString(" · ").ifEmpty { null },
