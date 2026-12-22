@@ -134,7 +134,7 @@ struct RatingSessionRunner: View {
                         Text(session.title).font(Theme.font(13, .semibold))
                         Spacer()
                         Text("\(session.index + 1) من \(session.ids.count)").font(Theme.font(13)).environment(\.layoutDirection, .leftToRight)
-                        Button("تخطّي الممثلة") { advance() }.font(Theme.font(12.5)).buttonStyle(.borderless)
+                        Button("تخطّي الممثلة") { advance(rated: false) }.font(Theme.font(12.5)).buttonStyle(.borderless)
                     }.padding(.horizontal, 14).padding(.vertical, 8).background(Theme.surface)
                     RatingStudioView(pid: id, only: session.kind == .criterion ? session.criterion : nil, onFinish: { advance() })
                         .id(id)
@@ -150,8 +150,9 @@ struct RatingSessionRunner: View {
         }
         .navigationTitle(session.title).navigationBarTitleDisplayMode(.inline)
     }
-    func advance() {
-        if let id = session.ids[safe: session.index], !session.done.contains(id) { session.done.append(id) }
+    /// اللي تتخطاها ما تنحسب «قيّمت».
+    func advance(rated: Bool = true) {
+        if rated, let id = session.ids[safe: session.index], !session.done.contains(id) { session.done.append(id) }
         session.index += 1
         model.saveSession(session)
     }
@@ -214,18 +215,21 @@ struct CompareRatingView: View {
     func side(_ p: Performer, swap: Binding<Int>) -> some View {
         let crit = mode == .criterion ? criterion : "beauty"
         let _ = engine.revision
-        let g = engine.gallery(p, criterion: crit, model: model)
+        let g = engine.gallery(p, criterion: crit, among: [crit], model: model)
         let photos = g.photos
-        let ref = photos.isEmpty ? p.cover : photos[swap.wrappedValue % photos.count].item.url
+        let pick = photos.isEmpty ? nil : photos[swap.wrappedValue % photos.count]
+        let ref = pick?.item.url ?? p.cover
         return VStack(spacing: 6) {
-            PhotoView(ref: ref, smart: true, trusted: true).frame(height: 300).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16))
+            Group {
+                if let box = pick?.focus { RegionPhoto(ref: ref, box: box) } else { PhotoView(ref: ref, smart: true, trusted: true) }
+            }.frame(height: 300).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16))
                 .id(ref)
             Text(p.name).font(Theme.font(14, .semibold)).lineLimit(1)
             if photos.count > 1 {
                 Button { swap.wrappedValue += 1 } label: { Label("غيّر الصورة", systemImage: "arrow.triangle.2.circlepath") }.font(Theme.font(11.5)).buttonStyle(.borderless)
             }
         }
-        .task(id: p.id + crit) { await engine.prepare(p, model: model); await engine.analyze(p, criterion: crit, model: model, limit: 10) }
+        .task(id: "\(p.id)|\(crit)|\(engine.netEpoch)") { if engine.flagged[p.id] == nil { await engine.refreshFlags(p, model: model) }; await engine.prepare(p, model: model); await engine.analyze(p, criterion: crit, model: model, limit: 10) }
     }
 
     func pool() -> [Performer] {
@@ -507,7 +511,7 @@ struct RatingSettingsView: View {
                 Stepper("عدد الصور لكل معرض: \(s.photos)", value: $s.photos, in: 4...20)
                 Stepper("عدد المقاطع: \(s.videos)", value: $s.videos, in: 0...8)
                 Picker("سرعة تغيير الصور", selection: $s.slideSeconds) {
-                    Text("بدون").tag(0.0); Text("ثانية").tag(1.0); Text("ثانيتين").tag(2.0); Text("3 ثواني").tag(3.0); Text("5 ثواني").tag(5.0); Text("10 ثواني").tag(10.0)
+                    Text("بدون").tag(0.0); Text("ثانية").tag(1.0); Text("ثانيتين").tag(2.0); Text("3 ثواني").tag(3.0); Text("5 ثواني").tag(5.0); Text("6 ثواني").tag(6.0); Text("10 ثواني").tag(10.0)
                 }
                 Toggle("شغّل المقاطع تلقائيًا", isOn: $s.autoplay)
                 Toggle("اكتم الصوت", isOn: $s.muted)
@@ -554,12 +558,12 @@ struct MediaFeedbackManager: View {
                             thumb(p, id)
                             Text(MediaFeedbackKind(rawValue: why)?.label ?? why).font(Theme.font(13))
                             Spacer()
-                            Button("رجّعها") { engine.restore(id, p, model: model) }.buttonStyle(.bordered).controlSize(.small)
+                            Button("رجّعها") { engine.restore([id], p, model: model) }.buttonStyle(.bordered).controlSize(.small)
                         }
                     }
                     ForEach(f.excludedFrom.sorted { $0.key < $1.key }, id: \.key) { k, ids in
                         ForEach(ids, id: \.self) { id in
-                            HStack { thumb(p, id); Text("مو مناسبة لـ \(criterionLabel(k))").font(Theme.font(13)); Spacer(); Button("رجّعها") { engine.restore(id, p, model: model) }.buttonStyle(.bordered).controlSize(.small) }
+                            HStack { thumb(p, id); Text("مو مناسبة لـ \(criterionLabel(k))").font(Theme.font(13)); Spacer(); Button("رجّعها") { engine.restore([id], p, model: model) }.buttonStyle(.bordered).controlSize(.small) }
                         }
                     }
                 }
@@ -567,7 +571,7 @@ struct MediaFeedbackManager: View {
         }.navigationTitle("المثبت والمستبعد")
     }
     @ViewBuilder func thumb(_ p: Performer, _ id: String) -> some View {
-        if let m = engine.item(p.id, id) { PhotoView(ref: m.thumb.isEmpty ? m.url : m.thumb, trusted: true).frame(width: 40, height: 50).clipShape(RoundedRectangle(cornerRadius: 6)) }
+        if let m = engine.item(p, id) { PhotoView(ref: m.thumb.isEmpty ? m.url : m.thumb, trusted: true).frame(width: 40, height: 50).clipShape(RoundedRectangle(cornerRadius: 6)) }
         else { RoundedRectangle(cornerRadius: 6).fill(Theme.surface).frame(width: 40, height: 50) }
     }
 }
@@ -707,7 +711,7 @@ struct RatingErasView: View {
     @ViewBuilder func eraPhotos(_ e: EraRating) -> some View {
         if let p = model.performer(pid) {
             let st = engine.settings(model), subj = MediaSubject(p), fb = p.mediaFeedback
-            let l = (engine.items[pid] ?? []).filter { m in
+            let l = engine.items(p).filter { m in
                 m.kind == .photo && (Int(m.date.prefix(4)).map { $0 >= e.from && $0 <= e.to } ?? false) && hardReject(m, subj, fb, criterion: "beauty", settings: st) == nil
             }.prefix(8)
             if !l.isEmpty {
