@@ -158,6 +158,7 @@ object SiteFeed {
         val acc = LinkedHashMap<String, SiteHit>()
         val origins = HashMap<String, String>()
         var lastEmit = 0L
+        var quiet = true   // what is already kept is shown at once, never piece by piece (the list on screen would shrink first)
         val marks = com.favlib.tv.sites.SiteMarks.state.value
         fun mine(h: SiteHit): SiteHit? = if (h.page in marks.hidden || owner.id + "|" + h.page in marks.notHer) null else known(h, her, works)
             ?.takeIf { x -> blockedMatcher == null || blockedMatcher.matchSite(x.title, x.names + x.weak).isEmpty() }
@@ -178,7 +179,7 @@ object SiteFeed {
                     fresh++
                 }
             }
-            if (fresh > 0 && onUpdate != null) {
+            if (fresh > 0 && onUpdate != null && !quiet) {
                 val emit = synchronized(acc) {
                     val now = System.nanoTime()
                     (lastEmit == 0L || now - lastEmit >= 1_500_000_000L).also { if (it) lastEmit = now }
@@ -196,6 +197,7 @@ object SiteFeed {
             for (n in names) for (def in pool) if (!skip(def, n) && !cachedPass(perf, def, n, deep && wide, now, ttl(her.all.first(), n)) { add(it, n) }) ok = false
             ok
         }
+        quiet = false
         /** Reads the pages of results that are not proven, or lack their length / quality; the first ones shown first. */
         suspend fun verify() {
             val todo = synchronized(acc) { acc.values.filter { h -> SiteFacts.get(h.page) == null && (!h.sure || h.q == 0 || h.durSec == 0) } }
@@ -221,6 +223,7 @@ object SiteFeed {
             running.withPermit { verify() }
             return assemble()
         }
+        if (onUpdate != null && synchronized(acc) { acc.isNotEmpty() }) onUpdate(assemble())
         try {
             running.withPermit {
                 // Bounded workers, not one IO task for every (alias, site) combination. Her main name on every site and its

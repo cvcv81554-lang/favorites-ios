@@ -165,3 +165,4 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - `HitRules.offTopic`: performers' gaming / talk uploads are dropped («Halloween Minecraft…» was really her upload). One-word names in a title need the cast list. VR videos, podcasts, vlogs, bloopers are never «كاملة». Cached results are judged again by the current rules.
 - «من المواقع» has its own third row (kinds, quality, one site, management), performers stay in the second. Named HTML entities decoded, titles shown without tags and file names.
 - 16 more ready sites, each tried live on CI; SunPorno's addresses fixed.
+- The list no longer shrinks when the second search pass starts, and cards keep their places while he is among them (`keepPlaces`).

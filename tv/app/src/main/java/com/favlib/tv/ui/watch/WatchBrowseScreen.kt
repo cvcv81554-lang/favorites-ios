@@ -63,6 +63,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -338,13 +339,19 @@ fun WatchBrowseScreen(nav: AppNav) {
         }
     }
     val savedHits by produceState(emptyList<BrowseEntry>(), data) { value = withContext(Dispatchers.Default) { data?.saved().orEmpty() } }
-    val shown = remember(rawShown, enabled, full, kinds, siteKind, savedHits) {
+    var inGrid by remember { mutableStateOf(false) }
+    val sorted = remember(rawShown, enabled, full, kinds, siteKind, savedHits) {
         val allowed = Sites.all.filter { it.id in enabled }.map { it.name }.toSet()
         val list = if (tab != BrowseTab.Sites) rawShown else if (siteKind == "saved") savedHits else kinds[siteKind].orEmpty()
         list.filter { it.siteName.isBlank() || it.workKey != null || (it.siteName in allowed && (!full || it.durSec >= 600)) }
     }
+    // while he is among the cards none of them moves: what arrives goes after them (the best order is back on the next visit)
+    val held = remember(shownKey, siteKind, siteHd, oneSite) { arrayOf<List<BrowseEntry>>(emptyList()) }
+    val shown = remember(sorted, inGrid, sp.menu != null) {
+        if (tab == BrowseTab.Sites && (inGrid || sp.menu != null) && held[0].isNotEmpty()) keepPlaces(held[0], sorted) else sorted
+    }
+    SideEffect { held[0] = shown }
     // better results that arrive later go above the first ones: until he is among the cards, the list stays at its top
-    var inGrid by remember { mutableStateOf(false) }
     LaunchedEffect(shown) {
         val back = mem.restoreKey?.let { it.startsWith("e:") || it.startsWith("s:") } == true
         if (tab == BrowseTab.Sites && !inGrid && !back && gridState.firstVisibleItemIndex > 0) gridState.scrollToItem(0)
@@ -554,6 +561,22 @@ fun WatchBrowseScreen(nav: AppNav) {
             onDismiss = { saving = false },
         )
     }
+}
+
+/**
+ * [new] with the cards of [old] in their places and what came since after them. A video now listed under another site's copy
+ * keeps its card's id, so the focus stays on it.
+ */
+internal fun keepPlaces(old: List<BrowseEntry>, new: List<BrowseEntry>): List<BrowseEntry> {
+    val at = HashMap<String, Int>()
+    new.forEachIndexed { i, e -> e.siteHit?.others?.forEach { at.putIfAbsent("site:" + it.page, i) } }
+    new.forEachIndexed { i, e -> at[e.id] = i }
+    val used = HashSet<Int>()
+    val out = ArrayList<BrowseEntry>(new.size)
+    for (o in old) { val i = at[o.id] ?: continue; if (used.add(i)) out += if (new[i].id == o.id) new[i] else new[i].copy(id = o.id) }
+    val ids = out.mapTo(HashSet()) { it.id }
+    new.forEachIndexed { i, e -> if (i !in used && ids.add(e.id)) out += e }
+    return out
 }
 
 /** One site only: each with how many results it gave. */
@@ -1278,7 +1301,7 @@ private object BrowseFetch {
                                 }
                             complete = true
                         } catch (e: CancellationException) { throw e } catch (e: Exception) { }
-                        last?.let { publish(pid, it, sitesTab) }
+                        last?.let { publish(pid, it, sitesTab, finished = complete && !sitesTab) }
                         if (complete) { light.add(pid); if (sitesTab) wide.add(pid) }
                     }
                 } finally { inFlight.remove(tag); noteBusy() }
@@ -1289,8 +1312,16 @@ private object BrowseFetch {
     }
 
     /** A list for [pid]: a wide («من المواقع») list never gets replaced by the short home list. */
-    private fun publish(pid: String, hits: List<SiteHit>, sitesTab: Boolean) {
-        if (sitesTab || pid !in wide) { sites[pid] = hits; done(pid) }
+    private fun publish(pid: String, hits: List<SiteHit>, sitesTab: Boolean, finished: Boolean = false) {
+        if (!sitesTab && pid in wide) return
+        // while a search is still growing nothing on screen goes away; its finished list has the last word
+        val had = sites[pid].orEmpty()
+        sites[pid] = if (finished || had.isEmpty()) hits else {
+            val now = HashSet<String>()
+            for (h in hits) { now.add(h.page); for (o in h.others) now.add(o.page) }
+            hits + had.filter { it.page !in now }
+        }
+        done(pid)
     }
 
     /** «من المواقع»: the following result pages, one performer at a time, after her first pages are in. */
@@ -1314,7 +1345,7 @@ private object BrowseFetch {
                             }
                         deep.add(pid)
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { }
-                    last?.let { publish(pid, it, true) }
+                    last?.let { publish(pid, it, true, finished = pid in deep) }
                 }
             } finally { inFlight.remove(tag); noteBusy() }
         }
