@@ -36,7 +36,7 @@ public enum Backup {
     /// مفاتيح kv اللي تنحفظ في النسخة (كانت «ترتيبي» والبطولة تضيع عند الاستعادة).
     public static let kvKeys: [String] = ["my_rank", "my_rank_snap", "bracket", "rt_cmp", "rt_sessions", "rt_block", "rt_settings", "rt_review_dismissed"] + ownerKeys + fileKeys
     /// ما هي في جدول kv: سجل التغييرات (جدول) ونسخة إعدادات التلفزيون (ملف). تنقرا وتنكتب في Store.
-    static let fileKeys: [String] = ["history", "tv_backup"]
+    static let fileKeys: [String] = ["history", "tv_backup", "site_data", "user_sites"]
     /// أشياء سويتها أنت وكانت تضيع عند الاستعادة: الاستوديوهات اللي تتابعها، تصحيحات المشاهدة ولحظاتك وتقدمك،
     /// القوائم الذكية، إعجابات المقاطع ومحفوظاتها، وتعلّم «اكتشف». تُدمج عنصر عنصر، والموجود على الجهاز يبقى.
     static let ownerKeys: [String] = ["my_studios", "watch_fix", "watch_moments", "watch_prog", "watch_goal", "watch_skip", "smart_lists",

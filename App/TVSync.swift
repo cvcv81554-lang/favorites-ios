@@ -336,6 +336,8 @@ private struct TVStateOut: Encodable {
     var addonsUpdated: Int64?
     // v3: علامات فيديوهات المواقع (App/SitesStore.swift)
     var siteData: SiteData?
+    /// ما عندنا شي: التلفزيون يعطينا كل اللي عنده.
+    var siteDataEmpty: Bool?
     // v3
     /// وقت نسخة إعدادات هذا التلفزيون عندنا (0 = ما عندنا).
     var tvBackupHave: Int64?
@@ -916,7 +918,7 @@ private enum TVBuild {
         out.addonsUpdated = addonsStamp
         if isV2 { out.clipMarks = TVLive.phoneMarks(m) }
         let marksSync = h.feat.contains("siteData")
-        if marksSync { out.siteData = await SiteStore.shared.outgoing(for: p.id) }
+        if marksSync { out.siteData = await SiteStore.shared.outgoing(for: p.id); if SiteStore.shared.data.isEmpty { out.siteDataEmpty = true } }
         let sendsBackup = wantsBackup.contains(p.id)
         if h.feat.contains("tvBackup") {
             let copy = m.store.tvBackups.copy(for: p.id)

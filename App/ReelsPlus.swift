@@ -58,7 +58,8 @@ enum ReelNew {
 
 enum DataSaver {
     /// شبكة مكلفة (بيانات الجوال/نقطة اتصال) أو «وضع البيانات المنخفضة».
-    nonisolated(unsafe) static var expensive = false
+    /// لين يوصل أول خبر عن الشبكة نحسبها غالية.
+    nonisolated(unsafe) static var expensive = true
     static let monitor = NWPathMonitorBox()
     @MainActor static func active(_ m: AppModel) -> Bool { ReelsPlus.load(m).saver && expensive }
 }

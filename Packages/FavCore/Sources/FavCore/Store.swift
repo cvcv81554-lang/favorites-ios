@@ -201,6 +201,8 @@ public final class Store: @unchecked Sendable {
     }
 
     // MARK: ملفات صغيرة جنب القاعدة (داخل النسخة الاحتياطية بمفتاحها)
+    /// ملفات عند التطبيق (علامات المواقع والمواقع اللي أضافها): مفتاحها في النسخة ⇒ مكانها. ينضبط مرة عند التشغيل.
+    nonisolated(unsafe) public static var sideFiles: [String: URL] = [:]
     var tvBackupURL: URL { dir.appendingPathComponent("tv_backup.json") }
     /// إعدادات التلفزيون المحفوظة عندنا (TVExtras.swift).
     public var tvBackups: TVBackups { TVBackups(json: (try? Data(contentsOf: tvBackupURL)).flatMap { try? JSONValue.parse($0) }) }
@@ -273,6 +275,7 @@ public final class Store: @unchecked Sendable {
         if let h = historyBackup { out["history"] = h }
         let tv = tvBackups
         if !tv.byTV.isEmpty { out["tv_backup"] = tv.json }
+        for (k, u) in Store.sideFiles { if let d = try? Data(contentsOf: u), let v = try? JSONValue.parse(d), !v.isNull { out[k] = v } }
         return out
     }
 
@@ -308,6 +311,8 @@ public final class Store: @unchecked Sendable {
         for (k, v) in Backup.mergeKV(cur, plan.file.kv.filter { !Backup.fileKeys.contains($0.key) }) { try setKV(k, v) }
         if let h = plan.file.kv["history"] { try importHistory(h) }
         if let t = plan.file.kv["tv_backup"] { try setTVBackups(tvBackups.merged(TVBackups(json: t))) }
+        // التطبيق ماسكها في الذاكرة: ياخذها بعد didRestore ويدمجها بنفسه
+        for k in Store.sideFiles.keys { if let v = plan.file.kv[k] { try setKV("in_" + k, v) } }
         progress?(todo.count, todo.count)
         NotificationCenter.default.post(name: Store.didRestore, object: nil)
         let after = Dictionary(loadAll().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

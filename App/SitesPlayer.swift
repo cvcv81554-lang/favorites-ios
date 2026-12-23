@@ -51,9 +51,12 @@ struct SitePlayerView: View {
             case .resolving: resolving
             case .native:
                 if let media {
+                    // المشغّل يحفظ مكانه وهو يقفل، ووقتها الشاشة صارت على «التالي»: لازم ينحسب على فيديوه هو
+                    let m = main, c = current
                     SiteNativePlayer(media: media, page: current.page, title: main.title, site: siteName, cookies: cookies,
                                      expected: SitePlayQueue.hit(current.page)?.durSec ?? 0, strict: idx + 1 < tries.count,
-                                     close: { dismiss() }, onStarted: didStart, onFail: playerFailed, onPosition: position, onWatched: watched, onEnded: ended)
+                                     close: { dismiss() }, onStarted: didStart, onFail: playerFailed,
+                                     onPosition: { position($0, $1, m, c) }, onWatched: { watched($0, $1, m, c) }, onEnded: ended)
                         .id(media.url)
                 }
             case .failed: failedView
@@ -190,7 +193,7 @@ struct SitePlayerView: View {
             note = "لقيته بجودة \(q)p — أدوّر على أحسن"
             idx += 1; skipQuick = false; queue = []
         } else if let p = poor, q > 0, q <= (p.queue.first?.quality ?? 0) { usePoor(p) }
-        else { poor = nil; queue = l; cookies = c; fromQuick = quick; mode = .native }
+        else { queue = l; cookies = c; fromQuick = quick; mode = .native }
     }
 
     @MainActor final class QuickBox { var done = false; var media: SiteMedia?; var fail: SiteCaptureFail? }
@@ -246,11 +249,12 @@ struct SitePlayerView: View {
     // MARK: اللي انشغل
 
     func didStart(_ height: Int, _ length: Double) {
+        poor = nil   // الأحسن اشتغل فعلًا: الضعيفة ما عاد لها داعي
         mark(true, height: height)
         NetworkWatch.everUsedVPN = NetworkWatch.vpnActive()   // المواقع تفتح له كذا
         SiteFacts.shared.played(current.page, height: height, sec: safeInt(length))
     }
-    func position(_ t: Double, _ d: Double) {
+    func position(_ t: Double, _ d: Double, _ main: SitePlayItem, _ current: SitePlayItem) {
         guard d > 60, t > 20 else { return }
         SitesPrefs.shared.savePosition(current.page, t, dur: d)
         if t > d * 0.85 { SiteStore.shared.seen(page: main.page) }
@@ -261,8 +265,8 @@ struct SitePlayerView: View {
         let it = WatchItem(key: "site:" + main.page, title: main.title.isEmpty ? (old?.title ?? "") : main.title, date: "", poster: img, performerIds: [], metas: [], workKey: nil)
         if t > d - 45 { WatchHistory.shared.markDone(it) } else { WatchHistory.shared.progress(it, pos: t, len: d, stream: nil) }
     }
-    func watched(_ sec: Int, _ d: Double) {
-        let h = SitePlayQueue.hit(main.page) ?? SiteHit(siteId: SiteCatalog.byHost(host)?.id ?? "", title: main.title, page: main.page, thumb: main.thumb)
+    func watched(_ sec: Int, _ d: Double, _ main: SitePlayItem, _ current: SitePlayItem) {
+        let h = SitePlayQueue.hit(main.page) ?? SiteHit(siteId: SiteCatalog.byHost(URL(string: current.page)?.host ?? "")?.id ?? "", title: main.title, page: main.page, thumb: main.thumb)
         SiteStore.shared.played(h, watched: sec, dur: safeInt(d), who: SitePlayQueue.who(main.page))
     }
     func ended() {
@@ -322,6 +326,7 @@ struct SiteNextUp: View {
     @ObservationIgnored var onStarted: (Int, Double) -> Void = { _, _ in }
     @ObservationIgnored var onFail: (String) -> Void = { _ in }
     @ObservationIgnored var onPosition: (Double, Double) -> Void = { _, _ in }
+    @ObservationIgnored var onWatched: (Int, Double) -> Void = { _, _ in }
     @ObservationIgnored var onEnded: () -> Void = {}
     @ObservationIgnored private(set) var watched = 0
 
@@ -335,6 +340,9 @@ struct SiteNextUp: View {
     @ObservationIgnored private var dead = false
     @ObservationIgnored private var counted = false
     @ObservationIgnored private var stalls = 0
+    /// عدّاد النبض (أربع في الثانية)، وكم كان لمن انفتح الرابط الحالي.
+    @ObservationIgnored private var beat = 0
+    @ObservationIgnored private var openedAt = 0
     @ObservationIgnored private var soughtAt = Date.distantPast
     @ObservationIgnored private var session: MPNowPlayingSession?
 
@@ -367,11 +375,13 @@ struct SiteNextUp: View {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard let self, !Task.isCancelled else { return }
                 n += 1
+                self.beat = n
                 self.tick(n)
             }
         }
     }
     private func open(_ url: URL) {
+        openedAt = beat
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: opts))
         item.preferredMaximumResolution = CGSize(width: 1920, height: 1080)
         player.replaceCurrentItem(with: item)
@@ -409,7 +419,7 @@ struct SiteNextUp: View {
         if playing, ready, !counted, t > 0.2 { counted = true; onStarted(height, length) }
         guard n % 4 == 0 else { return }
         if playing { watched += 1 }
-        if !ready, n >= 80 { fail("stall"); return }
+        if !ready, n - openedAt >= 80 { fail("stall"); return }
         // صوت بلا صورة: نوع ما يفكه الجوال
         if (7...12).contains(watched), height == 0 { fail("no picture"); return }
         if n % 40 == 0, counted { onPosition(time, length) }
@@ -428,6 +438,9 @@ struct SiteNextUp: View {
     func stop() {
         clock?.cancel()
         if counted { onPosition(time, length) }
+        onWatched(watched, length)
+        // الشاشة ماسكة المشغّل وهو ماسكها: بدون هذا يبقى كل مشغّل في الذاكرة
+        onStarted = { _, _ in }; onFail = { _ in }; onPosition = { _, _ in }; onWatched = { _, _ in }; onEnded = {}
         dead = true
         session = nil
         watchers.forEach { NotificationCenter.default.removeObserver($0) }; watchers = []
@@ -490,12 +503,12 @@ struct SiteNativePlayer: View {
         .statusBarHidden(!controls)
         .persistentSystemOverlays(controls ? .automatic : .hidden)
         .onAppear {
-            e.onStarted = onStarted; e.onFail = onFail; e.onPosition = onPosition
+            e.onStarted = onStarted; e.onFail = onFail; e.onPosition = onPosition; e.onWatched = onWatched
             e.onEnded = { withAnimation { controls = true }; onEnded() }
             e.start(media, cookies: cookies, at: SitesPrefs.shared.position(page), expected: expected, strict: strict)
             autoHide()
         }
-        .onDisappear { hide?.cancel(); e.stop(); onWatched(e.watched, e.length) }
+        .onDisappear { hide?.cancel(); e.stop() }
     }
 
     func zone(_ by: Double) -> some View {

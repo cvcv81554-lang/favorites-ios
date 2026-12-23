@@ -28,6 +28,7 @@ struct RootView: View {
         .onAppear { if !ids.contains(tab) && tab != "more" { tab = ids.first ?? "home" }; QuickLaunch.install(); handleQuick() }
         .onChange(of: tabsRaw) { _, _ in if !TabsConfig.ids(tabsRaw).contains(tab) && tab != "more" { tab = TabsConfig.ids(tabsRaw).first ?? "home" } }
         .onChange(of: quick.pending) { _, _ in handleQuick() }
+        .onChange(of: model.privacy.locked) { _, _ in handleQuick() }
     }
 
     func path(_ id: String) -> Binding<NavigationPath> {
@@ -36,7 +37,7 @@ struct RootView: View {
 
     /// اختصار من أيقونة التطبيق: يفتح التبويب أو الشاشة مباشرة.
     func handleQuick() {
-        guard let t = quick.pending else { return }
+        guard let t = quick.pending, !model.privacy.locked else { return }   // ورا القفل ما ينفتح شي (الفيديو يبدأ لحاله)
         quick.pending = nil
         if t.hasPrefix("tab.") {
             let id = String(t.dropFirst(4))

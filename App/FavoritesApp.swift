@@ -154,7 +154,10 @@ final class AppModel {
     }
 
     func reload() {
-        performers = store.loadAll().filter { !$0.isMinor }   // بوابة +18 عند العرض أيضًا
+        let all = store.loadAll()
+        performers = all.filter { !$0.isMinor }   // بوابة +18 عند العرض أيضًا
+        unverified = all.filter(\.isMinor)
+        SiteGate.set(unverified)
         works = groupWorks(performers)
         lists = (store.kv("lists")?.array ?? []).compactMap { $0.object }
         wlists = (store.kv("wlists")?.array ?? []).compactMap { $0.object }
@@ -227,6 +230,8 @@ final class AppModel {
         var i = ignored; i.set(key, on: on, title: title)
         adoptIgnored(i)
     }
+    /// محفوظة وما تنعرض: عمرها مو مؤكد فوق 18. للفحص بس (بحث المواقع يرفض اسمها ويشيل فيديوهاتها).
+    @ObservationIgnored private(set) var unverified: [Performer] = []
     func adoptIgnored(_ i: Ignored) {
         guard i != ignored else { return }
         do { try store.setKV("ignored", i.json) } catch { toast = "ما انحفظ، جرّب مرة ثانية"; return }

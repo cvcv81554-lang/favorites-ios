@@ -170,7 +170,7 @@ enum SiteFeed {
 
         /// nil = ما ندوّر: اسمها في المكتبة (أو نسخة ثانية منه) مو مؤكد إنها فوق 18، أو ما فيه مواقع مفعّلة.
         @MainActor init?(_ name: String, depth: Depth, model: AppModel) {
-            library = model.performers
+            library = model.performers + model.unverified
             guard let p = AliasGuard.searchable(name, library: library) else { return nil }
             owner = p; works = model.works
             marks = SiteStore.shared.marks

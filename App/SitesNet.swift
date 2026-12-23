@@ -208,7 +208,7 @@ enum SitesNet {
             // الواجهات الرسمية بطيئة مع الـVPN
             guard let r = try await withTimeout(def.official ? max(22, seconds) : seconds, f) else { throw URLError(.timedOut) }
             var seen = Set<String>()
-            hits = r.filter { !SiteMatch.isExcluded($0.title) && seen.insert($0.page).inserted }
+            hits = SiteGate.clean(r.filter { !SiteMatch.isExcluded($0.title) && seen.insert($0.page).inserted })
         } catch {
             if Task.isCancelled || error is CancellationError { return ([], nil) }
             state = classify(error); reason = why(error)
@@ -413,6 +413,17 @@ final class AsyncGate: @unchecked Sendable {
 }
 
 /// اللي انعرض من النتايج (بالذاكرة بس): البدائل لمن تفشل نتيجة، صورتها، ممثلاتها، و«التالي».
+/// بوابة +18 لكل نتايج المواقع: فيديو فيه ممثلة من مكتبته عمرها مو مؤكد ما يوصل لأي شاشة ولا قائمة تشغيل.
+enum SiteGate {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var matcher: PerformerMatcher?
+    static func set(_ unverified: [Performer]) { let m = unverified.isEmpty ? nil : PerformerMatcher(unverified); lock.withLock { matcher = m } }
+    static func clean(_ l: [SiteHit]) -> [SiteHit] {
+        guard let m = lock.withLock({ matcher }) else { return l }
+        return l.filter { m.matchSite($0.title, $0.names + $0.weak).isEmpty }
+    }
+}
+
 @MainActor enum SitePlayQueue {
     private static var lists: [[SiteHit]] = []
     private static var seen: [String: SiteHit] = [:]

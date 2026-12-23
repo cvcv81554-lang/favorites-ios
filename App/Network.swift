@@ -48,6 +48,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         UNUserNotificationCenter.current().delegate = AlertCenter.shared   // قبل ما ينتهي الإطلاق: الضغط على تنبيه يفتح التطبيق من الصفر
         TVActivityCenter.shared.start()
         PhotoSearch.register()
+        _ = DataSaver.monitor
+        Store.sideFiles = ["site_data": WatchFiles.dir.appendingPathComponent("site_data.json"), "user_sites": WatchFiles.dir.appendingPathComponent("user_sites.json")]
         return true
     }
     /// اختصارات أيقونة التطبيق: عند التشغيل من اختصار، وعند الضغط والتطبيق شغّال (QuickSceneDelegate).

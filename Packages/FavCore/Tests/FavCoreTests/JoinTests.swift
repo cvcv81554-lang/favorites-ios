@@ -22,4 +22,19 @@ final class JoinTests: XCTestCase {
         i.set("p:p2", on: true); XCTAssertTrue(i.hides(e))
         XCTAssertEqual(Ignored.card(e), "w:w1")
     }
+
+    func testBackupCarriesTheSiteFiles() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = dir.appendingPathComponent("site_data.json")
+        var d = SiteData(); d.seen = ["https://x/1": .init(on: true, ts: 5)]
+        try JSONEncoder().encode(d).write(to: f)
+        Store.sideFiles = ["site_data": f, "user_sites": dir.appendingPathComponent("none.json")]
+        defer { Store.sideFiles = [:]; try? FileManager.default.removeItem(at: dir) }
+        let kv = try Store(directory: dir.appendingPathComponent("db")).backupKV()
+        let back = try JSONDecoder().decode(SiteData.self, from: XCTUnwrap(kv["site_data"]).encoded())
+        XCTAssertEqual(back, d)
+        XCTAssertNil(kv["user_sites"])
+        XCTAssertTrue(Backup.kvKeys.contains("site_data") && Backup.kvKeys.contains("user_sites"))
+    }
 }

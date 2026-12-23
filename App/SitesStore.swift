@@ -29,7 +29,9 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
         if loading == nil {
             loading = Task { [self] in
                 let r = await Task.detached(priority: .userInitiated) { () -> (SiteData, [String: Set<String>]) in
-                    (WatchFiles.read(Self.file, SiteData.self) ?? SiteData(), WatchFiles.read(Self.syncFile, [String: Set<String>].self) ?? [:])
+                    // الملف ضاع أو ما ينقرا: قائمة «وش وصل كل تلفزيون» ما لها معنى بدونه
+                    guard let d = WatchFiles.read(Self.file, SiteData.self) else { return (SiteData(), [:]) }
+                    return (d, WatchFiles.read(Self.syncFile, [String: Set<String>].self) ?? [:])
                 }.value
                 var d = r.0
                 let early = d.merge(data)
@@ -64,6 +66,13 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
         var o = SiteData()
         o.ignored = i.entries.mapValues { SiteData.Mark(on: $0.on, ts: $0.ts, title: $0.title.isEmpty ? nil : $0.title) }
         edit { $0.merge(o) }
+    }
+    /// من نسخة احتياطية: الأحدث يغلب، والموجود يبقى.
+    func restore(_ v: JSONValue) async {
+        await load()
+        guard let d = try? v.encoded(), let o = try? JSONDecoder().decode(SiteData.self, from: d) else { return }
+        edit { $0.merge(o) }
+        giveIgnored()
     }
     private func giveIgnored() {
         guard let m = AppModel.shared, !data.ignored.isEmpty else { return }

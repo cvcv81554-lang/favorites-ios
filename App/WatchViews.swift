@@ -567,7 +567,7 @@ struct WatchHomeView: View {
             if let q = ok.map(\.resolution).max(), q > 0 { i.quality[x.key] = q }
             if ok.contains(where: \.cached) { i.cached.insert(x.key) }
         }
-        i.minors = Set(model.performers.filter(\.isMinor).map(\.id))
+        i.minors = Set(model.unverified.map(\.id))
         i.favs = favIds
         var fy: [String] = []
         if let t = shelves.tonight { fy.append(t.item.key) }

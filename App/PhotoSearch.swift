@@ -63,11 +63,13 @@ import FavCore
     }
     func remove() {
         stop = true
-        clip.unload(); index = nil; done = 0
+        free(); index = nil; done = 0
         try? FileManager.default.removeItem(at: Self.modelDir); try? FileManager.default.removeItem(at: Self.indexURL)
         ready = false
     }
-    func rest() { stop = true; clip.unload() }
+    func rest() { stop = true; free() }
+    /// في الخلفية: ينتظر صورة أو كلمة تنحسب، وأول تحميل للنموذج يطوّل.
+    private func free() { let c = clip; Task.detached(priority: .utility) { c.unload() } }
 
     // MARK: الفهرس
 

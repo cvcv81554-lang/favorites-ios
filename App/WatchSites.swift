@@ -251,7 +251,7 @@ struct SiteSearchView: View {
 
     private func run() async {
         hits = []; who = [:]; state = [:]; page = 1; more = false; refused = false
-        let text = SiteSearchRules.text(query), ps = model.performers
+        let text = SiteSearchRules.text(query), ps = model.performers + model.unverified
         guard !text.isEmpty else { return }
         await SiteStore.shared.load()
         let (named, m) = await Task.detached(priority: .userInitiated) { let m = PerformerMatcher(ps); return (SiteSearchRules.named(text, ps, matcher: m), m) }.value
@@ -299,7 +299,7 @@ struct SiteSearchView: View {
     private func take(_ l: [SiteHit], _ pid: String) { hits = l; for h in l { who[h.page] = [pid] }; SitePlayQueue.note(l) }
     /// نتايج حرة: اللي فيها ممثلة من المكتبة مو مؤكد عمرها تنشال.
     private func add(_ l: [SiteHit], replace: Bool = false) {
-        let lib = Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let lib = Dictionary((model.performers + model.unverified).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         guard let m = matcher else { return }
         var out = replace ? [] : hits, pages = Set(out.map(\.page))
         for h in l where !HitRules.offTopic(h.title) && pages.insert(h.page).inserted {

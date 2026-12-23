@@ -26,6 +26,12 @@ import FavCore
         SiteCatalog.setExtra(l.compactMap(\.def))
         WatchFiles.write(Self.file, l)
     }
+    /// من نسخة احتياطية: المواقع اللي مو عندنا تنضاف.
+    func restore(_ v: JSONValue) {
+        guard let d = try? v.encoded(), let l = try? JSONDecoder().decode([UserSite].self, from: d) else { return }
+        let have = Set(sites.map(\.host)), new = l.filter { !have.contains($0.host) }
+        if !new.isEmpty { store(sites + new) }
+    }
     private func put(_ s: UserSite) { store(sites.filter { $0.host != s.host } + [s]) }
 
     /// يضيف كل عنوان في النص ويفحصه. يرجّع وش نقول له.

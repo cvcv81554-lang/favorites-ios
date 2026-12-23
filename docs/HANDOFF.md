@@ -215,3 +215,11 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - `Ignored.swift` («لا تقترح لي هذا»), `ChangeWatch.swift` (source vs library, per field), `History.swift` (table `hist`, undo), `ListStats.swift`, `AgeThen.swift`, `Repeats.swift`, `Recommend.swift`/`Taste.swift` (`played` as a bounded extra). New screens are registered in `SectionMap`.
 - New kv keys: owner's (in backups) `ignored, alerts_cfg, chg_ok, rep_no`; backup files `history, tv_backup`. Everything else new is a rebuildable cache.
 - Not tested on a device, with a real TV, or for background delivery.
+
+## 2026-12-23 — Claude: joining the iPhone branches (work/next), after an independent review
+- «لا تقترح لي هذا»: `AppModel.ignored` is the owner; `SiteStore.takeIgnored/giveIgnored` keep it equal to `siteData.ignored`, so the TV and the phone share it. The watch section's «لك» and shelves respect it.
+- `AppModel.unverified` + `SiteGate` (App/SitesNet.swift): records kept without a confirmed adult age are now seen by every site search (the lists the screens use never held them). All requests pass `SitesNet.guarded`, which cleans.
+- Site player: the closing player reports for its own video, not for «التالي»; a reopened link gets its full 20 s; a weak copy is kept until the better one really plays.
+- Backups carry `site_data` and `user_sites` (`Store.sideFiles`; restored through kv `in_*` after `didRestore`). `siteDataEmpty` is sent while the phone holds nothing.
+- Notifications also cover new site videos the phone found itself (`AlertCenter.fromSites`, same ids as the TV's alerts).
+- `DataSaver.monitor` starts at launch (it used to start with the clips screen, so «Wi-Fi only» work ran on mobile data). Nothing from a notification opens behind the PIN.
