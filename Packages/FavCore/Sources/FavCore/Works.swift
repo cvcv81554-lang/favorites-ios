@@ -15,7 +15,7 @@ public func idConflict(_ a: JSONObject, _ b: JSONObject) -> Bool {
 }
 public func sharesId(_ a: JSONObject, _ b: JSONObject) -> Bool { !Set(sceneIdsOf(a)).isDisjoint(with: sceneIdsOf(b)) }
 
-private func dayNumber(_ s: String) -> Int? {
+func dayNumber(_ s: String) -> Int? {
     guard s.count >= 10, let y = Int(s.prefix(4)), let m = Int(s.dropFirst(5).prefix(2)), let d = Int(s.dropFirst(8).prefix(2)),
           let date = gregorian.date(from: DateComponents(year: y, month: m, day: d)) else { return nil }
     return Int(date.timeIntervalSince1970 / 86400)
@@ -247,10 +247,12 @@ public struct WorkFilter: Hashable, Sendable {
     public var performerId = ""
     public var tag = ""
     public var length: WorkLength = .any
+    /// عمرها وقت العمل (18 وفوق، وبتواريخ كاملة فقط).
+    public var ageThen: AgeThen = .any
     public var sort: WorkSort = .smart
     public var grouping: WorkGrouping = .none
     public init() {}
-    public var hasFacets: Bool { !studio.isEmpty || !performerId.isEmpty || !tag.isEmpty || length != .any }
+    public var hasFacets: Bool { !studio.isEmpty || !performerId.isEmpty || !tag.isEmpty || length != .any || ageThen != .any }
     /// التجميع بالتاريخ له معنى فقط مع ترتيب زمني.
     public var canGroup: Bool {
         switch sort {
@@ -364,6 +366,7 @@ public struct WorkBrowser: Sendable {
             if !tg.isEmpty && !tagsF[i].contains(tg) { continue }
             if !f.performerId.isEmpty && !g.who.contains(where: { $0.id == f.performerId }) { continue }
             if !f.length.fits(g.du) { continue }
+            if !f.ageThen.fits(g, performerId: f.performerId) { continue }
             if !words.isEmpty && !words.allSatisfy({ hay[i].contains($0) }) { continue }
             out.append(g)
         }

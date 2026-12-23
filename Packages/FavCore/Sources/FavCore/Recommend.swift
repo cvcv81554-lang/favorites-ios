@@ -147,12 +147,45 @@ public struct TasteInputs: Sendable {
     public var clipLiked: Set<String>
     /// ميل المقاطع (reels_sig.aff): «pf:<id>» و«st:<استوديو>» من −2 إلى 2.
     public var clipAff: [String: Double]
+    /// ما شغّله من المواقع (الجوال والتلفزيون): إشارة صغيرة محدودة ما تغلب تقييماته.
+    public var played: [TastePlayed] = []
     public var now: Date
     public init(performers: [Performer], works: [WorkGroup], feats: [String: Features], history: [TasteWatch] = [],
                 clipLiked: Set<String> = [], clipAff: [String: Double] = [:], now: Date = Date()) {
         self.performers = performers; self.works = works; self.feats = feats; self.history = history
         self.clipLiked = clipLiked; self.clipAff = clipAff; self.now = now
     }
+}
+
+/// فيديو موقع شغّله على التلفزيون أو الجوال (`siteData.played`).
+public struct TastePlayed: Sendable, Equatable {
+    public var who: [String]
+    /// ثواني.
+    public var watched: Double, dur: Double
+    /// ثواني منذ 1970.
+    public var at: Double
+    public init(who: [String], watched: Double, dur: Double, at: Double) { self.who = who; self.watched = watched; self.dur = dur; self.at = at }
+    /// من مصفوفة `played` في docs/PLAN-NEXT.md (`at` فيها ملي ثانية).
+    public static func list(_ v: JSONValue?) -> [TastePlayed] {
+        (v?.array ?? []).compactMap { o in
+            let who = (o["who"]?.array ?? []).compactMap(\.string)
+            guard !who.isEmpty, let w = o["watched"]?.number, w.isFinite, w >= 0 else { return nil }
+            return TastePlayed(who: who, watched: w, dur: max(0, o["dur"]?.number ?? 0), at: (o["at"]?.number ?? 0) / 1000)
+        }
+    }
+}
+
+/// ميل صغير لكل ممثلة من اللي شغّله: كمّله أو أغلبه = موجب، قفله بسرعة = سالب. الأحدث أثقل، والمجموع بين −0.15 و+0.15.
+public func playedBonus(_ l: [TastePlayed], now: Date = Date()) -> [String: Double] {
+    var sum: [String: Double] = [:]
+    let t = now.timeIntervalSince1970
+    for x in l where !x.who.isEmpty {
+        let f = x.dur > 0 ? min(1, x.watched / x.dur) : min(1, x.watched / 600)
+        let v = x.watched < 45 && f < 0.1 ? -0.5 : f
+        let age = max(0, t - x.at) / 86_400
+        for p in Set(x.who) { sum[p, default: 0] += v * pow(0.5, age / 120) / Double(x.who.count) }
+    }
+    return sum.mapValues { min(0.15, max(-0.15, 0.04 * $0)) }.filter { abs($0.value) >= 0.005 }
 }
 
 /// صفة في ملف ذوقك: الوزن −1..+1 (موجب = تحبها، سالب = تقيّمها أقل)، وعدد الأدلة.
@@ -372,6 +405,7 @@ public func buildTasteModel(_ i: TasteInputs) -> TasteModel {
     for (k, v) in i.clipAff where k.hasPrefix("st:") && v != 0 { add(k, 0.25 * min(2, max(-2, v)), label[k] ?? String(k.dropFirst(3))) }
 
     // الممثلات
+    let playedBy = playedBonus(i.played, now: i.now)
     for p in lib {
         var s = 0.0
         if p.rating > 0 { s += (p.rating - m.ratedMean) / 1.5 }
@@ -384,6 +418,8 @@ public func buildTasteModel(_ i: TasteInputs) -> TasteModel {
         s += min(0.2, 0.05 * Double(doneP[p.id] ?? 0))
         s -= min(0.4, 0.1 * Double(skipP[p.id] ?? 0))
         if let a = i.clipAff["pf:\(p.id)"] { s += 0.15 * min(2, max(-2, a)) }
+        // اللي شغّله من المواقع: نصف الأثر لمن قيّمها، وما يقلب رأيه من تحب إلى ما تحب
+        if let b = playedBy[p.id] { let n = s + (p.rating > 0 ? b / 2 : b); s = s != 0 && n * s < 0 ? 0 : n }
         s = min(1, max(-1, s))
         guard abs(s) >= 0.05 else { continue }
         m.signals[p.id] = s

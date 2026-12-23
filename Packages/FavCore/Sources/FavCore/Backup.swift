@@ -34,12 +34,14 @@ public struct BackupFile: Sendable {
 public enum Backup {
     public static let secretPrefs: Set<String> = ["vkte_key", "vkte_stash", "vkte_pin", "vkte_pin2"]
     /// مفاتيح kv اللي تنحفظ في النسخة (كانت «ترتيبي» والبطولة تضيع عند الاستعادة).
-    public static let kvKeys: [String] = ["my_rank", "my_rank_snap", "bracket", "rt_cmp", "rt_sessions", "rt_block", "rt_settings", "rt_review_dismissed"] + ownerKeys
+    public static let kvKeys: [String] = ["my_rank", "my_rank_snap", "bracket", "rt_cmp", "rt_sessions", "rt_block", "rt_settings", "rt_review_dismissed"] + ownerKeys + fileKeys
+    /// ما هي في جدول kv: سجل التغييرات (جدول) ونسخة إعدادات التلفزيون (ملف). تنقرا وتنكتب في Store.
+    static let fileKeys: [String] = ["history", "tv_backup"]
     /// أشياء سويتها أنت وكانت تضيع عند الاستعادة: الاستوديوهات اللي تتابعها، تصحيحات المشاهدة ولحظاتك وتقدمك،
     /// القوائم الذكية، إعجابات المقاطع ومحفوظاتها، وتعلّم «اكتشف». تُدمج عنصر عنصر، والموجود على الجهاز يبقى.
     static let ownerKeys: [String] = ["my_studios", "watch_fix", "watch_moments", "watch_prog", "watch_goal", "watch_skip", "smart_lists",
                                       "saved_folders", "social_saved", "reels_sig", "taste_ignore", "rec_fb", "rec_hidden", "rec_saved",
-                                      "intel_answers", "intel_excluded", "intel_memory"]
+                                      "intel_answers", "intel_excluded", "intel_memory", "ignored", "alerts_cfg", "chg_ok", "rep_no"]
 
     /// صور الإضافات وخادم Stash ممكن يكون في رابطها مفتاح: تنشال من نسخة سجل المشاهدة (المفاتيح لا تُصدَّر أبدًا).
     static func exportable(_ k: String, _ v: JSONValue) -> JSONValue {
@@ -70,6 +72,7 @@ public enum Backup {
             switch k {
             case "watch_fix": return (y["updated"]?.number ?? 0) > (x["updated"]?.number ?? 0) ? y : x
             case "watch_prog": return (y["u"]?.number ?? 0) > (x["u"]?.number ?? 0) ? y : x
+            case "ignored": return (y["ts"]?.number ?? 0) > (x["ts"]?.number ?? 0) ? y : x
             case "watch_moments": return mergeOwner("moment", x, y)
             case "saved_folders", "reels_sig", "moment": return mergeOwner("", x, y)   // مستوى أعمق
             default: return x

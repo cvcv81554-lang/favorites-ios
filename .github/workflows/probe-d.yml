@@ -4,41 +4,17 @@ on:
     branches: ['work/next-phone']
 permissions:
   contents: read
+concurrency:
+  group: probe-d
+  cancel-in-progress: true
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     steps:
+      - uses: actions/checkout@v4
       - run: |
-          python3 - <<'PY'
-          import json,urllib.request as u,hashlib
-          def get(x): return u.urlopen(u.Request(x,headers={'User-Agent':'probe'})).read()
-          i=json.loads(get('https://huggingface.co/api/models/apple/coreml-mobileclip'))
-          rev=i['sha']; print('REV',rev,i.get('cardData'),i.get('gated'))
-          print([x['rfilename'] for x in i['siblings'] if 'mlpackage' not in x['rfilename']])
-          for m in ['mobileclip_s0_image','mobileclip_s0_text']:
-              t=json.loads(get(f'https://huggingface.co/api/models/apple/coreml-mobileclip/tree/{rev}/{m}.mlpackage?recursive=true'))
-              for f in t:
-                  if f['type']!='file': continue
-                  d=get(f"https://huggingface.co/apple/coreml-mobileclip/resolve/{rev}/{f['path']}")
-                  print(f['path'],f['size'],len(d),hashlib.sha256(d).hexdigest())
-                  if f['path'].endswith('model.mlmodel'): open(m+'.mlmodel','wb').write(d)
-          j=json.loads(get('https://huggingface.co/api/models/openai/clip-vit-base-patch32')); print('CLIPREV',j['sha'])
-          d=get(f"https://huggingface.co/openai/clip-vit-base-patch32/resolve/{j['sha']}/merges.txt"); print('merges',len(d),hashlib.sha256(d).hexdigest(),d[:60],len(d.decode().splitlines()))
-          for r in ['main','v1','5a9fe2d','84433b9']:
-            for n in ['LICENSE_weights_data','LICENSE_MODELS','LICENSE_WEIGHTS','LICENSE']:
-              try: d=get(f'https://raw.githubusercontent.com/apple/ml-mobileclip/{r}/{n}').decode(); print('=====',r,n,len(d)); print(d[:3500])
-              except Exception as e: print(r,n,e)
-          for c in json.loads(get('https://api.github.com/repos/apple/ml-mobileclip/commits?path=LICENSE_weights_data')):
-            print('COMMIT',c['sha'],c['commit']['author']['date'],c['commit']['message'][:80])
-            try: d=get(f"https://raw.githubusercontent.com/apple/ml-mobileclip/{c['sha']}/LICENSE_weights_data").decode(); print(d[:4000])
-            except Exception as e: print(e)
-          PY
-          pip install -q coremltools transformers ftfy 2>&1 | tail -1
-          python3 - <<'PY'
-          import coremltools as ct
-          for m in ['mobileclip_s0_image','mobileclip_s0_text']:
-              s=ct.utils.load_spec(m+'.mlmodel'); print(m,s.specificationVersion,s.description)
-          from transformers import CLIPTokenizer
-          t=CLIPTokenizer.from_pretrained('openai/clip-vit-base-patch32')
-          for x in ["a photo of a woman in a red dress","blonde hair, blue eyes!","on the beach at sunset","it's 2024 café","  Black   Swimsuit  "]: print(repr(x),t(x)['input_ids'])
-          PY
+          D=$RUNNER_TEMP/clip; R=https://huggingface.co/apple/coreml-mobileclip/resolve/3e0a7bfb9fe83da8a3efaa3fd8f7df24214bb947
+          for m in image text; do for f in Manifest.json Data/com.apple.CoreML/model.mlmodel Data/com.apple.CoreML/weights/weight.bin; do curl -fsSL --create-dirs -o "$D/mobileclip_s0_$m.mlpackage/$f" "$R/mobileclip_s0_$m.mlpackage/$f"; done; done
+          curl -fsSL -o "$D/merges.txt" https://huggingface.co/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268/merges.txt
+          swift --version
+          CLIP_DIR=$D swift test --package-path Packages/FavCore 2>&1 | grep -E "error|failed|passed|clip|Executed|warning: var" | tail -150
