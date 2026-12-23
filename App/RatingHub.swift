@@ -382,13 +382,11 @@ struct RatingStatsView: View {
                     StatTile(value: "\(reviewCount)", label: "تحتاج مراجعة")
                 }
                 Block("توزيع النجوم") {
-                    
                     Chart(st.distribution.sorted { $0.key < $1.key }, id: \.key) { x in
                         BarMark(x: .value("النجوم", x.key.formatted()), y: .value("العدد", x.value)).foregroundStyle(Theme.gold)
                     }.frame(height: 160)
                 }
                 Block("متوسط كل معيار") {
-                    
                     ForEach(ratingCriteriaOrder.filter { st.criterionCount[$0] != nil }, id: \.self) { k in
                         BarRow(label: criterionLabel(k), value: st.criterionAverage[k] ?? 0, max: 5, text: String(format: "%.1f (%d)", st.criterionAverage[k] ?? 0, st.criterionCount[k] ?? 0))
                     }
@@ -396,7 +394,6 @@ struct RatingStatsView: View {
                 }
                 if st.monthly.count >= 2 {
                     Block("تطوّر تقييماتك شهريًا") {
-                        
                         Chart(st.monthly, id: \.month) { m in
                             LineMark(x: .value("الشهر", m.month), y: .value("المتوسط", m.avg)).foregroundStyle(Theme.gold)
                             PointMark(x: .value("الشهر", m.month), y: .value("المتوسط", m.avg)).foregroundStyle(Theme.gold)
@@ -420,7 +417,6 @@ struct RatingStatsView: View {
                 }
                 if !st.improved.isEmpty || !st.declined.isEmpty {
                     Block("أكثر تحسّن ونزول في تقييماتك") {
-                        
                         ForEach(st.improved.prefix(5), id: \.id) { x in deltaRow(x.id, x.delta) }
                         ForEach(st.declined.prefix(5), id: \.id) { x in deltaRow(x.id, x.delta) }
                     }
@@ -771,7 +767,6 @@ struct RatingProfileCards: View {
             }
             if a.rated > 0 || a.seen > 0 {
                 Block("تقييمك لها مقابل أعمالها") {
-                    
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                         StatTile(value: a.rated > 0 ? String(format: "%.1f", a.average) : "—", label: "متوسط أعمالها")
                         StatTile(value: "\(a.rated)", label: "قيّمت")
@@ -796,7 +791,6 @@ struct RatingProfileCards: View {
             }
             if !sim.isEmpty {
                 Block("الأقرب لها في تقييماتك") {
-                    
                     ForEach(sim, id: \.id) { s in
                         if let o = model.performer(s.id) {
                             NavigationLink(value: Route.performer(o.id)) {

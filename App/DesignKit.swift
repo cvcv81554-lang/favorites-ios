@@ -200,7 +200,7 @@ struct WorkCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(meta).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
-                if !caption.isEmpty { Text(caption).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold).lineLimit(1) }
+                if !caption.isEmpty { Text(caption).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1) }
             }
         }
         .frame(width: width, alignment: .leading)

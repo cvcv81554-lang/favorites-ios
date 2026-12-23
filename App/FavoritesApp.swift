@@ -129,7 +129,7 @@ final class AppModel {
 
     @MainActor func startup() async {
         privacy.load(store)
-        if DemoData.enabled { return }   // اختبارات المحاكي: بلا شبكة ولا ويدجت
+        if DemoData.enabled { DemoData.seedHistory(self); return }   // اختبارات المحاكي: بلا شبكة ولا ويدجت
         NetworkWatch.shared.onChange = { [weak self] in self?.networkChanged() }
         NetworkWatch.shared.start()
         WidgetBridge.publish(self)

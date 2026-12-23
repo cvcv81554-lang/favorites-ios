@@ -80,7 +80,6 @@ struct JournalView: View {
                 if goal > 0 { goalBar(cur) } else { Text("حدّد عدد الأعمال التي تريد مشاهدتها كل شهر.").font(Theme.font(13)).foregroundStyle(Theme.muted) }
             }
             Block("المرحلة التالية") {
-                
                 Text("شاهدت \(total) — باقي \(ms.next - total) على \(ms.next)").font(Theme.font(13)).foregroundStyle(Theme.muted)
                 ProgressView(value: Double(total - ms.prev) / Double(ms.next - ms.prev)).tint(Theme.gold)
                 Text("سلسلتك الحالية: \(st.current) يوم، الأطول: \(st.best) يوم").font(Theme.font(13)).foregroundStyle(Theme.gold)

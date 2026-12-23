@@ -278,8 +278,8 @@ struct SitesLinkButton: View {
     var title = "شغّل من المواقع"
     var body: some View {
         if let query {
-            NavigationLink(value: Route.sites(query)) { Label(title, systemImage: "globe").font(Theme.font(14, .semibold)) }
-                .buttonStyle(.borderless).tint(Theme.gold)
+            NavigationLink(value: Route.sites(query)) { QuietLabel(text: title, icon: "globe") }
+                .buttonStyle(PressScale())
         }
     }
 }

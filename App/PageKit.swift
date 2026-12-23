@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import FavCore
 
 // أدوات الصفحات (docs/DESIGN-V3.md): صبغة الصفحة من صورتها، القوائم والأقسام بدون صناديق، شريط الأرقام، الترتيب، والصورة الكبيرة.
@@ -128,6 +129,7 @@ struct ThemedList<Content: View>: View {
                 .listRowInsets(EdgeInsets(top: 9, leading: Space.page, bottom: 9, trailing: Space.page))
         }
         .listStyle(.grouped)
+        .navigationLinkIndicatorVisibility(.hidden)
         .listSectionSpacing(.custom(Space.xl))
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListHeaderHeight, 0)
@@ -385,5 +387,18 @@ struct DateWorkRow: View {
         }
         .contentShape(Rectangle()).workMenu(g)
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - الرسوم
+
+extension View {
+    /// محاور هادية: بلا خطوط شبكة، والأرقام بخط التطبيق ولون الملاحظات.
+    func quietChart() -> some View {
+        self.chartXAxis { AxisMarks { _ in AxisValueLabel().font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) } }
+            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                AxisGridLine().foregroundStyle(Theme.line.opacity(0.6))
+                AxisValueLabel().font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+            } }
     }
 }

@@ -177,7 +177,8 @@ struct PerformerGridPage: View {
 
 /// رف أفقي من الممثلات.
 struct PerformerShelf: View {
-    let title: String; let items: [Performer]; var caption: (Performer) -> String? = { _ in nil }
+    let title: String; let items: [Performer]; var width: CGFloat = 138; var caption: (Performer) -> String? = { _ in nil }
+    init(title: String, items: [Performer], width: CGFloat = 138, caption: @escaping (Performer) -> String? = { _ in nil }) { self.title = title; self.items = items; self.width = width; self.caption = caption }
     var body: some View {
         if !items.isEmpty {
             Shelf(title: title) {
@@ -186,7 +187,7 @@ struct PerformerShelf: View {
                 }
             } items: {
                 ForEach(items.prefix(20)) { p in
-                    NavigationLink(value: Route.performer(p.id)) { PerformerTile(p: p, width: 132, caption: caption(p)) }
+                    NavigationLink(value: Route.performer(p.id)) { PerformerTile(p: p, width: width, caption: caption(p), compact: width < 120) }
                         .buttonStyle(PressScale())
                         .simultaneousGesture(TapGesture().onEnded { PerfProbe.shared.start("open") })
                         .accessibilityIdentifier("shelf.performer")

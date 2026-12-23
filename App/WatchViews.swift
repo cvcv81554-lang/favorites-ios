@@ -1769,8 +1769,9 @@ struct TVPlayButton: View {
             }.buttonStyle(.quiet)
         case .row:
             Button(action: fire) {
-                HStack(spacing: 8) { icon(15); Text(title) }.font(Theme.font(14, .semibold))
-            }.buttonStyle(.borderless)
+                HStack(spacing: 8) { icon(15); Text(title).lineLimit(1) }.font(Theme.font(16, .semibold)).foregroundStyle(Theme.text)
+                    .padding(.horizontal, 20).frame(minHeight: 48).background(Theme.glass, in: Capsule())
+            }.buttonStyle(PressScale())
         case .side:
             Button(action: fire) {
                 VStack(spacing: 3) {

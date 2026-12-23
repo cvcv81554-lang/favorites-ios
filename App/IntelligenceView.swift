@@ -58,7 +58,6 @@ struct IntelligenceView: View {
             effects("تقلّ معها تقييماتك", dna.negative, Theme.rose)
             if !dna.synergies.isEmpty {
                 Block("تراكيب أقوى من مجموع أجزائها") {
-                    
                     ForEach(dna.synergies.prefix(8)) { c in comboRow(c) }
                 }
             }
@@ -141,7 +140,6 @@ struct IntelligenceView: View {
         let log = PredictionLog(json: model.store.kv("intel_pred"))
         let m = log.metrics
         Block("دقة تنبؤات التقييم") {
-            
             if m.n == 0 { Text("لا تنبؤات قورنت بتقييم فعلي بعد. افتح ممثلة غير مقيّمة لترى تنبؤها، ثم قيّمها.").foregroundStyle(Theme.muted) }
             else {
                 Text("من \(m.n) تنبؤ: متوسط الخطأ \(String(format: "%.2f", m.mae)) نجمة، و\(Int((m.within05 * 100).rounded()))٪ ضمن ±0.5").font(Theme.font(13))

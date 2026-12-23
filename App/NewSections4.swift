@@ -147,19 +147,16 @@ struct MonthRecapView: View {
                 }
                 if let top = byP.first, let p = model.performer(top.key) {
                     Block("أكثر من شاهدت لها") {
-                        
                         NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 52); VStack(alignment: .leading) { Text(p.name).font(Theme.font(16, .bold)); Text("\(top.value) عمل هذا الشهر").font(Theme.font(12.5)).foregroundStyle(Theme.muted) } } }.buttonStyle(.plain)
                     }
                 }
                 if !studios.isEmpty {
                     Block("الاستوديوهات") {
-                        
                         ForEach(Array(studios.prefix(5)), id: \.key) { e in BarRow(label: e.key, value: Double(e.value), max: Double(studios.first?.value ?? 1), text: "\(e.value)") }
                     }
                 }
                 if !shift.isEmpty {
                     Block("ذوقك هذا الشهر") {
-                        
                         ForEach(shift, id: \.self) { Text("• \($0)").font(Theme.font(13)) }
                         Text("مقارنة صفات من أضفت هذا الشهر بمكتبتك كلها — من بيانات المصادر الموثّقة فقط.").font(Theme.font(11)).foregroundStyle(Theme.muted)
                     }

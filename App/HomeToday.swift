@@ -90,7 +90,7 @@ struct MixCard: View {
                 HStack(spacing: 1) { ForEach(mix.works.prefix(3), id: \.key) { g in PhotoView(ref: g.p) } }
             }
             VStack(alignment: .leading, spacing: 1) {
-                Label { Text(mix.title).foregroundStyle(Theme.text) } icon: { Image(systemName: mix.icon).foregroundStyle(Theme.gold) }
+                Text(mix.title).foregroundStyle(Theme.text)
                     .font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
                 Text("\(mix.works.count) عمل").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
             }

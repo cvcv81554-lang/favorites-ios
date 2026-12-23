@@ -363,12 +363,13 @@ struct DiscoverView: View {
         let costar = lanes?.costar ?? [], alike = lanes?.alike ?? [], saved = lanes?.saved ?? []
         ScrollView {
             // المرشحات أول، ثم ذوقك في سطر، ثم باقي الرفوف
-            LazyVStack(alignment: .leading, spacing: Space.xl) {
+            LazyVStack(alignment: .leading, spacing: Space.section) {
                 if st.loading || !st.errors.isEmpty { statusBlock }
                 if all.isEmpty && !hasKeys {
                     EmptyStateView(icon: "key", title: "اربط مصدر عشان نجيب لك وجوه جديدة", message: Self.keyNote, actionTitle: "افتح المفاتيح") { openRoute(.section("keys")) }
                 } else if (st.loading && all.isEmpty) || (lanes == nil && !all.isEmpty) { skeleton("مقترحات لك"); skeleton("من 18 إلى 21") }
                 else {
+                    if !main.isEmpty { bigPicks(main, all: scored) }
                     if !all.isEmpty { actionRow(scored, filter) }
                     if scored.isEmpty && !all.isEmpty {
                         EmptyStateView(icon: "line.3.horizontal.decrease.circle", title: "ما فيه أحد يطابق فلاترك", message: "", actionTitle: "صفّر الفلاتر واعرض الترشيحات") {
@@ -377,9 +378,8 @@ struct DiscoverView: View {
                             model.derived.refresh(model, force: true)
                         }
                     }
-                    lane("مقترحات لك", "مرتبة على ذوقك", main, all: scored)
                 }
-                VStack(spacing: Space.s) {
+                VStack(spacing: Space.l) {
                     TasteRow(taste: taste)
                     if !hasKeys && !all.isEmpty {
                         NavigationLink(value: Route.section("keys")) { NavRowFace(icon: "key.fill", title: "اربط مصدر عشان نجيب لك وجوه جديدة", note: "مفتاح StashDB أو ThePornDB — يبقى في جهازك") }.buttonStyle(PressScale())
@@ -391,7 +391,7 @@ struct DiscoverView: View {
                     lane("يشبهن مفضلاتك", "من الصفات الموثّقة", Array(alike.prefix(12)), all: alike)
                     lane("حفظتها لبعدين", nil, Array(saved.prefix(12)), all: saved)
                 }
-                HStack(spacing: Space.m) {
+                VStack(spacing: Space.l) {
                     discoverTile("ثنائيات تتمناها", "person.2.wave.2", "\(model.derived.today.dreams.count) ثنائي") { AnyView(DreamPairsView()) }
                     discoverTile("خمّن مين", "questionmark.circle.fill", "لعبة من صورك") { AnyView(GuessGameView()) }
                 }.padding(.horizontal, Space.page)
@@ -400,7 +400,7 @@ struct DiscoverView: View {
             }.padding(.vertical, Space.m)
         }
         .accessibilityIdentifier("discover.scroll")
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle("اكتشف")
         .sectionsEntry(.discover)
         .toolbar {
@@ -436,6 +436,27 @@ struct DiscoverView: View {
 
     static let keyNote = "أضف مفتاح StashDB أو ThePornDB (أو الاثنين) من «المزيد ← المفاتيح». المفتاح يبقى في جهازك، ويُرسل بس للتلفزيون المربوط."
 
+    /// المقترحات وحدة وحدة بصورة كبيرة: اسحب لللي بعدها.
+    func bigPicks(_ l: [Scored], all: [Scored]) -> some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            SectionHeader("مقترحات لك") {
+                if all.count > l.count { NavigationLink { DiscoverAllView(title: "مقترحات لك", note: nil, items: all).themedScreen() } label: { MoreLabel(text: "الكل (\(all.count))") } }
+            }.padding(.horizontal, Space.page)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: Space.m) {
+                    ForEach(l) { s in
+                        NavigationLink(value: Route.candidate(s.c)) { BigCandidate(s: s) }.buttonStyle(PressScale())
+                            .contextMenu { CandActions(s: s) }
+                            .containerRelativeFrame(.horizontal) { w, _ in min(420, w * 0.84) }
+                            .onAppear { st.markSeen(s.id, model.store) }
+                    }
+                }.scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, Space.page, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+        }
+    }
+
     /// زر أساسي واحد (المراجعة بالسحب) وجنبه الفلاتر.
     func actionRow(_ scored: [Scored], _ filter: DiscoverFilter) -> some View {
         HStack(spacing: Space.s) {
@@ -460,7 +481,7 @@ struct DiscoverView: View {
             Text(st.at == 0 ? "ما جمعنا مرشحات للحين — اسحب للأسفل" : "آخر تحديث \(Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named)))، يتجدد كل 12 ساعة")
             if total > 0 { Text("\(shown) معروضة من \(total) مرشحة") }
             if st.errors.isEmpty && !st.msg.isEmpty { Text(st.msg) }
-            Button(showDiag ? "إخفاء التشخيص" : "ليش ما تطلع اقتراحات؟") { showDiag.toggle() }.foregroundStyle(Theme.gold).frame(minHeight: 44)
+            Button(showDiag ? "إخفاء التشخيص" : "ليش ما تطلع اقتراحات؟") { showDiag.toggle() }.foregroundStyle(Theme.text).frame(minHeight: 44)
         }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page)
     }
 
@@ -472,7 +493,6 @@ struct DiscoverView: View {
         let linked = favs.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count
         let analyzed = st.pool.filter { st.candFeats[$0.id] != nil }.count
         return Block("تشخيص الاقتراحات") {
-            
             diagRow("ممثلات لهن إشارة ذوق (تقييم/مفضلة/مشاهدة)", "\(t.performersUsed)", t.performersUsed >= 3)
             diagRow("مفضلاتك المرتبطة بمصدر", "\(linked)", linked >= 3)
             diagRow("لها بيانات موثّقة", "\(p.analyzed)", p.sufficient)
@@ -517,12 +537,7 @@ struct DiscoverView: View {
 
     func discoverTile(_ title: String, _ icon: String, _ sub: String, _ dest: @escaping () -> AnyView) -> some View {
         NavigationLink { dest().themedScreen() } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.gold)
-                Text(title).font(Theme.font(14, .bold)).foregroundStyle(.primary)
-                Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            NavRowFace(icon: icon, title: title, note: sub)
         }.buttonStyle(PressScale())
     }
 
@@ -560,16 +575,15 @@ struct NavRowFace: View {
     let icon: String, title: String, note: String
     var body: some View {
         HStack(spacing: Space.m) {
-            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.gold).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: icon).font(.system(size: 20)).foregroundStyle(Theme.muted).frame(width: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text)
-                Text(note).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
+                Text(note).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
             }
             Spacer(minLength: Space.s)
             Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
         }
-        .padding(.horizontal, Space.page).padding(.vertical, Space.m).frame(minHeight: 44)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+        .frame(minHeight: 48)
         
         .contentShape(Rectangle()).accessibilityElement(children: .combine)
     }
@@ -658,7 +672,7 @@ struct CandRow: View {
                 if let w = s.why.first { Text(w).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2) }
             }
             Spacer()
-            Text(s.match < 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(15, .bold)).foregroundStyle(s.match >= minTasteMatch ? Theme.ok : Theme.muted)
+            Text(s.match < 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.display(17)).foregroundStyle(s.match >= minTasteMatch ? Theme.text : Theme.muted)
         }
     }
 }
@@ -666,7 +680,7 @@ struct CandRow: View {
 /// بطاقة مرشحة: نفس شكل `PerformerTile`، ونسبة التطابق فوق الصورة والسبب تحتها.
 struct CandCard: View {
     let s: Scored
-    private var line: String { [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: "، ") }
+    fileprivate var line: String { [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: "، ") }
     private var match: String? { s.match >= 0 ? "\(Int((s.match * 100).rounded()))٪" : nil }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -675,12 +689,40 @@ struct CandCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.c.name).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(line.isEmpty ? " " : line).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
-                Text(s.why.first ?? "").font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+                Text(s.why.first ?? "").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
             }
         }
         .frame(width: 132, alignment: .topLeading).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([s.c.name, line, match.map { "تطابق \($0)" } ?? "", s.why.first ?? ""].filter { !$0.isEmpty }.joined(separator: "، "))
+    }
+}
+
+/// مرشحة وحدة بصورة كبيرة: الاسم والسبب على ذوبان الصورة.
+struct BigCandidate: View {
+    let s: Scored
+    var body: some View {
+        let facts = [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: "، ")
+        Color.clear.aspectRatio(0.82, contentMode: .fit)
+            .overlay { PhotoView(ref: s.c.image, smart: true) }
+            .overlay {
+                LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: .black.opacity(0.6), location: 0.76), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(s.c.name).font(Theme.display(28)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
+                        Spacer(minLength: Space.s)
+                        if s.match >= 0 { Text("\(Int((s.match * 100).rounded()))٪").font(Theme.display(20)).foregroundStyle(Theme.gold) }
+                    }
+                    if !facts.isEmpty { Text(facts).font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.85)) }
+                    if let why = s.why.first { Text(why).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.75)).lineLimit(2).multilineTextAlignment(.leading) }
+                }.padding(Space.l)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([s.c.name, facts, s.match >= 0 ? "تطابق \(Int((s.match * 100).rounded()))٪" : "", s.why.first ?? ""].filter { !$0.isEmpty }.joined(separator: "، "))
     }
 }
 
@@ -698,45 +740,59 @@ struct CandidateScreen: View {
         let x = st.candExtra[c.id] ?? CandExtra()
         let s = model.derived.scored.first { $0.id == c.id }
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(height: 420).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-                HStack(alignment: .firstTextBaseline) {
-                    Text(c.name).font(Theme.font(26, .bold))
-                    Spacer()
-                    if let s, s.match >= 0 { Text("\(Int((s.match * 100).rounded()))٪ تطابق").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold) }
+            candidateHero(s)
+            VStack(alignment: .leading, spacing: Space.section) {
+                HStack(spacing: Space.s) {
+                    Button { Task { await add(f) } } label: { Text("أضفها لمكتبتي").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(.primary).disabled(busy || !c.adult)
+                    Button { st.saved.insert(c.id); st.persist(model.store); model.toast = "حفظتها لبعدين" } label: { Text("لبعدين") }.buttonStyle(.quiet)
+                    Button(role: .destructive) { model.rejectCandidate(c, feats: f); dismiss() } label: { Text("مو ذوقي") }.buttonStyle(.quiet)
                 }
-                Text([c.age.map { "\($0) سنة" } ?? "", c.country.isEmpty ? "" : countryNameAr(c.country), c.careerStart.map { "منذ \($0)" } ?? "", c.scenes.map { "\($0) مشهد" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).foregroundStyle(Theme.muted)
-                Text(c.id.hasPrefix("tp:") ? "المصدر: ThePornDB" : "المصدر: StashDB").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 let why = s?.why ?? c.reasons
-                if !why.isEmpty { Block("ليش نقترحها") { ForEach(why, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
-                if let d = s?.diff, !d.isEmpty { Block { Text("انتبه").font(Theme.font(15, .semibold)).foregroundStyle(Theme.rose); ForEach(d, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
+                if !why.isEmpty { Block("ليش نقترحها") { lines(why) } }
+                if let d = s?.diff, !d.isEmpty { Block("انتبه") { lines(d) } }
                 let facts = factLines(f, x)
-                if !facts.isEmpty { Block("بياناتها") { ForEach(facts, id: \.self) { Text($0).font(Theme.font(13)) } } }
+                if !facts.isEmpty { Block("بياناتها") { lines(facts) } }
                 if let pred {
                     Block {
-                        HStack { Text("تقييمك المتوقع").font(Theme.font(15, .semibold)); Spacer(); ConfidenceBadge(value: pred.confidence) }
+                        SectionHeader("تقييمك المتوقع") { ConfidenceBadge(value: pred.confidence) }
                         HStack { Stars(value: pred.rating, size: 14); Text(String(format: "%.1f", pred.rating)).font(Theme.font(15, .bold)) }
-                        ForEach(pred.reasons, id: \.self) { Text("• \($0)").font(Theme.font(12.5)) }
+                        lines(pred.reasons)
                         if pred.neighbors.count > 1 {
                             Text("الأقرب لها في مكتبتك: " + pred.neighbors.prefix(3).map { "\($0.0.name) (\($0.0.rating.formatted())★)" }.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
                         }
                         if pred.confidence < 0.4 { Text("التوقع مبدئي: بياناتها أو تقييماتك المشابهة قليلة.").font(Theme.font(11.5)).foregroundStyle(Theme.rose) }
                     }
                 }
-                HStack(spacing: 10) {
-                    Button { Task { await add(f) } } label: { Label("أضفها لمكتبتي", systemImage: "plus.circle.fill") }.buttonStyle(.primary).disabled(busy || !c.adult)
-                    Button { st.saved.insert(c.id); st.persist(model.store); model.toast = "حفظتها لبعدين" } label: { Label("لبعدين", systemImage: "bookmark") }.buttonStyle(.quiet)
-                    Button(role: .destructive) { model.rejectCandidate(c, feats: f); dismiss() } label: { Text("مو ذوقي") }.buttonStyle(.quiet)
-                }
-            }.padding(Space.page)
+                Text(c.id.hasPrefix("tp:") ? "المصدر: ThePornDB" : "المصدر: StashDB").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            }.padding(.horizontal, Space.page).padding(.vertical, Space.l)
         }
-        .background(Theme.bg).navigationTitle(c.name).navigationBarTitleDisplayMode(.inline)
+        .noTopEdgeEffect().ignoresSafeArea(edges: .top).pageTint(c.image)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationTitle(c.name).navigationBarTitleDisplayMode(.inline)
         .task(id: "\(model.tasteRevision)|\(f.count)") {
             let lib = model.performers, feats = model.feats
             let r = await Task.detached(priority: .userInitiated) { f.isEmpty ? nil : predictRating(f, samples: samples(lib, feats)) }.value
             if !Task.isCancelled { pred = r }
         }
         .onAppear { if st.pool.isEmpty { st.load(model.store) } }
+    }
+
+    func candidateHero(_ s: Scored?) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            PhotoView(ref: c.image, smart: true)
+            HeroFade(from: 0.5)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(c.name).font(Theme.display(38)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                Text([c.age.map { "\($0) سنة" } ?? "", c.country.isEmpty ? "" : countryNameAr(c.country), c.careerStart.map { "من \($0)" } ?? "", c.scenes.map { "\($0) مشهد" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، "))
+                    .font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.8))
+                if let s, s.match >= 0 { Text("\(Int((s.match * 100).rounded()))٪ تطابق مع ذوقك").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.gold) }
+            }.padding(.horizontal, Space.page).padding(.bottom, Space.s)
+        }
+        .containerRelativeFrame(.vertical) { h, _ in min(620, max(400, h * 0.6)) }
+        .frame(maxWidth: .infinity)
+    }
+    func lines(_ l: [String]) -> some View {
+        VStack(alignment: .leading, spacing: Space.s) { ForEach(l, id: \.self) { Text($0).font(Theme.font(TextSize.body)).foregroundStyle(Theme.text.opacity(0.9)) } }
     }
 
     func factLines(_ f: Features, _ x: CandExtra) -> [String] {
@@ -845,7 +901,6 @@ struct TasteMapView: View {
                 Text("ذوقك عبر الزمن").font(Theme.font(17, .bold))
                 ForEach(years, id: \.year) { y in
                     Block("\(y.year)") {
-                        
                         Text("أضفت \(y.added)، شاهدت \(y.watched)").font(Theme.font(12.5))
                         if !y.traits.isEmpty { Text("الغالب: " + y.traits.joined(separator: "، ")).font(Theme.font(12.5)) }
                         if !y.studios.isEmpty { Text("استوديوهات: " + y.studios.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }

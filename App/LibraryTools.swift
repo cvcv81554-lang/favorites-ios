@@ -213,7 +213,7 @@ struct SwipeDiscoverView: View {
             Theme.bg.ignoresSafeArea()
             if i < items.count {
                 VStack(spacing: 16) {
-                    HStack { Button { dismiss() } label: { Image(systemName: "xmark").padding(10).background(.ultraThinMaterial, in: Circle()) }; Spacer(); Text("\(i + 1) / \(items.count)").font(Theme.font(13)).foregroundStyle(Theme.muted); Spacer(); Text("أُضيفت \(added)").font(Theme.font(12)).foregroundStyle(Theme.gold) }
+                    HStack { Button { dismiss() } label: { Image(systemName: "xmark").padding(10).background(.ultraThinMaterial, in: Circle()) }; Spacer(); Text("\(i + 1) من \(items.count)").font(Theme.font(13)).foregroundStyle(Theme.muted); Spacer(); Text("أضفت \(added)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                     ZStack {
                         if i + 1 < items.count { card(items[i + 1]).scaleEffect(0.94).opacity(0.6) }
                         card(items[i])
@@ -230,8 +230,8 @@ struct SwipeDiscoverView: View {
             } else {
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.seal.fill").font(.system(size: 54)).foregroundStyle(Theme.gold)
-                    Text("انتهت المرشحات").font(Theme.font(20, .bold))
-                    Text("أُضيفت \(added) — وتعلّم التحليل من كل اختيار").foregroundStyle(Theme.muted)
+                    Text("انتهت المرشحات").font(Theme.display(20))
+                    Text("أضفت \(added)، وتعلّمت من كل اختيار").foregroundStyle(Theme.muted)
                     Button("تم") { dismiss() }.buttonStyle(.primary)
                 }
             }
@@ -247,17 +247,16 @@ struct SwipeDiscoverView: View {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }
             LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 5) {
-                HStack { Text(s.c.name).font(Theme.font(26, .bold)); Spacer(); Text("\(Int((s.match * 100).rounded()))٪").font(Theme.font(20, .bold)).foregroundStyle(Theme.ok) }
+                HStack { Text(s.c.name).font(Theme.display(28)).lineLimit(2).minimumScaleFactor(0.7); Spacer(); Text("\(Int((s.match * 100).rounded()))٪").font(Theme.display(20)).foregroundStyle(Theme.gold) }
                 Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
-                ForEach(s.why.prefix(3), id: \.self) { Text("• \($0)").font(Theme.font(12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
+                ForEach(s.why.prefix(3), id: \.self) { Text($0).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
             }.padding(18).foregroundStyle(.white)
         }
         .frame(maxWidth: .infinity).frame(height: 540)
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
     func circle(_ icon: String, _ c: Color, _ f: @escaping () -> Void) -> some View {
-        Button(action: f) { Image(systemName: icon).font(.system(size: 24, weight: .bold)).foregroundStyle(c).frame(width: 64, height: 64).background(Theme.surface, in: Circle()).overlay(Circle().stroke(c.opacity(0.4))) }
+        Button(action: f) { Image(systemName: icon).font(.system(size: 24, weight: .bold)).foregroundStyle(c).frame(width: 64, height: 64).background(Theme.surface, in: Circle()) }
     }
     func decide(_ t: CGSize) {
         guard i < items.count, !leaving else { return }   // ضغطة ثانية أثناء الحركة كانت تكرر القرار وتتخطى اللي بعدها

@@ -195,17 +195,7 @@ struct HomeSpotlight: View {
                 }
             }
             NavigationLink(value: Route.work(g.key)) {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    CardImage(ratio: 16 / 9) { PhotoView(ref: g.p, whole: true) }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
-                        Text([g.who.prefix(2).map(\.name).joined(separator: "، "), g.s, String(g.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: "، "))
-                            .font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
-                        Text(why).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold).lineLimit(1)
-                    }
-                }
-                .contentShape(Rectangle())
-                .id(g.key).transition(.opacity)
+                FeatureWork(g: g, note: why).id(g.key).transition(.opacity)
             }
             .buttonStyle(PressScale())
             .workMenu(g)

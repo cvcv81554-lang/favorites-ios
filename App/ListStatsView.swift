@@ -34,7 +34,6 @@ struct ListStatsView: View {
                 bars(people ? "الأعمار" : "أعمارهن وقت العمل", s.ages, note: people ? "" : "بالتواريخ الكاملة بس")
                 if s.years.count > 1 {
                     Block("السنوات") {
-                        
                         Chart(s.years.reversed()) { r in BarMark(x: .value("السنة", r.label), y: .value("الأعمال", r.n)).foregroundStyle(Theme.gold) }
                             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }.frame(height: 140)
                     }
@@ -42,7 +41,6 @@ struct ListStatsView: View {
                 bars("البلدان", s.countries); bars("الاستوديوهات", s.studios)
                 if !s.tags.isEmpty {
                     Block("أكثر الوسوم") {
-                        
                         FlowLayout { ForEach(s.tags) { t in NavigationLink(value: Route.tag(t.label)) { Text("#\(t.label)  \(t.n)").font(Theme.font(TextSize.small)).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.surface2, in: Capsule()) }.buttonStyle(.plain) } }
                     }
                 }

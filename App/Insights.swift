@@ -41,7 +41,6 @@ struct ActivityHeatmap: View {
     @State private var grid: [(year: Int, months: [Int])] = []
     var body: some View {
         Block("خريطة نشاطها") {
-            
             if grid.isEmpty { Text("لا تواريخ كافية").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             else {
                 let mx = max(1, grid.flatMap(\.months).max() ?? 1)

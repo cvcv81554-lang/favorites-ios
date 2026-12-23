@@ -102,7 +102,6 @@ struct PerformerExtraCards: View {
 
     var timelineCard: some View {
         Block("خطها الزمني") {
-            
             let list = allEvents ? events : Array(events.prefix(7))
             ForEach(list) { e in
                 HStack(alignment: .top, spacing: 10) {

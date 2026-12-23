@@ -29,7 +29,7 @@ struct AppSection: Identifiable {
     func linkRow(badge: String?) -> some View {
         NavigationLink(value: route) {
             HStack {
-                Label(title, systemImage: icon)
+                Label { Text(title).foregroundStyle(Theme.text) } icon: { Image(systemName: icon).foregroundStyle(Theme.muted) }.frame(minHeight: 30)
                 if let badge { Spacer(); Text(badge).foregroundStyle(Theme.muted) }
             }
         }.sectionPinning(id)
@@ -175,21 +175,20 @@ struct SectionShelves: View {
     var pick: ((Route) -> Void)? = nil
     var body: some View {
         let catalog = Dictionary(AppSection.catalog(model).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        List {
+        ThemedList {
             ForEach(SectionMap.shelves(home)) { shelf in
-                Section(shelf.title) {
+                PageSection(shelf.title) {
                     ForEach(shelf.ids.compactMap { catalog[$0] }) { s in
                         if let pick {
                             Button { pick(s.route) } label: {
                                 HStack {
-                                    Label { Text(s.title).foregroundStyle(Theme.text) } icon: { Image(systemName: s.icon).foregroundStyle(Theme.gold) }
+                                    Label { Text(s.title).foregroundStyle(Theme.text) } icon: { Image(systemName: s.icon).foregroundStyle(Theme.muted) }.frame(minHeight: 30)
                                     Spacer()
-                                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
                                 }.contentShape(Rectangle())
                             }.sectionPinning(s.id).accessibilityIdentifier("section.\(s.id)")
                         } else { s.link }
                     }
-                }.listRowBackground(Theme.surface)
+                }
             }
         }
         .themedScreen()

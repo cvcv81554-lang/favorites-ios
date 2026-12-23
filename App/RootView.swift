@@ -17,11 +17,12 @@ struct RootView: View {
         TabView(selection: $tab) {
             ForEach(ids, id: \.self) { id in
                 let c = byId[id] ?? TabsConfig.builtIns[0]
-                TabContent(id: id, path: path(id)).tabItem { Label(c.title, systemImage: c.icon) }.tag(id)
+                TabContent(id: id, path: path(id)).tint(Theme.text).tabItem { Label(c.title, systemImage: c.icon) }.tag(id)
             }
-            ZoomRoot { NavigationStack(path: path("more")) { MoreView().routes() } }
+            ZoomRoot { NavigationStack(path: path("more")) { MoreView().routes() } }.tint(Theme.text)
                 .tabItem { Label("المزيد", systemImage: "ellipsis.circle") }.tag("more")
         }
+        .tint(Theme.gold)   // التبويب المختار بس
         .sensoryFeedback(.selection, trigger: tab)
         .overlay(alignment: .bottom) { if DemoData.enabled { PerfOverlay().padding(.bottom, 92).padding(.horizontal, 60) } }
         .background(DerivedDriver())
@@ -92,31 +93,34 @@ struct HomeView: View {
     @AppStorage(SectionMemory.pinsKey) private var pinsRaw = ""
     @AppStorage("home_hidden") private var hiddenRaw = ""
     @State private var pastCover = false
+    /// آخر عمل نزل لنجمة اليوم (زرها الأساسي).
+    @State private var starWork: (pid: String, key: String)?
+    @Environment(\.openRoute) private var openRoute
 
     var body: some View {
         let t = model.derived.today
         let ready = model.derived.ready
         let blocks = HomeBlock.ordered(orderRaw).filter { !hidden.contains($0) }
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.xl) {
+            LazyVStack(alignment: .leading, spacing: Space.section) {
                 if let ps = data {
                     let shelves = workShelves(blocks, t)
                     let filled = blocks.filter { hasContent($0, t, ps, shelves) }
                     // الغلاف، ثم «يومك»، ثم أول رف فيه شي: ظاهرة من البداية فتُبنى مباشرة. الباقي بترتيبك وكسول.
-                    VStack(alignment: .leading, spacing: Space.xl) {
+                    VStack(alignment: .leading, spacing: Space.section) {
                         if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 110 } action: { pastCover = $0 } }
                         else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320).padding(.top, 60) }
-                        todayHeader(t)
                         AlertsPrompt()
                         if blocks.contains(.continueWatch) && !filled.contains(.continueWatch) { TVNowPlayingBanner() }   // «كمّل على الجوال» حتى بدون عمل ناقص
                         // لين تجهز الحسابات مكان الرف محجوز، فما يتبدّل أول رف قدّامك
                         if ready { if let first = filled.first { block(first, t, ps, shelves) } } else { shelfSkeleton.shimmer() }
+                        todayHeader(t)
                         HomeSpotlight(shown: $spotKey)
                         shortcuts
                     }
                     ForEach(ready ? filled.dropFirst() : filled[...]) { blk in block(blk, t, ps, shelves) }
-                    Button { editing = true } label: { Label("رتّب الرئيسية", systemImage: "slider.horizontal.3").font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 32) }
-                        .buttonStyle(.quiet).frame(maxWidth: .infinity)
+                    Button { editing = true } label: { LinkChip(text: "رتّب الرئيسية", icon: "slider.horizontal.3") }
+                        .buttonStyle(PressScale()).frame(maxWidth: .infinity)
                 } else { homeSkeleton }
             }
             .padding(.bottom, Space.xl)
@@ -135,8 +139,8 @@ struct HomeView: View {
         .sheet(isPresented: $importing) { NavigationStack { ImportView().themedScreen() } }
         .noTopEdgeEffect()
         .ignoresSafeArea(edges: .top)
-        .background(Theme.bg)
         .solidTopBar(pastCover)
+        .pageTint(data.flatMap { Self.star($0.stars, skip: skip)?.cover } ?? "")
         .navigationTitle("الرئيسية")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -169,8 +173,8 @@ struct HomeView: View {
         .accessibilityElement(children: .ignore).accessibilityLabel("جاري التحميل")
     }
 
-    /// حوالي 42٪ من الشاشة: يبان تحته «يومك» وأول رف.
-    nonisolated static func heroHeight(_ h: CGFloat) -> CGFloat { min(460, max(300, h * 0.42)) }
+    /// الصورة تاخذ أكثر من نص الشاشة، ويبان تحتها أول «كمّل».
+    nonisolated static func heroHeight(_ h: CGFloat) -> CGFloat { min(620, max(380, h * 0.62)) }
 
     /// هل للكتلة شي تعرضه الآن (الفارغة ما تاخذ مسافة في القائمة الكسولة).
     func hasContent(_ b: HomeBlock, _ t: TodayData, _ ps: HomeData, _ shelves: [HomeBlock: [(FavCore.WorkGroup, String)]]) -> Bool {
@@ -229,32 +233,45 @@ struct HomeView: View {
         }
     }
 
-    /// سطر «يومك»: ملخص ما تغيّر اليوم بأرقام تفتح أقسامها.
+    /// «يومك»: جملة وحدة هادية، وكل رقم فيها يفتح قسمه.
     @ViewBuilder func todayHeader(_ t: TodayData) -> some View {
-        let chips: [(String, String, Route)] = [
-            t.fresh.isEmpty ? nil : ("\(t.fresh.count) جديد", "calendar.badge.plus", Route.fresh),
-            t.returned.isEmpty ? nil : ("\(t.returned.count) رجعوا", "arrow.uturn.backward", Route.careerStatus),
-            t.upcomingWeek.isEmpty ? nil : ("\(t.upcomingWeek.count) هالأسبوع", "calendar", Route.calendar),
-            t.missedCount == 0 ? nil : ("\(t.missedCount) فاتتك", "exclamationmark.circle", Route.missed),
+        let parts: [(String, String)] = [
+            t.fresh.isEmpty ? nil : ("\(t.fresh.count) عمل جديد", "fresh"),
+            t.upcomingWeek.isEmpty ? nil : ("\(t.upcomingWeek.count) تنزل هالأسبوع", "week"),
+            t.returned.isEmpty ? nil : ("\(t.returned.count) رجعوا بعد غياب", "returned"),
+            t.missedCount == 0 ? nil : ("\(t.missedCount) فاتتك", "missed"),
         ].compactMap { $0 }
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("يومك").font(Theme.display(TextSize.title)).accessibilityAddTraits(.isHeader)
-                Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-            }.padding(.horizontal, Space.page)
-            if chips.isEmpty { Text("لا جديد اليوم — تصفّح خلطة الأسبوع تحت.").font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page) }
-            else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(chips, id: \.0) { c in
-                            NavigationLink(value: c.2) {
-                                LinkChip(text: c.0, icon: c.1)
-                            }.buttonStyle(PressScale())
-                        }
-                    }.padding(.horizontal, Space.page)
-                }
-            }
+        VStack(alignment: .leading, spacing: Space.s) {
+            SectionHeader(title: "يومك", note: Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
+            Text(Self.daySentence(parts))
+                .font(Theme.font(17)).foregroundStyle(Theme.muted).tint(Theme.text).lineSpacing(9)
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.openURL, OpenURLAction { url in
+                    if let r = Self.dayRoute(url.host() ?? "") { Haptic.select(); openRoute(r) }
+                    return .handled
+                })
+        }.padding(.horizontal, Space.page)
+    }
+    nonisolated static func dayRoute(_ id: String) -> Route? {
+        switch id {
+        case "fresh": return .fresh
+        case "week": return .calendar
+        case "returned": return .careerStatus
+        case "missed": return .missed
+        default: return nil
         }
+    }
+    nonisolated static func daySentence(_ parts: [(String, String)]) -> AttributedString {
+        guard !parts.isEmpty else { return AttributedString("ما فيه جديد اليوم. شف خلطات الأسبوع تحت.") }
+        var out = AttributedString("عندك ")
+        for (i, p) in parts.enumerated() {
+            if i > 0 { out += AttributedString(i == parts.count - 1 ? "، و" : "، ") }
+            var link = AttributedString(p.0)
+            link.link = URL(string: "favday://\(p.1)")
+            link.swiftUI.underlineStyle = Text.LineStyle(pattern: .solid, color: Color.white.opacity(0.28))
+            out += link
+        }
+        return out + AttributedString(".")
     }
 
     @ViewBuilder func block(_ b: HomeBlock, _ t: TodayData, _ ps: HomeData, _ shelves: [HomeBlock: [(FavCore.WorkGroup, String)]]) -> some View {
@@ -267,25 +284,52 @@ struct HomeView: View {
                 workShelf("استوديو الشهر: \(top.name)", shelves[.studioMonth] ?? [], more: .studioMonth)
             }
         case .news: newsCard
-        case .fresh: workShelf("الجديد لمفضلاتك", shelves[.fresh] ?? [], more: .fresh)
+        case .fresh: freshBlock(shelves[.fresh] ?? [])
         case .returned:
             PerformerShelf(title: "رجعوا بعد غياب", items: t.returned.map(\.0)) { p in t.returned.first { $0.0.id == p.id }.map { "رجعت \(dayString($0.1).prefix(7))" } }
-        case .upcoming: workShelf("إصدارات قادمة لمفضلاتك", shelves[.upcoming] ?? [], more: .calendar)
+        case .upcoming: upcomingBlock(shelves[.upcoming] ?? [])
         case .missed: workShelf("أعمال فاتتك", shelves[.missed] ?? [], more: .missed)
         case .mixes: mixesShelf(t)
         case .dreams: dreamsCard(t)
         case .suggestions: suggestions
         case .because: BecauseYouLikeShelf()
-        case .myTop: PerformerShelf(title: "ترتيبي", items: myTop) { p in model.myRank(p.id).map { "#\($0)" } }
+        case .myTop: RankShelf(title: "ترتيبي", items: myTop) { p in p.rating > 0 ? "\(p.rating.formatted()) من 5" : "" }
         case .insight: insightCard
-        case .recent: PerformerShelf(title: "تابعت مؤخرًا", items: ps.recent)
-        case .topRated: PerformerShelf(title: "الأعلى تقييمًا", items: ps.topRated)
+        case .recent: RoundShelf(title: "تابعت مؤخرًا", items: ps.recent)
+        case .topRated: RankShelf(title: "الأعلى تقييمًا", items: ps.topRated) { "\($0.rating.formatted()) من 5" }
         case .birthdays:
             let bd = model.derived.birthdays
             let bdById = Dictionary(bd.map { ($0.0.id, ($0.1, $0.2)) }, uniquingKeysWith: { a, _ in a })
-            PerformerShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in bdById[p.id].map { $0.0 == 0 ? "اليوم، تكمل \($0.1)" : "بعد \($0.0) يوم، \($0.1)" } }
+            RoundShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in bdById[p.id].map { $0.0 == 0 ? "اليوم، تكمل \($0.1)" : $0.0 == 1 ? "بكرة تكمل \($0.1)" : "بعد \($0.0) يوم تكمل \($0.1)" } }
         case .toRate: PerformerShelf(title: "بانتظار تقييمك", items: ps.toRate)
-        case .added: PerformerShelf(title: "أُضيفت حديثًا", items: ps.added)
+        case .added: PerformerShelf(title: "أُضيفت حديثًا", items: ps.added, width: 104)
+        }
+    }
+
+    /// الجديد: أول واحد كبير، والباقي رف.
+    @ViewBuilder func freshBlock(_ items: [(FavCore.WorkGroup, String)]) -> some View {
+        if let first = items.first {
+            VStack(alignment: .leading, spacing: Space.l) {
+                SectionHeader("الجديد لمفضلاتك") { NavigationLink(value: Route.fresh) { MoreLabel() } }.padding(.horizontal, Space.page)
+                NavigationLink(value: Route.work(first.0.key)) { FeatureWork(g: first.0, note: first.1) }.buttonStyle(PressScale()).workMenu(first.0).padding(.horizontal, Space.page)
+                if items.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: Space.m) {
+                            ForEach(items.dropFirst(), id: \.0.key) { it in NavigationLink(value: Route.work(it.0.key)) { WorkCard(g: it.0, caption: it.1, width: 176) }.buttonStyle(PressScale()) }
+                        }.padding(.horizontal, Space.page)
+                    }
+                }
+            }
+        }
+    }
+
+    /// القادم: التاريخ أول، ثلاثة صفوف، والباقي في التقويم.
+    @ViewBuilder func upcomingBlock(_ items: [(FavCore.WorkGroup, String)]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: Space.l) {
+                SectionHeader("إصدارات قادمة لمفضلاتك") { NavigationLink(value: Route.calendar) { MoreLabel() } }
+                ForEach(items.prefix(3), id: \.0.key) { it in NavigationLink(value: Route.work(it.0.key)) { DateWorkRow(g: it.0, when: it.1) }.buttonStyle(PressScale()) }
+            }.padding(.horizontal, Space.page)
         }
     }
 
@@ -302,11 +346,10 @@ struct HomeView: View {
         let hits = t.dreamHits
         if !t.memories.isEmpty || !hits.isEmpty {
             Block("ذكريات وأحداث") {
-                
                 ForEach(hits.prefix(3), id: \.1.key) { h in
                     NavigationLink(value: Route.work(h.1.key)) {
                         HStack(spacing: 10) {
-                            ZStack { Avatar(p: h.0.a, size: 34).offset(x: -10); Avatar(p: h.0.b, size: 34).offset(x: 10) }.frame(width: 56)
+                            ZStack { Avatar(p: h.0.a, size: 48).offset(x: -10); Avatar(p: h.0.b, size: 48).offset(x: 10) }.frame(width: 72)
                             VStack(alignment: .leading, spacing: 1) { Text("تحقّقت: \(h.0.a.name) و\(h.0.b.name) معًا").font(Theme.font(13, .bold)); Text(h.1.t).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1) }
                         }
                     }.buttonStyle(.plain)
@@ -314,12 +357,13 @@ struct HomeView: View {
                 ForEach(t.memories.prefix(4)) { m in
                     NavigationLink(value: Route.performer(m.p.id)) {
                         HStack(spacing: 10) {
-                            Avatar(p: m.p, size: 34)
+                            Avatar(p: m.p, size: 48)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(m.p.name).font(Theme.font(13, .bold))
-                                Text((m.inDays == 0 ? "اليوم: " : m.inDays == 1 ? "بكرة: " : "بعد \(m.inDays) أيام: ") + m.text).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                                Text(m.p.name).font(Theme.font(TextSize.body, .semibold))
+                                Text((m.inDays == 0 ? "اليوم: " : m.inDays == 1 ? "بكرة: " : "بعد \(m.inDays) أيام: ") + m.text).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                             }
-                        }
+                            Spacer(minLength: 0)
+                        }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
             }.padding(.horizontal, Space.page)
@@ -336,15 +380,18 @@ struct HomeView: View {
 
     @ViewBuilder func dreamsCard(_ t: TodayData) -> some View {
         if let d = t.dreams.first {
-            NavigationLink { DreamPairsView().themedScreen() } label: {
-                Block {
-                    HStack { Label("ثنائي تتمناه", systemImage: "person.2.wave.2").font(Theme.font(15, .bold)); Spacer(); Image(systemName: "chevron.forward").font(.system(size: 12)).foregroundStyle(Theme.muted) }
-                    HStack(spacing: 12) {
-                        Avatar(p: d.a, size: 52); Image(systemName: "plus").foregroundStyle(Theme.muted); Avatar(p: d.b, size: 52)
-                        VStack(alignment: .leading, spacing: 2) { Text("\(d.a.name) و\(d.b.name)").font(Theme.font(14, .bold)).lineLimit(2); Text(d.why.first ?? "").font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2) }
-                    }
-                }
-            }.buttonStyle(.plain).padding(.horizontal, Space.page)
+            Block {
+                SectionHeader("ثنائي تتمناه") { NavigationLink { DreamPairsView().themedScreen() } label: { MoreLabel() } }
+                NavigationLink { DreamPairsView().themedScreen() } label: {
+                    HStack(spacing: 14) {
+                        HStack(spacing: -16) { Avatar(p: d.a, size: 72); Avatar(p: d.b, size: 72) }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(d.a.name) و\(d.b.name)").font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                            Text(d.why.first ?? "").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
+                        }
+                    }.contentShape(Rectangle())
+                }.buttonStyle(PressScale())
+            }.padding(.horizontal, Space.page)
         }
     }
 
@@ -354,17 +401,23 @@ struct HomeView: View {
     @ViewBuilder var newsCard: some View {
         let items = model.derived.topNews
         if !items.isEmpty {
-            NavigationLink(value: Route.news) {
-                Block {
-                    HStack { Label("آخر الأخبار", systemImage: "newspaper.fill").font(Theme.font(16, .bold)); Spacer(); Image(systemName: "chevron.forward").font(.system(size: 12)).foregroundStyle(Theme.muted) }
-                    ForEach(items) { n in
-                        HStack(spacing: 10) {
-                            PhotoView(ref: n.image).frame(width: 34, height: 34).clipShape(Circle())
-                            VStack(alignment: .leading, spacing: 1) { Text(n.name).font(Theme.font(13, .bold)); Text(n.text).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1) }
+            Block {
+                SectionHeader("آخر الأخبار") { NavigationLink(value: Route.news) { MoreLabel() } }
+                NavigationLink(value: Route.news) {
+                    VStack(alignment: .leading, spacing: Space.l) {
+                        ForEach(items) { n in
+                            HStack(spacing: 14) {
+                                PhotoView(ref: n.image).frame(width: 48, height: 48).clipShape(Circle())
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(n.name).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text)
+                                    Text(n.text).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
+                                }
+                                Spacer(minLength: 0)
+                            }
                         }
-                    }
-                }
-            }.buttonStyle(.plain).padding(.horizontal, Space.page)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(PressScale())
+            }.padding(.horizontal, Space.page)
         }
     }
 
@@ -390,27 +443,45 @@ struct HomeView: View {
                         return content.scaleEffect(y > 0 ? 1 + y / 560 : 1, anchor: .bottom)
                     }
             }.buttonStyle(.plain).accessibilityHidden(true)   // «افتح ملفها» تحته يؤدي الغرض
-            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.25), .init(color: .clear, location: 0.4),
-                                   .init(color: Theme.bg.opacity(0.8), location: 0.75), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("نجمة اليوم").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold)
-                Text(star.name).font(Theme.display(TextSize.display)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
-                HStack(spacing: 8) {
-                    if star.rating > 0 { Stars(value: star.rating, size: 14) }
-                    Text([star.age.map { "\($0) سنة" } ?? "", star.country].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
+            HeroFade(from: 0.42)
+            VStack(alignment: .leading, spacing: Space.s) {
+                Text(star.name).font(Theme.display(42)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.6)
+                    .shadow(color: .black.opacity(0.35), radius: 8).accessibilityAddTraits(.isHeader)
+                HStack(spacing: Space.m) {
+                    if star.rating > 0 { Stars(value: star.rating, size: 15) }
+                    Text([star.age.map { "\($0) سنة" } ?? "", star.country.isEmpty ? "" : countryNameAr(star.country)].filter { !$0.isEmpty }.joined(separator: "    ")).font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                    Spacer(minLength: Space.s)
                 }
-                HStack(spacing: 10) {
-                    NavigationLink(value: Route.performer(star.id)) {
-                        PrimaryLabel(text: "افتح ملفها", icon: "person.crop.rectangle")
-                    }.buttonStyle(PressScale())
-                    GlassButton(icon: star.fav ? "heart.fill" : "heart", tint: star.fav ? Theme.rose : .white, label: star.fav ? "إزالة من المفضلة" : "أضف للمفضلة") { model.save(star.with(["fav": .bool(!star.fav)])) }
-                    GlassButton(icon: "shuffle", label: "نجمة ثانية") { withAnimation(.snappy) { skip += 1 } }
-                }.padding(.top, 6)
-            }.padding(.horizontal, Space.page).padding(.bottom, Space.s)
+                heroButtons(star).padding(.top, Space.s)
+            }.padding(.horizontal, Space.page).padding(.bottom, Space.xs)
         }
         .containerRelativeFrame(.vertical) { h, _ in Self.heroHeight(h) }
         .frame(maxWidth: .infinity)
         .zoomSource(star.id)
+        .task(id: "\(star.id)#\(model.tasteRevision)") {
+            let works = model.works, pid = star.id
+            let key = await Task.detached(priority: .utility) {
+                works.filter { g in !g.isUpcoming() && !g.date.isEmpty && g.who.contains { $0.id == pid } && !g.who.contains(where: \.isMinor) }.max { $0.date < $1.date }?.key
+            }.value
+            guard !Task.isCancelled else { return }
+            if let key { starWork = (pid: pid, key: key) } else { starWork = nil }
+        }
+    }
+
+    /// آخر عمل لها، ملفها، القلب، ونجمة ثانية.
+    func heroButtons(_ star: Performer) -> some View {
+        HStack(spacing: Space.s) {
+            if let w = starWork, w.pid == star.id {
+                NavigationLink(value: Route.work(w.key)) {
+                    HStack(spacing: Space.s) { Image(systemName: "play.fill").accessibilityHidden(true); Text("آخر عمل لها").lineLimit(1).minimumScaleFactor(0.8) }
+                        .font(Theme.font(16, .semibold)).foregroundStyle(Theme.onPrimary).frame(maxWidth: .infinity, minHeight: 50).background(Theme.primary, in: Capsule())
+                }.buttonStyle(PressScale())
+            }
+            NavigationLink(value: Route.performer(star.id)) { QuietLabel(text: "ملفها") }.buttonStyle(PressScale())
+            if starWork?.pid != star.id { Spacer(minLength: 0) }
+            GlassButton(icon: star.fav ? "heart.fill" : "heart", tint: star.fav ? Theme.rose : .white, label: star.fav ? "إزالة من المفضلة" : "أضف للمفضلة") { model.save(star.with(["fav": .bool(!star.fav)])) }
+            GlassButton(icon: "shuffle", label: "نجمة ثانية") { withAnimation(.snappy) { skip += 1 } }
+        }
     }
 
     /// اختصارات: الأقسام اللي ثبّتها في «المزيد»، وإلا أهم 5.
@@ -439,13 +510,11 @@ struct HomeView: View {
 
     @ViewBuilder var insightCard: some View {
         if let top = model.derived.insight {
-            NavigationLink(value: Route.intelligence) {
-                Block {
-                    Label("من ذكاء المفضلة", systemImage: "brain.head.profile").font(Theme.font(13, .semibold)).foregroundStyle(.secondary)
-                    Text("أقوى ما يرفع تقييمك: \(top.label)").font(Theme.font(15, .semibold))
-                    Text("\(top.n) ممثلة، متوسطك لها \(String(format: "%.1f", top.mean))").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                }
-            }.buttonStyle(.plain).padding(.horizontal, Space.page)
+            Block {
+                SectionHeader("من ذكاء المفضلة") { NavigationLink(value: Route.intelligence) { MoreLabel(text: "افتحه") } }
+                Text("أقوى ما يرفع تقييمك: \(top.label)").font(Theme.font(17)).foregroundStyle(Theme.text)
+                Text("عندك منها \(top.n) ممثلة، ومتوسطك لها \(String(format: "%.1f", top.mean))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            }.padding(.horizontal, Space.page)
         }
     }
 

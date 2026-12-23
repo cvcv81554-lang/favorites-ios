@@ -172,18 +172,18 @@ struct LibraryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 10) {
+            VStack(spacing: Space.m) {
                 filterBar(items.count)
                 if model.performers.isEmpty {
                     EmptyStateView(icon: "person.2", title: "لا ممثلات بعد", message: "أضف ممثلة من المصادر، أو استورد نسختك الاحتياطية من «المزيد».", actionTitle: "أضف ممثلة") { adding = true }.frame(height: 380)
                 } else if grid {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols == 3 ? 8 : 12), count: cols), spacing: cols == 3 ? 10 : 14) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols == 3 ? 8 : 10), count: cols), spacing: cols == 3 ? 14 : 20) {
                         ForEach(items) { p in cell(p) { PerformerCard(p: p, rotate: livePhotos && !reduceMotion, compact: cols == 3, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } }
                     }.padding(.horizontal, Space.page)
                 } else {
-                    LazyVStack(spacing: Space.s) { ForEach(items) { p in cell(p) { PerformerRow(p: p, rotate: livePhotos && !reduceMotion, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } } }.padding(.horizontal, Space.page)
+                    LazyVStack(spacing: Space.l) { ForEach(items) { p in cell(p) { PerformerRow(p: p, rotate: livePhotos && !reduceMotion, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } } }.padding(.horizontal, Space.page)
                 }
-                if shownRun == nil && !model.performers.isEmpty { ProgressView().padding(40) }
+                if shownRun == nil && !model.performers.isEmpty { gridSkeleton }
                 else if items.isEmpty && !model.performers.isEmpty {
                     EmptyStateView(icon: "magnifyingglass", title: "ما فيه نتائج", message: "ما فيه أحد يطابق البحث والفلاتر الحالية.", actionTitle: activeFilters > 0 ? "امسح الفلاتر" : nil) { clearFilters() }
                 }
@@ -202,7 +202,7 @@ struct LibraryView: View {
             if Task.isCancelled { return }
             items = out.0; countries = out.1; shownRun = r
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle("المكتبة")
         .sectionsEntry(.library)
         .searchable(text: $query, prompt: "اسم، اسم آخر، بلد، وسم، عمل…")
@@ -238,34 +238,50 @@ struct LibraryView: View {
         } else { NavigationLink(value: Route.performer(p.id)) { c() }.buttonStyle(PressScale()) }
     }
 
+    /// مكان الشبكة لين تجهز أول نتيجة، بنفس شكلها.
+    var gridSkeleton: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 20) {
+            ForEach(0..<(cols * 2), id: \.self) { _ in CardImage { Theme.surface } }
+        }.padding(.horizontal, Space.page).shimmer().accessibilityElement(children: .ignore).accessibilityLabel("جاري التحميل")
+    }
+
+    /// سطر كلمات (مين تبغى تشوف)، وتحته سطر واحد: العدد والترتيب والفلاتر.
     func filterBar(_ n: Int) -> some View {
-        ChipRow {
-            Text("\(n) ممثلة").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold).contentTransition(.numericText())
-            if activeFilters > 0 {
-                Chip(text: "امسح (\(activeFilters))", icon: "xmark") { clearFilters() }.accessibilityIdentifier("library.clear")
+        VStack(spacing: 0) {
+            ChipRow {
+                Chip(text: "الكل", on: activeFilters == 0) { clearFilters() }
+                Chip(text: "المفضلة", on: favOnly) { favOnly.toggle() }
+                ForEach(Quick.allCases) { q in Chip(text: q.rawValue, on: quick == q) { quick = quick == q ? nil : q } }
+                ForEach(model.lists, id: \.self) { l in
+                    let id = l["id"]?.string ?? ""
+                    Chip(text: l["name"]?.text ?? id, on: list == id) { list = list == id ? nil : id }
+                }
             }
-            Menu {
-                Picker("الترتيب", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
-                Toggle("بالعكس", isOn: $reversed)
-            } label: {
-                MenuChip(text: "ترتيب: \(sort.rawValue)", icon: reversed ? "arrow.up" : "arrow.down", on: sort != .recent || reversed)
-            }
-            Chip(text: "المفضلة", on: favOnly, icon: "heart.fill") { favOnly.toggle() }
-            ForEach(Quick.allCases) { q in Chip(text: q.rawValue, on: quick == q) { quick = quick == q ? nil : q } }
-            Menu { Button("الكل") { smart = nil }; ForEach(Smart.allCases) { s in Button(s.rawValue) { smart = s } } } label: {
-                MenuChip(text: smart?.rawValue ?? "قوائم ذكية", icon: "sparkles", on: smart != nil)
-            }
-            let cs = countries
-            if cs.count > 1 {
+            ChipRow {
+                Text("\(n) ممثلة").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text).contentTransition(.numericText()).padding(.trailing, Space.s)
+                if activeFilters > 0 {
+                    Button { Haptic.select(); clearFilters() } label: { MenuChip(text: "امسح (\(activeFilters))", icon: "xmark", chevron: false) }.buttonStyle(PressScale()).accessibilityIdentifier("library.clear")
+                }
                 Menu {
-                    Button("كل الدول") { country = nil }
-                    ForEach(cs, id: \.0) { c in Button("\(c.0) (\(c.1))") { country = c.0 } }
-                } label: { MenuChip(text: country ?? "الدولة", icon: "globe", on: country != nil) }
+                    Picker("الترتيب", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
+                    Toggle("بالعكس", isOn: $reversed)
+                } label: {
+                    MenuChip(text: sort.rawValue, icon: reversed ? "arrow.up" : "arrow.down", on: sort != .recent || reversed)
+                }.accessibilityLabel("الترتيب: \(sort.rawValue)")
+                Menu { Button("الكل") { smart = nil }; ForEach(Smart.allCases) { s in Button(s.rawValue) { smart = s } } } label: {
+                    MenuChip(text: smart?.rawValue ?? "قوائم ذكية", on: smart != nil)
+                }
+                countryMenu
             }
-            ForEach(model.lists, id: \.self) { l in
-                let id = l["id"]?.string ?? ""
-                Chip(text: l["name"]?.text ?? id, on: list == id) { list = list == id ? nil : id }
-            }
+        }
+    }
+    @ViewBuilder var countryMenu: some View {
+        let cs = countries
+        if cs.count > 1 {
+            Menu {
+                Button("كل الدول") { country = nil }
+                ForEach(cs, id: \.0) { c in Button("\(countryNameAr(c.0)) (\(c.1))") { country = c.0 } }
+            } label: { MenuChip(text: country.map(countryNameAr) ?? "الدولة", on: country != nil) }
         }
     }
 
@@ -320,13 +336,13 @@ struct PerformerRow: View {
     var body: some View {
         HStack(spacing: Space.m) {
             Group { if p.cover.isEmpty { PhotoView(ref: "") } else { LivePortrait(p: p, enabled: rotate) } }
-                .frame(width: 48, height: 72).clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+                .frame(width: 60, height: 80).clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(p.name).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text)
+                Text(p.name).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text)
                 HStack(spacing: 5) {
                     if let status, let c = StatusDot.color(status) { Circle().fill(c).frame(width: 7, height: 7) }
                     Text(line).lineLimit(2)
-                }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                }.font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Spacer(minLength: Space.s)
             VStack(alignment: .trailing, spacing: Space.xs) {
@@ -334,8 +350,7 @@ struct PerformerRow: View {
                 if p.rating > 0 { Stars(value: p.rating, size: 10) }
             }
         }
-        .padding(Space.s)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+        .contentShape(Rectangle())
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         .performerMenu(p)
         .accessibilityElement(children: .ignore)
