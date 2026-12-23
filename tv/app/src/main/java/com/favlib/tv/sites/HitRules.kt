@@ -26,18 +26,26 @@ object HitRules {
         fun firm(title: String, cast: List<String>) = ID in sure.matchSite(title, cast)
         fun any(title: String, cast: List<String>) = ID in any.matchSite(title, cast)
         val all: List<String> get() = firm + loose
+        val oneWord: Boolean = firm.all { PerformerMatcher.tokens(it).size < 2 }
         private companion object { const val ID = "her" }
     }
 
     /** Her name used to sell someone else. */
     private val BAIT = Regex("""(?i)\b(?:look[- ]?a?likes?|looks? (?:just )?like|resembl\w+|similar to|deep ?fakes?|face ?swap|ai[- ]generated|cosplay(?:ing)? as)\b""")
 
+    /** Not a sex scene at all: some performers also upload their gaming and talk videos. */
+    private val GAME = Regex("""(?i)\b(?:minecraft|roblox|fortnite|among us|call of duty|warzone|elden ring|pok[eé]mon|skyrim|valorant|overwatch|league of legends|world of warcraft|stardew|gta ?(?:v|5|online)|the sims|sims 4|resident evil|dark souls|zelda|mario kart|phasmophobia|baldur'?s gate|genshin|undertale|terraria|subnautica|game ?play|play ?through|walk ?through|speed ?run|unboxing|twitch (?:stream|vod)|(?:video )?game review)\b""")
+    private val LETS_PLAY = Regex("""(?i)\blet.?s play\b.{0,60}\b(?:part|episode|ep|game|gaming|stream)\b|\b(?:part|episode|ep)\b.{0,60}\blet.?s play\b""")
+    fun offTopic(title: String) = GAME.containsMatchIn(title) || LETS_PLAY.containsMatchIn(title)
+
     /**
      * Is this result hers? Her firm name in the title or in the site's own cast list says yes. A tag, her page on the site
      * (it also lists suggested videos) or a loose name only says maybe.
      */
     fun claim(her: Her, h: SiteHit): Claim = when {
-        BAIT.containsMatchIn(h.title) -> Claim.NO
+        BAIT.containsMatchIn(h.title) || offTopic(h.title) -> Claim.NO
+        // a name of one word in a title is often someone else's («Alina» of another surname not written): the cast list must have it
+        her.oneWord && !her.firm("", h.names) && her.any(h.title, h.names + h.weak) -> Claim.CHECK
         her.firm(h.title, h.names) -> Claim.YES
         h.credited || her.any(h.title, h.names + h.weak) -> Claim.CHECK
         else -> Claim.NO
@@ -115,7 +123,7 @@ object HitRules {
     /** Studios post their scenes cut to 15 or 16 minutes on the free sites; whole ones start a little above that. */
     const val FULL_SEC = 18 * 60
 
-    private val MIX = Regex("""(?i)\b(?:compilations?|compil\w*|cumpilation|[chp]mv|best of|top \d+|highlights?|montage|se(?:l)+ection|mega ?mix|trailers?|teasers?|previews?|promo)\b""")
+    private val MIX = Regex("""(?i)\b(?:compilations?|compil\w*|cumpilation|[chp]mv|best of|top \d+|highlights?|montage|se(?:l)+ection|mega ?mix|trailers?|teasers?|previews?|promo|podcasts?|vlogs?|behind the scenes|bts|q ?& ?a|bloopers|music video)\b""")
 
     /** Pieces of many videos, or a trailer: never counted as a whole work whatever its length. */
     fun mix(title: String) = MIX.containsMatchIn(title)
@@ -125,6 +133,14 @@ object HitRules {
         sec <= 0 -> false
         workSec >= 300 -> sec >= workSec * 3 / 4
         else -> sec >= FULL_SEC
+    }
+
+    private val NOISE = Regex("""(?i)[\[(]\s*(?:full ?hd|uhd|fhd|hd|4k|2160p?|1440p?|1080p?|720p?|480p?|60 ?fps|new|full|xxx|uncut|\d{4}|[\s,/|]+)+\s*[\])]|#\w+|https?://\S+|\b\S+\.(?:com|net|xxx|org)\b|\s[-|–]\s*(?:porn ?hub|xvideos|xhamster|eporner|spankbang|tnaflix|redtube|youporn)\s*$""")
+
+    /** The title as shown: without tags, addresses and the quality the badge already says. */
+    fun display(title: String): String {
+        val t = NOISE.replace(title, " ").replace(Regex("\\s+"), " ").trim(' ', '-', '|', ',', '·', '–', '.')
+        return if (t.count { it.isLetter() } < 4) title else t
     }
 
     // ── the same video twice ────────────────────────────────────────────────────

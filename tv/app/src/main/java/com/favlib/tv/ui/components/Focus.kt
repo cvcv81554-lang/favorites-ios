@@ -19,6 +19,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.launch
 
 /**
@@ -46,6 +51,23 @@ fun Modifier.focusKey(mem: FocusMemory?, key: String): Modifier {
     if (mem == null) return this
     val withReq = if (key == mem.restoreKey) this.focusRequester(mem.requester) else this
     return withReq.onFocusChanged { if (it.isFocused) mem.current = key }
+}
+
+/**
+ * For what a long press opens: the OK button is still held down then, and letting go of it would press the focused button.
+ * OK does nothing here until it is pressed anew.
+ */
+fun Modifier.freshPress(): Modifier = composed {
+    val armed = remember { booleanArrayOf(false) }
+    onPreviewKeyEvent { e ->
+        val ok = when (e.nativeKeyEvent.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+            android.view.KeyEvent.KEYCODE_BUTTON_A -> true
+            else -> false
+        }
+        if (ok && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) armed[0] = true
+        ok && !armed[0]
+    }
 }
 
 /** Safe requestFocus (throws when the requester is not attached yet). */

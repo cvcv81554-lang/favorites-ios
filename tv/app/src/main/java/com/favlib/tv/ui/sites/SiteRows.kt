@@ -199,7 +199,7 @@ object SiteFeed {
         /** Reads the pages of results that are not proven, or lack their length / quality; the first ones shown first. */
         suspend fun verify() {
             val todo = synchronized(acc) { acc.values.filter { h -> SiteFacts.get(h.page) == null && (!h.sure || h.q == 0 || h.durSec == 0) } }
-                .sortedWith(compareBy<SiteHit> { it.sure }.thenByDescending { it.durSec >= HitRules.FULL_SEC }).take(if (wide) CHECKS_WIDE else CHECKS_HOME)
+                .sortedWith(compareBy<SiteHit> { it.sure }.thenByDescending { it.durSec >= HitRules.FULL_SEC }).take(if (deep) CHECKS_WIDE * 2 else if (wide) CHECKS_WIDE else CHECKS_HOME)
             val next = java.util.concurrent.atomic.AtomicInteger()
             coroutineScope {
                 repeat(2) {
@@ -351,7 +351,10 @@ object SiteFeed {
 
     /** [h] with what its page said (when it was read) and the library work it is; null = not hers after all, or gone. */
     private fun known(h: SiteHit, her: HitRules.Her, works: HitRules.Works): SiteHit? {
-        var x = h
+        // a cached «yes» is asked again: the rules and her names may have changed since
+        val claim = if (h.sure) HitRules.claim(her, h) else HitRules.Claim.CHECK
+        if (claim == HitRules.Claim.NO) return null
+        var x = if (claim == HitRules.Claim.YES) h else h.copy(sure = false)
         SiteFacts.get(h.page)?.let { f ->
             if (f.d < 0) return null
             x = x.copy(q = maxOf(x.q, f.h), durSec = if (f.d > 0) f.d else x.durSec, names = (x.names + f.cast).distinct())
@@ -368,9 +371,9 @@ object SiteFeed {
 
     private fun toHit(c: CHit): SiteHit? {
         // the disk cache outlives rule updates: the house rule is checked again on the way out
-        if (Match.isExcluded(c.t)) return null
+        if (Match.isExcluded(c.t) || HitRules.offTopic(c.t)) return null
         val def = Sites.all.firstOrNull { it.id == c.s } ?: return null
-        return SiteHit(def, c.t, c.p, c.th, c.d, c.n, c.sc, q = c.q, sure = c.ck == 0, weak = c.w)
+        return SiteHit(def, Sites.unescape(c.t), c.p, c.th, c.d, c.n, c.sc, q = c.q, sure = c.ck == 0, weak = c.w)
     }
 
     // ── memory + disk ──────────────────────────────────────────────────────────────────────────────

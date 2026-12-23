@@ -24,6 +24,17 @@ class HitRulesTest {
         assertEquals(Claim.NO, HitRules.claim(her, hit("Alina Vale lookalike gets a massage")))
     }
 
+    @Test fun gamingVideosAndOneWordNames() {
+        assertEquals(Claim.NO, HitRules.claim(her, hit("Halloween Minecraft let's play three with Alina Vale")))
+        assertFalse(HitRules.offTopic("Let's play doctor with Alina Vale"))
+        val one = HitRules.Her(listOf("Alinka"))
+        assertEquals(Claim.CHECK, HitRules.claim(one, hit("Alinka at the beach")))
+        assertEquals(Claim.YES, HitRules.claim(one, hit("At the beach", names = listOf("Alinka"))))
+        assertEquals("let's play", Sites.unescape("let&amp;rsquo;s play"))
+        assertEquals("Alina Vale - Golden Hour", HitRules.display("[4K] Alina Vale - Golden Hour (1080p) #hot - Pornhub"))
+        assertEquals("[4K] A", HitRules.display("[4K] A"))
+    }
+
     @Test fun theVideoPageDecides() {
         val h = hit("Amber Rose at home")
         assertEquals(Claim.YES, HitRules.settle(her, h, SiteFact(cast = listOf("Alina Vale", "John D"))))

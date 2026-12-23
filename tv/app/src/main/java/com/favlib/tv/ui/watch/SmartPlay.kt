@@ -44,6 +44,7 @@ import com.favlib.tv.sites.SiteQuery
 import com.favlib.tv.sites.Sites
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.freshPress
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.watch.Addons
@@ -256,7 +257,7 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
     }
     Dialog(onDismissRequest = { close() }) {
         Column(
-            Modifier.width(520.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
+            Modifier.freshPress().width(520.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

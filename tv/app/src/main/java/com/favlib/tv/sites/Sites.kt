@@ -1037,9 +1037,14 @@ object Sites {
             .replace('-', ' ').replace('_', ' ').replace('+', ' ').trim()
             .replaceFirstChar { it.uppercase() }
 
+    private val ENTITIES = mapOf("rsquo" to "'", "lsquo" to "'", "sbquo" to "'", "prime" to "'", "ldquo" to "\"", "rdquo" to "\"", "bdquo" to "\"", "ndash" to "-", "mdash" to "-",
+        "hellip" to "…", "eacute" to "é", "egrave" to "è", "aacute" to "á", "iacute" to "í", "oacute" to "ó", "uacute" to "ú", "ntilde" to "ñ", "ccedil" to "ç",
+        "auml" to "ä", "ouml" to "ö", "uuml" to "ü", "szlig" to "ß", "bull" to "•", "middot" to "·", "trade" to "", "reg" to "", "copy" to "", "hearts" to "♥", "ampersand" to "&")
+    private val RE_NAMED = Regex("&(?!lt;|gt;|nbsp;)([A-Za-z]{3,10});")
+
     internal fun unescape(s: String): String {
         var t = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&#039;", "'")
-            .replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
+            .replace("&apos;", "'").replace(RE_NAMED) { ENTITIES[it.groupValues[1].lowercase()] ?: " " }.replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
         t = Regex("&#(\\d{2,6});").replace(t) { m -> m.groupValues[1].toIntOrNull()?.let { runCatching { String(Character.toChars(it)) }.getOrNull() } ?: "" }
         t = Regex("&#x([0-9a-fA-F]{2,6});").replace(t) { m -> m.groupValues[1].toIntOrNull(16)?.let { runCatching { String(Character.toChars(it)) }.getOrNull() } ?: "" }
         return t.replace(Regex("\\s+"), " ").trim()

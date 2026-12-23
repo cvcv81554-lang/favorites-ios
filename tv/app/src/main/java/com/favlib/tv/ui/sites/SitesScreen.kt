@@ -68,6 +68,7 @@ import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.ScreenTitle
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.freshPress
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import kotlinx.coroutines.flow.map
@@ -226,15 +227,15 @@ internal fun SourcePicker(h: SiteHit, dismiss: () -> Unit, choose: (SiteHit) -> 
     val first = remember { FocusRequester() }
     val options = (listOf(h) + h.others).filter { it.site.id in Sites.enabled.value }
     androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
-        Column(Modifier.width(440.dp).background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp),
+        Column(Modifier.freshPress().width(440.dp).background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("اختر موقع التشغيل", color = Fav.text, style = MaterialTheme.typography.titleLarge)
             Text(h.title, maxLines = 2, color = Fav.muted)
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(6.dp)) {
                 items(options, key = { it.page }) { option ->
-                    val px = com.favlib.tv.sites.SourceChoice.pixels(option.title)
-                    val label = option.site.name + (if (px > 0) " · ${px}p" else "") + (if (option == h) " · المقترح" else "")
+                    val px = com.favlib.tv.sites.SourceChoice.quality(option)
+                    val label = option.site.name + (if (px > 0) " · ${px}p" else "") + (if (option.durSec > 0) " · " + Fmt.duration(option.durSec) else "") + (if (option == h) " · المقترح" else "")
                     FavButton(label, { choose(option) }, if (option == h) Modifier.focusRequester(first) else Modifier, dense = true)
                 }
             }

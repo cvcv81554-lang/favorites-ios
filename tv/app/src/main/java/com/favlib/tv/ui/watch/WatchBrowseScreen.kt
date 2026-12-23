@@ -324,9 +324,15 @@ fun WatchBrowseScreen(nav: AppNav) {
     // focus: back on the card you left, else the current tab
     val mem = rememberFocusMemory()
     // «من المواقع»: what each choice would show, so an empty one can point to the others
-    val kinds = remember(rawShown, tab, siteHd, marks) {
+    var oneSite by rememberSaveable { mutableStateOf("") }
+    var pickSite by remember { mutableStateOf(false) }
+    if (pickSite) SitePick(rawShown, oneSite, { oneSite = it; pickSite = false }) { pickSite = false }
+    val kinds = remember(rawShown, tab, siteHd, marks, oneSite) {
         if (tab != BrowseTab.Sites) emptyMap() else {
-            val good = rawShown.filter { !siteHd || it.quality == 0 || it.quality >= 720 }
+            val good = rawShown.filter { e ->
+                (oneSite.isEmpty() || e.siteName == oneSite || e.siteHit?.others?.any { it.site.name == oneSite } == true) &&
+                    (!siteHd || e.quality == 0 || e.quality >= 720)
+            }
             mapOf("full" to good.filter { it.sure && it.full }, "clips" to good.filter { it.sure && !it.full && it.durSec > 0 },
                 "all" to good.filter { it.sure }, "maybe" to good.filter { !it.sure }, "saved" to emptyList())
         }
@@ -427,23 +433,6 @@ fun WatchBrowseScreen(nav: AppNav) {
             val chips = rememberSaveable(tab, saver = LazyListState.Saver) { LazyListState() }   // each tab starts at its first chip
             Box(Modifier.weight(1f)) {
                 LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (tab == BrowseTab.Sites) {
-                        item(key = "manage") {
-                            FavButton("إدارة المواقع (${enabled.size})", { manager = true }, Modifier.focusKey(mem, "manageSites"), icon = Icons.Filled.Language, dense = true)
-                        }
-                        for ((id, label) in SITE_KINDS) item(key = "kind:$id") {
-                            val n = if (id == "saved") savedHits.size else kinds[id]?.size ?: 0
-                            FavChip(if (n > 0) "$label ($n)" else label, siteKind == id, { WatchLocalPrefs.setSiteKind(id) }, Modifier.focusKey(mem, "kind:$id"), dense = true)
-                        }
-                        item(key = "siteHd") { FavChip("جودة عالية", siteHd, { WatchLocalPrefs.setSiteHd(!siteHd) }, Modifier.focusKey(mem, "siteHd"), dense = true) }
-                        if (marks.hidden.isNotEmpty() || marks.notHer.isNotEmpty()) item(key = "unhide") {
-                            FavChip("رجّع المخفي (${marks.hidden.size + marks.notHer.size})", false, { com.favlib.tv.sites.SiteMarks.showHidden(); BrowseFetch.again() }, dense = true)
-                        }
-                        item(key = "creator") { FavChip("منصات ممثلاتي", false, { creators = true }, dense = true) }
-                        item(key = "fullOnly") {
-                            FavChip("١٠ دقايق وفوق", full, { SourceChoice.save(sourceOrder, !full) }, dense = true)
-                        }
-                    }
                     if (tab.hasPicker) savedViews(views, activeView, mem, ::applyView)
                     tabPicker(tab, f, picker, mem, ::setFilter)
                     items(quick, key = { "q:" + it.id }) { q ->
@@ -458,6 +447,26 @@ fun WatchBrowseScreen(nav: AppNav) {
                 else -> "${shown.size}${if (shown.size >= capN) "+" else ""} عمل"
             } + if (loading && hasAddons) (if (shown.isEmpty()) "أحدّث…" else " · أحدّث…") else ""
             if (count.isNotEmpty()) Text(count, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
+        }
+        // 3 («من المواقع» only): what to show of the results, by itself so the performers above stay one press away
+        if (tab == BrowseTab.Sites) LazyRow(
+            Modifier.fillMaxWidth().padding(top = Space.s), contentPadding = PaddingValues(start = Space.rail, end = Space.free),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for ((id, label) in SITE_KINDS) item(key = "kind:$id") {
+                val n = if (id == "saved") savedHits.size else kinds[id]?.size ?: 0
+                FavChip(if (n > 0) "$label ($n)" else label, siteKind == id, { WatchLocalPrefs.setSiteKind(id) }, Modifier.focusKey(mem, "kind:$id"), dense = true)
+            }
+            item(key = "siteHd") { FavChip("جودة عالية", siteHd, { WatchLocalPrefs.setSiteHd(!siteHd) }, Modifier.focusKey(mem, "siteHd"), dense = true) }
+            item(key = "oneSite") { FavChip(if (oneSite.isEmpty()) "كل المواقع" else oneSite, oneSite.isNotEmpty(), { pickSite = true }, Modifier.focusKey(mem, "oneSite"), dense = true) }
+            item(key = "manage") {
+                FavButton("إدارة المواقع (${enabled.size})", { manager = true }, Modifier.focusKey(mem, "manageSites"), icon = Icons.Filled.Language, dense = true)
+            }
+            item(key = "creator") { FavChip("منصات ممثلاتي", false, { creators = true }, dense = true) }
+            item(key = "fullOnly") { FavChip("١٠ دقايق وفوق", full, { SourceChoice.save(sourceOrder, !full) }, dense = true) }
+            if (marks.hidden.isNotEmpty() || marks.notHer.isNotEmpty()) item(key = "unhide") {
+                FavChip("رجّع المخفي (${marks.hidden.size + marks.notHer.size})", false, { com.favlib.tv.sites.SiteMarks.showHidden(); BrowseFetch.again() }, dense = true)
+            }
         }
         // until he closes it: how to add add-ons (Settings says it too)
         val noticeHidden by WatchLocalPrefs.noticeHidden.collectAsState()
@@ -544,6 +553,25 @@ fun WatchBrowseScreen(nav: AppNav) {
             },
             onDismiss = { saving = false },
         )
+    }
+}
+
+/** One site only: each with how many results it gave. */
+@Composable
+private fun SitePick(all: List<BrowseEntry>, now: String, pick: (String) -> Unit, close: () -> Unit) {
+    val counts = remember(all) {
+        all.flatMap { e -> (listOf(e.siteName) + e.siteHit?.others?.map { it.site.name }.orEmpty()).distinct() }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }
+    }
+    val first = remember { FocusRequester() }
+    Dialog(onDismissRequest = close) {
+        Column(Modifier.width(420.dp).background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("نتايج من موقع واحد", style = FavType.section, color = Fav.text)
+            LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "all") { FavChip("كل المواقع", now.isEmpty(), { pick("") }, Modifier.fillMaxWidth().focusRequester(first), dense = true) }
+                items(counts, key = { it.first }) { (n, c) -> FavChip("$n ($c)", n == now, { pick(n) }, Modifier.fillMaxWidth(), dense = true) }
+            }
+        }
+        LaunchedEffect(Unit) { delay(60); first.tryFocus() }
     }
 }
 
@@ -650,7 +678,7 @@ private class BrowseData(
         val whole = HitRules.full(h.durSec, (w?.minutes ?: 0) * 60) && (w != null || !HitRules.mix(h.title))
         val link = w?.takeIf { whole }
         return BrowseEntry(
-            id = "site:" + h.page, title = link?.t ?: h.title, date = link?.date.orEmpty(), durSec = h.durSec,
+            id = "site:" + h.page, title = link?.t ?: HitRules.display(h.title), date = link?.date.orEmpty(), durSec = h.durSec,
             performerIds = (listOf(pid) + (link?.who.orEmpty()) + primaryMatcher.matchSite(h.title, h.names)).distinct(),
             studio = link?.s.orEmpty(), tags = link?.tg.orEmpty(), rating = (link?.r ?: 0).toDouble(),
             seen = h.page in marks.seen || (link != null && (link.seen || link.key in doneKeys)), queued = h.page in savedPages,
