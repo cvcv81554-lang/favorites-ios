@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.imageLoader
 import coil.request.ImageRequest

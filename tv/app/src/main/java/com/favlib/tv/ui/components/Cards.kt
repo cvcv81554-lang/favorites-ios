@@ -87,7 +87,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.sp
 import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.theme.Radius
 import com.favlib.tv.ui.watch.ProgressLine

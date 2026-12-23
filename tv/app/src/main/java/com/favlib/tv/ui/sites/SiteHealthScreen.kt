@@ -17,11 +17,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -41,8 +39,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.sites.HealthRules
 import com.favlib.tv.sites.SiteGrade
@@ -51,10 +47,8 @@ import com.favlib.tv.sites.SiteLog
 import com.favlib.tv.sites.Sites
 import com.favlib.tv.sites.UserSites
 import com.favlib.tv.ui.AppNav
-import com.favlib.tv.ui.components.Badge
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FavButton
-import com.favlib.tv.ui.components.FavCard
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus

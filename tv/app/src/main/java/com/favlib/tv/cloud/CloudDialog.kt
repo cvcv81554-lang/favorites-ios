@@ -6,7 +6,6 @@ import com.favlib.tv.ui.theme.FavType
 import androidx.compose.ui.graphics.asImageBitmap
 import com.favlib.tv.ui.components.FavImage
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.BasicTextField

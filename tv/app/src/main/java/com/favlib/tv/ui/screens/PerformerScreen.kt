@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.minutes
 import com.favlib.tv.ui.components.enterAt
 import com.favlib.tv.ui.components.StagePicture
 import com.favlib.tv.ui.components.StageKind
