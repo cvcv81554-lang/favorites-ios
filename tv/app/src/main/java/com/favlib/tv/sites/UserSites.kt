@@ -100,6 +100,7 @@ object UserSites {
 
     /** Adds every address in [text] and tests it. Returns what to tell the owner. */
     fun add(text: String): String {
+        if (text.trim().none { it.isWhitespace() } && Follows.parse(text) != null) { Follows.add(text); return "هذي قناة، أتابعها لك الحين" }
         val hosts = SiteFinder.hosts(text)
         if (hosts.isEmpty()) return "ما لقيت رابط صحيح. اكتبه مثل: example.com"
         var fresh = 0

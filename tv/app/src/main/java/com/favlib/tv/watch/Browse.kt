@@ -127,6 +127,8 @@ data class BrowseEntry(
     val full: Boolean = true,
     /** Site video: what it is about ([com.favlib.tv.sites.SiteTags] ids). */
     val siteTags: List<String> = emptyList(),
+    /** What happened to a kept site video («انحذف من الموقع»، «لقيت له نسخة ثانية»), always on the card. */
+    val note: String = "",
     /** «ليش طلع لي هذا؟» («لك» only): on the shelf cards and at the top of the card menu. */
     val why: String = "",
 )
@@ -195,6 +197,12 @@ object Browse {
     fun siteLabel(site: String, names: List<String>): String {
         val who = names.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(", ")
         return listOf(site.trim().ifEmpty { "موقع" }, who).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
+    /** The tags chip: «شقراء · تدليك · بدون جماعي», cut after three. */
+    fun tagLine(f: BrowseFilter): String {
+        val l = f.siteTags.map { com.favlib.tv.sites.SiteTags.title(it) } + f.noTags.map { "بدون " + com.favlib.tv.sites.SiteTags.title(it) }
+        return l.take(3).joinToString(" · ") + if (l.size > 3) " +${l.size - 3}" else ""
     }
 
     fun qualityLabel(q: Int): String = when {

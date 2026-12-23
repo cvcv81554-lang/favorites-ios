@@ -181,6 +181,9 @@ class FavNav(private val nc: NavHostController) : AppNav {
     override fun sites(q: com.favlib.tv.sites.SiteQuery) =
         nc.navigate("sites/${Uri.encode(navJson.encodeToString(com.favlib.tv.sites.SiteQuery.serializer(), q))}")
     override fun vpn() = nc.navigate("vpn")
+    override fun similar(key: String) = nc.navigate("similar/${enc(key)}")
+    override fun glimpses() = nc.navigate("glimpses") { launchSingleTop = true }
+    override fun follows() = nc.navigate("follows") { launchSingleTop = true }
     /** «الأداء والأعطال» (from Settings). */
     fun diagnostics() = nc.navigate("diag")
     /** «صحة المواقع». */
@@ -430,6 +433,11 @@ private fun MainShell() {
             }
             composable("vpn") { com.favlib.tv.ui.vpn.VpnScreen(nav) }
             composable("siteHealth") { com.favlib.tv.ui.sites.SiteHealthScreen(nav) }
+            composable("similar/{key}", arguments = listOf(navArgument("key") { type = NavType.StringType })) { e ->
+                com.favlib.tv.ui.sites.SimilarScreen(nav, e.arguments?.getString("key").orEmpty())
+            }
+            composable("glimpses") { com.favlib.tv.ui.sites.GlimpseScreen(nav) }
+            composable("follows") { com.favlib.tv.ui.sites.FollowsScreen(nav) }
             composable("lists") { com.favlib.tv.ui.screens.ListsScreen(nav) }
             composable("list/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                 com.favlib.tv.ui.screens.ListScreen(e.arguments?.getString("id").orEmpty(), nav)

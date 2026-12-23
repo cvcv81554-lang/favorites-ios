@@ -76,6 +76,13 @@ object SiteNews {
         return s.copy(items = s.items.filter { it.from.isEmpty() || it.from in follows }, at = s.at.filterKeys { !gone(it) }, known = s.known.filterKeys { !gone(it) })
     }
 
+    /** «شف الجديد الحين»: every followed channel, whenever it was looked at. */
+    suspend fun checkAll() {
+        val keys = SiteMarks.state.value.follows.map { "c:" + it.key }
+        save(_state.value.let { it.copy(at = it.at - keys.toSet()) })
+        channels(keys.size)
+    }
+
     /** The followed channels whose turn has come, longest ago first. [max] looks, one at a time. false = none was due. */
     internal suspend fun channels(max: Int = 1): Boolean {
         val follows = SiteMarks.state.value.follows

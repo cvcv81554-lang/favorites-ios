@@ -148,7 +148,7 @@ object Similar {
             for (p in people(s.who).take(2)) launch {
                 add(try { SiteFeed.forPerformer(p.name, limit = 60, aliases = p.aliases, first = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }, SimilarFrom.HERS)
             }
-            launch {
+            if (!com.favlib.tv.data.DemoLaunch.active) launch {
                 val h = s.hit
                 if (h != null) {
                     val p = Sites.openPage(h)

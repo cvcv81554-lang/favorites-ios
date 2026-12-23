@@ -70,6 +70,7 @@ object TvBackup {
     private fun collect(): Map<String, String> = mapOf(
         "userSites" to UserSites.export(), "siteOrder" to SourceChoice.export(), "siteEnabled" to Sites.export(),
         "watchLocal" to WatchLocalPrefs.export(), "siteNews" to SiteNews.export(), "rows" to MyRows.export(),
+        "glimpse" to com.favlib.tv.sites.Glimpse.export(),
     )
 
     /** One after the other: a part that can't be read is left as it is. */
@@ -81,9 +82,10 @@ object TvBackup {
         part("watchLocal", WatchLocalPrefs::import)
         part("siteNews", SiteNews::import)
         part("rows", MyRows::import)
+        part("glimpse", com.favlib.tv.sites.Glimpse::import)
         com.favlib.tv.diag.Perf.apply()
     }
 
-    private fun prints(d: Map<String, String>) = sha(d.filterKeys { it != "siteNews" }.toSortedMap().toString()) to sha(d["siteNews"].orEmpty())
+    private fun prints(d: Map<String, String>) = sha(d.filterKeys { it != "siteNews" && it != "glimpse" }.toSortedMap().toString()) to sha(d["siteNews"].orEmpty() + d["glimpse"].orEmpty())
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 }
