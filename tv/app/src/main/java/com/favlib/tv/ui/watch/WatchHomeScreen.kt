@@ -155,8 +155,7 @@ fun WatchHomeScreen(nav: AppNav) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Fav.bg)
-                .onFocusChanged { screenFocused.set(it.hasFocus) },
+                    .onFocusChanged { screenFocused.set(it.hasFocus) },
         ) {
             if (!light) {
                 HeroDebounce(hero)

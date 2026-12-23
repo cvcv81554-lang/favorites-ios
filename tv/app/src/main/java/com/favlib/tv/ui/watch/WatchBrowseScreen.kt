@@ -410,7 +410,6 @@ fun WatchBrowseScreen(nav: AppNav) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Fav.bg)
             .onPreviewKeyEvent { ev ->
                 val code = ev.nativeKeyEvent.keyCode
                 if (canVoice && ev.type == KeyEventType.KeyDown &&

@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.favlib.tv.diag.DiagMonitor.onActivityCreated(this)
+        com.favlib.tv.ui.theme.FavLook.attach(this)
         com.favlib.tv.diag.Perf.attach(this)
         com.favlib.tv.ui.RemoteHands.attach(this)
         // CI screenshots only: fill an empty TV with a neutral demo library and open a given screen.

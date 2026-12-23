@@ -1,0 +1,132 @@
+package com.favlib.tv.ui.components
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.favlib.tv.data.Graph
+import com.favlib.tv.diag.Perf
+import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavLook
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** How the picture behind a page is shown. */
+enum class StageKind {
+    /** Wide, on the free side and down to the first row: the hero of a page. */
+    HERO,
+    /** A portrait over the whole height of the free side: her page. */
+    PORTRAIT,
+    /** Only its colours, very soft: behind a grid. */
+    MOOD,
+}
+data class StageShot(val ref: String, val kind: StageKind)
+
+/**
+ * The picture behind the page («الستارة»), one for the whole app and drawn by the shell under the rail as well. A page says what it
+ * shows with [StagePicture]; its own background must then stay transparent.
+ */
+object Stage {
+    internal var shot by mutableStateOf<StageShot?>(null)
+    internal var owner: Any? = null
+}
+
+/** This page's picture while it is on screen. A changing [ref] (the focused card) waits a moment, so running along a row costs nothing. */
+@Composable
+fun StagePicture(ref: String, kind: StageKind) {
+    val me = remember { Any() }
+    LaunchedEffect(ref, kind) {
+        if (Stage.owner === me && Stage.shot != null) delay(350)
+        Stage.owner = me
+        Stage.shot = if (ref.isEmpty()) null else StageShot(ref, kind)
+    }
+    DisposableEffect(Unit) { onDispose { if (Stage.owner === me) { Stage.owner = null; Stage.shot = null } } }
+}
+
+/** Drawn once by the shell, behind everything. */
+@Composable
+fun StageHost(modifier: Modifier = Modifier) {
+    val shot = Stage.shot?.takeIf { Perf.backdrops }
+    val context = LocalContext.current
+    LaunchedEffect(shot?.ref, FavLook.chosen) {
+        if (FavLook.chosen.id != "picture") { FavLook.picture(null); return@LaunchedEffect }
+        val ref = shot?.ref ?: return@LaunchedEffect   // the last colour stays between two pages
+        val small = context.imageLoader.execute(
+            ImageRequest.Builder(context).data(Graph.photos.model(ref) ?: return@LaunchedEffect).size(24, 24).allowHardware(false).build())
+        val bmp = ((small as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@LaunchedEffect
+        FavLook.picture(withContext(Dispatchers.Default) { mainColor(bmp) })
+    }
+    Box(modifier.fillMaxSize().background(Fav.bg)) {
+        Crossfade(shot, animationSpec = tween(if (Perf.fades) 450 else 0), label = "stage") { s -> if (s != null) Shot(s) }
+    }
+}
+
+@Composable
+private fun Shot(s: StageShot) {
+    val bg = Fav.bg
+    Box(Modifier.fillMaxSize()) {
+        when (s.kind) {
+            StageKind.HERO -> Box(Modifier.align(Alignment.TopEnd).fillMaxHeight(0.84f).aspectRatio(16f / 10f)) {
+                FavImage(s.ref, 720.dp, 450.dp, Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -0.35f), bg = Color.Transparent)
+                Box(Modifier.fillMaxSize().background(side(bg, 0.12f, 0.8f)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.72f to bg.copy(alpha = 0.62f), 1f to bg)))
+            }
+            StageKind.PORTRAIT -> Box(Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.43f)) {
+                FavImage(s.ref, 412.dp, 540.dp, Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -0.6f), bg = Color.Transparent)
+                Box(Modifier.fillMaxSize().background(side(bg, 0.42f, 1f)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.76f to Color.Transparent, 1f to bg)))
+            }
+            // decoded at a few dozen pixels and stretched: soft like a blur, for nothing
+            StageKind.MOOD -> {
+                FavImage(s.ref, 24.dp, 14.dp, Modifier.fillMaxSize().graphicsLayer { alpha = 0.34f }, bg = Color.Transparent)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bg.copy(alpha = 0.55f), 0.85f to bg)))
+            }
+        }
+    }
+}
+
+/** From clear on the free side to [bg] on the reading side, whichever way the page runs. */
+@Composable
+private fun side(bg: Color, from: Float, to: Float): Brush {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val stops = if (rtl) arrayOf(from to bg.copy(alpha = 0f), to to bg) else arrayOf(1f - to to bg, 1f - from to bg.copy(alpha = 0f))
+    return Brush.horizontalGradient(*stops)
+}
+
+/** The hue most of the picture leans to; grey and near-black points count little. */
+internal fun mainColor(b: android.graphics.Bitmap): Color {
+    val sum = FloatArray(12); val r = FloatArray(12); val g = FloatArray(12); val u = FloatArray(12)
+    val h = FloatArray(3)
+    for (y in 0 until b.height) for (x in 0 until b.width) {
+        val c = b.getPixel(x, y)
+        android.graphics.Color.colorToHSV(c, h)
+        val w = h[1] * h[2] + 0.01f
+        val k = (h[0] / 30f).toInt().coerceIn(0, 11)
+        sum[k] += w; r[k] += w * (c shr 16 and 255); g[k] += w * (c shr 8 and 255); u[k] += w * (c and 255)
+    }
+    val k = sum.indices.maxBy { sum[it] }
+    return Color((r[k] / sum[k]).toInt(), (g[k] / sum[k]).toInt(), (u[k] / sum[k]).toInt())
+}

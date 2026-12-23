@@ -202,7 +202,6 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Fav.bg)
             .onPreviewKeyEvent { lastKey = SystemClock.uptimeMillis(); false },
     ) {
         FavImage(httpsRef(backdrop), 640.dp, 360.dp, Modifier.fillMaxWidth().height(470.dp))

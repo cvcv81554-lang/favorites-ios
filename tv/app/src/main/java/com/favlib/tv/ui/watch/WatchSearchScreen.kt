@@ -256,7 +256,6 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Fav.bg)
             .padding(top = 27.dp)
             .onPreviewKeyEvent { ev ->
                 // the remote's search / voice key starts listening here

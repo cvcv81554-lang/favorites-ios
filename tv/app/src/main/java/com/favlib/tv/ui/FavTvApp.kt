@@ -29,6 +29,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.RecentActors
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Slideshow
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.automirrored.outlined.Article as ArticleOutlined
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.BarChart
@@ -58,6 +67,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -334,18 +344,19 @@ private fun Gate() {
     }
 }
 
-private data class RailItem(val route: String, val label: String, val icon: ImageVector)
+/** [icon] in outline, [on] filled for the page he is on. */
+private data class RailItem(val route: String, val label: String, val icon: ImageVector, val on: ImageVector)
 
 private val railItems = listOf(
-    RailItem(Routes.HOME, "الرئيسية", Icons.Filled.Home),
-    RailItem(Routes.LIBRARY, "المكتبة", Icons.Filled.RecentActors),
-    RailItem(Routes.WORKS, "الأعمال", Icons.Filled.VideoLibrary),
-    RailItem(Routes.DISCOVER, "اكتشف", Icons.Filled.Explore),
-    RailItem(Routes.WATCH, "المشاهدة", Icons.Filled.PlayCircle),
-    RailItem(Routes.CLIPS, "المقاطع", Icons.Filled.Slideshow),
-    RailItem(Routes.NEWS, "الأخبار", Icons.AutoMirrored.Filled.Article),
-    RailItem(Routes.STATS, "الإحصائيات", Icons.Filled.BarChart),
-    RailItem(Routes.SETTINGS, "الإعدادات", Icons.Filled.Settings),
+    RailItem(Routes.HOME, "الرئيسية", Icons.Outlined.Home, Icons.Filled.Home),
+    RailItem(Routes.LIBRARY, "المكتبة", Icons.Outlined.RecentActors, Icons.Filled.RecentActors),
+    RailItem(Routes.WORKS, "الأعمال", Icons.Outlined.VideoLibrary, Icons.Filled.VideoLibrary),
+    RailItem(Routes.DISCOVER, "اكتشف", Icons.Outlined.Explore, Icons.Filled.Explore),
+    RailItem(Routes.WATCH, "المشاهدة", Icons.Outlined.PlayCircle, Icons.Filled.PlayCircle),
+    RailItem(Routes.CLIPS, "المقاطع", Icons.Outlined.Slideshow, Icons.Filled.Slideshow),
+    RailItem(Routes.NEWS, "الأخبار", Icons.AutoMirrored.Outlined.ArticleOutlined, Icons.AutoMirrored.Filled.Article),
+    RailItem(Routes.STATS, "الإحصائيات", Icons.Outlined.BarChart, Icons.Filled.BarChart),
+    RailItem(Routes.SETTINGS, "الإعدادات", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
 private val fast = tween<Float>(150)
@@ -385,6 +396,7 @@ private fun MainShell() {
     }
 
     Box(Modifier.fillMaxSize().onFocusChanged { anyFocus = it.hasFocus }) {
+        com.favlib.tv.ui.components.StageHost()
         NavHost(
             navController = nc,
             startDestination = Routes.HOME,
@@ -579,7 +591,7 @@ private fun SideRail(
         modifier
             .fillMaxHeight()
             .width(width)
-            .background(if (expanded) Fav.surface else Fav.bg)
+            .background(if (expanded) Brush.horizontalGradient(railShade(Fav.bg)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
             .onFocusChanged { onFocusChange(it.hasFocus) }
             // Entering the rail always lands on the current section.
             .focusProperties { enter = { focusRequester } }
@@ -615,24 +627,31 @@ private fun RailButton(
     Surface(
         onClick = { onSelect(item.route) },
         modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().requiredHeight(44.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        // Current section: wine fill + gold icon, readable at a glance; focus is solid gold.
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        // The page he is on: the filled icon in the accent with a bar at the edge; the focus is light.
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Fav.wine else Color.Transparent,
+            containerColor = Color.Transparent,
             contentColor = if (selected) Fav.gold else Fav.muted,
-            focusedContainerColor = Fav.gold,
-            focusedContentColor = Color.Black,
-            pressedContainerColor = Fav.gold,
-            pressedContentColor = Color.Black,
+            focusedContainerColor = Fav.focus,
+            focusedContentColor = Fav.onFocus,
+            pressedContainerColor = Fav.focus,
+            pressedContentColor = Fav.onFocus,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(item.icon, contentDescription = item.label, modifier = Modifier.size(24.dp))
+            Icon(if (selected) item.on else item.icon, contentDescription = item.label, modifier = Modifier.size(24.dp))
             if (expanded) {
                 Spacer(Modifier.width(14.dp))
                 Text(item.label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
             }
         }
     }
+}
+
+/** Solid on the side of the labels, clear towards the page. */
+@Composable
+private fun railShade(bg: Color): List<Color> {
+    val l = listOf(bg.copy(alpha = 0f), bg.copy(alpha = 0.94f), bg)
+    return if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) l else l.reversed()
 }

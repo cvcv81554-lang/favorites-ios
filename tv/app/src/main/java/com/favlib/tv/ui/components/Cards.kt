@@ -37,6 +37,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -80,7 +82,6 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -94,7 +95,9 @@ import com.favlib.tv.ui.watch.Spinner
 object Dims {
     val padH = 48.dp
     val padTop = 27.dp
-    val gap = 16.dp
+    /** Between two picture cards: their focus ring needs [ring] on each side, so what is seen is 16. */
+    val gap = 6.dp
+    val ring = 5.dp
     /** Collapsed side rail: 34 start inset + 14 button padding puts its icons 48 dp from the edge. */
     val railW = 94.dp
     val perfW = 124.dp
@@ -105,7 +108,7 @@ object Dims {
 
 val CardShape = Radius.card
 
-/** The one focus look of everything card-shaped: a gold outline, a lighter surface and a slight lift. */
+/** A panel that can be pressed (statistics, a site, a list): a filled surface, a light outline with the focus. Pictures use [PictureCard]. */
 @Composable
 fun FavCard(
     onClick: () -> Unit,
@@ -133,12 +136,62 @@ fun FavCard(
         scale = CardDefaults.scale(focusedScale = if (com.favlib.tv.diag.Perf.lift) scale else 1f),
         border = CardDefaults.border(
             border = if (selected) Border(BorderStroke(2.dp, Fav.text.copy(alpha = 0.7f)), shape = CardShape) else Border.None,
-            focusedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = CardShape),
-            pressedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = CardShape),
+            focusedBorder = Border(BorderStroke(2.5.dp, Fav.focus), shape = CardShape),
+            pressedBorder = Border(BorderStroke(2.5.dp, Fav.focus), shape = CardShape),
         ),
         content = content,
     )
 }
+
+/**
+ * A picture with its text under it on the page itself, no box around them. With the focus: a light ring around the picture and a
+ * slight lift. [text] is not clipped to the picture's width by a frame, so titles start where the picture starts.
+ */
+@Composable
+fun PictureCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
+    /** Size of the picture inside the card. */
+    frame: Modifier = Modifier.fillMaxWidth(),
+    picture: @Composable BoxScope.() -> Unit,
+    text: @Composable ColumnScope.(focused: Boolean) -> Unit = {},
+) {
+    val touch = remember { MutableInteractionSource() }
+    val focused by touch.collectIsFocusedAsState()
+    Card(
+        onClick = onClick, onLongClick = onLongClick, modifier = modifier, interactionSource = touch,
+        shape = CardDefaults.shape(androidx.compose.ui.graphics.RectangleShape),
+        colors = CardDefaults.colors(
+            containerColor = Color.Transparent, contentColor = Fav.text, focusedContainerColor = Color.Transparent, focusedContentColor = Fav.text,
+            pressedContainerColor = Color.Transparent, pressedContentColor = Fav.text,
+        ),
+        scale = CardDefaults.scale(focusedScale = if (com.favlib.tv.diag.Perf.lift) 1.05f else 1f),
+        border = CardDefaults.border(border = Border.None, focusedBorder = Border.None, pressedBorder = Border.None),
+    ) {
+        Column(Modifier.padding(Dims.ring)) {
+            Box(frame.ring(focused, selected)) { Box(Modifier.matchParentSize().clip(CardShape)) { picture() } }
+            text(focused)
+        }
+    }
+}
+
+/** The ring sits outside the picture, in the room [PictureCard] keeps for it. */
+private fun Modifier.ring(focused: Boolean, selected: Boolean) = if (!focused && !selected) this else drawBehind {
+    val out = 3.2.dp.toPx(); val w = (if (focused) 2.6.dp else 1.6.dp).toPx()
+    drawRoundRect(
+        if (focused) Fav.focus else Fav.gold, topLeft = androidx.compose.ui.geometry.Offset(-out, -out),
+        size = androidx.compose.ui.geometry.Size(size.width + 2 * out, size.height + 2 * out),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx() + out), style = androidx.compose.ui.graphics.drawscope.Stroke(w),
+    )
+}
+
+/** Text straight on a picture: a soft shadow instead of a box. */
+private val onPicture = androidx.compose.ui.graphics.Shadow(Color(0xE6000000), blurRadius = 8f)
+@Composable
+fun PictureText(text: String, modifier: Modifier = Modifier, color: Color = Fav.text) =
+    Text(text, style = FavType.badge.copy(shadow = onPicture, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = color, maxLines = 1, modifier = modifier)
 
 /**
  * The one label chip: over an image (dark, default) or on the page ([bg] = surface2). At most two per image, in fixed
@@ -173,12 +226,12 @@ private fun hasArabic(s: String) = s.any { (it in '\u0600'..'\u06FF' || it in '\
 private fun metaLine(parts: List<String>): Pair<String, Boolean> {
     val p = parts.map { it.trim() }.filter { it.isNotEmpty() }
     val rtl = p.any { hasArabic(it) }
-    return (if (rtl) p.joinToString(" · ") { if (hasArabic(it)) it else Fmt.iso(it) } else p.joinToString(" · ")) to rtl
+    return (if (rtl) p.joinToString("   ") { if (hasArabic(it)) it else Fmt.iso(it) } else p.joinToString("   ")) to rtl
 }
 
 /**
  * A card's text: a title of up to two lines, one meta line and an optional gold line ([extra]; "" keeps its place
- * empty, null = none). The height is the same for short and long titles, so a grid row lines up. A Latin-only line is
+ * empty, null = none). A Latin-only line is
  * laid out left-to-right but aligned right with the Arabic UI (the ellipsis then falls at its end).
  */
 @Composable
@@ -186,10 +239,7 @@ fun CardText(title: String, meta: List<String>, modifier: Modifier = Modifier, e
     val right = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
     val t = title.ifBlank { "بدون عنوان" }
     val line = remember(meta) { metaLine(meta) }
-    val textH = with(LocalDensity.current) {
-        (FavType.cardTitle.lineHeight.value * 2 + FavType.meta.lineHeight.value * (if (extra != null) 2 else 1)).sp.toDp()
-    }
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = textH)) {
+    Column(modifier.fillMaxWidth().padding(top = 9.dp)) {
         Text(
             t, style = FavType.cardTitle.copy(textDirection = if (hasArabic(t)) TextDirection.Rtl else TextDirection.Ltr),
             textAlign = right, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
@@ -227,11 +277,14 @@ fun MediaCard(
     busy: String? = null,
     badges: @Composable BoxScope.() -> Unit = {},
 ) {
-    FavCard(onClick, if (width != null) modifier.width(width) else modifier, onLongClick) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+    PictureCard(
+        onClick, if (width != null) modifier.width(width + Dims.ring * 2) else modifier, onLongClick,
+        frame = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        picture = {
             FavImage(image, decode, decode * 9 / 16, Modifier.fillMaxSize(), alignment = alignment)
             if (busy == null) {
-                if (seen) Box(Modifier.fillMaxSize().background(Color(0x59000000)))
+                if (seen) Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+                Box(Modifier.fillMaxWidth().fillMaxHeight(0.45f).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
                 badges()
                 if (progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
             } else Column(
@@ -241,15 +294,15 @@ fun MediaCard(
                 Spinner(32.dp)
                 Text(busy, style = MaterialTheme.typography.bodySmall, color = Fav.text)
             }
-        }
-        CardText(title, meta, extra = extra)
-    }
+        },
+        text = { CardText(title, meta, extra = extra) },
+    )
 }
 
 /** Status badge of a [MediaCard] (top-right): «شفته» leads, then what else is true («شفته · MEGA»). */
 @Composable
 fun BoxScope.StatusBadge(seen: Boolean, text: String, icon: ImageVector? = null, tint: Color = Fav.text) {
-    val label = if (!seen) text else if (text.isEmpty()) "شفته" else "شفته · $text"
+    val label = if (!seen) text else if (text.isEmpty()) "شفته" else "شفته  $text"
     if (label.isNotEmpty()) Badge(
         label, Modifier.align(Alignment.TopStart).padding(8.dp),
         icon = if (seen) Icons.Filled.CheckCircle else icon, iconTint = if (seen) Fav.ok else tint,
@@ -260,7 +313,7 @@ fun BoxScope.StatusBadge(seen: Boolean, text: String, icon: ImageVector? = null,
 /** Bottom-left of a [MediaCard]: how long it is, or how much is left. */
 @Composable
 fun BoxScope.TimeBadge(text: String, progress: Boolean = false) {
-    if (text.isNotEmpty()) Badge(text, Modifier.align(Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp, bottom = if (progress) 10.dp else 8.dp))
+    if (text.isNotEmpty()) PictureText(text, Modifier.align(Alignment.BottomEnd).padding(start = 9.dp, end = 9.dp, bottom = if (progress) 10.dp else 7.dp))
 }
 
 /** The one performer card: photo 2:3, name, stars (or a custom subtitle). */
@@ -277,30 +330,34 @@ fun PerformerCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     val h = width * 1.5f
-    FavCard(onClick, if (fill) modifier.fillMaxWidth() else modifier.width(width), onLongClick) {
-        Box {
+    PictureCard(
+        onClick, if (fill) modifier.fillMaxWidth() else modifier.width(width + Dims.ring * 2), onLongClick,
+        frame = if (fill) Modifier.fillMaxWidth().aspectRatio(2f / 3f) else Modifier.size(width, h),
+        picture = {
             val cloud = com.favlib.tv.cloud.Cloud.state.collectAsState()
             // derived: a cloud scan publishes often, a card recomposes only when its own photos change
             val extra by remember(p.id) { derivedStateOf { cloud.value.let { if (p.id == it.person) it.photos.take(5) else emptyList() } } }
-            val frame = if (fill) Modifier.fillMaxWidth().aspectRatio(2f / 3f) else Modifier.size(width, h)
+            val frame = Modifier.fillMaxSize()
             if (rotate) RotatingPortrait(listOf(p.cover) + extra + p.photos, width, h, initials(p.name), frame)   // cover first, always
             else FavImage(p.cover, width, h, frame, placeholder = initials(p.name))
             if (p.fav) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(8.dp).background(Fav.badgeBg, CircleShape).padding(4.dp),
-                ) { Icon(Icons.Filled.Favorite, contentDescription = "مفضلة", tint = Fav.rose, modifier = Modifier.size(16.dp)) }
+                    Modifier.align(Alignment.TopEnd).padding(7.dp).background(Color(0x66000000), CircleShape).padding(4.dp),
+                ) { Icon(Icons.Filled.Favorite, contentDescription = "مفضلة", tint = Fav.rose, modifier = Modifier.size(15.dp)) }
             }
-        }
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        },
+        text = {
+          Column(Modifier.padding(top = 9.dp)) {
             Text(p.name, style = FavType.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.height(26.dp), contentAlignment = Alignment.CenterStart) {
                 when {
                     subtitle != null -> Text(subtitle, style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    p.rating > 0 -> Stars(p.rating, 16.dp)
+                    p.rating > 0 -> Stars(p.rating, 14.dp)
                 }
             }
-        }
-    }
+          }
+        },
+    )
 }
 
 /**
@@ -330,7 +387,7 @@ fun WorkCard(
         w.q -> "للمشاهدة"
         else -> ""
     }
-    val status = if (!cloud) state else if (state.isEmpty()) "MEGA" else "$state · MEGA"
+    val status = if (!cloud) state else if (state.isEmpty()) "MEGA" else "$state  MEGA"
     val length = Fmt.duration(w.minutes * 60)
     val rated = w.r > 0
     val full = rated && (w.seen || status.isNotEmpty())   // two badges already
@@ -339,7 +396,7 @@ fun WorkCard(
         extra = cast, seen = w.seen, busy = busy, onLongClick = onLongClick,
     ) {
         StatusBadge(w.seen, status, if (upcoming) Icons.Filled.Event else if (w.q) Icons.Filled.Bookmark else Icons.Filled.Cloud)
-        if (rated) Badge("★ " + Fmt.one(w.r.toDouble()), Modifier.align(Alignment.BottomStart).padding(8.dp), fg = Fav.gold)
+        if (rated) PictureText("★ " + Fmt.one(w.r.toDouble()), Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 7.dp), color = Fav.gold)
         if (!full) TimeBadge(length)
     }
 }
@@ -381,7 +438,7 @@ fun Stars(value: Double, size: Dp = 16.dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** Focusable filter / tab chip. Selected = wine with gold text, focused = solid gold. */
+/** A tab or a filter: words on the page. The chosen one is bright over a gold line; the one with the focus is a light pill. */
 @Composable
 fun FavChip(
     text: String,
@@ -400,31 +457,37 @@ fun FavChip(
         modifier = if (onFocused != null) modifier.onFocusChanged { if (it.isFocused) onFocused() } else modifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Fav.wine else Fav.surface,
-            contentColor = if (selected) Fav.gold else Fav.muted,
-            focusedContainerColor = Fav.gold,
-            focusedContentColor = Color.Black,
-            pressedContainerColor = Fav.gold,
-            pressedContentColor = Color.Black,
+            containerColor = Color.Transparent, contentColor = if (selected) Fav.text else Fav.muted,
+            focusedContainerColor = Fav.focus, focusedContentColor = Fav.onFocus,
+            pressedContainerColor = Fav.focus, pressedContentColor = Fav.onFocus,
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
-        Row(Modifier.padding(horizontal = if (dense) 14.dp else 18.dp, vertical = if (dense) 5.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val line = Fav.gold
+        val lit = LocalContentColor.current == Fav.onFocus
+        Row(
+            Modifier.padding(horizontal = if (dense) 11.dp else 13.dp, vertical = if (dense) 5.dp else 7.dp).then(
+                if (!selected || lit) Modifier else Modifier.drawBehind {
+                    val h = 2.5.dp.toPx()
+                    drawRoundRect(line, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height + 1.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, h),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+                }),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else null), maxLines = 1)
             if (!secondary.isNullOrEmpty()) {
                 Spacer(Modifier.width(6.dp))
-                Text(secondary, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                    color = LocalContentColor.current.copy(alpha = 0.6f))
+                Text(secondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, color = LocalContentColor.current.copy(alpha = 0.6f))
             }
         }
     }
 }
 
-/** Action button. Primary (one per screen) = gold outline and text on the plain button; every focused button turns solid gold. */
+/** Action button. Primary (one per screen) has the accent on it; the one with the focus is light. */
 @Composable
 fun FavButton(
     text: String,
@@ -445,27 +508,27 @@ fun FavButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        shape = ButtonDefaults.shape(RoundedCornerShape(12.dp)),
+        shape = ButtonDefaults.shape(RoundedCornerShape(50)),
         colors = ButtonDefaults.colors(
-            containerColor = Fav.surface2,
+            containerColor = Fav.glass,
             contentColor = if (primary) Fav.gold else Fav.text,
-            focusedContainerColor = Fav.gold,
-            focusedContentColor = Color.Black,
-            pressedContainerColor = Fav.gold,
-            pressedContentColor = Color.Black,
-            disabledContainerColor = Fav.surface,
+            focusedContainerColor = Fav.focus,
+            focusedContentColor = Fav.onFocus,
+            pressedContainerColor = Fav.focus,
+            pressedContentColor = Fav.onFocus,
+            disabledContainerColor = Color.Transparent,
             disabledContentColor = Fav.muted,
         ),
         scale = ButtonDefaults.scale(focusedScale = 1.04f),
         border = ButtonDefaults.border(
-            border = if (primary && enabled) Border(BorderStroke(2.dp, Fav.gold), shape = CardShape) else Border.None,
+            border = Border.None,
             focusedBorder = Border.None, pressedBorder = Border.None, disabledBorder = Border.None, focusedDisabledBorder = Border.None,
         ),
         contentPadding = when {
             dense && text.isEmpty() -> PaddingValues(horizontal = 10.dp, vertical = 6.dp)
             dense -> PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             text.isEmpty() -> PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-            else -> PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+            else -> PaddingValues(horizontal = 22.dp, vertical = 10.dp)
         },
         interactionSource = interaction,
     ) {
@@ -562,12 +625,12 @@ fun <T> Shelf(
         SectionHeader(title, subtitle = subtitle)
         Spacer(Modifier.height(6.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = Dims.padH - Dims.ring, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(Dims.gap),
         ) {
             items(items, key = { key(it) }) { content(it) }
             if (onAll != null) {
-                item(key = "__all") { MoreTile(onAll, allSize.first, allSize.second) }
+                item(key = "__all") { MoreTile(onAll, allSize.first, allSize.second, Modifier.padding(Dims.ring)) }
             }
         }
     }
