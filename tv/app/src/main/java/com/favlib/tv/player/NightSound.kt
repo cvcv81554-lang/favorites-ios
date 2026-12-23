@@ -28,6 +28,7 @@ internal class NightSound {
         if (!on || session <= 0) return
         fx = make { if (Build.VERSION.SDK_INT >= 28) dynamics(session) else null } ?: make { LoudnessEnhancer(session).apply { setTargetGain(700) } }
         works = fx != null
+        FavLog.i("night sound: ${fx?.javaClass?.simpleName ?: "none"}")
     }
 
     private fun make(build: () -> AudioEffect?): AudioEffect? {
@@ -44,8 +45,9 @@ internal class NightSound {
     }
 
     @androidx.annotation.RequiresApi(28)
+    // the other variant (time resolution) is refused by Android's own effect
     private fun dynamics(id: Int): AudioEffect {
-        val c = DynamicsProcessing.Config.Builder(DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2, false, 0, true, 1, false, 0, true).build()
+        val c = DynamicsProcessing.Config.Builder(DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, false, 0, true, 1, false, 0, true).build()
         val band = DynamicsProcessing.MbcBand(true, 20_000f, 8f, 250f, 4f, -34f, 8f, -70f, 1f, 0f, 11f)
         c.setMbcAllChannelsTo(DynamicsProcessing.Mbc(true, true, 1).apply { setBand(0, band) })
         c.setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, true, 0, 1f, 80f, 10f, -3f, 0f))
