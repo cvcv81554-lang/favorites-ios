@@ -52,7 +52,6 @@ struct GlassButton: View {
         Button { Haptic.tap(); action() } label: {
             Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(tint)
                 .frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().stroke(Theme.line))
         }.buttonStyle(PressScale()).accessibilityLabel(label)
     }
 }
@@ -73,12 +72,11 @@ struct CardImage<Photo: View>: View {
             .overlay { photo }
             .background(Theme.surface)
             .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
             .contentShape(Rectangle())   // اللمس داخل حدود البطاقة فقط
     }
 }
 
-/// شارة فوق صورة (أسود 70٪).
+/// نص صغير فوق صورة: ظل ناعم بدل مربع. الأيقونة لحالها (قلب، شفته) داخل دائرة خفيفة.
 struct ImageBadge: View {
     var text: String? = nil
     var icon: String? = nil
@@ -89,9 +87,11 @@ struct ImageBadge: View {
             if let text { Text(text).font(Theme.font(TextSize.small, .semibold)).lineLimit(1) }
         }
         .foregroundStyle(tint)
-        .padding(.horizontal, 6).frame(minWidth: 24, minHeight: 24)
-        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
-        .padding(6)
+        .shadow(color: .black.opacity(text == nil ? 0 : 0.9), radius: 3)
+        .shadow(color: .black.opacity(text == nil ? 0 : 0.5), radius: 1)
+        .frame(minWidth: 26, minHeight: 26)
+        .background(.black.opacity(text == nil ? 0.42 : 0), in: Circle())
+        .padding(.horizontal, text == nil ? 6 : 9).padding(.vertical, text == nil ? 6 : 4)
     }
 }
 
@@ -123,7 +123,7 @@ struct PerformerTile: View {
     var unseen = 0
 
     private var line: String {
-        caption ?? [p.age.map { "\($0) سنة" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: " · ")
+        caption ?? [p.age.map { "\($0) سنة" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: "  ")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -189,7 +189,7 @@ struct WorkCard: View {
     /// المدة تنزل للسطر إذا الصورة عليها تقييم وعلامة مشاهدة (شارتان كحد أقصى).
     private var durationOnImage: Bool { g.du > 0 && !(g.seen && g.stars > 0) }
     private var meta: String {
-        [g.who.prefix(2).map(\.name).joined(separator: "، "), String(g.date.prefix(10)), g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        [g.who.prefix(2).map(\.name).joined(separator: "، "), String(g.date.prefix(10)), g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].filter { !$0.isEmpty }.joined(separator: "  ")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

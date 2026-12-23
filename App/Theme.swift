@@ -5,36 +5,66 @@ import Vision
 import Nuke
 import FavCore
 
-/// هوية «المفضلة»: خمري داكن وذهبي (نفس ألوان نسخة التلفزيون — القيم في docs/DESIGN.md). خط IBM Plex Sans Arabic (ترخيص OFL — مضمّن).
+/// شكل كامل للتطبيق (نفس أشكال التلفزيون ومعرّفاتها — القيم في docs/DESIGN-V3.md).
+struct Palette: Equatable, Sendable {
+    let id: String, name: String
+    let bg: Int, surface: Int, surface2: Int, wine: Int, accent: Int, muted: Int
+    static let all: [Palette] = [
+        Palette(id: "wine", name: "خمري", bg: 0x13070D, surface: 0x210E17, surface2: 0x331722, wine: 0x5E1B2E, accent: 0xDDB673, muted: 0xB5A3A9),
+        Palette(id: "black", name: "أسود كامل", bg: 0x000000, surface: 0x141012, surface2: 0x241C20, wine: 0x43202C, accent: 0xDDB673, muted: 0xB0A5A9),
+        Palette(id: "night", name: "ليلي", bg: 0x080D18, surface: 0x121A2B, surface2: 0x1E2A42, wine: 0x24406F, accent: 0x9BBDF0, muted: 0xA5AFC2),
+        Palette(id: "emerald", name: "زمردي", bg: 0x06120E, surface: 0x0E211A, surface2: 0x193529, wine: 0x1D5240, accent: 0x86CFA9, muted: 0xA4B7AE),
+        Palette(id: "picture", name: "يتغير مع الصورة", bg: 0x13070D, surface: 0x210E17, surface2: 0x331722, wine: 0x5E1B2E, accent: 0xDDB673, muted: 0xB5A3A9),
+    ]
+}
+
+/// ألوان التطبيق وخطوطه. الصور هي البطل: خلفية داكنة، ولون تمييز واحد. IBM Plex Sans Arabic للنص وAlexandria للأسماء والعناوين (ترخيص OFL — مضمّنة).
 enum Theme {
-    static let bg = hex(0x140A0F)          // نفسه في Assets/LaunchBackground (شاشة الإطلاق)
-    static let surface = hex(0x22131A)
-    static let surface2 = hex(0x2E1B24)
-    static let line = Color.white.opacity(0.12)
-    static let text = hex(0xF4EEF0)
-    /// خلفية المختار فقط (رقاقة أو تبويب مختار).
-    static let wine = hex(0x5A1A2A)
-    /// لون التمييز الوحيد — يختاره المستخدم من «المظهر» (الاسم «gold» باقٍ للتوافق مع بقية الكود).
-    /// محفوظ في الذاكرة: يُقرأ مئات المرات في كل رسم، فما نرجع للإعدادات كل مرة.
+    /// الشكل المختار. في الذاكرة: ينقرا مئات المرات في كل رسم. يتغيّر من «المظهر» والشاشات تنرسم من جديد (FavoritesApp).
+    nonisolated(unsafe) private(set) static var palette = savedPalette()
+    private static func savedPalette() -> Palette { Palette.all.first { $0.id == UserDefaults.standard.string(forKey: "palette") } ?? Palette.all[0] }
+    /// خلفية شاشة الإطلاق (Assets/LaunchBackground) تبقى خمرية.
+    nonisolated(unsafe) private(set) static var bg = hex(savedPalette().bg)
+    nonisolated(unsafe) private(set) static var surface = hex(savedPalette().surface)
+    nonisolated(unsafe) private(set) static var surface2 = hex(savedPalette().surface2)
+    /// خلفية المختار (تعبئة).
+    nonisolated(unsafe) private(set) static var wine = hex(savedPalette().wine)
+    nonisolated(unsafe) private(set) static var muted = hex(savedPalette().muted)
+    /// لون التمييز: لون الشكل، أو اللي اختاره من «المظهر» (الاسم «gold» باقٍ للتوافق مع بقية الكود).
     nonisolated(unsafe) private(set) static var gold: Color = savedAccent()
-    private static func savedAccent() -> Color { (accents.first { $0.id == UserDefaults.standard.string(forKey: "accent") } ?? accents[0]).color }
-    /// بعد تغيير اللون من «المظهر».
-    static func reloadAccent() { gold = savedAccent() }
-    /// لون النص فوق [wine]: التمييز، إلا الخمري (قريب من الخلفية فما ينقرأ).
-    static var onWine: Color { gold == accents[1].color ? text : gold }
-    private static func hex(_ v: Int) -> Color { Color(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255) }
+    private static func savedAccent() -> Color { accents.first { $0.id == UserDefaults.standard.string(forKey: "accent") }?.color ?? hex(savedPalette().accent) }
+    /// بعد تغيير الشكل أو اللون من «المظهر».
+    static func reloadAccent() {
+        palette = savedPalette()
+        bg = hex(palette.bg); surface = hex(palette.surface); surface2 = hex(palette.surface2); wine = hex(palette.wine); muted = hex(palette.muted)
+        gold = savedAccent()
+    }
+    static let line = Color.white.opacity(0.10)
+    static let text = hex(0xF7F0F1)
+    /// زر أو حقل هادي فوق الخلفية أو صورة.
+    static let glass = Color.white.opacity(0.12)
+    /// الزر الأساسي: فاتح بنص داكن في كل الأشكال.
+    static let primary = hex(0xF7F0F1)
+    static let onPrimary = hex(0x1A0A11)
+    /// لون النص فوق [wine].
+    static var onWine: Color { text }
+    static func hex(_ v: Int) -> Color { Color(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255) }
     struct Accent { let id: String; let name: String; let color: Color }
     static let accents: [Accent] = [
-        Accent(id: "gold", name: "ذهبي", color: hex(0xD4AF6A)),
+        Accent(id: "gold", name: "ذهبي", color: hex(0xDDB673)),
         Accent(id: "wine", name: "خمري", color: Color(red: 0.80, green: 0.36, blue: 0.42)),
         Accent(id: "silver", name: "فضي", color: Color(red: 0.78, green: 0.80, blue: 0.84)),
         Accent(id: "emerald", name: "زمردي", color: Color(red: 0.42, green: 0.74, blue: 0.60)),
         Accent(id: "sky", name: "سماوي", color: Color(red: 0.50, green: 0.70, blue: 0.90)),
     ]
     static let copper = Color(red: 0.78, green: 0.52, blue: 0.36)
-    static let rose = hex(0xE0607E)        // المفضلة
-    static let muted = hex(0xA89BA1)
-    static let ok = hex(0x5BBF8A)          // شاهدته / جاهز
+    static let rose = hex(0xE8627F)        // المفضلة
+    static let ok = hex(0x62C48F)          // شاهدته / جاهز
+
+    /// الأسماء والعناوين والأرقام الكبيرة. يكبر مع حجم الخط في إعدادات الآيفون.
+    static func display(_ size: CGFloat) -> Font {
+        .custom("Alexandria-SemiBold", size: size, relativeTo: size >= 28 ? .largeTitle : size >= 19 ? .title3 : .headline)
+    }
 
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         let name: String
@@ -63,7 +93,7 @@ enum Space {
 
 /// استدارة الزوايا.
 enum Radius {
-    static let s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 20
+    static let s: CGFloat = 8, m: CGFloat = 10, l: CGFloat = 20
 }
 
 /// أحجام الخط: عنوان كبير، عنوان قسم، عنوان بطاقة، نص ثانوي، ملاحظة.
@@ -71,15 +101,14 @@ enum TextSize {
     static let display: CGFloat = 32, title: CGFloat = 20, body: CGFloat = 15, note: CGFloat = 13, small: CGFloat = 12
 }
 
-/// بطاقة بخلفية السطح وحد رفيع.
+/// مجموعة تحتاج خلفية تفصلها (نموذج، إعداد، تنبيه). المحتوى العادي ينحط على الصفحة مباشرة بدون بطاقة.
 struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) { content }
             .padding(Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -333,8 +362,8 @@ struct EmptyStateText: View {
     let icon: String, title: String, message: String
     var body: some View {
         VStack(spacing: Space.m) {
-            Image(systemName: icon).font(.system(size: 44)).foregroundStyle(Theme.gold).accessibilityHidden(true)
-            Text(title).font(Theme.font(19, .bold)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+            Image(systemName: icon).font(.system(size: 38, weight: .light)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+            Text(title).font(Theme.display(19)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
             if !message.isEmpty { Text(message).font(Theme.font(14)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).lineSpacing(4) }
         }
     }
@@ -345,8 +374,8 @@ struct PrimaryLabel: View {
     let text: String; var icon: String? = nil
     var body: some View {
         HStack(spacing: Space.s) { if let icon { Image(systemName: icon) }; Text(text).fixedSize() }
-            .font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.black)
-            .padding(.horizontal, 20).frame(minHeight: 44).background(Theme.gold, in: Capsule())
+            .font(Theme.font(16, .semibold)).foregroundStyle(Theme.onPrimary)
+            .padding(.horizontal, 22).frame(minHeight: 48).background(Theme.primary, in: Capsule())
     }
 }
 

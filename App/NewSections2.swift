@@ -197,7 +197,8 @@ struct MyStudiosView: View {
 
 /// لون التمييز الوحيد في التطبيق (يُطبَّق فورًا على ما يُرسم بعده، وكاملًا بعد إعادة الفتح).
 struct AppearanceView: View {
-    @AppStorage("accent") private var accent = "gold"
+    @AppStorage("accent") private var accent = ""
+    @AppStorage("palette") private var palette = "wine"
     @State private var icon: String? = UIApplication.shared.alternateIconName
     @State private var iconMsg = ""
     let icons: [(String?, String, String)] = [(nil, "AppIcon", "الأصلية"), ("AltNotes", "AltNotes", "ملاحظات (متخفية)"), ("AltFiles", "AltFiles", "ملفات (متخفية)")]
@@ -216,22 +217,58 @@ struct AppearanceView: View {
                 Text("أيقونة محايدة لا توحي بمحتوى التطبيق على شاشتك الرئيسية. اسم التطبيق تحتها يبقى «المفضلة» (iOS لا يسمح بتغييره).").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 if !iconMsg.isEmpty { Text(iconMsg).font(Theme.font(12)).foregroundStyle(Theme.rose) }
             }
-            Section("لون التمييز") {
-                ForEach(Theme.accents, id: \.id) { a in
-                    Button { accent = a.id; Theme.reloadAccent(); Haptic.tap() } label: {
-                        HStack { Circle().fill(a.color).frame(width: 22, height: 22); Text(a.name); Spacer(); if accent == a.id { Image(systemName: "checkmark").foregroundStyle(a.color) } }
+            Section("شكل التطبيق") {
+                ForEach(Palette.all, id: \.id) { p in
+                    Button { palette = p.id; accent = ""; apply() } label: {
+                        HStack(spacing: 14) {
+                            PaletteSwatch(p: p)
+                            Text(p.name); Spacer()
+                            if palette == p.id { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
+                        }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
             }
-            Section { Text("لون واحد يميّز تقييمك وترتيبك والزر الرئيسي، والباقي رمادي هادئ لتبقى الصور هي البطلة.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section("لون التمييز") {
+                Button { accent = ""; apply() } label: { HStack { Text("لون الشكل نفسه"); Spacer(); if accent.isEmpty { Image(systemName: "checkmark").foregroundStyle(Theme.gold) } }.contentShape(Rectangle()) }.buttonStyle(.plain)
+                ForEach(Theme.accents, id: \.id) { a in
+                    Button { accent = a.id; apply() } label: {
+                        HStack { Circle().fill(a.color).frame(width: 22, height: 22); Text(a.name); Spacer(); if accent == a.id { Image(systemName: "checkmark").foregroundStyle(a.color) } }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
         }.navigationTitle("المظهر")
     }
+    /// الألوان محفوظة في الذاكرة: نحدّثها ثم يعيد التطبيق رسم كل شي ويرجع لهذي الشاشة.
+    private func apply() { Theme.reloadAccent(); Haptic.tap(); LookStamp.shared.changed() }
     func setIcon(_ name: String?) {
         guard UIApplication.shared.supportsAlternateIcons else { iconMsg = "جهازك لا يدعم تغيير الأيقونة"; return }
         UIApplication.shared.setAlternateIconName(name) { err in
             Task { @MainActor in if let err { iconMsg = err.localizedDescription } else { icon = name; iconMsg = ""; Haptic.success() } }
         }
     }
+}
+
+/// مصغّر من ألوان الشكل: خلفيته وسطحه ولونه.
+struct PaletteSwatch: View {
+    let p: Palette
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if p.id == "picture" { LinearGradient(colors: [Theme.hex(0x3B5F7A), Theme.hex(0x5A2A3C), Theme.hex(0x1C0D14)], startPoint: .topLeading, endPoint: .bottomTrailing) } else { Theme.hex(p.bg) }
+            VStack(alignment: .leading, spacing: 4) {
+                Capsule().fill(Theme.text).frame(width: 26, height: 4)
+                Capsule().fill(Theme.hex(p.accent)).frame(width: 14, height: 4)
+            }.padding(8)
+        }
+        .frame(width: 64, height: 44).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line))
+    }
+}
+
+/// يزيد مع كل تغيير للشكل: جذر التطبيق ينرسم من جديد (الألوان قيم ثابتة في الذاكرة، مو حالة SwiftUI).
+@MainActor @Observable final class LookStamp {
+    static let shared = LookStamp()
+    private(set) var n = 0
+    func changed() { n += 1; QuickLaunch.shared.pending = "to:sec:appearance" }
 }
 
 // MARK: - «لأنك تحب…»

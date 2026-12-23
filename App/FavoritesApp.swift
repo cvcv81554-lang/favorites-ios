@@ -11,6 +11,9 @@ struct FavoritesApp: App {
 
     init() {
         Theme.registerFonts()
+        // عناوين الصفحات بنفس خط العناوين (الخلفية والزجاج يبقون من النظام)
+        if let f = UIFont(name: "Alexandria-SemiBold", size: 31) { UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: f)] }
+        if let f = UIFont(name: "Alexandria-SemiBold", size: 16) { UINavigationBar.appearance().titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: f)] }
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
         Background.register()
     }
@@ -18,6 +21,7 @@ struct FavoritesApp: App {
     var body: some Scene {
         WindowGroup {
             LockGate { RootView() }
+                .id(LookStamp.shared.n)
                 .environment(model)
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "ar"))

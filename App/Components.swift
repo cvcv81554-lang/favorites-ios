@@ -37,7 +37,7 @@ struct SectionHeader<Trailing: View>: View {
     init(_ title: String, note: String = "", @ViewBuilder trailing: () -> Trailing) { self.title = title; self.note = note; self.trailing = trailing() }
     var body: some View {
         HStack(spacing: Space.s) {
-            Text(title).font(Theme.font(TextSize.title, .bold)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+            Text(title).font(Theme.display(TextSize.title)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
             Spacer(minLength: Space.s)
             if !note.isEmpty { Text(note).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1) }
             trailing.buttonStyle(.plain)
@@ -76,27 +76,28 @@ struct Shelf<Trailing: View, Items: View>: View {
     }
 }
 
-/// شكل الرقاقة: عادية سطح ورمادي، والمختارة خمري وذهبي.
+/// زر صغير يفتح شي (قائمة، شاشة، فلتر): كبسولة هادية بلا حد. [on] = فيه اختيار مفعّل.
 private struct ChipFace: ViewModifier {
     var on = false
     func body(content: Content) -> some View {
         content
-            .foregroundStyle(on ? Theme.onWine : Theme.muted)
-            .padding(.horizontal, Space.m)
-            .background(on ? Theme.wine : Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(on ? Theme.onWine.opacity(0.7) : Theme.line))
+            .foregroundStyle(on ? Theme.text : Theme.muted)
+            .padding(.horizontal, 14)
+            .background(on ? Theme.wine : Theme.glass, in: Capsule())
     }
 }
 
-/// رقاقة اختيار. الشكل 34 ومساحة اللمس 44.
+/// اختيار من عدة (تبويب أو فلتر): كلمة على الصفحة، والمختارة فاتحة وتحتها خط بلون التمييز. مساحة اللمس 44.
 struct Chip: View {
     let text: String; var on = false; var icon: String? = nil; let action: () -> Void
     var body: some View {
         Button { Haptic.select(); action() } label: {
-            HStack(spacing: Space.xs) { if let icon { Image(systemName: icon).font(.system(size: 11)) }; Text(text).font(Theme.font(TextSize.note, on ? .semibold : .regular)) }
-                .frame(minHeight: 34)
-                .modifier(ChipFace(on: on))
-                .contentShape(Rectangle().inset(by: -5))
+            HStack(spacing: 5) { if let icon { Image(systemName: icon).font(.system(size: 12)) }; Text(text).font(Theme.font(TextSize.body, on ? .semibold : .regular)) }
+                .foregroundStyle(on ? Theme.text : Theme.muted)
+                .frame(minHeight: 36)
+                .overlay(alignment: .bottom) { Capsule().fill(Theme.gold).frame(height: 2.5).opacity(on ? 1 : 0) }
+                .padding(.horizontal, 6)
+                .contentShape(Rectangle().inset(by: -4))
                 .animation(.snappy(duration: 0.2), value: on)
         }.buttonStyle(PressScale()).accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -121,7 +122,7 @@ struct LinkChip: View {
     let text: String; let icon: String
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 13)).foregroundStyle(Theme.gold).accessibilityHidden(true)
+            Image(systemName: icon).font(.system(size: 13)).foregroundStyle(Theme.text).accessibilityHidden(true)
             Text(text).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
         }
         .frame(minHeight: 44).modifier(ChipFace()).contentShape(Rectangle())
@@ -211,13 +212,13 @@ struct WorkRow: View {
         var parts: [String] = [g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، "), g.s]
         if !g.date.isEmpty { parts.append(fullDate ? workDateLabel(g) : String(g.date.prefix(4))) }
         if g.du > 0 { parts.append("\(g.du) د") }
-        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        return parts.filter { !$0.isEmpty }.joined(separator: "  ")
     }
     var body: some View {
-        HStack(spacing: 12) {
-            PhotoView(ref: g.p, whole: true).frame(width: 112, height: 63).clipShape(RoundedRectangle(cornerRadius: 8))
+        HStack(spacing: 14) {
+            PhotoView(ref: g.p, whole: true).frame(width: 132, height: 74).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(g.t).font(Theme.font(14.5, .semibold)).lineLimit(2)
+                Text(g.t).font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
                 Text(meta).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(2)
                 if let a = WatchAvail.shared.label(g.key) {
                     TagBadge(text: a == "متاح" ? a : "متاح \(a)", icon: "play.fill", tint: Theme.ok)
@@ -270,18 +271,17 @@ struct ConfidenceBadge: View {
     }
 }
 
-/// مربع رقم.
+/// رقم كبير وتحته وصفه، على الصفحة مباشرة.
 struct StatTile: View {
     let value: String; let label: String; var sub: String? = nil; var subColor: Color = Theme.muted
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             // رقم كبير (مثل 10071) يصغر قليلًا بدل أن ينكسر على سطرين
-            Text(value).font(Theme.font(24, .bold)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.5)
+            Text(value).font(Theme.display(24)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.5)
             Text(label).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
             if let sub { Text(sub).font(Theme.font(11)).foregroundStyle(subColor) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m))
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
     }
 }
 
