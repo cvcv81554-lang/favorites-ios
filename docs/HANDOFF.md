@@ -159,3 +159,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Site videos: save, seen, hide, «مو فلانة» (`SiteMarks`, this TV only, not synced), next one of the same performer, library title/poster when recognised. `SiteNews` = daily row for favourites. Sites that work best on this TV are asked first.
 - `UserSites` finds performers' pages by itself and re-tests older entries; new `READY` hosts are tried ten per opening, never beside a video.
 - Live check (CI side branch `work/live`, real sites, three performers): see the numbers in the owner report; the «poor copy → better copy» switch and the daily row were only unit-tested / read, not seen live. Not tested on the TCL.
+
+## 2026-12-23 — Claude: TV sites, round two (owner's feedback on 170)
+- Long press: letting go of OK pressed the menu's focused button (the video started). `Modifier.freshPress()` (components/Focus.kt) makes what a long press opens wait for a new press; use it on every dialog opened that way.
+- `HitRules.offTopic`: performers' gaming / talk uploads are dropped («Halloween Minecraft…» was really her upload). One-word names in a title need the cast list. VR videos, podcasts, vlogs, bloopers are never «كاملة». Cached results are judged again by the current rules.
+- «من المواقع» has its own third row (kinds, quality, one site, management), performers stay in the second. Named HTML entities decoded, titles shown without tags and file names.
+- 16 more ready sites, each tried live on CI; SunPorno's addresses fixed.

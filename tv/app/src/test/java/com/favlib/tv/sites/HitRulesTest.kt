@@ -32,6 +32,7 @@ class HitRulesTest {
         assertEquals(Claim.YES, HitRules.claim(one, hit("At the beach", names = listOf("Alinka"))))
         assertEquals("let's play", Sites.unescape("let&amp;rsquo;s play"))
         assertEquals("Alina Vale - Golden Hour", HitRules.display("[4K] Alina Vale - Golden Hour (1080p) #hot - Pornhub"))
+        assertTrue(HitRules.mix("Alina Vale - POV VR"))
         assertEquals("[4K] A", HitRules.display("[4K] A"))
     }
 

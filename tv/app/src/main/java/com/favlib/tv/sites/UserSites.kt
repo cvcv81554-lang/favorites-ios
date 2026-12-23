@@ -301,5 +301,7 @@ object UserSites {
         "xgroovy.com", "mylust.com", "pornid.xxx", "shameless.com", "deviants.com", "momvids.com", "xhand.com", "hello.porn", "pornhd.tube",
         "xxxi.porn", "hdsex.org", "porntn.com", "superporn.com", "porndr.com", "porngem.com", "trendyporn.com", "porndig.com", "alotporn.com",
         "hd-easyporn.com", "24porn.com", "yeptube.com", "proporn.com",
+        "pornve.com", "fpo.xxx", "wowxxx.to", "lesbian8.com", "faptor.com", "punishbang.com", "bigtitslust.com", "sexu.tv", "letmejerk.app", "pornwex.tv",
+        "pornoflux.com", "pornlib.com", "onlyporn.tube", "pornbimbo.com", "rat.xxx", "pornheed.com",
     )
 }

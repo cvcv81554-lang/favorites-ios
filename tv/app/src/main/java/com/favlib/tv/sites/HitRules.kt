@@ -123,9 +123,9 @@ object HitRules {
     /** Studios post their scenes cut to 15 or 16 minutes on the free sites; whole ones start a little above that. */
     const val FULL_SEC = 18 * 60
 
-    private val MIX = Regex("""(?i)\b(?:compilations?|compil\w*|cumpilation|[chp]mv|best of|top \d+|highlights?|montage|se(?:l)+ection|mega ?mix|trailers?|teasers?|previews?|promo|podcasts?|vlogs?|behind the scenes|bts|q ?& ?a|bloopers|music video)\b""")
+    private val MIX = Regex("""(?i)\b(?:compilations?|compil\w*|cumpilation|[chp]mv|best of|top \d+|highlights?|montage|se(?:l)+ection|mega ?mix|trailers?|teasers?|previews?|promo|podcasts?|vlogs?|behind the scenes|bts|q ?& ?a|bloopers|music video|x?vr|vr ?180|180 ?vr|oculus|side by side|joi countdown)\b""")
 
-    /** Pieces of many videos, or a trailer: never counted as a whole work whatever its length. */
+    /** Pieces of many videos, a trailer, or made for VR glasses (two pictures side by side on a TV): never counted as a whole work whatever its length. */
     fun mix(title: String) = MIX.containsMatchIn(title)
 
     /** A whole work: three quarters of the library work it is, else [FULL_SEC] and more. Unknown length = not known to be. */
@@ -135,7 +135,7 @@ object HitRules {
         else -> sec >= FULL_SEC
     }
 
-    private val NOISE = Regex("""(?i)[\[(]\s*(?:full ?hd|uhd|fhd|hd|4k|2160p?|1440p?|1080p?|720p?|480p?|60 ?fps|new|full|xxx|uncut|\d{4}|[\s,/|]+)+\s*[\])]|#\w+|https?://\S+|\b\S+\.(?:com|net|xxx|org)\b|\s[-|–]\s*(?:porn ?hub|xvideos|xhamster|eporner|spankbang|tnaflix|redtube|youporn)\s*$""")
+    private val NOISE = Regex("""(?i)[\[(]\s*[\])]|\.(?:mp4|mkv|wmv|avi)\b|[\[(]\s*(?:full ?hd|uhd|fhd|hd|4k|2160p?|1440p?|1080p?|720p?|480p?|60 ?fps|new|full|xxx|uncut|\d{4}|[\s,/|]+)+\s*[\])]|#\w+|https?://\S+|\b\S+\.(?:com|net|xxx|org)\b|\s[-|–]\s*(?:porn ?hub|xvideos|xhamster|eporner|spankbang|tnaflix|redtube|youporn)\s*$""")
 
     /** The title as shown: without tags, addresses and the quality the badge already says. */
     fun display(title: String): String {
