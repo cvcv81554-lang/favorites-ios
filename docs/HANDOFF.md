@@ -166,3 +166,10 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - «من المواقع» has its own third row (kinds, quality, one site, management), performers stay in the second. Named HTML entities decoded, titles shown without tags and file names.
 - 16 more ready sites, each tried live on CI; SunPorno's addresses fixed.
 - The list no longer shrinks when the second search pass starts, and cards keep their places while he is among them (`keepPlaces`).
+
+## 2026-12-23 — Claude: TV, seven ideas + black screen + more sites (TV only)
+- `player/Blackout.kt`: «تعتيم» for every player, the clips and a site's page. ▼ (twice when the bar is hidden) or OK held: pause + black over the whole app; `MainActivity.dispatchKeyEvent` gives it the buttons first, any button brings the picture back.
+- `sites/Taste.kt`: order inside the same grade from what he watched, saved, closed, hid and rated (TV only; `SiteMarks.played`). It never hides. Corrections («مو فلانة») also mark look-alikes as not proven, and an alias behind two of them stops proving.
+- `sites/SitePrep.kt`: full search of each favourite once a day and his library works without a link («لقيت لك»), when nobody has pressed a button for 90 s, plus `PrepJob` (JobScheduler, unmetered, every 6 h). Never beside a video; never without the app VPN when it is set to auto. Results are shown for 5 days while being refreshed.
+- `sites/Story.kt`: seek pictures (KVS timelines, Pornhub sheets, WebVTT) and card looks (site clip, else stills). ◀ ▶ now move a mark and jump after 0.6 s.
+- TV home «Play Next» is OFF by default (Settings → «الخصوصية والمعاينة»). 15 more ready sites, tried live.

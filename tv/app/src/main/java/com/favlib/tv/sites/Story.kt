@@ -69,6 +69,7 @@ object Peek {
 
     private val KVS = Regex("""/(\d{2,4}x\d{2,4})/(\d{1,2})\.(jpe?g|webp)""")
     private val EPORNER = Regex("""/(\d{1,2})_(\d{3})\.jpg""")
+    private val MP4 = Regex("""\.mp4-(\d{1,2})\.jpg""")
     private val XV = Regex("""_(\d{1,2})_t\.jpg""")
 
     /** Pictures from other moments of the same video, worked out from its cover's address (or listed by the site's API). */
@@ -78,6 +79,8 @@ object Peek {
         KVS.find(t)?.let { m -> return (1..8).map { t.replaceRange(m.range, "/${m.groupValues[1]}/$it.${m.groupValues[3]}") } }
         if (h.site.id == "eporner") EPORNER.find(t)?.let { m -> return (1..15 step 2).map { t.replaceRange(m.range, "/${it}_${m.groupValues[2]}.jpg") } }
         if (h.site.id == "xvideos" || h.site.id == "xnxx") XV.find(t)?.let { m -> return (2..30 step 4).map { t.replaceRange(m.range, "_${it}_t.jpg") } }
+        if (h.site.id == "hqporner" && "_main.jpg" in t) return (1..9 step 2).map { t.replace("_main.jpg", "_$it.jpg") }
+        MP4.find(t)?.let { m -> return (1..8).map { t.replaceRange(m.range, ".mp4-$it.jpg") } }
         return emptyList()
     }
     fun has(h: SiteHit) = h.clip.isNotEmpty() || stills(h).size >= 3

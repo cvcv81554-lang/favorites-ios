@@ -303,5 +303,7 @@ object UserSites {
         "hd-easyporn.com", "24porn.com", "yeptube.com", "proporn.com",
         "pornve.com", "fpo.xxx", "wowxxx.to", "lesbian8.com", "faptor.com", "punishbang.com", "bigtitslust.com", "sexu.tv", "letmejerk.app", "pornwex.tv",
         "pornoflux.com", "pornlib.com", "onlyporn.tube", "pornbimbo.com", "rat.xxx", "pornheed.com",
+        "fapcat.com", "xxxbule.com", "sexpester.com", "milfzr.com", "pornodoido.com", "pornoreino.com", "xbabe.com", "pornhex.com", "youcrazyx.com", "hdporno.tv",
+        "hornybank.com", "jizzbunker.com", "megatube.xxx", "babesxworld.com", "hotsex.tv",
     )
 }
