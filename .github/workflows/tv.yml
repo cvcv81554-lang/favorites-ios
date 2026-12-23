@@ -128,4 +128,5 @@ jobs:
           cd shots 2>/dev/null || exit 0
           zip -q ../tv-shots.zip * && cd ..
           gh release view tv-ci -R ${{ github.repository }} >/dev/null 2>&1 || gh release create tv-ci -R ${{ github.repository }} --prerelease --title "TV CI" --notes "لقطات محاكي التلفزيون (بيانات تجريبية)"
-          gh release upload tv-ci tv-shots.zip -R ${{ github.repository }} --clobber
+          B=$(echo "${{ github.ref_name }}" | tr '/' '-') ; cp tv-shots.zip "$B-tv-shots.zip"
+          gh release upload tv-ci tv-shots.zip "$B-tv-shots.zip" -R ${{ github.repository }} --clobber
