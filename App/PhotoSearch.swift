@@ -31,6 +31,8 @@ import FavCore
 
     // MARK: النموذج
 
+    static let unavailable = "نموذج الوصف ما يشتغل على جوالك، فالبحث بالوصف مو متاح."
+
     func install() async {
         guard downloading == nil, !ready else { return }
         downloading = 0; failed = ""
@@ -53,6 +55,9 @@ import FavCore
         }
         downloading = 1
         do { try await ClipFiles.compile(from: tmp, into: Self.modelDir) } catch { failed = "ما تركّب النموذج على جهازك."; return }
+        // ما نقول «جاهز» إلا بعد ما يشتغل فعلًا على هذا الجوال
+        let clip = clip
+        guard await Task.detached(priority: .userInitiated, operation: { clip.works() }).value else { remove(); failed = Self.unavailable; return }
         ready = ClipFiles.ready(Self.modelDir)
         Self.schedule()
     }
@@ -91,7 +96,7 @@ import FavCore
         let all = Self.refs(m)
         ix.keep(Set(all.map(PhotoIndex.key)))
         total = all.count; done = all.filter(ix.has).count
-        var n = 0, fails = 0
+        var n = 0, fails = 0, bad = 0
         for ref in all where !ix.has(ref) {
             if stop || Task.isCancelled || n >= limit || ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { break }
             let local = ref.hasPrefix("file:")
@@ -103,8 +108,14 @@ import FavCore
                 continue
             }
             let clip = clip
-            guard let v = await Task.detached(priority: .utility, operation: { try? clip.embed(cg) }).value else { ix.add(ref, []); continue }
+            guard let v = await Task.detached(priority: .utility, operation: { try? clip.embed(cg) }).value else {
+                // ولا صورة نجحت: العطل من النموذج، فما نعلّم صوره «خلصت»
+                bad += 1
+                if n == 0 { if bad >= 3 { failed = Self.unavailable; break }; continue }
+                ix.add(ref, []); continue
+            }
             ix.add(ref, v)
+            failed = ""
             n += 1; done += 1
             if n % 60 == 0 { index = ix; await write(ix) }
         }
@@ -187,7 +198,7 @@ struct PhotoSearchView: View {
                     Button { Task { await ps.install(); if ps.ready { await ps.build(model) } } } label: { PrimaryLabel(text: "نزّل النموذج (\(PhotoSearch.sizeText))", icon: "arrow.down.circle") }.buttonStyle(PressScale())
                 }
                 if !ps.failed.isEmpty { Text(ps.failed).font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose).multilineTextAlignment(.center) }
-                Text("MobileCLIP-S0 من Apple، برخصتها للاستخدام الشخصي.").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                Text("MobileCLIP-S0 من Apple، برخصتها للاستخدام الشخصي. نجرّبه على جوالك بعد التنزيل، ولو ما اشتغل نقول لك ونحذفه.").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
             }.padding(Space.xl).padding(.top, Space.xxl)
         }
     }
@@ -201,6 +212,7 @@ struct PhotoSearchView: View {
                         Text("جهّزنا \(ps.done) من \(ps.total) صورة. يكمل وأنت هنا، أو والجوال على الشاحن.").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
                     }
                 }
+                if !ps.failed.isEmpty { Text(ps.failed).font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose) }
                 if busy { ProgressView().frame(maxWidth: .infinity).padding(Space.xl) }
                 if !note.isEmpty { Text(note).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold) }
                 if hits.isEmpty && !busy && note.isEmpty {
@@ -233,7 +245,7 @@ struct PhotoSearchView: View {
         guard !t.isEmpty, !busy else { return }
         busy = true; note = ""; defer { busy = false }
         guard let c = await PhotoSearch.caption(t) else { hits = []; note = "ما فهمت الوصف. جرّب كلمات عن اللبس أو اللون أو المكان، أو اكتبه بالإنجليزي."; return }
-        guard let r = await ps.search(c.prompt, model) else { hits = []; note = "ما اشتغل النموذج على جهازك."; return }
+        guard let r = await ps.search(c.prompt, model) else { hits = []; note = PhotoSearch.unavailable; return }
         hits = r
         note = r.isEmpty ? "ما لقينا صورة قريبة من الوصف" : c.unknown.isEmpty ? "" : "ما فهمت: " + c.unknown.joined(separator: "، ")
     }

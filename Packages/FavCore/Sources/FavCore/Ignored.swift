@@ -18,7 +18,7 @@ public struct Ignored: Equatable, Sendable {
     public init(json: JSONValue?) {
         for (k, v) in json?.object ?? [:] where Self.valid(k) {
             guard let ts = v["ts"]?.int64, ts >= 0 else { continue }
-            entries[k] = Entry(on: v["on"]?.bool ?? false, ts: ts, title: v["title"]?.string ?? "")
+            entries[k] = Entry(on: v["on"]?.bool ?? true, ts: ts, title: v["title"]?.string ?? "")
         }
         trim()
     }
@@ -33,7 +33,8 @@ public struct Ignored: Equatable, Sendable {
     public static func work(_ key: String) -> String { "w:" + key }
     public static func performer(_ id: String) -> String { "p:" + id }
     public static func suggestion(_ id: String) -> String { "s:" + id }
-    static func valid(_ k: String) -> Bool { k.count > 2 && k.count <= 400 && ["w:", "p:", "s:"].contains(String(k.prefix(2))) }
+    /// مفتاح ما نعرفه (`w:site:<page>` أو نوع جديد من التلفزيون) يبقى كما هو.
+    static func valid(_ k: String) -> Bool { k.count > 2 && k.contains(":") && k.utf8.count <= 4000 }
 
     public func has(_ key: String) -> Bool { entries[key]?.on == true }
     public mutating func set(_ key: String, on: Bool, title: String = "", now: Int64 = nowMs()) {

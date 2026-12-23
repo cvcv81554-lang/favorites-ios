@@ -17,7 +17,7 @@ final class IgnoredTests: XCTestCase {
         let a = Ignored(json: ["w:1": ["on": true, "ts": 10], "p:2": ["on": false, "ts": 20], "s:3": ["on": false, "ts": 5]])
         let b = Ignored(json: ["w:1": ["on": false, "ts": 11], "p:2": ["on": true, "ts": 20], "x:9": ["on": true, "ts": 1]])
         for m in [a.merged(b), b.merged(a)] {
-            XCTAssertFalse(m.has("w:1")); XCTAssertTrue(m.has("p:2")); XCTAssertFalse(m.has("s:3")); XCTAssertNil(m.entries["x:9"])
+            XCTAssertFalse(m.has("w:1")); XCTAssertTrue(m.has("p:2")); XCTAssertFalse(m.has("s:3")); XCTAssertEqual(m.entries["x:9"]?.ts, 1)   // نوع ما نعرفه يبقى
         }
     }
 

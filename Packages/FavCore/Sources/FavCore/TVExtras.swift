@@ -25,6 +25,8 @@ public struct TVBackups: Equatable, Sendable {
     public init(json: JSONValue?) { for (k, v) in json?.object ?? [:] { if let b = TVBackup(json: v) { byTV[k] = b } } }
     public var json: JSONValue { .object(byTV.mapValues(\.json)) }
     public func have(_ tv: String) -> Int64 { byTV[tv]?.updated ?? 0 }
+    /// اللي ينفع لهذا التلفزيون: نسخته، وإلا أحدث نسخة. تلفزيون جديد يسمع 0 فيبدأ من الصفر وما يطلب شي (tv/SYNC.md v3).
+    public func copy(for tv: String) -> TVBackup? { byTV[tv] ?? newest }
     public var newest: TVBackup? { byTV.values.max { $0.updated < $1.updated } }
     /// true إذا تغيّر شي. آخر 4 تلفزيونات تكفي.
     @discardableResult public mutating func keep(_ tv: String, _ b: TVBackup) -> Bool {
@@ -107,7 +109,7 @@ public enum TVRemoteCommand: Equatable, Sendable {
     public var json: JSONValue {
         switch self {
         case .key(let k): ["cmd": "key", "key": .string(k.rawValue)]
-        case .text(let t): ["cmd": "text", "text": .string(String(t.prefix(500)))]
+        case .text(let t): ["cmd": "text", "text": .string(String(String.UnicodeScalarView(t.unicodeScalars.filter { $0.properties.generalCategory != .control }).prefix(200)))]
         case .seek(let s): ["cmd": "seek", "to": .int(Int64(max(0, s.isFinite ? min(s, 360_000) : 0).rounded()))]
         case .blackout(let on): ["cmd": "blackout", "on": .bool(on)]
         case .open(let r): ["cmd": "open", "route": .string(r.rawValue)]

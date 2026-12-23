@@ -911,9 +911,9 @@ private enum TVBuild {
         if isV2 { out.clipMarks = TVLive.phoneMarks(m) }
         let sendsBackup = wantsBackup.contains(p.id)
         if h.feat.contains("tvBackup") {
-            let mine = m.store.tvBackups
-            out.tvBackupHave = mine.have(p.id)
-            if sendsBackup { out.tvBackupRestore = mine.newest?.json }
+            let copy = m.store.tvBackups.copy(for: p.id)
+            out.tvBackupHave = copy?.updated ?? 0
+            if sendsBackup { out.tvBackupRestore = copy?.json }
         }
         let d = try await TVWire.post(p, ep, "/v1/state", JSONEncoder().encode(out))
         let res = try JSONDecoder().decode(TVStateIn.self, from: d)

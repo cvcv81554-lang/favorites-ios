@@ -125,6 +125,9 @@ public struct AlertDigest: Equatable, Sendable {
     /// nil = الآن.
     public let deliverAt: Date?
     public let count: Int
+    public init(id: String, title: String, body: String, target: String, deliverAt: Date?, count: Int) {
+        self.id = id; self.title = title; self.body = body; self.target = target; self.deliverAt = deliverAt; self.count = count
+    }
 }
 
 /// أنواع الموجود منها أول مرة قديم، مو خبر.

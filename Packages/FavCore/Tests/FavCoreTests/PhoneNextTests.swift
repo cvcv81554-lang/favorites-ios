@@ -12,7 +12,7 @@ final class PhoneNextTests: XCTestCase {
         XCTAssertEqual(b?.data, ["rows": "[1]"])
         XCTAssertNil(TVBackup(json: ["updated": 50, "data": ["vpn": "secret"]])); XCTAssertNil(TVBackup(json: nil))
         var all = TVBackups(json: nil)
-        XCTAssertTrue(all.keep("tv1", b!)); XCTAssertFalse(all.keep("tv1", b!)); XCTAssertEqual(all.have("tv1"), 50); XCTAssertEqual(all.have("new"), 0)
+        XCTAssertTrue(all.keep("tv1", b!)); XCTAssertFalse(all.keep("tv1", b!)); XCTAssertEqual(all.have("tv1"), 50); XCTAssertEqual(all.have("new"), 0); XCTAssertEqual(all.copy(for: "new")?.updated, 50); XCTAssertNil(TVBackups(json: nil).copy(for: "new"))
         XCTAssertEqual(all.newest, b)
 
         func store() throws -> Store { try Store(directory: FileManager.default.temporaryDirectory.appendingPathComponent("tvb-\(UUID().uuidString)")) }
@@ -38,6 +38,8 @@ final class PhoneNextTests: XCTestCase {
         XCTAssertEqual(TVRemoteCommand.key(.okLong).json, ["cmd": "key", "key": "okLong"])
         XCTAssertEqual(TVRemoteCommand.seek(-4).json, ["cmd": "seek", "to": 0]); XCTAssertEqual(TVRemoteCommand.seek(.nan).json, ["cmd": "seek", "to": 0])
         XCTAssertEqual(TVRemoteCommand.blackout(true).json, ["cmd": "blackout", "on": true]); XCTAssertEqual(TVRemoteCommand.open(.watch).json, ["cmd": "open", "route": "watch"])
+        XCTAssertEqual(TVRemoteCommand.text("ab\n\tج").json, ["cmd": "text", "text": "abج"])
+        XCTAssertEqual(TVRemoteCommand.text(String(repeating: "x", count: 300)).json["text"]?.string?.count, 200)
     }
 
     func testSwipePadStepsOnTheStrongAxis() {

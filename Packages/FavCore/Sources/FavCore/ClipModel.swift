@@ -75,6 +75,14 @@ public final class ClipModel: @unchecked Sendable {
         return n > 0 && n.isFinite ? v.map { $0 / n } : nil
     }
 
+    /// تجربة البرجين بصورة ونص صغيرين: النموذج يتحمّل ويطلّع متجه صحيح على هذا الجهاز.
+    public func works() -> Bool {
+        guard let c = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+        c.setFillColor(red: 0.8, green: 0.2, blue: 0.2, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        guard let img = c.makeImage(), let i = try? embed(img), let t = try? embed("a photo of a red wall") else { return false }
+        return i != t
+    }
+
     public func embed(_ cg: CGImage) throws -> [Float]? {
         guard let buf = Self.square(cg) else { return nil }
         lock.lock(); defer { lock.unlock() }

@@ -21,7 +21,7 @@ extension TVSync {
             switch r.reason {
             case "locked": return "افتح القفل على التلفزيون أول"
             case "background": return Self.openTVMessage
-            default: return "ما ينفع هنا"
+            default: if case .text = c { return "افتح خانة كتابة على التلفزيون أول" }; return "ما ينفع هنا"
             }
         } catch {
             if let t = error as? TVSyncError {

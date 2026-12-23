@@ -57,6 +57,6 @@ struct IgnoredView: View {
     private func name(_ k: String, _ e: Ignored.Entry) -> String {
         let id = String(k.dropFirst(2))
         let known = k.hasPrefix("w:") ? model.work(id)?.t : k.hasPrefix("p:") ? model.performer(id)?.name : model.discover.pool.first { $0.id == id }?.name
-        return known ?? (e.title.isEmpty ? "ما عاد موجود" : e.title)
+        return known ?? (!e.title.isEmpty ? e.title : id.hasPrefix("site:") ? "فيديو من المواقع" : "ما عاد موجود")
     }
 }
