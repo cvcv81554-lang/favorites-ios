@@ -1108,7 +1108,7 @@ object Match {
     fun isExcluded(title: String): Boolean {
         if (title.any { Character.UnicodeBlock.of(it).let { b -> b == Character.UnicodeBlock.HIRAGANA || b == Character.UnicodeBlock.KATAKANA } }) return true
         val w = words(title)
-        return w.any { it == "jav" || it == "japanese" || it == "japan" || it == "uncensored" && "jav" in w }
+        return w.any { it == "jav" || it == "amwf" || it == "japanese" || it == "japan" || it == "uncensored" && "jav" in w }
     }
 
     private fun compact(s: String) = words(s).joinToString("")
