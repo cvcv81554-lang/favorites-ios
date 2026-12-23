@@ -266,7 +266,7 @@ extra photos for a suggestion and knows whether a source is set up.
 ## v3 — site marks, the TV's settings, lists, alerts, remote (Dec 2026)
 
 All fields are optional; an older peer ignores them. The TV says what it understands in `/v1/hello`:
-`"feat": ["remote","siteData","alerts","tvBackup","smart"]`. A mistake inside one v3 field never fails the round: that part is skipped.
+`"feat": ["remote","siteData","alerts","tvBackup","smart"]` (v4 adds more, see below). A mistake inside one v3 field never fails the round: that part is skipped.
 
 ### `siteData` in `/v1/state`, request and response
 ```json
@@ -316,3 +316,40 @@ Reply `{"ok":true,"reason":""}` or `{"ok":false,"reason":"locked"|"background"|"
 - `text`: replaces what is on the app's on-screen keyboard while one is shown, else is typed at the cursor of the focused text field; no field = `bad`.
 - `seek`: `bad` when no video is open.
 - `nowPlaying` gains `"blackout": bool` and `"canSeek": bool`. A site video is in it too, with `"page"` = its page and `item.key` = `site:<page>` (`page` is "" for everything else); `/v1/play` pauseCurrent / resumeCurrent and `seek` work on it. It is never written to the watch history.
+
+
+## v4 — moments, plays, lock, a site video on the TV (Dec 2026)
+
+Everything is optional; an older peer ignores it. New words in `feat` of `/v1/hello`: `"playSite"`, `"lock"`, `"moments"`, `"plays"`. A mistake inside `moments` or
+`plays` never fails the round: that part is skipped. (The additions to `siteData` are described with it.)
+
+### `POST /v1/play`, kind `"site"`
+`{"kind":"site","page":"https://…","title":"…","thumb":"https://…","site":"eporner","who":["pid"],"startAt":-1}`
+- `page`: https and a host with a dot. `who`: his performers in it; every id must be in the TV's library with a birth date that says adult, else `bad`. An empty `who` is allowed.
+- `site`: the TV's id of the site, may be "" (the page's host decides). `title`, `thumb` are shown when the TV doesn't know the video.
+- `startAt` seconds: -1 = where the TV stopped in it, 0 = from the start. Same reasons as for the other kinds. A site he turned off in the TV's search still opens: he asked for it.
+
+### `POST /v1/remote`, cmd `"lock"`
+`{"cmd":"lock"}`: the player stops (its place is saved), the screen goes black, and the PIN lock is behind the black (the first button only lifts the black).
+Without a PIN: the player closes, the app's first page, black screen, reply `{"ok":true,"reason":"noPin"}`. While already locked: `ok`. In the background: `ok`, the PIN is asked at the next opening.
+
+### `moments` in `/v1/state`, request and response
+`{"<item key | site:<page>>": {"i": WatchItem, "m": {"<whole second>": {"on": true, "ts": 0, "t": "label"}}}}`
+- `ts` in ms. Per second: larger `ts` wins, a tie keeps `on: true`. Nothing is deleted, only turned `"on": false` with a newer `ts`. Keys of `m` that are no whole number ≥ 0 are skipped.
+- Caps after a merge: 60 seconds per item (newest `ts`, then the smaller second), 400 items (newest `ts` inside, then the smaller key); turned-off ones count.
+- `i`: enough to show and play it. No stream address or header is in it. The side whose `i` has a title and a poster keeps its own.
+- The phone sends all it has (`{}` when it has none); a phone that leaves the field out gets nothing. The TV answers with the seconds the phone lacks or holds another copy of, and leaves the
+  field out when there are none. Both merge what they get, so a lost reply only means it comes again.
+- Shown on the TV only when every id in `i.performerIds` is a confirmed adult of the library.
+
+### `plays` in `/v1/state`, request and response
+`{"<workKey | item key | site:<page>>": [ms, …]}`: when something was really watched: 60 % of its length, or its end after at least two minutes (or 30 % of a shorter one) of watching.
+- One key per play: the library work when it is known, else the item, else `site:<page>`.
+- Merge: union in time order; a time less than 6 h after the last kept one is the same play. Newest 50 per key, 3000 keys (latest play first, then the smaller key). Sent and answered like `moments`.
+
+### `facts` of a performer in `/v1/library` (phone → TV, optional)
+`"facts": {"hair_color":"BLONDE","eye_color":"BLUE","ethnicity":"CAUCASIAN","breast_type":"NATURAL","tattoos":"yes"}`: the phone's own keys and values (FavCore `Features`), only those it is sure of. The TV's
+search by a sentence reads them; without them it goes by her tags and the tags of the works she is alone in.
+
+### `tvBackup`
+New name `games` (the two games' numbers). `watchLocal` holds more settings (same loudness, soft start, zoom by site, home by the hour, updates by themselves).

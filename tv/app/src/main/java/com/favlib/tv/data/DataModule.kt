@@ -145,6 +145,7 @@ object DataModule {
         if (!ready) return
         step("flush library") { library.flush() }
         step("flush watch") { watch.flush() }
+        step("flush moments") { Moments.flush() }
         step("flush site marks") { com.favlib.tv.sites.SiteMarks.flush(); com.favlib.tv.sites.SiteHealth.flush() }
     }
 

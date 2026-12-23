@@ -14,6 +14,9 @@ import com.favlib.tv.data.RemoteBus
 import com.favlib.tv.data.RemotePlay
 import com.favlib.tv.data.WatchStore
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.SerializationException
 import java.io.File
 import java.util.Base64
@@ -204,6 +207,12 @@ class SyncHandler(
             siteDataEmpty = site?.empty,
             tvBackup = backup?.first,
             tvBackupWant = backup?.second?.takeIf { it },
+            moments = quiet("moments") {
+                com.favlib.tv.data.Moments.exchange(req.moments?.let { DataJson.json.decodeFromJsonElement(MapSerializer(String.serializer(), com.favlib.tv.data.MomentItem.serializer()), it) })
+            },
+            plays = quiet("plays") {
+                com.favlib.tv.data.Moments.exchangePlays(req.plays?.let { DataJson.json.decodeFromJsonElement(MapSerializer(String.serializer(), ListSerializer(Long.serializer())), it) })
+            },
             alerts = quiet("alerts") { Alerts.current(library.snapshot.value) }?.ifEmpty { null },
         )
         pairing.onStateDone()
@@ -219,7 +228,7 @@ class SyncHandler(
     private fun remoteIn(plain: ByteArray): String {
         val req = decode(RemoteCommand.serializer(), plain)
         val reason = RemoteRules.refuse(req, isForeground(), RemoteBus.locked.value) ?: remote(req)
-        return encode(PlayResponse.serializer(), PlayResponse(ok = reason.isEmpty(), reason = reason))
+        return encode(PlayResponse.serializer(), PlayResponse(ok = reason.isEmpty() || reason == RemoteRules.NO_PIN, reason = reason))
     }
 
     // ---- v2 ----
@@ -262,6 +271,7 @@ class SyncHandler(
             "item" -> req.item?.key?.isNotEmpty() == true
             "work" -> req.workKey?.isNotEmpty() == true
             "clip" -> req.clip?.url?.startsWith("https://") == true
+            "site" -> RemoteRules.site(req) { id -> library.performer(id)?.birth }
             else -> false
         }
         val reply = when {

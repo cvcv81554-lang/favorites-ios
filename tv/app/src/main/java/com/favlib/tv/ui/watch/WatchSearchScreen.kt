@@ -110,8 +110,21 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     val keyboard = LocalSoftwareKeyboardController.current
     val mem = rememberFocusMemory()
 
-    LaunchedEffect(submitted, lib) {
-        libHits = if (submitted.isBlank()) emptyList() else withContext(Dispatchers.Default) { searchLibrary(lib, submitted) }
+    // a sentence («شقراء أطول من نص ساعة ما شفتها») is answered from the library; what the add-ons and the sites can be asked of it is [look]
+    var ask by remember { mutableStateOf<com.favlib.tv.watch.Ask?>(null) }
+    var dropped by rememberSaveable(submitted) { mutableStateOf("") }
+    var look by remember { mutableStateOf("") }
+    var movedFor by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(submitted, lib, dropped) {
+        val (a, hits) = if (submitted.isBlank()) null to emptyList<com.favlib.tv.watch.BrowseEntry>() else withContext(Dispatchers.Default) {
+            val a = com.favlib.tv.ui.askOf(submitted, dropped, lib)
+            val plain = if (a == null || a.text.isNotEmpty()) searchLibrary(lib, submitted) else emptyList()
+            // plain words that are in a title stay plain words
+            if (a == null || plain.isNotEmpty()) null to plain else a to com.favlib.tv.ui.askSearch(lib).works(a).map(::libraryEntry)
+        }
+        ask = a; libHits = hits
+        look = if (a == null) submitted else a.plain { id -> lib.performers.firstOrNull { it.id == id }?.name }
+        if (a != null && movedFor != submitted) { movedFor = submitted; src = "library" }
     }
     // per-site state of this search (from the sites' health notes made since it started); «أعد المحاولة» re-runs it
     var siteRetry by remember { mutableStateOf(0) }
@@ -121,24 +134,24 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     var siteId by rememberSaveable { mutableStateOf("") }
     // a sync that only changes ratings / seen marks must not restart the site searches (only names, aliases, ages)
     val namesKey = remember(lib.performers) { com.favlib.tv.ui.sites.siteNamesKey(lib.performers) }
-    LaunchedEffect(submitted, siteRetry, enabled, siteId, namesKey) {
+    LaunchedEffect(look, siteRetry, enabled, siteId, namesKey) {
         siteHits = null
         siteStart = System.currentTimeMillis()
-        if (submitted.isBlank() || siteId in enabled) return@LaunchedEffect
-        searchSites(lib, submitted) { siteHits = it }
+        if (look.isBlank() || siteId in enabled) return@LaunchedEffect
+        searchSites(lib, look) { siteHits = it }
     }
     // «المواقع» → one chosen site: free text, page by page («المزيد»); "" = every site (the search above)
     val siteOrder = remember(enabled) { com.favlib.tv.sites.Sites.all.filter { it.id in enabled } }
     val siteDef = siteOrder.firstOrNull { it.id == siteId }
     val manualScope = rememberCoroutineScope()
     val manual = remember { ManualSiteSearch(manualScope) }
-    LaunchedEffect(submitted, siteId, enabled, namesKey) {
+    LaunchedEffect(look, siteId, enabled, namesKey) {
         val d = siteDef
         if (d == null && siteId.isNotBlank()) siteId = ""
-        if (d == null || submitted.isBlank()) manual.clear() else manual.start(d, submitted, lib)
+        if (d == null || look.isBlank()) manual.clear() else manual.start(d, look, lib)
     }
     // shown once a site failed on this search, and kept (a chip that vanished while focused left the remote with nothing)
-    var hadFail by remember(submitted) { mutableStateOf(false) }
+    var hadFail by remember(look) { mutableStateOf(false) }
     fun siteState(id: String): String {
         if (siteDef != null && id == siteDef.id) return when {
             manual.busy -> "…"
@@ -154,21 +167,21 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                 com.favlib.tv.sites.SiteState.BLOCKED -> "ما يفتح"
                 else -> "تعذّر"
             }
-            siteHits == null && submitted.isNotBlank() -> "…"
+            siteHits == null && look.isNotBlank() -> "…"
             else -> ""
         }
     }
     LaunchedEffect(health, manual.failed, siteStart) {
         if (manual.failed || health.values.any { it.failed && it.at >= siteStart }) hadFail = true
     }
-    LaunchedEffect(submitted) {
+    LaunchedEffect(look) {
         WatchFeed.attach(ctx)
         result = null
-        if (submitted.isNotBlank() && hasAddons) {
+        if (look.isNotBlank() && hasAddons) {
             searching = true
             try {
                 // results as they come (the slowest add-on does not hold the screen)
-                result = WatchFeed.search(submitted) { part ->
+                result = WatchFeed.search(look) { part ->
                     withContext(Dispatchers.Main) { if (searching && (result?.all?.size ?: 0) < part.all.size) result = part }
                 }
             } catch (e: Exception) {
@@ -235,7 +248,8 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         }.distinctBy { it.key }
     }
     val status = when {
-        submitted.isBlank() -> "اكتب اسم ممثلة أو عمل واضغط «ابحث» — أدوّر في إضافاتك ومكتبتك والمواقع"
+        submitted.isBlank() -> "اكتب اسم، أو وصف مثل «شقراء أطول من نص ساعة ما شفتها»، واضغط «ابحث»"
+        ask != null && src != "library" && look.isBlank() -> "الوصف أدوّره في مكتبتك. في الإضافات والمواقع لازم اسم"
         src == "library" -> if (libHits.isEmpty()) "ما لقيت شي في مكتبتك" else "${libHits.size} من مكتبتك"
         src == "sites" && siteDef != null -> when {
             manual.hits.isEmpty() && manual.busy -> "أدوّر في ${siteDef.name}…"
@@ -294,7 +308,8 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                 FavChip("كل النتائج (${r.all.size})", selected = showAll, onClick = { showAll = true }, modifier = Modifier.focusKey(mem, "tab:all"))
             }
         }
-        if (src == "sites" && submitted.isNotBlank()) {
+        ask?.let { a -> com.favlib.tv.ui.AskChips(a) { k -> dropped += k + "\n" } }
+        if (src == "sites" && look.isNotBlank()) {
             // the site picker: «كل المواقع» or one site to search freely; each chip shows its state on this search
             LazyRow(
                 contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 8.dp),
@@ -318,7 +333,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp))
         }
-        val emptyNow = submitted.isNotBlank() && when {
+        val emptyNow = submitted.isNotBlank() && (look.isNotBlank() || src == "library") && when {
             src == "library" -> libHits.isEmpty()
             src == "sites" && siteDef != null -> manual.hits.isEmpty() && !manual.busy
             src == "sites" -> siteHits?.isEmpty() == true
@@ -332,7 +347,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                     EmptyState(
                         Icons.Filled.Language, "ما لقيت شي في ${d.name}", "جرّب بحث الموقع نفسه — تتصفّح وتختار بنفسك.",
                         actionLabel = "افتح بحث الموقع",
-                        onAction = { nav.web(d.browseUrl(com.favlib.tv.watch.manualSiteText(submitted)), d.name) },
+                        onAction = { nav.web(d.browseUrl(com.favlib.tv.watch.manualSiteText(look)), d.name) },
                         modifier = Modifier.focusKey(mem, "openSite"),
                     )
                 } else EmptyState(Icons.Filled.Search, "ما فيه نتائج لـ«$submitted»", when (src) {
@@ -358,7 +373,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                     src == "library" -> libHits
                     oneSite -> manual.hits
                     else -> siteHits.orEmpty()
-                }
+                }.let { l -> val a = ask; if (a == null || src == "library") l else l.filter(a::fits) }
                 // lazy grids crash on a repeated key
                 items(list.distinctBy { it.id }, key = { it.id }) { e ->
                     BrowseCard(e, onClick = { smart.play(e) }, onMenu = { smart.menu = e }, busy = smart.busy == e.id, modifier = Modifier.focusKey(mem, "e:" + e.id))
@@ -557,7 +572,7 @@ private fun voiceIntent(lang: String): Intent =
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-        .putExtra(RecognizerIntent.EXTRA_PROMPT, if (lang == VOICE_AR) "قل اسم ممثلة أو عمل" else "Say a name or a title")
+        .putExtra(RecognizerIntent.EXTRA_PROMPT, if (lang == VOICE_AR) "قل اسم، أو وصف للي تبغاه" else "Say a name or a title")
 
 /** A speech recognizer activity exists (some TVs have none). Needs the <queries> entry in the manifest. */
 @Suppress("DEPRECATION")
@@ -608,14 +623,14 @@ private fun searchLibrary(lib: com.favlib.tv.data.LibrarySnapshot, q: String): L
         }
         .sortedByDescending { it.date }
         .take(com.favlib.tv.watch.Browse.CAP)
-        .map { w ->
-            com.favlib.tv.watch.BrowseEntry(
-                id = "w:" + w.key, title = w.t, date = w.date, durSec = w.minutes * 60, performerIds = w.who, studio = w.s,
-                tags = w.tg, rating = w.r.toDouble(), seen = w.seen, queued = w.q, sources = setOf(com.favlib.tv.watch.BrowseSrc.LIBRARY),
-                poster = w.p, workKey = w.key,
-            )
-        }.toList()
+        .map(::libraryEntry).toList()
 }
+
+private fun libraryEntry(w: com.favlib.tv.data.Work) = com.favlib.tv.watch.BrowseEntry(
+    id = "w:" + w.key, title = w.t, date = w.date, durSec = w.minutes * 60, performerIds = w.who, studio = w.s,
+    tags = w.tg, rating = w.r.toDouble(), seen = w.seen, queued = w.q, sources = setOf(com.favlib.tv.watch.BrowseSrc.LIBRARY),
+    poster = w.p, workKey = w.key,
+)
 
 /**
  * The video sites for a search. Only when the text names a performer of the library (whole words, see

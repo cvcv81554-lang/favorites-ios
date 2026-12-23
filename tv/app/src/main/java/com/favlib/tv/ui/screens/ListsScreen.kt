@@ -1,5 +1,8 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.channel
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,6 +119,7 @@ fun ListScreen(id: String, nav: AppNav) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             ScreenTitle(l?.name ?: "القائمة", Modifier.weight(1f), subtitle = l?.let { countLine(it) + if (it.count > it.ids.size) " · أول ${it.ids.size}" else "" })
+            if (l != null) FavButton("شغّلها قناة", { nav.channel(com.favlib.tv.player.Channel.LIST, l.id) }, Modifier.padding(end = 10.dp).focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, dense = true)
             if (l != null) PinButton(MyRow(RowKind.SMART.id, l.id, l.name), Modifier.padding(end = Dims.padH).focusKey(mem, "pin"), dense = true)
         }
         when {

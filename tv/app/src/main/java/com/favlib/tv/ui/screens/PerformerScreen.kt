@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.channel
+import androidx.compose.material.icons.filled.LiveTv
 import com.favlib.tv.ui.components.returning
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -192,6 +194,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                             icon = Icons.Filled.Star, primary = true,
                         )
                         if (p.photos.isNotEmpty()) FavButton("ألبومها", { nav.album(p.id, photoIndex) }, Modifier.focusKey(mem, "album"), icon = Icons.Filled.PhotoLibrary)
+                        FavButton("قناتها", { nav.channel(com.favlib.tv.player.Channel.PERSON, p.id) }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv)
                         com.favlib.tv.ui.components.PinButton(com.favlib.tv.watch.MyRow(com.favlib.tv.watch.RowKind.PERFORMER.id, p.id, p.name), Modifier.focusKey(mem, "pin"))
                     }
                 }

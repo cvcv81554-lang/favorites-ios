@@ -1,5 +1,9 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.channel
+import com.favlib.tv.ui.games
+import com.favlib.tv.ui.minutes
+import com.favlib.tv.watch.DayRhythm
 import com.favlib.tv.ui.components.returning
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
@@ -19,7 +23,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Person
@@ -97,6 +103,10 @@ private class HomeData(
     val favs: List<Performer>,
     /** «صفوفي», the empty ones left out. */
     val mine: List<com.favlib.tv.watch.RowContent>,
+    /** The rows' order for this hour, and the works that fit it. */
+    val order: List<String>,
+    val onTime: List<Work>,
+    val onTimeTitle: Pair<String, String>,
 )
 
 /** Days until the next birthday (0 = today), or null without a full adult birth date. */
@@ -109,7 +119,7 @@ private fun birthdayIn(p: Performer, now: LocalDate): Long? {
     return ChronoUnit.DAYS.between(now, next)
 }
 
-private fun computeHome(x: LibIndex, available: Set<String>, off: Set<String>, rows: List<com.favlib.tv.watch.MyRow>, views: List<com.favlib.tv.watch.SavedView>): HomeData {
+private fun computeHome(x: LibIndex, available: Set<String>, off: Set<String>, rows: List<com.favlib.tv.watch.MyRow>, views: List<com.favlib.tv.watch.SavedView>, mood: DayRhythm.Mood?): HomeData {
     val s = x.snap
     // «لا تقترح لي هذا»: out of everything suggested here, never out of the lists that are his
     fun fine(w: Work) = !com.favlib.tv.watch.Ignored.work(w, off)
@@ -150,9 +160,13 @@ private fun computeHome(x: LibIndex, available: Set<String>, off: Set<String>, r
         out.forEach { used.add(it.key) }
         return out
     }
+    // what fits this hour: his queue and favourites first, then the best rated and the newest
+    val onTime = if (mood == null || mood.length == DayRhythm.Length.ANY) emptyList() else claim(
+        unseenReleased.filter { DayRhythm.fits(it.minutes, mood.length) && it.p.isNotEmpty() && (it.q || it.fav || x.bestRating(it) >= 3.5 || it.who.any { id -> id in favIds }) }
+            .sortedWith(compareByDescending<Work> { it.q }.thenByDescending { x.bestRating(it) }.thenByDescending { it.date }).take(24)).let { if (it.size < 4) { it.forEach { w -> used.remove(w.key) }; emptyList() } else it }
     val fresh = claim(freshAll)
-    val topUnseen = claim(topAll)
-    val queued = claim(queuedAll)
+    val topUnseen = claim(DayRhythm.lead(topAll.take(60), mood) { it.minutes })
+    val queued = claim(DayRhythm.lead(queuedAll, mood) { it.minutes })
 
     val birthdays = s.performers.mapNotNull { p -> birthdayIn(p, now)?.takeIf { it <= 14 }?.let { p to it } }
         .sortedBy { it.second }.take(20)
@@ -185,6 +199,9 @@ private fun computeHome(x: LibIndex, available: Set<String>, off: Set<String>, r
         added = s.performers.filter { it.added > 0 }.sortedByDescending { it.added }.take(20),
         favs = s.performers.filter { it.fav }.sortedByDescending { it.rating }.take(30),
         mine = com.favlib.tv.watch.MyRows.fill(rows.filter { it.home }, s, views, off, now).filter { !it.isEmpty },
+        order = DayRhythm.order(mood),
+        onTime = onTime,
+        onTimeTitle = mood?.let { DayRhythm.title(it) } ?: ("" to ""),
     )
 }
 
@@ -200,7 +217,9 @@ fun HomeScreen(nav: AppNav) {
     val off = com.favlib.tv.sites.SiteMarks.state.collectAsState().value.ignored
     val rows by com.favlib.tv.watch.MyRows.rows.collectAsState()
     val views by com.favlib.tv.watch.WatchLocalPrefs.views.collectAsState()
-    val data by rememberDerived(snap, available, off, rows, views) { computeHome(it, available, off, rows, views) }
+    // once for this visit: the page never changes its order under him
+    val mood = remember { DayRhythm.now() }
+    val data by rememberDerived(snap, available, off, rows, views) { computeHome(it, available, off, rows, views, mood) }
     val mem = rememberFocusMemory()
     val heroFocus = remember { FocusRequester() }
     val d = data
@@ -209,17 +228,19 @@ fun HomeScreen(nav: AppNav) {
     val workSize = Dims.workW to Dims.workW * 0.5625f
     val perfSize = Dims.perfW to Dims.perfW * 1.5f
 
+    com.favlib.tv.ui.settings.UpdateReady()
     if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "hero") {
             if (d == null) Box(Modifier.fillMaxWidth().height(HERO_H))
             else Hero(d, nav, heroFocus, mem, quick = snap.works.isNotEmpty())
         }
-        item(key = "continue") { ContinueWatchingRow(nav, mem) }
         if (d == null) {
+            item(key = "continue") { ContinueWatchingRow(nav, mem) }
             item(key = "skeleton") { SkeletonShelf(Dims.workW, Dims.workW * 0.5625f) }
-        } else {
-            for (r in d.mine) item(key = "my:" + r.row.id) {
+        } else for (id in d.order) when (id) {
+            "continue" -> item(key = id) { ContinueWatchingRow(nav, mem) }
+            "mine" -> for (r in d.mine) item(key = "my:" + r.row.id) {
                 if (r.people.isNotEmpty()) Shelf(r.title, r.people, { it.id }, subtitle = "من صفوفك", onAll = { nav.list(r.row.ref) }, allSize = perfSize) { p ->
                     PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "my:${r.row.id}:${p.id}"))
                 } else Shelf(
@@ -229,42 +250,46 @@ fun HomeScreen(nav: AppNav) {
                     WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "my:${r.row.id}:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
-            if (d.fresh.isNotEmpty()) item(key = "fresh") {
+            "time" -> if (d.onTime.isNotEmpty()) item(key = id) {
+                Shelf(d.onTimeTitle.first, d.onTime, { it.key }, subtitle = d.onTimeTitle.second) { w ->
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "time:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                }
+            }
+            "fresh" -> if (d.fresh.isNotEmpty()) item(key = id) {
                 Shelf("جديد من ممثلاتك", d.fresh, { it.key }, subtitle = "آخر شهرين وما شفتها · المفضلات أول",
                     onAll = { nav.worksTab(WorksTab.NEW) }, allSize = workSize) { w ->
                     WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "fresh:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
-            if (d.upcoming.isNotEmpty()) item(key = "upcoming") {
+            "upcoming" -> if (d.upcoming.isNotEmpty()) item(key = id) {
                 Shelf("القادمة", d.upcoming, { it.key }, onAll = { nav.worksTab(WorksTab.UPCOMING) }, allSize = workSize) { w ->
                     WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "upc:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
-            if (d.topUnseen.isNotEmpty()) item(key = "top") {
+            "top" -> if (d.topUnseen.isNotEmpty()) item(key = id) {
                 Shelf("الأعلى تقييمًا وما شفتها", d.topUnseen, { it.key }, subtitle = "لممثلات قيّمتهن 4 وفوق",
                     onAll = { nav.discover() }, allSize = workSize) { w ->
                     WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "top:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
-        }
-        item(key = "clips") { ClipsHomeRow(nav, mem) }
-        if (d != null) {
-            if (d.queued.isNotEmpty()) item(key = "queued") {
+            "clips" -> item(key = id) { ClipsHomeRow(nav, mem) }
+            "moments" -> item(key = id) { MomentsRow(nav, mem) }
+            "queued" -> if (d.queued.isNotEmpty()) item(key = id) {
                 Shelf("للمشاهدة", d.queued, { it.key }, onAll = { nav.worksTab(WorksTab.QUEUE) }, allSize = workSize) { w ->
                     WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "q:${w.key}"), today = d.today)
                 }
             }
-            if (d.birthdays.isNotEmpty()) item(key = "birthdays") {
+            "birthdays" -> if (d.birthdays.isNotEmpty()) item(key = id) {
                 Shelf("أعياد ميلاد قريبة", d.birthdays, { it.first.id }, subtitle = "خلال أسبوعين") { (p, line) ->
                     PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "bd:${p.id}"), subtitle = line)
                 }
             }
-            if (d.added.isNotEmpty()) item(key = "added") {
+            "added" -> if (d.added.isNotEmpty()) item(key = id) {
                 Shelf("أُضيفت حديثًا", d.added, { it.id }, onAll = { nav.library() }, allSize = perfSize) { p ->
                     PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "add:${p.id}"))
                 }
             }
-            if (d.favs.isNotEmpty()) item(key = "favs") {
+            "favs" -> if (d.favs.isNotEmpty()) item(key = id) {
                 Shelf("مفضلاتك", d.favs, { it.id }, onAll = { nav.libraryFilter(LibFilter.FAV) }, allSize = perfSize) { p ->
                     PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "fav:${p.id}"))
                 }
@@ -279,12 +304,10 @@ private val HERO_H = 300.dp
 /** One row of clear actions at the bottom of the hero: same height (each has a short second line); «افتح ملفها» stays the one primary. */
 @Composable
 private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    com.favlib.tv.ui.components.ScrollRow(spacing = 10.dp, start = 4.dp, end = 4.dp) {
         val pick = d.pick
-        // Every button has a one-line sub, so all four are the same height.
+        FavButton("قناتك", { nav.channel() }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, sub = "تشتغل لحالها")
+        // Every button has a one-line sub, so all are the same height.
         if (pick != null) {
             FavButton(
                 "اختيار اليوم", { nav.work(pick.key) }, Modifier.focusKey(mem, "todayPick"),
@@ -299,6 +322,7 @@ private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
             sub = if (d.queuedCount > 0) Fmt.works(d.queuedCount) else "القائمة فاضية")
         FavButton("مفضلاتي", { nav.libraryFilter(LibFilter.FAV) }, Modifier.focusKey(mem, "favorites"), icon = Icons.Filled.Favorite,
             sub = if (d.favCount > 0) Fmt.count(d.favCount.toLong(), "مفضلة وحدة", "مفضلتين", "مفضلات", "مفضلة") else "ما فيه للحين")
+        FavButton("الألعاب", { nav.games() }, Modifier.focusKey(mem, "games"), icon = Icons.Filled.SportsEsports, sub = "خمّن، ومواجهة")
     }
 }
 
