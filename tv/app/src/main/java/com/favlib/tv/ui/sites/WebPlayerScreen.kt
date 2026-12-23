@@ -126,10 +126,15 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     val inApp = remember(page) { Sites.preferNative && !Capture.isBrowsePage(page) }
     var idx by remember(page) { mutableIntStateOf(0) }
     var round by remember(page) { mutableIntStateOf(0) }
-    var mode by remember(page) { mutableStateOf(if (inApp) SiteMode.Resolving else SiteMode.Web) }
-    var queue by remember(page) { mutableStateOf<List<SiteMedia>>(emptyList()) }
+    // found while the card had the focus: starts at once (a poor copy still goes the long way, to look for a better one)
+    val ahead = remember(page) {
+        com.favlib.tv.player.StillWatching.opened()
+        if (inApp) com.favlib.tv.sites.Ahead.take(page)?.takeIf { it.quality !in 1..719 || tries.size == 1 } else null
+    }
+    var mode by remember(page) { mutableStateOf(if (ahead != null) SiteMode.Native else if (inApp) SiteMode.Resolving else SiteMode.Web) }
+    var queue by remember(page) { mutableStateOf(listOfNotNull(ahead)) }
     var playerError by remember(page) { mutableStateOf("") }
-    var fromQuick by remember(page) { mutableStateOf(false) }
+    var fromQuick by remember(page) { mutableStateOf(ahead != null) }
     var skipQuick by remember(page) { mutableStateOf(false) }
     var fail by remember(page) { mutableStateOf(CaptureFail.NO_VIDEO) }
     var note by remember(page) { mutableStateOf("") }
@@ -208,6 +213,20 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
         }
     }
 
+    /** Another copy from the panel, from the same place. */
+    fun switchTo(c: SiteCopy, at: Double) {
+        if (at > 30) Sites.savePosition(c.page, at + com.favlib.tv.player.REWIND_SEC)
+        val i = tries.indexOfFirst { it.first == c.page }
+        if (i >= 0) idx = i else { tries = tries + (c.page to c.title); idx = tries.size - 1 }
+        poor = null; skipQuick = false; queue = emptyList(); note = ""; round++; mode = SiteMode.Resolving
+    }
+    val copies = remember(page) {
+        (SitePlay.options(page) + SitePlay.alternatives(page, max = 8)).distinctBy { it.page }.map { h ->
+            val q = com.favlib.tv.sites.SourceChoice.quality(h)
+            SiteCopy(h.page, h.title, h.site.name, listOf(if (q > 0) "${q}p" else "", if (h.durSec > 0) clockText(h.durSec.toDouble()) else "").filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+    }
+
     when (mode) {
         SiteMode.Resolving -> key(cur.first, round) {
             CaptureStage(cur.first, cur.second, step = if (tries.size > 1) "نتيجة ${idx + 1} من ${tries.size}" else "", note = note,
@@ -236,6 +255,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                         },
                         onPosition = { t, d -> savePos(t, d); if (d > 60 && t > d * 0.85) com.favlib.tv.sites.SiteMarks.seen(page) },
                         strict = idx + 1 < tries.size,
+                        copies = copies, onCopy = { c, at -> switchTo(c, at) }, who = SitePlay.who(page),
                         onWatched = { sec, d -> SitePlay.hit(page)?.let { com.favlib.tv.sites.SiteMarks.played(it, sec, d, SitePlay.who(page)) } },
                         onEnded = { com.favlib.tv.sites.SiteMarks.seen(page); if (nextUp != null && autonext()) ended = true })
                 }
@@ -278,7 +298,7 @@ private fun NextUp(h: com.favlib.tv.sites.SiteHit, go: () -> Unit, stop: () -> U
     var left by remember(h.page) { mutableIntStateOf(10) }
     val focus = remember { FocusRequester() }
     BackHandler { stop() }
-    LaunchedEffect(h.page) { delay(80); focus.tryFocus(); while (left > 0) { delay(1_000); left-- }; go() }
+    LaunchedEffect(h.page) { delay(80); focus.tryFocus(); while (left > 0) { delay(1_000); left-- }; com.favlib.tv.player.StillWatching.next(); go() }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 620.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("التالي بعد $left ثواني", style = MaterialTheme.typography.titleMedium, color = Fav.muted)

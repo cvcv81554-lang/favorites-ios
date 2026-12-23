@@ -76,7 +76,7 @@ object SitePrep {
             SiteNews.prepared(next.id, hits)
             return true
         }
-        if (want == null) return false
+        if (want == null) return Recognize.idle()
         val people = want.who.map { id -> lib.performers.firstOrNull { it.id == id } }
         val hits = if (people.isEmpty() || people.any { it == null || isMinorBirth(it.birth, today) }) emptyList() else
             withTimeoutOrNull(60_000) { Sites.searchAll(com.favlib.tv.ui.sites.siteQueryFor(want.t, people.mapNotNull { it?.name }, want.s, want.du, want.u)) }.orEmpty()

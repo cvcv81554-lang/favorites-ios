@@ -46,7 +46,12 @@ object Blackout {
             if (e.repeatCount > 0 || e.action == KeyEvent.ACTION_UP) return true
             waking = -1
         }
-        if (!on || e.keyCode in setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)) return false
+        if (e.keyCode in setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)) return false
+        if (StillWatching.asking) {
+            if (e.action == KeyEvent.ACTION_DOWN) { waking = e.keyCode; StillWatching.answer(true) }
+            return true
+        }
+        if (!on) return false
         // the press that asked for the black screen may still be held down
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) { waking = e.keyCode; hide() }
         return true
@@ -55,4 +60,7 @@ object Blackout {
 
 /** Above everything the app shows. */
 @Composable
-fun BlackoutCover() { if (Blackout.on) Box(Modifier.fillMaxSize().background(Color.Black)) }
+fun BlackoutCover() {
+    StillCard()
+    if (Blackout.on) Box(Modifier.fillMaxSize().background(Color.Black))
+}

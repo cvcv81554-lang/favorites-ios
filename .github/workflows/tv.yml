@@ -84,6 +84,31 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      # a drawn test video on this machine, for the site player's screens and its picture fingerprint
+      - name: Test video
+        run: |
+          sudo apt-get install -y -q ffmpeg >/dev/null
+          mkdir -p web && ffmpeg -v error -y -f lavfi -i "mandelbrot=s=640x360:r=24:end_scale=0.0001:end_pts=2000" -f lavfi -i "sine=f=300:r=44100" -t 90 -c:v libx264 -preset veryfast -g 96 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart web/demo.mp4
+          cat > web/serve.py <<'PY'
+          import http.server, os
+          class H(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def log_message(self, *a): pass
+              def do_GET(self):
+                  size = os.path.getsize("demo.mp4"); r = self.headers.get("Range"); a, b = 0, size - 1
+                  if r:
+                      x, y = r[6:].split("-"); a = int(x); b = min(int(y), b) if y else b
+                  self.send_response(206 if r else 200)
+                  self.send_header("Content-Type", "video/mp4"); self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(b - a + 1))
+                  if r: self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+                  self.end_headers()
+                  try:
+                      with open("demo.mp4", "rb") as f:
+                          f.seek(a); self.wfile.write(f.read(b - a + 1))
+                  except OSError: pass
+          http.server.ThreadingHTTPServer(("127.0.0.1", 8000), H).serve_forever()
+          PY
+          cd web && nohup python3 serve.py >/dev/null 2>&1 &
       - name: Screenshots on Android TV emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -115,7 +140,14 @@ jobs:
             # last: the browser remembers its tab. The performers tab (its picker in the filter row), notice closed
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; for k in 20 20 21 21 21 19 23 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 3 ; adb exec-out screencap -p > shots/watch-performers.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; for k in 21 21 21 23 22 22 22 22 22 20 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/watch-sites.png ; adb shell input keyevent 19 ; sleep 1 ; adb shell input keyevent 23 ; sleep 3 ; adb exec-out screencap -p > shots/watch-addsite.png
-            adb logcat -d -s AndroidRuntime:E FavSync:* FavClips:* ExoPlayerImpl:E MediaCodec:E > shots/logcat.txt || true
+            # the site player: its bar, its panel, night sound + information line + a warm picture, then «وش هذا الفيديو؟»
+            adb reverse tcp:8000 tcp:8000
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "web/http%3A%2F%2F127.0.0.1%3A8000%2Fdemo.mp4/Demo" ; sleep 14 ; adb shell input keyevent 20 ; sleep 1 ; adb exec-out screencap -p > shots/player-site.png
+            adb shell input keyevent 19 ; sleep 2 ; adb exec-out screencap -p > shots/player-panel.png
+            for k in 20 20 20 23 20 23 20 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/player-panel-picture.png
+            adb shell input keyevent 4 ; sleep 6 ; adb exec-out screencap -p > shots/player-warm.png
+            for k in 19 20 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 3 ; adb exec-out screencap -p > shots/player-what.png ; sleep 60 ; adb exec-out screencap -p > shots/player-what-done.png ; adb shell input keyevent 23 ; sleep 5 ; adb exec-out screencap -p > shots/player-after-what.png
+            adb logcat -d -s AndroidRuntime:E FavSync:* FavSites:* FavClips:* ExoPlayerImpl:E MediaCodec:E > shots/logcat.txt || true
       - name: Screenshots artifact (per run)
         if: always()
         uses: actions/upload-artifact@v4

@@ -444,6 +444,9 @@ object SitePlay {
         for (h in hits) if (h.page.isNotEmpty()) seen[h.page] = h
     }
 
+    /** Shown lately and not proven to be hers, the newest first ([Recognize.idle]). */
+    @Synchronized internal fun unproven(): List<SiteHit> = seen.values.filter { !it.sure && it.durSec >= HitRules.FULL_SEC && it.site.id in Sites.enabled.value }.reversed()
+
     @Synchronized fun options(page: String): List<SiteHit> {
         val h = seen[page] ?: hit(page) ?: return emptyList()
         return (listOf(h) + h.others).filter { it.site.id in Sites.enabled.value }
