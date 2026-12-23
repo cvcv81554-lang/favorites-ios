@@ -61,7 +61,7 @@ class LiveSitesTest {
         setup()
         if (System.getenv("LIVE_WHAT") == "builtin") return@runBlocking
         val gate = Semaphore(10)
-        CAND.distinct().filter { Sites.byHost(it) == null && it !in UserSites.READY }.map { h -> async { gate.withPermit {
+        CAND.distinct().filterIndexed { i, _ -> i % 4 == (System.getenv("LIVE_PART")?.toIntOrNull() ?: 0) }.filter { Sites.byHost(it) == null && it !in UserSites.READY }.map { h -> async { gate.withPermit {
             val r = withTimeoutOrNull(110_000) { runCatching { UserSites.examine(h, names) }.getOrNull() }
             say("HOST $h ${r?.test ?: "TIMEOUT"} base=${r?.base} kvs=${r?.kvs} star=${r?.performer} search=${r?.search} link=${r?.link}")
             r?.def()?.let { d -> register(d); numbers(h, d) }

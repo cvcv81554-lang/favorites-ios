@@ -286,6 +286,8 @@ object Sites {
     /** Added later and unverified live: off until the owner turns them on («إدارة المواقع»); a saved choice is kept as is. */
     val optional = setOf("porntube", "drtuber", "sunporno", "pornflip", "thumbzilla", "pornotube", "goodporn", "pornhits", "youjizz", "nuvid",
         "tube8", "pornerbros", "fux", "empflix", "analdin", "xozilla")
+    /** Gone for good (checked 2026-12-23: no such name any more, sent to another site, no search left): listed, never asked. */
+    val dead = setOf("goodporn", "pornhits", "pornotube")
     /** The everyday set: «الأساسية» in the site manager. */
     val basic: Set<String> get() = builtinIds - optional
     private val builtinIds = builtin.map { it.id }.toSet()
@@ -303,7 +305,7 @@ object Sites {
     }
     internal fun dropExtra(id: String) { if (id in _chosen.value) select(_chosen.value - id) }
     internal fun selection(saved: Set<String>?, off: Set<String>): Set<String> =
-        saved?.intersect(ids) ?: (builtinIds - optional - off)
+        (saved?.intersect(ids) ?: (builtinIds - optional - off)) - dead
 
     /** Light set used for the watch-home performer rows (official APIs + the big sites), to keep the TV fast. */
     val homeSet = setOf("eporner", "pornhub", "redtube", "xvideos", "xnxx", "xhamster", "youporn")
@@ -320,7 +322,7 @@ object Sites {
     internal const val KVS_LINK =
         """href="((?:https?://[^/"]+)?/(?:videos?|v)/(?:[0-9]{2,}(?:/[^"?#/]+)?|[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+)/?)""""
 
-    /** First parts of addresses that are never a video, whatever a broad link pattern says. */
+    /** «/pornstar/a-name/»: never a video, whatever a broad link pattern says. */
     private val MENU = setOf("pornstar", "pornstars", "model", "models", "channel", "channels", "category", "categories", "tag", "tags", "search", "user", "users", "member", "members", "profile", "profiles")
     private fun path(u: String) = (if ("://" in u) u.substringAfter("://").substringAfter('/', "") else u.trimStart('/')).substringBefore('?')
 
@@ -392,7 +394,7 @@ object Sites {
     }
 
     @Synchronized fun select(requested: Set<String>) {
-        val chosen = requested.intersect(ids)
+        val chosen = requested.intersect(ids) - dead
         for (id in chosen - _chosen.value) SiteHealth.revive(id)   // turned on again by hand
         prefs?.edit()?.putStringSet("selected", chosen)?.putStringSet("off", ids - chosen)?.apply()
         _chosen.value = chosen
@@ -1082,7 +1084,7 @@ object Sites {
         val all = rx.scan(source).filter { m ->
             val u = m.groupValues[1]
             if (u.trimEnd('/').substringAfterLast('/') in LISTING) return@filter false
-            if (path(u).substringBefore('/').lowercase() in MENU) return@filter false
+            if (path(u).trimEnd('/').let { p -> p.count { it == '/' } <= 1 && p.substringBefore('/').lowercase() in MENU }) return@filter false
             if (!u.startsWith("http", true)) return@filter u.startsWith("/") && !u.startsWith("//")
             // an absolute link: only the site's own domains / mirrors (never an ad or a partner site's video)
             val d = baseDomain(Capture.host(u))

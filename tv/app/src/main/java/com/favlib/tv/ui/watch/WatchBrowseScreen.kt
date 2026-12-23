@@ -1534,7 +1534,7 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, he
             Text("إدارة المواقع · اختر موقع أو أكثر", style = FavType.section, color = Fav.text)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FavChip("كاملة فقط · ١٠ دقايق وفوق", full, { full = !full }, dense = true)
-                FavButton("الكل", { draft = Sites.all.map { it.id }.toSet() }, dense = true)
+                FavButton("الكل", { draft = Sites.all.map { it.id }.toSet() - Sites.dead }, dense = true)
                 FavButton("الأساسية", { draft = Sites.basic }, dense = true)
                 FavButton("إلغاء التحديد", { draft = emptySet() }, dense = true)
             }
@@ -1555,7 +1555,7 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, he
                 items(ordered, key = { it.id }) { site ->
                     val on = site.id in draft
                     val index = ordered.indexOf(site)
-                    val hint = if (site.id in Sites.optional) " · تجريبي" else if (site.id.startsWith("u.")) " · مضاف" else ""
+                    val hint = if (site.id in Sites.dead) " · سكّر" else if (site.id in Sites.optional) " · تجريبي" else if (site.id.startsWith("u.")) " · مضاف" else ""
                     val m = stats[site.id] ?: com.favlib.tv.sites.SiteStats()
                     val success = if (m.attempts == 0) "ما جرّبته" else "نجح ${100 * m.starts / m.attempts}٪ من ${m.attempts}"
                     val speed = if (m.starts == 0) "" else " · يبدأ خلال ${m.mean / 100 / 10.0} ث"
@@ -1567,7 +1567,7 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, he
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FavChip("${index + 1} · " + site.name + hint, on, { draft = if (on) draft - site.id else draft + site.id },
+                            FavChip("${index + 1} · " + site.name + hint, on, { draft = if (on) draft - site.id else if (site.id in Sites.dead) draft else draft + site.id },
                                 modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
                                 secondary = if (!on) "مقفّل" else if (logs[site.id]?.let { it.paused > 0 } == true) "موقوف" else "شغّال", dense = true)
                             FavButton("هذا بس", { draft = setOf(site.id) }, dense = true)
