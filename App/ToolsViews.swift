@@ -30,7 +30,7 @@ struct DuelView: View {
             WordTabs(selection: $board, items: [(false, "العب"), (true, "الترتيب")])
             if board {
                 List(Array(pool.filter { duelsOf($0) > 0 }.sorted { $0.elo > $1.elo }.prefix(100).enumerated()), id: \.element.id) { e in
-                    HStack { Text("\(e.offset + 1)").frame(width: 30); Avatar(p: e.element, size: 32); Text(e.element.name); Spacer(); Text("\(Int(e.element.elo))").foregroundStyle(Theme.gold); Text("\(e.element.raw["dw"]?.int ?? 0)/\(duelsOf(e.element))").font(Theme.font(11)).foregroundStyle(Theme.muted) }
+                    HStack { Text("\(e.offset + 1)").frame(width: 30); Avatar(p: e.element, size: 48); Text(e.element.name); Spacer(); Text("\(Int(e.element.elo))").foregroundStyle(Theme.muted); Text("\(e.element.raw["dw"]?.int ?? 0)/\(duelsOf(e.element))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 }.scrollContentBackground(.hidden)
             } else {
                 Toggle("المفضلات فقط", isOn: $favOnly)
@@ -47,7 +47,7 @@ struct DuelView: View {
     }
     func side(_ w: Performer, _ l: Performer) -> some View {
         Button { vote(w, l) } label: {
-            VStack { PhotoView(ref: w.cover).frame(height: 300).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16)); Text(w.name).font(Theme.font(14, .semibold)) }
+            VStack { PhotoView(ref: w.cover).frame(height: 300).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16)); Text(w.name).font(Theme.font(TextSize.body, .semibold)) }
         }.buttonStyle(.plain)
     }
     func vote(_ w: Performer, _ l: Performer) {
@@ -72,7 +72,7 @@ struct TiersView: View {
                 if !l.isEmpty {
                     Section(t.isEmpty ? "بلا مستوى (\(l.count))" : "المستوى \(t) (\(l.count))") {
                         ForEach(l) { p in
-                            HStack { Avatar(p: p, size: 34); Text(p.name); Spacer()
+                            HStack { Avatar(p: p, size: 48); Text(p.name); Spacer()
                                 Menu(p.tier.isEmpty ? "—" : p.tier) { ForEach(["S", "A", "B", "C", "D"], id: \.self) { x in Button(x) { model.save(p.with(["tier": .string(x)])) } }; Button("بلا") { model.save(p.with(["tier": .null])) } }
                             }
                         }
@@ -114,11 +114,11 @@ struct AchievementsView: View {
             HStack {
                 Image(systemName: a.icon).foregroundStyle(a.reached > 0 ? Theme.gold : Theme.muted).frame(width: 30)
                 VStack(alignment: .leading) {
-                    Text(a.title).font(Theme.font(15, .semibold))
-                    Text(a.next.map { "\(a.value) / \($0)" } ?? "اكتمل (\(a.value))").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(a.title).font(Theme.font(TextSize.body, .semibold))
+                    Text(a.next.map { "\(a.value) / \($0)" } ?? "اكتمل (\(a.value))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     ProgressView(value: Double(a.value), total: Double(a.next ?? max(1, a.value))).tint(Theme.gold)
                 }
-                Text(String(repeating: "★", count: a.reached)).foregroundStyle(Theme.gold)
+                Text(String(repeating: "★", count: a.reached)).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -135,10 +135,10 @@ struct CompletenessView: View {
     }
     func list(_ score: Int, _ least: [(Performer, [(String, Bool)])]) -> some View {
         ThemedList {
-            Section { HStack { Text("صحة المكتبة"); Spacer(); Text("\(score)/100").font(Theme.font(20, .bold)).foregroundStyle(Theme.gold) } }
+            Section { HStack { Text("صحة المكتبة"); Spacer(); Text("\(score)/100").font(Theme.display(20)).foregroundStyle(Theme.text) } }
             PageSection("الأقل اكتمالًا") {
                 ForEach(least, id: \.0.id) { x in
-                    NavigationLink(value: Route.performer(x.0.id)) { VStack(alignment: .leading) { Text(x.0.name); Text("ينقص: " + x.1.filter { !$0.1 }.map(\.0).joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
+                    NavigationLink(value: Route.performer(x.0.id)) { VStack(alignment: .leading) { Text(x.0.name); Text("ينقص: " + x.1.filter { !$0.1 }.map(\.0).joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
                 }
             }
         }
@@ -214,7 +214,7 @@ struct SmartListsView: View {
             PageSection("قائمة ذكية جديدة") {
                 TextField("الاسم", text: $name)
                 TextField("الشرط، مثل: شقراء تقييمها 4 فما فوق", text: $rule)
-                if !rule.isEmpty { Text("فهمت: " + parseQuery(rule).labels.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.gold) }
+                if !rule.isEmpty { Text("فهمت: " + parseQuery(rule).labels.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 Button("حفظ") { lists.append((name, rule)); persist(); name = ""; rule = "" }.disabled(name.isEmpty || parseQuery(rule).isEmpty)
             }
             PageSection("قوائمي الذكية") {
@@ -222,7 +222,7 @@ struct SmartListsView: View {
                     let q = parseQuery(lists[i].1)
                     let members = nlSort(q, model.performers.filter { nlMatch(q, $0, model.feats[$0.id] ?? [:]) })
                     NavigationLink { MemberList(title: lists[i].0, members: members) } label: {
-                        HStack { VStack(alignment: .leading) { Text(lists[i].0); Text(q.labels.joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted) }; Spacer(); Text("\(members.count)") }
+                        HStack { VStack(alignment: .leading) { Text(lists[i].0); Text(q.labels.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }; Spacer(); Text("\(members.count)") }
                     }
                 }.onDelete { lists.remove(atOffsets: $0); persist() }
             }

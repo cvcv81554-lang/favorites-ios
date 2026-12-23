@@ -99,7 +99,7 @@ struct SitesResultsView: View {
                 if search.hits != nil {
                     let l = cards
                     if l.isEmpty && !active.isEmpty && !search.busy { empty }
-                    BrowseGrid(entries: l, names: Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }), smart: smart).padding(.horizontal, -Space.l)
+                    BrowseGrid(entries: l, names: Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }), smart: smart).padding(.horizontal, -Space.page)
                     browse(active)
                 } else if !active.isEmpty {
                     HStack(spacing: 10) { ProgressView(); Text("أدوّر في \(active.count) موقع…").foregroundStyle(Theme.muted) }
@@ -129,7 +129,7 @@ struct SitesResultsView: View {
             Text(query.performerOnly ? "\(query.performers.first ?? "") من المواقع" : query.title)
                 .font(Theme.font(18, .bold)).lineLimit(2)
             if !query.performerOnly && !query.performers.isEmpty {
-                Text(query.performers.joined(separator: "، ")).font(Theme.font(12.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                Text(query.performers.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -161,17 +161,17 @@ struct SitesResultsView: View {
         let failed = search.perSite.values.filter(\.failed).count
         let unreachable = search.perSite.values.filter { $0.state == .offline || $0.state == .blocked }.count
         if active.isEmpty {
-            Text("فعّل موقع واحد على الأقل").font(Theme.font(13)).foregroundStyle(Theme.gold)
+            Text("فعّل موقع واحد على الأقل").font(Theme.font(13)).foregroundStyle(Theme.muted)
         } else if let hits = search.hits {
             HStack {
                 if search.busy { ProgressView().controlSize(.small) }
-                Text("\(hits.count) نتيجة، " + (query.performerOnly ? "المؤكدة الكاملة أول" : "الأقرب للعمل أول")).font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                Text("\(hits.count) نتيجة، " + (query.performerOnly ? "المؤكدة الكاملة أول" : "الأقرب للعمل أول")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 Spacer()
                 if failed > 0 { Button { round += 1 } label: { Label("جرّب مرة ثانية", systemImage: "arrow.clockwise") }.font(Theme.font(12.5, .semibold)).tint(Theme.gold) }
             }
             if unreachable >= 3 {
                 Label("\(unreachable) مواقع ما فتحت — غالبًا محجوبة عن الشبكة. شغّل الـVPN وجرّب مرة ثانية.", systemImage: "exclamationmark.shield")
-                    .font(Theme.font(12.5)).foregroundStyle(Theme.gold)
+                    .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -179,7 +179,7 @@ struct SitesResultsView: View {
     var empty: some View {
         let manyFailed = search.perSite.values.filter(\.failed).count >= 3
         return VStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 34)).foregroundStyle(Theme.gold)
+            Image(systemName: "magnifyingglass").font(.system(size: 34)).foregroundStyle(Theme.muted)
             Text("ما لقيت شي").font(Theme.font(16, .bold))
             Text(manyFailed ? "أغلب المواقع ما فتحت. تأكد من الـVPN، أو افتح بحث أي موقع وتصفّحه بنفسك."
                  : "ما لقيت هالعمل في المواقع المفعّلة. يمكن الاسم مكتوب بطريقة ثانية — جرّب تصفّح موقع بنفسك.")
@@ -189,7 +189,7 @@ struct SitesResultsView: View {
 
     func browse(_ active: [SiteDef]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("تصفّح بنفسك").font(Theme.font(15, .bold))
+            Text("تصفّح بنفسك").font(Theme.font(TextSize.body, .semibold))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(active) { s in

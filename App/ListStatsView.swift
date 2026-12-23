@@ -21,7 +21,7 @@ struct ListStatsView: View {
 
     private func content(_ s: FavCore.ListStats, people: Bool) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: Space.section) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: Space.s)], spacing: Space.s) {
                     StatTile(value: "\(s.count)", label: people ? "ممثلة" : "عمل")
                     StatTile(value: s.average > 0 ? String(format: "%.1f", s.average) : "—", label: "متوسط تقييمك", sub: "\(s.rated) مقيّمة")
@@ -34,29 +34,28 @@ struct ListStatsView: View {
                 bars(people ? "الأعمار" : "أعمارهن وقت العمل", s.ages, note: people ? "" : "بالتواريخ الكاملة بس")
                 if s.years.count > 1 {
                     Block("السنوات") {
-                        Chart(s.years.reversed()) { r in BarMark(x: .value("السنة", r.label), y: .value("الأعمال", r.n)).foregroundStyle(Theme.gold) }
-                            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }.frame(height: 140)
+                        Chart(s.years.reversed()) { r in BarMark(x: .value("السنة", r.label), y: .value("الأعمال", r.n)).foregroundStyle(Theme.wine).cornerRadius(3) }
+                            .quietChart().frame(height: 150)
                     }
                 }
                 bars("البلدان", s.countries); bars("الاستوديوهات", s.studios)
                 if !s.tags.isEmpty {
                     Block("أكثر الوسوم") {
-                        FlowLayout { ForEach(s.tags) { t in NavigationLink(value: Route.tag(t.label)) { Text("#\(t.label)  \(t.n)").font(Theme.font(TextSize.small)).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.surface2, in: Capsule()) }.buttonStyle(.plain) } }
+                        FlowLayout { ForEach(s.tags) { t in NavigationLink(value: Route.tag(t.label)) { Text("#\(t.label)  \(t.n)").font(Theme.font(TextSize.small)).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }
                     }
                 }
-                if !s.bestPerformers.isEmpty { PerformerShelf(title: "الأعلى عندك", items: s.bestPerformers).padding(.horizontal, -Space.l) }
+                if !s.bestPerformers.isEmpty { PerformerShelf(title: "الأعلى عندك", items: s.bestPerformers).padding(.horizontal, -Space.page) }
                 if !s.bestWorks.isEmpty {
-                    Shelf(title: "أعلى الأعمال") { EmptyView() } items: { ForEach(s.bestWorks) { g in NavigationLink(value: Route.work(g.key)) { WorkCard(g: g) }.buttonStyle(PressScale()) } }.padding(.horizontal, -Space.l)
+                    Shelf(title: "أعلى الأعمال") { EmptyView() } items: { ForEach(s.bestWorks) { g in NavigationLink(value: Route.work(g.key)) { WorkCard(g: g) }.buttonStyle(PressScale()) } }.padding(.horizontal, -Space.page)
                 }
-            }.padding(Space.l)
+            }.padding(Space.page)
         }
     }
 
     @ViewBuilder private func bars(_ t: String, _ rows: [FavCore.ListStats.Row], note: String = "") -> some View {
         if !rows.isEmpty {
             let top = Double(rows.map(\.n).max() ?? 1)
-            Block {
-                Text(t).font(Theme.font(TextSize.body, .semibold))
+            Block(t) {
                 ForEach(rows) { r in BarRow(label: r.label, value: Double(r.n), max: top, text: "\(r.n)") }
                 if !note.isEmpty { Text(note).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
             }

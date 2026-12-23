@@ -60,20 +60,19 @@ struct RatingStudioView: View {
     func page(_ p: Performer) -> some View {
         let k = steps[min(idx, steps.count - 1)]
         return ScrollView {
-            VStack(spacing: 14) {
+            VStack(spacing: Space.xl) {
                 header(p)
                 stepDots(p)
-                VStack(spacing: 4) {
-                    Text("المعيار \(idx + 1) من \(steps.count)").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
-                    Text(criterionLabel(k)).font(Theme.font(24, .bold))
-                    if isBodyDetail(k) { Text("من تفاصيل الجسم").font(Theme.font(11.5)).foregroundStyle(Theme.gold) }
-                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(criterionLabel(k)).font(Theme.display(28)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+                    Text("المعيار \(idx + 1) من \(steps.count)" + (isBodyDetail(k) ? "، من تفاصيل الجسم" : "")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 CriterionGalleryView(p: p, criterion: k, next: idx + 1 < steps.count ? steps[idx + 1] : nil, among: steps, showReview: $showReview)
                     .id(p.id + "|" + k)
                 ratingCard(p, k)
                 navRow(p, k)
             }
-            .padding(.horizontal, 14).padding(.bottom, 30)
+            .padding(.horizontal, Space.page).padding(.bottom, Space.section)
         }
         .gesture(DragGesture(minimumDistance: 40).onEnded { v in
             // سحب أفقي بين المعايير (من خارج المعرض). RTL: السحب لليسار = التالي
@@ -87,23 +86,22 @@ struct RatingStudioView: View {
         let pct = Int((Double(min(done, total)) / Double(total) * 100).rounded())
         return Block {
             HStack(spacing: 12) {
-                PhotoView(ref: p.cover, smart: true).frame(width: 54, height: 66).clipShape(RoundedRectangle(cornerRadius: 12))
+                Avatar(p: p, size: 64)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(p.name).font(Theme.font(19, .bold)).lineLimit(1)
+                    Text(p.name).font(Theme.display(TextSize.title)).lineLimit(1)
                     if settings.hidePrevious && !reveal.contains("__all") && ratedNow.isEmpty {
-                        Button { reveal.insert("__all") } label: { Text("أظهر تقييمها الحالي").font(Theme.font(12)) }.buttonStyle(.borderless)
+                        Button { reveal.insert("__all") } label: { Text("أظهر تقييمها الحالي").font(Theme.font(TextSize.note)) }.buttonStyle(.borderless)
                     } else {
                         HStack(spacing: 6) { Stars(value: p.rating, size: 14); Text(p.rating > 0 ? p.rating.formatted() : "بدون").font(Theme.font(13, .semibold)) }
                     }
                 }
                 Spacer()
             }
+            ProgressView(value: Double(pct) / 100).tint(Theme.gold).accessibilityLabel("اكتمال التقييم").accessibilityValue("\(pct)٪")
             HStack {
-                Text("اكتمال التقييم").font(Theme.font(12.5)); Spacer(); Text("\(pct)%").font(Theme.font(12.5, .semibold))
-            }
-            ProgressView(value: Double(pct) / 100).tint(Theme.gold)
-            if settings.showConfidence {
-                ConfidenceChip(conf: conf)
+                Text("اكتمل \(pct)٪").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                Spacer()
+                if settings.showConfidence { ConfidenceChip(conf: conf) }
             }
         }
     }
@@ -111,14 +109,17 @@ struct RatingStudioView: View {
     func stepDots(_ p: Performer) -> some View {
         ScrollViewReader { sp in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.l) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, k in
                         let v = criterionValue(p, k) > 0 || (k == "body" && !p.bodyValues.isEmpty)
                         Button { withAnimation(.snappy) { idx = i }; saveResume(k) } label: {
-                            Text(criterionLabel(k)).font(Theme.font(11, i == idx ? .bold : .regular))
-                                .padding(.horizontal, 9).padding(.vertical, 5)
-                                .background(i == idx ? Theme.gold.opacity(0.3) : (v ? Theme.ok.opacity(0.15) : Theme.surface), in: Capsule())
-                                .overlay(Capsule().stroke(i == idx ? Theme.gold : Theme.line))
+                            HStack(spacing: 4) {
+                                if v { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ok).accessibilityLabel("مقيّم") }
+                                Text(criterionLabel(k)).font(Theme.font(14, i == idx ? .semibold : .regular)).foregroundStyle(i == idx ? Theme.text : Theme.muted)
+                            }
+                            .frame(minHeight: 38)
+                            .overlay(alignment: .bottom) { Capsule().fill(Theme.gold).frame(height: 2.5).opacity(i == idx ? 1 : 0) }
+                            .contentShape(Rectangle().inset(by: -4))
                         }.buttonStyle(.plain).id(i)
                     }
                 }.padding(.horizontal, 2)
@@ -135,12 +136,12 @@ struct RatingStudioView: View {
         let shown = hidden ? 0 : saved
         return Block {
             HStack {
-                Text("تقييمك").font(Theme.font(15, .semibold))
+                Text("تقييمك").font(Theme.display(TextSize.title))
                 Spacer()
                 if hidden {
-                    Button("أظهر التقييم السابق") { reveal.insert(k) }.font(Theme.font(12)).buttonStyle(.borderless)
+                    Button("أظهر التقييم السابق") { reveal.insert(k) }.font(Theme.font(TextSize.note)).buttonStyle(.borderless)
                 } else if hasOld, let old = start.map({ criterionOf($0, k) }), old != saved {
-                    Text("كان \(old.formatted())").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text("كان \(old.formatted())").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
             }
             HStack {
@@ -148,14 +149,14 @@ struct RatingStudioView: View {
                 if derivedBody {
                     VStack(spacing: 4) {
                         Stars(value: saved, size: 30)
-                        Text("متوسط تفاصيل الجسم: \(saved.formatted()) / 5").font(Theme.font(13)).foregroundStyle(Theme.muted)
+                        Text("متوسط تفاصيل الجسم: \(saved.formatted()) من 5").font(Theme.font(13)).foregroundStyle(Theme.muted)
                     }
                 } else {
                     BigStarPicker(value: shown) { v in setValue(p, k, v) }
                 }
                 Spacer()
             }
-            if !derivedBody { Text(shown > 0 ? "\(shown.formatted()) / 5" : "بدون تقييم").font(Theme.font(14, .semibold)).frame(maxWidth: .infinity) }
+            if !derivedBody { Text(shown > 0 ? "\(shown.formatted()) من 5" : "بدون تقييم").font(Theme.font(TextSize.body)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity) }
             if k == "body" && settings.bodyDetails, only == nil, let i = steps.firstIndex(of: "face") {
                 Button { withAnimation { idx = i }; saveResume("face") } label: {
                     Label("تفاصيل تقييم الجسم", systemImage: "figure.stand").frame(maxWidth: .infinity)
@@ -163,10 +164,10 @@ struct RatingStudioView: View {
             }
             HStack {
                 Button { noteKey = k; noteText = p.criterionNotes[k] ?? "" } label: {
-                    Label(p.criterionNotes[k].map { $0.isEmpty ? "إضافة ملاحظة" : "ملاحظتك: " + $0 } ?? "إضافة ملاحظة", systemImage: "note.text").font(Theme.font(12.5)).lineLimit(1)
+                    Label(p.criterionNotes[k].map { $0.isEmpty ? "إضافة ملاحظة" : "ملاحظتك: " + $0 } ?? "إضافة ملاحظة", systemImage: "note.text").font(Theme.font(TextSize.note)).lineLimit(1)
                 }.buttonStyle(.borderless)
                 Spacer()
-                if saved > 0 && !derivedBody { Button("امسح", role: .destructive) { setValue(p, k, 0) }.font(Theme.font(12)).buttonStyle(.borderless) }
+                if saved > 0 && !derivedBody { Button("امسح", role: .destructive) { setValue(p, k, 0) }.font(Theme.font(TextSize.note)).buttonStyle(.borderless) }
             }
         }
         .alert("ملاحظة على \(criterionLabel(k))", isPresented: Binding(get: { noteKey == k }, set: { if !$0 { noteKey = nil } })) {
@@ -178,11 +179,11 @@ struct RatingStudioView: View {
 
     func navRow(_ p: Performer, _ k: String) -> some View {
         HStack(spacing: 10) {
-            Button { go(p, -1) } label: { Label("السابق", systemImage: "chevron.right").frame(maxWidth: .infinity) }.buttonStyle(.quiet).disabled(idx == 0)
+            Button { go(p, -1) } label: { Text("السابق").frame(maxWidth: .infinity) }.buttonStyle(.quiet).disabled(idx == 0)
             Button { go(p, +1) } label: { Text("تخطّي").frame(maxWidth: .infinity) }.buttonStyle(.quiet)
-            Button { go(p, +1) } label: { Label(idx + 1 >= steps.count ? "الملخص" : "التالي", systemImage: "chevron.left").frame(maxWidth: .infinity) }
+            Button { go(p, +1) } label: { Text(idx + 1 >= steps.count ? "الملخص" : "التالي").frame(maxWidth: .infinity) }
                 .buttonStyle(.primary)
-        }.font(Theme.font(14, .semibold))
+        }.font(Theme.font(TextSize.body, .semibold))
     }
 
     // MARK: الملخص
@@ -191,19 +192,18 @@ struct RatingStudioView: View {
         let s = start ?? RatingEntry(t: 0, source: .base, rating: 0)
         let changed = steps.filter { criterionOf(s, $0) != criterionValue(p, $0) && !($0 == "body" && !p.bodyValues.isEmpty && criterionOf(s, $0) == (p.criteriaValues["body"] ?? 0)) }
         return ScrollView {
-            VStack(spacing: 14) {
-                Block {
-                    Text("الملخص").font(Theme.font(20, .bold))
+            VStack(spacing: Space.section) {
+                Block("الملخص") {
                     HStack(spacing: 20) {
-                        VStack { Text("قبل").font(Theme.font(12)).foregroundStyle(Theme.muted); Stars(value: s.rating, size: 16); Text(s.rating > 0 ? s.rating.formatted() : "—").font(Theme.font(15, .bold)) }
-                        Image(systemName: "arrow.left").foregroundStyle(Theme.gold)
-                        VStack { Text("الحين").font(Theme.font(12)).foregroundStyle(Theme.muted); Stars(value: p.rating, size: 16); Text(p.rating > 0 ? p.rating.formatted() : "—").font(Theme.font(15, .bold)) }
+                        VStack { Text("قبل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted); Stars(value: s.rating, size: 16); Text(s.rating > 0 ? s.rating.formatted() : "—").font(Theme.font(TextSize.body, .semibold)) }
+                        Image(systemName: "arrow.left").foregroundStyle(Theme.muted)
+                        VStack { Text("الحين").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted); Stars(value: p.rating, size: 16); Text(p.rating > 0 ? p.rating.formatted() : "—").font(Theme.font(TextSize.body, .semibold)) }
                     }.frame(maxWidth: .infinity)
-                    if p.ratingIsManual, let m = p.criteriaMean { Text("التقييم العام يدوي، ومتوسط معاييرها \(m.formatted())").font(Theme.font(12)).foregroundStyle(Theme.gold) }
+                    if p.ratingIsManual, let m = p.criteriaMean { Text("التقييم العام يدوي، ومتوسط معاييرها \(m.formatted())").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                     ConfidenceChip(conf: conf)
                 }
                 Block {
-                    Text(changed.isEmpty ? "ما تغيّر شي" : "اللي تغيّر (\(changed.count))").font(Theme.font(15, .semibold))
+                    SectionHeader(title: changed.isEmpty ? "ما تغيّر شي" : "اللي تغيّر (\(changed.count))")
                     ForEach(changed, id: \.self) { k in
                         HStack {
                             Text(criterionLabel(k)).font(Theme.font(13.5))
@@ -218,11 +218,11 @@ struct RatingStudioView: View {
                         model.clearResume(pid)
                         if let onFinish { onFinish() } else { dismiss() }
                     } label: { Text(onFinish == nil ? "تم" : "التالية").frame(maxWidth: .infinity) }.buttonStyle(.primary)
-                }.font(Theme.font(15, .semibold))
+                }.font(Theme.font(TextSize.body, .semibold))
                 if model.performer(pid)?.ratingHistory.count ?? 0 > 1 {
                     Button("تراجع عن آخر تعديل") { if model.undoLastRating(pid) { Haptic.tap() } }.font(Theme.font(13)).buttonStyle(.borderless)
                 }
-            }.padding(14)
+            }.padding(Space.page)
         }
     }
 
@@ -313,10 +313,10 @@ struct ConfidenceChip: View {
         .buttonStyle(.plain)
         .popover(isPresented: $open) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("ليش الثقة \(conf.score)%؟").font(Theme.font(15, .bold))
+                Text("ليش الثقة \(conf.score)%؟").font(Theme.display(17))
                 if conf.reasons.isEmpty { Text("تقييمك كامل وحديث ومتسق.").font(Theme.font(13)) }
                 ForEach(conf.reasons, id: \.self) { r in Label(r, systemImage: "circle.fill").font(Theme.font(13)).labelStyle(DotLabel()) }
-                Text("الثقة ما تغيّر نجومها، بس توضح كم تقييمك مبني على بيانات.").font(Theme.font(11)).foregroundStyle(Theme.muted)
+                Text("الثقة ما تغيّر نجومها، بس توضح كم تقييمك مبني على بيانات.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             .padding(Space.page).frame(minWidth: 260).presentationCompactAdaptation(.popover)
         }
@@ -325,7 +325,7 @@ struct ConfidenceChip: View {
 
 struct DotLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) { Circle().frame(width: 5, height: 5).foregroundStyle(Theme.gold); configuration.title }
+        HStack(alignment: .firstTextBaseline, spacing: 6) { Circle().frame(width: 5, height: 5).foregroundStyle(Theme.muted); configuration.title }
     }
 }
 
@@ -336,7 +336,7 @@ struct BigStarPicker: View {
         HStack(spacing: 6) {
             ForEach(0..<5, id: \.self) { i in
                 Image(systemName: value - Double(i) >= 1 ? "star.fill" : value - Double(i) >= 0.5 ? "star.leadinghalf.filled" : "star")
-                    .font(.system(size: 36)).foregroundStyle(Theme.gold)
+                    .font(.system(size: 38)).foregroundStyle(Theme.gold)
                     .contentTransition(.symbolEffect(.replace)).animation(.snappy, value: value)
                     .overlay(HStack(spacing: 0) {
                         Color.clear.contentShape(Rectangle()).onTapGesture { Haptic.select(); onChange(Double(i) + 0.5) }
@@ -387,11 +387,11 @@ struct CriterionGalleryView: View {
                 VideoPane(videos: videos, settings: st)
             } else if photos.isEmpty {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 18).fill(Theme.surface)
+                    RoundedRectangle(cornerRadius: Radius.m).fill(Theme.surface)
                     VStack(spacing: 8) {
                         if g.pendingAnalysis > 0 || engine.collecting.contains(p.id) { ProgressView(); Text("أجمع الصور وأفحص اللي يناسب «\(criterionLabel(criterion))»…").font(Theme.font(13)) }
                         else { Image(systemName: "photo.on.rectangle.angled").font(.system(size: 30)).foregroundStyle(Theme.muted); Text("ما لقيت صور تناسب هذا المعيار").font(Theme.font(13)) }
-                        Text("تقدر تقيّمه بدون صور").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                        Text("تقدر تقيّمه بدون صور").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                 }.frame(height: 220)
             } else {
@@ -400,12 +400,12 @@ struct CriterionGalleryView: View {
             }
             if engine.sourcesUnreachable(p) {
                 Label("ما قدرت أوصل لـ StashDB وThePornDB (غالبًا محجوبة بدون VPN). أعرض صور مكتبتك المحفوظة بس، وأرجع أحاول بعد شوي.", systemImage: "wifi.exclamationmark")
-                    .font(Theme.font(11.5)).foregroundStyle(Theme.gold).frame(maxWidth: .infinity, alignment: .leading)
+                    .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
             }
             let note = galleryNote(g, settings: st)
-            if !note.isEmpty { Text(note).font(Theme.font(11.5)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading) }
+            if !note.isEmpty { Text(note).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading) }
             if !g.review.isEmpty {
-                Button { showReview = true } label: { Label("مراجع تحتاج مراجعة (\(g.review.count))", systemImage: "questionmark.square.dashed").font(Theme.font(12.5)) }.buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading)
+                Button { showReview = true } label: { Label("مراجع تحتاج مراجعة (\(g.review.count))", systemImage: "questionmark.square.dashed").font(Theme.font(TextSize.note)) }.buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .onChange(of: photos.map(\.id) + videos.map(\.id), initial: true) { _, ids in
@@ -466,7 +466,7 @@ struct CriterionGalleryView: View {
             .clipShape(RoundedRectangle(cornerRadius: 18))
             .animation(.easeInOut(duration: 0.35), value: page)
             HStack(spacing: 8) {
-                if photos[safe: page]?.pinned == true { Image(systemName: "pin.fill").foregroundStyle(Theme.gold) }
+                if photos[safe: page]?.pinned == true { Image(systemName: "pin.fill").foregroundStyle(Theme.muted) }
                 if st.showSource, let x = photos[safe: page] { Text(x.item.date.isEmpty ? x.item.sourceLabel : x.item.sourceLabel + "، " + String(x.item.date.prefix(7))).lineLimit(1) }
                 Spacer()
                 Text("\(min(page + 1, photos.count))/\(photos.count)").environment(\.layoutDirection, .leftToRight)
@@ -521,7 +521,7 @@ struct CriterionGalleryView: View {
                 Button("حدّث المعرض من المصادر") { Task { await engine.prepare(p, model: model, force: true); await engine.refreshFlags(p, model: model); await engine.analyze(p, criterion: criterion, model: model) } }
             } label: { Image(systemName: "ellipsis.circle") }
         }
-        .font(Theme.font(12.5)).labelStyle(.titleAndIcon).buttonStyle(.quiet).controlSize(.small)
+        .font(Theme.font(TextSize.note)).labelStyle(.titleAndIcon).buttonStyle(.quiet).controlSize(.small)
     }
 }
 
@@ -586,7 +586,7 @@ struct RatingPhotoViewer: View {
                 Spacer()
                 VStack(spacing: 2) {
                     Text("\(min(i + 1, photos.count))/\(photos.count)").font(Theme.font(13, .semibold))
-                    if let x = photos[safe: i] { Text(x.item.origin.isEmpty ? x.item.sourceLabel : x.item.origin).font(Theme.font(11)).lineLimit(1) }
+                    if let x = photos[safe: i] { Text(x.item.origin.isEmpty ? x.item.sourceLabel : x.item.origin).font(Theme.font(TextSize.note)).lineLimit(1) }
                 }.foregroundStyle(.white)
                 Spacer()
                 Button { whole.toggle(); scale = 1 } label: { Image(systemName: whole ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left").padding(12).background(.ultraThinMaterial, in: Circle()) }
@@ -644,15 +644,15 @@ struct VideoPane: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(v.item.title.isEmpty ? v.item.sourceLabel : v.item.title).font(Theme.font(13, .semibold)).lineLimit(2)
                     Text([v.item.origin, v.item.duration > 0 ? durationText(v.item.duration) : "", v.item.date].filter { !$0.isEmpty }.joined(separator: "، "))
-                        .font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                        .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
                     Button { i = max(0, i - 1) } label: { Label("السابق", systemImage: "chevron.right") }.disabled(i == 0)
                     Spacer()
-                    Text("\(i + 1)/\(videos.count)").font(Theme.font(12)).environment(\.layoutDirection, .leftToRight)
+                    Text("\(i + 1)/\(videos.count)").font(Theme.font(TextSize.note)).environment(\.layoutDirection, .leftToRight)
                     Spacer()
                     Button { i = min(videos.count - 1, i + 1) } label: { Label("التالي", systemImage: "chevron.left") }.disabled(i + 1 >= videos.count)
-                }.buttonStyle(.quiet).controlSize(.small).font(Theme.font(12.5))
+                }.buttonStyle(.quiet).controlSize(.small).font(Theme.font(TextSize.note))
             }
         }
         .onChange(of: videos.map(\.id)) { _, l in if i >= l.count { i = 0 } }
@@ -718,18 +718,18 @@ struct MediaReviewSheet: View {
         NavigationStack {
             ThemedList {
                 Section {
-                    Text("مراجع ما قدرنا نتأكد إنها لها (مثلًا الاسم يطابق بس). حماية العمر تنطبق عليها بعد التأكيد.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text("مراجع ما قدرنا نتأكد إنها لها (مثلًا الاسم يطابق بس). حماية العمر تنطبق عليها بعد التأكيد.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
                 ForEach(items) { m in
                     HStack(spacing: 12) {
                         PhotoView(ref: m.thumb.isEmpty ? m.url : m.thumb, trusted: true).frame(width: 70, height: 88).clipShape(RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 4) {
                             Text(m.title.isEmpty ? m.sourceLabel : m.title).font(Theme.font(13)).lineLimit(2)
-                            Text(m.origin).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                            Text(m.origin).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
                             HStack {
                                 Button("هذي لها") { engine.confirm(m.id, cur, model: model) }.buttonStyle(.quiet).tint(Theme.ok)
                                 Button("مو لها") { engine.exclude(m, .notHer, criterion: "", cur, model: model) }.buttonStyle(.quiet).tint(Theme.rose)
-                            }.controlSize(.small).font(Theme.font(12))
+                            }.controlSize(.small).font(Theme.font(TextSize.note))
                         }
                     }
                 }

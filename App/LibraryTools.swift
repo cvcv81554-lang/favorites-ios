@@ -24,18 +24,18 @@ struct DuplicatesView: View {
                 if d.works.isEmpty { Label("ما لقينا أعمال مكررة", systemImage: "checkmark.circle").foregroundStyle(Theme.ok) }
                 RepeatWorksSections(pairs: d.works)
             } else {
-            Section { Text("يبقى السجل الأغنى بالبيانات، وتُضاف إليه الأعمال والصور والمعرّفات والقوائم والملاحظات من البقية، ويؤخذ أعلى تقييم.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section { Text("يبقى السجل الأغنى بالبيانات، وتُضاف إليه الأعمال والصور والمعرّفات والقوائم والملاحظات من البقية، ويؤخذ أعلى تقييم.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(groups, id: \.first!.id) { g in
                 Section {
                     ForEach(g) { p in
                         NavigationLink(value: Route.performer(p.id)) {
-                            HStack { Avatar(p: p, size: 44)
+                            HStack { Avatar(p: p, size: 48)
                                 VStack(alignment: .leading) {
-                                    Text(p.name).font(Theme.font(15, .semibold))
+                                    Text(p.name).font(Theme.font(TextSize.body, .semibold))
                                     Text("\(p.works.count) عمل، \(p.photos.count) صورة\(p.rating > 0 ? String(format: "، %.1f★", p.rating) : "")\(p.stashIds.isEmpty && p.pdbIds.isEmpty ? "" : "، مرتبطة")")
-                                        .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                                        .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                                 }
-                                if p.id == g[0].id { Spacer(); Text("الأساس").font(Theme.font(11, .bold)).foregroundStyle(Theme.gold) }
+                                if p.id == g[0].id { Spacer(); Text("الأساس").font(Theme.font(11, .bold)).foregroundStyle(Theme.muted) }
                             }
                         }
                     }
@@ -69,7 +69,7 @@ struct PhotoTidyView: View {
     @State private var changed = false
     var body: some View {
         ThemedList {
-            Section { Text("اسحب لإعادة الترتيب • الأولى هي الغلاف • اسحب يسارًا للحذف").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section { Text("اسحب لإعادة الترتيب • الأولى هي الغلاف • اسحب يسارًا للحذف").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(refs, id: \.self) { r in
                 HStack(spacing: 12) {
                     PhotoView(ref: r).frame(width: 78, height: 104).clipShape(RoundedRectangle(cornerRadius: 10))
@@ -83,7 +83,7 @@ struct PhotoTidyView: View {
         }
         .environment(\.editMode, .constant(.active))
         .navigationTitle("صورها (\(refs.count))")
-        .toolbar { Button("حفظ") { save() }.disabled(!changed).font(Theme.font(15, .bold)) }
+        .toolbar { Button("حفظ") { save() }.disabled(!changed).font(Theme.font(TextSize.body, .semibold)) }
         .onAppear { if refs.isEmpty { refs = model.performer(id)?.photos ?? [] } }
     }
     func save() {
@@ -166,7 +166,7 @@ struct DiscoverFilterView: View {
         Form {
             Section("نسبة التطابق") {
                 Slider(value: $f.minMatch, in: 0...0.98, step: 0.01) { Text("التطابق") }
-                Text(f.minMatch == 0 ? "كل الترشيحات" : "\(Int((f.minMatch * 100).rounded()))٪ فأكثر").foregroundStyle(Theme.gold)
+                Text(f.minMatch == 0 ? "كل الترشيحات" : "\(Int((f.minMatch * 100).rounded()))٪ فأكثر").foregroundStyle(Theme.muted)
             }
             Section("العمر: \(Int(f.ageMin))–\(Int(f.ageMax))") {
                 Slider(value: $f.ageMin, in: 18...60, step: 1) { Text("من") }
@@ -192,7 +192,7 @@ struct DiscoverFilterView: View {
             Section { Button("إعادة الضبط") { f = DiscoverFilter() } }
         }
         .navigationTitle("فلاتر الاكتشاف")
-        .toolbar { Button("تطبيق") { if f.ageMin > f.ageMax { let t = f.ageMin; f.ageMin = f.ageMax; f.ageMax = t }; if f.heightMin > f.heightMax { let t = f.heightMin; f.heightMin = f.heightMax; f.heightMax = t }; try? model.store.setKV("disc_filter", f.json); dismiss() }.font(Theme.font(15, .bold)) }
+        .toolbar { Button("تطبيق") { if f.ageMin > f.ageMax { let t = f.ageMin; f.ageMin = f.ageMax; f.ageMax = t }; if f.heightMin > f.heightMax { let t = f.heightMin; f.heightMin = f.heightMax; f.heightMax = t }; try? model.store.setKV("disc_filter", f.json); dismiss() }.font(Theme.font(TextSize.body, .semibold)) }
         .onAppear { f = DiscoverFilter(model.store.kv("disc_filter")) }
     }
 }
@@ -247,7 +247,7 @@ struct SwipeDiscoverView: View {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }
             LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 5) {
-                HStack { Text(s.c.name).font(Theme.display(28)).lineLimit(2).minimumScaleFactor(0.7); Spacer(); Text("\(Int((s.match * 100).rounded()))٪").font(Theme.display(20)).foregroundStyle(Theme.gold) }
+                HStack { Text(s.c.name).font(Theme.display(28)).lineLimit(2).minimumScaleFactor(0.7); Spacer(); Text("\(Int((s.match * 100).rounded()))٪").font(Theme.display(20)).foregroundStyle(Theme.muted) }
                 Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
                 ForEach(s.why.prefix(3), id: \.self) { Text($0).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
             }.padding(18).foregroundStyle(.white)

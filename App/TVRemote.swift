@@ -149,7 +149,7 @@ private struct RemotePad: View {
             Circle().fill(Theme.surface)
             VStack { arrow("chevron.up", "فوق", .up); Spacer(); arrow("chevron.down", "تحت", .down) }
             HStack { arrow("chevron.left", "يسار", .left); Spacer(); arrow("chevron.right", "يمين", .right) }
-            Text("OK").font(Theme.display(TextSize.title)).foregroundStyle(Theme.gold)
+            Text("OK").font(Theme.display(TextSize.title)).foregroundStyle(Theme.muted)
                 .frame(width: 116, height: 116).background(Theme.surface2, in: Circle()).contentShape(Circle())
                 .scaleEffect(held ? 0.94 : 1).animation(.snappy(duration: 0.15), value: held)
                 .onTapGesture { Haptic.tap(); out.send(.key(.ok)) }

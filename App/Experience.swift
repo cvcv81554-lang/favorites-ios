@@ -107,7 +107,7 @@ struct ToastBar: View {
             if let u = model.undoAction, model.undoFor == text {
                 Button {
                     Haptic.soft(); u(); model.undoAction = nil; model.toast = nil
-                } label: { Text("تراجع").font(Theme.font(14, .bold)).foregroundStyle(Theme.gold) }
+                } label: { Text("تراجع").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.muted) }
                 .buttonStyle(PressScale())
             }
         }

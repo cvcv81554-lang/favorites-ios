@@ -158,12 +158,12 @@ struct FaceModelGate<Content: View>: View {
     var body: some View {
         if ready { content } else {
             VStack(spacing: 14) {
-                Image(systemName: "face.smiling").font(.system(size: 50)).foregroundStyle(Theme.gold)
+                Image(systemName: "face.smiling").font(.system(size: 50)).foregroundStyle(Theme.muted)
                 Text("تمييز الوجوه").font(Theme.font(20, .bold))
                 Text("يحتاج نموذج AuraFace (ترخيص Apache-2.0) — 130 م.ب تُنزَّل مرة واحدة ويُتحقق منها. بعدها كل شيء على جهازك: لا تُرسل أي صورة لأي جهة.").font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                if let progress { ProgressView(value: progress).tint(Theme.gold); Text(progress >= 0.999 ? "تجهيز النموذج على جهازك…" : "تنزيل \(Int(progress * 130)) من 130 م.ب").font(Theme.font(12)) }
+                if let progress { ProgressView(value: progress).tint(Theme.gold); Text(progress >= 0.999 ? "تجهيز النموذج على جهازك…" : "تنزيل \(Int(progress * 130)) من 130 م.ب").font(Theme.font(TextSize.note)) }
                 else { Button("تنزيل النموذج (130 م.ب)") { Task { progress = 0; let ok = await FaceEngine.install { p in Task { @MainActor in progress = p } }; progress = nil; ready = ok; failed = !ok } }.buttonStyle(.primary) }
-                if failed { Text("تعذّر التنزيل أو لم تطابق البصمة — لم يُثبَّت شيء.").foregroundStyle(Theme.rose).font(Theme.font(12)) }
+                if failed { Text("تعذّر التنزيل أو لم تطابق البصمة — لم يُثبَّت شيء.").foregroundStyle(Theme.rose).font(Theme.font(TextSize.note)) }
             }.padding(24)
         }
     }
@@ -180,18 +180,18 @@ struct FaceAlbumView: View {
             ScrollView {
                 if let r = results {
                     let odd = r.filter { ($0.1 ?? 1) < FaceEngine.maybe }.count
-                    Text(odd == 0 ? "✓ كل الصور تبدو لنفس الشخص" : "\(odd) صورة قد لا تكون لها — راجعها").font(Theme.font(15, .semibold)).foregroundStyle(odd == 0 ? Theme.ok : Theme.gold)
-                    Text("تطابق محتمل وليس هوية مؤكدة — الإضاءة والزاوية والمكياج تؤثر. القرار لك.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    Text(odd == 0 ? "✓ كل الصور تبدو لنفس الشخص" : "\(odd) صورة قد لا تكون لها — راجعها").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(odd == 0 ? Theme.ok : Theme.gold)
+                    Text("تطابق محتمل وليس هوية مؤكدة — الإضاءة والزاوية والمكياج تؤثر. القرار لك.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                         ForEach(r.sorted { ($0.1 ?? 2) < ($1.1 ?? 2) }, id: \.0) { x in
                             VStack(spacing: 3) {
                                 PhotoView(ref: x.0).frame(height: 150).clipShape(RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(color(x.1), lineWidth: 2.5))
-                                Text(x.1.map { "\(Int(($0 * 100).rounded()))٪" } ?? "بلا وجه واضح").font(Theme.font(11)).foregroundStyle(color(x.1))
-                                if (x.1 ?? 1) < FaceEngine.same { Button("إزالة") { remove(x.0) }.font(Theme.font(11)) }
+                                Text(x.1.map { "\(Int(($0 * 100).rounded()))٪" } ?? "بلا وجه واضح").font(Theme.font(TextSize.note)).foregroundStyle(color(x.1))
+                                if (x.1 ?? 1) < FaceEngine.same { Button("إزالة") { remove(x.0) }.font(Theme.font(TextSize.note)) }
                             }
                         }
                     }
-                } else { ProgressView(); Text(progress).font(Theme.font(12)) }
+                } else { ProgressView(); Text(progress).font(Theme.font(TextSize.note)) }
             }.padding()
             .task { await run() }
         }.navigationTitle("فحص الصور بالوجه")
@@ -233,10 +233,10 @@ struct FaceSearchView: View {
                     PhotosPicker(selection: $item, matching: .images) { Label("اختر صورة", systemImage: "photo") }.disabled(profiles.isEmpty)
                 }
                 if let image { Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 240) }
-                if !msg.isEmpty { Text(msg).foregroundStyle(Theme.gold) }
+                if !msg.isEmpty { Text(msg).foregroundStyle(Theme.muted) }
                 if !results.isEmpty {
                     Section(results.first!.1 < FaceEngine.maybe ? "لا تشبه أحدًا بوضوح" : "الأقرب في مكتبتك (تطابق محتمل)") {
-                        ForEach(results, id: \.0.id) { r in NavigationLink(value: Route.performer(r.0.id)) { HStack { Avatar(p: r.0, size: 40); Text(r.0.name); Spacer(); Text("\(Int((r.1 * 100).rounded()))٪").foregroundStyle(r.1 >= FaceEngine.same ? Theme.ok : r.1 >= FaceEngine.maybe ? Theme.gold : Theme.rose) } } }
+                        ForEach(results, id: \.0.id) { r in NavigationLink(value: Route.performer(r.0.id)) { HStack { Avatar(p: r.0, size: 48); Text(r.0.name); Spacer(); Text("\(Int((r.1 * 100).rounded()))٪").foregroundStyle(r.1 >= FaceEngine.same ? Theme.ok : r.1 >= FaceEngine.maybe ? Theme.gold : Theme.rose) } } }
                     }
                 }
             }

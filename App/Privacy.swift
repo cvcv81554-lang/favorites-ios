@@ -94,7 +94,7 @@ struct LockGate<Content: View>: View {
         ZStack {
             content
             if pv.locked { lock(pv).transition(.opacity) }
-            else if pv.showCover { ZStack { Theme.bg.ignoresSafeArea(); Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Theme.gold) } }
+            else if pv.showCover { ZStack { Theme.bg.ignoresSafeArea(); Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Theme.muted) } }
             if let t = model.toast, !pv.locked {   // الرسائل فيها أسماء: ما تطلع فوق شاشة القفل
                 VStack { Spacer(); ToastBar(text: t).padding(.bottom, 90).padding(.horizontal, 20) }.id(t)
             }
@@ -109,7 +109,7 @@ struct LockGate<Content: View>: View {
     func lock(_ pv: Privacy) -> some View {
         VStack(spacing: 22) {
             Spacer()
-            Image(systemName: "lock.fill").font(.system(size: 40)).foregroundStyle(Theme.gold)
+            Image(systemName: "lock.fill").font(.system(size: 40)).foregroundStyle(Theme.muted)
             Text(pv.waitSeconds > 0 ? "انتظر \(pv.waitSeconds) ثانية" : "أدخل الرمز").font(Theme.font(18, .semibold))
             HStack(spacing: 14) { ForEach(0..<pv.pinLength, id: \.self) { i in Circle().fill(i < entry.count ? Theme.gold : Theme.surface).frame(width: 14, height: 14) } }
                 .modifier(Shake(on: wrong))

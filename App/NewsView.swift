@@ -98,7 +98,7 @@ struct NewsView: View {
         // من ملفاتهن الرسمية (اعتزال، اسم فني، مظهر، أعياد ميلاد) — بلا أخبار الصحافة (فوق) وبلا عدّاد الأعمال
         let profile = events.filter { who == nil || $0.performerId == who }
         let unread = shown.filter { !isRead($0) }.count
-        List {
+        ThemedList {
             Section {
                 ChipRow {
                     Chip(text: "ممثلاتي فقط", on: mine) { mine = true }
@@ -106,26 +106,25 @@ struct NewsView: View {
                 }.listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
                 if !people.isEmpty {
                     ChipRow {
-                        Chip(text: "الكل", on: who == nil) { who = nil }
                         ForEach(people) { c in
-                            Chip(text: "\(model.performer(c.id)?.name ?? "") (\(c.n))", on: who == c.id) { who = who == c.id ? nil : c.id; if who != nil { mine = true } }
+                            Button { Haptic.select(); who = who == c.id ? nil : c.id; if who != nil { mine = true } } label: { MenuChip(text: "\(model.performer(c.id)?.name ?? "") (\(c.n))", on: who == c.id, chevron: false) }.buttonStyle(PressScale())
                         }
                     }.listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
                 }
                 HStack {
-                    Text(lastUpdate).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(lastUpdate).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     Spacer()
                     if unread > 0 {
-                        Button("علّم الكل مقروء") { model.markNewsRead(shown.flatMap(\.links)); read = model.newsRead }.font(Theme.font(12.5))
+                        Button("علّم الكل مقروء") { model.markNewsRead(shown.flatMap(\.links)); read = model.newsRead }.font(Theme.font(TextSize.note))
                     }
                     Button { Task { await refreshAll() } } label: { busy || model.worksUpdating ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }
                         .disabled(busy || model.worksUpdating).accessibilityLabel("تحديث الآن")
                 }.buttonStyle(.borderless)
-                if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.gold) }
-                if let st = model.store.kv("press_status")?.string, !st.isEmpty { Text("مصادر الأخبار: \(st) — نعيد المحاولة تلقائيًا.").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-            }.listRowBackground(Color.clear)
+                if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                if let st = model.store.kv("press_status")?.string, !st.isEmpty { Text("مصادر الأخبار: \(st). نعيد المحاولة لحالنا.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            }
             if !shown.isEmpty {
-                Section(unread > 0 ? "الأخبار، \(unread) جديد" : "الأخبار") {
+                PageSection(unread > 0 ? "الأخبار، \(unread) جديد" : "الأخبار") {
                     ForEach(shown.prefix(150)) { s in
                         NavigationLink { NewsStoryView(story: s) } label: { storyRow(s) }
                             .contextMenu { ForEach(s.performerIds.prefix(3), id: \.self) { id in if let p = model.performer(id) { Button { model.dontSuggest(Ignored.performer(id), title: p.name) } label: { Label("لا تقترح لي \(p.name)", systemImage: "eye.slash") } } } }
@@ -142,7 +141,7 @@ struct NewsView: View {
                         EmptyStateView(icon: "wifi.exclamationmark", title: "ما وصلت أخبار بعد", message: "تأكد من الإنترنت وحدّث. لو مصدر محجوب على شبكتك نكمل من الباقي.",
                                        actionTitle: "حدّث الحين", action: { Task { await refreshAll() } })
                     }
-                }.listRowBackground(Color.clear)
+                }
             }
             if mine && !profile.isEmpty {
                 PageSection("من ملفاتهن الرسمية") {
@@ -219,22 +218,22 @@ struct NewsView: View {
         let p = s.performerIds.first.flatMap { model.performer($0) }
         return HStack(alignment: .top, spacing: 12) {
             ZStack(alignment: .topTrailing) {
-                if let p { Avatar(p: p, size: 46) } else {
+                if let p { Avatar(p: p, size: 56) } else {
                     Image(systemName: s.social ? "person.crop.circle" : "newspaper.fill").font(.system(size: 20)).foregroundStyle(Theme.muted)
-                        .frame(width: 46, height: 46).background(Theme.surface2, in: Circle())
+                        .frame(width: 56, height: 56).background(Theme.surface2, in: Circle())
                 }
                 if !isRead(s) { Circle().fill(Theme.gold).frame(width: 10, height: 10).overlay(Circle().stroke(Theme.bg, lineWidth: 2)) }
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    if !s.names.isEmpty { Text(s.names.prefix(2).joined(separator: "، ")).font(Theme.font(14, .medium)).lineLimit(1) }
-                    TagBadge(text: pressCategoryNames[s.category] ?? "خبر")
+                    if !s.names.isEmpty { Text(s.names.prefix(2).joined(separator: "، ")).font(Theme.font(TextSize.note, .semibold)).lineLimit(1) }
+                    Text(pressCategoryNames[s.category] ?? "خبر").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
-                Text(s.title).font(Theme.font(13.5, isRead(s) ? .regular : .medium)).lineLimit(3)
+                Text(s.title).font(Theme.font(TextSize.body, isRead(s) ? .regular : .semibold)).foregroundStyle(isRead(s) ? Theme.muted : Theme.text).lineLimit(3)
                     .multilineTextAlignment(.leading).environment(\.layoutDirection, .leftToRight)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(([s.sources.prefix(2).joined(separator: "، ")] + (s.sources.count > 2 ? ["+\(s.sources.count - 2)"] : []) + [s.date]).filter { !$0.isEmpty }.joined(separator: "، "))
-                    .font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                    .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
             }
         }.padding(.vertical, 2)
     }
@@ -242,13 +241,13 @@ struct NewsView: View {
     func profileRow(_ n: NewsItem) -> some View {
         HStack(spacing: 12) {
             Group { if n.image.isEmpty { Theme.surface } else { PhotoView(ref: n.image) } }
-                .frame(width: 40, height: 40).clipShape(Circle())
+                .frame(width: 52, height: 52).clipShape(Circle())
             VStack(alignment: .leading, spacing: 3) {
-                Text(n.name).font(Theme.font(14, .medium))
+                Text(n.name).font(Theme.font(TextSize.body, .semibold))
                 Text(n.text).font(Theme.font(13)).foregroundStyle(Theme.muted)
             }
             Spacer()
-            Text(n.date).font(Theme.font(11)).foregroundStyle(Theme.muted)
+            Text(n.date).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         }.padding(.vertical, 1)
     }
 }
@@ -262,20 +261,20 @@ struct NewsStoryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 8) {
-                    TagBadge(text: pressCategoryNames[story.category] ?? "خبر")
-                    Text(story.date).font(Theme.font(12)).foregroundStyle(Theme.muted)
-                    if story.social { Text("منشور من حسابها").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            VStack(alignment: .leading, spacing: Space.xl) {
+                HStack(spacing: 10) {
+                    Text(pressCategoryNames[story.category] ?? "خبر").font(Theme.font(TextSize.note, .semibold))
+                    Text(story.date).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                    if story.social { Text("منشور من حسابها").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 }
-                Text(pressLineAr(story.category, names: story.names)).font(Theme.font(16, .semibold))
+                Text(pressLineAr(story.category, names: story.names)).font(Theme.display(24)).lineSpacing(6)
                 if let ai, !ai.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
-                        Label("الزبدة", systemImage: "text.alignright").font(Theme.font(12, .medium)).foregroundStyle(Theme.gold)
-                        Text(ai).font(Theme.font(14.5))
-                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+                        Label("الزبدة", systemImage: "text.alignright").font(Theme.font(12, .medium)).foregroundStyle(Theme.muted)
+                        Text(ai).font(Theme.font(17)).lineSpacing(6)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 } else if aiBusy {
-                    HStack(spacing: 8) { ProgressView(); Text("يلخّص على جهازك…").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                    HStack(spacing: 8) { ProgressView(); Text("يلخّص على جهازك…").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Text(story.title).font(Theme.font(18, .semibold))
@@ -289,9 +288,7 @@ struct NewsStoryView: View {
                     ForEach(Array(story.links.enumerated()), id: \.offset) { i, l in
                         if let u = URL(string: l), u.scheme == "https" || u.scheme == "http" {
                             Link(destination: u) {
-                                Label("اقرأ الخبر كامل في \(i < story.sources.count ? story.sources[i] : (u.host ?? "المصدر"))", systemImage: "arrow.up.forward.square")
-                                    .font(Theme.font(14)).frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+                                LinkChip(text: "اقرأه كامل في \(i < story.sources.count ? story.sources[i] : (u.host ?? "المصدر"))", icon: "arrow.up.forward")
                             }
                         }
                     }
@@ -299,8 +296,7 @@ struct NewsStoryView: View {
                 ForEach(story.performerIds, id: \.self) { id in
                     if let p = model.performer(id) {
                         NavigationLink(value: Route.performer(id)) {
-                            HStack(spacing: 10) { Avatar(p: p, size: 36); Text("ملف \(p.name)").font(Theme.font(14, .medium)); Spacer(); Image(systemName: "chevron.forward").foregroundStyle(Theme.muted) }
-                                .padding(10).background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+                            HStack(spacing: 14) { Avatar(p: p, size: 56); Text(p.name).font(Theme.font(16, .semibold)); Spacer() }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }

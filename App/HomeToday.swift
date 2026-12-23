@@ -62,7 +62,7 @@ struct HomeLayoutEditor: View {
     var body: some View {
         NavigationStack {
             FormList {
-                Section { Text("اسحب لترتيب أقسام الرئيسية، وأطفئ ما لا تريده. الأقسام الفارغة تختفي وحدها.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                Section { Text("اسحب لترتيب أقسام الرئيسية، وأطفئ ما لا تريده. الأقسام الفارغة تختفي وحدها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 ForEach(order) { b in
                     Toggle(b.title, isOn: Binding(get: { !hidden.contains(b) }, set: { on in if on { hidden.remove(b) } else { hidden.insert(b) } }))
                 }.onMove { order.move(fromOffsets: $0, toOffset: $1) }
@@ -104,7 +104,7 @@ struct MixView: View {
     let mix: WorkMix
     var body: some View {
         ThemedList {
-            Section { Text(mix.subtitle + "، تتجدد كل أسبوع").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section { Text(mix.subtitle + "، تتجدد كل أسبوع").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(mix.works, id: \.key) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
         }.navigationTitle(mix.title)
     }
@@ -119,19 +119,19 @@ struct DreamPairsView: View {
         ThemedList {
             if !t.dreamHits.isEmpty {
                 PageSection("تحقّقت مؤخرًا") {
-                    ForEach(t.dreamHits, id: \.1.key) { h in NavigationLink(value: Route.work(h.1.key)) { VStack(alignment: .leading) { Text("\(h.0.a.name) و\(h.0.b.name)").font(Theme.font(14, .bold)); WorkRow(g: h.1) } } }
+                    ForEach(t.dreamHits, id: \.1.key) { h in NavigationLink(value: Route.work(h.1.key)) { VStack(alignment: .leading) { Text("\(h.0.a.name) و\(h.0.b.name)").font(Theme.font(TextSize.body, .semibold)); WorkRow(g: h.1) } } }
                 }
             }
             Section {
-                Text("اثنتان من مفضلاتك لم تجتمعا في أي عمل، لكن بينهما استوديوهات مشتركة وفترة نشاط متداخلة. إذا صدر عمل يجمعهما يظهر لك في «يومك».").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text("اثنتان من مفضلاتك لم تجتمعا في أي عمل، لكن بينهما استوديوهات مشتركة وفترة نشاط متداخلة. إذا صدر عمل يجمعهما يظهر لك في «يومك».").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             ForEach(t.dreams) { d in
                 HStack(spacing: 12) {
                     NavigationLink(value: Route.performer(d.a.id)) { Avatar(p: d.a, size: 48) }.buttonStyle(.plain)
                     NavigationLink(value: Route.performer(d.b.id)) { Avatar(p: d.b, size: 48) }.buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(d.a.name) و\(d.b.name)").font(Theme.font(14, .semibold)).lineLimit(2)
-                        Text(d.why.joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2)
+                        Text("\(d.a.name) و\(d.b.name)").font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
+                        Text(d.why.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2)
                     }
                 }
             }
@@ -150,18 +150,18 @@ struct RaceView: View {
         ThemedList {
             Section {
                 Picker("السنة", selection: $year) { ForEach((cy - 5...cy).reversed(), id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.segmented)
-                Text("مفضلاتك ومن تقيّمها 4★ فأكثر، بعدد أعمال السنة، والسهم مقارنة بالسنة التي قبلها.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                Text("مفضلاتك ومن تقيّمها 4★ فأكثر، بعدد أعمال السنة، والسهم مقارنة بالسنة التي قبلها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             ForEach(Array(rows.enumerated()), id: \.1.id) { i, r in
                 NavigationLink(value: Route.performer(r.p.id)) {
                     HStack(spacing: 12) {
                         Text("\(i + 1)").font(Theme.font(16, .bold)).foregroundStyle(i < 3 ? Theme.gold : Theme.muted).frame(width: 26)
-                        Avatar(p: r.p, size: 40)
-                        Text(r.p.name).font(Theme.font(14.5, .semibold)).lineLimit(1)
+                        Avatar(p: r.p, size: 48)
+                        Text(r.p.name).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
                         Spacer()
                         VStack(alignment: .trailing, spacing: 1) {
                             Text("\(r.now)").font(Theme.font(17, .bold))
-                            if r.delta != 0 { Label("\(abs(r.delta))", systemImage: r.delta > 0 ? "arrow.up" : "arrow.down").font(Theme.font(11)).foregroundStyle(r.delta > 0 ? Theme.ok : Theme.rose) }
+                            if r.delta != 0 { Label("\(abs(r.delta))", systemImage: r.delta > 0 ? "arrow.up" : "arrow.down").font(Theme.font(TextSize.note)).foregroundStyle(r.delta > 0 ? Theme.ok : Theme.rose) }
                         }
                     }
                 }
@@ -220,7 +220,7 @@ struct GuessGameView: View {
         .navigationTitle("خمّن مين")
         .onAppear { if round == nil { next() } }
     }
-    func stat(_ v: String, _ l: String) -> some View { VStack { Text(v).font(Theme.font(20, .bold)).foregroundStyle(Theme.gold); Text(l).font(Theme.font(11)).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity) }
+    func stat(_ v: String, _ l: String) -> some View { VStack { Text(v).font(Theme.display(20)).foregroundStyle(Theme.text); Text(l).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity) }
     func color(_ o: Performer, _ r: GuessRound) -> Color {
         guard let p = picked else { return Theme.surface }
         if o.id == r.answer.id { return Theme.ok.opacity(0.35) }
@@ -241,16 +241,16 @@ struct SeriesListView: View {
     var body: some View {
         let ss = model.derived.today.series
         ThemedList {
-            Section { Text("أعمال لها أجزاء (Part 2، Vol 3، II…) من نفس الاستوديو، مجمّعة. الناقص يظهر بالرقم.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section { Text("أعمال لها أجزاء (Part 2، Vol 3، II…) من نفس الاستوديو، مجمّعة. الناقص يظهر بالرقم.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             if ss.isEmpty { Text("لا سلاسل في مكتبتك بعد").foregroundStyle(Theme.muted) }
             ForEach(ss) { s in
                 NavigationLink { SeriesView(series: s).themedScreen() } label: {
                     HStack(spacing: 12) {
                         PhotoView(ref: s.parts.first?.g.p ?? "", whole: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(s.title).font(Theme.font(14.5, .semibold)).lineLimit(1)
+                            Text(s.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
                             Text("\(s.parts.count) أجزاء، شاهدت \(s.seenCount)" + (s.missing.isEmpty ? "" : "، ناقص \(s.missing.map(String.init).joined(separator: "، "))") + (s.studio.isEmpty ? "" : "، \(s.studio)"))
-                                .font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2)
+                                .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2)
                         }
                     }
                 }
@@ -263,9 +263,9 @@ struct SeriesView: View {
     let series: WorkSeries
     var body: some View {
         ThemedList {
-            if !series.missing.isEmpty { Section { Label("ناقص من مكتبتك: الجزء " + series.missing.map(String.init).joined(separator: "، "), systemImage: "exclamationmark.triangle").font(Theme.font(13)).foregroundStyle(Theme.gold) } }
+            if !series.missing.isEmpty { Section { Label("ناقص من مكتبتك: الجزء " + series.missing.map(String.init).joined(separator: "، "), systemImage: "exclamationmark.triangle").font(Theme.font(13)).foregroundStyle(Theme.muted) } }
             ForEach(series.parts, id: \.n) { p in
-                NavigationLink(value: Route.work(p.g.key)) { HStack(spacing: 10) { Text("\(p.n)").font(Theme.font(17, .bold)).foregroundStyle(Theme.gold).frame(width: 26); WorkRow(g: p.g) } }
+                NavigationLink(value: Route.work(p.g.key)) { HStack(spacing: 10) { Text("\(p.n)").font(Theme.display(20)).foregroundStyle(Theme.text).frame(width: 26); WorkRow(g: p.g) } }
             }
         }.navigationTitle(series.title)
     }

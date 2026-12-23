@@ -249,11 +249,16 @@ func daysUntil(_ d: String) -> Int? {
 struct BarRow: View {
     let label: String; let value: Double; var max: Double = 1; var text: String? = nil
     var body: some View {
-        HStack(spacing: 10) {
-            Text(label).font(Theme.font(13)).frame(width: 130, alignment: .leading).lineLimit(1)
-            ProgressView(value: Swift.min(Swift.max(value / (max == 0 ? 1 : max), 0), 1)).tint(Theme.gold)
-            Text(text ?? String(format: "%.1f", value)).font(Theme.font(12)).foregroundStyle(Theme.muted).frame(minWidth: 34, alignment: .trailing)
+        let part = Swift.min(Swift.max(value / (max == 0 ? 1 : max), 0), 1)
+        HStack(spacing: Space.m) {
+            Text(label).font(Theme.font(14)).frame(width: 118, alignment: .leading).lineLimit(1)
+            GeometryReader { g in
+                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Theme.wine).frame(width: Swift.max(3, g.size.width * part))
+                    .frame(maxHeight: .infinity)
+            }.frame(height: 14)
+            Text(text ?? String(format: "%.1f", value)).font(Theme.font(TextSize.note, .semibold)).monospacedDigit().foregroundStyle(Theme.text).frame(minWidth: 34, alignment: .trailing)
         }
+        .frame(minHeight: 28).accessibilityElement(children: .ignore).accessibilityLabel("\(label): \(text ?? String(format: "%.1f", value))")
     }
 }
 

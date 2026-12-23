@@ -369,18 +369,18 @@ struct EnrichedView: View {
                 if let ph = e["ph"]?.array, !ph.isEmpty { line("صورة", "\(ph.count)", "", "ph") }
                 if let w = e["w"]?.int { line("أفلام", "\(w)", "IAFD", "w") }
                 if e["bd"] != nil { line("تاريخ الميلاد", model.performer(id)?.birth ?? "", "مصدرين متفقين", "birth") }
-            } header: { ListHeader("معلومات مضافة") } footer: { Text("أضفناها لأنها كانت ناقصة. اللي كتبته بيدك ما يتغير.").font(Theme.font(12)) }
+            } header: { ListHeader("معلومات مضافة") } footer: { Text("أضفناها لأنها كانت ناقصة. اللي كتبته بيدك ما يتغير.").font(Theme.font(TextSize.note)) }
             PageSection("المصادر") {
                 ForEach(EnrichSource.allCases, id: \.self) { s in
                     let o = e["s"]?[s.rawValue]
                     Button { if let u = o?["u"]?.string.flatMap(URL.init(string:)) { openURL(u) } } label: {
-                        HStack { Text(s.name).foregroundStyle(Theme.text); Spacer(); Text(state(o)).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                        HStack { Text(s.name).foregroundStyle(Theme.text); Spacer(); Text(state(o)).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                     }.disabled(o?["u"] == nil)
                 }
             }
             Section {
                 Button(role: .destructive) { Task { await en.undo(id, "*", model) } } label: { Label("شيل كل المضاف", systemImage: "arrow.uturn.backward") }
-            } footer: { Text("ما نعبّي عنها شيئًا بعدها.").font(Theme.font(12)) }
+            } footer: { Text("ما نعبّي عنها شيئًا بعدها.").font(Theme.font(TextSize.note)) }
         }
         .navigationTitle(model.performer(id)?.name ?? "معلومات مضافة")
     }
@@ -398,9 +398,9 @@ struct EnrichedView: View {
     private func line(_ k: String, _ v: String, _ s: String, _ key: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(k).font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                Text(k).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 Text(v).font(Theme.font(15))
-                if !s.isEmpty { Text(s).font(Theme.font(12)).foregroundStyle(Theme.gold) }
+                if !s.isEmpty { Text(s).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             }
             Spacer()
             Button { Task { await en.undo(id, key, model) } } label: { Image(systemName: "xmark.circle").font(.system(size: 18)).foregroundStyle(Theme.muted).frame(width: 44, height: 44) }
@@ -417,12 +417,12 @@ struct EnrichSection: View {
     @State private var t = Enricher.Totals()
     var body: some View {
         Section {
-            Toggle(isOn: Binding(get: { on }, set: { on = $0; en.setOn($0, model) })) { Text("تعبئة المعلومات من المواقع").font(Theme.font(15, .semibold)) }
+            Toggle(isOn: Binding(get: { on }, set: { on = $0; en.setOn($0, model) })) { Text("تعبئة المعلومات من المواقع").font(Theme.font(TextSize.body, .semibold)) }
             row("راجعنا", "\(t.done) من \(model.performers.count)")
             row("كمّلنا", "\(t.filled) ممثلة، \(t.fields) معلومة")
             ForEach(t.sources, id: \.0) { s in row(s.0.name, s.1) }
-            if !en.status.isEmpty { Text(en.status).font(Theme.font(12.5)).foregroundStyle(Theme.gold) }
-        } footer: { Text("تشتغل لحالها والتطبيق مفتوح على الواي فاي، وتبدأ بمفضلاتك. تضيف الناقص بس، ومصدر كل معلومة مكتوب جنبها.").font(Theme.font(12)) }
+            if !en.status.isEmpty { Text(en.status).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+        } footer: { Text("تشتغل لحالها والتطبيق مفتوح على الواي فاي، وتبدأ بمفضلاتك. تضيف الناقص بس، ومصدر كل معلومة مكتوب جنبها.").font(Theme.font(TextSize.note)) }
         .task(id: en.rev) { on = Enricher.on(model); t = en.totals(model) }
     }
     private func row(_ k: String, _ v: String) -> some View { HStack { Text(k); Spacer(); Text(v).foregroundStyle(Theme.muted) }.font(Theme.font(13.5)) }

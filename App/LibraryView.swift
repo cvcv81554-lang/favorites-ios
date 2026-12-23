@@ -294,7 +294,7 @@ struct LibraryView: View {
 
     var bulkBar: some View {
         HStack(spacing: 14) {
-            Text("\(selected.count)").font(Theme.font(15, .bold))
+            Text("\(selected.count)").font(Theme.font(TextSize.body, .semibold))
             Button("مفضلة") { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["fav": true]) }); Haptic.success() }
             Menu("تقييم") { ForEach([5.0, 4.5, 4, 3.5, 3, 2], id: \.self) { v in Button(String(format: "%.1f ★", v)) { model.applyRatingBatch(Array(selected), rating: v); Haptic.success() } } }
             Menu("المزيد") {
@@ -368,7 +368,7 @@ struct AddChooser: View {
             Section {
                 PasteButton(payloadType: String.self) { s in Task { await resolve(s.first ?? "") } }
                     .tint(Theme.gold)
-                Text("انسخ اسمها أو رابط ملفها (StashDB أو ThePornDB) من أي مكان، ثم الصق هنا").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text("انسخ اسمها أو رابط ملفها (StashDB أو ThePornDB) من أي مكان، ثم الصق هنا").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 if resolving { ProgressView() }
             }
             NavigationLink { SourceSearchView(initial: "", linkTo: nil).themedScreen() } label: { Label("من المصادر (StashDB + ThePornDB)", systemImage: "magnifyingglass") }

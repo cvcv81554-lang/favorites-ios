@@ -46,11 +46,11 @@ struct SimilarView: View {
     func list(_ p: Performer, _ f: Features, _ newOnes: [SimItem], _ mine: [SimItem]) -> some View {
             ThemedList {
                 Section {
-                    HStack { Avatar(p: p, size: 54); VStack(alignment: .leading) { Text("يشبهن \(p.name)").font(Theme.font(17, .bold)); Text("من خصائصها الموثّقة (الشعر، العرق، العيون، الطول، العمر، القوام…) — تطابق 70٪ فأكثر").font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
-                    if f.isEmpty { Text("لا بيانات وصفية لها بعد — افتح ملفها ← ⋯ ← «تحديث من المصدرين».").foregroundStyle(Theme.gold) }
+                    HStack { Avatar(p: p, size: 54); VStack(alignment: .leading) { Text("يشبهن \(p.name)").font(Theme.font(17, .bold)); Text("من خصائصها الموثّقة (الشعر، العرق، العيون، الطول، العمر، القوام…) — تطابق 70٪ فأكثر").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+                    if f.isEmpty { Text("لا بيانات وصفية لها بعد — افتح ملفها ← ⋯ ← «تحديث من المصدرين».").foregroundStyle(Theme.muted) }
                     if !p.stashIds.isEmpty {
                         Button { Task { await search(p) } } label: { loading ? AnyView(HStack { ProgressView(); Text(msg) }) : AnyView(Label("ابحث عن المزيد انطلاقًا منها", systemImage: "sparkle.magnifyingglass")) }.disabled(loading || f.isEmpty)
-                        if !loading && !msg.isEmpty { Text(msg).font(Theme.font(12)).foregroundStyle(Theme.rose) }
+                        if !loading && !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose) }
                     }
                 }
                 PageSection("جديدات يشبهنها (\(newOnes.count))") {
@@ -67,9 +67,9 @@ struct SimilarView: View {
         HStack(spacing: 12) {
             Group { if image.isEmpty { Theme.surface } else { PhotoView(ref: image) } }.frame(width: 54, height: 70).clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 3) {
-                Text(name).font(Theme.font(15, .semibold))
-                if !sub.isEmpty { Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-                Text(s.same.prefix(3).joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(2)
+                Text(name).font(Theme.font(TextSize.body, .semibold))
+                if !sub.isEmpty { Text(sub).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                Text(s.same.prefix(3).joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2)
             }
             Spacer()
             Text("\(Int((s.match * 100).rounded()))٪").font(Theme.font(16, .bold)).foregroundStyle(Theme.ok)
@@ -107,13 +107,13 @@ struct TopListView: View {
         let before = (model.store.kv("my_rank_snap")?["ids"]?.array ?? []).compactMap { $0.string }
         let moves = rankMovement(current: ids, before: before)
         ThemedList {
-            Section { Text("اسحب لإعادة الترتيب. يُحفظ تلقائيًا، وتظهر حركة كل واحدة منذ بداية الشهر.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section { Text("اسحب لإعادة الترتيب. يُحفظ تلقائيًا، وتظهر حركة كل واحدة منذ بداية الشهر.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(Array(ids.enumerated()), id: \.element) { e in
                 if let p = model.performer(e.element) {
                     HStack(spacing: 12) {
                         Text("\(e.offset + 1)").font(Theme.font(e.offset < 3 ? 22 : 16, .heavy)).foregroundStyle(e.offset < 3 ? Theme.gold : Theme.muted).frame(width: 34)
                         PhotoView(ref: p.cover).frame(width: 48, height: 62).clipShape(RoundedRectangle(cornerRadius: 8))
-                        VStack(alignment: .leading) { Text(p.name).font(Theme.font(15, .semibold)); if p.rating > 0 { Stars(value: p.rating, size: 9) } }
+                        VStack(alignment: .leading) { Text(p.name).font(Theme.font(TextSize.body, .semibold)); if p.rating > 0 { Stars(value: p.rating, size: 9) } }
                         Spacer()
                         movement(moves[p.id], isNew: !before.isEmpty && moves[p.id] == nil)
                     }
@@ -129,7 +129,7 @@ struct TopListView: View {
         .onAppear { load() }
     }
     @ViewBuilder func movement(_ m: Int?, isNew: Bool) -> some View {
-        if isNew { Text("جديدة").font(Theme.font(11, .bold)).foregroundStyle(Theme.gold) }
+        if isNew { Text("جديدة").font(Theme.font(11, .bold)).foregroundStyle(Theme.muted) }
         else if let m, m != 0 { Label("\(abs(m))", systemImage: m > 0 ? "arrow.up" : "arrow.down").font(Theme.font(12, .bold)).foregroundStyle(m > 0 ? Theme.ok : Theme.rose) }
         else { Text("—").foregroundStyle(Theme.muted) }
     }
@@ -174,7 +174,7 @@ struct CompareView: View {
                         }
                     }
                     if ps.count < 3 {
-                        Button { picking = true } label: { VStack { Image(systemName: "plus").font(.system(size: 26)); Text("أضف").font(Theme.font(12)) }.frame(maxWidth: .infinity).frame(height: 180).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.plain)
+                        Button { picking = true } label: { VStack { Image(systemName: "plus").font(.system(size: 26)); Text("أضف").font(Theme.font(TextSize.note)) }.frame(maxWidth: .infinity).frame(height: 180).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.plain)
                     }
                 }
                 if ps.count >= 2 {
@@ -182,17 +182,17 @@ struct CompareView: View {
                         ForEach(0..<ps.count, id: \.self) { i in
                             ForEach((i + 1)..<ps.count, id: \.self) { j in
                                 let s = pairSimilarity(model.feats[ps[i].id] ?? [:], model.feats[ps[j].id] ?? [:])
-                                HStack { Text("\(ps[i].name) ↔ \(ps[j].name)").font(Theme.font(13)); Spacer(); Text(s.evidence == 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(14, .bold)).foregroundStyle(Theme.ok) }
+                                HStack { Text("\(ps[i].name) ↔ \(ps[j].name)").font(Theme.font(13)); Spacer(); Text(s.evidence == 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.ok) }
                             }
                         }
                     }
                 }
                 ForEach(rows(ps)) { r in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(r.title).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        Text(r.title).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         HStack(alignment: .top, spacing: 10) {
                             ForEach(Array(r.values.enumerated()), id: \.offset) { v in
-                                Text(v.element.isEmpty ? "—" : v.element).font(Theme.font(14, .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(v.element.isEmpty ? "—" : v.element).font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity, alignment: .leading)
                                     .foregroundStyle(best(r, v.offset) ? Theme.gold : .primary)
                             }
                             if ps.count < 3 { Spacer().frame(maxWidth: .infinity) }

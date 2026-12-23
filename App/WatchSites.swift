@@ -354,7 +354,7 @@ struct SitesSettingsView: View {
                     .submitLabel(.done).onSubmit(send).environment(\.layoutDirection, .leftToRight)
                 Button("أضف", action: send).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).tint(Theme.gold)
             }
-            if !said.isEmpty { Text(said).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold) }
+            if !said.isEmpty { Text(said).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
         } header: { Text("أضف موقع") } footer: { Text("الصق رابط أي موقع فيديو (أو كم رابط). أعرف كيف ينبحث فيه، وأجربه، ولو ضبط أشغّله لك.") }
     }
     private func send() { guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }; said = user.add(text); text = ""; typing = false; Haptic.tap() }

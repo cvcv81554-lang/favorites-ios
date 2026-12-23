@@ -75,7 +75,7 @@ struct DataHealthView: View {
                     }.frame(width: 84, height: 84)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("اكتمال مكتبتك").font(Theme.font(17, .bold))
-                        Text("يكمّل التطبيق الناقص وحده كل يوم على الواي فاي (20 ممثلة في المرة). وتقدر تكمّل الآن من تحت.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        Text("يكمّل التطبيق الناقص وحده كل يوم على الواي فاي (20 ممثلة في المرة). وتقدر تكمّل الآن من تحت.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                 }
             }
@@ -83,10 +83,10 @@ struct DataHealthView: View {
                 NavigationLink { DataReviewView().themedScreen() } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "checkmark.shield").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.gold)
-                            .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
+                            .frame(width: 38, height: 38)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("مراجعة البيانات").font(Theme.font(15, .semibold))
-                            Text(reviewCount == 0 ? "صور مو لها، ممثلات بالغلط، ومسيرة من المصدر" : "\(reviewCount) ملاحظة تحتاج نظرة").font(Theme.font(11.5)).foregroundStyle(reviewCount == 0 ? Theme.muted : Theme.gold)
+                            Text("مراجعة البيانات").font(Theme.font(TextSize.body, .semibold))
+                            Text(reviewCount == 0 ? "صور مو لها، ممثلات بالغلط، ومسيرة من المصدر" : "\(reviewCount) ملاحظة تحتاج نظرة").font(Theme.font(TextSize.note)).foregroundStyle(reviewCount == 0 ? Theme.muted : Theme.gold)
                         }
                     }
                 }
@@ -106,13 +106,13 @@ struct DataHealthView: View {
             Section {
                 Button { Task { await run { p in await DataCompleter.fillAttributes(model, limit: 60, progress: p) } done: { "أُكملت بيانات \($0) ممثلة" } } } label: { Label("كمّل البيانات الوصفية (حتى 60)", systemImage: "person.text.rectangle") }
                 Button { Task { busy = "ربط وتحديث الأعمال…"; msg = await model.refreshAllWorks(link: true); busy = nil; h = LibraryHealth.compute(model) } } label: { Label("اربط غير المربوطات وحدّث الأعمال (والمخرجين)", systemImage: "link") }
-                if let busy { HStack { ProgressView(); Text(busy).font(Theme.font(12.5)).foregroundStyle(Theme.muted) } }
-                if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.ok) }
-            } header: { ListHeader("كمّل الآن") } footer: { Text("الصور وتواريخ الميلاد تأتي مع «ربط وتحديث». الممثلة غير المرتبطة بمصدر لا يمكن تكميلها تلقائيًا — اربطها من صفحتها.").font(Theme.font(11)) }
+                if let busy { HStack { ProgressView(); Text(busy).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+                if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.ok) }
+            } header: { ListHeader("كمّل الآن") } footer: { Text("الصور وتواريخ الميلاد تأتي مع «ربط وتحديث». الممثلة غير المرتبطة بمصدر لا يمكن تكميلها تلقائيًا — اربطها من صفحتها.").font(Theme.font(TextSize.note)) }
             let missing = model.performers.filter { !$0.isMinor && ($0.fav || $0.rating >= 4) && ($0.stashIds.isEmpty && $0.pdbIds.isEmpty) }.prefix(30)
             if !missing.isEmpty {
                 PageSection("مفضلات غير مرتبطة بمصدر") {
-                    ForEach(Array(missing)) { p in NavigationLink(value: Route.link(p.id)) { HStack { Avatar(p: p, size: 32); Text(p.name); Spacer(); Text("اربط").font(Theme.font(12)).foregroundStyle(Theme.gold) } } }
+                    ForEach(Array(missing)) { p in NavigationLink(value: Route.link(p.id)) { HStack { Avatar(p: p, size: 48); Text(p.name); Spacer(); Text("اربط").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } } }
                 }
             }
         }
@@ -125,7 +125,7 @@ struct DataHealthView: View {
     func line(_ t: String, _ a: Int, _ b: Int) -> some View {
         let r = b == 0 ? 1 : Double(a) / Double(b)
         return VStack(alignment: .leading, spacing: 4) {
-            HStack { Text(t).font(Theme.font(13.5)); Spacer(); Text("\(a) من \(b)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            HStack { Text(t).font(Theme.font(13.5)); Spacer(); Text("\(a) من \(b)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(Theme.line); Capsule().fill(r >= 0.9 ? Theme.ok : r >= 0.6 ? Theme.gold : Theme.rose).frame(width: g.size.width * r) } }.frame(height: 6)
         }.padding(.vertical, 2)
     }

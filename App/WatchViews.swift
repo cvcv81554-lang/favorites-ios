@@ -209,13 +209,9 @@ struct WatchHomeView: View {
             ("آخر أسبوع", f.date == .week, { var x = f; x.date = f.date == .week ? .any : .week; return x }),
             ("آخر شهر", f.date == .month, { var x = f; x.date = f.date == .month ? .any : .month; return x }),
         ]
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(items.indices, id: \.self) { i in
-                    let it = items[i]
-                    Chip(text: it.0, on: it.1) { setFilter(it.2()) }
-                }
-            }.padding(.horizontal, Space.page).padding(.vertical, Space.xs)
+        return ForEach(items.indices, id: \.self) { i in
+            let it = items[i]
+            pill(it.0, on: it.1) { setFilter(it.2()) }
         }
     }
 
@@ -273,21 +269,18 @@ struct WatchHomeView: View {
 
     private var content: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+            LazyVStack(alignment: .leading, spacing: Space.xl, pinnedViews: [.sectionHeaders]) {
                 if store.entries.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("أضف إضافاتك").font(Theme.font(15, .bold))
-                        Text("استورد ملف إضافات Nuvio (VKTE-addons.json) أو الصق رابط إضافة Stremio — للحين تشوف أعمال مكتبتك والمواقع تحت.").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
-                        Button { manage = true } label: { Label("إدارة الإضافات والاستيراد", systemImage: "puzzlepiece.extension") }
-                            .buttonStyle(.primary)
-                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal, Space.page)
+                    Card {
+                        Text("أضف إضافاتك").font(Theme.display(17))
+                        Text("استورد ملف إضافات Nuvio أو الصق رابط إضافة Stremio. للحين تشوف أعمال مكتبتك والمواقع تحت.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                        Button { manage = true } label: { Text("إدارة الإضافات والاستيراد") }.buttonStyle(.quiet).padding(.top, Space.xs)
+                    }.padding(.horizontal, Space.page)
                 }
-                if incognito { Label("الوضع الخفي شغّال — ما يتسجل شي", systemImage: "eye.slash").font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page) }
+                if incognito { Label("الوضع الخفي شغّال، ما يتسجل شي", systemImage: "eye.slash").font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page) }
                 SwiftUI.Section {
                     tabPicker
-                    if tab == .sites {
-                        kindBar
-                    } else { quickFilters }
+                    if tab == .sites { kindBar }
                     if tab == .forYou { forYouExtras }
                     if tab == .resume { TVNowPlayingBanner() }
                     ForEach(visibleShelves) { s in BrowseShelfRow(shelf: s, names: names, smart: smart) }
@@ -298,9 +291,9 @@ struct WatchHomeView: View {
                     else { BrowseGrid(entries: gridEntries, names: names, smart: smart) }
                 } header: { browseBar }
             }
-            .padding(.vertical, 12)
+            .padding(.top, Space.xs).padding(.bottom, Space.section)
         }
-        .background(Theme.bg)
+        .themedScreen()
     }
 
     private var screens: some View {
@@ -344,27 +337,23 @@ struct WatchHomeView: View {
 
     /// التبويبات + الفلترة + الترتيب + العروض المحفوظة (يثبت فوق وأنت تنزل).
     var browseBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(BrowseTab.allCases) { t in
-                        Chip(text: t.title, on: t == tab) { tabId = t.rawValue; activeView = nil }
-                    }
-                }.padding(.horizontal, Space.page)
+        VStack(alignment: .leading, spacing: 0) {
+            ChipRow {
+                ForEach(BrowseTab.allCases) { t in
+                    Chip(text: t.title, on: t == tab) { tabId = t.rawValue; activeView = nil }
+                }
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     let n = filter.activeCount
-                    Chip(text: n > 0 ? "فلترة (\(n))" : "فلترة", on: n > 0, icon: "line.3.horizontal.decrease") { filtering = true }
+                    Button { Haptic.select(); filtering = true } label: { MenuChip(text: n > 0 ? "فلترة (\(n))" : "فلترة", icon: "line.3.horizontal.decrease", on: n > 0, chevron: false) }.buttonStyle(PressScale())
                     Menu {
                         Picker("الترتيب", selection: Binding(get: { filter.sort }, set: { var f = filter; f.sort = $0; setFilter(f) })) {
                             ForEach(BrowseSort.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
-                    } label: { MenuChip(text: filter.sort.title, icon: "arrow.up.arrow.down") }
-                    // باقي الفلاتر السريعة في سطرها تحت؛ «من المواقع» مكانها أنواع النتايج
-                    if tab == .sites { Chip(text: "ما شفته", on: filter.unseen) { var f = filter; f.unseen.toggle(); setFilter(f) } }
+                    } label: { MenuChip(text: filter.sort.title) }
                     ForEach(views) { v in
-                        Chip(text: v.name, on: activeView == v.name, icon: "bookmark.fill") {
+                        pill(v.name, on: activeView == v.name, icon: "bookmark.fill") {
                             let t = BrowseTab.of(v.tab); tabId = t.rawValue; filters[t.rawValue] = v.filter; activeView = v.name
                         }
                         .contextMenu {
@@ -373,22 +362,27 @@ struct WatchHomeView: View {
                             } label: { Label("احذف العرض", systemImage: "trash") }
                         }
                     }
-                    Chip(text: "احفظ العرض", icon: "bookmark") { newName = WatchBrowse.autoName(tab, filter); naming = true }
-                }.padding(.horizontal, Space.page)
+                    // «من المواقع» مكان الفلاتر السريعة أنواع النتايج تحت
+                    if tab == .sites { pill("ما شفته", on: filter.unseen) { var f = filter; f.unseen.toggle(); setFilter(f) } } else { quickFilters }
+                    pill("احفظ العرض", on: false, icon: "bookmark") { newName = WatchBrowse.autoName(tab, filter); naming = true }
+                }.padding(.horizontal, Space.page).padding(.vertical, 5)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.bottom, Space.xs)
         .background(Theme.bg)
     }
 
-    func quickToggle(_ t: String, on: Bool, _ act: @escaping () -> Void) -> some View { Chip(text: t, on: on, action: act) }
+    func pill(_ t: String, on: Bool, icon: String? = nil, _ act: @escaping () -> Void) -> some View {
+        Button { Haptic.select(); act() } label: { MenuChip(text: t, icon: icon, on: on, chevron: false) }.buttonStyle(PressScale())
+    }
+    func quickToggle(_ t: String, on: Bool, _ act: @escaping () -> Void) -> some View { pill(t, on: on, act) }
 
     /// اختيار داخل التبويب: الممثلات (أكثر من وحدة)، الاستديو، أو الثنائي.
     @ViewBuilder var tabPicker: some View {
         switch tab {
         case .performers, .sites:
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 12) {
+                LazyHStack(spacing: Space.m) {
                     ForEach(Array(adults.prefix(60))) { p in
                         let on = filter.performers.contains(p.id)
                         Button {
@@ -398,8 +392,8 @@ struct WatchHomeView: View {
                             setFilter(f)
                         } label: {
                             VStack(spacing: 6) {
-                                Avatar(p: p, size: 58).clipShape(Circle()).overlay(Circle().stroke(on ? Theme.gold : Theme.line, lineWidth: on ? 3 : 1))
-                                Text(p.name).font(Theme.font(11, .semibold)).lineLimit(1).frame(width: 70)
+                                Avatar(p: p, size: 64).opacity(filter.performers.isEmpty || on ? 1 : 0.55).overlay { if on { Circle().stroke(Theme.gold, lineWidth: 2.5) } }
+                                Text(p.name).font(Theme.font(12, on ? .semibold : .regular)).foregroundStyle(on ? Theme.text : Theme.muted).lineLimit(1).frame(width: 76)
                             }
                         }.buttonStyle(.plain)
                     }
@@ -407,8 +401,8 @@ struct WatchHomeView: View {
             }
             if tab == .performers, filter.performers.count == 1, let id = filter.performers.first {
                 NavigationLink(value: Route.watchPerformer(id)) {
-                    Label("دوّر عنها في كل إضافاتك", systemImage: "sparkle.magnifyingglass").font(Theme.font(12.5, .semibold))
-                }.tint(Theme.gold).padding(.horizontal, Space.page)
+                    LinkChip(text: "دوّر عنها في كل إضافاتك", icon: "sparkle.magnifyingglass")
+                }.buttonStyle(PressScale()).padding(.horizontal, Space.page)
             }
         case .studios:
             let st = WatchBrowse.studios(base, max: 40)
@@ -448,19 +442,18 @@ struct WatchHomeView: View {
         statsCard
         if !shelves.notInLib.isEmpty {
             NavigationLink { WatchGridView(title: "مو في مكتبتك", items: shelves.notInLib, note: "أعمال لممثلاتك ما سجلتها — اضغط مطوّل وأضفها لمكتبتك").themedScreen() } label: {
-                HStack { Image(systemName: "tray.and.arrow.down"); Text("\(shelves.notInLib.count) عمل لممثلاتك مو في مكتبتك"); Spacer(); Image(systemName: "chevron.forward") }
-                    .font(Theme.font(13.5, .semibold)).padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-            }.buttonStyle(.plain).padding(.horizontal, Space.page)
+                NavRowFace(icon: "tray.and.arrow.down", title: "\(shelves.notInLib.count) عمل لممثلاتك", note: "مو في مكتبتك، شفها وأضف اللي تبغى")
+            }.buttonStyle(PressScale()).padding(.horizontal, Space.page)
         }
     }
 
     @ViewBuilder var statusLine: some View {
         HStack {
             if (building && shown.isEmpty) || (tab == .sites && kind != .saved && fetch.busy) { ProgressView().controlSize(.small) }
-            Text(statusText).font(Theme.font(12)).foregroundStyle(Theme.muted)
+            Text(statusText).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             Spacer()
             if shown.isEmpty && filter.activeCount > 0 && !building {
-                Button("امسح الفلاتر") { var f = WatchBrowse.defaultFilter(tab); f.sort = filter.sort; setFilter(f) }.font(Theme.font(12.5, .semibold)).tint(Theme.gold)
+                Button("امسح الفلاتر") { var f = WatchBrowse.defaultFilter(tab); f.sort = filter.sort; setFilter(f) }.font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44)
             }
         }.padding(.horizontal, Space.page)
     }
@@ -613,7 +606,7 @@ struct WatchHomeView: View {
                 HStack {
                     WatchHeader(title: "نزل جديد لممثلاتك", sub: "\(scan.fresh.count) عمل لقيته في الفحص اليومي")
                     Spacer()
-                    Button { withAnimation { scan.dismissFresh() } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }.padding(.trailing, 16)
+                    Button { withAnimation { scan.dismissFresh() } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }.padding(.trailing, Space.page)
                 }
                 CardsScroller(items: scan.fresh)
             }
@@ -636,8 +629,7 @@ struct WatchHomeView: View {
                                 NavigationLink(value: Route.watchPerformer(p.id)) {
                                     VStack(spacing: 7) {
                                         Avatar(p: p, size: 66).clipShape(Circle())
-                                            .overlay(Circle().stroke(counts[p.id] != nil ? Theme.gold : Theme.line, lineWidth: 2))
-                                            .overlay(alignment: .bottomTrailing) {
+                                                                                        .overlay(alignment: .bottomTrailing) {
                                                 if let n = counts[p.id] { Text("\(n)").font(Theme.font(10, .bold)).padding(.horizontal, 6).padding(.vertical, 2).background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary) }
                                             }
                                         Text(p.name).font(Theme.font(11.5, .semibold)).lineLimit(1).frame(width: 78)
@@ -659,7 +651,7 @@ struct WatchHomeView: View {
                     HStack(alignment: .bottom) {
                         WatchHeader(title: showAll ? "الجديد في إضافاتك" : "جديد ممثلاتك", sub: "\(items.count) عمل، مدموج من كل الإضافات")
                         Spacer()
-                        NavigationLink { WatchGridView(title: "جديد ممثلاتك", items: items).themedScreen() } label: { Text("الكل").font(Theme.font(13, .semibold)) }.padding(.trailing, 16)
+                        NavigationLink { WatchGridView(title: "جديد ممثلاتك", items: items).themedScreen() } label: { MoreLabel() }.padding(.trailing, Space.page)
                     }
                     WatchGrid(items: Array(items.prefix(8)))
                 }
@@ -677,7 +669,7 @@ struct WatchHomeView: View {
                     Spacer()
                     NavigationLink { WatchItemView(item: first, autoplay: true).themedScreen() } label: {
                         Label("شغّل القائمة", systemImage: "play.fill").font(Theme.font(12.5, .bold)).padding(.horizontal, 12).padding(.vertical, 6).background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary)
-                    }.padding(.trailing, 16)
+                    }.padding(.trailing, Space.page)
                 }
                 CardsScroller(items: queue.items)
             }
@@ -714,7 +706,7 @@ struct WatchHomeView: View {
                 HStack(alignment: .bottom) {
                     WatchHeader(title: "التحميلات", sub: "تشتغل بدون نت، \(ByteCountFormatter.string(fromByteCount: dls.usedBytes, countStyle: .file))")
                     Spacer()
-                    NavigationLink { WatchDownloadsView().themedScreen() } label: { Text("إدارة").font(Theme.font(13, .semibold)) }.padding(.trailing, 16)
+                    NavigationLink { WatchDownloadsView().themedScreen() } label: { Text("إدارة").font(Theme.font(13, .semibold)) }.padding(.trailing, Space.page)
                 }
                 CardsScroller(items: dls.list.map(\.item))
             }
@@ -727,7 +719,7 @@ struct WatchHomeView: View {
             VStack(alignment: .leading, spacing: 10) {
                 WatchHeader(title: "لحظاتك", sub: "اللحظات اللي حفظتها وأنت تتفرج")
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) {
+                    LazyHStack(spacing: Space.m) {
                         ForEach(Array(ms.enumerated()), id: \.offset) { _, m in
                             NavigationLink { WatchItemView(item: m.0, startAt: m.1).themedScreen() } label: {
                                 ZStack(alignment: .bottomLeading) {
@@ -753,14 +745,7 @@ struct WatchHomeView: View {
         let st = WatchStatsData(model)
         if st.weekSecs > 0 {
             NavigationLink { WatchStatsView().themedScreen() } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: "chart.bar.fill").font(.system(size: 22)).foregroundStyle(Theme.gold)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("هالأسبوع: \(st.hours(st.weekSecs))، \(st.weekDone) عمل").font(Theme.font(14, .bold))
-                        Text("اضغط تشوف ملخصك وأكثر ممثلة شفت لها").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-                    }
-                    Spacer(); Image(systemName: "chevron.forward").foregroundStyle(Theme.muted)
-                }.padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                NavRowFace(icon: "chart.bar", title: "هالأسبوع \(st.hours(st.weekSecs))، \(st.weekDone) عمل", note: "ملخصك وأكثر ممثلة شفت لها")
             }.buttonStyle(.plain).padding(.horizontal, Space.page)
         }
     }
@@ -777,8 +762,8 @@ struct WatchHeader: View {
     let title: String; let sub: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(Theme.font(19, .bold))
-            if let sub { Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
+            Text(title).font(Theme.display(TextSize.title)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+            if let sub { Text(sub).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
         }.padding(.horizontal, Space.page)
     }
 }
@@ -790,7 +775,7 @@ struct WatchRow: View {
             HStack(alignment: .bottom) {
                 WatchHeader(title: title, sub: sub)
                 Spacer()
-                if items.count > 6 { NavigationLink { WatchGridView(title: title, items: items).themedScreen() } label: { Text("الكل").font(Theme.font(13, .semibold)) }.padding(.trailing, 16) }
+                if items.count > 6 { NavigationLink { WatchGridView(title: title, items: items).themedScreen() } label: { MoreLabel() }.padding(.trailing, Space.page) }
             }
             CardsScroller(items: items)
         }
@@ -812,8 +797,7 @@ struct CardsScroller: View {
 struct AvailChip: View {
     let text: String
     var body: some View {
-        Label(text, systemImage: "play.fill").font(Theme.font(9.5, .bold)).labelStyle(.titleAndIcon)
-            .padding(.horizontal, 6).padding(.vertical, 3).background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary)
+        ImageBadge(text: text, icon: "play.fill")
     }
 }
 
@@ -823,23 +807,22 @@ struct TonightHero: View {
     let pick: WatchPick
     var body: some View {
         NavigationLink(value: Route.watchItem(pick.item)) {
-            ZStack(alignment: .bottomLeading) {
-                PhotoView(ref: pick.item.poster, trusted: true).frame(height: 220).frame(maxWidth: .infinity)
-                LinearGradient(colors: [.clear, .black.opacity(0.35), .black.opacity(0.92)], startPoint: .top, endPoint: .bottom)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("الليلة جرّب").font(Theme.font(11.5, .bold)).padding(.horizontal, 8).padding(.vertical, 3).background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary)
-                    Text(pick.item.title).font(Theme.font(19, .bold)).lineLimit(2).foregroundStyle(.white)
-                    Text(pick.reason).font(Theme.font(12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-                    HStack(spacing: 8) {
-                        Label("شغّل", systemImage: "play.fill").font(Theme.font(13, .bold)).padding(.horizontal, 14).padding(.vertical, 7).background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary)
-                        Button { Haptic.tap(); queue.toggle(pick.item) } label: {
-                            Image(systemName: queue.contains(pick.item) ? "checkmark" : "plus").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 34).background(.ultraThinMaterial, in: Circle()).foregroundStyle(.white)
-                        }
-                    }.padding(.top, 2)
-                }.padding(Space.page)
-            }
-            .frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 20))
-            
+            CardImage(ratio: 16 / 11) { PhotoView(ref: pick.item.poster, trusted: true) }
+                .overlay {
+                    LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.6), location: 0.7), .init(color: .black.opacity(0.86), location: 1)], startPoint: .top, endPoint: .bottom)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                }
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("الليلة جرّب").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(.white.opacity(0.8))
+                        Text(pick.item.title).font(Theme.display(22)).lineLimit(2).foregroundStyle(.white).multilineTextAlignment(.leading)
+                        Text(pick.reason).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                        HStack(spacing: Space.s) {
+                            PrimaryLabel(text: "شغّل", icon: "play.fill")
+                            GlassButton(icon: queue.contains(pick.item) ? "checkmark" : "plus", label: queue.contains(pick.item) ? "شيله من قائمة الليلة" : "أضف لقائمة الليلة") { queue.toggle(pick.item) }
+                        }.padding(.top, Space.s)
+                    }.padding(Space.l)
+                }
         }.buttonStyle(.plain)
     }
 }
@@ -847,7 +830,7 @@ struct TonightHero: View {
 struct SkeletonHero: View {
     @State private var on = false
     var body: some View {
-        RoundedRectangle(cornerRadius: 20).fill(Theme.surface).frame(height: 220)
+        RoundedRectangle(cornerRadius: Radius.m).fill(Theme.surface).aspectRatio(16 / 11, contentMode: .fit)
             .opacity(on ? 0.55 : 1).animation(.easeInOut(duration: 0.9).repeatForever(), value: on).onAppear { on = true }
     }
 }
@@ -878,9 +861,7 @@ struct MoodChips: View {
                 HStack(spacing: 8) {
                     ForEach(moods) { m in
                         NavigationLink { WatchGridView(title: m.id, items: m.items).themedScreen() } label: {
-                            Label("\(m.id)، \(m.items.count)", systemImage: m.icon).font(Theme.font(12.5, .semibold))
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(Theme.surface, in: Capsule())
+                            LinkChip(text: "\(m.id) (\(m.items.count))", icon: m.icon)
                         }.buttonStyle(.plain)
                     }
                 }.padding(.horizontal, Space.page)
@@ -893,33 +874,20 @@ struct MoodChips: View {
 struct ContinueWatchingRow: View {
     @Environment(AppModel.self) private var model
     @State private var hist = WatchHistory.shared
-    var title = "أكمل المشاهدة"
+    var title = "كمّل"
     var body: some View {
         let l = hist.inProgress
         TVNowPlayingBanner()   // «كمّل على الجوال» — يظهر بس لمن فيه شي شغّال على التلفزيون
         if !l.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                WatchHeader(title: title, sub: "تكمل من نفس المكان اللي وقفت فيه")
+                WatchHeader(title: title, sub: nil)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 12) {
+                    LazyHStack(spacing: Space.m) {
                         ForEach(l.uniq { $0.item.key }, id: \.item.key) { e in
                             NavigationLink { WatchItemView(item: e.item, autoplay: true).themedScreen() } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    ZStack(alignment: .bottomLeading) {
-                                        PhotoView(ref: e.item.poster, trusted: true).frame(width: 250, height: 140)
-                                        LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
-                                        Image(systemName: "play.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(.black)
-                                            .frame(width: 46, height: 46).background(.white.opacity(0.9), in: Circle()).frame(maxWidth: .infinity, maxHeight: .infinity)
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            Text(fmtLeft(e.remaining)).font(Theme.font(11, .semibold)).foregroundStyle(.white)
-                                            ProgressView(value: e.fraction).tint(Theme.gold).environment(\.layoutDirection, .leftToRight)
-                                        }.padding(10)
-                                    }
-                                    .frame(width: 250, height: 140).clipShape(RoundedRectangle(cornerRadius: 14))
-                                    Text(e.item.title).font(Theme.font(12.5, .semibold)).lineLimit(1).frame(width: 250, alignment: .leading)
-                                }
+                                ContinueCard(e: e)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressScale())
                             .contextMenu {
                                 Button { WatchHistory.shared.markDone(e.item); WatchLink.markSeen(e.item, model) } label: { Label("خلصته — سجّله شاهدته", systemImage: "checkmark.circle") }
                                 Button(role: .destructive) { WatchHistory.shared.remove(e.item.key) } label: { Label("شيله من القائمة", systemImage: "xmark") }
@@ -929,6 +897,30 @@ struct ContinueWatchingRow: View {
                 }
             }
         }
+    }
+}
+
+/// عمل موقّف في النص: الصورة، خط التقدّم على حافتها، وكم باقي.
+struct ContinueCard: View {
+    let e: WatchProgress
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            CardImage(ratio: 16 / 9, width: 252) {
+                PhotoView(ref: e.item.poster, trusted: true)
+                    .overlay(alignment: .bottomLeading) {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(.white.opacity(0.25))
+                                Rectangle().fill(Theme.gold).frame(width: geo.size.width * min(1, max(0, e.fraction)))
+                            }
+                        }.frame(height: 4).environment(\.layoutDirection, .leftToRight)
+                    }
+            }
+            Text(e.item.title.isEmpty ? "بدون عنوان" : e.item.title).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+            Text(fmtLeft(e.remaining)).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+        }
+        .frame(width: 252, alignment: .leading).contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -946,34 +938,28 @@ struct WatchCard: View {
         let seen = g?.seen == true || pr?.done == true
         VStack(alignment: .leading, spacing: 5) {
             Color.clear
-                .aspectRatio(16 / 10, contentMode: .fit)
+                .aspectRatio(16 / 9, contentMode: .fit)
                 .frame(width: width)
                 .overlay { PhotoView(ref: item.poster, trusted: true) }
                 .overlay(alignment: .topLeading) {
-                    HStack(spacing: 4) {
-                        if seen { badge("شفته", "checkmark", Theme.ok) }
-                        else if isNew { badge("جديد", "sparkle", Theme.gold) }
-                        if item.metas.count > 1 { badge("\(item.metas.count)", "square.stack", .black) }
-                    }.padding(6)
+                    if seen { ImageBadge(icon: "checkmark", tint: Theme.ok) }
+                    else if isNew { ImageBadge(text: "جديد") }
+                    else if item.metas.count > 1 { ImageBadge(text: "\(item.metas.count) مصادر") }
                 }
                 .overlay(alignment: .bottom) {
                     if let pr, !pr.done, pr.fraction > 0.02 {
                         ProgressView(value: pr.fraction).tint(Theme.gold).environment(\.layoutDirection, .leftToRight).padding(.horizontal, 6).padding(.bottom, 5)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .opacity(seen ? 0.75 : 1)
-            Text(item.title).font(Theme.font(12.5, .semibold)).lineLimit(2).frame(width: width, alignment: .leading)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                .opacity(seen ? 0.7 : 1)
+            Text(item.title).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text).lineLimit(2).frame(width: width, alignment: .leading)
             Text([names.joined(separator: "، "), item.date].filter { !$0.isEmpty }.joined(separator: "، "))
-                .font(Theme.font(10.5)).foregroundStyle(Theme.muted).lineLimit(1).frame(width: width, alignment: .leading)
+                .font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1).frame(width: width, alignment: .leading)
             if let r = g?.r, r > 0 { Stars(value: Double(r), size: 8) }
         }
     }
     var isNew: Bool { guard let d = daysAgo(item.date) else { return false }; return d >= 0 && d <= 7 }
-    func badge(_ t: String, _ icon: String, _ c: Color) -> some View {
-        Label(t, systemImage: icon).font(Theme.font(9.5, .bold)).labelStyle(.titleAndIcon)
-            .padding(.horizontal, 6).padding(.vertical, 3).background(c.opacity(0.85), in: Capsule()).foregroundStyle(c == Theme.gold ? .black : .white)
-    }
 }
 
 /// بطاقة قابلة للضغط مع قائمة الإجراءات والمعاينة.
@@ -1163,10 +1149,7 @@ struct WatchGridView: View {
     func rating(_ it: WatchItem) -> Double { it.performerIds.compactMap { index.perf($0)?.rating }.max() ?? 0 }
     func chip(_ t: String, _ on: Bool, _ a: @escaping () -> Void) -> some View { Button(action: a) { chipLabel(t, icon: nil, on: on) }.buttonStyle(.plain) }
     func chipLabel(_ t: String, icon: String?, on: Bool) -> some View {
-        HStack(spacing: 4) { if let icon { Image(systemName: icon) }; Text(t) }
-            .font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7)
-            .background(on ? Theme.gold : Theme.surface, in: Capsule()).foregroundStyle(on ? Color.black : Color.white)
-            
+        MenuChip(text: t, icon: icon, on: on, chevron: icon != nil)
     }
 }
 
@@ -1200,7 +1183,7 @@ struct WatchResultsView: View {
                         if let w = work {
                             if let focus {
                                 VStack(alignment: .leading, spacing: 8) {
-                                    WatchHeader(title: "لقيته ✓", sub: nil)
+                                    WatchHeader(title: "لقيته", sub: nil)
                                     WatchCardLink(item: focus).padding(.horizontal, Space.page)
                                 }
                             } else {
@@ -1232,10 +1215,10 @@ struct WatchResultsView: View {
         if let p = performer, workKey == nil {
             let seenN = items.filter { WatchHistory.shared.entry($0.key)?.done == true || index.work($0.workKey)?.seen == true }.count
             HStack(spacing: 12) {
-                Avatar(p: p, size: 60).clipShape(Circle()).overlay(Circle().stroke(Theme.gold, lineWidth: 2))
+                Avatar(p: p, size: 72)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(p.name).font(Theme.font(19, .bold))
-                    Text("\(items.count) عمل متاح، شفت \(seenN)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(p.name).font(Theme.display(22))
+                    Text("\(items.count) عمل متاح، شفت \(seenN)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     if !items.isEmpty { ProgressView(value: Double(seenN), total: Double(max(1, items.count))).tint(Theme.gold).environment(\.layoutDirection, .leftToRight).frame(width: 160) }
                 }
                 Spacer()
@@ -1309,8 +1292,7 @@ struct WatchGridInline: View {
         let shown = filter == 1 ? items.filter { !seen($0) } : filter == 2 ? items.filter { seen($0) } : items
         VStack(alignment: .leading, spacing: 12) {
             if !items.isEmpty {
-                Picker("", selection: $filter) { Text("الكل (\(items.count))").tag(0); Text("ما شفته").tag(1); Text("شفته").tag(2) }
-                    .pickerStyle(.segmented).padding(.horizontal, Space.page)
+                WordTabs(selection: $filter, items: [(0, "الكل (\(items.count))"), (1, "ما شفته"), (2, "شفته")]).padding(.horizontal, Space.page)
             }
             WatchGrid(items: shown)
         }.padding(.vertical, 12)
@@ -1348,19 +1330,21 @@ struct WatchItemView: View {
         let g = WatchLink.work(item)
         let pr = hist.entry(item.key)
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: Space.xl) {
                 hero(g)
                 actions(g, pr).padding(.horizontal, Space.page)
                 libraryCard(g, pr).padding(.horizontal, Space.page)
                 moments
                 missingCast
-                if !desc.isEmpty { Text(desc).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(8).padding(.horizontal, Space.page) }
+                if !desc.isEmpty { Text(desc).font(Theme.font(TextSize.body)).foregroundStyle(Theme.text.opacity(0.88)).lineSpacing(5).lineLimit(8).padding(.horizontal, Space.page) }
                 sourceOptions.padding(.horizontal, Space.page)
                 streamsSection.padding(.horizontal, Space.page)
             }.padding(.bottom, 30)
         }
-        .background(Theme.bg)
+        .noTopEdgeEffect()
         .ignoresSafeArea(edges: .top)
+        .pageTint(item.poster)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Menu { WatchItemActions(item: item) } label: { Image(systemName: "ellipsis.circle") }
@@ -1382,12 +1366,12 @@ struct WatchItemView: View {
                 streams = nil
                 Task { streams = await WatchFeed.shared.streams(item, store, force: true) }
             } label: {
-                Label("جدّد الروابط", systemImage: "arrow.clockwise")
-            }.disabled(streams == nil)
-            Spacer()
+                Text("جدّد الروابط")
+            }.buttonStyle(.quiet).disabled(streams == nil)
             // «من المواقع» (App/SitesViews.swift) — يختفي لو البوابة ما سمحت
             SitesLinkButton(query: SitesQuery.forWatch(item, model: model), title: "من المواقع")
-        }.font(Theme.font(14, .semibold)).foregroundStyle(Theme.gold)
+            Spacer(minLength: 0)
+        }
     }
 
     private func siteSearch(_ name: String) -> URL? {
@@ -1401,29 +1385,22 @@ struct WatchItemView: View {
     }
 
     func hero(_ g: FavCore.WorkGroup?) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            PhotoView(ref: item.poster, trusted: true).frame(height: 320).frame(maxWidth: .infinity).blur(radius: 28).opacity(0.45)
-                .overlay(LinearGradient(colors: [.clear, Theme.bg], startPoint: .center, endPoint: .bottom))
-            VStack(alignment: .leading, spacing: 12) {
-                Color.clear.aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
-                    .overlay { PhotoView(ref: item.poster, whole: true, trusted: true) }
-                    .clipShape(RoundedRectangle(cornerRadius: 16)).shadow(color: .black.opacity(0.5), radius: 16, y: 8)
-                Text(item.title).font(Theme.font(21, .bold)).lineLimit(3)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        if !item.date.isEmpty { metaChip(item.date, "calendar") }
-                        if !item.studio.isEmpty { metaChip(item.studio, "building.2") }
-                        if let d = g?.du, d > 0 { metaChip("\(d) د", "clock") }
-                        if let wk = item.workKey, let a = WatchAvail.shared.label(wk), a != "متاح" { metaChip(a, "sparkles.tv") }
-                        if item.metas.count > 1 { metaChip("\(item.metas.count) مصادر", "square.stack") }
-                    }
-                }
-                performers
-            }.padding(.horizontal, Space.page).padding(.top, 100)
+        VStack(alignment: .leading, spacing: Space.l) {
+            ZStack(alignment: .bottomLeading) {
+                PhotoView(ref: item.poster, smart: true, trusted: true)
+                HeroFade(from: 0.45)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(item.title).font(Theme.display(28)).foregroundStyle(.white).lineLimit(3).minimumScaleFactor(0.7).shadow(color: .black.opacity(0.35), radius: 8).accessibilityAddTraits(.isHeader)
+                    Text([item.studio, item.date, (g?.du ?? 0) > 0 ? "\(g?.du ?? 0) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+                        .font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.8)).lineLimit(2)
+                    let extra = [item.workKey.flatMap { WatchAvail.shared.label($0) } ?? "", item.metas.count > 1 ? "\(item.metas.count) مصادر" : ""].filter { !$0.isEmpty && $0 != "متاح" }
+                    if !extra.isEmpty { Text(extra.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)) }
+                }.padding(.horizontal, Space.page).padding(.bottom, Space.s)
+            }
+            .containerRelativeFrame(.vertical) { h, _ in min(480, max(320, h * 0.46)) }
+            .frame(maxWidth: .infinity)
+            performers.padding(.horizontal, Space.page)
         }
-    }
-    func metaChip(_ t: String, _ icon: String) -> some View {
-        Label(t, systemImage: icon).font(Theme.font(11, .semibold)).padding(.horizontal, 8).padding(.vertical, 4).background(Theme.surface, in: Capsule()).foregroundStyle(Theme.muted)
     }
 
     var performers: some View {
@@ -1432,8 +1409,8 @@ struct WatchItemView: View {
             HStack(spacing: 10) {
                 ForEach(ps.uniqued) { p in
                     NavigationLink(value: Route.watchPerformer(p.id)) {
-                        HStack(spacing: 6) { Avatar(p: p, size: 28).clipShape(Circle()); Text(p.name).font(Theme.font(12.5, .semibold)) }
-                            .padding(.trailing, 10).padding(4).background(Theme.surface, in: Capsule())
+                        HStack(spacing: 10) { Avatar(p: p, size: 44); Text(p.name).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text) }
+                            .padding(.trailing, Space.l).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
             }
@@ -1451,9 +1428,9 @@ struct WatchItemView: View {
             if resumable, let pr {
                 Button { resume(pr) } label: {
                     VStack(spacing: 6) {
-                        Label("أكمل من \(fmtTime(pr.pos))", systemImage: "play.fill").font(Theme.font(16, .bold))
-                        ProgressView(value: pr.fraction).tint(.black.opacity(0.6)).environment(\.layoutDirection, .leftToRight)
-                    }.frame(maxWidth: .infinity).padding(.vertical, 12).padding(.horizontal, Space.page)
+                        Label("كمّل من \(fmtTime(pr.pos))", systemImage: "play.fill")
+                        ProgressView(value: pr.fraction).tint(Theme.wine).environment(\.layoutDirection, .leftToRight)
+                    }.frame(maxWidth: .infinity).padding(.vertical, 8)
                 }
                 .buttonStyle(.primary)
                 .disabled(pr.streamURL.isEmpty && best == nil)
@@ -1467,9 +1444,9 @@ struct WatchItemView: View {
                     else if let sq { Task { await playFromSites(sq) } }
                 } label: {
                     HStack {
-                        if streams == nil || siteBusy { ProgressView().tint(.black) } else { Image(systemName: viaSites ? "globe" : "play.fill") }
+                        if streams == nil || siteBusy { ProgressView().tint(Theme.onPrimary) } else { Image(systemName: viaSites ? "globe" : "play.fill") }
                         Text(viaSites ? (siteBusy ? "أدوّر في المواقع…" : "شغّل من المواقع") : playLabel(best))
-                    }.font(Theme.font(16, .bold)).frame(maxWidth: .infinity).padding(.vertical, 12)
+                    }.lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.primary).disabled((best == nil && !viaSites) || siteBusy)
             }
@@ -1497,14 +1474,14 @@ struct WatchItemView: View {
     func playLabel(_ best: AddonStream?) -> String {
         guard let streams else { return "أجهّز الروابط…" }
         guard let best else { return streams.isEmpty ? "ما فيه روابط" : "ما فيه رابط يشتغل" }
-        return "شغّل، " + quality(best)
+        return "شغّل  " + quality(best)
     }
     func bigButton(_ t: String, _ icon: String, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) { Label(t, systemImage: icon).font(Theme.font(15, .bold)).frame(maxWidth: .infinity).padding(.vertical, 12) }
-            .buttonStyle(.primary).tint(Theme.ok).foregroundStyle(.black)
+        Button(action: a) { Label(t, systemImage: icon).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
+            .buttonStyle(.primary)
     }
     func smallButton(_ t: String, _ icon: String, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) { Label(t, systemImage: icon).font(Theme.font(12.5, .semibold)).lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 6) }.buttonStyle(.quiet)
+        Button(action: a) { Label(t, systemImage: icon).labelStyle(.titleOnly).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity) }.buttonStyle(.quiet)
     }
     @ViewBuilder func downloadButton(_ best: AddonStream?) -> some View {
         if let d = dls.entry(item.key) {
@@ -1526,31 +1503,27 @@ struct WatchItemView: View {
     @ViewBuilder func libraryCard(_ g: FavCore.WorkGroup?, _ pr: WatchProgress?) -> some View {
         let seen = g?.seen == true || pr?.done == true
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: g == nil ? "tray.and.arrow.down" : "books.vertical.fill").foregroundStyle(Theme.gold)
-                Text(g == nil ? "مو في مكتبتك" : "في مكتبتك").font(Theme.font(13.5, .semibold))
-                Spacer()
-                if let g { NavigationLink(value: Route.work(g.key)) { Text("صفحة العمل").font(Theme.font(12)) } }
-                else { Button("أضفه للمشاهدة") { Task { await WatchLink.addNew(item, model, seen: false) } }.font(Theme.font(12, .semibold)) }
+            SectionHeader(g == nil ? "مو في مكتبتك" : "في مكتبتك") {
+                if let g { NavigationLink(value: Route.work(g.key)) { MoreLabel(text: "صفحة العمل") } }
+                else { Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { MoreLabel(text: "أضفه للمشاهدة", icon: "plus") } }
             }
             HStack {
                 Button {
                     Haptic.tap()
                     if seen { hist.markDone(item, false); WatchLink.unmark(item, model) } else { hist.markDone(item); WatchLink.markSeen(item, model) }
                 } label: { Label(seen ? "شفته" : "سجّله شاهدته", systemImage: seen ? "checkmark.circle.fill" : "circle") }
-                    .buttonStyle(.quiet).tint(seen ? Theme.ok : Theme.muted)
+                    .buttonStyle(.quiet)
                 Spacer()
                 RateStars(value: g?.r ?? 0) { v in Haptic.success(); hist.markDone(item); WatchLink.rate(item, model, v) }
             }
             if let g {
                 let tags = workTags(g)
-                if !tags.isEmpty { Text(tags.map { "#\($0)" }.joined(separator: " ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold) }
+                if !tags.isEmpty { Text(tags.map { "#\($0)" }.joined(separator: "  ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 if g.stars > 0, let avg = herAverage(g) { Text(String(format: "تقييمك %@★، متوسط تقييماتك لأعمالها %.1f★", g.stars.formatted(), avg)).font(Theme.font(11)).foregroundStyle(Theme.muted) }
             } else {
-                Text("لمن تخلصه بينضاف لأعمالها لحاله — وأحاول أجيب بياناته الرسمية (العنوان والاستديو والصورة).").font(Theme.font(11)).foregroundStyle(Theme.muted)
+                Text("لمن تخلصه ينضاف لأعمالها لحاله، وأجيب بياناته الرسمية.").font(Theme.font(11)).foregroundStyle(Theme.muted)
             }
         }
-        .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
     func workTags(_ g: FavCore.WorkGroup) -> [String] {
         guard let r = g.refs.first, let p = model.performers.first(where: { $0.id == r.performerId }) else { return [] }
@@ -1568,11 +1541,11 @@ struct WatchItemView: View {
         let ms = momentsTick >= 0 ? WatchMoments.list(item.key, model) : []
         if !ms.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("لحظاتك").font(Theme.font(15, .bold))
+                SectionHeader(title: "لحظاتك")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(ms.distinct, id: \.self) { t in
-                            Button { start(from: t) } label: { Label(fmtTime(t), systemImage: "mappin").font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule()) }
+                            Button { start(from: t) } label: { LinkChip(text: fmtTime(t), icon: "mappin") }
                                 .buttonStyle(.plain)
                                 .contextMenu { Button(role: .destructive) { WatchMoments.remove(item.key, t, model); momentsTick += 1 } label: { Label("احذف اللحظة", systemImage: "trash") } }
                         }
@@ -1588,12 +1561,12 @@ struct WatchItemView: View {
         let miss = lib.isEmpty ? [] : Array(cast.filter { !lib.contains(normTitle($0)) && normTitle($0).split(separator: " ").count >= 2 }.prefix(6))
         if !miss.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("معها في العمل (مو في مكتبتك)").font(Theme.font(13.5, .semibold))
+                SectionHeader(title: "معها في العمل", note: "مو في مكتبتك")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(miss.distinct, id: \.self) { n in
                             NavigationLink(value: Route.sources(n)) {
-                                Label(n, systemImage: "person.badge.plus").font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule())
+                                LinkChip(text: n, icon: "person.badge.plus")
                             }.buttonStyle(.plain)
                         }
                     }
@@ -1606,21 +1579,19 @@ struct WatchItemView: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { withAnimation { showStreams.toggle() } } label: {
                 HStack {
-                    Text("اختر رابط" + (streams.map { " (\($0.count))" } ?? "")).font(Theme.font(15, .bold))
+                    Text("اختر رابط" + (streams.map { " (\($0.count))" } ?? "")).font(Theme.display(TextSize.title))
                     Spacer()
-                    Image(systemName: showStreams ? "chevron.up" : "chevron.down")
-                }.contentShape(Rectangle())
+                    Image(systemName: showStreams ? "chevron.up" : "chevron.down").foregroundStyle(Theme.muted)
+                }.frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(.plain)
             if showStreams, let streams {
                 if streams.isEmpty { Text("لا روابط من إضافاتك لهذا العمل").foregroundStyle(Theme.muted) }
                 ForEach(streams.uniqued) { s in
                     StreamRow(s: s, addon: addonNames[s.addon] ?? "", why: s.id == streams.first?.id ? streamWhy(s) : nil) { play(s, from: 0) } native: { play(s, from: 0, native: true) }
-                    Divider()
                 }
 
             }
         }
-        .padding(14).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
     func quality(_ s: AddonStream) -> String {
@@ -1822,14 +1793,14 @@ struct TVNowPlayingBanner: View {
         if let np = tv.tvNowPlaying, !memo.dismissed.contains(np.item.key) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("كمّل على الجوال", systemImage: "tv").font(Theme.font(12, .bold)).foregroundStyle(Theme.gold)
+                    Text("كمّل على الجوال").font(Theme.display(17))
                     Spacer()
                     if tv.remotePair != nil {
-                        NavigationLink(value: Route.section("tvremote")) { Image(systemName: "appletvremote.gen4").font(.system(size: 18)).foregroundStyle(Theme.gold).frame(width: 44, height: 32) }
+                        NavigationLink(value: Route.section("tvremote")) { Image(systemName: "appletvremote.gen4").font(.system(size: 18)).foregroundStyle(Theme.muted).frame(width: 44, height: 44) }
                             .buttonStyle(.plain).accessibilityLabel("الريموت")
                     }
                     Button { withAnimation { _ = memo.dismissed.insert(np.item.key) } } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.muted)
+                        Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("إخفاء")
@@ -1848,9 +1819,8 @@ struct TVNowPlayingBanner: View {
                 }
                 // رابط بقيمة (مو بوجهة): لو اختفى الشريط بعدين ما ترجع الصفحة المفتوحة
                 NavigationLink(value: Route.watchItem(np.item)) {
-                    Label("كمّل هنا", systemImage: "iphone").font(Theme.font(14, .bold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 9)
-                        .background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary)
+                    Text("كمّل هنا").font(Theme.font(16, .semibold)).foregroundStyle(Theme.onPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 48).background(Theme.primary, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .simultaneousGesture(TapGesture().onEnded {
@@ -1859,8 +1829,7 @@ struct TVNowPlayingBanner: View {
                 .accessibilityHint("يفتحه في الجوال من \(fmtTime(np.pos))")
             }
             .padding(14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-            
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.horizontal, Space.page)
             .accessibilityElement(children: .contain)
         }

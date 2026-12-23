@@ -198,7 +198,7 @@ struct DiagnosticsView: View {
         return l.isEmpty ? "—" : String(format: "%.1f ث", Double(l.reduce(0, +)) / Double(l.count) / 1000)
     }
     func tile(_ v: String, _ l: String, _ c: Color) -> some View {
-        VStack(spacing: 2) { Text(v).font(Theme.font(22, .bold)).foregroundStyle(c); Text(l).font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
+        VStack(spacing: 2) { Text(v).font(Theme.font(22, .bold)).foregroundStyle(c); Text(l).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             .frame(maxWidth: .infinity).padding(.vertical, 12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
     func row(_ e: DiagEntry) -> some View {
@@ -214,9 +214,9 @@ struct DiagnosticsView: View {
             HStack(spacing: 10) {
                 Image(systemName: icon.0).foregroundStyle(icon.1).frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(e.kind == "launch" ? "فتح التطبيق، \(String(format: "%.1f", Double(e.ms) / 1000)) ث" : e.title).font(Theme.font(14, .semibold))
+                    Text(e.kind == "launch" ? "فتح التطبيق، \(String(format: "%.1f", Double(e.ms) / 1000)) ث" : e.title).font(Theme.font(TextSize.body, .semibold))
                     Text([e.at.formatted(date: .abbreviated, time: .shortened), e.screen].filter { !$0.isEmpty && $0 != "—" }.joined(separator: "، "))
-                        .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                        .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
             }
         }

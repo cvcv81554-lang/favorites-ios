@@ -82,7 +82,7 @@ struct ChangeWatchView: View {
                     Section {
                         ForEach(g.items) { row($0) }
                     } header: {
-                        if let r = g.route { NavigationLink(value: r) { HStack { Text(g.title).lineLimit(1); Image(systemName: "chevron.forward").font(.system(size: 10)) } }.buttonStyle(.plain).foregroundStyle(Theme.gold) } else { Text(g.title) }
+                        if let r = g.route { NavigationLink(value: r) { HStack { Text(g.title).lineLimit(1); Image(systemName: "chevron.forward").font(.system(size: 10)) } }.buttonStyle(.plain).foregroundStyle(Theme.muted) } else { Text(g.title) }
                     }
                 }
                 if groups.count > limit { Button("اعرض أكثر (\(groups.count - limit))") { limit += 40 }.listRowBackground(Color.clear) }

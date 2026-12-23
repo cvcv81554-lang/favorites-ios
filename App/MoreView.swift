@@ -111,7 +111,7 @@ struct MoreView: View {
         }
     }
     func row(_ t: String, _ s: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) { Text(t).font(Theme.font(15, .semibold)); Text(s).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineSpacing(3) }
+        VStack(alignment: .leading, spacing: 3) { Text(t).font(Theme.font(TextSize.body, .semibold)); Text(s).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineSpacing(3) }
     }
 }
 
@@ -125,17 +125,17 @@ struct KeysView: View {
             Section("ThePornDB") {
                 SecureField("API Token", text: $tpdb).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("حفظ واختبار") { Keychain.set(APIKeyName.tpdb.rawValue, tpdb.trimmingCharacters(in: .whitespacesAndNewlines)); Task { await test("t") } }
-                if let m = msg["t"] { Text(m).font(Theme.font(12.5)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
-                Text("من theporndb.net ← حسابك ← API Tokens.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                if let m = msg["t"] { Text(m).font(Theme.font(TextSize.note)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
+                Text("من theporndb.net ← حسابك ← API Tokens.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Section("StashDB") {
                 SecureField("API Key", text: $stash).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("حفظ واختبار") { Keychain.set(APIKeyName.stash.rawValue, stash.trimmingCharacters(in: .whitespacesAndNewlines)); Task { await test("s") } }
-                if let m = msg["s"] { Text(m).font(Theme.font(12.5)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
-                Text("من stashdb.org ← حسابك ← API Key.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                if let m = msg["s"] { Text(m).font(Theme.font(TextSize.note)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
+                Text("من stashdb.org ← حسابك ← API Key.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Section {
-                Text("المفتاحين يُستخدمون في «اكتشف»، ويُحفظون في سلسلة مفاتيح الجهاز فقط. لو عندك تلفزيون مربوط ينرسلون له مشفّرين مع المزامنة، وما ينحفظون في النسخ الاحتياطية.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                Text("المفتاحين يُستخدمون في «اكتشف»، ويُحفظون في سلسلة مفاتيح الجهاز فقط. لو عندك تلفزيون مربوط ينرسلون له مشفّرين مع المزامنة، وما ينحفظون في النسخ الاحتياطية.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         }.navigationTitle("المفاتيح")
     }
@@ -240,12 +240,12 @@ struct ImportView: View {
             let lib = model.performers.count, inFile = p.file.items.count
             if lib > 20 && inFile * 2 < lib {
                 Label("الملف فيه \(inFile) ممثلة ومكتبتك \(lib) — يبدو ملفًا قديمًا أو ناقصًا. الاستيراد لا يحذف شيئًا، لكن تأكد أنه الملف الصحيح.", systemImage: "exclamationmark.triangle")
-                    .font(Theme.font(12)).foregroundStyle(Theme.gold)
+                    .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             if p.file.invalid > 0 && p.file.invalid * 10 > max(1, inFile) {
-                Label("نسبة كبيرة من السجلات غير صالحة (\(p.file.invalid)) — قد يكون الملف تالفًا.", systemImage: "exclamationmark.octagon").font(Theme.font(12)).foregroundStyle(Theme.rose)
+                Label("نسبة كبيرة من السجلات غير صالحة (\(p.file.invalid)) — قد يكون الملف تالفًا.", systemImage: "exclamationmark.octagon").font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose)
             }
-            Text("لا يُحذف أي سجل موجود. تُحفظ نقطة استرجاع قبل الاستيراد للتراجع.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+            Text("لا يُحذف أي سجل موجود. تُحفظ نقطة استرجاع قبل الاستيراد للتراجع.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             Button("استيراد الآن") { apply(p) }.font(Theme.font(16, .semibold))
             Button("إلغاء", role: .cancel) { plan = nil }
         }
@@ -253,15 +253,15 @@ struct ImportView: View {
 
     func reportSection(_ r: MigrationReport) -> some View {
         Section(r.ok ? "✓ اكتمل الاستيراد وتحققنا منه" : "اكتمل الاستيراد مع ملاحظات") {
-            ForEach(r.summary.indices, id: \.self) { i in HStack { Text(r.summary[i].0); Spacer(); Text(r.summary[i].1).foregroundStyle(Theme.gold) } }
+            ForEach(r.summary.indices, id: \.self) { i in HStack { Text(r.summary[i].0); Spacer(); Text(r.summary[i].1).foregroundStyle(Theme.muted) } }
             Text("تحققنا من \(r.checked) سجل: الاسم، التقييم، المعايير، القوائم، الأعمال والمشاهدة، الصور، الملاحظات — ولم يختفِ أي سجل كان موجودًا.")
-                .font(Theme.font(12)).foregroundStyle(Theme.muted)
+                .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             ForEach(r.problems, id: \.self) { Text($0).foregroundStyle(Theme.rose) }
             NavigationLink("التراجع عن هذا الاستيراد") { RollbackView() }
         }
     }
 
-    func line(_ k: String, _ v: Int) -> some View { HStack { Text(k); Spacer(); Text("\(v)").foregroundStyle(Theme.gold) } }
+    func line(_ k: String, _ v: Int) -> some View { HStack { Text(k); Spacer(); Text("\(v)").foregroundStyle(Theme.muted) } }
 
     /// القراءة خارج خيط الواجهة (ملفات النسخ مع الصور قد تكون مئات الميغابايت).
     func load(_ url: URL) {
@@ -345,7 +345,7 @@ struct ExportView: View {
             Section("نسخة مشفّرة (.vkte)") {
                 SecureField("كلمة مرور (8 أحرف على الأقل)", text: $password)
                 Button("إنشاء نسخة مشفّرة") { make(encrypted: true) }.disabled(password.count < 8)
-                Text("احفظها في «الملفات» أو iCloud Drive. لا يمكن فتحها بدون كلمة المرور.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text("احفظها في «الملفات» أو iCloud Drive. لا يمكن فتحها بدون كلمة المرور.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             if busy { ProgressView() }
             if let file { Section { ShareLink(item: file) { Label("حفظ / مشاركة \(file.lastPathComponent)", systemImage: "square.and.arrow.up") } } }

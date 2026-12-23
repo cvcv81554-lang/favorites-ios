@@ -166,18 +166,18 @@ struct YoungView: View {
                     Section {
                         Toggle("تطابق 70٪ فأكثر فقط", isOn: $onlyMatch)
                         HStack {
-                            Text(st.at == 0 ? "لم تُجمع المرشحات بعد" : "آخر تحديث: " + Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named))).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                            Text(st.at == 0 ? "لم تُجمع المرشحات بعد" : "آخر تحديث: " + Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named))).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                             Spacer()
                             Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }.disabled(st.loading)
                         }
-                        if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                        Text("من StashDB: مواليد آخر 22 سنة بتاريخ ميلاد كامل، والعمر يُتحقق منه محليًا (18–21). تاريخ ناقص ⇒ لا تظهر. ويُقارن بتاريخها في ThePornDB: إن اختلف التاريخان تُستبعد.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                        if !st.msg.isEmpty { Text(st.msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                        Text("من StashDB: مواليد آخر 22 سنة بتاريخ ميلاد كامل، والعمر يُتحقق منه محليًا (18–21). تاريخ ناقص ⇒ لا تظهر. ويُقارن بتاريخها في ThePornDB: إن اختلف التاريخان تُستبعد.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                     ForEach(shown) { s in NavigationLink(value: Route.candidate(s.c)) { candRow(s) } }
                     if shown.isEmpty && st.at > 0 { Text(onlyMatch ? "لا مرشحات 18–21 بتطابق 70٪+ الآن — جرّب إلغاء الحد أو حدّث لاحقًا." : "لا مرشحات الآن").foregroundStyle(Theme.muted) }
                 }.scrollContentBackground(.hidden)
             } else {
-                List(mine) { p in NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 44); VStack(alignment: .leading) { Text(p.name); Text("\(verifiedYoungAdult(p.birth) ?? 0) سنة، \(p.country)").font(Theme.font(12)).foregroundStyle(Theme.muted) } } } }
+                List(mine) { p in NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 48); VStack(alignment: .leading) { Text(p.name); Text("\(verifiedYoungAdult(p.birth) ?? 0) سنة، \(p.country)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } } } }
                     .scrollContentBackground(.hidden)
                     .overlay { if mine.isEmpty { Text("لا أحد في مكتبتك بين 18 و21 (بتاريخ كامل)").foregroundStyle(Theme.muted) } }
             }
@@ -190,13 +190,13 @@ struct YoungView: View {
         HStack(spacing: 12) {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 3) {
-                Text(s.c.name).font(Theme.font(15, .semibold))
-                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
-                if let w = s.why.first { Text(w).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1) }
-                Text(model.discover.youngVerify[s.id] == "2" ? "العمر مؤكد من مصدرين" : "العمر من مصدر واحد").font(Theme.font(11)).foregroundStyle(model.discover.youngVerify[s.id] == "2" ? Theme.ok : Theme.muted)
+                Text(s.c.name).font(Theme.font(TextSize.body, .semibold))
+                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                if let w = s.why.first { Text(w).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1) }
+                Text(model.discover.youngVerify[s.id] == "2" ? "العمر مؤكد من مصدرين" : "العمر من مصدر واحد").font(Theme.font(TextSize.note)).foregroundStyle(model.discover.youngVerify[s.id] == "2" ? Theme.ok : Theme.muted)
             }
             Spacer()
-            Text(s.match < 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(15, .bold)).foregroundStyle(s.match >= minTasteMatch ? Theme.ok : Theme.muted)
+            Text(s.match < 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(s.match >= minTasteMatch ? Theme.ok : Theme.muted)
         }
     }
 }

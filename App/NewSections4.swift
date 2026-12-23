@@ -25,7 +25,7 @@ struct JourneyView: View {
                     let favs = model.performers.filter { $0.fav || $0.rating >= 4 }.sorted { $0.rating > $1.rating }.prefix(30)
                     if favs.isEmpty { Text("أضف مفضلات أولًا.").foregroundStyle(Theme.muted) }
                     ForEach(Array(favs)) { p in
-                        Button { start(p) } label: { HStack { Avatar(p: p, size: 40); Text(p.name).foregroundStyle(.primary); Spacer(); if p.rating > 0 { Stars(value: p.rating, size: 9) } } }
+                        Button { start(p) } label: { HStack { Avatar(p: p, size: 48); Text(p.name).foregroundStyle(.primary); Spacer(); if p.rating > 0 { Stars(value: p.rating, size: 9) } } }
                     }
                 }
             } else {
@@ -39,8 +39,8 @@ struct JourneyView: View {
                             HStack(spacing: 12) {
                                 thumb(o)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(o.name).font(Theme.font(15, .semibold))
-                                    Text(o.why).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2)
+                                    Text(o.name).font(Theme.font(TextSize.body, .semibold))
+                                    Text(o.why).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2)
                                 }
                                 Spacer()
                                 if o.fit >= 0 { Text("\(Int((o.fit * 100).rounded()))٪").font(Theme.font(13, .bold)).foregroundStyle(o.fit >= minTasteMatch ? Theme.ok : Theme.muted) }
@@ -68,12 +68,12 @@ struct JourneyView: View {
 
     @ViewBuilder func stopRow(_ s: Stop, index i: Int) -> some View {
         HStack(spacing: 12) {
-            Text("\(i)").font(Theme.font(12, .bold)).foregroundStyle(Theme.gold).frame(width: 18)
+            Text("\(i)").font(Theme.display(16)).foregroundStyle(Theme.muted).frame(width: 22)
             thumb(s)
             Text(s.name).font(Theme.font(14))
             Spacer()
-            if let pid = s.performer { NavigationLink(value: Route.performer(pid)) { Text("ملفها").font(Theme.font(12)) }.fixedSize() }
-            else if let c = s.cand { NavigationLink(value: Route.candidate(c)) { Text("عرض").font(Theme.font(12)) }.fixedSize() }
+            if let pid = s.performer { NavigationLink(value: Route.performer(pid)) { Text("ملفها").font(Theme.font(TextSize.note)) }.fixedSize() }
+            else if let c = s.cand { NavigationLink(value: Route.candidate(c)) { Text("عرض").font(Theme.font(TextSize.note)) }.fixedSize() }
         }
     }
 
@@ -139,15 +139,17 @@ struct MonthRecapView: View {
         let rated = watched.filter { $0.r > 0 }
         let shift = tasteShift(added)
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Picker("", selection: $offset) { ForEach(0..<6, id: \.self) { i in Text(monthName(i)).tag(i) } }.pickerStyle(.menu)
-                HStack(spacing: 8) {
-                    StatTile(value: "\(added.count)", label: "أضفت"); StatTile(value: "\(added.filter(\.fav).count)", label: "مفضلة جديدة")
-                    StatTile(value: "\(watched.count)", label: "شاهدت"); StatTile(value: rated.isEmpty ? "—" : String(format: "%.1f", rated.map(\.stars).reduce(0, +) / Double(rated.count)), label: "متوسط تقييمك")
+            VStack(alignment: .leading, spacing: Space.section) {
+                VStack(alignment: .leading, spacing: Space.l) {
+                    Menu { Picker("الشهر", selection: $offset) { ForEach(0..<6, id: \.self) { i in Text(monthName(i)).tag(i) } } } label: { MenuChip(text: monthName(offset)) }
+                    BigNumber(value: "\(watched.count)", text: watched.isEmpty ? "ما شفت شي هالشهر للحين" : "عمل شفته هالشهر")
+                    StatStrip([("\(added.count)", "أضفت"), ("\(added.filter(\.fav).count)", "مفضلة جديدة"), (rated.isEmpty ? "—" : String(format: "%.1f", rated.map(\.stars).reduce(0, +) / Double(rated.count)), "متوسط تقييمك")])
                 }
-                if let top = byP.first, let p = model.performer(top.key) {
-                    Block("أكثر من شاهدت لها") {
-                        NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 52); VStack(alignment: .leading) { Text(p.name).font(Theme.font(16, .bold)); Text("\(top.value) عمل هذا الشهر").font(Theme.font(12.5)).foregroundStyle(Theme.muted) } } }.buttonStyle(.plain)
+                if !byP.isEmpty {
+                    Block("أكثر من شفت") {
+                        ForEach(Array(byP.prefix(3).enumerated()), id: \.element.key) { i, e in
+                            if let p = model.performer(e.key) { NavigationLink(value: Route.performer(p.id)) { RankRow(rank: i + 1, p: p, value: "\(e.value) عمل") }.buttonStyle(PressScale()) }
+                        }
                     }
                 }
                 if !studios.isEmpty {
@@ -157,11 +159,11 @@ struct MonthRecapView: View {
                 }
                 if !shift.isEmpty {
                     Block("ذوقك هذا الشهر") {
-                        ForEach(shift, id: \.self) { Text("• \($0)").font(Theme.font(13)) }
-                        Text("مقارنة صفات من أضفت هذا الشهر بمكتبتك كلها — من بيانات المصادر الموثّقة فقط.").font(Theme.font(11)).foregroundStyle(Theme.muted)
+                        ForEach(shift, id: \.self) { Text($0).font(Theme.font(TextSize.body)) }
+                        Text("مقارنة صفات من أضفت هذا الشهر بمكتبتك كلها — من بيانات المصادر الموثّقة فقط.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                 }
-                if !added.isEmpty { PerformerShelf(title: "أضفت هذا الشهر", items: added).padding(.horizontal, -16) }
+                if !added.isEmpty { PerformerShelf(title: "أضفت هذا الشهر", items: added).padding(.horizontal, -Space.page) }
                 if added.isEmpty && watched.isEmpty { EmptyStateView(icon: "calendar", title: "لا نشاط مسجّل", message: "أضف ممثلات أو علّم أعمالًا «شاهدته» ليظهر ملخصك.").frame(height: 260) }
             }.padding(Space.page)
         }

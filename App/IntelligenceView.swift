@@ -52,7 +52,7 @@ struct IntelligenceView: View {
     @ViewBuilder func dnaBody(_ dna: TasteDNA) -> some View {
         if !dna.sufficient { Block { Text("يحتاج 6 ممثلات مقيّمات لها بيانات وصفية (لديك \(dna.count)). قيّم أكثر وحدّث بيانات مفضلاتك من «اكتشف».").foregroundStyle(Theme.muted) } }
         else {
-            Text("متوسط تقييمك \(String(format: "%.2f", dna.baseline)) من \(dna.count) ممثلة. الأثر = متوسط تقييمك لمن لها الخاصية ناقص متوسطك.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+            Text("متوسط تقييمك \(String(format: "%.2f", dna.baseline)) من \(dna.count) ممثلة. الأثر = متوسط تقييمك لمن لها الخاصية ناقص متوسطك.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             effects("تفضيلات قوية", dna.strong, Theme.ok)
             effects("تفضيلات ثانوية", dna.secondary, Theme.gold)
             effects("تقلّ معها تقييماتك", dna.negative, Theme.rose)
@@ -63,19 +63,19 @@ struct IntelligenceView: View {
             }
             if !dna.boundaries.isEmpty {
                 Block {
-                    Text("حدود التفضيل (خاصية تنفع بشرط)").font(Theme.font(15, .semibold)).foregroundStyle(Theme.copper)
+                    Text("حدود التفضيل (خاصية تنفع بشرط)").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.copper)
                     ForEach(dna.boundaries.prefix(6)) { c in comboRow(c) }
                 }
             }
-            Text("ارتباطات من تقييماتك — لا تعني سببًا مؤكدًا.").font(Theme.font(11)).foregroundStyle(Theme.muted)
+            Text("ارتباطات من تقييماتك — لا تعني سببًا مؤكدًا.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         }
     }
     @ViewBuilder func effects(_ title: String, _ l: [TraitEffect], _ c: Color) -> some View {
         if !l.isEmpty {
             Block {
-                Text(title).font(Theme.font(15, .semibold)).foregroundStyle(c)
+                Text(title).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(c)
                 ForEach(l.prefix(8)) { e in
-                    HStack { Text(e.label).font(Theme.font(13)); Spacer(); Text(String(format: "%+.1f", e.effect)).foregroundStyle(c); Text("n=\(e.n)").font(Theme.font(11)).foregroundStyle(Theme.muted); ConfidenceBadge(value: e.confidence) }
+                    HStack { Text(e.label).font(Theme.font(13)); Spacer(); Text(String(format: "%+.1f", e.effect)).foregroundStyle(c); Text("n=\(e.n)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted); ConfidenceBadge(value: e.confidence) }
                 }
             }
         }
@@ -83,7 +83,7 @@ struct IntelligenceView: View {
     func comboRow(_ c: ComboEffect) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(c.label).font(Theme.font(13, .semibold))
-            Text("متوسطك \(String(format: "%.1f", c.mean))، المتوقع \(String(format: "%.1f", c.expected))، من \(c.n)").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+            Text("متوسطك \(String(format: "%.1f", c.mean))، المتوقع \(String(format: "%.1f", c.expected))، من \(c.n)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         }
     }
 
@@ -98,7 +98,7 @@ struct IntelligenceView: View {
         ForEach(arch) { a in ArchetypeCard(a: a, name: names[a.id]?.string ?? a.name) }
         Text("أنماط مخفية في أعمالك").font(Theme.font(17, .bold)).padding(.top, 8)
         if p.isEmpty { Text("لا أنماط ذات دلالة بعد (تحتاج 10 أعمال مقيّمة على الأقل).").foregroundStyle(Theme.muted) }
-        ForEach(p) { x in Block { Text(x.title).font(Theme.font(14, .semibold)); Text(x.evidence).font(Theme.font(12)).foregroundStyle(Theme.muted) } }
+        ForEach(p) { x in Block { Text(x.title).font(Theme.font(TextSize.body, .semibold)); Text(x.evidence).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
     }
 
     var insightsTab: some View {
@@ -116,22 +116,22 @@ struct IntelligenceView: View {
         if l.isEmpty { Text("لا ملاحظات كافية بعد — كلما قيّمت وشاهدت أكثر ظهرت.").foregroundStyle(Theme.muted) }
         ForEach(l) { i in
             Block {
-                HStack { Text(i.title).font(Theme.font(15, .semibold)); Spacer(); ConfidenceBadge(value: i.confidence) }
+                HStack { Text(i.title).font(Theme.font(TextSize.body, .semibold)); Spacer(); ConfidenceBadge(value: i.confidence) }
                 Text(i.explanation).font(Theme.font(13))
-                Text("الدليل: \(i.evidence)").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                Text("اكتُشفت \(Date(timeIntervalSince1970: i.discovered).formatted(date: .abbreviated, time: .omitted))").font(Theme.font(11)).foregroundStyle(Theme.muted)
-                if !i.related.isEmpty { FlowLayout { ForEach(i.related.prefix(6), id: \.self) { id in if let p = model.performer(id) { NavigationLink(p.name, value: Route.performer(id)).font(Theme.font(12)) } } } }
+                Text("الدليل: \(i.evidence)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                Text("اكتُشفت \(Date(timeIntervalSince1970: i.discovered).formatted(date: .abbreviated, time: .omitted))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                if !i.related.isEmpty { FlowLayout { ForEach(i.related.prefix(6), id: \.self) { id in if let p = model.performer(id) { NavigationLink(p.name, value: Route.performer(id)).font(Theme.font(TextSize.note)) } } } }
             }
         }
     }
 
     var anomaliesTab: some View { heavy("anom") { tasteAnomalies($0.s) } content: { a in VStack(alignment: .leading, spacing: 12) { anomaliesBody(a) } } }
     @ViewBuilder func anomaliesBody(_ a: [Anomaly]) -> some View {
-        Text("تقييمات تخالف نمطك المعتاد — استثناءات مثيرة، لا أخطاء. كل ممثلة قورنت بنموذج لم يرها.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+        Text("تقييمات تخالف نمطك المعتاد — استثناءات مثيرة، لا أخطاء. كل ممثلة قورنت بنموذج لم يرها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         if a.isEmpty { Text("لا استثناءات واضحة (أو البيانات قليلة: تحتاج 10 مقيّمات).").foregroundStyle(Theme.muted) }
         ForEach(a) { x in
             NavigationLink(value: Route.performer(x.p.id)) {
-                Block { HStack { Avatar(p: x.p, size: 40); VStack(alignment: .leading) { Text(x.p.name).font(Theme.font(14, .semibold)); Text("قيّمتها \(String(format: "%.1f", x.actual)) والمتوقع من نمطك \(String(format: "%.1f", x.expected))").font(Theme.font(12)).foregroundStyle(Theme.muted) } } }
+                Block { HStack { Avatar(p: x.p, size: 48); VStack(alignment: .leading) { Text(x.p.name).font(Theme.font(TextSize.body, .semibold)); Text("قيّمتها \(String(format: "%.1f", x.actual)) والمتوقع من نمطك \(String(format: "%.1f", x.expected))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } } }
             }.buttonStyle(.plain)
         }
     }
@@ -143,20 +143,20 @@ struct IntelligenceView: View {
             if m.n == 0 { Text("لا تنبؤات قورنت بتقييم فعلي بعد. افتح ممثلة غير مقيّمة لترى تنبؤها، ثم قيّمها.").foregroundStyle(Theme.muted) }
             else {
                 Text("من \(m.n) تنبؤ: متوسط الخطأ \(String(format: "%.2f", m.mae)) نجمة، و\(Int((m.within05 * 100).rounded()))٪ ضمن ±0.5").font(Theme.font(13))
-                if let h = m.maeHighConf, let l = m.maeLowConf { Text("المعايرة: خطأ عالية الثقة \(String(format: "%.2f", h)) مقابل منخفضة الثقة \(String(format: "%.2f", l))").font(Theme.font(12.5)) }
-                if let imp = m.improving { Text(imp > 0 ? "يتحسن مع الوقت (الخطأ أقل بـ \(String(format: "%.2f", imp)))" : "لم يتحسن بعد").font(Theme.font(12.5)).foregroundStyle(imp > 0 ? Theme.ok : Theme.muted) }
+                if let h = m.maeHighConf, let l = m.maeLowConf { Text("المعايرة: خطأ عالية الثقة \(String(format: "%.2f", h)) مقابل منخفضة الثقة \(String(format: "%.2f", l))").font(Theme.font(TextSize.note)) }
+                if let imp = m.improving { Text(imp > 0 ? "يتحسن مع الوقت (الخطأ أقل بـ \(String(format: "%.2f", imp)))" : "لم يتحسن بعد").font(Theme.font(TextSize.note)).foregroundStyle(imp > 0 ? Theme.ok : Theme.muted) }
             }
         }
         ForEach(log.resolved.reversed().prefix(20), id: \.id) { r in
-            HStack { Text(model.performer(r.id)?.name ?? r.id).font(Theme.font(13)); Spacer(); Text("توقّع \(String(format: "%.1f", r.p))، فعلي \(String(format: "%.1f", r.a))").font(Theme.font(12)).foregroundStyle(abs(r.p - r.a) <= 0.5 ? Theme.ok : Theme.rose) }
+            HStack { Text(model.performer(r.id)?.name ?? r.id).font(Theme.font(13)); Spacer(); Text("توقّع \(String(format: "%.1f", r.p))، فعلي \(String(format: "%.1f", r.a))").font(Theme.font(TextSize.note)).foregroundStyle(abs(r.p - r.a) <= 0.5 ? Theme.ok : Theme.rose) }
         }
     }
 
     var healthTab: some View { heavy("health") { (libraryHealth($0.lib), hiddenGems($0.lib, $0.works)) } content: { r in VStack(alignment: .leading, spacing: 12) { healthBody(r.0, r.1) } } }
     @ViewBuilder func healthBody(_ h: (score: Int, issues: [HealthIssue]), _ gems: [Performer]) -> some View {
         Block {
-            HStack { Text("صحة المكتبة").font(Theme.font(16, .bold)); Spacer(); Text("\(h.score)/100").font(Theme.font(24, .bold)).foregroundStyle(Theme.gold) }
-            Text("اكتمال البيانات ناقص المشكلات (التكرار، التواريخ غير الصالحة، الأعمال المكررة). لا يُطبَّق أي تنظيف بلا تأكيدك.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+            HStack { Text("صحة المكتبة").font(Theme.font(16, .bold)); Spacer(); Text("\(h.score)/100").font(Theme.display(24)).foregroundStyle(Theme.text) }
+            Text("اكتمال البيانات ناقص المشكلات (التكرار، التواريخ غير الصالحة، الأعمال المكررة). لا يُطبَّق أي تنظيف بلا تأكيدك.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         }
         let dupWorks = h.issues.filter { $0.kind == "dupWorks" }
         if !dupWorks.isEmpty {
@@ -166,7 +166,7 @@ struct IntelligenceView: View {
         }
         if !gems.isEmpty { PerformerShelf(title: "جواهر مخفية (مقيّمة عاليًا ونادرًا ما تزورها)", items: gems) }
         ForEach(h.issues.prefix(80)) { i in
-            NavigationLink(value: Route.performer(i.performerIds.first ?? "")) { VStack(alignment: .leading) { Text(i.title).font(Theme.font(13.5, .semibold)); Text(i.detail).font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }.buttonStyle(.plain)
+            NavigationLink(value: Route.performer(i.performerIds.first ?? "")) { VStack(alignment: .leading) { Text(i.title).font(Theme.font(TextSize.body, .semibold)); Text(i.detail).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }.buttonStyle(.plain)
         }
     }
 }
@@ -178,10 +178,10 @@ struct ArchetypeCard: View {
     @State private var text = ""
     var body: some View {
         Block {
-            HStack { Text(name).font(Theme.font(15, .bold)); Spacer(); Text("\(a.members.count)، متوسط \(String(format: "%.1f", a.avgRating))").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-            Text(a.traits.prefix(5).map { "\(traitLabel($0.0)) \(Int(($0.1 * 100).rounded()))٪" }.joined(separator: "، ")).font(Theme.font(12))
-            ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach(a.members.prefix(10)) { p in NavigationLink(value: Route.performer(p.id)) { Avatar(p: p, size: 36) } } } }
-            HStack { Button("إعادة تسمية") { text = name; renaming = true }; Spacer(); Button("تجاهل هذا النمط", role: .destructive) { set("__dismissed") } }.font(Theme.font(12))
+            HStack { Text(name).font(Theme.font(TextSize.body, .semibold)); Spacer(); Text("\(a.members.count)، متوسط \(String(format: "%.1f", a.avgRating))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            Text(a.traits.prefix(5).map { "\(traitLabel($0.0)) \(Int(($0.1 * 100).rounded()))٪" }.joined(separator: "، ")).font(Theme.font(TextSize.note))
+            ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach(a.members.prefix(10)) { p in NavigationLink(value: Route.performer(p.id)) { Avatar(p: p, size: 48) } } } }
+            HStack { Button("إعادة تسمية") { text = name; renaming = true }; Spacer(); Button("تجاهل هذا النمط", role: .destructive) { set("__dismissed") } }.font(Theme.font(TextSize.note))
         }
         .alert("اسم النمط", isPresented: $renaming) { TextField("الاسم", text: $text); Button("حفظ") { set(text) }; Button("إلغاء", role: .cancel) {} }
     }
@@ -198,7 +198,7 @@ struct ShiftsView: View {
     func page(_ s: (rising: [Shift], falling: [Shift], emerging: [Shift])) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             WordTabs(selection: $days, items: [(30, "30 يومًا"), (90, "90"), (180, "6 أشهر"), (365, "سنة")])
-            Text("نسبة كل خاصية فيما أضفته (مفضلة أو 4+) وفيما شاهدته — الفترة الأخيرة مقابل ما قبلها.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+            Text("نسبة كل خاصية فيما أضفته (مفضلة أو 4+) وفيما شاهدته — الفترة الأخيرة مقابل ما قبلها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             group("يزداد ↑", s.rising, Theme.ok); group("يقل ↓", s.falling, Theme.rose); group("جديد يظهر", s.emerging, Theme.gold)
             if s.rising.isEmpty && s.falling.isEmpty && s.emerging.isEmpty { Text("لا تغيّر واضح (أو البيانات قليلة في إحدى الفترتين).").foregroundStyle(Theme.muted) }
         }
@@ -206,9 +206,9 @@ struct ShiftsView: View {
     @ViewBuilder func group(_ t: String, _ l: [Shift], _ c: Color) -> some View {
         if !l.isEmpty {
             Block {
-                Text(t).font(Theme.font(15, .semibold)).foregroundStyle(c)
-                ForEach(l) { x in HStack { Text(x.label).font(Theme.font(13)); Spacer(); Text("\(Int((x.recent * 100).rounded()))٪ ← \(Int((x.before * 100).rounded()))٪").font(Theme.font(12)).foregroundStyle(Theme.muted) } }
-                Text("الدليل: \(l[0].nRecent) مؤخرًا مقابل \(l[0].nBefore) قبل").font(Theme.font(11)).foregroundStyle(Theme.muted)
+                Text(t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(c)
+                ForEach(l) { x in HStack { Text(x.label).font(Theme.font(13)); Spacer(); Text("\(Int((x.recent * 100).rounded()))٪ ← \(Int((x.before * 100).rounded()))٪").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+                Text("الدليل: \(l[0].nRecent) مؤخرًا مقابل \(l[0].nBefore) قبل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -222,17 +222,17 @@ struct QuestionView: View {
         if let q = nextQuestion(dna: dna, answered: Set(answers.keys)) {
             Block {
                 Text(q.text).font(Theme.font(17, .bold))
-                Text(q.why).font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                Text(q.why).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 HStack {
                     Button("مهم جدًا") { answer(q.field, "more") }.buttonStyle(.primary)
                     Button("عادي") { answer(q.field, "same") }.buttonStyle(.quiet)
                     Button("غير مهم") { answer(q.field, "less") }.buttonStyle(.quiet)
                 }
-                Button("تخطَّ") { answer(q.field, "skip") }.font(Theme.font(12))
-                Text("جوابك يغيّر وزن هذه الخاصية في الاقتراحات والتنبؤات (يمكنك تغييره من «التحكم»).").font(Theme.font(11)).foregroundStyle(Theme.muted)
+                Button("تخطَّ") { answer(q.field, "skip") }.font(Theme.font(TextSize.note))
+                Text("جوابك يغيّر وزن هذه الخاصية في الاقتراحات والتنبؤات (يمكنك تغييره من «التحكم»).").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         } else { Block { Text("لا أسئلة الآن — لا شك يستحق السؤال.").foregroundStyle(Theme.muted) } }
-        if !answers.isEmpty { Block("إجاباتك") { ForEach(answers.sorted { $0.key < $1.key }, id: \.key) { e in Text("\(fieldNames[e.key] ?? e.key): \(e.value == "more" ? "مهم جدًا" : e.value == "less" ? "غير مهم" : e.value == "skip" ? "تخطّيت" : "عادي")").font(Theme.font(12.5)) } } }
+        if !answers.isEmpty { Block("إجاباتك") { ForEach(answers.sorted { $0.key < $1.key }, id: \.key) { e in Text("\(fieldNames[e.key] ?? e.key): \(e.value == "more" ? "مهم جدًا" : e.value == "less" ? "غير مهم" : e.value == "skip" ? "تخطّيت" : "عادي")").font(Theme.font(TextSize.note)) } } }
     }
     func answer(_ f: String, _ v: String) { var a = model.store.kv("intel_answers")?.object ?? [:]; a[f] = .string(v); try? model.store.setKV("intel_answers", .object(a)); model.touch() }
 }
@@ -243,13 +243,13 @@ struct MemoryView: View {
     var body: some View {
         let mem = model.store.kv("intel_memory")?.object ?? [:]
         let prefs = learnedPreferences(dna: dna, archetypes: arch, memory: mem)
-        Text("ما تعلّمه التطبيق عن ذوقك — مستنتج حتى تؤكده. المرفوض لا يُستخدم.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+        Text("ما تعلّمه التطبيق عن ذوقك — مستنتج حتى تؤكده. المرفوض لا يُستخدم.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         if prefs.isEmpty { Text("لا شيء متعلَّم بعد.").foregroundStyle(Theme.muted) }
         ForEach(prefs) { p in
             Block {
-                HStack { Text(p.description).font(Theme.font(14, .semibold)); Spacer(); Text(p.status == "confirmed" ? "مؤكَّد ✓" : p.status == "rejected" ? "مرفوض" : "مستنتج").font(Theme.font(11)).foregroundStyle(p.status == "confirmed" ? Theme.ok : p.status == "rejected" ? Theme.rose : Theme.muted) }
-                Text(p.evidence).font(Theme.font(12)).foregroundStyle(Theme.muted)
-                HStack { ConfidenceBadge(value: p.confidence); Spacer(); Button("تأكيد") { set(p.id, "confirmed") }; Button("رفض") { set(p.id, "rejected") }; Button("إعادة") { set(p.id, nil) } }.font(Theme.font(12))
+                HStack { Text(p.description).font(Theme.font(TextSize.body, .semibold)); Spacer(); Text(p.status == "confirmed" ? "مؤكَّد ✓" : p.status == "rejected" ? "مرفوض" : "مستنتج").font(Theme.font(TextSize.note)).foregroundStyle(p.status == "confirmed" ? Theme.ok : p.status == "rejected" ? Theme.rose : Theme.muted) }
+                Text(p.evidence).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                HStack { ConfidenceBadge(value: p.confidence); Spacer(); Button("تأكيد") { set(p.id, "confirmed") }; Button("رفض") { set(p.id, "rejected") }; Button("إعادة") { set(p.id, nil) } }.font(Theme.font(TextSize.note))
             }
         }
     }
@@ -274,15 +274,15 @@ struct AnalystView: View {
     let examples = ["ماذا تغيّر في ذوقي هذه السنة؟", "ما أقوى الأنماط في أعلى تقييماتي؟", "ما الناقص في مكتبتي؟", "أي تفضيلاتي أنت غير متأكد منها؟", "أي تنبؤاتك أخطأت؟", "ماذا أضفت الشهر الماضي؟", "أي الممثلات متشابهات في نمط تقييمي؟", "لماذا قيّمت الأعمال بشكل مختلف؟"]
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("اسأل عن مكتبتك وذوقك. الإجابات محسوبة من سجلاتك على جهازك فقط — لا أرقام مخترعة.").font(Theme.font(12)).foregroundStyle(Theme.muted)
-            FlowLayout { ForEach(examples, id: \.self) { e in Button(e) { ask(e) }.font(Theme.font(12)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()).buttonStyle(.plain) } }
+            Text("اسأل عن مكتبتك وذوقك. الإجابات محسوبة من سجلاتك على جهازك فقط — لا أرقام مخترعة.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            FlowLayout { ForEach(examples, id: \.self) { e in Button(e) { ask(e) }.font(Theme.font(TextSize.note)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()).buttonStyle(.plain) } }
             HStack { TextField("سؤالك…", text: $q).textFieldStyle(.roundedBorder).onSubmit { ask(q) }; Button("اسأل") { ask(q) }.disabled(q.isEmpty || busy) }
             ForEach(log.indices.reversed(), id: \.self) { i in
                 Block {
-                    Text(log[i].0).font(Theme.font(13, .semibold)).foregroundStyle(Theme.gold)
+                    Text(log[i].0).font(Theme.font(13, .semibold)).foregroundStyle(Theme.muted)
                     Text(log[i].1.text).font(Theme.font(13.5))
-                    if !log[i].1.uncertainty.isEmpty { Text("حدود: \(log[i].1.uncertainty)").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-                    if !log[i].1.refs.isEmpty { FlowLayout { ForEach(log[i].1.refs.prefix(8), id: \.self) { id in if let p = model.performer(id) { NavigationLink(p.name, value: Route.performer(id)).font(Theme.font(12)) } } } }
+                    if !log[i].1.uncertainty.isEmpty { Text("حدود: \(log[i].1.uncertainty)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                    if !log[i].1.refs.isEmpty { FlowLayout { ForEach(log[i].1.refs.prefix(8), id: \.self) { id in if let p = model.performer(id) { NavigationLink(p.name, value: Route.performer(id)).font(Theme.font(TextSize.note)) } } } }
                 }
             }
         }
@@ -316,7 +316,7 @@ struct GraphView: View {
     }
     func page(_ ps: [Performer], _ kg: KnowledgeGraph) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("ما الذي يربط ممثلتين في مكتبتك؟ (أعمال مشتركة، استوديوهات، وسوم، قوائم — من بياناتك فقط)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+            Text("ما الذي يربط ممثلتين في مكتبتك؟ (أعمال مشتركة، استوديوهات، وسوم، قوائم — من بياناتك فقط)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             Picker("الأولى", selection: $a) { Text("—").tag(""); ForEach(ps) { Text($0.name).tag($0.id) } }
             Picker("الثانية", selection: $b) { Text("—").tag(""); ForEach(ps) { Text($0.name).tag($0.id) } }
             if !a.isEmpty && !b.isEmpty {
@@ -337,12 +337,12 @@ struct ControlsView: View {
             Toggle("التعلم مفعّل", isOn: Binding(get: { cfg["learn"]?.bool ?? true }, set: { set("learn", $0) }))
             Toggle("إظهار تنبؤات التقييم", isOn: Binding(get: { cfg["pred"]?.bool ?? true }, set: { set("pred", $0) }))
             Toggle("الاكتشاف الاستباقي (في الخلفية)", isOn: Binding(get: { cfg["proactive"]?.bool ?? true }, set: { set("proactive", $0) }))
-            Text("السجلات المستبعدة من التحليل").font(Theme.font(14, .semibold)).padding(.top, 8)
+            Text("السجلات المستبعدة من التحليل").font(Theme.font(TextSize.body, .semibold)).padding(.top, 8)
             let ex = (model.store.kv("intel_excluded")?.array ?? []).compactMap { $0.string }
             ForEach(ex, id: \.self) { id in HStack { Text(model.performer(id)?.name ?? id); Spacer(); Button("إرجاع") { setExcluded(ex.filter { $0 != id }) } } }
             Menu("استبعاد ممثلة من التحليل") { ForEach(model.performers.filter { $0.rating > 0 && !ex.contains($0.id) }) { p in Button(p.name) { setExcluded(ex + [p.id]) } } }
             Button("إعادة ضبط كل ما تعلّمه التطبيق", role: .destructive) { confirmReset = true }.padding(.top, 10)
-            Text("لا يمس تقييماتك ولا سجلاتك — فقط الذاكرة المتعلَّمة والإجابات والتنبؤات.").font(Theme.font(11)).foregroundStyle(Theme.muted)
+            Text("لا يمس تقييماتك ولا سجلاتك — فقط الذاكرة المتعلَّمة والإجابات والتنبؤات.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         }
         .confirmationDialog("إعادة ضبط التعلم؟", isPresented: $confirmReset) {
             Button("إعادة الضبط", role: .destructive) { for k in ["intel_memory", "intel_answers", "intel_pred", "rec_fb", "intel_arch", "intel_insights_seen"] { try? model.store.setKV(k, .object([:])) }; model.discover.feedback = [:]; model.reelSig = ReelSignals(); model.saveReelSig(); model.touch() }

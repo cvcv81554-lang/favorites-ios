@@ -136,7 +136,7 @@ struct StudioView: View {
                         .padding(.horizontal, 12).padding(.vertical, 6).background(onlyP == nil ? Theme.surface : Theme.gold.opacity(0.22), in: Capsule())
                 }
                 Chip(text: shuffleSeed == 0 ? "ترتيب: الأحدث" : "ترتيب: عشوائي", on: shuffleSeed != 0) { shuffleSeed = shuffleSeed == 0 ? Int.random(in: 1...999_999) : 0 }
-                Text("\(shown.count) صورة").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text("\(shown.count) صورة").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             WordTabs(selection: $tab, items: [(0, "جديد (\(all.filter { !$0.seen }.count))"), (1, "الكل"), (2, "المفضلة"), (3, "الألبومات")]).padding(Space.page)
             if tab == 3 { albums(all) } else { grid(shown) }
@@ -150,7 +150,7 @@ struct StudioView: View {
             } label: { st.running ? AnyView(ProgressView()) : AnyView(Image(systemName: "ellipsis.circle")) }
             if !all.filter({ !$0.seen }).isEmpty { Button("فرز") { sorting = true } }
         }
-        .safeAreaInset(edge: .bottom) { if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12.5)).padding(10).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 6) } }
+        .safeAreaInset(edge: .bottom) { if !st.msg.isEmpty { Text(st.msg).font(Theme.font(TextSize.note)).padding(10).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 6) } }
         .fullScreenCover(item: $viewing) { v in StudioViewer(st: st, items: v.items, start: v.start) { x in addToPerformer(x) } }
         .fullScreenCover(isPresented: $sorting) { SwipeSorter(st: st, items: all.filter { !$0.seen }) }
         .onAppear { if st.imgs.isEmpty { st.load(model.store) } }
@@ -257,7 +257,7 @@ struct SwipeSorter: View {
                         Button { act(x, "hide") } label: { Image(systemName: "eye.slash.circle.fill").font(.system(size: 40)) }.tint(.gray)
                         Button { act(x, "like") } label: { Image(systemName: "heart.circle.fill").font(.system(size: 46)) }.tint(Theme.rose)
                     }
-                    Text("\(i + 1) / \(items.count)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text("\(i + 1) / \(items.count)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }.padding()
             } else { EmptyStateView(icon: "checkmark.circle", title: "انتهى الفرز", message: "") }
             VStack { HStack { Button("تم") { st.save(model.store); dismiss() }; Spacer(); Button("تراجع") { undo() }.disabled(history.isEmpty) }.padding(); Spacer() }
@@ -322,11 +322,11 @@ struct StudioViewer: View {
             Spacer()
             HStack(spacing: 28) {
                 Button { st.imgs[x.id]?.like.toggle(); st.save(model.store); UIImpactFeedbackGenerator(style: .light).impactOccurred() } label: {
-                    VStack { Image(systemName: liked ? "heart.fill" : "heart").font(.system(size: 24)).foregroundStyle(liked ? Theme.rose : .white); Text("إعجاب").font(Theme.font(11)) }
+                    VStack { Image(systemName: liked ? "heart.fill" : "heart").font(.system(size: 24)).foregroundStyle(liked ? Theme.rose : .white); Text("إعجاب").font(Theme.font(TextSize.note)) }
                 }
-                Button { onAdd(x) } label: { VStack { Image(systemName: "person.crop.square.badge.plus").font(.system(size: 24)); Text("لصورها").font(Theme.font(11)) } }
+                Button { onAdd(x) } label: { VStack { Image(systemName: "person.crop.square.badge.plus").font(.system(size: 24)); Text("لصورها").font(Theme.font(TextSize.note)) } }
                 Button { st.imgs[x.id]?.hide = true; st.save(model.store); if i + 1 < items.count { i += 1 } else { dismiss() } } label: {
-                    VStack { Image(systemName: "eye.slash").font(.system(size: 24)); Text("إخفاء").font(Theme.font(11)) }
+                    VStack { Image(systemName: "eye.slash").font(.system(size: 24)); Text("إخفاء").font(Theme.font(TextSize.note)) }
                 }
             }
             .foregroundStyle(.white).padding(.horizontal, 26).padding(.vertical, 12).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 30)

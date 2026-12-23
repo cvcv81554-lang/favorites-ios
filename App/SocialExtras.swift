@@ -156,9 +156,9 @@ struct SocialAccountGrid: View {
                         }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(target.title).font(Theme.font(19, .bold))
-                            Text("@\(c.handle)، \(c.platform.name)").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                            Text("@\(c.handle)، \(c.platform.name)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                             let unseen = reels.filter { model.reelSig.clips[$0.g.key]?["n"] == nil }.count
-                            Text("\(reels.count) مقطع" + (unseen > 0 ? "، \(unseen) لم تشاهدها" : "")).font(Theme.font(12.5, .semibold)).foregroundStyle(Theme.gold)
+                            Text("\(reels.count) مقطع" + (unseen > 0 ? "، \(unseen) لم تشاهدها" : "")).font(Theme.font(12.5, .semibold)).foregroundStyle(Theme.muted)
                         }
                         Spacer()
                         if let u = URL(string: c.platform == .x ? "https://x.com/\(c.handle)" : c.platform == .ig ? "https://www.instagram.com/\(c.handle)/" : c.platform == .rg ? "https://www.redgifs.com/users/\(c.handle)" : "https://bsky.app/profile/\(c.handle)") {
@@ -214,14 +214,14 @@ struct SocialSavedView: View {
                 if items.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "arrow.down.circle").font(.system(size: 40)).foregroundStyle(Theme.muted)
-                        Text("لا مقاطع محفوظة بعد").font(Theme.font(15, .semibold))
-                        Text("اضغط «حفظ» على أي مقطع في «الحسابات» لتنزل نسخة على جهازك تعمل بلا إنترنت.").font(Theme.font(12.5)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                        Text("لا مقاطع محفوظة بعد").font(Theme.font(TextSize.body, .semibold))
+                        Text("اضغط «حفظ» على أي مقطع في «الحسابات» لتنزل نسخة على جهازك تعمل بلا إنترنت.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                     }.padding(40)
                 }
                 LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
                     ForEach(groups, id: \.0) { grp in
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack { Label(grp.0, systemImage: grp.2 ? "folder.fill" : "person.crop.circle").font(Theme.font(14, .bold)); Spacer(); Text("\(grp.1.count)").font(Theme.font(12)).foregroundStyle(Theme.muted) }.padding(.horizontal, 12)
+                            HStack { Label(grp.0, systemImage: grp.2 ? "folder.fill" : "person.crop.circle").font(Theme.font(TextSize.body, .semibold)); Spacer(); Text("\(grp.1.count)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.padding(.horizontal, 12)
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) { ForEach(grp.1) { it in tile(it) } }
                         }
                     }

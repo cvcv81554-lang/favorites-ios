@@ -424,7 +424,7 @@ struct BrowseCard: View {
             .overlay { if busy { ZStack { Color.black.opacity(0.55); ProgressView().tint(.white) }.clipShape(RoundedRectangle(cornerRadius: Radius.m)) } }
             Text(e.title.isEmpty ? "بدون عنوان" : e.title).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text)
                 .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
-            Text(line.isEmpty ? " " : line).font(Theme.font(TextSize.small)).foregroundStyle(showWhy && !e.why.isEmpty ? Theme.gold : Theme.muted).lineLimit(1)
+            Text(line.isEmpty ? " " : line).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
         }
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
@@ -636,16 +636,14 @@ struct WatchSearchAllView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("المصدر", selection: $src) {
-                Text("الإضافات").tag(0); Text("المكتبة").tag(1); Text("المواقع").tag(2)
-            }.pickerStyle(.segmented).padding(.horizontal, Space.page).padding(.vertical, 8)
+            WordTabs(selection: $src, items: [(0, "الإضافات"), (1, "المكتبة"), (2, "المواقع")]).padding(.horizontal, Space.page).padding(.vertical, 8)
             switch src {
             case 0: WatchResultsView(query: query)
             case 1: library
             default: sites
             }
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle(query).navigationBarTitleDisplayMode(.inline)
         .watchSmartPlay(smart)
     }

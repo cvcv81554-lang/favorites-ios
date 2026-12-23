@@ -65,10 +65,10 @@ struct FindView: View {
             if !secs.isEmpty { PageSection("الأقسام والإعدادات") { ForEach(secs) { $0.link } } }
             if nlMode {
                 Section(byAI ? "فهمت (بنموذج Apple على جهازك)" : "فهمت") {
-                    FlowLayout { ForEach(nl.labels, id: \.self) { l in Button { nl = nl.without(l) } label: { Label(l, systemImage: "xmark.circle.fill").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
+                    FlowLayout { ForEach(nl.labels, id: \.self) { l in Button { nl = nl.without(l) } label: { Label(l, systemImage: "xmark.circle.fill").font(Theme.font(TextSize.note)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
                     let missing = found.missing
                     if missing > 0 && (!nl.hair.isEmpty || !nl.eth.isEmpty || !nl.eyes.isEmpty || nl.tattoos != nil || nl.breast != nil) {
-                        Text("\(missing) ممثلة بلا بيانات وصفية بعد فلا تظهر — حدّث بيانات مفضلاتك من «اكتشف».").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                        Text("\(missing) ممثلة بلا بيانات وصفية بعد فلا تظهر — حدّث بيانات مفضلاتك من «اكتشف».").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                 }
             }
@@ -82,8 +82,8 @@ struct FindView: View {
                         let row = HStack(spacing: 10) {
                             PlatformBadge(p: h.clip.platform, size: 26)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(h.who).font(Theme.font(14, .semibold)).lineLimit(1)
-                                if !h.clip.text.isEmpty { Text(h.clip.text).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(2) }
+                                Text(h.who).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
+                                if !h.clip.text.isEmpty { Text(h.clip.text).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2) }
                             }
                         }
                         if let pid = h.pid { NavigationLink(value: Route.performer(pid)) { row } }
@@ -94,8 +94,8 @@ struct FindView: View {
             }
             if q.isEmpty && !history.isEmpty {
                 PageSection("عمليات البحث الأخيرة") {
-                    FlowLayout { ForEach(history, id: \.self) { h in Button { q = h } label: { Label(h, systemImage: "clock.arrow.circlepath").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
-                    Button("مسح السجل", role: .destructive) { history = []; try? model.store.setKV("search_hist", .array([])) }.font(Theme.font(12))
+                    FlowLayout { ForEach(history, id: \.self) { h in Button { q = h } label: { Label(h, systemImage: "clock.arrow.circlepath").font(Theme.font(TextSize.note)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
+                    Button("مسح السجل", role: .destructive) { history = []; try? model.store.setKV("search_hist", .array([])) }.font(Theme.font(TextSize.note))
                 }
             }
             if q.isEmpty { Section { Text("اكتب اسمًا أو عملًا أو استوديو أو وسمًا… أو صف ما تريد: «شقراء برازيلية بين 20 و25 تقييمها 4 فما فوق».").foregroundStyle(Theme.muted) } }

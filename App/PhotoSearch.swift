@@ -216,7 +216,7 @@ struct PhotoSearchView: View {
                 }
                 if !ps.failed.isEmpty { Text(ps.failed).font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose) }
                 if busy { ProgressView().frame(maxWidth: .infinity).padding(Space.xl) }
-                if !note.isEmpty { Text(note).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold) }
+                if !note.isEmpty { Text(note).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 if hits.isEmpty && !busy && note.isEmpty {
                     EmptyStateText(icon: "photo.on.rectangle.angled", title: "وش تدوّر؟", message: "لون اللبس، المكان، الشعر، الوضعية، الإضاءة. كلمتين أو ثلاث تكفي.").frame(maxWidth: .infinity).padding(.top, Space.xxl)
                 }

@@ -503,7 +503,7 @@ struct SocialLoginView: View {
             SocialLoginWeb(url: SocialSession.loginURL(platform))
                 .safeAreaInset(edge: .top) {
                     Text("ادخل باسم المستخدم وكلمة المرور (الدخول عبر Google أو Apple قد لا يعمل هنا). الأفضل حساب ثانوي، لا حسابك الأساسي.")
-                        .font(Theme.font(12)).foregroundStyle(Theme.muted).padding(10).frame(maxWidth: .infinity).background(.bar)
+                        .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).padding(10).frame(maxWidth: .infinity).background(.bar)
                 }
                 .navigationTitle("دخول \(platform.name)").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { onDone(); dismiss() } } }
@@ -558,12 +558,12 @@ struct SocialAccountsView: View {
                     Text("الكل").tag("all")
                     ForEach(SocialPlatform.allCases) { p in Text("\(p.name) بس").tag(p.rawValue) }
                 }
-                Text("تقدر تبدّل بسرعة من شريط المنصات أعلى التبويب نفسه.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                Text("تقدر تبدّل بسرعة من شريط المنصات أعلى التبويب نفسه.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Section {
                 NavigationLink { SocialHandlesView().themedScreen() } label: {
-                    Label { VStack(alignment: .leading, spacing: 2) { Text("حسابات ممثلاتك"); Text(handlesSummary).font(Theme.font(12)).foregroundStyle(Theme.muted) } }
-                        icon: { Image(systemName: "person.crop.rectangle.stack.fill").foregroundStyle(Theme.gold) }
+                    Label { VStack(alignment: .leading, spacing: 2) { Text("حسابات ممثلاتك"); Text(handlesSummary).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+                        icon: { Image(systemName: "person.crop.rectangle.stack.fill").foregroundStyle(Theme.muted) }
                 }
             }
             Section {
@@ -572,7 +572,7 @@ struct SocialAccountsView: View {
                     HStack {
                         Text("التعرّف على ممثلاتك بالوجه")
                         Spacer()
-                        Text(faceState).font(Theme.font(12)).foregroundStyle(faceState.hasPrefix("جاهز") ? Theme.ok : Theme.gold)
+                        Text(faceState).font(Theme.font(TextSize.note)).foregroundStyle(faceState.hasPrefix("جاهز") ? Theme.ok : Theme.gold)
                     }
                 }
             } header: { Text("ذكاء التبويب") } footer: {
@@ -596,7 +596,7 @@ struct SocialAccountsView: View {
                     }
                 }
                 Text("تلقائيًا: الخلاصات كل 30 دقيقة، وحسابات ممثلاتك عند فتح التطبيق (كل حساب كل 6 ساعات، حتى 12 حسابًا بفاصل ثوانٍ). X وانستقرام بطريقة غير رسمية: قد تتوقف إن غيّروا مواقعهم، والإكثار قد يقيّد الحساب — لذلك الحساب الثانوي أسلم.")
-                    .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         }
         .navigationTitle("مقاطع الحسابات")
@@ -608,7 +608,7 @@ struct SocialAccountsView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(counts.total)").font(Theme.font(34, .bold))
-                    Text("مقطع جاهز في تبويب «الحسابات»").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                    Text("مقطع جاهز في تبويب «الحسابات»").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 HStack(spacing: -6) { ForEach(SocialPlatform.allCases.filter { cfg.enabled($0) }) { PlatformBadge(p: $0, size: 26) } }
@@ -616,8 +616,8 @@ struct SocialAccountsView: View {
             HStack(spacing: 8) {
                 ForEach(SocialPlatform.allCases) { p in
                     VStack(spacing: 3) {
-                        Text("\(counts.by[p] ?? 0)").font(Theme.font(15, .bold))
-                        Text(p.name).font(Theme.font(10.5)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
+                        Text("\(counts.by[p] ?? 0)").font(Theme.font(TextSize.body, .semibold))
+                        Text(p.name).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
                     .background(Theme.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -634,12 +634,12 @@ struct SocialAccountsView: View {
                 }
             } label: {
                 HStack { if running { ProgressView().tint(.black) } else { Image(systemName: "arrow.clockwise") }; Text(running ? "جارٍ الجلب…" : "تحديث الآن") }
-                    .font(Theme.font(15, .bold)).frame(maxWidth: .infinity).padding(.vertical, 11)
+                    .font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
                     .background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary)
             }.buttonStyle(.plain).disabled(running || !cfg.on)
-            if !progress.isEmpty { Text(progress).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            if !progress.isEmpty { Text(progress).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             else if let st = model.store.kv("social_status"), let at = st["at"]?.number {
-                Text("آخر جلب \(agoText(at)) — \(st["msg"]?.text ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(3)
+                Text("آخر جلب \(agoText(at)) — \(st["msg"]?.text ?? "")").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(3)
             }
         }
         .padding(Space.page)
@@ -654,8 +654,8 @@ struct SocialAccountsView: View {
         return HStack(spacing: 12) {
             PlatformBadge(p: p, size: 34)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.name).font(Theme.font(15, .semibold))
-                Text(cfg.followingOnly(p) ? (p == .rg ? "حسابات ممثلاتي بس" : "اللي أتابعهم بس") : "كل المقاطع").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text(p.name).font(Theme.font(TextSize.body, .semibold))
+                Text(cfg.followingOnly(p) ? (p == .rg ? "حسابات ممثلاتي بس" : "اللي أتابعهم بس") : "كل المقاطع").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Spacer()
             Text(state.0).font(Theme.font(11.5, .semibold)).padding(.horizontal, 8).padding(.vertical, 3)
@@ -692,7 +692,7 @@ struct SocialPlatformView: View {
                     PlatformBadge(p: p, size: 54)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.name).font(Theme.font(22, .bold))
-                        Text(about).font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                        Text(about).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                 }.padding(.vertical, 6)
                 Toggle("جلب مقاطع \(p.name)", isOn: Binding(get: { cfg.enabled(p) }, set: { cfg.enabledMap[p] = $0; save() }))
@@ -706,7 +706,7 @@ struct SocialPlatformView: View {
                 switch p {
                 case .rg:
                     Label("بلا تسجيل دخول — يستخدم الواجهة الرسمية بمفتاح مؤقت.", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ok).font(Theme.font(13))
-                    Text("محجوب على بعض الشبكات؛ إن لم يستجب شغّل VPN من تطبيق تختاره ثم حدّث.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text("محجوب على بعض الشبكات؛ إن لم يستجب شغّل VPN من تطبيق تختاره ثم حدّث.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 case .bsky:
                     if signed {
                         HStack { Text("مسجّل باسم"); Spacer(); Text(Keychain.get("bsky_id")).foregroundStyle(Theme.muted) }
@@ -716,14 +716,14 @@ struct SocialPlatformView: View {
                         SecureField("كلمة مرور التطبيق (App Password)", text: $bskyPw)
                         Button("دخول") { Task { await bskyLogin() } }.disabled(bskyId.isEmpty || bskyPw.isEmpty)
                         Text("من Bluesky: الإعدادات ← الخصوصية والأمان ← كلمات مرور التطبيقات ← أضف واحدة. لا تستخدم كلمة مرورك الأساسية. بدون دخول تظهر حسابات ممثلاتك فقط.")
-                            .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                            .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
-                    if !bskyMsg.isEmpty { Text(bskyMsg).font(Theme.font(12)).foregroundStyle(bskyMsg.hasPrefix("✓") ? Theme.ok : Theme.rose) }
+                    if !bskyMsg.isEmpty { Text(bskyMsg).font(Theme.font(TextSize.note)).foregroundStyle(bskyMsg.hasPrefix("✓") ? Theme.ok : Theme.rose) }
                 default:
                     HStack { Text("الجلسة"); Spacer(); Text(signed ? "مسجّل ✓" : "غير مسجّل").foregroundStyle(signed ? Theme.ok : Theme.muted) }
                     if signed { Button("تسجيل الخروج", role: .destructive) { Task { await SocialSession.signOut(p); signed = await SocialSession.signedIn(p) } } }
                     else { Button("تسجيل الدخول") { login = true } }
-                    Text("ادخل باسم المستخدم وكلمة المرور داخل صفحة \(p.name) الرسمية. الأفضل حساب ثانوي.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    Text("ادخل باسم المستخدم وكلمة المرور داخل صفحة \(p.name) الرسمية. الأفضل حساب ثانوي.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
             }
             if let line = diagLine {
@@ -792,17 +792,17 @@ struct SocialHandlesView: View {
                     ForEach(SocialPlatform.allCases) { p in Text(p.name).tag(Optional(p)) }
                 }
                 Text("الممثلات \(all.count)، لها حساب \(Set(r.map(\.pid)).count)، مربوطة بالمصادر \(all.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count)")
-                    .font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             } footer: { Text("«تحديث الآن» يبحث عن حساباتهن في StashDB وThePornDB (حتى 60 ممثلة في كل مرة). تقدر تضيف حسابًا بنفسك من ملفها ← تعديل ← الحسابات.") }
             Section {
                 if r.isEmpty { Text("لا حسابات").foregroundStyle(Theme.muted) }
                 ForEach(r) { row in
                     NavigationLink(value: Route.performer(row.pid)) {
                         HStack(spacing: 12) {
-                            if let p = model.performer(row.pid) { Avatar(p: p, size: 38).overlay(alignment: .bottomTrailing) { PlatformBadge(p: row.platform, size: 15).offset(x: 2, y: 2) } }
+                            if let p = model.performer(row.pid) { Avatar(p: p, size: 48).overlay(alignment: .bottomTrailing) { PlatformBadge(p: row.platform, size: 15).offset(x: 2, y: 2) } }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(row.name).font(Theme.font(14.5, .semibold))
-                                Text("@\(row.handle)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                                Text(row.name).font(Theme.font(TextSize.body, .semibold))
+                                Text("@\(row.handle)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                             }
                             Spacer()
                             Text(row.clips > 0 ? "\(row.clips)" : "—").font(Theme.font(13, .semibold)).foregroundStyle(row.clips > 0 ? .primary : Theme.muted)

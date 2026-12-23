@@ -93,7 +93,7 @@ private struct RepeatFooter: View {
     let merge: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Text(pair.why.joined(separator: "، ")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold)
+            Text(pair.why.joined(separator: "، ")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
             HStack(spacing: Space.xl) {
                 Button("ادمج", action: merge)
                 Button("مو نفسها") { withAnimation { model.notSame(pair.id) }; Haptic.tap() }.foregroundStyle(Theme.muted)
