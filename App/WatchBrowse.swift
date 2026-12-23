@@ -462,7 +462,7 @@ struct BrowseCell: View {
             BrowseCard(e: e, names: people(2), busy: smart.busy == e.id, width: width, peeking: peeking, showWhy: showWhy)
         }
         .buttonStyle(PressScale())
-        .contextMenu { menu } preview: { BrowsePreview(e: e, names: people(4)) }
+        .contextMenu { menu } preview: { BrowsePreview(e: e, names: people(4)).environment(model) }   // المعاينة برا شجرة الشاشة: بدون النموذج يطيح التطبيق
     }
 
     private func people(_ n: Int) -> String {
