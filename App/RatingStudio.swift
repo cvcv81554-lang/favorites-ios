@@ -640,7 +640,7 @@ struct VideoPane: View {
                     }
                 }
                 .id(v.id)   // مشغّل واحد بس، ويتبدّل مع المقطع
-                .frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 16)).background(Color.black, in: RoundedRectangle(cornerRadius: 16))
+                .frame(height: 260).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)).background(Color.black, in: RoundedRectangle(cornerRadius: 16))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(v.item.title.isEmpty ? v.item.sourceLabel : v.item.title).font(Theme.font(13, .semibold)).lineLimit(2)
                     Text([v.item.origin, v.item.duration > 0 ? durationText(v.item.duration) : "", v.item.date].filter { !$0.isEmpty }.joined(separator: "، "))
@@ -722,7 +722,7 @@ struct MediaReviewSheet: View {
                 }
                 ForEach(items) { m in
                     HStack(spacing: 12) {
-                        PhotoView(ref: m.thumb.isEmpty ? m.url : m.thumb, trusted: true).frame(width: 70, height: 88).clipShape(RoundedRectangle(cornerRadius: 10))
+                        PhotoView(ref: m.thumb.isEmpty ? m.url : m.thumb, trusted: true).frame(width: 70, height: 88).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                         VStack(alignment: .leading, spacing: 4) {
                             Text(m.title.isEmpty ? m.sourceLabel : m.title).font(Theme.font(13)).lineLimit(2)
                             Text(m.origin).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)

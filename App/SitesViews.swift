@@ -127,7 +127,7 @@ struct SitesResultsView: View {
     func header(_ active: [SiteDef]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(query.performerOnly ? "\(query.performers.first ?? "") من المواقع" : query.title)
-                .font(Theme.font(18, .bold)).lineLimit(2)
+                .font(Theme.display(18)).lineLimit(2)
             if !query.performerOnly && !query.performers.isEmpty {
                 Text(query.performers.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
             }
@@ -196,7 +196,7 @@ struct SitesResultsView: View {
                         if let u = s.browseURL(query.text) {
                             Button { playing = SitePlayItem(page: u.absoluteString, title: "بحث \(s.name)", browse: true) } label: {
                                 Label(s.name, systemImage: "safari").font(Theme.font(12.5, .semibold))
-                                    .padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule())
+                                    .padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule())
                             }.buttonStyle(.plain)
                         }
                     }

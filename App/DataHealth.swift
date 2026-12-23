@@ -71,10 +71,10 @@ struct DataHealthView: View {
                     ZStack {
                         Circle().stroke(Theme.line, lineWidth: 8)
                         Circle().trim(from: 0, to: Double(h.score) / 100).stroke(Theme.gold, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(-90))
-                        Text("\(h.score)٪").font(Theme.font(20, .bold))
+                        Text("\(h.score)٪").font(Theme.display(20))
                     }.frame(width: 84, height: 84)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("اكتمال مكتبتك").font(Theme.font(17, .bold))
+                        Text("اكتمال مكتبتك").font(Theme.display(17))
                         Text("يكمّل التطبيق الناقص وحده كل يوم على الواي فاي (20 ممثلة في المرة). وتقدر تكمّل الآن من تحت.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                 }
@@ -82,7 +82,7 @@ struct DataHealthView: View {
             Section {
                 NavigationLink { DataReviewView().themedScreen() } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "checkmark.shield").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.gold)
+                        Image(systemName: "checkmark.shield").font(.system(size: 22)).foregroundStyle(Theme.muted)
                             .frame(width: 38, height: 38)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("مراجعة البيانات").font(Theme.font(TextSize.body, .semibold))
@@ -125,8 +125,8 @@ struct DataHealthView: View {
     func line(_ t: String, _ a: Int, _ b: Int) -> some View {
         let r = b == 0 ? 1 : Double(a) / Double(b)
         return VStack(alignment: .leading, spacing: 4) {
-            HStack { Text(t).font(Theme.font(13.5)); Spacer(); Text("\(a) من \(b)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
-            GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(Theme.line); Capsule().fill(r >= 0.9 ? Theme.ok : r >= 0.6 ? Theme.gold : Theme.rose).frame(width: g.size.width * r) } }.frame(height: 6)
+            HStack { Text(t).font(Theme.font(TextSize.body)); Spacer(); Text("\(a) من \(b)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(Theme.line); Capsule().fill(r >= 0.6 ? Theme.wine : Theme.rose).frame(width: g.size.width * r) } }.frame(height: 6)
         }.padding(.vertical, 2)
     }
     func run(_ work: (@escaping (String) -> Void) async -> Int, done: (Int) -> String) async {

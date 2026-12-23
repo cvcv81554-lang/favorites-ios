@@ -63,7 +63,7 @@ struct JourneyView: View {
 
     @ViewBuilder func thumb(_ s: Stop) -> some View {
         Group { if s.image.isEmpty { ZStack { Theme.surface; Text(String(s.name.prefix(1))) } } else { PhotoView(ref: s.image) } }
-            .frame(width: 48, height: 60).clipShape(RoundedRectangle(cornerRadius: 10))
+            .frame(width: 48, height: 60).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 
     @ViewBuilder func stopRow(_ s: Stop, index i: Int) -> some View {

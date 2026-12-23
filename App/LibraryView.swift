@@ -399,7 +399,7 @@ struct ListsManager: View {
     var body: some View {
         ThemedList {
             PageSection("قائمة جديدة") {
-                HStack { TextField("اسم القائمة", text: $newName); Button("إضافة") {
+                HStack { TextField("اسم القائمة", text: $newName).fieldFace(); Button("إضافة") {
                     let n = newName.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }
                     model.setLists(model.lists + [["id": .string("L" + UUID().uuidString.prefix(8)), "name": .string(n)]]); newName = ""
                 }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty) }

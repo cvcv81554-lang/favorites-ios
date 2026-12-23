@@ -56,7 +56,7 @@ struct RatingHubView: View {
             }
             Section {
                 WordTabs(selection: $count, items: [(5, "5"), (10, "10"), (20, "20"), (0, "مخصص")])
-                if count == 0 { TextField("العدد", text: $custom).keyboardType(.numberPad) }
+                if count == 0 { TextField("العدد", text: $custom).keyboardType(.numberPad).fieldFace() }
                 Picker("المعيار (لجلسة معيار واحد)", selection: $criterion) { ForEach(ratingCriteriaOrder, id: \.self) { Text(criterionLabel($0)).tag($0) } }
                 ForEach(SessionKind.allCases) { k in
                     Button { start(k) } label: { Label { Text(k.label).foregroundStyle(Theme.text) } icon: { Image(systemName: k.icon).foregroundStyle(Theme.muted) }.frame(minHeight: 34) }
@@ -717,7 +717,7 @@ struct RatingErasView: View {
             }.prefix(8)
             if !l.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) { ForEach(Array(l)) { m in PhotoView(ref: m.url, smart: true, trusted: true).frame(width: 64, height: 80).clipShape(RoundedRectangle(cornerRadius: 8)) } }
+                    HStack(spacing: 6) { ForEach(Array(l)) { m in PhotoView(ref: m.url, smart: true, trusted: true).frame(width: 64, height: 80).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)) } }
                 }
             }
         }

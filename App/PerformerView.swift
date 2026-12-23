@@ -51,7 +51,7 @@ struct PerformerScreen: View {
             .zoomDest(id)
             .toolbar {
                 // الاسم مكتوب على الغلاف؛ يطلع في الشريط بعد ما يعدي
-                ToolbarItem(placement: .principal) { Text(p.name).font(Theme.font(17, .semibold)).foregroundStyle(Theme.text).lineLimit(1).opacity(pastCover ? 1 : 0).accessibilityHidden(!pastCover) }
+                ToolbarItem(placement: .principal) { Text(p.name).font(Theme.display(17)).foregroundStyle(Theme.text).lineLimit(1).opacity(pastCover ? 1 : 0).accessibilityHidden(!pastCover) }
                 ToolbarItem(placement: .topBarTrailing) { menu(p) }
             }
             .sheet(isPresented: $editing) { NavigationStack { EditPerformerView(existing: p) } }
@@ -399,7 +399,7 @@ struct PerformerScreen: View {
 
     func extrasCard(_ p: Performer) -> some View {
         Block {
-            if !p.tags.isEmpty { FlowLayout { ForEach(p.tags, id: \.self) { t in Text("#\(t)").font(Theme.font(12.5)).padding(.horizontal, 8).padding(.vertical, 4).background(Theme.surface2, in: Capsule()) } } }
+            if !p.tags.isEmpty { FlowLayout { ForEach(p.tags, id: \.self) { t in Text("#\(t)").font(Theme.font(12.5)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) } } }
             if !p.lists.isEmpty { Text("القوائم: " + p.lists.map(model.listName).joined(separator: "، ")).font(Theme.font(13)) }
             if !p.notes.isEmpty { Text(p.notes).font(Theme.font(14)) }
         }

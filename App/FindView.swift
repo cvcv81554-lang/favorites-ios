@@ -64,8 +64,8 @@ struct FindView: View {
         ThemedList {
             if !secs.isEmpty { PageSection("الأقسام والإعدادات") { ForEach(secs) { $0.link } } }
             if nlMode {
-                Section(byAI ? "فهمت (بنموذج Apple على جهازك)" : "فهمت") {
-                    FlowLayout { ForEach(nl.labels, id: \.self) { l in Button { nl = nl.without(l) } label: { Label(l, systemImage: "xmark.circle.fill").font(Theme.font(TextSize.note)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
+                PageSection(byAI ? "فهمت (بنموذج Apple على جهازك)" : "فهمت") {
+                    FlowLayout { ForEach(nl.labels, id: \.self) { l in Button { nl = nl.without(l) } label: { Label(l, systemImage: "xmark.circle.fill").font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }
                     let missing = found.missing
                     if missing > 0 && (!nl.hair.isEmpty || !nl.eth.isEmpty || !nl.eyes.isEmpty || nl.tattoos != nil || nl.breast != nil) {
                         Text("\(missing) ممثلة بلا بيانات وصفية بعد فلا تظهر — حدّث بيانات مفضلاتك من «اكتشف».").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
@@ -94,7 +94,7 @@ struct FindView: View {
             }
             if q.isEmpty && !history.isEmpty {
                 PageSection("عمليات البحث الأخيرة") {
-                    FlowLayout { ForEach(history, id: \.self) { h in Button { q = h } label: { Label(h, systemImage: "clock.arrow.circlepath").font(Theme.font(TextSize.note)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
+                    FlowLayout { ForEach(history, id: \.self) { h in Button { q = h } label: { Label(h, systemImage: "clock.arrow.circlepath").font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }
                     Button("مسح السجل", role: .destructive) { history = []; try? model.store.setKV("search_hist", .array([])) }.font(Theme.font(TextSize.note))
                 }
             }

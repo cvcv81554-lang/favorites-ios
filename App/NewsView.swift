@@ -277,7 +277,7 @@ struct NewsStoryView: View {
                     HStack(spacing: 8) { ProgressView(); Text("يلخّص على جهازك…").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(story.title).font(Theme.font(18, .semibold))
+                    Text(story.title).font(Theme.display(18))
                     if !story.summary.isEmpty { Text(story.summary).font(Theme.font(15)).foregroundStyle(.white.opacity(0.85)) }
                 }
                 .multilineTextAlignment(.leading).environment(\.layoutDirection, .leftToRight)

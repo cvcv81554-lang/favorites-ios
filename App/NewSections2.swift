@@ -11,7 +11,7 @@ struct BracketView: View {
     var body: some View {
         VStack(spacing: 14) {
             if let br = b, let m = br.match, let x = model.performer(m.0), let y = model.performer(m.1) {
-                HStack { Text(br.roundName).font(Theme.font(17, .semibold)); Spacer(); Text("\(br.progress.done + 1) من \(br.progress.total)").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+                HStack { Text(br.roundName).font(Theme.display(17)); Spacer(); Text("\(br.progress.done + 1) من \(br.progress.total)").font(Theme.font(13)).foregroundStyle(Theme.muted) }
                 HStack(spacing: 10) { side(x, y); side(y, x) }
                 Text("اضغط على من تفضّلها").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 Spacer()
@@ -19,7 +19,7 @@ struct BracketView: View {
                 Spacer()
                 Image(systemName: "crown.fill").font(.system(size: 40)).foregroundStyle(Theme.gold)
                 PosterCard(p: p, width: 220, height: 300)
-                Text("بطلة بطولة الـ\(br.size)").font(Theme.font(20, .semibold))
+                Text("بطلة بطولة الـ\(br.size)").font(Theme.display(20))
                 if br.history.count >= 2, let final = br.history.dropLast().last, final.count == 2 {
                     Text("النهائي: \(final.compactMap { model.performer($0)?.name }.joined(separator: " ضد "))").font(Theme.font(13)).foregroundStyle(Theme.muted)
                 }
@@ -42,7 +42,7 @@ struct BracketView: View {
         VStack(spacing: 16) {
             Spacer()
             Image(systemName: "trophy").font(.system(size: 44)).foregroundStyle(Theme.gold)
-            Text("بطولة بين مفضلاتك").font(Theme.font(22, .semibold))
+            Text("بطولة بين مفضلاتك").font(Theme.display(22))
             Text("المصنفات حسب «ترتيبي» ثم تقييمك: الأولى تواجه الأخيرة. اختر من كل مواجهة حتى تبقى واحدة.").font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             WordTabs(selection: $size, items: [(8, "8"), (16, "16"), (32, "32")])
             Button("ابدأ") { start() }.buttonStyle(.primary).disabled(pool.count < 4)
@@ -54,7 +54,7 @@ struct BracketView: View {
     func side(_ w: Performer, _ l: Performer) -> some View {
         Button { pick(w, l) } label: {
             VStack(spacing: 6) {
-                PhotoView(ref: w.cover).frame(height: 330).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16))
+                PhotoView(ref: w.cover).frame(height: 330).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                 Text(w.name).font(Theme.font(15, .medium)).lineLimit(1)
                 if w.rating > 0 { Stars(value: w.rating, size: 10) }
             }
@@ -97,10 +97,10 @@ struct TagsBrowseView: View {
                 Text(chosen.isEmpty ? "اختر وسمًا للبدء" : "\(total) عمل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             if !next.isEmpty {
-                Section(chosen.isEmpty ? "الوسوم" : "ضيّق أكثر") {
+                PageSection(chosen.isEmpty ? "الوسوم" : "ضيّق أكثر") {
                     FlowLayout {
                         ForEach(next.indices, id: \.self) { i in
-                            Button { chosen.append(next[i].tag) } label: { Text("\(next[i].tag)  \(next[i].count)").font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain)
+                            Button { chosen.append(next[i].tag) } label: { Text("\(next[i].tag)  \(next[i].count)").font(Theme.font(13)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain)
                         }
                     }
                 }
@@ -172,7 +172,7 @@ struct MyStudiosView: View {
         let names = (w["who"]?.array ?? []).compactMap { $0.string }
         let mine = names.filter { libNames.contains(norm($0)) }
         return HStack(spacing: 10) {
-            PhotoView(ref: w["p"]?.text ?? "").frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 8))
+            PhotoView(ref: w["p"]?.text ?? "").frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(w["t"]?.text ?? "").font(Theme.font(13.5, .medium)).lineLimit(1)
                 Text([w["d"]?.text ?? "", names.prefix(2).joined(separator: "، ")].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -208,7 +208,7 @@ struct AppearanceView: View {
                 ForEach(icons.indices, id: \.self) { i in
                     Button { setIcon(icons[i].0) } label: {
                         HStack(spacing: 12) {
-                            Image(uiImage: UIImage(named: icons[i].1) ?? UIImage()).resizable().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10))
+                            Image(uiImage: UIImage(named: icons[i].1) ?? UIImage()).resizable().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                             Text(icons[i].2); Spacer()
                             if icon == icons[i].0 { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
                         }

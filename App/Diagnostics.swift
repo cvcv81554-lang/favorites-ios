@@ -166,7 +166,7 @@ struct DiagnosticsView: View {
                 HStack(spacing: 8) {
                     tile("\(week.filter { $0.kind == "crash" }.count)", "انهيار", week.contains { $0.kind == "crash" } ? Theme.rose : Theme.ok)
                     tile("\(week.filter { $0.kind == "freeze" || $0.kind == "hang" }.count)", "تجمّد", week.contains { $0.kind == "freeze" || $0.kind == "hang" } ? Theme.gold : Theme.ok)
-                    tile(launchText, "متوسط الفتح", Theme.gold)
+                    tile(launchText, "متوسط الفتح", Theme.text)
                 }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             } footer: { Text("آخر 7 أيام. على جهازك فقط — لا يُرسل شيء لأي جهة. تقارير Apple (MetricKit) تصل عادة بعد يوم.") }
             if let worst = week.filter({ $0.kind == "freeze" || $0.kind == "hang" }).max(by: { $0.ms < $1.ms }) {
@@ -198,8 +198,8 @@ struct DiagnosticsView: View {
         return l.isEmpty ? "—" : String(format: "%.1f ث", Double(l.reduce(0, +)) / Double(l.count) / 1000)
     }
     func tile(_ v: String, _ l: String, _ c: Color) -> some View {
-        VStack(spacing: 2) { Text(v).font(Theme.font(22, .bold)).foregroundStyle(c); Text(l).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
-            .frame(maxWidth: .infinity).padding(.vertical, 12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        VStack(spacing: 2) { Text(v).font(Theme.display(26)).foregroundStyle(c); Text(l).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            .frame(maxWidth: .infinity).padding(.vertical, 12)
     }
     func row(_ e: DiagEntry) -> some View {
         let icon: (String, Color) = switch e.kind {

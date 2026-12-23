@@ -129,7 +129,7 @@ struct AddonsManagerView: View {
                     HStack(spacing: 10) {
                         let hs = AddonHealth.shared.state(e.id)
                         Circle().fill(hs == 2 ? Theme.rose : hs == 1 ? Theme.copper : Theme.ok).frame(width: 8, height: 8)
-                        if let l = store.manifests[e.id]?.logo, !l.isEmpty { PhotoView(ref: httpsRef(l), trusted: true).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: 7)) }
+                        if let l = store.manifests[e.id]?.logo, !l.isEmpty { PhotoView(ref: httpsRef(l), trusted: true).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)) }
                         else { Image(systemName: "puzzlepiece.extension").frame(width: 30, height: 30) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.name(e)).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)

@@ -160,7 +160,7 @@ struct YoungView: View {
         let shown = onlyMatch ? scored.filter { $0.match >= minTasteMatch } : scored.sorted { $0.match > $1.match }
         let mine = model.performers.filter { verifiedYoungAdult($0.birth) != nil }.sorted { $0.birth > $1.birth }
         VStack(spacing: 0) {
-            WordTabs(selection: $tab, items: [(0, "مقترحات (\(shown.count))"), (1, "في مكتبتك (\(mine.count))")]).padding()
+            WordTabs(selection: $tab, items: [(0, "مقترحات (\(shown.count))"), (1, "في مكتبتك (\(mine.count))")]).padding(.horizontal, Space.page)
             if tab == 0 {
                 ThemedList {
                     Section {
@@ -177,7 +177,7 @@ struct YoungView: View {
                     if shown.isEmpty && st.at > 0 { Text(onlyMatch ? "لا مرشحات 18–21 بتطابق 70٪+ الآن — جرّب إلغاء الحد أو حدّث لاحقًا." : "لا مرشحات الآن").foregroundStyle(Theme.muted) }
                 }.scrollContentBackground(.hidden)
             } else {
-                List(mine) { p in NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 48); VStack(alignment: .leading) { Text(p.name); Text("\(verifiedYoungAdult(p.birth) ?? 0) سنة، \(p.country)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } } } }
+                ThemedList { ForEach(mine) { p in NavigationLink(value: Route.performer(p.id)) { PerformerRow(p: p) } } }
                     .scrollContentBackground(.hidden)
                     .overlay { if mine.isEmpty { Text("لا أحد في مكتبتك بين 18 و21 (بتاريخ كامل)").foregroundStyle(Theme.muted) } }
             }
@@ -188,7 +188,7 @@ struct YoungView: View {
 
     func candRow(_ s: Scored) -> some View {
         HStack(spacing: 12) {
-            Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
+            Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 60, height: 80).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(s.c.name).font(Theme.font(TextSize.body, .semibold))
                 Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)

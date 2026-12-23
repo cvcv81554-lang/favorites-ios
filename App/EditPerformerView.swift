@@ -195,7 +195,7 @@ struct SourceSearchView: View {
             ForEach(results) { c in
                 Button { Task { await pick(c) } } label: {
                     HStack(spacing: 12) {
-                        Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
+                        Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(c.name).font(Theme.font(TextSize.body, .semibold))
                             Text([c.source == "stash" ? "StashDB" : "ThePornDB", c.birth, c.country].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)

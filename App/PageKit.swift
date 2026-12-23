@@ -207,6 +207,11 @@ struct FactRow: View {
     }
 }
 
+extension View {
+    /// حقل كتابة داخل صفحة محتوى: سطح هادي بارتفاع اللمس.
+    func fieldFace() -> some View { padding(.horizontal, Space.l).frame(minHeight: 46).background(Theme.glass, in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+}
+
 // MARK: - الأزرار
 
 /// الزر الأساسي: فاتح بنص داكن، واحد في الشاشة.

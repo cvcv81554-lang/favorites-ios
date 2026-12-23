@@ -38,7 +38,7 @@ struct TVPairView: View {
             Section {
                 step(1, "افتح «المفضلة TV» على التلفزيون، وروح لـ«ربط الجوال».")
                 step(2, "اضغط «صوّر رمز التلفزيون» تحت ووجّه الكاميرا على الرمز.")
-                step(3, "خلاص — كل ما فتحت التطبيق والتلفزيون شغال على نفس الواي فاي، يتزامنون لحالهم.")
+                step(3, "خلاص، كل ما فتحت التطبيق والتلفزيون شغال على نفس الواي فاي، يتزامنون لحالهم.")
             } header: { Text("كيف تربط") } footer: {
                 Text("الاتصال مباشر بين جوالك والتلفزيون داخل البيت ومشفّر، بدون سيرفر ولا حساب.").font(Theme.font(TextSize.note))
             }
@@ -46,8 +46,8 @@ struct TVPairView: View {
             Section {
                 Button { startScan() } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "qrcode.viewfinder").font(.system(size: 18, weight: .semibold)).foregroundStyle(.black)
-                            .frame(width: 38, height: 38).background(Theme.gold, in: RoundedRectangle(cornerRadius: 11))
+                        Image(systemName: "qrcode.viewfinder").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.onPrimary)
+                            .frame(width: 44, height: 44).background(Theme.primary, in: Circle())
                         VStack(alignment: .leading, spacing: 2) {
                             Text("صوّر رمز التلفزيون").font(Theme.font(TextSize.body, .semibold))
                             Text(sync.pairs.isEmpty ? "أول مرة بس" : "لربط تلفزيون ثاني أو تجديد الربط").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)

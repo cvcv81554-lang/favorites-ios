@@ -607,7 +607,7 @@ struct SocialAccountsView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(counts.total)").font(Theme.font(34, .bold))
+                    Text("\(counts.total)").font(Theme.display(44))
                     Text("مقطع جاهز في تبويب «الحسابات»").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
@@ -619,9 +619,7 @@ struct SocialAccountsView: View {
                         Text("\(counts.by[p] ?? 0)").font(Theme.font(TextSize.body, .semibold))
                         Text(p.name).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 8)
-                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(alignment: .top) { Capsule().fill(p.brand).frame(width: 18, height: 3).offset(y: 4) }
+                    .frame(maxWidth: .infinity)
                 }
             }
             Button {
@@ -633,8 +631,8 @@ struct SocialAccountsView: View {
                     counts = socialCounts(model.store); running = false
                 }
             } label: {
-                HStack { if running { ProgressView().tint(.black) } else { Image(systemName: "arrow.clockwise") }; Text(running ? "جارٍ الجلب…" : "تحديث الآن") }
-                    .font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
+                HStack { if running { ProgressView().tint(Theme.onPrimary) } else { Image(systemName: "arrow.clockwise") }; Text(running ? "جارٍ الجلب…" : "تحديث الآن") }
+                    .font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity, minHeight: 48)
                     .background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary)
             }.buttonStyle(.plain).disabled(running || !cfg.on)
             if !progress.isEmpty { Text(progress).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
@@ -642,8 +640,7 @@ struct SocialAccountsView: View {
                 Text("آخر جلب \(agoText(at)) — \(st["msg"]?.text ?? "")").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(3)
             }
         }
-        .padding(Space.page)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, Space.xs)
         
         .padding(.vertical, 4)
     }
@@ -658,8 +655,7 @@ struct SocialAccountsView: View {
                 Text(cfg.followingOnly(p) ? (p == .rg ? "حسابات ممثلاتي بس" : "اللي أتابعهم بس") : "كل المقاطع").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Spacer()
-            Text(state.0).font(Theme.font(11.5, .semibold)).padding(.horizontal, 8).padding(.vertical, 3)
-                .background(state.1.opacity(0.15), in: Capsule()).foregroundStyle(state.1)
+            Text(state.0).font(Theme.font(TextSize.note)).foregroundStyle(state.1 == Theme.gold ? Theme.text : state.1)
         }.padding(.vertical, 2)
     }
 
@@ -691,7 +687,7 @@ struct SocialPlatformView: View {
                 HStack(spacing: 14) {
                     PlatformBadge(p: p, size: 54)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(p.name).font(Theme.font(22, .bold))
+                        Text(p.name).font(Theme.display(22))
                         Text(about).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                 }.padding(.vertical, 6)

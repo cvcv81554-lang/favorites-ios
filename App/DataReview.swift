@@ -213,7 +213,7 @@ struct DataReviewView: View {
         ThemedList {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(issues.isEmpty ? "ما فيه شي للمراجعة" : "\(issues.count) ملاحظة").font(Theme.font(18, .bold))
+                    Text(issues.isEmpty ? "ما فيه شي للمراجعة" : "\(issues.count) ملاحظة").font(Theme.display(18))
                     Text(subtitle).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }.padding(.vertical, 4)
                 let safe = issues.filter(\.safe)
@@ -452,7 +452,7 @@ struct PerformerReviewView: View {
                         ForEach(p.photos, id: \.self) { ref in
                             let issue = issues.first { $0.photo == ref }
                             VStack(spacing: 4) {
-                                PhotoView(ref: ref).frame(height: 132).clipShape(RoundedRectangle(cornerRadius: 10))
+                                PhotoView(ref: ref).frame(height: 132).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(issue != nil ? Theme.rose : verified.contains(ref) ? Theme.ok : Theme.line, lineWidth: 2))
                                 Text(ref == p.cover ? "الغلاف" : issue.map { $0.kind.short } ?? (verified.contains(ref) ? (ref.hasPrefix("https://") ? "مؤكدة" : "من معرضك") : "—"))
                                     .font(Theme.font(TextSize.note)).foregroundStyle(issue != nil ? Theme.rose : Theme.muted).lineLimit(1)

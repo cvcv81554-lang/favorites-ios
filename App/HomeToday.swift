@@ -160,7 +160,7 @@ struct RaceView: View {
                         Text(r.p.name).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
                         Spacer()
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text("\(r.now)").font(Theme.font(17, .bold))
+                            Text("\(r.now)").font(Theme.display(17))
                             if r.delta != 0 { Label("\(abs(r.delta))", systemImage: r.delta > 0 ? "arrow.up" : "arrow.down").font(Theme.font(TextSize.note)).foregroundStyle(r.delta > 0 ? Theme.ok : Theme.rose) }
                         }
                     }
@@ -246,7 +246,7 @@ struct SeriesListView: View {
             ForEach(ss) { s in
                 NavigationLink { SeriesView(series: s).themedScreen() } label: {
                     HStack(spacing: 12) {
-                        PhotoView(ref: s.parts.first?.g.p ?? "", whole: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 8))
+                        PhotoView(ref: s.parts.first?.g.p ?? "", whole: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(s.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
                             Text("\(s.parts.count) أجزاء، شاهدت \(s.seenCount)" + (s.missing.isEmpty ? "" : "، ناقص \(s.missing.map(String.init).joined(separator: "، "))") + (s.studio.isEmpty ? "" : "، \(s.studio)"))

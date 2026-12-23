@@ -39,7 +39,7 @@ struct JournalView: View {
                 Spacer(); Text("\(arMonths[m - 1]) \(String(y))").font(Theme.display(TextSize.title)); Spacer()
                 Button { shift(1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.disabled(y == now.year && m == now.month).accessibilityLabel("الشهر اللي بعد")
             }
-            BigNumber(value: "\(r.watched)", text: r.watched == 0 ? "ما سجّلت مشاهدة هالشهر" : "عمل شفته" + (r.delta == 0 ? "، مثل الشهر اللي قبله" : r.delta > 0 ? "، أكثر من الشهر اللي قبله بـ\(r.delta)" : "، أقل من الشهر اللي قبله بـ\(-r.delta)"))
+            BigNumber(value: "\(r.watched)", text: Self.monthLine(r))
             StatStrip([("\(r.activeDays)", "يوم مشاهدة"), ("\(r.added)", "أضفت"), (r.rated == 0 ? "—" : String(format: "%.1f", r.avgRating), "متوسطك")])
             if goal > 0 && y == now.year && m == now.month { goalBar(r.watched) }
             if !r.topPerformers.isEmpty {
@@ -47,11 +47,16 @@ struct JournalView: View {
                     ForEach(Array(r.topPerformers.enumerated()), id: \.element.0.id) { i, x in NavigationLink(value: Route.performer(x.0.id)) { RankRow(rank: i + 1, p: x.0, value: "\(x.1) عمل") }.buttonStyle(PressScale()) }
                 }
             }
-            if !r.firstTime.isEmpty { SectionHeader(title: "أول مرة تشوفهن"); FlowLayout { ForEach(r.firstTime) { p in NavigationLink(value: Route.performer(p.id)) { Text(p.name).font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } } }
+            if !r.firstTime.isEmpty { SectionHeader(title: "أول مرة تشوفهن"); FlowLayout { ForEach(r.firstTime) { p in NavigationLink(value: Route.performer(p.id)) { Text(p.name).font(Theme.font(13)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } } }
             if !r.topStudios.isEmpty { SectionHeader(title: "الاستوديوهات"); ForEach(r.topStudios, id: \.0) { s in BarRow(label: s.0, value: Double(s.1), max: Double(r.topStudios[0].1), text: "\(s.1)") } }
-            if !r.topTags.isEmpty { SectionHeader(title: "الطابع الغالب"); FlowLayout { ForEach(r.topTags, id: \.0) { t in Text("#\(t.0)  \(t.1)").font(Theme.font(TextSize.note)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.glass, in: Capsule()) } } }
+            if !r.topTags.isEmpty { SectionHeader(title: "الطابع الغالب"); FlowLayout { ForEach(r.topTags, id: \.0) { t in Text("#\(t.0)  \(t.1)").font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) } } }
             if r.bestDayCount > 1 { Text("أنشط يوم \(workDateLabel(r.bestDay))، \(r.bestDayCount) أعمال").font(Theme.font(13)).foregroundStyle(Theme.muted) }
         }
+    }
+    static func monthLine(_ r: MonthReview) -> String {
+        if r.watched == 0 { return "ما سجّلت مشاهدة هالشهر" }
+        if r.delta == 0 { return "عمل شفته، مثل الشهر اللي قبله" }
+        return "عمل شفته، " + (r.delta > 0 ? "أكثر" : "أقل") + " من الشهر اللي قبله بـ\(abs(r.delta))"
     }
     func shift(_ d: Int) { var m = month.month! + d, y = month.year!; if m < 1 { m = 12; y -= 1 }; if m > 12 { m = 1; y += 1 }; month = DateComponents(year: y, month: m) }
     func goalBar(_ cur: Int) -> some View {

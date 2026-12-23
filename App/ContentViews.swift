@@ -204,9 +204,9 @@ struct MovieDetailView: View {
         ThemedList {
             Section {
                 HStack(alignment: .top, spacing: 14) {
-                    PhotoView(ref: movie.poster).frame(width: 120, height: 175).clipShape(RoundedRectangle(cornerRadius: 12))
+                    PhotoView(ref: movie.poster).frame(width: 120, height: 175).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(movie.title).font(Theme.font(18, .bold))
+                        Text(movie.title).font(Theme.display(18))
                         Text([movie.studio, dateLabel(movie.date), movie.duration > 0 ? "\(movie.duration) دقيقة" : "", movie.scenes > 0 ? "\(movie.scenes) مشاهد" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
                             .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         if !movie.directors.isEmpty { NavigationLink(value: Route.director(movie.directors[0])) { Label("إخراج " + movie.directors.joined(separator: "، "), systemImage: "megaphone").font(Theme.font(TextSize.note)) } }
@@ -249,7 +249,7 @@ struct MoviesView: View {
             ForEach(shown, id: \.0.id) { e in
                 NavigationLink { MovieDetailView(movie: e.0).themedScreen() } label: {
                     HStack(spacing: 12) {
-                        PhotoView(ref: e.0.poster).frame(width: 56, height: 80).clipShape(RoundedRectangle(cornerRadius: 8))
+                        PhotoView(ref: e.0.poster).frame(width: 56, height: 80).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(e.0.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
                             Text([e.1.map(\.name).prefix(3).joined(separator: "، "), e.0.studio, String(e.0.date.prefix(4))].filter { !$0.isEmpty }.joined(separator: "، "))
@@ -474,7 +474,7 @@ struct StudioPageView: View {
                 }
                 if !st.topTags.isEmpty || !st.directors.isEmpty {
                     PageSection("طابعه") {
-                        if !st.topTags.isEmpty { FlowLayout { ForEach(st.topTags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0)").font(Theme.font(TextSize.note)).padding(.horizontal, 9).padding(.vertical, 4).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } } }
+                        if !st.topTags.isEmpty { FlowLayout { ForEach(st.topTags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0)").font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } } }
                         ForEach(st.directors, id: \.0) { d in NavigationLink(value: Route.director(d.0)) { HStack { Label(d.0, systemImage: "megaphone"); Spacer(); Text("\(d.1)").foregroundStyle(Theme.muted) } } }
                     }
                 }
@@ -532,7 +532,7 @@ struct StudioPageView: View {
         let names = (w["who"]?.array ?? []).compactMap(\.string)
         let inLib = names.compactMap { libByName[norm($0)] }
         HStack(spacing: 10) {
-            PhotoView(ref: w["p"]?.text ?? "", whole: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 7))
+            PhotoView(ref: w["p"]?.text ?? "", whole: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(w["t"]?.text ?? "").font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
                 Text([names.prefix(2).joined(separator: "، "), w["d"]?.text ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -605,7 +605,7 @@ struct TasteView: View {
                 if !e.studios.isEmpty { PageSection("استوديوهاتك") { ForEach(e.studios, id: \.0) { s in NavigationLink(value: Route.studio(s.0)) { bar(s.0, s.1) } } } }
                 if !e.tags.isEmpty {
                     PageSection("أكثر ما يتكرر فيما أحببته") {
-                        FlowLayout { ForEach(e.tags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0) \(pct(t.1))").font(Theme.font(TextSize.note)).padding(.horizontal, 9).padding(.vertical, 4).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }
+                        FlowLayout { ForEach(e.tags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0) \(pct(t.1))").font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }
                         if e.avgDuration > 0 { Text("متوسط مدة ما تحبه \(e.avgDuration) دقيقة").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                     }
                 }

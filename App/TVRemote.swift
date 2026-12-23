@@ -134,7 +134,7 @@ private struct RemoteKeyFace: View {
         }
         .foregroundStyle(on ? Theme.onWine : Theme.text)
         .frame(maxWidth: .infinity, minHeight: 62)
-        .background(on ? Theme.wine : Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+        .background(on ? Theme.wine : Theme.glass, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         
     }
 }
@@ -149,7 +149,7 @@ private struct RemotePad: View {
             Circle().fill(Theme.surface)
             VStack { arrow("chevron.up", "فوق", .up); Spacer(); arrow("chevron.down", "تحت", .down) }
             HStack { arrow("chevron.left", "يسار", .left); Spacer(); arrow("chevron.right", "يمين", .right) }
-            Text("OK").font(Theme.display(TextSize.title)).foregroundStyle(Theme.muted)
+            Text("OK").font(Theme.display(TextSize.title)).foregroundStyle(Theme.text)
                 .frame(width: 116, height: 116).background(Theme.surface2, in: Circle()).contentShape(Circle())
                 .scaleEffect(held ? 0.94 : 1).animation(.snappy(duration: 0.15), value: held)
                 .onTapGesture { Haptic.tap(); out.send(.key(.ok)) }
@@ -180,14 +180,14 @@ private struct NowPlayingControls: View {
     @State private var drag: Double?
     var body: some View {
         VStack(spacing: Space.m) {
-            Text(np.item.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(2).multilineTextAlignment(.center)
+            Text(np.item.title).font(Theme.display(TextSize.title)).lineLimit(2).multilineTextAlignment(.center)
             if np.len > 0 {
                 TimelineView(.periodic(from: .now, by: 1)) { t in
                     let now = drag ?? livePosition(pos: np.pos, len: np.len, playing: np.playing, receivedAt: received, now: t.date)
                     VStack(spacing: 0) {
                         Slider(value: Binding(get: { now }, set: { drag = $0 }), in: 0...np.len) { editing in
                             if !editing, let d = drag { Haptic.tap(); out.send(.seek(d)); drag = nil }
-                        }
+                        }.tint(Theme.gold)
                         .disabled(np.canSeek == false)
                         .accessibilityLabel("الموضع").accessibilityValue(fmtTime(now))
                         HStack { Text(fmtTime(now)); Spacer(); Text(fmtTime(np.len)) }.font(Theme.font(TextSize.small).monospacedDigit()).foregroundStyle(Theme.muted)
@@ -203,14 +203,13 @@ private struct NowPlayingControls: View {
                 button("forward.end.fill", "التالي") { out.send(.key(.next)) }
             }.environment(\.layoutDirection, .leftToRight)
         }
-        .padding(Space.l).frame(maxWidth: .infinity)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+        .frame(maxWidth: .infinity)
         
     }
     private func button(_ i: String, _ label: String, big: Bool = false, on: Bool = false, _ f: @escaping () -> Void) -> some View {
         Button { Haptic.tap(); f() } label: {
-            Image(systemName: i).font(.system(size: big ? 24 : 18, weight: .semibold)).foregroundStyle(big ? .black : on ? Theme.gold : Theme.text)
-                .frame(width: big ? 60 : 44, height: big ? 60 : 44).background(big ? Theme.gold : .clear, in: Circle()).contentShape(Rectangle())
+            Image(systemName: i).font(.system(size: big ? 24 : 18, weight: .semibold)).foregroundStyle(big ? Theme.onPrimary : on ? Theme.gold : Theme.text)
+                .frame(width: big ? 60 : 44, height: big ? 60 : 44).background(big ? Theme.primary : .clear, in: Circle()).contentShape(Rectangle())
         }.buttonStyle(PressScale()).accessibilityLabel(label)
     }
 }

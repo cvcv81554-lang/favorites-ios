@@ -10,7 +10,7 @@ struct IntelligenceView: View {
             ChipRow {
                 ForEach(Array(["المحلل", "Taste DNA", "الأنماط", "التغيّر", "ملاحظات", "استثناءات", "سؤال ذكي", "الذاكرة", "الدقة", "صحة المكتبة", "الرسم المعرفي", "التحكم"].enumerated()), id: \.offset) { i, t in Chip(text: t, on: tab == i) { tab = i } }
             }
-            ScrollView { VStack(alignment: .leading, spacing: 12) { content }.padding(Space.page) }
+            ScrollView { VStack(alignment: .leading, spacing: Space.xl) { content }.padding(Space.page) }
         }
         .background(Theme.bg).navigationTitle("ذكاء المفضلة")
     }
@@ -38,8 +38,8 @@ struct IntelligenceView: View {
             case 3: ShiftsView()
             case 4: insightsTab
             case 5: anomaliesTab
-            case 6: heavy("q") { tasteDNA($0.s) } content: { dna in VStack(alignment: .leading, spacing: 12) { QuestionView(dna: dna) } }
-            case 7: heavy("mem") { (tasteDNA($0.s), archetypes($0.s)) } content: { r in VStack(alignment: .leading, spacing: 12) { MemoryView(dna: r.0, arch: r.1) } }
+            case 6: heavy("q") { tasteDNA($0.s) } content: { dna in VStack(alignment: .leading, spacing: Space.xl) { QuestionView(dna: dna) } }
+            case 7: heavy("mem") { (tasteDNA($0.s), archetypes($0.s)) } content: { r in VStack(alignment: .leading, spacing: Space.xl) { MemoryView(dna: r.0, arch: r.1) } }
             case 8: accuracyTab
             case 9: healthTab
             case 10: GraphView()
@@ -48,7 +48,7 @@ struct IntelligenceView: View {
         }
     }
 
-    var dnaTab: some View { heavy("dna") { tasteDNA($0.s) } content: { dna in VStack(alignment: .leading, spacing: 12) { dnaBody(dna) } } }
+    var dnaTab: some View { heavy("dna") { tasteDNA($0.s) } content: { dna in VStack(alignment: .leading, spacing: Space.xl) { dnaBody(dna) } } }
     @ViewBuilder func dnaBody(_ dna: TasteDNA) -> some View {
         if !dna.sufficient { Block { Text("يحتاج 6 ممثلات مقيّمات لها بيانات وصفية (لديك \(dna.count)). قيّم أكثر وحدّث بيانات مفضلاتك من «اكتشف».").foregroundStyle(Theme.muted) } }
         else {
@@ -88,15 +88,15 @@ struct IntelligenceView: View {
     }
 
     var archetypesAndPatterns: some View {
-        heavy("arch") { (archetypes($0.s), hiddenPatterns($0.works)) } content: { r in VStack(alignment: .leading, spacing: 12) { archBody(r.0, r.1) } }
+        heavy("arch") { (archetypes($0.s), hiddenPatterns($0.works)) } content: { r in VStack(alignment: .leading, spacing: Space.xl) { archBody(r.0, r.1) } }
     }
     @ViewBuilder func archBody(_ found: [Archetype], _ p: [FavCore.Pattern]) -> some View {
         let names = model.store.kv("intel_arch")?.object ?? [:]
         let arch = found.filter { names[$0.id]?.string != "__dismissed" }
-        Text("أنماط ذوقك (عناقيد)").font(Theme.font(17, .bold))
+        Text("أنماط ذوقك (عناقيد)").font(Theme.display(17))
         if arch.isEmpty { Text("تحتاج 6 مفضلات أو تقييمات 3.5+ ببيانات وصفية.").foregroundStyle(Theme.muted) }
         ForEach(arch) { a in ArchetypeCard(a: a, name: names[a.id]?.string ?? a.name) }
-        Text("أنماط مخفية في أعمالك").font(Theme.font(17, .bold)).padding(.top, 8)
+        Text("أنماط مخفية في أعمالك").font(Theme.display(17)).padding(.top, 8)
         if p.isEmpty { Text("لا أنماط ذات دلالة بعد (تحتاج 10 أعمال مقيّمة على الأقل).").foregroundStyle(Theme.muted) }
         ForEach(p) { x in Block { Text(x.title).font(Theme.font(TextSize.body, .semibold)); Text(x.evidence).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
     }
@@ -106,7 +106,7 @@ struct IntelligenceView: View {
         return heavy("ins") { x in
             insights(dna: tasteDNA(x.s), shifts: preferenceShifts(lib: x.lib, feats: x.feats, works: x.works, days: 90), works: x.works, lib: x.lib, workTaste: buildWorkTaste(x.works), seen: seen)
         } content: { l in
-            VStack(alignment: .leading, spacing: 12) { insightsBody(l) }.onAppear {   // تاريخ الاكتشاف يُحفظ مرة (كان يُكتب أثناء الرسم)
+            VStack(alignment: .leading, spacing: Space.xl) { insightsBody(l) }.onAppear {   // تاريخ الاكتشاف يُحفظ مرة (كان يُكتب أثناء الرسم)
                 var s = seen; for i in l where s[i.id] == nil { s[i.id] = i.discovered }
                 if s.count != seen.count { try? model.store.setKV("intel_insights_seen", .object(s.mapValues { .double($0) })) }
             }
@@ -125,7 +125,7 @@ struct IntelligenceView: View {
         }
     }
 
-    var anomaliesTab: some View { heavy("anom") { tasteAnomalies($0.s) } content: { a in VStack(alignment: .leading, spacing: 12) { anomaliesBody(a) } } }
+    var anomaliesTab: some View { heavy("anom") { tasteAnomalies($0.s) } content: { a in VStack(alignment: .leading, spacing: Space.xl) { anomaliesBody(a) } } }
     @ViewBuilder func anomaliesBody(_ a: [Anomaly]) -> some View {
         Text("تقييمات تخالف نمطك المعتاد — استثناءات مثيرة، لا أخطاء. كل ممثلة قورنت بنموذج لم يرها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         if a.isEmpty { Text("لا استثناءات واضحة (أو البيانات قليلة: تحتاج 10 مقيّمات).").foregroundStyle(Theme.muted) }
@@ -152,7 +152,7 @@ struct IntelligenceView: View {
         }
     }
 
-    var healthTab: some View { heavy("health") { (libraryHealth($0.lib), hiddenGems($0.lib, $0.works)) } content: { r in VStack(alignment: .leading, spacing: 12) { healthBody(r.0, r.1) } } }
+    var healthTab: some View { heavy("health") { (libraryHealth($0.lib), hiddenGems($0.lib, $0.works)) } content: { r in VStack(alignment: .leading, spacing: Space.xl) { healthBody(r.0, r.1) } } }
     @ViewBuilder func healthBody(_ h: (score: Int, issues: [HealthIssue]), _ gems: [Performer]) -> some View {
         Block {
             HStack { Text("صحة المكتبة").font(Theme.font(16, .bold)); Spacer(); Text("\(h.score)/100").font(Theme.display(24)).foregroundStyle(Theme.text) }
@@ -196,18 +196,18 @@ struct ShiftsView: View {
         Computed(key: "\(model.tasteRevision)|\(d)") { preferenceShifts(lib: lib, feats: feats, works: ws, days: d) } content: { page($0) }
     }
     func page(_ s: (rising: [Shift], falling: [Shift], emerging: [Shift])) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.xl) {
             WordTabs(selection: $days, items: [(30, "30 يومًا"), (90, "90"), (180, "6 أشهر"), (365, "سنة")])
             Text("نسبة كل خاصية فيما أضفته (مفضلة أو 4+) وفيما شاهدته — الفترة الأخيرة مقابل ما قبلها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-            group("يزداد ↑", s.rising, Theme.ok); group("يقل ↓", s.falling, Theme.rose); group("جديد يظهر", s.emerging, Theme.gold)
+            group("يزداد", s.rising, Theme.text); group("يقل", s.falling, Theme.text); group("جديد يظهر", s.emerging, Theme.text)
             if s.rising.isEmpty && s.falling.isEmpty && s.emerging.isEmpty { Text("لا تغيّر واضح (أو البيانات قليلة في إحدى الفترتين).").foregroundStyle(Theme.muted) }
         }
     }
     @ViewBuilder func group(_ t: String, _ l: [Shift], _ c: Color) -> some View {
         if !l.isEmpty {
             Block {
-                Text(t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(c)
-                ForEach(l) { x in HStack { Text(x.label).font(Theme.font(13)); Spacer(); Text("\(Int((x.recent * 100).rounded()))٪ ← \(Int((x.before * 100).rounded()))٪").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+                Text(t).font(Theme.display(TextSize.title)).foregroundStyle(c)
+                ForEach(l) { x in HStack { Text(x.label).font(Theme.font(TextSize.body)); Spacer(); Text("\(Int((x.recent * 100).rounded()))٪ ← \(Int((x.before * 100).rounded()))٪").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
                 Text("الدليل: \(l[0].nRecent) مؤخرًا مقابل \(l[0].nBefore) قبل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         }
@@ -221,7 +221,7 @@ struct QuestionView: View {
         let answers = (model.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string }
         if let q = nextQuestion(dna: dna, answered: Set(answers.keys)) {
             Block {
-                Text(q.text).font(Theme.font(17, .bold))
+                Text(q.text).font(Theme.display(17))
                 Text(q.why).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 HStack {
                     Button("مهم جدًا") { answer(q.field, "more") }.buttonStyle(.primary)
@@ -273,10 +273,10 @@ struct AnalystView: View {
     @State private var busy = false
     let examples = ["ماذا تغيّر في ذوقي هذه السنة؟", "ما أقوى الأنماط في أعلى تقييماتي؟", "ما الناقص في مكتبتي؟", "أي تفضيلاتي أنت غير متأكد منها؟", "أي تنبؤاتك أخطأت؟", "ماذا أضفت الشهر الماضي؟", "أي الممثلات متشابهات في نمط تقييمي؟", "لماذا قيّمت الأعمال بشكل مختلف؟"]
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.xl) {
             Text("اسأل عن مكتبتك وذوقك. الإجابات محسوبة من سجلاتك على جهازك فقط — لا أرقام مخترعة.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-            FlowLayout { ForEach(examples, id: \.self) { e in Button(e) { ask(e) }.font(Theme.font(TextSize.note)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()).buttonStyle(.plain) } }
-            HStack { TextField("سؤالك…", text: $q).textFieldStyle(.roundedBorder).onSubmit { ask(q) }; Button("اسأل") { ask(q) }.disabled(q.isEmpty || busy) }
+            FlowLayout { ForEach(examples, id: \.self) { e in Button(e) { ask(e) }.font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()).buttonStyle(.plain) } }
+            HStack { TextField("سؤالك…", text: $q).padding(.horizontal, Space.l).frame(minHeight: 46).background(Theme.glass, in: Capsule()).onSubmit { ask(q) }; Button("اسأل") { ask(q) }.disabled(q.isEmpty || busy) }
             ForEach(log.indices.reversed(), id: \.self) { i in
                 Block {
                     Text(log[i].0).font(Theme.font(13, .semibold)).foregroundStyle(Theme.muted)
@@ -315,7 +315,7 @@ struct GraphView: View {
         Computed(key: model.revision) { (lib.sorted { $0.name < $1.name }, KnowledgeGraph(lib: lib, works: ws, lists: lists)) } content: { page($0.0, $0.1) }
     }
     func page(_ ps: [Performer], _ kg: KnowledgeGraph) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.xl) {
             Text("ما الذي يربط ممثلتين في مكتبتك؟ (أعمال مشتركة، استوديوهات، وسوم، قوائم — من بياناتك فقط)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             Picker("الأولى", selection: $a) { Text("—").tag(""); ForEach(ps) { Text($0.name).tag($0.id) } }
             Picker("الثانية", selection: $b) { Text("—").tag(""); ForEach(ps) { Text($0.name).tag($0.id) } }
@@ -333,7 +333,7 @@ struct ControlsView: View {
     @State private var confirmReset = false
     var body: some View {
         let cfg = model.store.kv("intel_cfg")?.object ?? [:]
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.xl) {
             Toggle("التعلم مفعّل", isOn: Binding(get: { cfg["learn"]?.bool ?? true }, set: { set("learn", $0) }))
             Toggle("إظهار تنبؤات التقييم", isOn: Binding(get: { cfg["pred"]?.bool ?? true }, set: { set("pred", $0) }))
             Toggle("الاكتشاف الاستباقي (في الخلفية)", isOn: Binding(get: { cfg["proactive"]?.bool ?? true }, set: { set("proactive", $0) }))

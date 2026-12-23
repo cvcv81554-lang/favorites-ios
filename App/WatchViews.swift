@@ -687,7 +687,7 @@ struct WatchHomeView: View {
                         ForEach(ws.uniqued) { g in
                             NavigationLink(value: WatchAvail.shared.map[g.key].map { Route.watchItem($0.item) } ?? Route.watchWork(g.key)) {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    PhotoView(ref: g.p).frame(width: 200, height: 114).clipShape(RoundedRectangle(cornerRadius: 12))
+                                    PhotoView(ref: g.p).frame(width: 200, height: 114).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                                         .overlay(alignment: .topLeading) { if let a = WatchAvail.shared.label(g.key) { AvailChip(text: a).padding(6) } }
                                     Text(g.t).font(Theme.font(12.5, .semibold)).lineLimit(2).frame(width: 200, alignment: .leading)
                                     Text(g.who.prefix(2).map(\.name).joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -726,7 +726,7 @@ struct WatchHomeView: View {
                                     PhotoView(ref: m.0.poster, trusted: true).frame(width: 170, height: 96)
                                     LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
                                     Label(fmtTime(m.1), systemImage: "mappin").font(Theme.font(12, .bold)).foregroundStyle(.white).padding(8)
-                                }.frame(width: 170, height: 96).clipShape(RoundedRectangle(cornerRadius: 12))
+                                }.frame(width: 170, height: 96).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                             }.buttonStyle(.plain)
                         }
                     }.padding(.horizontal, Space.page)
@@ -1071,7 +1071,7 @@ struct LinkWorkSheet: View {
     var body: some View {
         let ws = item.performerIds.flatMap { WatchIndex.shared.snap?.worksBy[$0] ?? [] }
         let shown = q.isEmpty ? ws : ws.filter { normTitle($0.t).contains(normTitle(q)) }
-        List {
+        ThemedList {
             Section { Text(item.title).font(Theme.font(13, .semibold)) } header: { ListHeader("هذا العمل من الإضافات") }
             PageSection("اختر نفس العمل من مكتبتك") {
                 ForEach(Array(shown.uniqued.prefix(200))) { g in
@@ -1807,7 +1807,7 @@ struct TVNowPlayingBanner: View {
                 }
                 HStack(spacing: 12) {
                     PhotoView(ref: np.item.poster, trusted: true).frame(width: 104, height: 58)
-                        .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityHidden(true)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(np.item.title).font(Theme.font(13.5, .semibold)).lineLimit(2)
                         Text(status(np)).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
@@ -1845,14 +1845,14 @@ struct TVNowPlayingBanner: View {
 struct WatchDownloadsView: View {
     @State private var dls = WatchDownloads.shared
     var body: some View {
-        List {
+        ThemedList {
             Section { Text("المحمّل: \(ByteCountFormatter.string(fromByteCount: dls.usedBytes, countStyle: .file))").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
             ForEach(dls.list.uniqued) { d in
                 NavigationLink { WatchItemView(item: d.item).themedScreen() } label: {
                     HStack(spacing: 12) {
-                        PhotoView(ref: d.item.poster, trusted: true).frame(width: 96, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
+                        PhotoView(ref: d.item.poster, trusted: true).frame(width: 96, height: 56).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(d.item.title).font(Theme.font(13, .semibold)).lineLimit(2)
+                            Text(d.item.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
                             if d.state == 0 { ProgressView(value: d.progress).tint(Theme.gold).environment(\.layoutDirection, .leftToRight) }
                             else { Text(d.state == 1 ? ByteCountFormatter.string(fromByteCount: d.bytes, countStyle: .file) : "فشل التحميل").font(Theme.font(11)).foregroundStyle(d.state == 1 ? Theme.muted : Theme.rose) }
                         }
@@ -1898,17 +1898,17 @@ struct WatchStatsView: View {
         let monthStart = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: Date()))?.timeIntervalSince1970 ?? 0
         let rated: [(WatchItem, Int)] = hist.finished.filter { $0.updated >= monthStart }.compactMap { e in WatchIndex.shared.work(e.item.workKey).map { (e.item, $0.r) } }.filter { $0.1 > 0 }
         let bestThisMonth = rated.max { $0.1 < $1.1 }
-        List {
+        ThemedList {
             PageSection("ملخص هالشهر") {
-                HStack { stat(st.hours(m.secs), "وقت المشاهدة"); stat("\(m.done)", "عمل خلصته"); stat(st.hours(st.weekSecs), "هالأسبوع") }
-                if let p = top.first { Label("أكثر ممثلة شفت لها: \(p.0.name) (\(st.hours(p.1)))", systemImage: "crown.fill").font(Theme.font(13)) }
-                if let b = bestThisMonth { Label("أعلى تقييم: \(b.0.title) (\(b.1)★)", systemImage: "star.fill").font(Theme.font(13)).lineLimit(2) }
+                StatStrip([(st.hours(m.secs), "وقت المشاهدة"), ("\(m.done)", "عمل خلصته"), (st.hours(st.weekSecs), "هالأسبوع")])
+                if let p = top.first { FactRow(label: "أكثر ممثلة شفت لها", value: p.0.name) }
+                if let b = bestThisMonth { FactRow(label: "أعلى تقييم", value: b.0.title) }
             }
             PageSection("آخر 14 يوم") {
                 HStack(alignment: .bottom, spacing: 4) {
                     ForEach(last14.distinct, id: \.self) { d in
                         VStack(spacing: 3) {
-                            RoundedRectangle(cornerRadius: 3).fill((st.days[d] ?? 0) > 0 ? Theme.gold : Theme.line)
+                            RoundedRectangle(cornerRadius: 3).fill((st.days[d] ?? 0) >= maxDay ? Theme.gold : (st.days[d] ?? 0) > 0 ? Theme.wine : Theme.line)
                                 .frame(height: max(4, 90 * (st.days[d] ?? 0) / maxDay))
                             Text(String(d.suffix(2))).font(Theme.font(9)).foregroundStyle(Theme.muted)
                         }.frame(maxWidth: .infinity)
@@ -1919,16 +1919,13 @@ struct WatchStatsView: View {
                 PageSection("أكثر ممثلات شفت لهن") {
                     ForEach(top.uniq { $0.0.id }, id: \.0.id) { row in
                         NavigationLink(value: Route.watchPerformer(row.0.id)) {
-                            HStack { Avatar(p: row.0, size: 34).clipShape(Circle()); Text(row.0.name); Spacer(); Text(st.hours(row.1)).foregroundStyle(Theme.muted) }
+                            HStack(spacing: 14) { Avatar(p: row.0, size: 52); Text(row.0.name).font(Theme.font(16, .semibold)); Spacer(); Text(st.hours(row.1)).foregroundStyle(Theme.muted) }
                         }
                     }
                 }
             }
         }
         .navigationTitle("إحصائيات المشاهدة")
-    }
-    func stat(_ v: String, _ l: String) -> some View {
-        VStack(spacing: 2) { Text(v).font(Theme.font(17, .bold)).foregroundStyle(Theme.gold); Text(l).font(Theme.font(10.5)).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity)
     }
 }
 
@@ -1951,11 +1948,11 @@ private struct SiteLookup: View {
             if invalidTitle { Text("العنوان ما يصلح للبحث، جرّب روابط الإضافات").foregroundStyle(Theme.muted) }
             ForEach(results, id: \.site) { answer in
                 if let urls = answer.urls {
-                    if urls.isEmpty { Text("\(answer.site)، ما لقيت تطابق كافي").foregroundStyle(Theme.muted) }
+                    if urls.isEmpty { Text("\(answer.site): ما لقيت تطابق كافي").foregroundStyle(Theme.muted) }
                     ForEach(Array(urls.enumerated()), id: \.offset) { i, url in
-                        Link("افتح \(answer.site)، خيار \(i + 1)", destination: url).foregroundStyle(Theme.gold)
+                        Link("افتح \(answer.site)، خيار \(i + 1)", destination: url)
                     }
-                } else { Text("\(answer.site)، ما ردّ، جرّب البحث اليدوي").foregroundStyle(Theme.muted) }
+                } else { Text("\(answer.site): ما ردّ، جرّب البحث اليدوي").foregroundStyle(Theme.muted) }
             }
         }.font(Theme.font(13, .semibold))
         .task(id: attempt) {

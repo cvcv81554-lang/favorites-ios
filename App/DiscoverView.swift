@@ -898,7 +898,7 @@ struct TasteMapView: View {
                         }
                     }.frame(height: 380).background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
                 }
-                Text("ذوقك عبر الزمن").font(Theme.font(17, .bold))
+                Text("ذوقك عبر الزمن").font(Theme.display(17))
                 ForEach(years, id: \.year) { y in
                     Block("\(y.year)") {
                         Text("أضفت \(y.added)، شاهدت \(y.watched)").font(Theme.font(12.5))

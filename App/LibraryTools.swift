@@ -72,7 +72,7 @@ struct PhotoTidyView: View {
             Section { Text("اسحب لإعادة الترتيب • الأولى هي الغلاف • اسحب يسارًا للحذف").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(refs, id: \.self) { r in
                 HStack(spacing: 12) {
-                    PhotoView(ref: r).frame(width: 78, height: 104).clipShape(RoundedRectangle(cornerRadius: 10))
+                    PhotoView(ref: r).frame(width: 78, height: 104).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                     if r == refs.first { Label("الغلاف", systemImage: "star.fill").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold) }
                     else { Button("اجعلها الغلاف") { refs.removeAll { $0 == r }; refs.insert(r, at: 0); changed = true; Haptic.tap() }.font(Theme.font(13)) }
                     Spacer()
@@ -278,7 +278,7 @@ struct SwipeDiscoverView: View {
 
 private extension Text {
     func stampStyle(_ c: Color) -> some View {
-        self.font(Theme.font(22, .heavy)).foregroundStyle(c).padding(.horizontal, 14).padding(.vertical, 6)
+        self.font(Theme.display(22)).foregroundStyle(c).padding(.horizontal, 14).padding(.vertical, 6)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(c, lineWidth: 3)).rotationEffect(.degrees(-10)).padding(.top, 40)
     }
 }

@@ -109,7 +109,7 @@ struct StudioMonthView: View {
                 ForEach(Array(items.prefix(20).enumerated()), id: \.1.id) { i, s in
                     Section {
                         NavigationLink(value: Route.studio(s.name)) {
-                            HStack { Text("\(i + 1)").font(Theme.font(18, .bold)).foregroundStyle(i == 0 ? Theme.gold : Theme.muted).frame(width: 26); Text(s.name).font(Theme.font(TextSize.body, .semibold)); Spacer(); Text("\(s.works.count) عمل، \(s.favs) لمفضلاتك").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                            HStack { Text("\(i + 1)").font(Theme.display(18)).foregroundStyle(i == 0 ? Theme.gold : Theme.muted).frame(width: 26); Text(s.name).font(Theme.font(TextSize.body, .semibold)); Spacer(); Text("\(s.works.count) عمل، \(s.favs) لمفضلاتك").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                         }
                         ForEach(s.works.prefix(3), id: \.key) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
                     }
