@@ -63,6 +63,7 @@ object SitePrep {
     /** One thing to prepare, the one waiting longest first. false = everything is fresh. */
     internal suspend fun step(): Boolean {
         if (Sites.enabled.value.isEmpty()) return false
+        if (SiteNews.channels() || Rescue.step()) return true
         val now = System.currentTimeMillis()
         val lib = Graph.library.snapshot.value
         val s = SiteNews.state.value

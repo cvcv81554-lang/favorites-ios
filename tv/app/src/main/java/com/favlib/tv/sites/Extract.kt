@@ -234,7 +234,7 @@ object Extract {
             trace.append(def.media.name.lowercase()).append('=').append(own.size)
         }
         if (own.isNotEmpty()) return own
-        val gen = generic(html)
+        val gen = generic(html).ifEmpty { encodings(html) }.ifEmpty { playerConfig(watch, html) }
         if (trace != null) trace.append(if (trace.isEmpty()) "gen=" else " gen=").append(gen.size)
         return gen
     }
@@ -583,6 +583,36 @@ object Extract {
         }
         if (out.isEmpty()) Regex("""https?:\\?/\\?/[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]*)?""").find(html)?.let { out += MediaCand(clean(it.value), 0, true) }
         return out.distinctBy { it.url }
+    }
+
+    /** YouJizz: `dataEncodings = [{"quality":"720","filename":"\/\/cdn…"}]`; «Auto» is its HLS master. */
+    internal fun encodings(html: String): List<MediaCand> {
+        val at = Regex("""\bdataEncodings\s*=\s*\[""").find(html) ?: return emptyList()
+        val list = matchBracket(html, at.range.last)?.let { end -> runCatching { Sites.json(html.substring(at.range.last, end + 1)) }.getOrNull() } as? JsonArray ?: return emptyList()
+        return list.mapNotNull { e ->
+            val o = e.obj() ?: return@mapNotNull null
+            val u = clean(o.str("filename")).ifEmpty { return@mapNotNull null }
+            MediaCand(u, height(o.str("quality")).takeIf { it in 100..4400 } ?: height(o.str("name")).takeIf { it in 100..4400 } ?: 0, u.contains(".m3u8"))
+        }.distinctBy { it.url }
+    }
+
+    private val RE_CONFIG_ID = Regex("""/videos?/(\d{3,})""")
+    /** DrTuber, Nuvid and their sister sites: the page's player asks «/player_config_json/» for its files. */
+    private suspend fun playerConfig(page: String, html: String): List<MediaCand> {
+        if ("player_config" !in html && "config_json" !in html && Sites.baseDomain(Capture.host(page)) !in CONFIG_SITES) return emptyList()
+        val id = RE_CONFIG_ID.find(page.substringAfter("://"))?.groupValues?.get(1) ?: return emptyList()
+        val body = Sites.get("https://${Capture.host(page)}/player_config_json/?vid=$id&aid=0&domain_id=0&embed=0&ref=null&check_speed=0", referer = page, accept = "application/json, text/javascript, */*; q=0.01")
+        return configFiles(body)
+    }
+    private val CONFIG_SITES = setOf("drtuber.com", "nuvid.com", "viptube.com", "vivatube.com", "tubeon.com", "hd21.com", "iceporn.com", "winporn.com", "yeptube.com", "proporn.com")
+
+    /** `{"files":{"lq":"https://…","hq":"…","4k":"…"}}`; the names carry no height («hq» is 720 or more on these sites, «lq» 360 or 480). */
+    internal fun configFiles(body: String): List<MediaCand> {
+        val files = Sites.json(body).obj()?.get("files").obj() ?: return emptyList()
+        return files.keys.mapNotNull { k ->
+            val u = clean(files.str(k)).takeIf { it.startsWith("http") || it.startsWith("//") } ?: return@mapNotNull null
+            MediaCand(u, height(u).takeIf { it > 0 } ?: when (k.lowercase()) { "4k" -> 2160; "hq" -> 720; "lq" -> 360; else -> 0 }, u.contains(".m3u8"))
+        }.distinctBy { it.url }
     }
 
     /** A media request the web page made (sniffed in the web player) → a candidate, or null when it isn't the video. */

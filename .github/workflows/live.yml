@@ -2,7 +2,9 @@ name: live
 on: { push: { branches: [work/live] } }
 jobs:
   live:
-    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { include: [ { os: ubuntu-latest, what: hosts }, { os: macos-latest, what: builtin } ] } }
+    runs-on: ${{ matrix.os }}
+    env: { LIVE_WHAT: "${{ matrix.what }}" }
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -16,4 +18,4 @@ jobs:
         run: grep -vE 'LIVE' live.log | tail -60 | cut -c1-300
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: live, path: live.log }
+        with: { name: "live-${{ matrix.what }}", path: live.log }

@@ -11,7 +11,10 @@ import java.io.File
 
 /** What a video's own page said: best height it offers, seconds, cast. 0 / empty = the page doesn't say. */
 @Serializable
-data class SiteFact(val h: Int = 0, val d: Int = 0, val cast: List<String> = emptyList(), val at: Long = 0)
+data class SiteFact(val h: Int = 0, val d: Int = 0, val cast: List<String> = emptyList(), val at: Long = 0,
+                    /** Known tags ([SiteTags]) and the channel or studio it belongs to ([Channels]). */
+                    val tags: List<String> = emptyList(), val chan: String = "", val chanName: String = "",
+                    /** 1 = read by the version that looks for tags and the channel. */ val v: Int = 0)
 
 /** Facts of single video pages, kept 45 days (they don't change): memory + one small file. */
 object SiteFacts {
@@ -57,16 +60,28 @@ object SiteFacts {
     }
 
     /** Reads one video page. null = could not be read now. Nothing is thrown but a cancellation. */
-    suspend fun read(h: SiteHit): SiteFact? = withContext(Dispatchers.IO) {
+    suspend fun read(h: SiteHit): SiteFact? = open(h).fact
+
+    /** What opening a video's page gave. [fact] null = could not be read now (the network, a block); [gone] = the site says it is not there any more. */
+    class Page(val fact: SiteFact? = null, val gone: Boolean = false, val html: String = "", val url: String = "")
+
+    /** The page itself as well: for its related videos ([Similar]) and to know whether it is still there ([Rescue]). */
+    suspend fun open(h: SiteHit): Page = withContext(Dispatchers.IO) {
         try {
             val page = Extract.watchPage(h.page)
             val res = Sites.fetchRaw(page, referer = h.site.base.ifEmpty { null }, maxBytes = 2L * 1024 * 1024)
             Sites.checkCode(res)
-            if (res.code == 404 || res.code == 410) return@withContext SiteFact(at = System.currentTimeMillis(), d = -1).also { put(h.page, it) }
-            if (res.code !in 200..299) return@withContext null
-            val best = try { Extract.candidates(h.site, res.url.ifEmpty { page }, res.body).maxOfOrNull { it.quality } ?: 0 }
-                catch (e: CancellationException) { throw e } catch (e: Exception) { 0 }
-            SiteFact(best, HitRules.pageSeconds(res.body), HitRules.cast(res.body), System.currentTimeMillis()).also { put(h.page, it) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            if (res.code == 404 || res.code == 410) return@withContext Page(SiteFact(at = System.currentTimeMillis(), d = -1).also { put(h.page, it) }, gone = true)
+            if (res.code !in 200..299) return@withContext Page()
+            val at = res.url.ifEmpty { page }
+            val best = try { Extract.candidates(h.site, at, res.body).maxOfOrNull { it.quality } ?: -1 }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { -1 }
+            if (best < 0 && RescueRules.removed(page, at, res.body)) return@withContext Page(gone = true, url = at)
+            val chan = Channels.read(res.body, at) { host -> Sites.byHost(host)?.id == h.site.id }
+            val f = SiteFact(best.coerceAtLeast(0), HitRules.pageSeconds(res.body), HitRules.cast(res.body), System.currentTimeMillis(),
+                SiteTags.of("", SiteTags.read(res.body)), chan?.url.orEmpty(), chan?.title.orEmpty(), 1)
+            put(h.page, f)
+            Page(f, false, res.body, at)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Page() }
     }
 }

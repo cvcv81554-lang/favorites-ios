@@ -83,9 +83,25 @@ object HitRules {
     private val CAST_LINK = Regex("""(?is)<a\b[^>]{0,400}?href=["'][^"']*/(?:models?|pornstars?|porn-stars?|pornostars?|actress(?:es)?|stars?|performers?|cast|babes?|girls?)/([a-z0-9%._+-]{3,60})/?["'][^>]{0,400}>(.{0,300}?)</a>""")
     private val LD_ACTOR = Regex("""(?s)"actors?"\s*:\s*(\[.{0,2000}?]|\{.{0,300}?\})""")
     private val LD_NAME = Regex(""""name"\s*:\s*"([^"]{3,60})"""")
-    private val RELATED = Regex("""(?i)(?:id|class)=["'][^"']*(?:related|recommended|suggested|suggestions|similar|more-videos|also-like)[^"']*["']|>\s*(?:related|recommended|similar) (?:videos|porn)|you may also like""")
+    private val RELATED = Regex("""(?i)(?:id|class)=["'][^"']*(?:related|recommended|suggested|suggestions(?!row)|similar|more-videos|also-like)[^"']*["']|>\s*(?:related|recommended|similar) (?:videos|porn)|you may also like""")
     private val TAG = Regex("(?s)<[^>]*>")
     private val NOT_A_NAME = setOf("all", "top", "new", "popular", "top-rated", "most-viewed", "most-popular", "list", "a-z", "female", "male", "newest", "latest", "trending", "random")
+
+    /** The part of a video's page that is about the video itself: from its title ([before] characters earlier) to the related videos. */
+    internal fun about(html: String, before: Int = 0): String {
+        val h1 = html.indexOf("<h1", ignoreCase = true).let { if (it < 0) titlePlace(html) else it }
+        val end = RELATED.find(html, h1)?.range?.first ?: html.length
+        val from = (h1 - before).coerceAtLeast(0)
+        return html.substring(from, end.coerceAtMost(h1 + 60_000).coerceAtLeast(from))
+    }
+
+    private val HEAD_TITLE = Regex("""(?is)<title[^>]*>\s*([^<]{12,300})""")
+    /** Pages without an <h1>: where the start of the page's title is written again in its body. */
+    private fun titlePlace(html: String): Int {
+        val body = html.indexOf("<body", ignoreCase = true).coerceAtLeast(0)
+        val t = HEAD_TITLE.find(html)?.groupValues?.get(1)?.trim()?.take(18) ?: return 0
+        return html.indexOf(">$t", body, ignoreCase = true).coerceAtLeast(0)
+    }
 
     /** The performers a video's page names: its structured data, else the model links around its title. Empty = not said. */
     fun cast(html: String): List<String> {
@@ -93,9 +109,7 @@ object HitRules {
             val l = LD_NAME.scan(m.groupValues[1]).map { Sites.unescape(Sites.jsonUnescape(it.groupValues[1])) }.toList().distinct()
             if (l.isNotEmpty() && l.size <= 12) return l
         }
-        val h1 = html.indexOf("<h1", ignoreCase = true).let { if (it < 0) 0 else it }
-        val end = RELATED.find(html, h1)?.range?.first ?: html.length
-        val region = html.substring(h1, end.coerceAtMost(h1 + 60_000).coerceAtLeast(h1))
+        val region = about(html)
         val out = LinkedHashSet<String>()
         for (m in CAST_LINK.scan(region)) {
             val slug = m.groupValues[1].lowercase()

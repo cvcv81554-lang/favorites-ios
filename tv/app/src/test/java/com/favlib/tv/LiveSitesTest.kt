@@ -22,6 +22,8 @@ class LiveSitesTest {
         Sites.init(ApplicationProvider.getApplicationContext())
     }
     private fun say(s: String) = println("LIVE $s")
+    private val extra = java.util.Collections.synchronizedList(ArrayList<SiteDef>())
+    private fun register(d: SiteDef) = synchronized(extra) { extra += d; Sites.setExtra(extra.toList()) }
     private fun one(s: String) = s.replace(Regex("\\s+"), " ")
     private suspend fun raw(u: String) = Sites.fetchRaw(u, maxBytes = 2L * 1024 * 1024)
 
@@ -40,19 +42,29 @@ class LiveSitesTest {
                     val ok = if (u == null) "-" else withTimeoutOrNull(20_000) { runCatching {
                         q.media!!.client().newCall(okhttp3.Request.Builder().url(u).apply { q.media!!.headers.forEach { (k, v) -> header(k, v) } }.header("Range", "bytes=0-1000").build()).execute().use { it.code.toString() + ":" + it.header("Content-Type") }
                     }.getOrElse { it.javaClass.simpleName } }
-                    say("PLAY $tag sec=${h.durSec}/${f?.d} best=${f?.h} cast=${f?.cast?.take(4)} media=${u != null} ${q?.media?.quality}p hls=${q?.media?.hls} http=$ok ${q?.diag}")
+                    say("PLAY $tag sec=${h.durSec}/${f?.d} best=${f?.h} cast=${f?.cast?.take(4)} media=${u != null} ${q?.media?.quality}p tags=${f?.tags?.take(6)} chan=${f?.chanName}@${f?.chan} hls=${q?.media?.hls} http=$ok ${q?.diag}")
+                    if (u == null) runCatching { hint(tag, raw(Extract.watchPage(h.page))) }.onFailure { say("HINT $tag $it") }
                 }
             }
         }
     }
 
+    private var hinted = HashSet<String>()
+    private fun hint(tag: String, r: com.favlib.tv.watch.HttpText) {
+        if (!synchronized(hinted) { hinted.add(tag) }) return
+        val b = r.body
+        say("HINT $tag ${r.code} ${r.url} len=${b.length} iframes=" + Regex("<iframe[^>]{0,300}?src=[\"']([^\"']+)").findAll(b).take(4).map { it.groupValues[1].take(110) }.toList() +
+            " media=" + Regex("(?i).{60}(?:\\.mp4|m3u8|player_config|get_file|dataEnc|setup\\()").findAll(b.replace("\n", " ")).take(5).map { one(it.value) }.toList())
+    }
+
     @Test fun hosts() = runBlocking(Dispatchers.IO) {
         setup()
+        if (System.getenv("LIVE_WHAT") == "builtin") return@runBlocking
         val gate = Semaphore(10)
         CAND.distinct().filter { Sites.byHost(it) == null && it !in UserSites.READY }.map { h -> async { gate.withPermit {
             val r = withTimeoutOrNull(110_000) { runCatching { UserSites.examine(h, names) }.getOrNull() }
             say("HOST $h ${r?.test ?: "TIMEOUT"} base=${r?.base} kvs=${r?.kvs} star=${r?.performer} search=${r?.search} link=${r?.link}")
-            r?.def()?.let { numbers(h, it) }
+            r?.def()?.let { d -> register(d); numbers(h, d) }
             Unit
         } } }.awaitAll()
         Unit
@@ -61,6 +73,7 @@ class LiveSitesTest {
     /** Built-in ones, and the markup of their pages: tags, uploader, related list. */
     @Test fun builtin() = runBlocking(Dispatchers.IO) {
         setup()
+        if (System.getenv("LIVE_WHAT") == "hosts") return@runBlocking
         val gate = Semaphore(6)
         Sites.builtin.map { d -> async { gate.withPermit {
             numbers("=" + d.id, d)
@@ -95,20 +108,14 @@ class LiveSitesTest {
         say("SHMETA $id " + Regex("(?i)<meta[^>]*(?:keywords|video:tag|article:tag)[^>]*>").findAll(b).take(3).joinToString { it.value.take(160) } + " LD=" + Regex("\"(?:keywords|genre|author|publisher|productionCompany)\"\\s*:\\s*.{0,90}").findAll(b).take(4).joinToString { one(it.value) })
     }
 
-    private val CAND = ("beeg.com pornburst.xxx slutload.com pornjam.com cumlouder.com porn.com xxxdan.com tubxporn.com tubxporn.xxx pornvibe.org hdtube.porn hdpornt.com hd21.com gotporn.com sextvx.com " +
-        "hqbang.com pornyeah.com xxxshake.com tub99.com thepornbang.com justporn.com playvids.com peekvids.com porntv.com pornmaki.com porneq.com lobstertube.com fapality.com gimmeporn.xxx theyarehuge.com " +
-        "xcum.com wetplace.com puba.com bellesa.co letsdoeit.com lustery.com newsensations.com julesjordan.com private.com wicked.com bangbros.com teamskeet.com mylf.com bang.com naughtyamerica.com freeones.com " +
-        "babes.com vixen.com blacked.com tushy.com deeper.com dorcelclub.com adultempire.com hotmovies.com pornworld.com " +
-        "porntry.com xecce.com viptube.com vivatube.com tubeon.com bigporn.com canalporno.com serviporno.com pornoingles.com muyporno.com petardas.com tukif.com deutschsex.com " +
-        "zbporn.com zbporn.tv xxxymovies.com sexytube.com sex.com sexu.com whitexxxtube.com maturetube.com milfporn.xxx milfmovs.com bdsmstreak.com pervclips.com pornrox.com tubsexer.com hdsexdino.com xxxdessert.com " +
-        "ebonygalore.com lesbianpornvideos.com largeporntube.com eroxia.com mofosex.com porn.biz pornperfect.com tubepleasure.com porzo.com smutr.com alohatube.com hdzog.com txxx.com upornia.com hotmovs.com vxxx.com inporn.com tubepornclassic.com " +
-        "abxxx.com bdsmx.tube blackporn.tube manysex.com rexporn.com sex3.com viewxxx.com xxxonxxx.com pornomovies.com dansmovies.com dinotube.com fantasti.cc gonzoxxxmovies.com hdmovz.com pornfd.com porndreamer.com pornwatchers.com " +
-        "redporn.xxx tiava.com tubedupe.com tubev.sex userporn.com worldsex.com xxx.com yobt.tv hotgirlclub.com beemtube.com nonktube.com xxxfiles.com interracial.com definebabe.com pornkai.com pornhd.com porncore.net ruleporn.com lupoporno.com dampxxx.com " +
-        "xtits.xxx h2porn.com zenporn.com bigfuck.tv videosection.com pornktube.tv joysporn.com fuqer.com bigwank.com fapnado.xxx tubepornstars.com ah-me.com cliphunter.com porn7.net xmegadrive.com " +
-        "pornfuzzy.com hdfuck.me pornhost.com 4porn.com porno.com pornstar.com pornfapr.com bestporn.com pornalin.com ozporno.com xxxvideo.link freepornvideo.sex tubesafari.com nudevista.com fuq.com ixxx.com " +
-        "sexmex.xxx fakehub.com private-tube.com xempire.com bdsmtube.com analdin.xxx pornohd.xxx pornozot.com oldies.xxx classicporn.club retroporn.tv vintagetube.xxx " +
-        "pornstreams.eu sexbjcam.com tubator.com alphatube.com hottystop.com hotscope.tv hdpornos.net pornojenny.com 4tubes.com pornbox.com pornbest.org xvids.com sexyfuckgames.com pornmega.com " +
-        "xxxstreamed.com tastyblacks.com pornohdx.com pornosexizle.com hdporn.net hdxxx.com xtube.com pornloop.com realpornclip.com pornsocket.com fullporn.xxx pornbraze.com pornhun.com xxxvogue.net realgfporn.com " +
-        "sexoquente.tv xvideos.red camfuze.com pornmate.com pornbase.com pornoperra.com pornzone.com erotic.tv sexkino.to eroticmv.com milfzr.com maturesladies.com cuckoldplace.tube heavyfetish.com fetishpapa.com fetish-matters.net punishworld.com bdsmone.com boundhub.com").split(' ')
-        .filterNot { it in setOf("realgfporn.com", "pornstreams.eu", "sexkino.to", "xvideos.red", "sexyfuckgames.com", "pornhun.com", "xxxstreamed.com", "hotscope.tv", "xmegadrive.com", "pornhost.com", "sexbjcam.com", "camfuze.com") }
+    private val CAND = ("slutload.com xxxdan.com pornjam.com playvids.com peekvids.com justporn.com hqbang.com sextvx.com pornmaki.com hd21.com theyarehuge.com thepornbang.com vivatube.com viptube.com tubeon.com serviporno.com zbporn.com tukif.com pornomovies.com zenporn.com ah-me.com xxxvogue.net " +
+        "goodporn.se xozilla.xxx xozilla.tv thumbzilla.com pornflip.com " +
+        "pornxs.com porn555.com pornoid.com pornoaffe.com pornohammer.com gutesexfilme.com pornohirsch.net pornodrome.tv mrsexe.com pornovore.fr voissa.com porno.fr tubecup.com freeviewmovies.com moviefap.com madthumbs.com shufuni.com hardsextube.com tjoob.com " +
+        "orgasmatrix.com apetube.com porndroids.com melonstube.com lesbify.com milffox.com hotntubes.com yourlust.com pornpapa.com pornrewind.com 3prn.com pornsos.com pornlandvideos.com vipwank.com wank.xxx perfectgirls.net hdsexmovies.xxx hqtube.xxx " +
+        "sexmotors.com pussyspot.net cliti.com pornmilo.me tub8.com pornl.com pornmz.com eskimotube.com jizzhut.com pornerbros.tv rude.com porngames.xxx pornspot.com hqseek.com xxxaporn.com nesaporn.com pornclipsxxx.com pornado.xxx pornwhite.tv " +
+        "sexylesbians.tube lesbianbliss.com girlsinuniform.tube bustytube.tube milftube.xxx maturepornhub.com maturexxx.tv bigboobs.tube analporn.xxx interracialporn.xxx pornhd.xxx hdpornmovies.xxx hdxxxvideos.xxx pornhq.xxx tubehd.xxx hd-porn.tube " +
+        "sexhub.tv xxxtube.xxx xtube.xxx pornstar.tube pornstars.tube famousporn.tube pornstarbay.com pornstarhub.com pornstarnetwork.com pornstarclassics.co.uk pornstarchive.com eurobabeindex.com " +
+        "pornalized.com pornrabbit.xxx sexjk.com sexm.xxx sexyporn.xxx xxxhdvideo.mobi porntube.xxx tubesex.xxx pornclub.xxx vporn.com vporn.xxx pornoeggs.com pornmonde.com lustporn.tv xmoments.com pornhat.tv porntry.xxx pornjk.com pornkay.com camsoda.tube " +
+        "ass4all.com fapmeifyoucan.com fapvid.com fapster.com wankflix.com wanktank.com watchmyporn.com watchporn.xxx hoes.tube hotpornfile.com pornmegaload.com pornissimo.org pornstarpics.com pornstarempire.com bigtitstube.com bigboobtube.com bestfreetube.xxx besttubeclips.com " +
+        "coedcherry.com erotic-beauties.com girlsway.com 21sextury.com 21naturals.com ddfnetwork.com sexart.com joymii.com x-art.com metartx.com vivthomas.com nubilefilms.com pornfidelity.com hustler.com penthouse.com mofos.com realitykings.com digitalplayground.com brazzers.com evilangel.com puretaboo.com zerotolerancefilms.com cherrypimps.com pornstarplatinum.com spizoo.com archangelvideo.com manuelferrara.com lesbea.com danejones.com massagerooms.com sexyhub.com girlfriendsfilms.com devilsfilm.com elegantangel.com hardx.com").split(' ')
 }
