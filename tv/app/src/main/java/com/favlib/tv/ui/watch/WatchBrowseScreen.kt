@@ -52,6 +52,9 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.FilterList
@@ -129,7 +132,14 @@ import com.favlib.tv.ui.minutes
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.theme.Space
+import com.favlib.tv.ui.lists
+import com.favlib.tv.ui.siteHealth
+import com.favlib.tv.watch.AgeThen
 import com.favlib.tv.watch.Browse
+import com.favlib.tv.watch.Ignored
+import com.favlib.tv.watch.MyRow
+import com.favlib.tv.watch.MyRows
+import com.favlib.tv.watch.RowKind
 import com.favlib.tv.watch.BrowseEntry
 import com.favlib.tv.watch.BrowseFilter
 import com.favlib.tv.watch.BrowseSort
@@ -212,7 +222,11 @@ fun WatchBrowseScreen(nav: AppNav) {
     val full by SourceChoice.full.collectAsState()
     val sourceOrder by SourceChoice.order.collectAsState()
     var manager by rememberSaveable { mutableStateOf(false) }
-    if (manager) SiteManager(enabled, { url, name -> manager = false; nav.web(url, name) }) { manager = false }
+    val chosenSites by Sites.chosen.collectAsState()
+    if (manager) SiteManager(chosenSites, { url, name -> manager = false; nav.web(url, name) }, { manager = false; nav.siteHealth() }) { manager = false }
+    val rows by com.favlib.tv.watch.MyRows.rows.collectAsState()
+    var rowsOpen by rememberSaveable { mutableStateOf(false) }
+    if (rowsOpen) com.favlib.tv.ui.screens.RowsDialog { rowsOpen = false }
     LaunchedEffect(Unit) { com.favlib.tv.sites.UserSites.tick() }
     var creators by remember { mutableStateOf(false) }
     if (creators) com.favlib.tv.ui.sites.CreatorScreen(nav, f.performers.firstOrNull()) { creators = false }
@@ -282,10 +296,14 @@ fun WatchBrowseScreen(nav: AppNav) {
         value = TabEntries(tab, l)
     }
     // «لك» opens with the shelves (tonight, forgotten, again); any filter shows the plain grid
-    val allShelves by produceState(initialValue = BrowseFetch.shelves, data, plan, news) {
+    val allShelves by produceState(initialValue = BrowseFetch.shelves, data, plan, news, rows, views) {
         val source = data?.takeIf { it.lib === lib } ?: return@produceState
         if (plan.isEmpty()) return@produceState
-        value = withContext(Dispatchers.Default) { source.shelves(plan) + listOfNotNull(source.found(news.found), source.news(news.items)) }
+        val addonSnap = BrowseFetch.addon.toMap()
+        val sitesSnap = BrowseFetch.sites.toMap()
+        value = withContext(Dispatchers.Default) {
+            source.mine(rows, views, addonSnap, sitesSnap, favIds) + source.shelves(plan) + listOfNotNull(source.found(news.found), source.news(news.items))
+        }
         BrowseFetch.shelves = value
     }
     val plain = f == Browse.defaultFilter(tab)
@@ -298,7 +316,7 @@ fun WatchBrowseScreen(nav: AppNav) {
     LaunchedEffect(tab, favIds, namesKey) {
         if (tab == BrowseTab.Sites || tab == BrowseTab.Performers) return@LaunchedEffect
         delay(12_000)
-        com.favlib.tv.sites.SiteNews.run(favIds.mapNotNull { byId[it] })
+        com.favlib.tv.sites.SiteNews.run(favIds.filter { "p:$it" !in marks.ignored }.mapNotNull { byId[it] })
     }
     // Back from a work page / the player: the last list of this tab + filters is on screen from the first frame,
     // so the grid keeps its scroll position and focus lands on the card you left
@@ -310,7 +328,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             value = BrowseFetch.lastShown(shownKey)
             return@produceState
         }
-        val l = withContext(Dispatchers.Default) { Browse.apply(base.list, f, today, cap = if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP) }
+        val l = withContext(Dispatchers.Default) { Browse.apply(base.list, f, today, cap = if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP, births = byId.mapValues { it.value.birth }) }
         value = l
         BrowseFetch.keepShown(shownKey, l)
         computing = false
@@ -321,7 +339,7 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     val sp = rememberSmartPlay(nav)
     val queueKeys = remember(queue) { queue.items.map { it.key }.toHashSet() }
-    SmartPlayDialogs(sp) { e -> e.queued || (e.itemKey != null && e.itemKey in queueKeys) }
+    SmartPlayDialogs(sp, suggested = tab == BrowseTab.ForYou || shelves.isNotEmpty()) { e -> e.queued || (e.itemKey != null && e.itemKey in queueKeys) }
 
     // focus: back on the card you left, else the current tab
     val mem = rememberFocusMemory()
@@ -441,6 +459,10 @@ fun WatchBrowseScreen(nav: AppNav) {
             val chips = rememberSaveable(tab, saver = LazyListState.Saver) { LazyListState() }   // each tab starts at its first chip
             Box(Modifier.weight(1f)) {
                 LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (tab == BrowseTab.ForYou) {
+                        item(key = "myRows") { FavChip("صفوفي", false, { rowsOpen = true }, Modifier.focusKey(mem, "myRows"), icon = Icons.Filled.PushPin, dense = true) }
+                        item(key = "lists") { FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), icon = Icons.AutoMirrored.Filled.PlaylistPlay, dense = true) }
+                    }
                     if (tab.hasPicker) savedViews(views, activeView, mem, ::applyView)
                     tabPicker(tab, f, picker, mem, ::setFilter)
                     items(quick, key = { "q:" + it.id }) { q ->
@@ -470,6 +492,8 @@ fun WatchBrowseScreen(nav: AppNav) {
             item(key = "manage") {
                 FavButton("إدارة المواقع (${enabled.size})", { manager = true }, Modifier.focusKey(mem, "manageSites"), icon = Icons.Filled.Language, dense = true)
             }
+            val stopped = (chosenSites - enabled).size
+            if (stopped > 0) item(key = "health") { FavChip("$stopped موقوف · صحة المواقع", false, { nav.siteHealth() }, Modifier.focusKey(mem, "health"), dense = true) }
             item(key = "creator") { FavChip("منصات ممثلاتي", false, { creators = true }, dense = true) }
             item(key = "fullOnly") { FavChip("١٠ دقايق وفوق", full, { SourceChoice.save(sourceOrder, !full) }, dense = true) }
             if (marks.hidden.isNotEmpty() || marks.notHer.isNotEmpty()) item(key = "unhide") {
@@ -652,7 +676,7 @@ private class BrowseData(
         val linked = index[w.key]
         val extra = linked?.let { item(it) }
         val e = BrowseEntry(
-            id = "w:" + w.key, title = w.t, date = w.date, durSec = w.minutes * 60, performerIds = w.who, studio = w.s,
+            id = "w:" + w.key, title = w.t, date = w.date, exactDate = w.d.takeIf { it.length == 10 }.orEmpty(), durSec = w.minutes * 60, performerIds = w.who, studio = w.s,
             tags = w.tg, rating = w.r.toDouble(), seen = w.seen || w.key in doneKeys, queued = w.q,
             sources = setOf(BrowseSrc.LIBRARY), match = match, poster = w.p, workKey = w.key, itemKey = linked?.key,
         )
@@ -675,6 +699,8 @@ private class BrowseData(
         val pr = history[x.key]
         return BrowseEntry(
             id = x.workKey?.let { "w:$it" } ?: x.key, title = x.title.ifBlank { w?.t.orEmpty() }, date = x.date.ifEmpty { w?.date.orEmpty() },
+            // an add-on gives a year as its first day: that is not a date to count an age from
+            exactDate = w?.d?.takeIf { it.length == 10 } ?: x.date.takeIf { it.length == 10 && !it.endsWith("-01-01") }.orEmpty(),
             durSec = w?.let { it.minutes * 60 }?.takeIf { it > 0 } ?: (pr?.len?.toInt() ?: 0),
             quality = bestRes, performerIds = x.performerIds,
             studio = x.studio.ifBlank { w?.s.orEmpty() }, tags = w?.tg.orEmpty(), rating = (w?.r ?: 0).toDouble(),
@@ -705,7 +731,7 @@ private class BrowseData(
         com.favlib.tv.sites.SitePlay.setWho(h.page, who)
         val (liked, word) = taste.of(h, who, link?.tg.orEmpty())
         return BrowseEntry(
-            id = "site:" + h.page, title = link?.t ?: HitRules.display(h.title), date = link?.date.orEmpty(), durSec = h.durSec,
+            id = "site:" + h.page, title = link?.t ?: HitRules.display(h.title), date = link?.date.orEmpty(), exactDate = link?.d?.takeIf { it.length == 10 }.orEmpty(), durSec = h.durSec,
             performerIds = who, why = if (word.isNotEmpty()) "تحب «$word»" else "",
             studio = link?.s.orEmpty(), tags = link?.tg.orEmpty(), rating = (link?.r ?: 0).toDouble(),
             seen = h.page in marks.seen || (link != null && (link.seen || link.key in doneKeys)), queued = h.page in savedPages,
@@ -723,7 +749,7 @@ private class BrowseData(
             val w = worksByKey[k]?.takeIf { !it.seen && k !in doneKeys && k !in com.favlib.tv.cloud.Cloud.state.value.works } ?: return@mapNotNull null
             val h = v.hit()?.takeIf { it.site.id in Sites.enabled.value && it.page !in marks.hidden } ?: return@mapNotNull null
             val card = work(w)
-            if (card.cached) return@mapNotNull null
+            if (card.cached || off(card)) return@mapNotNull null
             card.copy(page = h.page, siteName = h.site.name, siteHit = h, sources = card.sources + BrowseSrc.SITE, quality = maxOf(card.quality, SourceChoice.quality(h)))
         }
         return if (e.isEmpty()) null else Shelf("found", "لقيت لك", "أعمال من مكتبتك ما كان لها رابط، لقيتها كاملة في المواقع", e.take(30))
@@ -739,7 +765,7 @@ private class BrowseData(
     fun saved(): List<BrowseEntry> = marks.saved.mapNotNull { kept(it) }
 
     fun news(l: List<com.favlib.tv.sites.SiteNews.Item>): Shelf? {
-        val e = l.mapNotNull { i -> kept(i.hit)?.takeIf { !it.seen }?.copy(why = if (i.fresh) "جديد" else "") }
+        val e = l.mapNotNull { i -> kept(i.hit)?.takeIf { !it.seen && !off(it) }?.copy(why = if (i.fresh) "جديد" else "") }
         val fresh = l.any { it.fresh }
         return if (e.isEmpty()) null else Shelf("sitenews", if (fresh) "جديد مفضلاتك في المواقع" else "لمفضلاتك من المواقع",
             if (fresh) "يتحدث كل يوم" else "أول ما ينزل شي جديد لهن يطلع هنا", e.take(30))
@@ -759,7 +785,30 @@ private class BrowseData(
 
     fun shelves(plan: List<HomeRowSpec>): List<Shelf> = HomeRows.SHELVES.mapNotNull { id ->
         val r = plan.firstOrNull { it.id == id } as? HomeRowSpec.Works ?: return@mapNotNull null
-        Shelf(id, r.title, r.sub, r.works.map { w -> work(w).copy(why = r.why[w.key].orEmpty()) })
+        r.works.map { w -> work(w).copy(why = r.why[w.key].orEmpty()) }.filterNot(::off).takeIf { it.isNotEmpty() }?.let { Shelf(id, r.title, r.sub, it) }
+    }
+
+    /** «لا تقترح لي هذا». */
+    private fun off(e: BrowseEntry) = Ignored.entry(e, marks.ignored)
+
+    /** «صفوفي»: a saved view as its tab shows it, a list of performers as the newest of each. */
+    fun mine(rows: List<MyRow>, views: List<SavedView>, addon: Map<String, List<WatchItem>>, sites: Map<String, List<SiteHit>>, favIds: List<String>): List<Shelf> {
+        val on = rows.filter { it.watch }
+        val births by lazy { lib.performers.associate { it.id to it.birth } }
+        val plain = MyRows.fill(on.filter { it.kind != RowKind.VIEW.id }, lib, views, marks.ignored, today).associateBy { it.row.id }
+        return on.mapNotNull { r ->
+            val v = if (r.kind == RowKind.VIEW.id) views.firstOrNull { it.name == r.ref } ?: return@mapNotNull null else null
+            val c = plain[r.id]
+            val cards = when {
+                v != null -> Browse.apply(entries(BrowseTab.of(v.tab), emptyList(), addon, sites, v.filter.performers, favIds).ifEmpty { works.filter(::released).map { work(it) } },
+                    v.filter, today, MyRows.PER_ROW, births).filterNot(::off)
+                c == null -> emptyList()
+                c.people.isNotEmpty() -> c.people.map { p -> works.filter { p.id in it.who && released(it) }.sortedWith(compareBy<Work> { it.seen }.thenByDescending { it.date }).take(2) }
+                    .let { l -> (0..1).flatMap { i -> l.mapNotNull { it.getOrNull(i) } } }.distinctBy { it.key }.take(MyRows.PER_ROW).map { work(it) }
+                else -> c.works.map { work(it) }
+            }
+            if (cards.isEmpty()) null else Shelf("my:" + r.id, c?.title ?: r.ref, "من صفوفك", cards)
+        }
     }
 
     private fun okItem(x: WatchItem) = x.performerIds.none { it in minors }
@@ -788,7 +837,7 @@ private class BrowseData(
                     }
                 }.distinctBy { it.key }.map { work(it).copy(why = why[it.key].orEmpty()) }
                 val fresh = feed.asSequence().filter { okItem(it) }.map { item(it).copy(why = "جديد في إضافاتك") }.filter { !it.seen }.take(80).toList()
-                Browse.merge(listOf(ranked(fromPlan), fresh.map { it.copy(match = it.match * 0.5) }))
+                Browse.merge(listOf(ranked(fromPlan), fresh.map { it.copy(match = it.match * 0.5) })).filterNot(::off)
             }
             BrowseTab.Continue -> ranked(continueList(history).map { item(it.item) }.filter { it.performerIds.none { p -> p in minors } })
             BrowseTab.Performers -> {
@@ -817,7 +866,8 @@ private class BrowseData(
                 saved().filter { !it.seen },
             ))
         }
-        return out
+        // the same work told by two sources: one card (the sites tab has its own rules for that)
+        return if (tab == BrowseTab.Sites) out else com.favlib.tv.watch.Fold.apply(out)
     }
 }
 
@@ -972,7 +1022,7 @@ internal fun BrowseCard(
     }
     var on by remember { mutableStateOf(false) }
     val peek by WatchLocalPrefs.peek.collectAsState()
-    val peeking = on && peek && e.siteHit?.let { com.favlib.tv.sites.Peek.has(it) } == true
+    val peeking = on && peek && com.favlib.tv.diag.Perf.peek && e.siteHit?.let { com.favlib.tv.sites.Peek.has(it) } == true
     MediaCard(
         httpsRef(e.poster), e.title, meta,
         onClick = { e.siteHit?.let { com.favlib.tv.sites.SitePlay.note(listOf(it)) }; onClick() },
@@ -1055,6 +1105,11 @@ private fun FilterPanel(
                     }
                     item { Section("المدة", f.dur != DurRange.ANY.id) { for (d in DurRange.values()) FavChip(d.title, f.dur == d.id, { onChange(f.copy(dur = d.id)) }, dense = true) } }
                     item { Section("التاريخ", f.date != DateRange.ANY.id) { for (d in DateRange.values()) FavChip(d.title, f.date == d.id, { onChange(f.copy(date = d.id)) }, dense = true) } }
+                    item {
+                        Section("عمرها وقت التصوير", f.age != AgeThen.ANY.id) {
+                            for (a in AgeThen.values()) FavChip(a.title, f.age == a.id, { onChange(f.copy(age = a.id)) }, dense = true)
+                        }
+                    }
                     item {
                         Section("خيارات", f.unseen || f.cached) {
                             FavChip("ما شفته بس", f.unseen, { onChange(f.copy(unseen = !f.unseen)) }, dense = true)
@@ -1411,7 +1466,7 @@ private object BrowseFetch {
 
 /** One quick filter toggle in the browser's second row. */
 @Composable
-private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, close: () -> Unit) {
+private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, health: () -> Unit, close: () -> Unit) {
     val mine by com.favlib.tv.sites.UserSites.sites.collectAsState()
     val check by com.favlib.tv.sites.UserSites.check.collectAsState()
     var adding by remember { mutableStateOf(false) }
@@ -1420,6 +1475,7 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, cl
     var full by remember { mutableStateOf(SourceChoice.full.value) }
     val stats by SourceChoice.stats.collectAsState()
     val totals by SourceChoice.works.collectAsState()
+    val logs by com.favlib.tv.sites.SiteHealth.logs.collectAsState()
     var changed by remember { mutableStateOf(false) }
     var draft by remember(enabled) { mutableStateOf(enabled) }
     val first = remember { FocusRequester() }
@@ -1435,6 +1491,7 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, cl
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 FavButton("أضف موقع", { adding = true }, icon = Icons.Filled.Add, dense = true)
+                FavButton("صحة المواقع", health, icon = Icons.Filled.MonitorHeart, dense = true)
                 val running = check?.running == true
                 FavButton(if (running) "وقّف الفحص" else "افحص المواقع",
                     { if (running) com.favlib.tv.sites.UserSites.stopCheck() else com.favlib.tv.sites.UserSites.checkAll() }, icon = Icons.Filled.Refresh, dense = true)
@@ -1463,7 +1520,7 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, cl
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FavChip("${index + 1} · " + site.name + hint, on, { draft = if (on) draft - site.id else draft + site.id },
                                 modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
-                                secondary = if (on) "شغّال" else "مقفّل", dense = true)
+                                secondary = if (!on) "مقفّل" else if (logs[site.id]?.let { it.paused > 0 } == true) "موقوف" else "شغّال", dense = true)
                             FavButton("هذا بس", { draft = setOf(site.id) }, dense = true)
                             FavButton("قدّم", { move(-1) }, dense = true)
                             FavButton("أخّر", { move(1) }, dense = true)

@@ -93,9 +93,11 @@ fun NewsScreen(nav: AppNav) {
     var mine by rememberSaveable { mutableStateOf(true) }
     var who by rememberSaveable { mutableStateOf<String?>(null) }
     // أخبار حقيقية فقط (مقابلات، جوائز، اعتزال/عودة، عقود…) — إعلانات الأعمال مكانها «الأعمال». نفس قواعد الجوال.
-    val stories by rememberDerived(snap, state.items, clips) { x ->
+    val off = com.favlib.tv.sites.SiteMarks.state.collectAsState().value.ignored
+    val stories by rememberDerived(snap, state.items, clips, off) { x ->
+        val his = x.snap.performers.filter { "p:" + it.id !in off }
         val since = System.currentTimeMillis() - 60L * 86_400_000
-        NewsRules.dedupe(NewsRules.stories(state.items, x.snap.performers) + NewsRules.socialStories(clips, x.snap.performers, since))
+        NewsRules.dedupe(NewsRules.stories(state.items, his) + NewsRules.socialStories(clips, his, since))
     }
     val all = stories ?: emptyList()
     val personal = remember(all) { all.filter { it.performers.isNotEmpty() } }

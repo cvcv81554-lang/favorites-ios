@@ -117,6 +117,7 @@ object DataModule {
                 library, watch, photos, pairing, BuildConfig.VERSION_NAME,
                 isForeground = { foreground },
                 dir = app.filesDir,
+                remote = com.favlib.tv.ui.RemoteHands::run,
             ),
         )
         nsd = NsdAdvertiser(app)
@@ -144,6 +145,7 @@ object DataModule {
         if (!ready) return
         step("flush library") { library.flush() }
         step("flush watch") { watch.flush() }
+        step("flush site marks") { com.favlib.tv.sites.SiteMarks.flush(); com.favlib.tv.sites.SiteHealth.flush() }
     }
 
     /** Re-publishes the address (QR + NSD TXT) when the network changes (DHCP renew, Wi-Fi ↔ Ethernet). */

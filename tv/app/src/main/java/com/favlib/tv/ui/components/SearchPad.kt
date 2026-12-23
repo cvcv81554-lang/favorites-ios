@@ -58,6 +58,13 @@ fun SearchPad(
     firstKey: FocusRequester? = null,
 ) {
     var arabic by rememberSaveable { mutableStateOf(false) }
+    // text written on the phone («ريموت الجوال») lands here whole
+    val typed by androidx.compose.runtime.rememberUpdatedState(onChange)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val pad: (String) -> Unit = { typed(it) }
+        com.favlib.tv.ui.RemoteHands.pad = pad
+        onDispose { if (com.favlib.tv.ui.RemoteHands.pad === pad) com.favlib.tv.ui.RemoteHands.pad = null }
+    }
     Column(modifier.width(300.dp).background(Fav.surface, RoundedCornerShape(14.dp)).padding(14.dp)) {
         Row(
             Modifier.fillMaxWidth().height(44.dp).background(Fav.surface2, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp),

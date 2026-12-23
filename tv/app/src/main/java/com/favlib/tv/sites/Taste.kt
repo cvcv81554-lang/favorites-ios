@@ -57,9 +57,13 @@ class Taste private constructor(private val words: Map<String, Double>, private 
             for (s in m.saved) learn(s.title, emptyList(), 1.0)
             for (t in m.hiddenTitles) learn(t, emptyList(), -0.8)
             for (w in lib.works) if (w.r > 0) learn(w.s, w.tg, (w.r - 3) / 2.5) else if (w.fav) learn(w.s, w.tg, 0.8)
+            // what the phone worked out from all his ratings and clips («ذوقك»): tags «#X», studios «استوديو X», the rest by its words
+            val told = HashMap<String, Double>()
+            for (t in lib.taste?.takeIf { it.sufficient }?.let { it.likes + it.dislikes }.orEmpty())
+                for (w in tokens(t.label.removePrefix("#").removePrefix("استوديو "), own)) told[w] = (told[w] ?: 0.0) + t.w.coerceIn(-100, 100) / 100.0 * 0.5
             // a word seen once says little: pulled towards nothing until it repeats
             fun shrink(v: Double, k: Int, by: Double) = v / (k + by)
-            val words = sum.mapValues { (w, v) -> shrink(v, n[w]!!, 3.0) * 1.2 }.filterValues { abs(it) >= 0.08 }
+            val words = (sum.keys + told.keys).associateWith { w -> (sum[w]?.let { shrink(it, n[w]!!, 3.0) * 1.2 } ?: 0.0) + (told[w] ?: 0.0).coerceIn(-0.6, 0.6) }.filterValues { abs(it) >= 0.08 }
             val people = lib.performers.associate { p ->
                 p.id to ((if (p.rating > 0) (p.rating - 3.0) * 0.25 else 0.0) + (if (p.fav) 0.25 else 0.0) + shrink(person[p.id] ?: 0.0, personN[p.id] ?: 0, 3.0) * 0.6)
             }.filterValues { abs(it) > 0.01 }

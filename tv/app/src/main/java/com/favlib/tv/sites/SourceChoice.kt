@@ -46,6 +46,14 @@ internal object SourceChoice {
         val k = "metrics." + id
         prefs?.edit()?.putInt(k+"ok",metric.starts)?.putInt(k+"fail",metric.failures)
             ?.putLong(k+"ms",metric.ms)?.putInt(k+"h",metric.height)?.apply()
+        SiteHealth.played(id, ok, ms, height)
+    }
+
+    /** For [com.favlib.tv.sync.TvBackup]: «full» or «all», then his order. */
+    internal fun export(): String = (listOf(if (full.value) "full" else "all") + priority.value).joinToString(",")
+    internal fun import(s: String) {
+        val l = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (l.isNotEmpty()) save(l.drop(1), l.first() == "full")
     }
 
     @Synchronized fun count(hits: List<SiteHit>) {

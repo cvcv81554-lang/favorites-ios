@@ -169,6 +169,7 @@ object DiagMonitor {
                 val last = lastTrim[level]
                 if (last != null && now - last < 60_000L) return@runCatching
                 lastTrim[level] = now
+                if (foreground && level in setOf(-1, android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)) Perf.pressure()
                 Diag.record(DiagEvent(System.currentTimeMillis(), "memory", title, memLine(withSystem = true), screen))
             }
         }
@@ -246,6 +247,7 @@ object DiagMonitor {
         if (high && (lastHigh == 0L || now - lastHigh > 90_000L)) {
             // native memory / address space (WebView, decoders, bitmaps, regex copies, thread stacks): Java heap is small here
             lastHigh = now; lastRelief = now
+            Perf.pressure()
             val before = memLine(withSystem = true)
             val map = addressMap()
             val threads = threadNames()
@@ -263,6 +265,7 @@ object DiagMonitor {
             }, 3_000L)
         } else if (rss > RELIEF_RSS_KB && (lastRelief == 0L || now - lastRelief > 60_000L)) {
             lastRelief = now
+            Perf.pressure()
             main.post {
                 runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }
             }

@@ -200,6 +200,9 @@ object DiagRules {
         "web" -> "مشغّل المواقع"
         "player" -> "المشغّل"
         "diag" -> "الأداء والأعطال"
+        "siteHealth" -> "صحة المواقع"
+        "lists", "list" -> "قوائمي"
+        "album" -> "ألبوم الصور"
         "" -> ""
         else -> base
     }

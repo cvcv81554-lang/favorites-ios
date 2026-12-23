@@ -50,8 +50,10 @@ data class WorkFilter(
     val length: WorkLength = WorkLength.ANY,
     val sort: WorkSort = WorkSort.SMART,
     val grouping: WorkGrouping = WorkGrouping.NONE,
+    /** «عمرها وقت التصوير». */
+    val age: com.favlib.tv.watch.AgeThen = com.favlib.tv.watch.AgeThen.ANY,
 ) {
-    val hasFacets: Boolean get() = studio.isNotEmpty() || performerId.isNotEmpty() || tag.isNotEmpty() || length != WorkLength.ANY
+    val hasFacets: Boolean get() = age != com.favlib.tv.watch.AgeThen.ANY || studio.isNotEmpty() || performerId.isNotEmpty() || tag.isNotEmpty() || length != WorkLength.ANY
 
     /** Date grouping only makes sense with a date order. */
     val canGroup: Boolean
@@ -138,6 +140,7 @@ class WorkBrowser(val works: List<Work>, val today: String, private val byId: Ma
             if (tg.isNotEmpty() && tg !in tagsF[i]) continue
             if (f.performerId.isNotEmpty() && f.performerId !in w.who) continue
             if (!f.length.fits(w.minutes)) continue
+            if (!f.age.fits(w.who, listOf(f.performerId).filter { it.isNotEmpty() }, w.d) { byId[it]?.birth }) continue
             if (words.isNotEmpty() && !words.all { hay[i].contains(it) }) continue
             out.add(w)
         }

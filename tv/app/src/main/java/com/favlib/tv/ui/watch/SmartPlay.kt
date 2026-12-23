@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +20,7 @@ import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.NotInterested
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -91,6 +95,7 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         auto(e)
     }
 
+    fun say(t: String) = toast(t)
     private fun toast(t: String) = Toast.makeText(ctx.applicationContext, t, Toast.LENGTH_SHORT).show()
 
     /** The add-on item for an entry: known, or searched for its library work (≤ 8 s). */
@@ -227,7 +232,7 @@ fun rememberSmartPlay(nav: AppNav): SmartPlay {
 
 /** The question («اسألني كل مرة») and the per-card menu (long-press / menu key). */
 @Composable
-fun SmartPlayDialogs(sp: SmartPlay, inQueue: (BrowseEntry) -> Boolean) {
+fun SmartPlayDialogs(sp: SmartPlay, /** The cards are suggestions: the menu can turn one away. */ suggested: Boolean = false, inQueue: (BrowseEntry) -> Boolean) {
     sp.ask?.let { e ->
         com.favlib.tv.ui.sites.SourceChoiceDialog(
             title = e.title,
@@ -237,11 +242,11 @@ fun SmartPlayDialogs(sp: SmartPlay, inQueue: (BrowseEntry) -> Boolean) {
             onDismiss = { sp.ask = null },
         )
     }
-    sp.menu?.let { e -> EntryMenu(e, sp, inQueue(e)) }
+    sp.menu?.let { e -> EntryMenu(e, sp, inQueue(e), suggested) }
 }
 
 @Composable
-private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
+private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested: Boolean) {
     val first = remember { FocusRequester() }
     fun close() { sp.menu = null }
     val options = remember(e.page, e.siteHit) {
@@ -257,7 +262,8 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
     }
     Dialog(onDismissRequest = { close() }) {
         Column(
-            Modifier.freshPress().width(520.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
+            Modifier.freshPress().width(520.dp).heightIn(max = 500.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(horizontal = 24.dp, vertical = 16.dp)
+                .verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -286,6 +292,11 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean) {
                     FavButton("مو $who", { close(); com.favlib.tv.sites.SiteMarks.notHer(h, pid) }, w, icon = Icons.Filled.PersonOff, dense = true)
                 }
             }
+            if (suggested) FavButton("لا تقترح لي هذا", {
+                close()
+                com.favlib.tv.sites.SiteMarks.ignore(com.favlib.tv.watch.Ignored.key(e), true, e.title)
+                sp.say("ما عاد يطلع لك في الاقتراحات. ترجّعه من الإعدادات")
+            }, w, icon = Icons.Filled.NotInterested, dense = true)
             if (e.page == null || e.link != null) FavButton("صفحة العمل", { close(); e.link?.let { sp.openWork(it) } ?: sp.openPage(e, null) }, w, icon = Icons.Filled.Info, dense = true)
         }
     }

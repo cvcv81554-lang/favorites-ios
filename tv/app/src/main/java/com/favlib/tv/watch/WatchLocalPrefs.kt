@@ -45,6 +45,13 @@ object WatchLocalPrefs {
         if (sp != null) return
         val p = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         sp = p
+        read(p)
+        // the old «الوضع الخفيف» switch becomes a fixed level
+        val old = ctx.applicationContext.getSharedPreferences("display_options", Context.MODE_PRIVATE)
+        if (old.getBoolean("light", false) && !p.contains("perf_fixed")) { setPerfFixed(2); old.edit().remove("light").apply() }
+    }
+
+    private fun read(p: SharedPreferences) {
         _trailerHero.value = p.getBoolean(K_TRAILER, true)
         _askSource.value = p.getBoolean(K_ASK, false)
         _noticeHidden.value = p.getBoolean(K_NOTICE, false)
@@ -53,6 +60,9 @@ object WatchLocalPrefs {
         _siteHd.value = p.getBoolean("site_hd", true)
         _tvHome.value = p.getBoolean("tv_home_row", false)
         _peek.value = p.getBoolean("card_peek", true)
+        _auto.value = p.getInt("perf_fixed", -1).coerceIn(-1, 3)
+        _saver.value = p.getInt("saver_minutes", 0).coerceIn(0, 60)
+        _saverNames.value = p.getBoolean("saver_names", false)
     }
 
     fun setAskSource(on: Boolean) {
@@ -85,6 +95,46 @@ object WatchLocalPrefs {
     val peek: StateFlow<Boolean> = _peek.asStateFlow()
     fun setTvHome(on: Boolean) { _tvHome.value = on; sp?.edit()?.putBoolean("tv_home_row", on)?.apply() }
     fun setPeek(on: Boolean) { _peek.value = on; sp?.edit()?.putBoolean("card_peek", on)?.apply() }
+
+    private val _auto = MutableStateFlow(-1)
+    private val _saver = MutableStateFlow(0)
+    private val _saverNames = MutableStateFlow(false)
+
+    /** «أداء التطبيق»: the level he fixed ([com.favlib.tv.diag.PerfLevel]), -1 = by itself. */
+    val perfFixed: StateFlow<Int> = _auto.asStateFlow()
+    /** «شاشة التوقف»: minutes without a button before his favourites' photos show, 0 = off. */
+    val saverMinutes: StateFlow<Int> = _saver.asStateFlow()
+    val saverNames: StateFlow<Boolean> = _saverNames.asStateFlow()
+    fun setPerfFixed(v: Int) { _auto.value = v; sp?.edit()?.putInt("perf_fixed", v)?.apply() }
+    fun setSaverMinutes(v: Int) { _saver.value = v; sp?.edit()?.putInt("saver_minutes", v)?.apply() }
+    fun setSaverNames(on: Boolean) { _saverNames.value = on; sp?.edit()?.putBoolean("saver_names", on)?.apply() }
+
+    /** For [com.favlib.tv.sync.TvBackup]: these settings and nothing else in the file. */
+    private val KEPT = setOf(K_TRAILER, K_ASK, K_VIEWS, "site_kind", "site_hd", "tv_home_row", "card_peek", "perf_fixed", "saver_minutes", "saver_names")
+    internal fun export(): String = encode(sp?.all.orEmpty().filterKeys { it in KEPT })
+    internal fun encode(m: Map<String, Any?>): String = kotlinx.serialization.json.JsonObject(m.toSortedMap().mapNotNull { (k, v) ->
+        when (v) {
+            is Boolean -> k to kotlinx.serialization.json.JsonPrimitive(v)
+            is Int -> k to kotlinx.serialization.json.JsonPrimitive(v)
+            is String -> k to kotlinx.serialization.json.JsonPrimitive(v)
+            else -> null
+        }
+    }.toMap()).toString()
+    internal fun decode(s: String): Map<String, Any> {
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(s) as? kotlinx.serialization.json.JsonObject ?: return emptyMap()
+        return o.mapNotNull { (k, v) ->
+            val p = v as? kotlinx.serialization.json.JsonPrimitive ?: return@mapNotNull null
+            val x: Any? = if (p.isString) p.content else when (p.content) { "true" -> true; "false" -> false; else -> p.content.toIntOrNull() }
+            if (k in KEPT && x != null) k to x else null
+        }.toMap()
+    }
+    internal fun import(s: String) {
+        val p = sp ?: return
+        val e = p.edit()
+        for ((k, v) in decode(s)) when (v) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v) }
+        e.apply()
+        runCatching { read(p) }
+    }
 
     /** Last browser tab (the screen opens where you left it). */
     var lastTab: String

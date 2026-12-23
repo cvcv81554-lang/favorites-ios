@@ -55,7 +55,7 @@ object SitePrep {
         }
     }
 
-    private fun free() = DiagMonitor.foreground && !Cloud.playback.value && !Blackout.on &&
+    private fun free() = DiagMonitor.foreground && com.favlib.tv.diag.Perf.prepare && !Cloud.playback.value && !Blackout.on &&
         SystemClock.elapsedRealtime() - Blackout.lastKey > QUIET && routeOk()
 
     internal fun routeOk() = !(AppVpn.auto && AppVpn.hasConfig.value) || AppVpn.state.value == AppVpn.State.On
@@ -67,7 +67,7 @@ object SitePrep {
         val lib = Graph.library.snapshot.value
         val s = SiteNews.state.value
         val today = LocalDate.now()
-        val favs = lib.performers.filter { (it.fav || it.rating >= 4.0) && it.name.isNotBlank() && !isMinorBirth(it.birth, today) }
+        val favs = lib.performers.filter { (it.fav || it.rating >= 4.0) && it.name.isNotBlank() && "p:" + it.id !in SiteMarks.state.value.ignored && !isMinorBirth(it.birth, today) }
         val next = favs.filter { now - (s.prep[it.id] ?: 0) > DAY }.minByOrNull { s.prep[it.id] ?: 0 }
         val want = wanted(lib.works, s, today.toString(), now).firstOrNull()
         // turn about: a work after every performer

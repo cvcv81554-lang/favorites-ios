@@ -64,8 +64,10 @@ fun FavImage(
     val revision = if (ref.startsWith("file:")) LocalPhotoEpoch.current else 0
     val model: Any? = remember(ref, revision) { if (ref.isEmpty()) null else Graph.photos.model(ref) }
     val density = LocalDensity.current
-    val wPx = with(density) { width.roundToPx() }.coerceAtLeast(1)
-    val hPx = with(density) { height.roundToPx() }.coerceAtLeast(1)
+    val scale = com.favlib.tv.diag.Perf.imageScale
+    val wPx = (with(density) { width.roundToPx() } * scale).toInt().coerceAtLeast(1)
+    val hPx = (with(density) { height.roundToPx() } * scale).toInt().coerceAtLeast(1)
+    val fade = if (com.favlib.tv.diag.Perf.fades) 150 else 0
     val context = LocalContext.current
     Box(modifier.background(Fav.surface2), contentAlignment = Alignment.Center) {
         if (placeholder.isNotEmpty()) {
@@ -73,7 +75,7 @@ fun FavImage(
         }
         if (model != null) {
             val request = remember(model, wPx, hPx) {
-                ImageRequest.Builder(context).data(model).size(wPx, hPx).crossfade(150).apply {
+                ImageRequest.Builder(context).data(model).size(wPx, hPx).crossfade(fade).apply {
                     if (ref.startsWith("https://cloud.invalid/")) {
                         diskCachePolicy(coil.request.CachePolicy.DISABLED)
                         memoryCachePolicy(coil.request.CachePolicy.DISABLED)
@@ -147,7 +149,7 @@ internal fun RotatingPortrait(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val revision = LocalPhotoEpoch.current
-    val paused = LocalPortraitPaused.current
+    val paused = LocalPortraitPaused.current || !com.favlib.tv.diag.Perf.portraits
     val density = LocalDensity.current
     val w = with(density) { width.roundToPx() }.coerceAtLeast(1)
     val h = with(density) { height.roundToPx() }.coerceAtLeast(1)

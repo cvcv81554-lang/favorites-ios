@@ -25,6 +25,9 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.NotInterested
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,6 +56,7 @@ import com.favlib.tv.BuildConfig
 import com.favlib.tv.data.Graph
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.diagnostics
+import com.favlib.tv.ui.siteHealth
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.Fmt
@@ -82,8 +86,10 @@ fun SettingsScreen(nav: AppNav) {
     if (cloud) com.favlib.tv.cloud.CloudDialog { cloud=false }
     val context = LocalContext.current
     val app = context.applicationContext
-    val displayPrefs = remember { app.getSharedPreferences("display_options", 0) }
-    var light by remember { mutableStateOf(displayPrefs.getBoolean("light", false)) }
+    var rowsOpen by remember { mutableStateOf(false) }
+    if (rowsOpen) RowsDialog { rowsOpen = false }
+    var ignoredOpen by remember { mutableStateOf(false) }
+    if (ignoredOpen) com.favlib.tv.ui.components.IgnoredDialog { ignoredOpen = false }
     val info by Graph.pairing.pairInfo.collectAsState()
     val paired by Graph.pairing.paired.collectAsState()
     val status by Graph.pairing.status.collectAsState()
@@ -191,13 +197,71 @@ fun SettingsScreen(nav: AppNav) {
                 FavButton("ربط التخزين السحابي", { cloud = true }, Modifier.focusKey(mem, "cloud"), icon = Icons.Filled.Cloud)
             }
         }
+        item(key = "sites") {
+            val on by com.favlib.tv.sites.Sites.enabled.collectAsState()
+            val chosen by com.favlib.tv.sites.Sites.chosen.collectAsState()
+            Section("المواقع") {
+                val stopped = (chosen - on).size
+                Text("${on.size} موقع ينسأل في البحث" + if (stopped > 0) " · $stopped أوقفها التطبيق لأنها ما تنفع" else "", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+                FavButton("صحة المواقع", { nav.siteHealth() }, Modifier.focusKey(mem, "siteHealth"), icon = Icons.Filled.MonitorHeart)
+            }
+        }
+        item(key = "rows") {
+            val rows by com.favlib.tv.watch.MyRows.rows.collectAsState()
+            val off = com.favlib.tv.sites.SiteMarks.state.collectAsState().value.ignored
+            Section("الرئيسية والاقتراحات") {
+                Text("ثبّت ممثلة أو استديو أو وسم أو قائمة أو عرض محفوظ كصف يطلع لك أول شي." + if (rows.isEmpty()) "" else " عندك ${rows.size}.",
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FavButton("صفوفي", { rowsOpen = true }, Modifier.focusKey(mem, "rows"), icon = Icons.Filled.PushPin)
+                    FavButton("ما تبغاه يُقترح (${off.size})", { ignoredOpen = true }, Modifier.focusKey(mem, "ignored"), icon = Icons.Filled.NotInterested)
+                }
+            }
+        }
+        item(key = "saver") {
+            val minutes by com.favlib.tv.watch.WatchLocalPrefs.saverMinutes.collectAsState()
+            val names by com.favlib.tv.watch.WatchLocalPrefs.saverNames.collectAsState()
+            var dream by remember { mutableStateOf(com.favlib.tv.ui.saver.Saver.dreamOn(app)) }
+            Section("شاشة التوقف", note = "صور مفضلاتك") {
+                Text("لو تركت التطبيق مفتوح بدون ما تلمس الريموت، تطلع صور مفضلاتك بهدوء. ما تطلع أبد والتطبيق مقفول برمز.",
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (m in listOf(0, 5, 10, 20)) com.favlib.tv.ui.components.FavChip(if (m == 0) "مطفية" else "بعد $m ${if (m > 10) "دقيقة" else "دقايق"}", minutes == m,
+                        { com.favlib.tv.watch.WatchLocalPrefs.setSaverMinutes(m) }, Modifier.focusKey(mem, "saver:$m"))
+                    com.favlib.tv.ui.components.FavChip("مع الأسماء", names, { com.favlib.tv.watch.WatchLocalPrefs.setSaverNames(!names) }, Modifier.focusKey(mem, "saver:names"))
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.favlib.tv.ui.components.FavChip("شاشة توقف للتلفزيون كله", dream, {
+                        dream = !dream
+                        runCatching { com.favlib.tv.ui.saver.Saver.setDream(app, dream) }
+                    }, Modifier.focusKey(mem, "saver:dream"))
+                    if (dream) FavButton("إعدادات التلفزيون", {
+                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DREAM_SETTINGS)) }.onFailure {
+                            android.widget.Toast.makeText(app, "افتح إعدادات التلفزيون ← شاشة التوقف واختر «صور هادئة»", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }, Modifier.focusKey(mem, "saver:open"), dense = true)
+                }
+                Text("تطلع حتى وأنت برا التطبيق، واللي في المجلس يشوفها. بعد ما تشغّلها اختر «صور هادئة» من شاشة التوقف في إعدادات التلفزيون.",
+                    style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+            }
+        }
         item(key = "performance") {
+            val fixed by com.favlib.tv.watch.WatchLocalPrefs.perfFixed.collectAsState()
+            val level = com.favlib.tv.diag.Perf.level
             Section("الأداء") {
-                FavButton(if (light) "الوضع الخفيف شغّال · طفه" else "شغّل الوضع الخفيف", {
-                    light = !light
-                    displayPrefs.edit().putBoolean("light", light).apply()
-                }, Modifier.focusKey(mem, "light"))
-                Text("يوقف صور الخلفية المتغيّرة في المشاهدة.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                Text("المستوى الحين: ${level.title}" + if (fixed < 0) " · يتغيّر من نفسه حسب سرعة التلفزيون" else " · مثبّت", style = MaterialTheme.typography.titleMedium, color = Fav.text)
+                Text(level.note, style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    fun fix(v: Int) { com.favlib.tv.watch.WatchLocalPrefs.setPerfFixed(v); com.favlib.tv.diag.Perf.apply() }
+                    com.favlib.tv.ui.components.FavChip("تلقائي", fixed < 0, { fix(-1) }, Modifier.focusKey(mem, "perf:auto"))
+                    for (l in com.favlib.tv.diag.PerfLevel.entries) com.favlib.tv.ui.components.FavChip(l.title, fixed == l.ordinal, { fix(l.ordinal) }, Modifier.focusKey(mem, "perf:${l.ordinal}"))
+                }
+                Spacer(Modifier.height(8.dp))
                 val runtime = Runtime.getRuntime()
                 Fact("ذاكرة التطبيق وقت فتح الصفحة", "${(runtime.totalMemory() - runtime.freeMemory()) / 1048576} ميجابايت")
                 Fact("حد ذاكرة جافا", "${runtime.maxMemory() / 1048576} ميجابايت")

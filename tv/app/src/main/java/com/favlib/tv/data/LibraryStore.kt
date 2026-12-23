@@ -25,6 +25,7 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
     /** The phone's last snapshot without our edits on top (null until one arrives in this process). Guarded by [lock]. */
     private var base: LibrarySnapshot? = null
 
+    private val covers = TvCovers(File(dir, "tv_covers.json"))
     private val libFile = JsonFile(File(dir, "library.json"), LibrarySnapshot.serializer())
     private val editsFile = JsonFile(File(dir, "edits.json"), ListSerializer(Edit.serializer()))
     private val libSaver = DebouncedSaver(scope, 1500, "library.json") { libFile.write(_snapshot.value) }
@@ -101,8 +102,20 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
         val people = s.performers.filterNot { com.favlib.tv.watch.isMinorBirth(it.birth, today) }
         val allowed = people.mapTo(HashSet()) { it.id }
         val works = s.works.filter { w -> w.who.isNotEmpty() && w.who.all { it in allowed } }
-        return if (people.size == s.performers.size && works.size == s.works.size) s
-            else s.copy(performers = people, works = works)
+        val lists = SmartLists.clean(s.smart, allowed, works.mapTo(HashSet()) { it.key })
+        val covered = covers.read().let { c -> if (c.isEmpty()) people else people.map { TvCovers.apply(it, c[it.id]) } }
+        return s.copy(performers = covered, works = works, smart = lists)
+    }
+
+    /** «غلاف على التلفزيون»: this photo leads her photos on this TV. Not an edit: the phone's order stays as it is. */
+    fun setCover(performerId: String, ref: String) {
+        covers.set(performerId, ref)
+        synchronized(lock) {
+            fun put(s: LibrarySnapshot) = s.copy(performers = s.performers.map { if (it.id == performerId) TvCovers.apply(it, ref) else it })
+            base = base?.let(::put)
+            _snapshot.value = put(_snapshot.value)
+        }
+        libSaver.schedule()
     }
 
     fun replaceSnapshot(s: LibrarySnapshot) {

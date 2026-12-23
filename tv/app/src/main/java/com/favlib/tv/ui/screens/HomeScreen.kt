@@ -62,6 +62,7 @@ import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.initials
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.libraryFilter
+import com.favlib.tv.ui.list
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
@@ -94,6 +95,8 @@ private class HomeData(
     val birthdays: List<Pair<Performer, String>>,
     val added: List<Performer>,
     val favs: List<Performer>,
+    /** «صفوفي», the empty ones left out. */
+    val mine: List<com.favlib.tv.watch.RowContent>,
 )
 
 /** Days until the next birthday (0 = today), or null without a full adult birth date. */
@@ -106,10 +109,12 @@ private fun birthdayIn(p: Performer, now: LocalDate): Long? {
     return ChronoUnit.DAYS.between(now, next)
 }
 
-private fun computeHome(x: LibIndex, available: Set<String>): HomeData {
+private fun computeHome(x: LibIndex, available: Set<String>, off: Set<String>, rows: List<com.favlib.tv.watch.MyRow>, views: List<com.favlib.tv.watch.SavedView>): HomeData {
     val s = x.snap
+    // «لا تقترح لي هذا»: out of everything suggested here, never out of the lists that are his
+    fun fine(w: Work) = !com.favlib.tv.watch.Ignored.work(w, off)
     val now = LocalDate.now()
-    val withCover = s.performers.filter { it.cover.isNotEmpty() }
+    val withCover = s.performers.filter { it.cover.isNotEmpty() && "p:" + it.id !in off }
     var pool = withCover.filter { it.fav }.sortedByDescending { it.rating }.take(15)
     if (pool.isEmpty()) pool = withCover.sortedByDescending { it.rating }.take(15)
     // Same star all day, a different one tomorrow.
@@ -120,7 +125,7 @@ private fun computeHome(x: LibIndex, available: Set<String>): HomeData {
 
     val favIds = s.performers.filter { it.fav }.mapTo(HashSet()) { it.id }
     val topIds = s.performers.filter { it.rating >= 4.0 }.mapTo(HashSet()) { it.id }
-    val unseenReleased = s.works.filter { !it.seen && x.released(it) }
+    val unseenReleased = s.works.filter { !it.seen && x.released(it) && fine(it) }
     // New from my performers: favourites first, then the newest.
     val freshAll = unseenReleased.filter { it.date.isNotEmpty() && it.date >= recent }
         .sortedWith(compareByDescending<Work> { w -> w.who.any { it in favIds } }.thenByDescending { it.date })
@@ -171,7 +176,7 @@ private fun computeHome(x: LibIndex, available: Set<String>): HomeData {
         pickWhy = chosen?.second ?: "",
         surprise = unseenReleased.filter { w -> w.who.any { it in favIds || it in topIds } }.ifEmpty { unseenReleased }.take(300),
         fresh = fresh,
-        upcoming = s.works.filter { x.upcoming(it) }.sortedBy { it.date.ifEmpty { "9999" } }.take(30),
+        upcoming = s.works.filter { x.upcoming(it) && fine(it) }.sortedBy { it.date.ifEmpty { "9999" } }.take(30),
         topUnseen = topUnseen,
         queued = queued,
         queuedCount = queuedAll.size,
@@ -179,6 +184,7 @@ private fun computeHome(x: LibIndex, available: Set<String>): HomeData {
         birthdays = birthdays,
         added = s.performers.filter { it.added > 0 }.sortedByDescending { it.added }.take(20),
         favs = s.performers.filter { it.fav }.sortedByDescending { it.rating }.take(30),
+        mine = com.favlib.tv.watch.MyRows.fill(rows.filter { it.home }, s, views, off, now).filter { !it.isEmpty },
     )
 }
 
@@ -191,11 +197,15 @@ private fun computeHome(x: LibIndex, available: Set<String>): HomeData {
 fun HomeScreen(nav: AppNav) {
     val snap by rememberSnapshot()
     val available = com.favlib.tv.cloud.Cloud.state.collectAsState().value.works.keys
-    val data by rememberDerived(snap,available) { computeHome(it,available) }
+    val off = com.favlib.tv.sites.SiteMarks.state.collectAsState().value.ignored
+    val rows by com.favlib.tv.watch.MyRows.rows.collectAsState()
+    val views by com.favlib.tv.watch.WatchLocalPrefs.views.collectAsState()
+    val data by rememberDerived(snap, available, off, rows, views) { computeHome(it, available, off, rows, views) }
     val mem = rememberFocusMemory()
     val heroFocus = remember { FocusRequester() }
     val d = data
     InitialFocus(mem, heroFocus, ready = d != null)
+    val menu = com.favlib.tv.ui.components.rememberSuggestMenu()
     val workSize = Dims.workW to Dims.workW * 0.5625f
     val perfSize = Dims.perfW to Dims.perfW * 1.5f
 
@@ -209,21 +219,31 @@ fun HomeScreen(nav: AppNav) {
         if (d == null) {
             item(key = "skeleton") { SkeletonShelf(Dims.workW, Dims.workW * 0.5625f) }
         } else {
+            for (r in d.mine) item(key = "my:" + r.row.id) {
+                if (r.people.isNotEmpty()) Shelf(r.title, r.people, { it.id }, subtitle = "من صفوفك", onAll = { nav.list(r.row.ref) }, allSize = perfSize) { p ->
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "my:${r.row.id}:${p.id}"))
+                } else Shelf(
+                    r.title, r.works, { it.key }, subtitle = "من صفوفك", allSize = workSize,
+                    onAll = when (r.row.kind) { "performer" -> ({ nav.performer(r.row.ref) }); "smart" -> ({ nav.list(r.row.ref) }); else -> null },
+                ) { w ->
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "my:${r.row.id}:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                }
+            }
             if (d.fresh.isNotEmpty()) item(key = "fresh") {
                 Shelf("جديد من ممثلاتك", d.fresh, { it.key }, subtitle = "آخر شهرين وما شفتها · المفضلات أول",
                     onAll = { nav.worksTab(WorksTab.NEW) }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "fresh:${w.key}"), today = d.today)
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "fresh:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
             if (d.upcoming.isNotEmpty()) item(key = "upcoming") {
                 Shelf("القادمة", d.upcoming, { it.key }, onAll = { nav.worksTab(WorksTab.UPCOMING) }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "upc:${w.key}"), today = d.today)
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "upc:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
             if (d.topUnseen.isNotEmpty()) item(key = "top") {
                 Shelf("الأعلى تقييمًا وما شفتها", d.topUnseen, { it.key }, subtitle = "لممثلات قيّمتهن 4 وفوق",
                     onAll = { nav.discover() }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "top:${w.key}"), today = d.today)
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "top:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
         }

@@ -374,7 +374,8 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                 true
             }
             AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                if (down) togglePause()
+                // «play» and «pause» mean what they say; only the one button turns it around
+                if (down && ne.keyCode != (if (controller.userPaused) AndroidKeyEvent.KEYCODE_MEDIA_PAUSE else AndroidKeyEvent.KEYCODE_MEDIA_PLAY)) togglePause()
                 true
             }
             else -> false
@@ -586,7 +587,7 @@ private fun ClipPage(c: Clip, aspect: Float) {
  */
 @Composable
 internal fun BlurredBackdrop(ref: String, dim: Float = 0.62f) {
-    if (ref.isEmpty()) return
+    if (ref.isEmpty() || !com.favlib.tv.diag.Perf.backdrops) return
     val revision = LocalPhotoEpoch.current
     val model: Any? = remember(ref, revision) { runCatching { Graph.photos.model(ref) }.getOrNull() }
     val ctx = LocalContext.current

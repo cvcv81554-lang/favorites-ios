@@ -130,7 +130,7 @@ fun FavCard(
             pressedContainerColor = Fav.surface2,
             pressedContentColor = Fav.text,
         ),
-        scale = CardDefaults.scale(focusedScale = scale),
+        scale = CardDefaults.scale(focusedScale = if (com.favlib.tv.diag.Perf.lift) scale else 1f),
         border = CardDefaults.border(
             border = if (selected) Border(BorderStroke(2.dp, Fav.text.copy(alpha = 0.7f)), shape = CardShape) else Border.None,
             focusedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = CardShape),
@@ -274,9 +274,10 @@ fun PerformerCard(
     rotate: Boolean = false,
     /** Fills its grid cell; [width] is then only the decode size. */
     fill: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val h = width * 1.5f
-    FavCard(onClick, if (fill) modifier.fillMaxWidth() else modifier.width(width)) {
+    FavCard(onClick, if (fill) modifier.fillMaxWidth() else modifier.width(width), onLongClick) {
         Box {
             val cloud = com.favlib.tv.cloud.Cloud.state.collectAsState()
             // derived: a cloud scan publishes often, a card recomposes only when its own photos change
@@ -316,6 +317,7 @@ fun WorkCard(
     /** Performer names (gold line); null = no line. */
     cast: String? = null,
     busy: String? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val upcoming = w.upc || (today.isNotEmpty() && w.date > today)
     val cloud = inCloud(w.key)
@@ -334,7 +336,7 @@ fun WorkCard(
     val full = rated && (w.seen || status.isNotEmpty())   // two badges already
     MediaCard(
         w.p, w.t, listOf(if (full) length else "", w.s, Fmt.shortDate(w)), onClick, modifier, width = width,
-        extra = cast, seen = w.seen, busy = busy,
+        extra = cast, seen = w.seen, busy = busy, onLongClick = onLongClick,
     ) {
         StatusBadge(w.seen, status, if (upcoming) Icons.Filled.Event else if (w.q) Icons.Filled.Bookmark else Icons.Filled.Cloud)
         if (rated) Badge("★ " + Fmt.one(w.r.toDouble()), Modifier.align(Alignment.BottomStart).padding(8.dp), fg = Fav.gold)

@@ -33,6 +33,8 @@ class SyncHandler(
     private val isForeground: () -> Boolean = { true },
     /** App-private dir for the clips rev; null = keep it in memory only. */
     dir: File? = null,
+    /** v3 `/v1/remote`: does the command, "" = done, else the reason (ui/RemoteHands.kt). */
+    private val remote: (RemoteCommand) -> String = { "background" },
 ) {
     class Reply(val status: Int, val body: ByteArray = ByteArray(0))
 
@@ -50,6 +52,8 @@ class SyncHandler(
         if (path !in PATHS) return Reply(404)
         // The long-poll must not hold the lock: other requests (the state round it triggers) run meanwhile.
         if (path == PATH_WAIT) return process(path, tvHeader, body) { waitIn(it) }
+        // a button must not wait behind a library that is being read
+        if (path == PATH_REMOTE) return process(path, tvHeader, body) { remoteIn(it) }
         return synchronized(lock) { process(path, tvHeader, body) { handleLocked(path, it) } }
     }
 
@@ -177,6 +181,13 @@ class SyncHandler(
         val phoneMarks = req.clipMarks
         val marks: Map<String, ClipMark>? =
             if (phoneMarks == null) null else clipsOrNull()?.mergeMarks(phoneMarks)?.let { ClipMarks.newerThan(it, phoneMarks) }
+        val site = quiet("siteData") {
+            com.favlib.tv.sites.SiteMarks.exchange(
+                req.siteData?.let { DataJson.json.decodeFromJsonElement(com.favlib.tv.sites.SiteData.serializer(), it) }, req.siteDataEmpty, change)
+        }
+        val backup = quiet("tvBackup") {
+            TvBackup.round(req.tvBackupHave, req.tvBackupRestore?.let { DataJson.json.decodeFromJsonElement(TvBackupData.serializer(), it) })
+        }
         val resp = StateResponse(
             history = merged.history,
             queue = merged.queue,
@@ -187,11 +198,28 @@ class SyncHandler(
             prefsUpdated = merged.prefsUpdated,
             addons = merged.addons,
             addonsUpdated = merged.addonsUpdated,
-            nowPlaying = RemoteBus.nowPlaying.value,
+            nowPlaying = RemoteBus.nowPlaying.value?.copy(blackout = com.favlib.tv.player.Blackout.on),
             change = change,
+            siteData = site?.siteData,
+            siteDataEmpty = site?.empty,
+            tvBackup = backup?.first,
+            tvBackupWant = backup?.second?.takeIf { it },
+            alerts = quiet("alerts") { Alerts.current(library.snapshot.value) }?.ifEmpty { null },
         )
         pairing.onStateDone()
         return encode(StateResponse.serializer(), resp)
+    }
+
+    /** The v3 parts are extras: one that fails is left out, the round goes on. */
+    private fun <T> quiet(name: String, block: () -> T): T? = try { block() } catch (e: Exception) {
+        FavLog.w("sync $name: ${e.javaClass.simpleName}")
+        null
+    }
+
+    private fun remoteIn(plain: ByteArray): String {
+        val req = decode(RemoteCommand.serializer(), plain)
+        val reason = RemoteRules.refuse(req, isForeground(), RemoteBus.locked.value) ?: remote(req)
+        return encode(PlayResponse.serializer(), PlayResponse(ok = reason.isEmpty(), reason = reason))
     }
 
     // ---- v2 ----
@@ -199,6 +227,7 @@ class SyncHandler(
     /** Long-poll: returns when RemoteBus.changed moves past `since`, or after 25 s. Runs outside [lock]. */
     private fun waitIn(plain: ByteArray): String {
         val req = decode(WaitRequest.serializer(), plain)
+        com.favlib.tv.sites.SiteMarks.confirmed(req.since)
         val change = if (waits.tryEnter()) {
             try {
                 LiveWait.await(RemoteBus.changed, req.since, LiveWait.MAX_WAIT_MS)
@@ -288,7 +317,8 @@ class SyncHandler(
         const val PATH_WAIT = "/v1/wait"
         const val PATH_CLIPS = "/v1/clips"
         const val PATH_PLAY = "/v1/play"
-        val PATHS = setOf("/v1/hello", "/v1/library", "/v1/photos", "/v1/state", PATH_WAIT, PATH_CLIPS, PATH_PLAY)
+        const val PATH_REMOTE = "/v1/remote"
+        val PATHS = setOf("/v1/hello", "/v1/library", "/v1/photos", "/v1/state", PATH_WAIT, PATH_CLIPS, PATH_PLAY, PATH_REMOTE)
         private const val MAX_CLIPS = 400
     }
 }

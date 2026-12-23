@@ -183,6 +183,13 @@ class FavNav(private val nc: NavHostController) : AppNav {
     override fun vpn() = nc.navigate("vpn")
     /** «الأداء والأعطال» (from Settings). */
     fun diagnostics() = nc.navigate("diag")
+    /** «صحة المواقع». */
+    fun siteHealth() = nc.navigate("siteHealth") { launchSingleTop = true }
+    /** «قوائمي», and one list. */
+    fun lists() = nc.navigate("lists") { launchSingleTop = true }
+    fun list(id: String) = nc.navigate("list/${enc(id)}")
+    /** A performer's photos full screen. */
+    fun album(id: String, at: Int) = nc.navigate("album/${enc(id)}/$at")
     override fun web(url: String, title: String) {
         val sites = com.favlib.tv.sites.Sites
         val def = sites.byHost(android.net.Uri.parse(url).host.orEmpty())
@@ -222,6 +229,10 @@ fun AppNav.libraryFilter(filter: Int) { if (this is FavNav) libraryFilter(filter
 fun AppNav.openClips(start: String? = null) { if (this is FavNav) openClips(start) }
 /** Opens «الأداء والأعطال». */
 fun AppNav.diagnostics() { if (this is FavNav) diagnostics() }
+fun AppNav.siteHealth() { if (this is FavNav) siteHealth() }
+fun AppNav.lists() { if (this is FavNav) lists() }
+fun AppNav.list(id: String) { if (this is FavNav) list(id) }
+fun AppNav.album(id: String, at: Int) { if (this is FavNav) album(id, at) }
 
 /**
  * A play request waiting for the shell: from the phone (RemoteBus.play) or a «Play Next» deep link
@@ -276,7 +287,7 @@ fun FavTvApp() {
                     if ((owner as? android.app.Activity)?.isFinishing == true) Session.unlocked = false
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_START -> {
-                    if (pin.isSet() && Session.mustLock(Session.leftAt, SystemClock.elapsedRealtime())) { Session.unlocked = false; unlocked = false }
+                    if (pin.isSet() && Session.mustLock(Session.leftAt, SystemClock.elapsedRealtime())) { Session.unlocked = false; unlocked = false; RemoteBus.locked.value = true }
                     Session.leftAt = 0L
                 }
                 else -> {}
@@ -287,7 +298,8 @@ fun FavTvApp() {
     }
 
     // While the PIN lock is up /v1/play answers "locked" (the phone asks to unlock first).
-    LaunchedEffect(unlocked) { RemoteBus.locked.value = !unlocked }
+    SideEffect { RemoteBus.locked.value = !unlocked }
+    LaunchedEffect(com.favlib.tv.player.Blackout.on) { RemoteBus.touch() }   // the phone's remote shows it
     // «شغّل على التلفزيون» from the phone: kept until the shell runs it (dropped after PendingPlay.MAX_AGE_MS).
     LaunchedEffect(Unit) { RemoteBus.play.collect { PendingPlay.fromPhone(it) } }
     // In-app VPN: reconnect on start when the user turned it on.
@@ -302,6 +314,7 @@ fun FavTvApp() {
                 Gate()
             }
         }
+        if (unlocked) com.favlib.tv.ui.saver.SaverHost()
         com.favlib.tv.player.BlackoutCover()
     }
 }
@@ -346,7 +359,14 @@ private fun MainShell() {
     val showRail = base in Routes.top
     SideEffect { com.favlib.tv.cloud.Cloud.playback.value = base in setOf(Routes.PLAYER,Routes.CLIPS,"web") }
     // «الأداء والأعطال»: every event keeps the screen it happened on.
-    SideEffect { com.favlib.tv.diag.Diag.screen = com.favlib.tv.diag.DiagRules.screenName(base) }
+    SideEffect { com.favlib.tv.diag.Diag.screen = com.favlib.tv.diag.DiagRules.screenName(base); RemoteHands.route = base }
+    // «ريموت الجوال»: go to a section
+    LaunchedEffect(nav) {
+        RemoteBus.open.collect { r ->
+            nav.popPlayer()
+            when (r) { "watch" -> nav.watchHome(); "library" -> nav.library(); "search" -> nav.watchSearch(""); else -> nav.home() }
+        }
+    }
     val railFocus = remember { FocusRequester() }
     var railHasFocus by remember { mutableStateOf(false) }
     var remoteMsg by remember { mutableStateOf("") }
@@ -409,6 +429,15 @@ private fun MainShell() {
                 WatchSearchScreen(e.arguments?.getString("q").orEmpty().trim(), nav)
             }
             composable("vpn") { com.favlib.tv.ui.vpn.VpnScreen(nav) }
+            composable("siteHealth") { com.favlib.tv.ui.sites.SiteHealthScreen(nav) }
+            composable("lists") { com.favlib.tv.ui.screens.ListsScreen(nav) }
+            composable("list/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                com.favlib.tv.ui.screens.ListScreen(e.arguments?.getString("id").orEmpty(), nav)
+            }
+            composable(
+                "album/{id}/{at}",
+                arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("at") { type = NavType.IntType }),
+            ) { e -> com.favlib.tv.ui.screens.AlbumScreen(e.arguments?.getString("id").orEmpty(), e.arguments?.getInt("at") ?: 0, nav) }
             composable("diag") { com.favlib.tv.ui.screens.DiagnosticsScreen(nav) }
             composable("sites/{q}", arguments = listOf(navArgument("q") { type = NavType.StringType })) { e ->
                 val raw = e.arguments?.getString("q").orEmpty()

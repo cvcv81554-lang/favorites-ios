@@ -91,14 +91,28 @@ object SiteNews {
         if (add.isNotEmpty()) save(_state.value.let { s -> s.copy(found = (s.found + add.mapValues { it.value.keep(listOf(pid)) }).entries.sortedByDescending { it.value.at }.take(400).associate { it.key to it.value }) })
     }
 
+    /** For [com.favlib.tv.sync.TvBackup]: what was found, not the hashes of everything met (a first look fills those again). */
+    internal fun export(): String = json.encodeToString(State.serializer(), _state.value.let { State(items = it.items, found = it.found, tried = it.tried) })
+    internal fun import(s: String) {
+        val b = json.decodeFromString(State.serializer(), s)
+        val now = _state.value
+        write(now.copy(items = (now.items + b.items).distinctBy { it.hit.page }.take(60), found = b.found + now.found, tried = b.tried + now.tried))
+    }
+
     private suspend fun save(s: State) = withContext(Dispatchers.IO) {
+        val before = _state.value
+        write(s)
+        // the phone hears of it at once (`alerts`)
+        if (s.found.keys != before.found.keys || s.items.any { it.fresh && it !in before.items }) com.favlib.tv.data.RemoteBus.touch()
+    }
+
+    private fun write(s: State) {
         _state.value = s
-        val f = file ?: return@withContext
+        val f = file ?: return
         runCatching {
             val tmp = File(f.path + ".tmp")
             tmp.writeText(json.encodeToString(State.serializer(), s))
             if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
         }
-        Unit
     }
 }

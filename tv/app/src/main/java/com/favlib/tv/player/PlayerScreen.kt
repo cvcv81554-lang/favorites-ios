@@ -105,7 +105,8 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     val session = remember(request) { PlayerSession(ctx.applicationContext, scope, request) }
     LaunchedEffect(session) {
         com.favlib.tv.data.RemoteBus.controls.collect { command ->
-            session.remotePlayback(command.workKey, command.kind == "resumeCurrent")
+            if (command.kind == "seekCurrent") session.seekTo((command.startAt * 1000).toLong())
+            else session.remotePlayback(command.workKey, command.kind == "resumeCurrent")
         }
     }
     DisposableEffect(session) {

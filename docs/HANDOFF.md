@@ -173,3 +173,12 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - `sites/SitePrep.kt`: full search of each favourite once a day and his library works without a link («لقيت لك»), when nobody has pressed a button for 90 s, plus `PrepJob` (JobScheduler, unmetered, every 6 h). Never beside a video; never without the app VPN when it is set to auto. Results are shown for 5 days while being refreshed.
 - `sites/Story.kt`: seek pictures (KVS timelines, Pornhub sheets, WebVTT) and card looks (site clip, else stills). ◀ ▶ now move a mark and jump after 0.6 s.
 - TV home «Play Next» is OFF by default (Settings → «الخصوصية والمعاينة»). 15 more ready sites, tried live.
+
+## 2026-12-23 — Claude (worker C): TV app for work/next — TV only
+- **Health of sites**: `sites/SiteHealth.kt` (`HealthRules` pure) keeps small counters per site; `Sites.chosen` = what he turned on, `Sites.enabled` = what is asked (chosen without stopped). Stopped: 25 searches in a row without a result over 48 h while others answer, or 6 videos in a row over 24 h; retried weekly. Page `ui/sites/SiteHealthScreen.kt`.
+- **Sync v3** (tv/SYNC.md «v3»): `sites/SiteData.kt` + `SiteMarks` with stamps (new file `site_data.json`, the old `site_marks.json` is read once and stays), `sync/TvBackup.kt`, `sync/Alerts.kt`, `sync/RemoteRules.kt` + `ui/RemoteHands.kt`, `data/SmartLists.kt`.
+- **His rows** `watch/MyRows.kt` + `RowsDialog`; **lists** `ListsScreen`; **«لا تقترح لي هذا»** `Ignored` + `rememberSuggestMenu`; **age then** `AgeThen` (watch filter + Works); **album** `AlbumScreen` (cover for the TV only: `TvCovers`); **screensaver** `ui/saver/Saver.kt` (off by default; the system one is a disabled component until he turns it on).
+- **Performance** `diag/Perf.kt`: four levels from frame times (FrameMetrics) and memory pressure; replaces the old «الوضع الخفيف» switch (which no routed screen read any more; on = level «خفيف» fixed).
+- **Repeats**: covers compared by a small hash (`PicHash`) only where titles leave it open; `watch/Fold.kt` joins library and add-on cards of one work. **Taste** also reads the phone's `taste`; plays from the phone arrive through `siteData.played`.
+- Touched outside my files: one line in `player/PlayerScreen.kt` and one in `ui/sites/SiteVideoPlayer.kt` (remote seek).
+- Not tested on the TCL or against a real phone: remote keys, the system screensaver, thresholds of the performance levels and of stopping sites.

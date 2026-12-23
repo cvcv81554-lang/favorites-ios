@@ -148,7 +148,8 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     }
 
     // trailer behind the hero: after ~1.5 s without keys, while the top of the page is on screen
-    val trailerOn by WatchLocalPrefs.trailerHero.collectAsState()
+    val trailerWanted by WatchLocalPrefs.trailerHero.collectAsState()
+    val trailerOn = trailerWanted && com.favlib.tv.diag.Perf.backdrops
     val trailer = work?.tr?.takeIf { it.startsWith("https://") } ?: ""
     val listState = rememberLazyListState()
     val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex <= 2 } }

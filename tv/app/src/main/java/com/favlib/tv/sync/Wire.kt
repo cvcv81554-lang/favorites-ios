@@ -10,6 +10,7 @@ import com.favlib.tv.data.WatchPrefs
 import com.favlib.tv.data.WatchProgress
 import com.favlib.tv.data.WatchQueue
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 // Request/response bodies of tv/SYNC.md (plaintext JSON before gzip + seal).
 // /v1/library's request body is com.favlib.tv.data.LibrarySnapshot itself.
@@ -27,7 +28,11 @@ data class HelloResponse(
     val pendingEdits: Int = 0,
     /** v2: rev of the phone clips we hold ("" = none). Its presence tells the phone this TV speaks v2. */
     val clipsRev: String = "",
-)
+    /** v3: what else this TV understands. */
+    val feat: List<String> = FEATURES,
+) {
+    companion object { val FEATURES = listOf("remote", "siteData", "alerts", "tvBackup", "smart") }
+}
 
 @Serializable
 data class LibraryResponse(val ok: Boolean = true, val missingPhotos: List<String> = emptyList())
@@ -59,7 +64,23 @@ data class StateRequest(
     /** Discover keys (phone Keychain). null = not sent (keep), "" = removed on the phone. Never logged. */
     val stashdbKey: String? = null,
     val tpdbKey: String? = null,
+    // v3 (read one by one: a mistake in one never fails the round)
+    val siteData: JsonElement? = null,
+    /** The phone holds no site data (new install): it wants all of ours. */
+    val siteDataEmpty: Boolean = false,
+    /** ms of the phone's copy of the TV's settings, 0 = none, null = a phone that keeps none. */
+    val tvBackupHave: Long? = null,
+    val tvBackupRestore: JsonElement? = null,
 )
+
+/** The TV's own settings as the phone keeps them ([com.favlib.tv.sync.TvBackup]). */
+@Serializable
+data class TvBackupData(val updated: Long = 0, val data: Map<String, String> = emptyMap())
+
+/** Something new the TV found; the phone turns it into a notification once per [id]. */
+@Serializable
+data class Alert(val id: String, val kind: String, val pid: String? = null, val workKey: String? = null, val page: String = "",
+                 val title: String = "", val thumb: String = "", val at: Long = 0)
 
 @Serializable
 data class StateResponse(
@@ -77,7 +98,18 @@ data class StateResponse(
     val nowPlaying: NowPlaying? = null,
     /** RemoteBus.changed after this round (the phone's next /v1/wait `since`). */
     val change: Long = 0,
+    // v3 (null = left out)
+    val siteData: com.favlib.tv.sites.SiteData? = null,
+    /** Our store was empty before this round: the phone sends everything next time. */
+    val siteDataEmpty: Boolean? = null,
+    val tvBackup: TvBackupData? = null,
+    val tvBackupWant: Boolean? = null,
+    val alerts: List<Alert>? = null,
 )
+
+/** `/v1/remote`: a button, text for the focused field, a seek, the black screen, a section. */
+@Serializable
+data class RemoteCommand(val cmd: String = "", val key: String = "", val text: String = "", val to: Double = -1.0, val on: Boolean = false, val route: String = "")
 
 // ---- v2 ----
 

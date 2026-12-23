@@ -228,6 +228,11 @@ object SiteFeed {
                 }
             }
             SiteFacts.save()
+            // results the titles leave open: their covers are compared (each read once)
+            if (wide && com.favlib.tv.diag.Perf.prepare) {
+                val open = synchronized(acc) { acc.values.toList() }.let { HitRules.doubtful(it) }
+                if (com.favlib.tv.sites.PicHash.fill(open) && onUpdate != null) onUpdate(assemble())
+            }
         }
         if (allCached) {
             if (onUpdate != null) onUpdate(assemble())

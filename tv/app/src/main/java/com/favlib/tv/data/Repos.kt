@@ -82,6 +82,8 @@ object RemoteBus {
     val play = kotlinx.coroutines.flow.MutableSharedFlow<RemotePlay>(extraBufferCapacity = 4)
     val nowPlaying = kotlinx.coroutines.flow.MutableStateFlow<NowPlaying?>(null)
     val locked = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** `/v1/remote` «open»: a route for the shell ("watch" | "library" | "search" | "home"). */
+    val open = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
     fun touch() { changed.update { it + 1 } }
 }
 

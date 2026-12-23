@@ -84,6 +84,13 @@ object UserSites {
         Sites.setExtra(_sites.value.mapNotNull { it.def() })
     }
 
+    /** For [com.favlib.tv.sync.TvBackup]. */
+    internal fun export(): String = json.encodeToString(ListSerializer(UserSite.serializer()), _sites.value)
+    internal fun import(s: String) {
+        val l = json.decodeFromString(ListSerializer(UserSite.serializer()), s).filter { it.host.isNotBlank() && !SiteFinder.refused(it.host, it.name) }
+        store((_sites.value + l).distinctBy { it.host }.take(200))
+    }
+
     @Synchronized private fun put(s: UserSite) = store(_sites.value.filterNot { it.host == s.host } + s)
     @Synchronized private fun store(l: List<UserSite>) {
         _sites.value = l
@@ -226,6 +233,19 @@ object UserSites {
     /** Never beside a video: the TV has one decoder and 2 GB. */
     private suspend fun idle() { while (Cloud.playback.value || !com.favlib.tv.diag.DiagMonitor.foreground) delay(1_500) }
 
+    /** [SiteHealth]'s look at one site: what it gives for a performer of his (the relevant ones). Errors are thrown. */
+    internal suspend fun probe(d: SiteDef): List<SiteHit> {
+        var error: Exception? = null
+        for (n in names().let { it.take(2) + it.last() }) {
+            try {
+                val hits = Sites.searchForTest(d, n).filter { SiteFinder.relevant(it.title + " " + it.page.replace('/', ' ') + " " + it.names.joinToString(" "), Match.words(n)) }
+                if (hits.size >= 2) return hits
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e }
+        }
+        error?.let { throw it }
+        return emptyList()
+    }
+
     private suspend fun answers(d: SiteDef, names: List<String>): Boolean {
         for (n in names.take(2) + names.last()) {
             val hits = quiet { withTimeoutOrNull(22_000) { Sites.searchForTest(d, n) } } ?: return false
@@ -244,7 +264,7 @@ object UserSites {
     /** Every answer of a site. After 6 failures in a row over 2 hours, while other sites answer, an added site is stopped. */
     @Synchronized internal fun noted(id: String, failed: Boolean) {
         if (!id.startsWith("u.")) return
-        if (!failed) { fails.remove(id); return }
+        if (!failed || SiteHealth.log(id).keep) { fails.remove(id); return }
         val now = System.currentTimeMillis()
         if (Sites.health.value.none { (k, r) -> k != id && !r.failed && now - r.at < 10 * 60_000 }) return   // the network itself is down
         val (n, since) = fails[id] ?: (0 to now)
@@ -257,6 +277,7 @@ object UserSites {
     /** Opening the watch section: stopped sites get another try once a day. */
     fun tick() {
         val now = System.currentTimeMillis()
+        SiteHealth.tick()
         for (s in _sites.value) if (s.paused && now - s.at > 24 * 3600_000L && s.host !in busy.value) test(s.host)
         catchUp()
     }

@@ -297,10 +297,9 @@ object Sites {
     @Synchronized internal fun setExtra(extra: List<SiteDef>) {
         all = builtin + extra
         linkRx.clear()
-        val now = _enabled.value.intersect(ids)
-        if (now != _enabled.value) _enabled.value = now   // the saved choice stays: a stopped site comes back as it was
+        refresh()   // the saved choice stays: a stopped site comes back as it was
     }
-    internal fun dropExtra(id: String) { if (id in _enabled.value) select(_enabled.value - id) }
+    internal fun dropExtra(id: String) { if (id in _chosen.value) select(_chosen.value - id) }
     internal fun selection(saved: Set<String>?, off: Set<String>): Set<String> =
         saved?.intersect(ids) ?: (builtinIds - optional - off)
 
@@ -342,8 +341,16 @@ object Sites {
     }
 
     // ── enabled sites, player choice, health (local prefs) ───────────────────────
+    private val _chosen = MutableStateFlow(builtinIds - optional)
+    /** The sites he turned on, the ones the app stopped included ([SiteHealth]). */
+    val chosen: StateFlow<Set<String>> = _chosen
     private val _enabled = MutableStateFlow(builtinIds - optional)
+    /** The sites that are asked: [chosen] without the stopped ones. */
     val enabled: StateFlow<Set<String>> = _enabled
+    @Synchronized internal fun refresh() {
+        val now = (_chosen.value intersect ids) - SiteHealth.paused
+        if (now != _enabled.value) _enabled.value = now
+    }
     private var prefs: android.content.SharedPreferences? = null
 
     /** Last answer per site (in memory): the home rows skip a site that just failed. */
@@ -361,22 +368,38 @@ object Sites {
         SiteFacts.init(ctx.applicationContext.filesDir)
         SiteMarks.init(ctx.applicationContext.filesDir)
         SiteNews.init(ctx.applicationContext.filesDir)
+        PicHash.init(ctx)
         AliasGuard.init(p)
         prefs = p
+        SiteHealth.init(p)
         UserSites.init(p)
         SourceChoice.init(p)
-        _enabled.value = selection(p.getStringSet("selected", null), p.getStringSet("off", null).orEmpty())
+        _chosen.value = selection(p.getStringSet("selected", null), p.getStringSet("off", null).orEmpty())
+        refresh()
     }
 
     @Synchronized fun setEnabled(id: String, on: Boolean) {
-        val now = if (on) _enabled.value + id else _enabled.value - id
-        select(now)
+        if (on) SiteHealth.revive(id)
+        select(if (on) _chosen.value + id else _chosen.value - id)
     }
 
     @Synchronized fun select(requested: Set<String>) {
         val chosen = requested.intersect(ids)
+        for (id in chosen - _chosen.value) SiteHealth.revive(id)   // turned on again by hand
         prefs?.edit()?.putStringSet("selected", chosen)?.putStringSet("off", ids - chosen)?.apply()
-        _enabled.value = chosen
+        _chosen.value = chosen
+        refresh()
+    }
+
+    @kotlinx.serialization.Serializable
+    private data class Choice(val on: List<String> = emptyList(), val keep: List<String> = emptyList(), val native: Boolean = true)
+    private val choiceJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    /** For [com.favlib.tv.sync.TvBackup]. */
+    internal fun export(): String = choiceJson.encodeToString(Choice.serializer(), Choice(_chosen.value.sorted(), SiteHealth.kept(), preferNative))
+    internal fun import(s: String) {
+        val c = choiceJson.decodeFromString(Choice.serializer(), s)
+        select(c.on.toSet()); preferNative = c.native
+        for (id in c.keep) if (byId(id) != null) SiteHealth.setKeep(id, true)
     }
 
     /** Last source the user picked in the play choice ("rd" or "sites"), so it gets first focus next time. */
@@ -395,7 +418,11 @@ object Sites {
         prefs?.edit()?.putFloat("pos:" + page.hashCode(), sec.toFloat())?.apply()
     }
 
-    private fun note(id: String, r: SiteResult) { _health.value = _health.value + (id to r); UserSites.noted(id, r.failed) }
+    private fun note(id: String, r: SiteResult, whole: Int) {
+        _health.value = _health.value + (id to r)
+        SiteHealth.searched(id, r, whole)
+        UserSites.noted(id, r.failed)
+    }
 
     /** Sites being tested: searched even while they are off. */
     private val probing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -618,7 +645,7 @@ object Sites {
         if (def.id !in enabled.value) return@withPermit emptyList<SiteHit>() to null
         val hits = found.filterNot { Match.isExcluded(it.title) }.distinctBy { it.page }
         val state = failure ?: if (hits.isEmpty()) SiteState.EMPTY else SiteState.OK
-        note(def.id, SiteResult(state, hits.size, why = why))
+        note(def.id, SiteResult(state, hits.size, why = why), hits.count { HitRules.full(it.durSec, 0) && !HitRules.mix(it.title) })
         if (failure != null) logSearch(def, state, why)
         else if (hits.isEmpty() && def.id in unreadable) logSearch(def, SiteState.EMPTY, "")
         hits to state

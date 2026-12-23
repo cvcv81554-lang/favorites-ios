@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Collections
@@ -54,6 +55,7 @@ import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.components.Fmt
+import com.favlib.tv.ui.lists
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
 import kotlinx.coroutines.launch
@@ -137,6 +139,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     val list by rememberDerived(snap, filter, sort, query) { filterPerformers(it, filter, sort, query) }
+    val lists = remember(snap) { com.favlib.tv.data.SmartLists.of(snap).size }
     val mem = rememberFocusMemory()
     val chipFocus = remember { FocusRequester() }
     val searchChipFocus = remember { FocusRequester() }
@@ -203,6 +206,8 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                     modifier = if (filter == id) Modifier.focusRequester(chipFocus) else Modifier,
                 )
             }
+            FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                secondary = lists.takeIf { it > 0 }?.toString())
         }
         Row(Modifier.fillMaxSize().padding(top = 14.dp)) {
             if (searching) {

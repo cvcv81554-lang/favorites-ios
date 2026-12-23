@@ -127,8 +127,10 @@ fun WorkScreen(key: String, nav: AppNav) {
     val cast = remember(snap, key) { w.who.mapNotNull { Graph.library.performer(it) } }
     val today = remember { Fmt.today() }
     val upcoming = w.upc || (w.date.isNotEmpty() && w.date > today)
-    val extras by rememberDerived(snap, key) { x ->
-        val all = x.snap.works
+    val off = com.favlib.tv.sites.SiteMarks.state.collectAsState().value.ignored
+    val menu = com.favlib.tv.ui.components.rememberSuggestMenu()
+    val extras by rememberDerived(snap, key, off) { x ->
+        val all = x.snap.works.filter { !com.favlib.tv.watch.Ignored.work(it, off) }
         val sim = similarWorks(w, all, x.today)
         WorkExtras(
             similar = sim,
@@ -138,7 +140,8 @@ fun WorkScreen(key: String, nav: AppNav) {
         )
     }
     // the trailer, muted and looping behind the header: after ~1.5 s while the top of the page is on screen
-    val trailerOn by WatchLocalPrefs.trailerHero.collectAsState()
+    val trailerWanted by WatchLocalPrefs.trailerHero.collectAsState()
+    val trailerOn = trailerWanted && com.favlib.tv.diag.Perf.backdrops
     val trailer = w.tr.takeIf { it.startsWith("https://") } ?: ""
     val listState = rememberLazyListState()
     val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
@@ -309,12 +312,12 @@ fun WorkScreen(key: String, nav: AppNav) {
             val ex = extras
             if (ex != null && ex.similar.isNotEmpty()) item(key = "similar") {
                 Shelf("أعمال قريبة منه", ex.similar, { it.key }) { o ->
-                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "sim:${o.key}"), today = today, cast = ex.browser.cast(o))
+                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "sim:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o) { nav.work(o.key) } })
                 }
             }
             if (ex != null && ex.studio.isNotEmpty()) item(key = "studio") {
                 Shelf("المزيد من ${w.s}", ex.studio, { it.key }) { o ->
-                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "st:${o.key}"), today = today, cast = ex.browser.cast(o))
+                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "st:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o) { nav.work(o.key) } })
                 }
             }
             item(key = "space") { Spacer(Modifier.fillMaxWidth().size(1.dp)) }

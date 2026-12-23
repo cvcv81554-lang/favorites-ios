@@ -261,3 +261,58 @@ extra photos for a suggestion and knows whether a source is set up.
   A candidate the phone no longer has is acknowledged and ignored. Older phones ignore the kind (edit stays pending).
 - Age on the TV: every suggestion must pass `isMinorBirth` (unknown/unreadable birth = hidden). «من 18 إلى 21» needs a
   full `yyyy-mm-dd` birth, the phone's `young` flag and an age of 18–21 today (`DiscoverLogic`). Japanese names/JP hidden.
+
+
+## v3 — site marks, the TV's settings, lists, alerts, remote (Dec 2026)
+
+All fields are optional; an older peer ignores them. The TV says what it understands in `/v1/hello`:
+`"feat": ["remote","siteData","alerts","tvBackup","smart"]`. A mistake inside one v3 field never fails the round: that part is skipped.
+
+### `siteData` in `/v1/state`, request and response
+```json
+{ "saved":  { "<page>": {"on": true, "ts": 0, "site":"eporner","title":"…","thumb":"…","dur":1800,"q":1080,"who":["pid"]} },
+  "seen":   { "<page>": {"on": true, "ts": 0} },
+  "hidden": { "<page>": {"on": true, "ts": 0, "title":"…"} },
+  "notHer": { "<pid>|<page>": {"on": true, "ts": 0, "title":"…"} },
+  "ignored":{ "w:<workKey>" | "p:<performerId>" | "s:<suggestionId>": {"on": true, "ts": 0} },
+  "played": [ {"page":"…","title":"…","site":"…","watched":600,"dur":1800,"who":["pid"],"at":0} ] }
+```
+- `ts` / `at` in ms, integers. Merge per key: larger `ts` wins, a tie keeps `on: true`. Nothing is deleted, only turned `"on": false` with a newer
+  `ts` (always later than the entry it replaces, even when the clock is behind). `title` is left out when unknown.
+- `played`: one per `page` and **UTC day** of `at` (`at / 86400000`); the larger `watched` wins, then the later `at`.
+- Caps (newest by `ts` / `at`, turned-off entries included; equal stamps: smaller key first): saved 500, seen 6000, hidden 2000, notHer 2000,
+  ignored 2000, played 1000.
+- What the TV sends: everything until one of its replies is confirmed (per process), then only entries changed on the TV since, plus the TV's
+  copy of any entry the phone sent an older version of. A reply is confirmed when the phone's next `/v1/wait` carries its `change`.
+- `"siteDataEmpty": true` in the response: the TV held nothing before this round → the phone sends everything next time. The same field in the
+  request asks the TV for everything. A phone that never sent `siteData` / `siteDataEmpty` gets no `siteData`.
+- Entries from before v3 have no time: they carry `ts` 1, 2, 3… (their order), so any stamped entry wins over them.
+- `ignored` («لا تقترح لي هذا»): out of every suggestion, «لك», discover, alert and personal news row; never out of the library, search or his own
+  lists. `p:` also drops works in which **every** performer is ignored. The TV also writes `w:<item key>` for an add-on card without a library work and
+  `w:site:<page>` for a site card; the phone keeps keys it doesn't know.
+
+### `tvBackup` — the TV's own settings kept on the phone
+- Request `tvBackupHave`: ms of the phone's copy, 0 = none (missing = a phone that keeps none: the TV sends nothing).
+- Response `tvBackup`: `{"updated": ms, "data": {"<name>": "<text>"}}` only when newer than `tvBackupHave`. Names: `userSites`, `siteOrder`, `siteEnabled`,
+  `watchLocal`, `siteNews`, `rows` (texts are the TV's own; the phone doesn't read them). Changes in `siteNews` alone count at most every 12 h.
+- A TV that never had a library (new install) answers `"tvBackupWant": true` and sends no copy while `tvBackupHave` > 0; the phone puts its copy, same
+  shape, in the next request as `tvBackupRestore`. The TV applies it once and only in that state; otherwise it is ignored.
+- Never in it: keys, add-on addresses, the VPN, the PIN, cookies.
+
+### `smart` in `/v1/library` (phone → TV)
+`"smart": [ {"id","name","kind":"works"|"performers","ids":[…],"count":120} ]` — at most 40 lists of 400 ids, in the phone's order. The TV drops ids it doesn't
+have and anyone who is not a confirmed adult. Without it the TV shows the hand-made lists from `lists` + `performers[].lists`.
+
+### `alerts` in the `/v1/state` response (TV → phone)
+`[ {"id","kind":"siteNew"|"found","pid","workKey","page","title","thumb","at"} ]`, newest 60, in every reply while there are any. `id` is `siteNew:<page>` or
+`found:<workKey>`; `workKey` only with `found`. Seen, hidden and ignored ones are left out. A new one bumps `change`.
+
+### `POST /v1/remote` (phone → TV)
+`{"cmd":"key","key":"up|down|left|right|ok|okLong|back|home|menu|playPause|next|rewind|forward"}` · `{"cmd":"text","text":"…"}` (≤ 200 characters, no control
+characters) · `{"cmd":"seek","to":sec}` · `{"cmd":"blackout","on":true|false}` · `{"cmd":"open","route":"watch|library|search|home"}`.
+Reply `{"ok":true,"reason":""}` or `{"ok":false,"reason":"locked"|"background"|"bad"}`. `locked` is checked before anything else.
+- Handled beside the other endpoints: a key never waits for a library or a state round. `ok` means the button is queued, not that something moved.
+- Keys go into the window of the app with the focus, dialogs included; `home` opens the app's first page. More than 8 waiting keys are dropped.
+- `text`: replaces what is on the app's on-screen keyboard while one is shown, else is typed at the cursor of the focused text field; no field = `bad`.
+- `seek`: `bad` when no video is open.
+- `nowPlaying` gains `"blackout": bool` and `"canSeek": bool`. Site videos are not in `nowPlaying` (yet), though `seek` works on them.

@@ -54,6 +54,9 @@ class App : Application(), ImageLoaderFactory {
         DataModule.init(this)
         com.favlib.tv.cloud.Cloud.init(this)
         com.favlib.tv.sites.Sites.init(this)
+        com.favlib.tv.watch.WatchLocalPrefs.attach(this)
+        com.favlib.tv.watch.MyRows.attach(this)
+        com.favlib.tv.sync.TvBackup.init(this)
         com.favlib.tv.vpn.AppVpn.init(this)
         com.favlib.tv.sites.SitePrep.start(this)
         // «Play Next» row on the Android TV home (safe to call more than once; no-op on TVs without the provider).

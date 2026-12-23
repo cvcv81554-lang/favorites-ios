@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Event
@@ -89,7 +90,7 @@ import kotlinx.coroutines.launch
 private const val PAGE = 60
 
 /** One option of a pick dialog. */
-private class Choice(val id: String, val label: String)
+internal class Choice(val id: String, val label: String)
 
 /**
  * «الأعمال»: shelves (new, unseen, new from my favourites, upcoming with countdown, queue, top, seen…), filters by
@@ -107,6 +108,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     var sortIx by rememberSaveable { mutableIntStateOf(prefs.getInt("works_order", 0).coerceIn(0, WorkSort.entries.size - 1)) }
     var groupIx by rememberSaveable { mutableIntStateOf(prefs.getInt("works_group", 0).coerceIn(0, WorkGrouping.entries.size - 1)) }
     var lengthIx by rememberSaveable { mutableIntStateOf(0) }
+    var ageIx by rememberSaveable { mutableIntStateOf(0) }
     var studio by rememberSaveable { mutableStateOf("") }
     var studioLabel by rememberSaveable { mutableStateOf("") }
     var performerId by rememberSaveable { mutableStateOf("") }
@@ -120,6 +122,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     val f = WorkFilter(
         shelf = shelf, query = query, studio = studio, performerId = performerId, tag = tag,
         length = WorkLength.entries[lengthIx], sort = WorkSort.entries[sortIx], grouping = WorkGrouping.entries[groupIx],
+        age = com.favlib.tv.watch.AgeThen.entries[ageIx],
     )
     val browser by rememberDerived(snap) { x -> WorkBrowser.of(x) }
     val b = browser
@@ -136,7 +139,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     InitialFocus(mem, tabFocus, ready = r != null)
 
     fun toTop() { scope.launch { grid.scrollToItem(0) } }
-    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; query = "" }
+    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; query = "" }
 
     BackHandler(enabled = searching) {
         searching = false
@@ -183,6 +186,10 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
             FavChip(
                 WorkLength.entries[lengthIx].let { if (it == WorkLength.ANY) "المدة" else it.title }, lengthIx != 0,
                 onClick = { lengthIx = (lengthIx + 1) % WorkLength.entries.size; toTop() }, icon = Icons.Filled.Schedule, dense = true,
+            )
+            FavChip(
+                com.favlib.tv.watch.AgeThen.entries[ageIx].let { if (ageIx == 0) "عمرها وقتها" else "عمرها ${it.title}" }, ageIx != 0,
+                onClick = { picking = "age" }, icon = Icons.Filled.Cake, dense = true,
             )
             FavChip(WorkSort.entries[sortIx].title, sortIx != 0, onClick = { picking = "sort" }, icon = Icons.AutoMirrored.Filled.Sort, dense = true)
             if (f.canGroup) {
@@ -244,6 +251,11 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
 
     when (val k = picking) {
         null -> Unit
+        "age" -> ChoiceDialog(
+            "عمرها وقت التصوير", com.favlib.tv.watch.AgeThen.entries.drop(1).map { Choice(it.ordinal.toString(), it.title) }, ageIx.toString(), allLabel = "أي عمر",
+            onPick = { c -> ageIx = c?.id?.toIntOrNull() ?: 0; picking = null; toTop() },
+            onDismiss = { picking = null },
+        )
         "sort" -> ChoiceDialog(
             "الترتيب", WorkSort.entries.map { Choice(it.ordinal.toString(), it.title) }, sortIx.toString(), allLabel = null,
             onPick = { c ->
@@ -276,7 +288,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
 
 /** A remote-friendly list dialog: OK picks, Back closes; the current choice has the focus. */
 @Composable
-private fun ChoiceDialog(
+internal fun ChoiceDialog(
     title: String,
     options: List<Choice>,
     selected: String,

@@ -177,6 +177,42 @@ object HitRules {
         }
     }
 
+    /**
+     * The covers' word on two results their titles leave open: the same picture and the same length are the same video, whatever
+     * each site called it. Another number in the title (part 1 / part 2) or another cast is still another video.
+     */
+    internal fun samePicture(a: Key, b: Key, pics: (String) -> Long?): Boolean {
+        if (!plausible(a, b)) return false
+        val x = pics(a.h.thumb) ?: return false
+        val y = pics(b.h.thumb) ?: return false
+        val far = PicHash.distance(x, y)
+        val d = abs(a.h.durSec - b.h.durSec)
+        return (far <= 6 && d <= maxOf(2, maxOf(a.h.durSec, b.h.durSec) / 100)) || (far <= 3 && a.words.any { it in b.words })
+    }
+
+    private fun plausible(a: Key, b: Key): Boolean {
+        val x = a.h; val y = b.h
+        if (!a.picture || !b.picture || x.durSec < 60 || y.durSec < 60 || a.numbers != b.numbers) return false
+        if (x.work != null && y.work != null && x.work != y.work) return false
+        if (x.names.isNotEmpty() && y.names.isNotEmpty() && x.names.none { n -> y.names.any { it.equals(n, true) } }) return false
+        return abs(x.durSec - y.durSec) <= maxOf(x.durSec, y.durSec) / 16
+    }
+
+    /** Covers worth reading: of results close in length that the titles neither join nor tell apart. At most [max], the closest lengths first. */
+    fun doubtful(hits: List<SiteHit>, max: Int = 60): List<String> {
+        val noise = noise(hits)
+        val thumbs = hits.groupingBy { it.thumb }.eachCount()
+        val keys = hits.filter { it.durSec >= 300 && it.thumb.startsWith("https://") }.map { Key(it, noise, (thumbs[it.thumb] ?: 0) < 4) }.sortedBy { it.h.durSec }
+        val pairs = ArrayList<Pair<Int, Pair<String, String>>>()
+        for (i in keys.indices) for (j in i + 1 until minOf(keys.size, i + 12)) {
+            val a = keys[i]; val b = keys[j]
+            val d = b.h.durSec - a.h.durSec
+            if (d > maxOf(3, b.h.durSec / 100)) break
+            if (a.h.site.id != b.h.site.id && plausible(a, b) && !sameVideo(a, b)) pairs += d to (a.h.thumb to b.h.thumb)
+        }
+        return pairs.sortedBy { it.first }.flatMap { listOf(it.second.first, it.second.second) }.distinct().take(max)
+    }
+
     /** Words many titles of the list have (her name, studios, the usual words): they say nothing about which video it is. */
     internal fun noise(hits: List<SiteHit>): Set<String> {
         if (hits.size < 6) return emptySet()
@@ -186,7 +222,7 @@ object HitRules {
     }
 
     /** The list as groups of the same video, in the order the first of each came. */
-    fun groups(hits: List<SiteHit>): List<List<SiteHit>> {
+    fun groups(hits: List<SiteHit>, pics: (String) -> Long? = PicHash::get): List<List<SiteHit>> {
         val noise = noise(hits)
         val thumbs = hits.groupingBy { it.thumb }.eachCount()
         val groups = ArrayList<MutableList<Key>>()
@@ -196,7 +232,7 @@ object HitRules {
             if (!pages.add(h.page)) continue
             val k = Key(h, noise, h.thumb.isNotEmpty() && (thumbs[h.thumb] ?: 0) < 4)   // a stand-in picture says nothing
             val near = if (h.durSec < 60) null else byLength.subMap(h.durSec * 88 / 100, true, h.durSec * 114 / 100 + 3, true)
-                .values.asSequence().flatten().firstOrNull { g -> sameVideo(g.first(), k) }
+                .values.asSequence().flatten().firstOrNull { g -> sameVideo(g.first(), k) || samePicture(g.first(), k, pics) }
             if (near != null) near.add(k) else {
                 val g = arrayListOf(k)
                 groups.add(g)

@@ -64,5 +64,18 @@
             android:name=".sites.PrepJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- «شاشة التوقف»: off until he turns it on in Settings, then listed with the TV's own screensavers -->
+        <service
+            android:name=".ui.saver.PhotoDream"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/saver_name"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

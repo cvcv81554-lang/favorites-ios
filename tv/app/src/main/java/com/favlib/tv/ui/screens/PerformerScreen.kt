@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PersonOff
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Straighten
@@ -49,6 +50,7 @@ import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.Work
 import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.album
 import com.favlib.tv.ui.components.CardShape
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
@@ -174,7 +176,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                         Text(p.notes, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.height(18.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // The label flips on OK, so the change is visible right away.
                         FavButton(
                             if (p.fav) "في المفضلة" else "أضف للمفضلة",
@@ -189,6 +191,8 @@ fun PerformerScreen(id: String, nav: AppNav) {
                             Modifier.focusRequester(rateFocus).focusKey(mem, "rate"),
                             icon = Icons.Filled.Star, primary = true,
                         )
+                        if (p.photos.isNotEmpty()) FavButton("ألبومها", { nav.album(p.id, photoIndex) }, Modifier.focusKey(mem, "album"), icon = Icons.Filled.PhotoLibrary)
+                        com.favlib.tv.ui.components.PinButton(com.favlib.tv.watch.MyRow(com.favlib.tv.watch.RowKind.PERFORMER.id, p.id, p.name), Modifier.focusKey(mem, "pin"))
                     }
                 }
                 // The end side: her latest release, and the storage link under it.
@@ -213,13 +217,13 @@ fun PerformerScreen(id: String, nav: AppNav) {
         }
         if (p.photos.size > 1) item(key = "photos") {
             Column(Modifier.bringIntoViewOnFocus().padding(top = 18.dp)) {
-                SectionHeader("الصور", subtitle = "اختار صورة تطلع فوق")
+                SectionHeader("الصور", subtitle = "اختار صورة تطلع فوق · اضغط مطوّل تفتح كبيرة")
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     itemsIndexed(p.photos, key = { i, ref -> "$i:$ref" }) { i, ref ->
-                        PhotoThumb(ref, i == photoIndex, Modifier.focusKey(mem, "photo:$i")) { photoIndex = i }
+                        PhotoThumb(ref, i == photoIndex, Modifier.focusKey(mem, "photo:$i"), { nav.album(p.id, i) }) { photoIndex = i }
                     }
                 }
             }
@@ -270,8 +274,8 @@ private fun Figure(value: String, label: String) {
 }
 
 @Composable
-private fun PhotoThumb(ref: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    FavCard(onClick, modifier.size(80.dp, 120.dp), selected = selected) {
+private fun PhotoThumb(ref: String, selected: Boolean, modifier: Modifier, onLong: () -> Unit, onClick: () -> Unit) {
+    FavCard(onClick, modifier.size(80.dp, 120.dp), onLongClick = onLong, selected = selected) {
         FavImage(ref, 80.dp, 120.dp, Modifier.size(80.dp, 120.dp))
     }
 }

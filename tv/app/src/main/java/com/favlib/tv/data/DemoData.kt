@@ -25,7 +25,7 @@ object DemoData {
                 name = "${first[i % first.size]} ${last[(i / first.size + i) % last.size]}",
                 rating = listOf(5.0, 4.5, 4.0, 3.5, 3.0, 0.0)[i % 6],
                 fav = i % 3 == 0,
-                photos = listOf("https://picsum.photos/seed/favtv$i/600/900"),
+                photos = List(if (i < 6) 4 else 1) { n -> "https://picsum.photos/seed/favtv$i${if (n == 0) "" else "-$n"}/600/900" },
                 birth = "${1996 + i % 7}-0${1 + i % 9}-1${i % 9}",
                 country = countries[i % countries.size],
                 tags = listOf("Natural", "Petite", "Brunette", "Blonde").take(1 + i % 3),
@@ -55,7 +55,12 @@ object DemoData {
                 tr = if (i % 8 == 0) samples[(i / 8) % samples.size] else "",
             )
         }
-        return LibrarySnapshot(rev = 1, generatedAt = nowMs, performers = performers, works = works, studios = studios.take(2))
+        return LibrarySnapshot(rev = 1, generatedAt = nowMs, performers = performers, works = works, studios = studios.take(2),
+            smart = listOf(
+                SmartList("demo-s1", "قصيرة وعالية", "works", works.filterIndexed { i, _ -> i % 9 == 2 }.map { it.key }, 27),
+                SmartList("demo-s2", "شقراوات", "performers", performers.filter { "Blonde" in it.tags || it.rating >= 4.5 }.map { it.id }, 16),
+                SmartList("demo-s3", "سهرة الخميس", "works", works.take(40).map { it.key }, 40),
+            ))
     }
 
     /** A few neutral «accounts» clips (as the phone would send) for the clips screen in CI. */

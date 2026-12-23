@@ -25,6 +25,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.favlib.tv.diag.DiagMonitor.onActivityCreated(this)
+        com.favlib.tv.diag.Perf.attach(this)
+        com.favlib.tv.ui.RemoteHands.attach(this)
         // CI screenshots only: fill an empty TV with a neutral demo library and open a given screen.
         if (intent?.getBooleanExtra("demo", false) == true) {
             val lib = Graph.library
@@ -61,7 +63,7 @@ class MainActivity : ComponentActivity() {
         PendingPlay.req.value = RemotePlay(kind = "item", item = item, startAt = -1.0)
     }
 
-    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = com.favlib.tv.player.Blackout.key(e) || super.dispatchKeyEvent(e)
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = com.favlib.tv.ui.saver.Saver.key(e) || com.favlib.tv.player.Blackout.key(e) || super.dispatchKeyEvent(e)
 
     override fun onStart() { super.onStart(); com.favlib.tv.diag.DiagMonitor.foreground = true; DataModule.onForeground(this) }
     override fun onStop() { com.favlib.tv.player.Blackout.hide(resume = false); com.favlib.tv.diag.DiagMonitor.foreground = false; DataModule.onBackground(this); super.onStop() }

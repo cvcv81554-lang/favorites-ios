@@ -109,6 +109,15 @@ data class TasteSummary(
     val errors: List<String> = emptyList(),
 )
 
+/**
+ * One of his lists as the phone evaluated it (tv/SYNC.md v3 `smart`): smart, saved or hand-made. [ids]: work keys or
+ * performer ids in his order, at most 400 ([count] is the real size).
+ */
+@Serializable
+data class SmartList(val id: String = "", val name: String = "", val kind: String = "works", val ids: List<String> = emptyList(), val count: Int = 0) {
+    val people: Boolean get() = kind == "performers"
+}
+
 @Serializable
 data class LibrarySnapshot(
     val rev: Long = 0,
@@ -119,6 +128,8 @@ data class LibrarySnapshot(
     val lists: List<NamedList> = emptyList(),
     val suggestions: List<Suggestion> = emptyList(),
     val taste: TasteSummary? = null,
+    /** v3: his lists (empty from an older phone). */
+    val smart: List<SmartList> = emptyList(),
 )
 
 @Serializable
@@ -251,7 +262,7 @@ data class ClipMark(
 /** "Play this on the TV" command from the phone (POST /v1/play). */
 @Serializable
 data class RemotePlay(
-    val kind: String,               // "item" (watch item) | "work" (library work) | "clip"
+    val kind: String,               // "item" (watch item) | "work" (library work) | "clip"; inside the TV also "seekCurrent" (to startAt)
     val item: WatchItem? = null,
     val workKey: String? = null,
     val clip: Clip? = null,
@@ -266,4 +277,8 @@ data class NowPlaying(
     val len: Double = 0.0,
     val playing: Boolean = false,
     val updated: Long = 0,          // ms
+    /** v3: the screen is blacked out («تعتيم»); filled in when the reply is written. */
+    val blackout: Boolean = false,
+    /** v3: `/v1/remote` seek works on it. */
+    val canSeek: Boolean = true,
 )

@@ -52,6 +52,38 @@ enum class DateRange(val id: String, val title: String) {
     companion object { fun of(id: String?) = values().firstOrNull { it.id == id } ?: ANY }
 }
 
+/**
+ * «عمرها وقت التصوير»: her age on the work's date, from 18 up only. Needs a full birth date and a full work date; anything
+ * else is unknown and never in the filter's results.
+ */
+enum class AgeThen(val id: String, val title: String, val min: Int, val max: Int) {
+    ANY("any", "أي عمر", 18, Int.MAX_VALUE),
+    A18("18", "18–20", 18, 20), A21("21", "21–24", 21, 24), A25("25", "25–29", 25, 29), A30("30", "30–39", 30, 39), A40("40", "40 وفوق", 40, 99);
+    companion object {
+        fun of(id: String?) = values().firstOrNull { it.id == id } ?: ANY
+        private val FULL = Regex("""\d{4}-\d{2}-\d{2}""")
+
+        /** Whole years on [date], null when either date is partial, unreadable or in the wrong order. */
+        fun at(birth: String, date: String): Int? {
+            if (!FULL.matches(birth.trim()) || !FULL.matches(date.trim())) return null
+            val b = runCatching { LocalDate.parse(birth.trim()) }.getOrNull() ?: return null
+            val d = runCatching { LocalDate.parse(date.trim()) }.getOrNull() ?: return null
+            return if (d.isBefore(b)) null else java.time.Period.between(b, d).years
+        }
+    }
+
+    /**
+     * One of [who] (or of [only], when he chose performers) was of this age on [date], and nobody in the work is known to
+     * have been under 18 then. [ANY] lets everything through: the age gate itself is elsewhere.
+     */
+    fun fits(who: List<String>, only: Collection<String>, date: String, birth: (String) -> String?): Boolean {
+        if (this == ANY) return true
+        val ages = who.associateWith { id -> birth(id)?.let { at(it, date) } }
+        if (ages.values.any { it != null && it < 18 }) return false
+        return ages.any { (id, a) -> a != null && a >= maxOf(18, min) && a <= max && (only.isEmpty() || id in only) }
+    }
+}
+
 enum class BrowseSort(val id: String, val title: String) {
     NEWEST("newest", "الأحدث"), RATING("rating", "التقييم"), LENGTH("length", "المدة"), MATCH("match", "الأقرب");
     companion object { fun of(id: String?) = values().firstOrNull { it.id == id } ?: NEWEST }
@@ -62,6 +94,8 @@ data class BrowseEntry(
     val id: String,
     val title: String,
     val date: String = "",
+    /** [date] when the day is really known (a year alone is shown as its first day), else "". */
+    val exactDate: String = "",
     val durSec: Int = 0,
     /** Best known resolution (2160/1080/720…), 0 = unknown. */
     val quality: Int = 0,
@@ -111,11 +145,13 @@ data class BrowseFilter(
     val unseen: Boolean = false,
     val cached: Boolean = false,
     val sort: String = BrowseSort.NEWEST.id,
+    /** [AgeThen] */
+    val age: String = AgeThen.ANY.id,
 ) {
     /** How many filters are set (the «فلترة» button shows it). Sort is not counted. */
     val activeCount: Int get() =
         listOf(source != SourceFilter.ALL.id, quality > 0, dur != DurRange.ANY.id, date != DateRange.ANY.id,
-            performers.isNotEmpty(), studio.isNotBlank(), tags.isNotEmpty(), unseen, cached).count { it }
+            performers.isNotEmpty(), studio.isNotBlank(), tags.isNotEmpty(), unseen, cached, AgeThen.of(age) != AgeThen.ANY).count { it }
 }
 
 /** A saved view: tab + filters under a name (chips at the top of the browser). */
@@ -173,6 +209,7 @@ object Browse {
         if (f.performers.isNotEmpty()) parts += "${f.performers.size} ممثلات"
         if (f.studio.isNotBlank()) parts += f.studio.trim()
         if (f.tags.isNotEmpty()) parts += f.tags.take(2).joinToString("، ")
+        AgeThen.of(f.age).takeIf { it != AgeThen.ANY }?.let { parts += "عمرها " + it.title }
         if (f.unseen) parts += "ما شفته"
         if (f.cached) parts += "جاهز"
         return parts.joinToString(" · ").take(60)
@@ -195,9 +232,10 @@ object Browse {
         return out.values.toList()
     }
 
-    private fun combine(a: BrowseEntry, b: BrowseEntry) = a.copy(
+    internal fun combine(a: BrowseEntry, b: BrowseEntry) = a.copy(
         title = a.title.ifBlank { b.title },
         date = a.date.ifEmpty { b.date },
+        exactDate = a.exactDate.ifEmpty { b.exactDate },
         durSec = maxOf(a.durSec, b.durSec),
         quality = maxOf(a.quality, b.quality),
         performerIds = (a.performerIds + b.performerIds).distinct(),
@@ -215,10 +253,14 @@ object Browse {
         page = a.page ?: b.page,
         progress = maxOf(a.progress, b.progress),
         siteName = a.siteName.ifEmpty { b.siteName },
+        siteHit = a.siteHit ?: b.siteHit,
+        link = a.link ?: b.link,
     )
 
     /** Filters, sorts and caps. [today] decides the date ranges. Stable: equal keys keep their input order. */
-    fun apply(entries: List<BrowseEntry>, f: BrowseFilter, today: LocalDate, cap: Int = CAP): List<BrowseEntry> {
+    fun apply(entries: List<BrowseEntry>, f: BrowseFilter, today: LocalDate, cap: Int = CAP,
+              /** performer → birth date, for [BrowseFilter.age] */ births: Map<String, String> = emptyMap()): List<BrowseEntry> {
+        val age = AgeThen.of(f.age)
         val src = SourceFilter.of(f.source)
         val dur = DurRange.of(f.dur)
         val dr = DateRange.of(f.date)
@@ -242,6 +284,7 @@ object Browse {
                 (perf.isEmpty() || if (f.allPerformers) e.performerIds.containsAll(perf) else e.performerIds.any { it in perf }) &&
                 (studio.isEmpty() || normTitle(e.studio) == studio) &&
                 (tags.isEmpty() || e.tags.any { normTitle(it) in tags }) &&
+                (age == AgeThen.ANY || age.fits(e.performerIds, f.performers, e.exactDate) { births[it] }) &&
                 (!f.unseen || !e.seen) &&
                 (!f.cached || e.cached)
         }
