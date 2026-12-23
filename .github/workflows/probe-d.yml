@@ -1,0 +1,36 @@
+name: probe-d
+on:
+  push:
+    branches: ['work/next-phone']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import json,urllib.request as u,hashlib
+          def get(x): return u.urlopen(u.Request(x,headers={'User-Agent':'probe'})).read()
+          i=json.loads(get('https://huggingface.co/api/models/apple/coreml-mobileclip'))
+          rev=i['sha']; print('REV',rev,i.get('cardData'),i.get('gated'))
+          for m in ['mobileclip_s0_image','mobileclip_s0_text','mobileclip_s2_image','mobileclip_s2_text']:
+              t=json.loads(get(f'https://huggingface.co/api/models/apple/coreml-mobileclip/tree/{rev}/{m}.mlpackage?recursive=true'))
+              for f in t:
+                  if f['type']!='file': continue
+                  d=get(f"https://huggingface.co/apple/coreml-mobileclip/resolve/{rev}/{f['path']}")
+                  print(f['path'],f['size'],len(d),hashlib.sha256(d).hexdigest())
+                  if f['path'].endswith('model.mlmodel'): open(m+'.mlmodel','wb').write(d)
+          j=json.loads(get('https://huggingface.co/api/models/openai/clip-vit-base-patch32')); print('CLIPREV',j['sha'])
+          d=get(f"https://huggingface.co/openai/clip-vit-base-patch32/resolve/{j['sha']}/merges.txt"); print('merges',len(d),hashlib.sha256(d).hexdigest(),d[:60],len(d.decode().splitlines()))
+          print(get('https://raw.githubusercontent.com/apple/ml-mobileclip/main/LICENSE_weights_data').decode())
+          PY
+          pip install -q coremltools transformers ftfy 2>&1 | tail -1
+          python3 - <<'PY'
+          import coremltools as ct
+          for m in ['mobileclip_s0_image','mobileclip_s0_text']:
+              s=ct.utils.load_spec(m+'.mlmodel'); print(m,s.specificationVersion,s.description)
+          from transformers import CLIPTokenizer
+          t=CLIPTokenizer.from_pretrained('openai/clip-vit-base-patch32')
+          for x in ["a photo of a woman in a red dress","blonde hair, blue eyes!","on the beach at sunset","it's 2024 café","  Black   Swimsuit  "]: print(repr(x),t(x)['input_ids'])
+          PY
