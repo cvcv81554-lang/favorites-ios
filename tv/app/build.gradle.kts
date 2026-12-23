@@ -11,6 +11,7 @@ plugins {
 val buildNumber = (System.getenv("TV_BUILD_NUMBER") ?: "1").toInt()
 
 android {
+    testOptions { unitTests { isIncludeAndroidResources = false; isReturnDefaultValues = true; all { it.maxHeapSize = "3g"; it.testLogging { showStandardStreams = true } } } }
     namespace = "com.favlib.tv"
     compileSdk = 35
     defaultConfig {
@@ -88,6 +89,8 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 }
 
 // Bundle the pinned version at build time. The login view never loads remote scripts.
