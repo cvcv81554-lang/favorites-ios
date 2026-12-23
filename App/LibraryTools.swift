@@ -115,7 +115,7 @@ extension AppModel {
         return await refreshFromSources(p)
     }
     /// «ليست ذوقي»: إخفاء + تعلّم عكسي.
-    func rejectCandidate(_ c: RecCand, feats f: Features) {
+    @MainActor func rejectCandidate(_ c: RecCand, feats f: Features) {
         setIgnored(Ignored.suggestion(c.id), true, title: c.name)   // تطلع في «اللي ما يُقترح عليك» وتوصل للتلفزيون
         discover.hidden.insert(c.id); discover.feedback = learn(discover.feedback, f, -0.3); discover.persist(store)
     }
