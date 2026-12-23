@@ -207,7 +207,9 @@ private struct TVHelloIn: Decodable {
     var photos = 0, pendingEdits = 0
     /// v2: موجود (حتى لو "") = التلفزيون يدعم المزامنة الحيّة والمقاطع والتشغيل عن بعد.
     var clipsRev: String?
-    private enum K: String, CodingKey { case tvId, name, tvVersion, libraryRev, photos, pendingEdits, clipsRev }
+    /// v3: وش يدعم التلفزيون («siteData»…).
+    var feat: [String] = []
+    private enum K: String, CodingKey { case tvId, name, tvVersion, libraryRev, photos, pendingEdits, clipsRev, feat }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         tvId = (try? c.decodeIfPresent(String.self, forKey: .tvId)) ?? ""
@@ -217,6 +219,7 @@ private struct TVHelloIn: Decodable {
         photos = (try? c.decodeIfPresent(Int.self, forKey: .photos)) ?? 0
         pendingEdits = (try? c.decodeIfPresent(Int.self, forKey: .pendingEdits)) ?? 0
         clipsRev = try? c.decodeIfPresent(String.self, forKey: .clipsRev)
+        feat = ((try? c.decodeIfPresent([String].self, forKey: .feat)) ?? nil) ?? []
     }
 }
 
@@ -329,6 +332,8 @@ private struct TVStateOut: Encodable {
     var clipMarks: [String: TVClipMark]?
     var prefsUpdated: Int64?
     var addonsUpdated: Int64?
+    // v3: علامات فيديوهات المواقع (App/SitesStore.swift)
+    var siteData: SiteData?
 }
 
 /// عنصر يُتجاهل لو ما انقرأ (بدل ما يرفض الرد كله).
@@ -378,7 +383,9 @@ private struct TVStateIn: Decodable {
     var addonsUpdated: Int64 = 0
     var nowPlaying: TVNowPlaying?
     var change: Int64?
-    private enum K: String, CodingKey { case history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change }
+    var siteData: SiteData?
+    var siteDataEmpty = false
+    private enum K: String, CodingKey { case history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, siteData, siteDataEmpty }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         history = ((try? c.decodeIfPresent([TVLossy<WatchProgress>].self, forKey: .history)) ?? []).compactMap(\.value)
@@ -392,6 +399,8 @@ private struct TVStateIn: Decodable {
         addonsUpdated = TVNum.int64(c, .addonsUpdated)
         nowPlaying = (try? c.decodeIfPresent(TVNowPlaying.self, forKey: .nowPlaying)) ?? nil
         if c.contains(.change) { change = TVNum.int64(c, .change) }
+        siteData = (try? c.decodeIfPresent(SiteData.self, forKey: .siteData)) ?? nil
+        siteDataEmpty = ((try? c.decodeIfPresent(Bool.self, forKey: .siteDataEmpty)) ?? nil) ?? false
     }
 }
 
@@ -834,10 +843,13 @@ private enum TVBuild {
         out.prefsUpdated = prefsStamp
         out.addonsUpdated = addonsStamp
         if isV2 { out.clipMarks = TVLive.phoneMarks(m) }
+        let marksSync = h.feat.contains("siteData")
+        if marksSync { out.siteData = await SiteStore.shared.outgoing(for: p.id) }
         let d = try await TVWire.post(p, ep, "/v1/state", JSONEncoder().encode(out))
         let res = try JSONDecoder().decode(TVStateIn.self, from: d)
         heard(p.id)
         if let c = res.change { since[p.id] = c }
+        if marksSync { SiteStore.shared.received(res.siteData, empty: res.siteDataEmpty, from: p.id) }
         if isV2 {
             if res.nowPlaying != nil || nowPlayingTV == p.id {
                 nowPlayingTV = p.id
@@ -1080,6 +1092,7 @@ private enum TVBuild {
         h.combine(RealDebrid.shared.key)
         h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
+        h.combine(SiteStore.shared.rev)
         return h.finalize()
     }
 

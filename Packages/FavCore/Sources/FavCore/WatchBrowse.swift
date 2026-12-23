@@ -97,6 +97,15 @@ public struct BrowseEntry: Identifiable, Hashable, Sendable {
     public var itemKey: String?
     public var page: String?
     public var progress = 0.0
+    /// نتيجة موقع: اسم الموقع، والنتيجة نفسها بنسخها.
+    public var siteName = ""
+    public var siteHit: SiteHit?
+    /// عمل المكتبة اللي هي، هل تأكدنا إنها لها، وهل هي العمل كامل.
+    public var link: String?
+    public var sure = true
+    public var full = true
+    /// «ليش طلع لك».
+    public var why = ""
     public init(id: String, title: String) { self.id = id; self.title = title }
 }
 
@@ -224,7 +233,70 @@ public enum WatchBrowse {
         x.itemKey = a.itemKey ?? b.itemKey
         x.page = a.page ?? b.page
         x.progress = max(a.progress, b.progress)
+        if x.siteName.isEmpty { x.siteName = b.siteName }
+        x.siteHit = a.siteHit ?? b.siteHit
+        x.link = a.link ?? b.link
+        if x.why.isEmpty { x.why = b.why }
         return x
+    }
+
+    /// بطاقة وحدة للعمل: نسخة الموقع الكاملة تنضاف على بطاقة عمل المكتبة (تشتغل منها لو ما فيه رابط)، والباقي بعدها.
+    public static func onto(works: [BrowseEntry], sites: [BrowseEntry]) -> [[BrowseEntry]] {
+        let have = Set(works.compactMap(\.workKey))
+        var best: [String: BrowseEntry] = [:]
+        for s in sites where s.full && s.sure { if let k = s.link, have.contains(k), s.match > (best[k]?.match ?? -1) { best[k] = s } }
+        return [works.map { w in
+            guard let k = w.workKey, let c = best[k] else { return w }
+            var x = w
+            x.page = c.page; x.siteName = c.siteName; x.siteHit = c.siteHit
+            x.quality = max(w.quality, c.quality)
+            x.sources.insert(.site)
+            if x.durSec <= 0 { x.durSec = c.durSec }
+            return x
+        }, sites.filter { s in s.sure && !(s.full && s.link.map(have.contains) == true) }]
+    }
+
+    /// [new] وبطاقات [old] في أماكنها، والجديد بعدها: وهو يتصفّح ما يتحرك شي من تحت يده.
+    /// فيديو صار تحت نسخة موقع ثاني يبقى بمعرّف بطاقته.
+    public static func keepPlaces(_ old: [BrowseEntry], _ new: [BrowseEntry]) -> [BrowseEntry] {
+        var at: [String: Int] = [:]
+        for (i, e) in new.enumerated() { for o in e.siteHit?.others ?? [] where at["site:" + o.page] == nil { at["site:" + o.page] = i } }
+        for (i, e) in new.enumerated() { at[e.id] = i }
+        var used = Set<Int>(), ids = Set<String>(), out: [BrowseEntry] = []
+        out.reserveCapacity(new.count)
+        for o in old {
+            guard let i = at[o.id], used.insert(i).inserted, ids.insert(o.id).inserted else { continue }
+            var e = new[i]; e.id = o.id
+            out.append(e)
+        }
+        for (i, e) in new.enumerated() where !used.contains(i) && ids.insert(e.id).inserted { out.append(e) }
+        return out
+    }
+
+    /// أنواع نتايج «من المواقع».
+    public enum SiteKindFilter: String, CaseIterable, Sendable {
+        case full, clips, all, maybe, saved
+        public var title: String {
+            switch self { case .full: "كاملة"
+            case .clips: "مقاطع"
+            case .all: "الكل"
+            case .maybe: "غير مؤكدة"
+            case .saved: "المحفوظة" }
+        }
+    }
+    /// كل نوع وش يعرض ([.saved] من المخزن). [site]: موقع واحد باسمه، [hd]: 720 وفوق أو مجهولة.
+    public static func siteKinds(_ l: [BrowseEntry], hd: Bool, site: String) -> [SiteKindFilter: [BrowseEntry]] {
+        let good = l.filter { e in
+            (site.isEmpty || e.siteName == site || e.siteHit?.others.contains { $0.siteName == site } == true) && (!hd || e.quality == 0 || e.quality >= 720)
+        }
+        return [.full: good.filter { $0.sure && $0.full }, .clips: good.filter { $0.sure && !$0.full && $0.durSec > 0 },
+                .all: good.filter(\.sure), .maybe: good.filter { !$0.sure }]
+    }
+    /// المواقع اللي في القائمة وكم نتيجة لكل واحد (نسخها محسوبة).
+    public static func siteCounts(_ l: [BrowseEntry]) -> [BrowseFacet] {
+        var n: [String: Int] = [:]
+        for e in l { for s in Set([e.siteName] + (e.siteHit?.others.map(\.siteName) ?? [])) where !s.isEmpty { n[s, default: 0] += 1 } }
+        return n.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { BrowseFacet(value: $0.key, count: $0.value) }
     }
 
     static func day(_ d: Date, minus: Int) -> String {

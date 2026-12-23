@@ -1,46 +1,5 @@
 import Foundation
-import Observation
 import FavCore
-
-/// تفضيلات «من المواقع»: المواقع المفعّلة، المشغّل المفضّل، آخر اختيار، مكان الوقوف لكل فيديو، وحالة كل موقع (بالذاكرة).
-@MainActor @Observable final class SitesPrefs {
-    static let shared = SitesPrefs()
-    private let d = UserDefaults.standard
-
-    private(set) var off: Set<String>
-    /// true = جرّب مشغّل الآيفون أول (رابط مباشر من الصفحة)، false = صفحة الموقع دائمًا.
-    var preferNative: Bool { didSet { d.set(preferNative, forKey: "sites_native") } }
-    /// «rd» أو «sites» — الاختيار الأخير في سؤال التشغيل.
-    var lastChoice: String { didSet { d.set(lastChoice, forKey: "sites_choice") } }
-    /// آخر رد لكل موقع: الصفوف ما تسأل موقع فشل قبل شوي.
-    var health: [String: SiteResult] = [:]
-
-    private init() {
-        off = Set(d.stringArray(forKey: "sites_off") ?? [])
-        preferNative = d.object(forKey: "sites_native") as? Bool ?? true
-        lastChoice = d.string(forKey: "sites_choice") ?? "rd"
-    }
-
-    var enabled: [SiteDef] { SiteCatalog.all.filter { !off.contains($0.id) } }
-    func isOn(_ id: String) -> Bool { !off.contains(id) }
-    func set(_ id: String, on: Bool) {
-        if on { off.remove(id) } else { off.insert(id) }
-        d.set(Array(off).sorted(), forKey: "sites_off")
-    }
-    func recentlyFailed(_ id: String) -> Bool {
-        guard let r = health[id] else { return false }
-        return r.failed && Date().timeIntervalSince(r.at) < 15 * 60
-    }
-
-    func position(_ page: String) -> Double { (d.dictionary(forKey: "sites_pos")?[page] as? Double) ?? 0 }
-    func savePosition(_ page: String, _ t: Double, dur: Double) {
-        guard dur > 60, t > 20 else { return }
-        var all = d.dictionary(forKey: "sites_pos") ?? [:]
-        all[page] = t > dur - 45 ? 0 : t
-        if all.count > 300 { for k in all.keys.prefix(all.count - 300) { all.removeValue(forKey: k) } }
-        d.set(all, forKey: "sites_pos")
-    }
-}
 
 /// رابط فيديو مباشر من صفحة الموقع مع الترويسات اللي يبيها الـCDN.
 struct SiteMedia: Hashable, Sendable {
@@ -48,12 +7,17 @@ struct SiteMedia: Hashable, Sendable {
     let headers: [String: String]
     let quality: Int
     let hls: Bool
-    /// التقطه المتصفح المخفي: كوكيز صفحته تروح مع الطلب (SiteAVPlayer.extraCookies).
+    /// التقطه المتصفح المخفي: كوكيز صفحته تروح مع الطلب (SiteEngine).
     var web = false
+    /// القائمة الرئيسية لو [url] نسخة وحدة منها: نرجع لها لو الاتصال ما لحّق.
+    var master: URL?
+    /// لقطات الموقع على طول الفيديو، للسحب على الشريط.
+    var story: [StoryFrame] = []
     var label: String { quality > 0 ? "\(quality)p" : (hls ? "تلقائي" : "") }
 }
 
-struct SiteBlockedError: Error {}
+/// الموقع رفض (تحقق، حجب، جدار دولة): غير «ما وصلت له».
+struct SiteBlockedError: Error { var why = "" }
 struct SiteHTTPError: Error { let code: Int }
 
 /// الشبكة: جلسة خاصة بالمواقع (كوكيز بالذاكرة فقط، ما تلمس مفاتيحك ولا حساباتك)، البحث، وقراءة الرابط المباشر.
@@ -68,9 +32,15 @@ enum SitesNet {
         c.timeoutIntervalForResource = 25
         c.httpAdditionalHeaders = ["User-Agent": desktopUA, "Accept-Language": "en-US,en;q=0.8"]
         // كوكيز العمر تنكتب مرة وحدة هنا قبل ما تبدأ الجلسة: كتابتها مع كل طلب من عدة خيوط كانت تطيّح التطبيق داخل CFNetwork (setCookie).
-        let hosts = Set(SiteCatalog.all.flatMap { $0.domains + [URL(string: $0.base)?.host ?? ""] }.map(SiteCatalog.baseDomain)).subtracting([""])
-        for h in hosts { for k in ageCookies(for: h) { c.httpCookieStorage?.setCookie(k) } }
+        for h in ageHosts { for k in ageCookies(for: h) { c.httpCookieStorage?.setCookie(k) } }
         return URLSession(configuration: c)
+    }()
+
+    /// المواقع اللي كوكيز عمرها في الجلسة. موقع انضاف بعدها ياخذها بالترويسة.
+    private static let ageHosts: Set<String> = {
+        var hosts = UserSite.readyHosts
+        for d in SiteCatalog.all { hosts += d.domains; hosts.append(SiteCapture.host(d.base)) }
+        return Set(hosts.map(SiteCatalog.baseDomain)).subtracting([""])
     }()
 
     /// كوكيز «عمري فوق 18» لدومين الموقع نفسه فقط.
@@ -81,24 +51,37 @@ enum SitesNet {
         }
     }
 
-    static func get(_ urlString: String, referer: String? = nil, json: Bool = false) async throws -> String {
-        try await getFinal(urlString, referer: referer, json: json).body
-    }
-
-    /// مثل get، ويرجّع كمان الرابط النهائي بعد التحويلات.
-    static func getFinal(_ urlString: String, referer: String? = nil, json: Bool = false) async throws -> (body: String, url: URL?) {
-        guard let url = URL(string: urlString), url.host != nil else { throw URLError(.badURL) }
+    /// الرد كما رجع (أي رمز)؛ أخطاء الشبكة بس تنرمى.
+    static func fetchRaw(_ urlString: String, referer: String? = nil, json: Bool = false, post: Data? = nil) async throws -> (code: Int, body: String, url: String) {
+        guard let url = URL(string: urlString), let host = url.host else { throw URLError(.badURL) }
         var req = URLRequest(url: url, timeoutInterval: 12)
         if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
         if json { req.setValue("application/json", forHTTPHeaderField: "Accept") }
+        if let post {
+            req.httpMethod = "POST"; req.httpBody = post
+            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        }
+        if !ageHosts.contains(SiteCatalog.baseDomain(host)) { req.setValue(ageCookies(for: host).map { "\($0.name)=1" }.joined(separator: "; "), forHTTPHeaderField: "Cookie") }
         let (data, resp) = try await session.data(for: req)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if [403, 429, 451, 503].contains(code) { throw SiteBlockedError() }
-        guard (200...299).contains(code) else { throw SiteHTTPError(code: code) }
         guard data.count < 5_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
-        let body = String(decoding: data, as: UTF8.self)
-        if SiteParse.looksBlocked(body) { throw SiteBlockedError() }
-        return (body, resp.url)
+        return ((resp as? HTTPURLResponse)?.statusCode ?? 0, String(decoding: data, as: UTF8.self), resp.url?.absoluteString ?? urlString)
+    }
+
+    /// رفض صريح (403…) أو فحص بوتات يرجع 200: الموقع ينترك، ما نتحايل عليه.
+    static func checkCode(_ r: (code: Int, body: String, url: String)) throws {
+        if [403, 429, 451, 503].contains(r.code) { throw SiteBlockedError(why: "\(r.code)") }
+        if (200...299).contains(r.code), SiteParse.looksBlocked(r.body) { throw SiteBlockedError(why: "تحقق") }
+    }
+
+    static func get(_ urlString: String, referer: String? = nil, json: Bool = false) async throws -> String {
+        try await getFinal(urlString, referer: referer, json: json).body
+    }
+    /// مثل get، ويرجّع كمان الرابط النهائي بعد التحويلات.
+    static func getFinal(_ urlString: String, referer: String? = nil, json: Bool = false) async throws -> (body: String, url: String) {
+        let r = try await fetchRaw(urlString, referer: referer, json: json)
+        try checkCode(r)
+        guard (200...299).contains(r.code) else { throw SiteHTTPError(code: r.code) }
+        return (r.body, r.url)
     }
 
     static func classify(_ e: Error) -> SiteState {
@@ -114,75 +97,163 @@ enum SitesNet {
         }
         return .error
     }
+    /// سبب قصير على شريحة الموقع.
+    static func why(_ e: Error) -> String {
+        if let b = e as? SiteBlockedError { return b.why }
+        if let h = e as? SiteHTTPError { return h.code > 0 ? "\(h.code)" : "رد غريب" }
+        switch (e as? URLError)?.code {
+        case .cannotFindHost, .dnsLookupFailed: return "DNS"
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate: return "شهادة"
+        case .notConnectedToInternet: return "بدون نت"
+        case .cannotConnectToHost, .networkConnectionLost: return "اتصال"
+        default: return ""
+        }
+    }
+
+    // MARK: البحث
+
+    /// صيغة البحث اللي نجحت لكل موقع، ومتى آخر مرة جربنا كل صيغه (بالذاكرة).
+    private final class Forms: @unchecked Sendable {
+        private let lock = NSLock()
+        private var working: [String: String] = [:], explored: [String: Date] = [:]
+        func get(_ id: String) -> String? { lock.withLock { working[id] } }
+        func set(_ id: String, _ f: String) { lock.withLock { working[id] = f } }
+        func mayExplore(_ id: String) -> Bool {
+            lock.withLock {
+                if let d = explored[id], Date().timeIntervalSince(d) < 1800 { return false }
+                explored[id] = Date(); return true
+            }
+        }
+    }
+    private static let forms = Forms()
 
     static func search(_ def: SiteDef, _ text: String, page: Int = 1) async throws -> [SiteHit] {
+        if def.kind == .html { return try await searchHTML(def, text, page) }
         guard let url = def.searchURL(text, page: page) else { return [] }
-        let body = try await get(url.absoluteString, json: def.official)
-        if def.official, (try? JSONValue.parse(body))?["videos"] == nil {
+        let body = try await get(url.absoluteString, json: true)
+        if (try? JSONValue.parse(body))?["videos"] == nil {
             if SiteParse.isApiEmpty(body) { return [] }
             throw SiteHTTPError(code: 0)
         }
         return SiteParse.parse(def, body)
     }
 
-    /// موقع واحد: صفحة الممثلة أول (لو البحث باسمها)، ثم صيغ البحث بالترتيب لين يطلع تطابق قوي.
-    static func searchSite(_ def: SiteDef, _ q: SiteQuery, deep: Bool) async throws -> [SiteHit] {
+    /// صيغ رابط البحث بالدور: اللي بعدها لو ردت بخطأ أو صفحة بلا نتايج. الحجب وانقطاع الشبكة يوقف على طول.
+    private static func searchHTML(_ def: SiteDef, _ text: String, _ page: Int) async throws -> [SiteHit] {
+        var firstError: Error?, wall: String?, read = 0, walls = 0
+        for (i, form) in def.searchForms(page: page, working: forms.get(def.id)).enumerated() {
+            try Task.checkCancellation()
+            let asked = SiteDef.fill(form, text, page)
+            let r = try await fetchRaw(asked)
+            try checkCode(r)
+            if r.code == 404, def.notFoundEmpty, SiteParse.isOwnPage(def, r.body) { return [] }
+            guard (200...299).contains(r.code) else { if firstError == nil { firstError = SiteHTTPError(code: r.code) }; continue }
+            SiteCatalog.noteMirror(def, r.url)
+            let hits = SiteParse.parse(def, r.body, at: r.url)
+            read += 1
+            if !hits.isEmpty { forms.set(def.id, form); return hits }
+            if let w = SiteParse.wall(asked: asked, final: r.url, body: r.body) { walls += 1; wall = w }
+            // «ما فيه نتايج» وصفحة ما نعرف نقراها شكلهم واحد: نجرب باقي الصيغ مرة كل نص ساعة
+            if i == 0 && !forms.mayExplore(def.id) { break }
+        }
+        if read == 0, let firstError { throw firstError }
+        if let wall, walls == read { throw SiteBlockedError(why: wall == "redirect" ? "تحويل" : wall == "region" ? "منطقة" : "تحقق العمر") }
+        return []
+    }
+
+    /// صفحتها في الموقع. مو موجودة = ما فيه شي، والحجب وانقطاع الشبكة ينرمى.
+    static func performerPage(_ def: SiteDef, _ name: String) async throws -> [SiteHit] {
+        guard let u = def.performerURL(name) else { return [] }
+        let r = try await fetchRaw(u.absoluteString)
+        try checkCode(r)
+        guard (200...299).contains(r.code) else { return [] }
+        let hits = SiteParse.parse(def, r.body, at: r.url)
+        guard SiteParse.isHerPage(finalURL: r.url, body: r.body, name: name) else { return hits }
+        return hits.map { var h = $0; h.credited = true; return h }
+    }
+
+    /// خطوة من بحث ممثلة ([SiteDef.steps]).
+    static func performerStep(_ def: SiteDef, _ name: String, _ step: Int) async throws -> [SiteHit] {
+        if step == 0 { return try await performerPage(def, name) }
+        return try await search(def, name, page: step)
+    }
+
+    /// موقع واحد لعمل: صيغ البحث بالترتيب لين يطلع تطابق قوي.
+    static func searchSite(_ def: SiteDef, _ q: SiteQuery) async throws -> [SiteHit] {
         var out: [SiteHit] = []
         var firstError: Error?
-        if q.performerOnly, let name = q.performers.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }), let u = def.performerURL(name) {
-            do {
-                let res = try await getFinal(u.absoluteString)
-                let hits = SiteParse.html(def, res.body)
-                // ننسبها لها بس لو الموقع ما حوّلنا لصفحة ثانية واسمها مو كلمة وحدة
-                let slug = SiteMatch.words(name).joined(separator: "-")
-                let sure = (res.url?.absoluteString.lowercased().contains(slug) ?? false) && SiteMatch.words(name).count >= 2
-                out += sure ? hits.map { h in var h = h; if !h.names.contains(name) { h.names.append(name) }; return h } : hits
-            } catch { firstError = error }
-            if out.count >= 8 && !deep { return out }
-        }
         for (i, v) in q.variants().enumerated() {
-            do {
-                let hits = try await search(def, v)
-                out += hits
-                // «كل الأعمال»: صفحات نتايج زيادة ما دام الموقع يرجّع صفحات كاملة
-                if deep && q.performerOnly && hits.count >= 20 {
-                    for pg in 2...4 {
-                        let more = (try? await search(def, v, page: pg)) ?? []
-                        let fresh = more.filter { m in !out.contains { $0.page == m.page } }
-                        out += fresh
-                        if more.count < 20 || fresh.isEmpty { break }
-                    }
-                }
-            } catch {
+            do { out += try await search(def, v) } catch {
+                if error is CancellationError { throw error }
                 if firstError == nil { firstError = error }
                 let st = classify(error)
                 if st == .blocked || st == .offline { break }
             }
-            let best = out.map { SiteMatch.score(q, $0) }.max() ?? 0
-            if (!deep && (best >= 0.62 || (q.performerOnly && out.count >= 10))) || i >= 2 { break }
+            if (out.map { SiteMatch.score(q, $0) }.max() ?? 0) >= 0.62 || i >= (q.credits.isEmpty ? 2 : 4) { break }
         }
         if out.isEmpty, let firstError { throw firstError }
         return out
     }
 
-    /// كل المواقع المفعّلة (4 بنفس الوقت)، والحالة توصل أول بأول.
-    static func searchAll(_ q: SiteQuery, sites: [SiteDef], deep: Bool = false,
-                          onSite: @escaping @MainActor @Sendable (String, SiteResult) -> Void = { _, _ in }) async -> [SiteHit] {
-        guard !q.variants().isEmpty else { return [] }
-        let groups = await boundedMap(sites, limit: 4) { def -> [SiteHit] in
-            var state: SiteState? = nil
-            var hits: [SiteHit] = []
-            do { hits = try await searchSite(def, q, deep: deep) } catch { state = classify(error) }
+    /// كل طلبات المواقع في التطبيق تمر من هنا: خمسة بنفس الوقت بالكثير.
+    static let slots = AsyncGate(5)
+
+    /// طلب واحد بمهلة: الفشل يصير حالة وتنكتب صحة الموقع. [skipFailed]: موقع فشل قبل شوي ما ينسأل (state = nil).
+    static func guarded(_ def: SiteDef, seconds: Double, skipFailed: Bool = false, _ f: @escaping @Sendable () async throws -> [SiteHit]) async -> (hits: [SiteHit], state: SiteState?) {
+        guard await slots.enter() else { return ([], nil) }
+        defer { slots.leave() }
+        if skipFailed, await SitesPrefs.shared.recentlyFailed(def.id) { return ([], nil) }
+        var hits: [SiteHit] = [], state: SiteState?, reason = ""
+        do {
+            // الواجهات الرسمية بطيئة مع الـVPN
+            guard let r = try await withTimeout(def.official ? max(22, seconds) : seconds, f) else { throw URLError(.timedOut) }
             var seen = Set<String>()
-            hits = hits.filter { !SiteMatch.isExcluded($0.title) && seen.insert($0.page).inserted }
-            let r = SiteResult(state ?? (hits.isEmpty ? .empty : .ok), count: hits.count)
-            await MainActor.run { SitesPrefs.shared.health[def.id] = r; onSite(def.id, r) }
-            return Array(hits.prefix(deep ? 200 : 60))
+            hits = r.filter { !SiteMatch.isExcluded($0.title) && seen.insert($0.page).inserted }
+        } catch {
+            if Task.isCancelled || error is CancellationError { return ([], nil) }
+            state = classify(error); reason = why(error)
         }
-        var seen = Set<String>()
-        let scored = groups.flatMap { $0 }.map { h -> SiteHit in var h = h; h.score = SiteMatch.score(q, h); return h }
-            .filter { seen.insert($0.page).inserted }
-        return SiteMatch.rank(scored)
+        if Task.isCancelled { return ([], nil) }
+        let r = SiteResult(state ?? (hits.isEmpty ? .empty : .ok), count: hits.count, why: reason)
+        await SitesPrefs.shared.note(def.id, r)
+        return (hits, r.state)
+    }
+
+    /// كل المواقع المفعّلة لعمل واحد، مرتبة ومجموعة (نفس الفيديو بطاقة وحدة)، والحالة والنتايج توصل أول بأول.
+    static func searchAll(_ asked: SiteQuery, sites: [SiteDef], onSite: @escaping @MainActor @Sendable (String, SiteResult) -> Void = { _, _ in },
+                          onPartial: (@MainActor @Sendable ([SiteHit]) -> Void)? = nil) async -> [SiteHit] {
+        guard !asked.variants().isEmpty else { return [] }
+        let q = await SiteNames.fill(asked)
+        let (order, stats, full) = await MainActor.run { (SitesPrefs.shared.order, SitesPrefs.shared.stats, SitesPrefs.shared.fullOnly) }
+        func finish(_ l: [SiteHit]) -> [SiteHit] {
+            var seen = Set<String>()
+            return SiteChoice.group(SiteMatch.rank(l.filter { seen.insert($0.page).inserted }), fullOnly: full, order: order, stats: stats)
+        }
+        return await withTaskGroup(of: (SiteDef, [SiteHit], SiteState?).self) { g in
+            for def in sites { g.addTask { let r = await guarded(def, seconds: 18) { try await searchSite(def, q) }; return (def, r.hits, r.state) } }
+            var all: [SiteHit] = []
+            for await (def, hits, state) in g {
+                let r = await MainActor.run { SitesPrefs.shared.health[def.id] } ?? SiteResult(state ?? .empty, count: hits.count)
+                await onSite(def.id, r)
+                all += hits.prefix(60).map { var h = $0; h.score = SiteMatch.score(q, h); return h }
+                if let onPartial, !hits.isEmpty { await onPartial(finish(all)) }
+            }
+            return finish(all)
+        }
+    }
+
+    /// يقرا صفحة فيديو وحدة: أعلى دقة، المدة، الطاقم. nil = ما قدرنا الحين.
+    static func readFact(_ h: SiteHit) async -> SiteFact? {
+        guard await slots.enter() else { return nil }
+        defer { slots.leave() }
+        let page = SiteExtract.watchURL(h.page)
+        guard let r = try? await withTimeout(12, { try await fetchRaw(page, referer: h.site.map { $0.base + "/" }) }), (try? checkCode(r)) != nil else { return nil }
+        if r.code == 404 || r.code == 410 { let f = SiteFact(d: -1, at: nowMs()); SiteFacts.shared.put(h.page, f); return f }
+        guard (200...299).contains(r.code) else { return nil }
+        let best = (try? await candidates(h.site, watch: r.url, html: r.body))?.cands.map(\.quality).max() ?? 0
+        let f = SiteFact(h: best, d: HitRules.pageSeconds(r.body), cast: HitRules.cast(r.body), at: nowMs())
+        SiteFacts.shared.put(h.page, f)
+        return f
     }
 
     // MARK: الرابط المباشر
@@ -195,19 +266,53 @@ enum SitesNet {
     /// كوكيز الجلسة للرابط (يحتاجها بعض الـCDN) — تروح للمشغّل مع الطلب.
     static func cookies(for url: URL) -> [HTTPCookie] { session.configuration.httpCookieStorage?.cookies(for: url) ?? [] }
 
-    /// يقرأ صفحة الفيديو ويرجع أفضل رابط (≤ 1080p)، أو nil ⇒ صفحة الموقع.
-    static func resolve(_ page: String) async -> SiteMedia? {
-        guard let host = URL(string: page)?.host, let def = SiteCatalog.byHost(host) else { return nil }
-        let watch = SiteExtract.watchURL(page)
-        do {
-            let html = try await get(watch, referer: def.base + "/")
-            let (cands, referer) = try await candidates(def, watch: watch, html: html)
-            guard let best = SiteExtract.pick(cands), let url = URL(string: SiteExtract.absolute(best.url, page: watch)) else { return nil }
-            return SiteMedia(url: url, headers: headers(referer: referer), quality: best.quality, hls: best.hls)
-        } catch {
-            DiagLog.shared.info("sites: extract failed \(def.id) \(classify(error).rawValue)")
-            return nil
+    /// يقرأ صفحة الفيديو ويرجع أفضل رابط (≤ 1080p) مع لقطاته، أو ليش ما فيه ([fail] = الصفحة جدار أو محجوبة).
+    static func resolve(_ page: String) async -> (media: SiteMedia?, fail: SiteCaptureFail?) {
+        guard let host = URL(string: page)?.host, let def = SiteCatalog.byHost(host) else { return (nil, nil) }
+        var fail: SiteCaptureFail?
+        var pages = [SiteExtract.watchURL(page)]
+        if pages[0] != page { pages.append(page) }
+        for watch in pages {
+            do {
+                let r = try await fetchRaw(watch, referer: def.base + "/")
+                if SiteCatalog.byHost(SiteCapture.host(r.url)) == nil, SiteCapture.looksLikeBlockHost(SiteCapture.host(r.url)) { return (nil, .blocked) }
+                try checkCode(r)
+                guard (200...299).contains(r.code) else { continue }
+                let (cands, referer) = try await candidates(def, watch: r.url, html: r.body)
+                guard let best = SiteExtract.pick(cands), let url = URL(string: SiteExtract.absolute(best.url, page: r.url)) else {
+                    if fail == nil { fail = SiteCapture.classifyPage(title: SiteExtract.pageTitle(r.body), text: r.body.utf8.count < 400_000 ? SiteExtract.pageText(r.body) : "") }
+                    continue
+                }
+                async let frames = story(r.body, page: r.url)
+                var m = await sharpest(SiteMedia(url: url, headers: headers(referer: referer), quality: best.quality, hls: best.hls))
+                m.story = await frames
+                return (m, nil)
+            } catch {
+                DiagLog.shared.info("sites: extract failed \(def.id) \(classify(error).rawValue)")
+                if classify(error) != .error { return (nil, nil) }
+            }
         }
+        return (nil, fail)
+    }
+
+    /// قائمة HLS رئيسية → أوضح نسخة فيها مباشرة: البداية تكون على أعلى جودة بدل ما تبدأ مضببة.
+    static func sharpest(_ m: SiteMedia, cookies: [HTTPCookie] = []) async -> SiteMedia {
+        guard m.hls, m.quality == 0 else { return m }
+        var req = URLRequest(url: m.url, timeoutInterval: 6)
+        for (k, v) in m.headers { req.setValue(v, forHTTPHeaderField: k) }
+        if !cookies.isEmpty { req.setValue(HTTPCookie.requestHeaderFields(with: cookies)["Cookie"], forHTTPHeaderField: "Cookie") }
+        guard let (d, r) = try? await session.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200, d.count < 200_000,
+              let v = SiteExtract.bestVariant(String(decoding: d, as: UTF8.self), base: r.url?.absoluteString ?? m.url.absoluteString), let u = URL(string: v.url) else { return m }
+        var out = SiteMedia(url: u, headers: m.headers, quality: v.quality, hls: true, web: m.web)
+        out.master = m.url; out.story = m.story
+        return out
+    }
+
+    static func story(_ html: String, page: String) async -> [StoryFrame] {
+        let l = SiteStory.inPage(html, page: page)
+        guard l.isEmpty, let u = SiteStory.vttURL(html, page: page) else { return l }
+        guard let r = try? await withTimeout(4, { try await fetchRaw(u, referer: page) }), r.code == 200 else { return [] }
+        return SiteStory.vtt(r.body, base: u)
     }
 
     /// محلّل الموقع نفسه على HTML الصفحة (اللي قريناه، أو الصفحة الحيّة من المتصفح المخفي)، وبعده العام.
@@ -236,6 +341,11 @@ enum SitesNet {
             case .spankbang: cands = SiteExtract.spankbang(html)
             case .xhamster: cands = SiteExtract.xhamster(html)
             case .kvs: cands = SiteExtract.kvs(html)
+            case .fourtube:
+                if let p = SiteExtract.fourtubeParams(html) {
+                    let r = try await fetchRaw("https://token.4tube.com/\(p.id)/desktop/\(p.qualities.joined(separator: "+"))", referer: watch, post: Data("{}".utf8))
+                    if r.code == 200 { cands = SiteExtract.fourtube(r.body, p.qualities) }
+                }
             case .iframe:
                 if let src = SiteExtract.playerIframe(html, page: watch) {
                     referer = src
@@ -255,60 +365,100 @@ enum SitesNet {
     }
 }
 
-/// صفوف «فلانة من المواقع»: كاش نص ساعة (الصفحة تفتح صفوف كثيرة)، وموقعين بحد أقصى بنفس الوقت.
-actor SitesRowCache {
-    static let shared = SitesRowCache()
-    private var cache: [String: (Date, [SiteHit])] = [:]
-    private var running = 0
-
-    /// [limit] 20 لصفوف الممثلات؛ تبويب «من المواقع» يطلب أكثر، والمواقع متداخلة عشان ما يغطّي موقع واحد الكل.
-    /// يدوّر بكل أسمائها مرة وحدة (كل موقع يكتبها باسم)، ويدمج النتائج.
-    func hits(for name: String, aliases: String = "", sites: [SiteDef], limit: Int = 20, deep: Bool = false) async -> [SiteHit] {
-        let names = siteSearchNames(name: name, aliases: aliases)
-        let key = "\(limit)|\(deep)|" + names.joined(separator: "|").lowercased()
-        guard !key.isEmpty else { return [] }
-        if let c = cache[key], Date().timeIntervalSince(c.0) < 30 * 60 { return c.1 }
-        while running >= 2 { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return [] } }
-        running += 1
-        // الأسماء وحدة ورا الثانية (مو كلها مرة وحدة) عشان ما ينضغط الجهاز
-        var found: [SiteHit] = []
-        for n in names {
-            if Task.isCancelled { break }
-            found += await SitesNet.searchAll(SiteQuery(title: "", performers: [n]), sites: sites, deep: deep)
-        }
-        running -= 1
-        let nameWords = names.map { SiteMatch.words($0) }.filter { !$0.isEmpty }
-        var pages = Set<String>()
-        let hits = found.filter { pages.insert($0.page).inserted }.filter { h in
-            let w = Set(SiteMatch.words(h.title + " " + h.names.joined(separator: " ")))
-            return nameWords.contains { ws in ws.allSatisfy { w.contains($0) } }
-        }.sorted { ($0.durSec >= 300 ? 1 : 0) > ($1.durSec >= 300 ? 1 : 0) }
-        var bySite: [String: [SiteHit]] = [:]; var order: [String] = []
-        for h in hits { if bySite[h.siteId] == nil { order.append(h.siteId) }; bySite[h.siteId, default: []].append(h) }
-        var mixed: [SiteHit] = []
-        var i = 0
-        while mixed.count < min(limit, hits.count) { for s in order where i < (bySite[s]?.count ?? 0) { mixed.append(bySite[s]![i]) }; i += 1; if i > hits.count { break } }
-        let picked = Array(mixed.prefix(limit))
-        cache[key] = (Date(), picked)
-        if cache.count > 40, let oldest = cache.min(by: { $0.value.0 < $1.value.0 })?.key { cache.removeValue(forKey: oldest) }
-        return picked
+/// مهلة: nil لو ما خلص في وقته.
+func withTimeout<T: Sendable>(_ seconds: Double, _ f: @escaping @Sendable () async throws -> T) async throws -> T? {
+    try await withThrowingTaskGroup(of: T?.self) { g in
+        g.addTask { try await f() }
+        g.addTask { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); return nil }
+        defer { g.cancelAll() }
+        return try await g.next() ?? nil
     }
 }
 
-/// قوائم النتائج اللي انعرضت (بالذاكرة فقط)، عشان لين فشلت نتيجة ننتقل لنفس العمل في موقع ثاني.
+/// بوابة: عدد محدود يشتغل بنفس الوقت، والباقي ينتظر بالدور. اللي ينلغي وهو ينتظر يطلع بدون ما ياخذ دور.
+final class AsyncGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var free: Int
+    private var waiting: [(id: Int, go: CheckedContinuation<Bool, Never>)] = []
+    private var next = 0
+    init(_ n: Int) { free = n }
+
+    /// false = انلغى وهو ينتظر (لا تنادي leave).
+    func enter() async -> Bool {
+        let id = lock.withLock { next += 1; return next }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { k in
+                let now = lock.withLock { () -> Bool? in
+                    if Task.isCancelled { return false }
+                    if free > 0 { free -= 1; return true }
+                    waiting.append((id, k)); return nil
+                }
+                if let now { k.resume(returning: now) }
+            }
+        } onCancel: {
+            let k = lock.withLock { () -> CheckedContinuation<Bool, Never>? in
+                guard let i = waiting.firstIndex(where: { $0.id == id }) else { return nil }
+                return waiting.remove(at: i).go
+            }
+            k?.resume(returning: false)
+        }
+    }
+    func leave() {
+        let k = lock.withLock { () -> CheckedContinuation<Bool, Never>? in
+            if waiting.isEmpty { free += 1; return nil }
+            return waiting.removeFirst().go
+        }
+        k?.resume(returning: true)
+    }
+}
+
+/// اللي انعرض من النتايج (بالذاكرة بس): البدائل لمن تفشل نتيجة، صورتها، ممثلاتها، و«التالي».
 @MainActor enum SitePlayQueue {
     private static var lists: [[SiteHit]] = []
+    private static var seen: [String: SiteHit] = [:]
+    private static var people: [String: [String]] = [:]
+    private static var line: [SiteHit] = []
 
+    static func note(_ hits: [SiteHit]) {
+        if seen.count > 1500 { seen = [:] }
+        for h in hits where !h.page.isEmpty { seen[h.page] = h }
+    }
     /// من شاشة نتايج عمل (صف الممثلة فيديوهات مختلفة، ما ينعرض).
     static func offer(_ q: SiteQuery, _ hits: [SiteHit]) {
+        note(hits)
         guard !q.title.trimmingCharacters(in: .whitespaces).isEmpty, hits.count >= 2 else { return }
         lists.removeAll { $0.first?.page == hits.first?.page }
         lists.insert(Array(hits.prefix(60)), at: 0)
         if lists.count > 6 { lists.removeLast(lists.count - 6) }
     }
+    static func hit(_ page: String) -> SiteHit? { seen[page] ?? lists.lazy.compactMap { $0.first { $0.page == page } }.first }
+    static func who(_ page: String) -> [String] { people[page] ?? [] }
+    static func setWho(_ page: String, _ ids: [String]) { if people.count > 600 { people = [:] }; people[page] = ids }
 
-    static func alternatives(_ page: String) -> [SiteHit] {
-        for l in lists { if let h = l.first(where: { $0.page == page }) { return SiteCapture.alternatives(h, in: l) } }
+    /// كل نسخ نفس الفيديو في المواقع المفعّلة.
+    static func options(_ page: String) -> [SiteHit] { hit(page)?.copies.filter { SitesPrefs.shared.isOn($0.siteId) } ?? [] }
+    /// اختار نسخة بعينها: الباقي يصير احتياطها.
+    static func select(_ h: SiteHit, _ choice: SiteHit) {
+        var c = choice
+        c.others = h.copies.filter { $0.page != choice.page }.map { var x = $0; x.others = []; return x }
+        seen[c.page] = c
+        setWho(c.page, who(h.page))
+    }
+
+    static func alternatives(_ page: String, max: Int = SiteCapture.maxTries - 1) -> [SiteHit] {
+        let group = options(page).filter { $0.page != page }
+        if !group.isEmpty { return Array(group.prefix(max)) }
+        for l in lists { if let h = l.first(where: { $0.page == page }) { return SiteCapture.alternatives(h, in: l.filter { SitesPrefs.shared.isOn($0.siteId) }, max: max) } }
         return []
+    }
+
+    /// القائمة اللي بدا منها الفيديو (نتايج ممثلة وحدة): «التالي» منها.
+    static func setLine(_ l: [SiteHit]) { line = Array(l.prefix(400)) }
+    static func next(_ page: String) -> SiteHit? {
+        guard let i = line.firstIndex(where: { h in h.copies.contains { $0.page == page } }) else { return nil }
+        let m = SiteStore.shared.marks
+        let n = line[(i + 1)...].first { SitesPrefs.shared.isOn($0.siteId) && !m.seen.contains($0.page) && !m.hidden.contains($0.page) }
+        if let n { note([n]) }
+        return n
     }
 }

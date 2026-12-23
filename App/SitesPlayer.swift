@@ -1,16 +1,20 @@
 import SwiftUI
 import WebKit
 import AVKit
+import MediaPlayer
 import FavCore
 
 /// تشغيل فيديو من موقع داخل التطبيق:
-/// 1. المستخرج السريع ياخذ ٣ ثواني، وبنفس الوقت الصفحة تنفتح بمتصفح مخفي يرصد الرابط اللي يحمّله مشغّلها (لحد ٢٠ ث).
-/// 2. المتصفح ينقفل والرابط يشتغل بمشغّل الآيفون (AVPlayer مع ترويسات الصفحة وكوكيزها).
-/// 3. لو فشل: الرابط اللي بعده، ثم نفس العمل من موقع ثاني (لحد ٣ نتايج) مع رسالة قصيرة.
-/// 4. ما زبط شي ⇒ السبب بكلام واضح، وصفحة الموقع ما تنفتح إلا لو اخترت «افتح صفحة الموقع».
+/// 1. المستخرج السريع ياخذ ٣ ثواني، وبنفس الوقت الصفحة تنفتح بمتصفح مخفي يرصد الرابط اللي يحمّله مشغّلها.
+/// 2. الرابط يشتغل بمشغّل الآيفون من أعلى جودة (≤ 1080p)، مع ترويسات الصفحة وكوكيزها.
+/// 3. ما اشتغل، أو مقصوص، أو صوت بلا صورة: الرابط اللي بعده، ثم نفس الفيديو من موقع ثاني. جودته ضعيفة: ندوّر أحسن مرة وحدة ونرجع له لو ما لقينا.
+/// 4. ما زبط شي ⇒ السبب بكلام واضح، وصفحة الموقع ما تنفتح إلا لو اخترتها.
+/// 5. خلص ⇒ التالي لنفس الممثلة بعد عشر ثواني.
 struct SitePlayerView: View {
     let item: SitePlayItem
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
+    @State private var root: SitePlayItem?
     @State private var mode = Mode.resolving
     @State private var started = false
     @State private var tries: [SitePlayItem] = []
@@ -25,143 +29,188 @@ struct SitePlayerView: View {
     @State private var progress = "أفتح الصفحة…"
     @State private var note = ""
     @State private var sniffed: [SiteMediaCand] = []
+    /// نسخة ضعيفة لقيناها أول: نبقيها ونحن ندوّر أحسن منها.
+    @State private var poor: (idx: Int, queue: [SiteMedia], cookies: [HTTPCookie])?
+    @State private var tryStart = Date()
+    @State private var recorded = false
+    @State private var nextUp: SiteHit?
     enum Mode { case resolving, native, failed, web }
 
-    var current: SitePlayItem { tries.indices.contains(idx) ? tries[idx] : item }
+    /// الفيديو اللي اختاره (يتغيّر مع «التالي»)، و[current] النسخة اللي نجربها منه.
+    var main: SitePlayItem { root ?? item }
+    var current: SitePlayItem { tries.indices.contains(idx) ? tries[idx] : main }
     var media: SiteMedia? { queue.first }
     var host: String { (URL(string: current.page)?.host ?? "").replacingOccurrences(of: "www.", with: "") }
-    var taskKey: String { "\(mode == .resolving)|\(idx)|\(round)" }
+    var siteName: String { SiteCatalog.byHost(host)?.name ?? host }
+    var taskKey: String { "\(main.page)|\(mode == .resolving)|\(idx)|\(round)" }
 
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             switch mode {
-            case .resolving:
-                ZStack {
-                    if let capturer { SiteCaptureHost(capturer: capturer).ignoresSafeArea() }
-                    // غطاء: الصفحة ما تنشاف ولا تنسمع (فيديوهاتها مكتومة)
-                    Color.black.ignoresSafeArea()
-                    VStack(spacing: 10) {
-                        ProgressView().tint(.white)
-                        Text("أجهّز الفيديو من \(host)…").font(Theme.font(15, .semibold)).foregroundStyle(.white)
-                        if !current.title.isEmpty { Text(current.title).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
-                        Text(progress + (tries.count > 1 ? " · نتيجة \(idx + 1) من \(tries.count)" : ""))
-                            .font(Theme.font(12.5)).foregroundStyle(Theme.gold)
-                        Button { capturer?.destroy(); mode = .web } label: {
-                            Label("افتح صفحة الموقع", systemImage: "globe").font(Theme.font(12.5, .semibold))
-                        }.tint(.white.opacity(0.8)).padding(.top, 6)
-                    }.padding(.horizontal, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+            case .resolving: resolving
             case .native:
                 if let media {
-                    SiteAVPlayer(media: media, page: current.page, extraCookies: cookies, historyPage: item.page, title: item.title, poster: item.thumb) { playerFailed() }
+                    SiteNativePlayer(media: media, page: current.page, title: main.title, site: siteName, cookies: cookies,
+                                     expected: SitePlayQueue.hit(current.page)?.durSec ?? 0, strict: idx + 1 < tries.count,
+                                     close: { dismiss() }, onStarted: didStart, onFail: playerFailed, onPosition: position, onWatched: watched, onEnded: ended)
                         .id(media.url)
-                        .ignoresSafeArea()
                 }
-            case .failed:
-                failedView
-            case .web:
-                SiteWebView(page: current.page, sniffed: $sniffed).padding(.top, 52).ignoresSafeArea(edges: .bottom)
+            case .failed: failedView
+            case .web: SiteWebView(page: current.page, sniffed: $sniffed).padding(.top, 52).ignoresSafeArea(edges: .bottom)
             }
-            topBar
+            if mode != .native { topBar }
+            if !note.isEmpty { noteChip }
+            if let nextUp { SiteNextUp(hit: nextUp, go: { playNext(nextUp) }, stop: { self.nextUp = nil }) }
         }
         .preferredColorScheme(.dark)
+        .playerScreen()
+        .onAppear { Orientation.allow(.allButUpsideDown) }
+        .onDisappear { Orientation.allow(.portrait) }
         .task(id: taskKey) {
             if !started {
                 started = true
-                tries = [item] + SitePlayQueue.alternatives(item.page).map { SitePlayItem(page: $0.page, title: $0.title, thumb: $0.thumb) }
-                if item.browse || !SitesPrefs.shared.preferNative || SiteCapture.isBrowsePage(item.page) { mode = .web; return }
+                tries = [main] + SitePlayQueue.alternatives(main.page).map { SitePlayItem(page: $0.page, title: $0.title, thumb: $0.thumb) }
+                if main.browse || !SitesPrefs.shared.preferNative || SiteCapture.isBrowsePage(main.page) { mode = .web; return }
             }
             if mode == .resolving { await capture() }
         }
         .task(id: note) {
             guard !note.isEmpty else { return }
             try? await Task.sleep(nanoseconds: 6_000_000_000)
-            note = ""
+            if !Task.isCancelled { note = "" }
+        }
+    }
+
+    var resolving: some View {
+        ZStack {
+            if let capturer { SiteCaptureHost(capturer: capturer).id(ObjectIdentifier(capturer)).ignoresSafeArea() }
+            // غطاء: الصفحة ما تنشاف ولا تنسمع (فيديوهاتها مكتومة)
+            Color.black.ignoresSafeArea()
+            if !main.thumb.isEmpty { PhotoView(ref: main.thumb, trusted: true).blur(radius: 24).opacity(0.35).ignoresSafeArea().allowsHitTesting(false) }
+            VStack(spacing: Space.m) {
+                ProgressView().tint(.white)
+                Text("أجهّز الفيديو من \(siteName)…").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white)
+                if !main.title.isEmpty { Text(main.title).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center) }
+                Text(progress + (tries.count > 1 ? " · نسخة \(idx + 1) من \(tries.count)" : "")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold)
+                Button { capturer?.destroy(); mode = .web } label: {
+                    Label("افتح صفحة الموقع", systemImage: "globe").font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44)
+                }.tint(.white.opacity(0.8))
+            }.padding(.horizontal, Space.xl).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     var failedView: some View {
-        VStack(spacing: 14) {
-            Image(systemName: fail == .blocked ? "wifi.exclamationmark" : "play.slash").font(.system(size: 34)).foregroundStyle(Theme.gold)
-            Text(SiteCapture.message(fail)).font(Theme.font(15, .semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
-            if !SiteCapDiag.last.isEmpty {
-                Text("تفاصيل (صوّرها وأرسلها): " + SiteCapDiag.last).font(Theme.font(11)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center).textSelection(.enabled)
-            }
-            Text(host + (tries.count > 1 ? " · جرّبت \(tries.count) نتايج من مواقع مختلفة" : "")).font(Theme.font(12)).foregroundStyle(.white.opacity(0.65))
+        let tried = Set(tries.map(\.page))
+        let more = SitePlayQueue.alternatives(main.page, max: 8).first { !tried.contains($0.page) }
+        return VStack(spacing: Space.m) {
+            Image(systemName: fail == .blocked || fail == .ageWall ? "wifi.exclamationmark" : "play.slash").font(.system(size: 34)).foregroundStyle(Theme.gold)
+            Text(SiteCapture.message(fail)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
+            Text(siteName + (tries.count > 1 ? " · جرّبت \(tries.count) نسخ" : "")).font(Theme.font(TextSize.small)).foregroundStyle(.white.opacity(0.65))
             Button {
-                idx = 0; skipQuick = false; queue = []; note = ""; round += 1; mode = .resolving
-            } label: {
-                Text("جرّب مرة ثانية").font(Theme.font(14, .semibold)).padding(.horizontal, 22).padding(.vertical, 10)
-                    .background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+                if let more { tries.append(SitePlayItem(page: more.page, title: more.title, thumb: more.thumb)); idx = tries.count - 1 } else { idx = 0 }
+                restart()
+            } label: { PrimaryLabel(text: more == nil ? "جرّب مرة ثانية" : "جرّب موقع ثاني") }.buttonStyle(PressScale()).padding(.top, Space.xs)
+            HStack(spacing: Space.xl) {
+                if more != nil { Button("جرّب مرة ثانية") { idx = 0; restart() }.frame(minHeight: 44) }
+                Button("افتح صفحة الموقع") { mode = .web }.frame(minHeight: 44)
+            }.font(Theme.font(TextSize.note, .semibold)).tint(.white)
+            if !SiteCapDiag.last.isEmpty {
+                DisclosureGroup("تفاصيل للدعم") {
+                    Text(SiteCapDiag.last).font(Theme.font(11)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center).textSelection(.enabled)
+                }.font(Theme.font(TextSize.small)).tint(.white.opacity(0.6)).frame(maxWidth: 300)
             }
-            Button { mode = .web } label: { Label("افتح صفحة الموقع", systemImage: "globe").font(Theme.font(13, .semibold)) }.tint(.white)
-        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(Space.xl).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     var topBar: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Button { capturer?.destroy(); dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).padding(10).background(.ultraThinMaterial, in: Circle())
-                }.accessibilityLabel("إغلاق")
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(host).font(Theme.font(12, .semibold)).foregroundStyle(Theme.gold)
-                    if mode == .native, let q = media?.label, !q.isEmpty { Text("مشغّل الآيفون · \(q)").font(Theme.font(11)).foregroundStyle(.white.opacity(0.7)) }
-                }
-                Spacer()
-                if mode == .web, let c = SiteExtract.fromSniffed(sniffed), let u = URL(string: c.url) {
+        HStack(spacing: Space.s) {
+            GlassButton(icon: "xmark", label: "إغلاق") { capturer?.destroy(); dismiss() }
+            Text(siteName).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold).lineLimit(1)
+            Spacer()
+            if mode == .web {
+                GlassButton(icon: "moon.fill", label: "تعتيم") { Blackout.shared.show() }
+                if let c = SiteExtract.fromSniffed(sniffed), let u = URL(string: c.url) {
                     Button {
                         queue = [SiteMedia(url: u, headers: SitesNet.headers(referer: current.page), quality: c.quality, hls: c.hls)]
                         cookies = []; fromQuick = false
                         mode = .native
                     } label: {
-                        Label("شغّله بمشغّل الآيفون", systemImage: "play.rectangle.fill").font(Theme.font(12.5, .semibold))
-                            .padding(.horizontal, 12).padding(.vertical, 8).background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+                        Label("شغّله بمشغّل الآيفون", systemImage: "play.rectangle.fill").font(Theme.font(TextSize.note, .semibold))
+                            .padding(.horizontal, Space.m).frame(minHeight: 44).background(Theme.gold, in: Capsule()).foregroundStyle(.black)
                     }
                 }
             }
-            if !note.isEmpty {
-                Text(note).font(Theme.font(12.5, .semibold)).padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(Theme.gold, in: Capsule()).foregroundStyle(.black).multilineTextAlignment(.center)
-            }
-        }
-        .padding(.horizontal, 12).padding(.top, 4)
-        .opacity(mode == .native && note.isEmpty ? 0.85 : 1)
+        }.padding(.horizontal, Space.m).padding(.top, Space.xs)
     }
 
-    /// الرابط ما اشتغل: اللي بعده من نفس الصفحة، أو التقاط الصفحة نفسها (لو كان من المستخرج)، أو النتيجة اللي بعدها.
-    @MainActor func playerFailed() {
+    var noteChip: some View {
+        Text(note).font(Theme.font(TextSize.note, .semibold)).padding(.horizontal, 14).padding(.vertical, 7)
+            .background(Theme.gold, in: Capsule()).foregroundStyle(.black).multilineTextAlignment(.center)
+            .padding(.top, 60).padding(.horizontal, Space.l).allowsHitTesting(false)
+    }
+
+    // MARK: اللي بعده
+
+    func restart() { skipQuick = false; queue = []; note = ""; poor = nil; round += 1; mode = .resolving }
+
+    /// الرابط ما اشتغل: اللي بعده من نفس الصفحة، أو التقاط الصفحة نفسها (لو كان من المستخرج)، أو النسخة اللي بعدها.
+    @MainActor func playerFailed(_ why: String) {
+        DiagLog.shared.info("FavSites: player fail host=\(host) why=\(why)")
         let rest = Array(queue.dropFirst())
         if !rest.isEmpty { queue = rest; note = "أجرّب رابط ثاني من نفس الصفحة…" }
-        else if fromQuick { fromQuick = false; skipQuick = true; queue = []; round += 1; mode = .resolving }
+        else if fromQuick && why != "short" && why != "no picture" { fromQuick = false; skipQuick = true; queue = []; round += 1; mode = .resolving }
         else { next(.player) }
     }
 
+    func mark(_ ok: Bool, height: Int = 0) {
+        guard !recorded, let id = SiteCatalog.byHost(host)?.id else { return }
+        recorded = true
+        SitesPrefs.shared.record(id, ok: ok, ms: Int(Date().timeIntervalSince(tryStart) * 1000), height: height)
+    }
+
     @MainActor func next(_ f: SiteCaptureFail) {
+        mark(false)
         if idx + 1 < tries.count {
             idx += 1
             DiagLog.shared.info("FavSites: try next n=\(idx + 1) host=\(host) after=\(f.rawValue)")
-            note = SiteCapture.message(f) + " — أجرّب نتيجة ثانية (\(idx + 1) من \(tries.count))"
+            note = "\(f == .player ? "النسخة ما اشتغلت" : "ما طلع الفيديو") — أجرّب نسخة ثانية (\(idx + 1) من \(tries.count))"
             skipQuick = false; queue = []; mode = .resolving
-        } else { fail = f; mode = .failed }
+        } else if let p = poor { usePoor(p) } else { fail = f; mode = .failed }
+    }
+    func usePoor(_ p: (idx: Int, queue: [SiteMedia], cookies: [HTTPCookie])) {
+        poor = nil; idx = p.idx; queue = p.queue; cookies = p.cookies; fromQuick = true; note = ""; mode = .native
     }
 
-    @MainActor final class QuickBox { var done = false; var value: SiteMedia? }
+    /// لقينا رابط: يشتغل، إلا لو جودته ضعيفة وباقي نسخة نشوفها.
+    @MainActor func found(_ l: [SiteMedia], _ c: [HTTPCookie], quick: Bool) {
+        let q = l.first?.quality ?? 0
+        if poor == nil, (1..<720).contains(q), idx + 1 < tries.count {
+            poor = (idx, l, c)
+            note = "لقيته بجودة \(q)p — أدوّر على أحسن"
+            idx += 1; skipQuick = false; queue = []
+        } else if let p = poor, q > 0, q <= (p.queue.first?.quality ?? 0) { usePoor(p) }
+        else { poor = nil; queue = l; cookies = c; fromQuick = quick; mode = .native }
+    }
+
+    @MainActor final class QuickBox { var done = false; var media: SiteMedia?; var fail: SiteCaptureFail? }
 
     @MainActor func capture() async {
         let page = current.page
-        let cap = SiteCapturer(page: page)
+        tryStart = Date(); recorded = false
+        let pages = SiteExtract.capturePages(page)
+        var cap = SiteCapturer(page: pages[0])
         capturer = cap
         progress = cap.progress
         defer { cap.destroy(); if capturer === cap { capturer = nil } }
         let box = QuickBox()
         let quick: Task<Void, Never>? = (!skipQuick && SiteCatalog.byHost(URL(string: page)?.host ?? "") != nil)
-            ? Task { @MainActor in box.value = await SitesNet.resolve(page); box.done = true } : nil
+            ? Task { @MainActor in let r = await SitesNet.resolve(page); box.media = r.media; box.fail = r.fail; box.done = true } : nil
         if quick == nil { box.done = true }
-        let capTask = Task { @MainActor in await cap.run() }
+        let first = cap
+        let capTask = Task { @MainActor in await first.run() }
         let ticker = Task { @MainActor in
-            while !Task.isCancelled { progress = cap.progress; try? await Task.sleep(nanoseconds: 500_000_000) }
+            while !Task.isCancelled { if let c = capturer { progress = c.progress }; try? await Task.sleep(nanoseconds: 500_000_000) }
         }
         defer { ticker.cancel(); quick?.cancel() }
         let t0 = Date()
@@ -169,125 +218,401 @@ struct SitePlayerView: View {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         if Task.isCancelled { capTask.cancel(); return }
-        if let m = box.value {
+        if let m = box.media {
             DiagLog.shared.info("FavSites: extractor ok host=\(host)")
             capTask.cancel()
-            queue = [m]; cookies = []; fromQuick = true; mode = .native
+            found([m], [], quick: true)
             return
         }
-        let r = await withTaskCancellationHandler { await capTask.value } onCancel: { capTask.cancel() }
+        var r = await withTaskCancellationHandler { await capTask.value } onCancel: { capTask.cancel() }
         if Task.isCancelled { return }
-        if !r.media.isEmpty { queue = r.media; cookies = r.cookies; fromQuick = false; mode = .native }
-        else { next(r.fail ?? .noVideo) }
+        // المستخرج رد متأخر وهو أسرع من صفحة ثانية
+        if r.media.isEmpty, let m = box.media { found([m], [], quick: true); return }
+        // المضمّن فتح بس ما طلّع فيديو: صفحة الفيديو الكاملة مرة وحدة
+        if r.media.isEmpty, r.fail == .noVideo, pages.count > 1 {
+            cap.destroy()
+            cap = SiteCapturer(page: pages[1]); capturer = cap
+            let second = cap
+            let t = Task { @MainActor in await second.run() }
+            r = await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }
+            if Task.isCancelled { return }
+        }
+        guard var m = r.media.first else { next(r.fail == nil || r.fail == .noVideo ? box.fail ?? .noVideo : r.fail!); return }
+        m = await SitesNet.sharpest(m, cookies: r.cookies)
+        if Task.isCancelled { return }
+        found([m] + r.media.dropFirst(), r.cookies, quick: false)
+    }
+
+    // MARK: اللي انشغل
+
+    func didStart(_ height: Int, _ length: Double) {
+        mark(true, height: height)
+        NetworkWatch.everUsedVPN = NetworkWatch.vpnActive()   // المواقع تفتح له كذا
+        SiteFacts.shared.played(current.page, height: height, sec: safeInt(length))
+    }
+    func position(_ t: Double, _ d: Double) {
+        guard d > 60, t > 20 else { return }
+        SitesPrefs.shared.savePosition(current.page, t, dur: d)
+        if t > d * 0.85 { SiteStore.shared.seen(page: main.page) }
+        // يطلع في «كمّل المشاهدة» ويتزامن مع التلفزيون (المفتاح site:<الصفحة>)
+        let old = WatchHistory.shared.entry("site:" + main.page)?.item, hit = SitePlayQueue.hit(main.page)
+        // الصورة: صورة العمل من نتائج الموقع، أو اللي انحفظت أول مرة (لو رجع من «كمّل المشاهدة»)
+        let img = [main.thumb, hit?.thumb ?? "", old?.poster ?? ""].first { !$0.isEmpty } ?? ""
+        let it = WatchItem(key: "site:" + main.page, title: main.title.isEmpty ? (old?.title ?? "") : main.title, date: "", poster: img, performerIds: [], metas: [], workKey: nil)
+        if t > d - 45 { WatchHistory.shared.markDone(it) } else { WatchHistory.shared.progress(it, pos: t, len: d, stream: nil) }
+    }
+    func watched(_ sec: Int, _ d: Double) {
+        let h = SitePlayQueue.hit(main.page) ?? SiteHit(siteId: SiteCatalog.byHost(host)?.id ?? "", title: main.title, page: main.page, thumb: main.thumb)
+        SiteStore.shared.played(h, watched: sec, dur: safeInt(d), who: SitePlayQueue.who(main.page))
+    }
+    func ended() {
+        SiteStore.shared.seen(page: main.page)
+        if WatchPrefs.autoNext { withAnimation { nextUp = SitePlayQueue.next(main.page) } }
+    }
+    func playNext(_ h: SiteHit) {
+        nextUp = nil
+        // عنوان ينعرض بدون وسوم الموقع
+        root = SitePlayItem(page: h.page, title: HitRules.display(h.title), thumb: h.thumb)
+        started = false; idx = 0; tries = []
+        restart()
+    }
+}
+
+/// خلص الفيديو: التالي لنفس الممثلة بعد عشر ثواني، أو الحين، أو لا.
+struct SiteNextUp: View {
+    let hit: SiteHit
+    let go: () -> Void
+    let stop: () -> Void
+    @State private var left = 10
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.75).ignoresSafeArea()
+            VStack(spacing: Space.m) {
+                Text("التالي بعد \(left) ثواني").font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).contentTransition(.numericText())
+                CardImage(ratio: 16 / 9, width: 220) { PhotoView(ref: hit.thumb, trusted: true) }
+                Text(HitRules.display(hit.title)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center)
+                Text(hit.siteName).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold)
+                Button(action: go) { PrimaryLabel(text: "شغّله الحين", icon: "forward.end.fill") }.buttonStyle(PressScale())
+                Button("وقّف", action: stop).font(Theme.font(TextSize.note, .semibold)).tint(.white).frame(minWidth: 88, minHeight: 44)
+            }.padding(Space.xl).frame(maxWidth: 420)
+        }
+        .task(id: hit.page) {
+            while left > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                if !Blackout.shared.on { withAnimation { left -= 1 } }
+            }
+            go()
+        }
     }
 }
 
 // MARK: مشغّل الآيفون
 
-/// AVPlayerViewController (صورة داخل صورة وAirPlay) مع ترويسات الموقع وكوكيز جلسته، ويكمل من آخر مكان.
-/// رابط ما جهز خلال ٢٠ ث، أو مقطع ملتقط أقصر من ٤٥ ث (إعلان) ⇒ onFail.
-struct SiteAVPlayer: UIViewControllerRepresentable {
-    let media: SiteMedia
-    let page: String
-    /// كوكيز صفحة الموقع من المتصفح المخفي (فوق كوكيز جلسة البحث).
-    var extraCookies: [HTTPCookie] = []
-    /// للسجل («كمّل المشاهدة»): صفحة العمل اللي اختاره المستخدم وعنوانه.
-    var historyPage = ""
-    var title = ""
-    var poster = ""
-    let onFail: () -> Void
+/// AVPlayer واحد لرابط واحد: يعرف لو كان مقصوص أو بلا صورة أو معلّق، ويبدأ من آخر مكان.
+@MainActor @Observable final class SiteEngine {
+    let player = AVPlayer()
+    var time = 0.0
+    var length = 0.0
+    var height = 0
+    var playing = false
+    var buffering = true
+    var rate: Float = 1
+    private(set) var ready = false
+    @ObservationIgnored var onStarted: (Int, Double) -> Void = { _, _ in }
+    @ObservationIgnored var onFail: (String) -> Void = { _ in }
+    @ObservationIgnored var onPosition: (Double, Double) -> Void = { _, _ in }
+    @ObservationIgnored var onEnded: () -> Void = {}
+    @ObservationIgnored private(set) var watched = 0
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    @ObservationIgnored private var media: SiteMedia?
+    @ObservationIgnored private var opts: [String: Any] = [:]
+    @ObservationIgnored private var expected = 0
+    @ObservationIgnored private var strict = false
+    @ObservationIgnored private var from = 0.0
+    @ObservationIgnored private var watchers: [Any] = []
+    @ObservationIgnored private var clock: Task<Void, Never>?
+    @ObservationIgnored private var dead = false
+    @ObservationIgnored private var counted = false
+    @ObservationIgnored private var stalls = 0
+    @ObservationIgnored private var soughtAt = Date.distantPast
+    @ObservationIgnored private var session: MPNowPlayingSession?
 
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        var opts: [String: Any] = ["AVURLAssetHTTPHeaderFieldsKey": media.headers]
-        var cookies = SitesNet.cookies(for: media.url)
-        for c in extraCookies { cookies.removeAll { $0.name == c.name && $0.domain == c.domain }; cookies.append(c) }
+    func start(_ m: SiteMedia, cookies extra: [HTTPCookie], at: Double, expected: Int, strict: Bool) {
+        guard media == nil else { return }
+        media = m; from = at; self.expected = expected; self.strict = strict
+        opts = ["AVURLAssetHTTPHeaderFieldsKey": m.headers]
+        var cookies = SitesNet.cookies(for: m.url)
+        for c in extra { cookies.removeAll { $0.name == c.name && $0.domain == c.domain }; cookies.append(c) }
         if !cookies.isEmpty { opts[AVURLAssetHTTPCookiesKey] = cookies }
-        let item = AVPlayerItem(asset: AVURLAsset(url: media.url, options: opts))
-        let player = AVPlayer(playerItem: item)
-        // صوت وPiP حتى والجوال على الصامت
-        ReelAudio.ensure()
+        ReelAudio.ensure()   // صوت وPiP حتى والجوال على الصامت
         try? AVAudioSession.sharedInstance().setActive(true)
-        let vc = AVPlayerViewController()
-        vc.player = player
-        vc.allowsPictureInPicturePlayback = true
-        let c = context.coordinator
-        c.player = player
-        c.page = page
-        let start = SitesPrefs.shared.position(page)
-        let fail = onFail
-        let web = media.web
-        let host = media.url.host ?? ""
-        c.status = item.observe(\.status, options: [.new]) { it, _ in
-            DispatchQueue.main.async {
-                if it.status == .failed {
-                    if !c.failed {
-                        c.failed = true
-                        DiagLog.shared.info("FavSites: player fail host=\(host) why=failed")
-                        fail()
-                    }
-                } else if it.status == .readyToPlay && !c.started {
-                    c.started = true
-                    let d = it.duration.seconds
-                    if web && d.isFinite && d > 0 && d <= 45 && !c.failed {
-                        c.failed = true
-                        DiagLog.shared.info("FavSites: player fail host=\(host) why=short")
-                        fail(); return
-                    }
-                    if start > 30 && (!d.isFinite || start < d - 60) { player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
-                }
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
-            guard c.player != nil, !c.started, !c.failed else { return }
-            c.failed = true
-            DiagLog.shared.info("FavSites: player fail host=\(host) why=stall")
-            fail()
-        }
-        c.timeObs = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main) { [weak player] t in
-            guard let d = player?.currentItem?.duration.seconds, d.isFinite else { return }
-            let hp = historyPage.isEmpty ? page : historyPage, ttl = title, pic = poster
-            MainActor.assumeIsolated {
-                SitesPrefs.shared.savePosition(page, t.seconds, dur: d)
-                // يطلع في «كمّل المشاهدة» ويتزامن مع التلفزيون (المفتاح site:<الصفحة>)
-                if d > 60, t.seconds > 20 {
-                    // الصورة: صورة العمل من نتائج الموقع، أو اللي انحفظت أول مرة (لو رجع من «كمّل المشاهدة»)
-                    let old = WatchHistory.shared.entry("site:" + hp)?.item
-                    let img = pic.isEmpty ? (old?.poster ?? "") : pic
-                    let it = WatchItem(key: "site:" + hp, title: ttl.isEmpty ? (old?.title ?? "") : ttl, date: "", poster: img, performerIds: [], metas: [], workKey: nil)
-                    WatchHistory.shared.progress(it, pos: t.seconds, len: d, stream: nil)
-                }
-            }
-        }
+        PiPManager.shared.stop()
+        open(m.url)
+        watchers.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] n in
+            let done = n.object as AnyObject?
+            MainActor.assumeIsolated { if let self, done === self.player.currentItem, self.counted, !self.dead { self.onEnded() } }
+        })
+        // أزرار شاشة القفل والسماعة
+        let s = MPNowPlayingSession(players: [player])
+        s.automaticallyPublishesNowPlayingInfo = true
+        s.remoteCommandCenter.playCommand.addTarget { [weak self] _ in Task { @MainActor in self?.play() }; return .success }
+        s.remoteCommandCenter.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.pause() }; return .success }
+        s.becomeActiveIfPossible()
+        session = s
         player.play()
-        return vc
+        clock = Task { [weak self] in
+            var n = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard let self, !Task.isCancelled else { return }
+                n += 1
+                self.tick(n)
+            }
+        }
+    }
+    private func open(_ url: URL) {
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: opts))
+        item.preferredMaximumResolution = CGSize(width: 1920, height: 1080)
+        player.replaceCurrentItem(with: item)
     }
 
-    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {}
+    func fail(_ why: String) { guard !dead else { return }; dead = true; player.pause(); onFail(why) }
 
-    static func dismantleUIViewController(_ vc: AVPlayerViewController, coordinator: Coordinator) { coordinator.stop() }
-
-    final class Coordinator {
-        var status: NSKeyValueObservation?
-        var timeObs: Any?
-        var player: AVPlayer?
-        var page = ""
-        var failed = false
-        var started = false
-
-        @MainActor func stop() {
-            if let p = player {
-                if let d = p.currentItem?.duration.seconds, d.isFinite { SitesPrefs.shared.savePosition(page, p.currentTime().seconds, dur: d) }
-                if let o = timeObs { p.removeTimeObserver(o) }
-                p.pause()
-                p.replaceCurrentItem(with: nil)
+    /// أربع مرات في الثانية: حالة المشغّل، وكل ثانية الحساب والحراسة.
+    private func tick(_ n: Int) {
+        guard !dead, let item = player.currentItem else { return }
+        if item.status == .failed { fail("failed"); return }
+        let t = player.currentTime().seconds, d = item.duration.seconds
+        if t.isFinite { time = t }
+        if d.isFinite, d > 0 { length = d }
+        let now = player.timeControlStatus
+        if playing != (now == .playing) { playing = now == .playing }
+        let wait = now == .waitingToPlayAtSpecifiedRate || !ready
+        if wait != buffering {
+            buffering = wait
+            // بدا على أعلى جودة والاتصال ما لحّق مرتين: يرجع للقائمة اللي تتكيّف
+            if wait, counted, Date().timeIntervalSince(soughtAt) > 3 {
+                stalls += 1
+                if stalls == 2, let m = media?.master { media?.master = nil; ready = false; from = time; open(m); player.rate = rate; return }
             }
-            status?.invalidate()
-            status = nil
-            timeObs = nil
-            player = nil
         }
+        let h = Int(item.presentationSize.height)
+        if h > 0, h != height { height = h }
+        if item.status == .readyToPlay, !ready {
+            ready = true
+            // مقطع ملتقط قصير = إعلان؛ وأقصر من نص المكتوب = مقصوص وباقي نسخة ثانية
+            if media?.web == true, d > 0, d <= 45, !(1...45).contains(expected) { fail("preview"); return }
+            if strict, d.isFinite, d > 0, expected >= 300, d < Double(expected) / 2 { fail("short"); return }
+            if from > 30, !d.isFinite || from < d - 60 { seek(from) }
+        }
+        if playing, ready, !counted, t > 0.2 { counted = true; onStarted(height, length) }
+        guard n % 4 == 0 else { return }
+        if playing { watched += 1 }
+        if !ready, n >= 80 { fail("stall"); return }
+        // صوت بلا صورة: نوع ما يفكه الجوال
+        if (7...12).contains(watched), height == 0 { fail("no picture"); return }
+        if n % 40 == 0, counted { onPosition(time, length) }
+    }
+
+    func play() { player.rate = rate }
+    func pause() { player.pause() }
+    func toggle() { playing || player.rate > 0 ? pause() : play() }
+    func setRate(_ r: Float) { rate = r; if player.rate > 0 { player.rate = r } }
+    func seek(_ t: Double) {
+        soughtAt = Date()
+        let to = max(0, length > 0 ? min(t, length - 1) : t)
+        time = to
+        player.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: CMTime(seconds: 1, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 1, preferredTimescale: 600))
+    }
+    func stop() {
+        clock?.cancel()
+        if counted { onPosition(time, length) }
+        dead = true
+        session = nil
+        watchers.forEach { NotificationCenter.default.removeObserver($0) }; watchers = []
+        player.pause(); player.replaceCurrentItem(with: nil)
+    }
+}
+
+/// طبقة الفيديو ومعها «صورة داخل صورة».
+private struct SiteLayer: UIViewRepresentable {
+    let player: AVPlayer
+    let fill: Bool
+    let pip: PiPBox
+    @MainActor final class PiPBox { var controller: AVPictureInPictureController? }
+    func makeUIView(context: Context) -> PlayerLayerView.V {
+        let v = PlayerLayerView.V()
+        v.backgroundColor = .black
+        v.pl.player = player
+        if AVPictureInPictureController.isPictureInPictureSupported() { pip.controller = AVPictureInPictureController(playerLayer: v.pl) }
+        return v
+    }
+    func updateUIView(_ v: PlayerLayerView.V, context: Context) { v.pl.videoGravity = fill ? .resizeAspectFill : .resizeAspect }
+}
+
+/// المشغّل بأزرارنا (نفس شكل مشغّل «المشاهدة»): سحب بلقطات، ضغطتين ±١٠، تعتيم، سرعة، نافذة صغيرة، AirPlay.
+struct SiteNativePlayer: View {
+    let media: SiteMedia
+    let page: String
+    let title: String
+    let site: String
+    let cookies: [HTTPCookie]
+    let expected: Int
+    let strict: Bool
+    let close: () -> Void
+    let onStarted: (Int, Double) -> Void
+    let onFail: (String) -> Void
+    let onPosition: (Double, Double) -> Void
+    let onWatched: (Int, Double) -> Void
+    let onEnded: () -> Void
+    @State private var e = SiteEngine()
+    @State private var pip = SiteLayer.PiPBox()
+    @State private var controls = true
+    @State private var fill = false
+    @State private var scrub: Double?
+    @State private var hide: Task<Void, Never>?
+    @State private var flash = ""
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            SiteLayer(player: e.player, fill: fill, pip: pip).ignoresSafeArea().allowsHitTesting(false)
+            HStack(spacing: 0) { zone(-10); zone(10) }.environment(\.layoutDirection, .leftToRight).ignoresSafeArea()
+            if e.buffering { ProgressView().tint(.white).scaleEffect(1.4).allowsHitTesting(false) }
+            if !flash.isEmpty {
+                Text(flash).font(Theme.font(TextSize.body, .bold)).padding(.horizontal, Space.l).padding(.vertical, Space.s)
+                    .background(.ultraThinMaterial, in: Capsule()).allowsHitTesting(false)
+            }
+            if controls { overlay.transition(.opacity) }
+        }
+        .foregroundStyle(.white)
+        .statusBarHidden(!controls)
+        .persistentSystemOverlays(controls ? .automatic : .hidden)
+        .onAppear {
+            e.onStarted = onStarted; e.onFail = onFail; e.onPosition = onPosition
+            e.onEnded = { withAnimation { controls = true }; onEnded() }
+            e.start(media, cookies: cookies, at: SitesPrefs.shared.position(page), expected: expected, strict: strict)
+            autoHide()
+        }
+        .onDisappear { hide?.cancel(); e.stop(); onWatched(e.watched, e.length) }
+    }
+
+    func zone(_ by: Double) -> some View {
+        Color.clear.contentShape(Rectangle())
+            .gesture(TapGesture(count: 2).onEnded { jump(by); flash = by > 0 ? "+10 ث" : "−10 ث"; Haptic.soft(); Task { try? await Task.sleep(nanoseconds: 700_000_000); flash = "" } }
+                .exclusively(before: TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { controls.toggle() }; autoHide() }))
+            .accessibilityHidden(true)
+    }
+    func jump(_ by: Double) { e.seek(e.time + by); autoHide() }
+    func autoHide() {
+        hide?.cancel()
+        hide = Task { try? await Task.sleep(nanoseconds: 4_000_000_000); if !Task.isCancelled, e.playing, scrub == nil { withAnimation { controls = false } } }
+    }
+    func dark() {
+        let was = e.player.rate > 0
+        Blackout.shared.show(pause: { e.pause() }, resume: { if was { e.play() }; autoHide() })
+    }
+
+    var overlay: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Space.s) {
+                GlassButton(icon: "xmark", label: "إغلاق", action: close)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title.isEmpty ? site : title).font(Theme.font(TextSize.note, .semibold)).lineLimit(1)
+                    Text(site + (e.height > 0 ? " · \(e.height)p" : media.label.isEmpty ? "" : " · \(media.label)")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold)
+                }
+                Spacer(minLength: Space.s)
+                GlassButton(icon: "moon.fill", label: "تعتيم", action: dark)
+                AirPlayButton().frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()).accessibilityLabel("AirPlay")
+                Menu {
+                    Picker("السرعة", selection: Binding(get: { e.rate }, set: { e.setRate($0) })) {
+                        ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { Text($0 == 1 ? "عادي" : "\($0.formatted())×").tag($0) }
+                    }
+                    Button { fill.toggle() } label: { Label(fill ? "الصورة كاملة" : "املأ الشاشة", systemImage: fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") }
+                    if let c = pip.controller { Button { c.startPictureInPicture() } label: { Label("نافذة صغيرة", systemImage: "pip.enter") } }
+                } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }
+                    .accessibilityLabel("خيارات")
+            }.padding(.horizontal, Space.m).padding(.top, Space.xs)
+            Spacer()
+            HStack(spacing: 46) {
+                Button { jump(-10) } label: { Image(systemName: "gobackward.10").font(.system(size: 26)).frame(width: 56, height: 56).contentShape(Rectangle()) }.accessibilityLabel("ارجع عشر ثواني")
+                Button { e.toggle(); autoHide() } label: {
+                    Image(systemName: e.playing || e.buffering ? "pause.fill" : "play.fill").font(.system(size: 36)).frame(width: 74, height: 74).background(.ultraThinMaterial, in: Circle())
+                }.accessibilityLabel(e.playing ? "وقّف" : "شغّل")
+                Button { jump(10) } label: { Image(systemName: "goforward.10").font(.system(size: 26)).frame(width: 56, height: 56).contentShape(Rectangle()) }.accessibilityLabel("قدّم عشر ثواني")
+            }.environment(\.layoutDirection, .leftToRight)
+            Spacer()
+            SeekBar(time: e.time, length: e.length, story: media.story, headers: media.headers, scrub: $scrub) { e.seek($0); autoHide() }
+                .padding(.horizontal, Space.l).padding(.bottom, Space.m)
+        }
+        .background(LinearGradient(colors: [.black.opacity(0.6), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false))
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// شريط الوقت: لمن تسحب تطلع فوق إصبعك صورة هاللحظة (لو الموقع يعطيها) ووقتها، والفيديو ينتقل لمن ترفع.
+struct SeekBar: View {
+    let time: Double
+    let length: Double
+    var story: [StoryFrame] = []
+    var headers: [String: String] = [:]
+    @Binding var scrub: Double?
+    let seek: (Double) -> Void
+    var body: some View {
+        VStack(spacing: Space.xs) {
+            if let s = scrub, length > 0 {
+                GeometryReader { g in
+                    let w: CGFloat = story.isEmpty ? 80 : 168
+                    let x = g.size.width * CGFloat(s / length)
+                    StoryPicture(frame: SiteStory.at(story, s), time: fmtTime(s), headers: headers).frame(width: w)
+                        .position(x: min(max(w / 2, x), g.size.width - w / 2), y: g.size.height / 2)
+                }.frame(height: story.isEmpty ? 28 : 122).allowsHitTesting(false)
+            }
+            Slider(value: Binding(get: { min(scrub ?? time, max(1, length)) }, set: { scrub = $0 }), in: 0...max(1, length)) { on in
+                if !on, let s = scrub { seek(s); scrub = nil }
+            }.tint(Theme.gold).disabled(length <= 0).accessibilityLabel("مكان الفيديو").accessibilityValue(fmtTime(scrub ?? time))
+            HStack { Text(fmtTime(scrub ?? time)); Spacer(); Text(length > 0 ? "-" + fmtTime(length - (scrub ?? time)) : "") }
+                .font(Theme.font(TextSize.small)).monospacedDigit().foregroundStyle(.white.opacity(0.8))
+        }.environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+private struct StoryPicture: View {
+    let frame: StoryFrame?
+    let time: String
+    let headers: [String: String]
+    @State private var image: (url: String, img: UIImage)?
+    private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 60; c.totalCostLimit = 40_000_000; return c }()
+
+    var body: some View {
+        VStack(spacing: Space.xs) {
+            if let img = cropped {
+                Image(uiImage: img).resizable().scaledToFill().frame(width: 160, height: 90).clipShape(RoundedRectangle(cornerRadius: Radius.s))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.s).stroke(Theme.gold, lineWidth: 1.5))
+            }
+            Text(time).font(Theme.font(TextSize.body, .bold)).monospacedDigit()
+        }
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .task(id: frame?.url) { await load() }
+    }
+    /// ورقة اللقطات الجديدة يمكن توها بالطريق: الصورة السابقة تبقى وقتها.
+    private var cropped: UIImage? {
+        guard let frame, let image else { return nil }
+        if frame.w == 0 { return image.img }
+        guard image.url == frame.url else { return nil }
+        return image.img.cgImage?.cropping(to: CGRect(x: frame.x, y: frame.y, width: frame.w, height: frame.h)).map { UIImage(cgImage: $0) }
+    }
+    private func load() async {
+        guard let u = frame?.url, image?.url != u else { return }
+        if let c = Self.cache.object(forKey: u as NSString) { image = (u, c); return }
+        try? await Task.sleep(nanoseconds: 60_000_000)   // يسحب بسرعة: ما نجيب صور ما بيوقف عندها
+        guard !Task.isCancelled, let url = URL(string: u) else { return }
+        var r = URLRequest(url: url, timeoutInterval: 8)
+        if let ref = headers["Referer"] { r.setValue(ref, forHTTPHeaderField: "Referer") }
+        guard let (d, _) = try? await SitesNet.session.data(for: r), let img = UIImage(data: d) else { return }
+        Self.cache.setObject(img, forKey: u as NSString, cost: Int(img.size.width * img.size.height * 4))
+        if !Task.isCancelled { image = (u, img) }
     }
 }
 
@@ -316,6 +641,7 @@ struct SiteWebView: UIViewRepresentable {
         w.navigationDelegate = context.coordinator
         w.allowsBackForwardNavigationGestures = true
         w.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+        Blackout.shared.cover(w)
         guard let url = URL(string: page) else { return w }
         // كوكيز «فوق 18» لدومين الموقع قبل التحميل، عشان أغلب بوابات العمر ما تطلع أصلًا
         let store = cfg.websiteDataStore.httpCookieStore
