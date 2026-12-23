@@ -208,18 +208,29 @@ final class V3PhoneTests: XCTestCase {
     // MARK: الخريطة
 
     func testStarMapIsStableAndCapped() {
-        let shared = (0..<30).map { i in (0..<3).map { "\(i)-\($0)" } }
-        let people = (0..<30).map { i in person("p\(i)", "Star \(i)", fav: i < 3, works: (shared[i] + shared[(i + 1) % 30]).map { work("s\($0)", "W \($0)", "2024-01-01") }) }
+        // كل وحدة لها ثلاث أعمال مع اللي قبلها وثلاث مع اللي بعدها
+        var people: [Performer] = []
+        for i in 0..<30 {
+            var works: [JSONObject] = []
+            for j in [i, (i + 1) % 30] { for k in 0..<3 { works.append(work("s\(j)-\(k)", "W \(j)-\(k)", "2024-01-01")) } }
+            people.append(person("p\(i)", "Star \(i)", fav: i < 3, works: works))
+        }
         let pairs = pairings(groupWorks(people))
         let a = StarMap(pairs, cap: 12).laidOut()!, b = StarMap(pairs.reversed(), cap: 12).laidOut()!
         XCTAssertEqual(a.nodes.count, 12); XCTAssertTrue(a.nodes.contains { $0.id == "p0" })
         XCTAssertEqual(a.nodes.map(\.id), b.nodes.map(\.id)); XCTAssertEqual(a.nodes.map(\.x), b.nodes.map(\.x))
         XCTAssertEqual(a.hidden, 30 - a.edges.count)
         for n in a.nodes { XCTAssertTrue((-0.001...1.001).contains(n.x) && (-0.001...1.001).contains(n.y), n.id) }
-        for i in a.nodes.indices { for j in a.nodes.indices where i < j { XCTAssertGreaterThan(hypot(a.nodes[i].x - a.nodes[j].x, a.nodes[i].y - a.nodes[j].y), 0.03) } }
+        for i in a.nodes.indices {
+            for j in a.nodes.indices where i < j {
+                let dx: Double = a.nodes[i].x - a.nodes[j].x, dy: Double = a.nodes[i].y - a.nodes[j].y
+                XCTAssertGreaterThan((dx * dx + dy * dy).squareRoot(), 0.03)
+            }
+        }
         let one = StarMap(pairs, focus: "p5")
         XCTAssertEqual(Set(one.nodes.map(\.id)), ["p4", "p5", "p6"])
-        XCTAssertEqual(one.neighbours(one.nodes.firstIndex { $0.id == "p5" }!).count, 2)
+        let five = one.nodes.firstIndex { $0.id == "p5" } ?? 0
+        XCTAssertEqual(one.neighbours(five).count, 2)
         XCTAssertTrue(StarMap(pairs, min: 9).nodes.isEmpty)
         XCTAssertNil(StarMap(pairs).laidOut(cancelled: { true }))
     }

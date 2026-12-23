@@ -103,6 +103,7 @@ import FavCore
             var all = true
             for r in refs where facts[r] == nil {
                 if Task.isCancelled { break }
+                if r.hasPrefix("https://"), !(URL(string: r).map(PhotoView.isTrusted) ?? false) { continue }   // مضيف ما نعرفه: ما نطلبه لحالنا
                 if let t = failed[r], t > Date() { all = false; continue }
                 if !manual, DataSaver.expensive, r.hasPrefix("https://") { all = false; continue }   // لحاله: على الواي فاي بس
                 if let f = await Self.look(r, m.store) { facts[r] = f } else { failed[r] = Date().addingTimeInterval(3600); all = false }
@@ -121,7 +122,6 @@ import FavCore
 
     /// صورة وحدة في الذاكرة بحجم 640، برا خيط الواجهة.
     private nonisolated static func look(_ ref: String, _ store: Store) async -> CoverFacts? {
-        if ref.hasPrefix("https://"), !(URL(string: ref).map(PhotoView.isTrusted) ?? false) { return nil }
         guard let img = await ImageLoader.load(ref, px: 640, store: store, priority: .low) else { return nil }
         return await Task.detached(priority: .utility) { () -> CoverFacts? in
             autoreleasepool {
