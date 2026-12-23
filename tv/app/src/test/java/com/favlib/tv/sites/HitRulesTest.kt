@@ -90,6 +90,7 @@ class HitRulesTest {
         assertEquals("Alina Vale", h.firm.first())
         assertTrue("Alinka" in h.firm)
         assertTrue(h.loose.containsAll(listOf("Amber Rose", "Vale Queen", "Solo")))
+        assertEquals(listOf("Alina Vale", "Alinka"), AliasGuard.split(p, lib, null).firm)   // nobody to ask: only the page can prove an alias
         assertFalse("Mia" in h.all)   // a three-letter first name alone finds everybody
         val raw = """{"data":{"n0":[{"id":"me","name":"Alina Vale","aliases":["Amber Rose"],"scene_count":90},{"id":"x","name":"Amber Rose","aliases":[],"scene_count":40}],
             "n1":[{"id":"y","name":"Zed","aliases":["Alina V"],"scene_count":1}]}}"""

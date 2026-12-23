@@ -36,8 +36,9 @@ object AliasGuard {
         return out.values.toList()
     }
 
-    /** [names] split into hers alone and shared. [taken]: names other women use. An alias forced with «=» is always hers. */
-    internal fun split(p: Performer, library: List<Performer>, taken: Set<String>): HitRules.Her {
+    /** [names] split into hers alone and shared. [taken]: names other women use, null when nobody could be asked
+     * (then no alias proves anything alone). An alias forced with «=» is always hers. */
+    internal fun split(p: Performer, library: List<Performer>, taken: Set<String>?): HitRules.Her {
         val forced = p.aliases.split(Regex("[,،;/|\\n]")).map { it.trim() }.filter { it.startsWith("=") }.map { normTitle(it.drop(1)) }.toSet()
         val others = HashSet<List<String>>()
         val me = PerformerMatcher.tokens(p.name)
@@ -45,25 +46,30 @@ object AliasGuard {
             for (a in listOf(o.name) + o.aliases.split(Regex("[,،;/|\\n]"))) others.add(PerformerMatcher.tokens(a))
         val (firm, loose) = names(p).withIndex().partition { (i, n) ->
             val t = PerformerMatcher.tokens(n)
-            i == 0 || normTitle(n) in forced || (t.size >= 2 && t !in others && normTitle(n) !in taken && PerformerMatcher.acceptable(t, primary = false))
+            i == 0 || normTitle(n) in forced || (taken != null && t.size >= 2 && t !in others && normTitle(n) !in taken && PerformerMatcher.acceptable(t, primary = false))
         }
         return HitRules.Her(firm.map { it.value }, loose.map { it.value })
     }
 
     suspend fun of(p: Performer, library: List<Performer>): HitRules.Her = split(p, library, taken(p))
 
-    /** Names of hers other performers with some work also have; empty when StashDB can't be asked. Asked once in 45 days. */
-    private suspend fun taken(p: Performer): Set<String> {
+    /** Names of hers other performers with some work also have; null when StashDB can't be asked. Asked once in 45 days. */
+    private suspend fun taken(p: Performer): Set<String>? {
         val ask = names(p).drop(1).filter { PerformerMatcher.tokens(it).size >= 2 }.take(24)
         val token = DiscoverKeys.stashKey()
-        if (ask.isEmpty() || token.isEmpty() || p.stashId.isBlank()) return emptySet()
+        if (ask.isEmpty()) return emptySet()
         val key = "names." + p.id
+        var known: Set<String>? = null
         val sig = ask.joinToString("|") { normTitle(it) }.hashCode().toString()
         prefs?.getString(key, null)?.split('\n')?.let { l ->
-            if (l.size >= 2 && l[0] == sig && System.currentTimeMillis() - (l[1].toLongOrNull() ?: 0) < TTL) return l.drop(2).toSet()
+            if (l.size >= 2 && l[0] == sig) {
+                known = l.drop(2).toSet()
+                if (System.currentTimeMillis() - (l[1].toLongOrNull() ?: 0) < TTL) return known
+            }
         }
+        if (token.isEmpty() || p.stashId.isBlank()) return known
         val out = HashSet<String>()
-        for (part in ask.chunked(8)) out += (try { query(part, p.stashId, token) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: return emptySet())
+        for (part in ask.chunked(8)) out += (try { query(part, p.stashId, token) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: return known)
         prefs?.edit()?.putString(key, (listOf(sig, System.currentTimeMillis().toString()) + out).joinToString("\n"))?.apply()
         return out
     }

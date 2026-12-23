@@ -75,7 +75,7 @@ object HitRules {
     private val CAST_LINK = Regex("""(?is)<a\b[^>]{0,400}?href=["'][^"']*/(?:models?|pornstars?|porn-stars?|pornostars?|actress(?:es)?|stars?|performers?|cast|babes?|girls?)/([a-z0-9%._+-]{3,60})/?["'][^>]{0,400}>(.{0,300}?)</a>""")
     private val LD_ACTOR = Regex("""(?s)"actors?"\s*:\s*(\[.{0,2000}?]|\{.{0,300}?\})""")
     private val LD_NAME = Regex(""""name"\s*:\s*"([^"]{3,60})"""")
-    private val RELATED = Regex("""(?i)(?:id|class)=["'][^"']*(?:related|recommended|suggest|similar|more-videos|also-like)[^"']*["']|>\s*(?:related|recommended|similar) (?:videos|porn)|you may also like""")
+    private val RELATED = Regex("""(?i)(?:id|class)=["'][^"']*(?:related|recommended|suggested|suggestions|similar|more-videos|also-like)[^"']*["']|>\s*(?:related|recommended|similar) (?:videos|porn)|you may also like""")
     private val TAG = Regex("(?s)<[^>]*>")
     private val NOT_A_NAME = setOf("all", "top", "new", "popular", "top-rated", "most-viewed", "most-popular", "list", "a-z", "female", "male", "newest", "latest", "trending", "random")
 
@@ -154,7 +154,7 @@ object HitRules {
         // trailers and studio promos are often cut to a round length: the same length says little there
         val round = x.durSec % 60 == 0 || x.durSec % 60 == 30 || long < 1000
         return when {
-            d <= 1 -> if (least == 0) !round else shared >= 1 && shared * (if (round) 2 else 4) >= least
+            d <= 1 -> if (least == 0) d == 0 && !round else shared >= 1 && shared * (if (round) 2 else 4) >= least
             d <= maxOf(3, long / 100) -> least >= 1 && (shared >= 2 || shared == least) && shared * 2 >= least
             d <= long / 16 -> shared >= 3 && shared * 10 >= least * 8
             else -> false

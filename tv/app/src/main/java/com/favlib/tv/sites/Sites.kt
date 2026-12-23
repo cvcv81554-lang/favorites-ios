@@ -949,6 +949,8 @@ object Sites {
     private val RE_XH_UHD = Regex(""""isUHD"\s*:\s*true""")
     private val RE_XH_HD = Regex(""""isHD"\s*:\s*true""")
     private val RE_TITLE_ATTR = Regex("""title="([^"]{6,250})"""")
+    /** The title of a button on the card, not of the video. */
+    private val RE_BUTTON = Regex("""(?i)^(?:add to|watch later|remove from|favou?rites?|play(?: video)?|like|dislike|share|report|download|preview)\b.{0,20}$""")
     private val RE_ALT_ATTR = Regex("""alt="([^"]{6,250})"""")
     private val RE_THUMB = Regex("""(?:data-src|data-original|data-thumb_url|data-mediumthumb|data-poster|data-thumbnail|poster|src)="((?:https?:)?//[^"]+\.(?:jpe?g|webp|png)[^"]*)"""")
     private val linkRx = java.util.concurrent.ConcurrentHashMap<String, Regex>()
@@ -1008,7 +1010,7 @@ object Sites {
                 source.substring(s, e.coerceAtMost(source.length))
             }
             val title = attr(tag, "title") ?: attr(tag, "aria-label")
-                ?: RE_TITLE_ATTR.find(block)?.groupValues?.get(1)
+                ?: RE_TITLE_ATTR.scan(block).map { it.groupValues[1] }.firstOrNull { !RE_BUTTON.containsMatchIn(it) }
                 ?: RE_ALT_ATTR.find(block)?.groupValues?.get(1)
                 ?: slugTitle(url).takeIf { t -> t.any { it.isLetter() } }
                 ?: RE_TITLE_TEXT.find(source.substring(m.range.first, (m.range.last + 5000).coerceAtMost(nextStart).coerceAtLeast(m.range.last + 1).coerceAtMost(source.length)))?.groupValues?.get(1)?.trim()
