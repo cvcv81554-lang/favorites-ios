@@ -337,6 +337,12 @@ fun WatchBrowseScreen(nav: AppNav) {
         val list = if (tab != BrowseTab.Sites) rawShown else if (siteKind == "saved") savedHits else kinds[siteKind].orEmpty()
         list.filter { it.siteName.isBlank() || it.workKey != null || (it.siteName in allowed && (!full || it.durSec >= 600)) }
     }
+    // better results that arrive later go above the first ones: until he is among the cards, the list stays at its top
+    var inGrid by remember { mutableStateOf(false) }
+    LaunchedEffect(shown) {
+        val back = mem.restoreKey?.let { it.startsWith("e:") || it.startsWith("s:") } == true
+        if (tab == BrowseTab.Sites && !inGrid && !back && gridState.firstVisibleItemIndex > 0) gridState.scrollToItem(0)
+    }
     val tabFocus = remember { FocusRequester() }
     val setupFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -492,7 +498,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 state = gridState,
-                modifier = Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { ev -> heldKeys.drop(ev.nativeKeyEvent) },
+                modifier = Modifier.fillMaxWidth().weight(1f).onFocusChanged { inGrid = it.hasFocus }.onPreviewKeyEvent { ev -> heldKeys.drop(ev.nativeKeyEvent) },
                 contentPadding = gridPad,
                 horizontalArrangement = Arrangement.spacedBy(Space.l),
                 verticalArrangement = Arrangement.spacedBy(Space.l),
