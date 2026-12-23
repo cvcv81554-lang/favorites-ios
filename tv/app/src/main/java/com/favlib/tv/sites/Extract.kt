@@ -591,7 +591,8 @@ object Extract {
         // players that build their <source> by script
         Regex("""setAttribute\(\s*["']src["']\s*,\s*["']((?:https?:)?//[^"']+?\.(?:mp4|m3u8)[^"']*)["']""").scan(html).forEach {
             val u = clean(it.groupValues[1])
-            out += MediaCand(u, height(u), u.contains(".m3u8"))
+            // «123_360p.mp4» beside a plain «123.mp4»: the plain one is the better file
+            out += MediaCand(u, height(u).takeIf { h -> h > 0 } ?: if ("p.mp4" in html) 720 else 0, u.contains(".m3u8"))
         }
         if (out.isEmpty()) Regex("""https?:\\?/\\?/[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]*)?""").find(html)?.let { out += MediaCand(clean(it.value), 0, true) }
         return out.distinctBy { it.url }

@@ -286,6 +286,8 @@ object Sites {
     /** Added later and unverified live: off until the owner turns them on («إدارة المواقع»); a saved choice is kept as is. */
     val optional = setOf("porntube", "drtuber", "sunporno", "pornflip", "thumbzilla", "pornotube", "goodporn", "pornhits", "youjizz", "nuvid",
         "tube8", "pornerbros", "fux", "empflix", "analdin", "xozilla")
+    /** Gone for good (checked 2026-12-23: no such name any more, sent to another site, no search left): listed, never asked. */
+    val dead = setOf("goodporn", "pornhits", "pornotube")
     /** The everyday set: «الأساسية» in the site manager. */
     val basic: Set<String> get() = builtinIds - optional
     private val builtinIds = builtin.map { it.id }.toSet()
@@ -303,7 +305,7 @@ object Sites {
     }
     internal fun dropExtra(id: String) { if (id in _chosen.value) select(_chosen.value - id) }
     internal fun selection(saved: Set<String>?, off: Set<String>): Set<String> =
-        saved?.intersect(ids) ?: (builtinIds - optional - off)
+        (saved?.intersect(ids) ?: (builtinIds - optional - off)) - dead
 
     /** Light set used for the watch-home performer rows (official APIs + the big sites), to keep the TV fast. */
     val homeSet = setOf("eporner", "pornhub", "redtube", "xvideos", "xnxx", "xhamster", "youporn")
@@ -392,7 +394,7 @@ object Sites {
     }
 
     @Synchronized fun select(requested: Set<String>) {
-        val chosen = requested.intersect(ids)
+        val chosen = requested.intersect(ids) - dead
         for (id in chosen - _chosen.value) SiteHealth.revive(id)   // turned on again by hand
         prefs?.edit()?.putStringSet("selected", chosen)?.putStringSet("off", ids - chosen)?.apply()
         _chosen.value = chosen

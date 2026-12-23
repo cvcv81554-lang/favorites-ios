@@ -216,7 +216,7 @@ object UserSites {
     /** Tests the built-in sites, the added ones and the ready batch; turns on every one that answers. Leaves the rest as they are. */
     fun checkAll() {
         if (job?.isActive == true) return
-        val builtin = Sites.builtin
+        val builtin = Sites.builtin.filter { it.id !in Sites.dead }
         val hosts = (_sites.value.map { it.host } + READY).distinct().filter { h -> Sites.byHost(h)?.id?.startsWith("u.") != false }
         _check.value = Check(0, builtin.size + hosts.size, 0, true)
         fun step(ok: Boolean) = _check.update { c -> c?.copy(done = c.done + 1, ok = c.ok + if (ok) 1 else 0) }
