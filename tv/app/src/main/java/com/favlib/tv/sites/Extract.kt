@@ -28,6 +28,8 @@ data class SiteMedia(
     val hls: Boolean = false,
     /** Captured from the page in a WebView: the WebView's cookies go with every request (see SiteVideoPlayer). */
     val web: Boolean = false,
+    /** The site's own pictures along the video, for ◀ ▶. */
+    val story: List<StoryFrame> = emptyList(),
 ) {
     val label: String get() = when {
         hls && quality == 0 -> "تلقائي"
@@ -169,7 +171,7 @@ object Extract {
                         }
                         val url = absolute(best.url, at)
                         val ref = if (def.media == SiteMediaKind.IFRAME) lastIframe ?: at else at
-                        return@withContext Quick(SiteMedia(url, headersFor(url, ref), best.quality, best.hls), null, ms(), cands.size,
+                        return@withContext Quick(SiteMedia(url, headersFor(url, ref), best.quality, best.hls, story = withTimeoutOrNull(3_000) { Story.read(res.body, at) }.orEmpty()), null, ms(), cands.size,
                             trace.joinToString(" | "))
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         val f = Capture.netFail(e)

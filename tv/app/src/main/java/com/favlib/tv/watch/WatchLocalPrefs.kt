@@ -51,6 +51,8 @@ object WatchLocalPrefs {
         _views.value = Browse.decodeViews(p.getString(K_VIEWS, null))
         _siteKind.value = p.getString("site_kind", null)?.takeIf { it != "saved" } ?: "full"
         _siteHd.value = p.getBoolean("site_hd", true)
+        _tvHome.value = p.getBoolean("tv_home_row", false)
+        _peek.value = p.getBoolean("card_peek", true)
     }
 
     fun setAskSource(on: Boolean) {
@@ -73,6 +75,16 @@ object WatchLocalPrefs {
     val siteHd: StateFlow<Boolean> = _siteHd.asStateFlow()
     fun setSiteKind(k: String) { _siteKind.value = k; sp?.edit()?.putString("site_kind", k)?.apply() }
     fun setSiteHd(on: Boolean) { _siteHd.value = on; sp?.edit()?.putBoolean("site_hd", on)?.apply() }
+
+    private val _tvHome = MutableStateFlow(false)
+    private val _peek = MutableStateFlow(true)
+
+    /** «Play Next» on the TV's own home screen: off, because anyone who turns the TV on sees it. */
+    val tvHome: StateFlow<Boolean> = _tvHome.asStateFlow()
+    /** A site card plays a short silent look after two seconds on it. */
+    val peek: StateFlow<Boolean> = _peek.asStateFlow()
+    fun setTvHome(on: Boolean) { _tvHome.value = on; sp?.edit()?.putBoolean("tv_home_row", on)?.apply() }
+    fun setPeek(on: Boolean) { _peek.value = on; sp?.edit()?.putBoolean("card_peek", on)?.apply() }
 
     /** Last browser tab (the screen opens where you left it). */
     var lastTab: String

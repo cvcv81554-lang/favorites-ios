@@ -456,6 +456,12 @@ object SitePlay {
     }
 
     private var line: List<SiteHit> = emptyList()
+    private val people = object : LinkedHashMap<String, List<String>>(64, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<String>>?) = size > 300
+    }
+    /** Library performers of a video, told by the card it was opened from. */
+    @Synchronized fun who(page: String): List<String> = people[page].orEmpty()
+    @Synchronized fun setWho(page: String, ids: List<String>) { people[page] = ids }
 
     /** The list a video was started from (one performer's results, a shelf): «التالي» comes from it. */
     @Synchronized fun line(l: List<SiteHit>) { line = l.take(400) }

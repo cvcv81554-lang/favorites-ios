@@ -107,6 +107,7 @@ import com.favlib.tv.data.Work
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.sites.Sites
 import com.favlib.tv.sites.HitRules
+import com.favlib.tv.sites.Taste
 import com.favlib.tv.sites.SourceChoice
 import kotlinx.coroutines.cancelChildren
 import com.favlib.tv.ui.AppNav
@@ -284,13 +285,13 @@ fun WatchBrowseScreen(nav: AppNav) {
     val allShelves by produceState(initialValue = BrowseFetch.shelves, data, plan, news) {
         val source = data?.takeIf { it.lib === lib } ?: return@produceState
         if (plan.isEmpty()) return@produceState
-        value = withContext(Dispatchers.Default) { source.shelves(plan) + listOfNotNull(source.news(news.items)) }
+        value = withContext(Dispatchers.Default) { source.shelves(plan) + listOfNotNull(source.found(news.found), source.news(news.items)) }
         BrowseFetch.shelves = value
     }
     val plain = f == Browse.defaultFilter(tab)
     val shelves = when {
         plain && tab == BrowseTab.ForYou -> allShelves
-        plain && tab == BrowseTab.Sites && siteKind == "full" -> allShelves.filter { it.id == "sitenews" }
+        plain && tab == BrowseTab.Sites && siteKind == "full" -> allShelves.filter { it.id == "sitenews" || it.id == "found" }
         else -> emptyList()
     }
     // the daily look at his favourites, only while nothing else asks the sites
@@ -700,15 +701,32 @@ private class BrowseData(
         val w = h.work?.let { worksByKey[it] }
         val whole = HitRules.full(h.durSec, (w?.minutes ?: 0) * 60) && (w != null || !HitRules.mix(h.title))
         val link = w?.takeIf { whole }
+        val who = (listOf(pid) + link?.who.orEmpty() + primaryMatcher.matchSite(h.title, h.names)).distinct()
+        com.favlib.tv.sites.SitePlay.setWho(h.page, who)
+        val (liked, word) = taste.of(h, who, link?.tg.orEmpty())
         return BrowseEntry(
             id = "site:" + h.page, title = link?.t ?: HitRules.display(h.title), date = link?.date.orEmpty(), durSec = h.durSec,
-            performerIds = (listOf(pid) + (link?.who.orEmpty()) + primaryMatcher.matchSite(h.title, h.names)).distinct(),
+            performerIds = who, why = if (word.isNotEmpty()) "تحب «$word»" else "",
             studio = link?.s.orEmpty(), tags = link?.tg.orEmpty(), rating = (link?.r ?: 0).toDouble(),
             seen = h.page in marks.seen || (link != null && (link.seen || link.key in doneKeys)), queued = h.page in savedPages,
-            sources = setOf(BrowseSrc.SITE), quality = SourceChoice.quality(h), match = com.favlib.tv.ui.sites.SiteFeed.grade(h) / 200.0,
+            sources = setOf(BrowseSrc.SITE), quality = SourceChoice.quality(h), match = (com.favlib.tv.ui.sites.SiteFeed.grade(h) + 12 + liked * 12) / 200.0,
             poster = link?.p.orEmpty().ifEmpty { h.thumb }, page = h.page, siteName = h.site.name, siteHit = h,
             link = w?.key, sure = h.sure, full = whole,
         )
+    }
+
+    private val taste by lazy { Taste.of(lib, marks) }
+
+    /** Whole copies of his library works that nothing else plays: «لقيت لك». */
+    fun found(l: Map<String, com.favlib.tv.sites.KeptHit>): Shelf? {
+        val e = l.entries.sortedByDescending { it.value.at }.mapNotNull { (k, v) ->
+            val w = worksByKey[k]?.takeIf { !it.seen && k !in doneKeys && k !in com.favlib.tv.cloud.Cloud.state.value.works } ?: return@mapNotNull null
+            val h = v.hit()?.takeIf { it.site.id in Sites.enabled.value && it.page !in marks.hidden } ?: return@mapNotNull null
+            val card = work(w)
+            if (card.cached) return@mapNotNull null
+            card.copy(page = h.page, siteName = h.site.name, siteHit = h, sources = card.sources + BrowseSrc.SITE, quality = maxOf(card.quality, SourceChoice.quality(h)))
+        }
+        return if (e.isEmpty()) null else Shelf("found", "لقيت لك", "أعمال من مكتبتك ما كان لها رابط، لقيتها كاملة في المواقع", e.take(30))
     }
 
     private val savedPages by lazy { marks.saved.map { it.page }.toHashSet() }
@@ -952,15 +970,19 @@ internal fun BrowseCard(
         } else if (all.size > 1) listOf(names)   // two names fill the line: the date was always cut to «…»
         else listOf(names, Fmt.shortDate(e.date.take(10)))
     }
+    var on by remember { mutableStateOf(false) }
+    val peek by WatchLocalPrefs.peek.collectAsState()
+    val peeking = on && peek && e.siteHit?.let { com.favlib.tv.sites.Peek.has(it) } == true
     MediaCard(
         httpsRef(e.poster), e.title, meta,
         onClick = { e.siteHit?.let { com.favlib.tv.sites.SitePlay.note(listOf(it)) }; onClick() },
-        modifier = modifier.onPreviewKeyEvent { ev ->
+        modifier = modifier.onFocusChanged { on = it.isFocused }.onPreviewKeyEvent { ev ->
             if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) { onMenu(); true } else false
         },
         width = width, extra = if (showWhy) e.why.substringBefore(" · ") else null, decode = 220.dp, onLongClick = onMenu, seen = e.seen, progress = e.progress.toFloat(),
         busy = if (busy) "أدوّر على أفضل مصدر…" else null,
     ) {
+        if (peeking && e.siteHit != null) com.favlib.tv.ui.sites.PeekLayer(e.siteHit)
         // one status: his own file, then ready (green bolt), then the quality
         when {
             com.favlib.tv.ui.components.inCloud(e.workKey) -> StatusBadge(e.seen, "MEGA", Icons.Filled.Cloud)

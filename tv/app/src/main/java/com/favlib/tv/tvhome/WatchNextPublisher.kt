@@ -26,7 +26,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Android TV home «Play Next» (Watch Next row): the newest 10 in-progress items (1 %–95 %) from the watch history.
  * Re-synced 4 s after the history settles, off the main thread; every provider call is guarded because some
  * TVs ship without the TV provider. Entries the user removed from the launcher stay away until watched again.
- * With the app PIN set the row is emptied (it would bypass the lock); paused while something plays.
+ * Off unless he turns it on in Settings (anyone who turns the TV on sees that row): then, and with the app PIN set, it is
+ * emptied (it would bypass the lock); paused while something plays.
  */
 object WatchNextPublisher {
     private const val MAX = 10
@@ -46,12 +47,13 @@ object WatchNextPublisher {
     fun start(ctx: Context) {
         if (!started.compareAndSet(false, true)) return
         val app = ctx.applicationContext
+        com.favlib.tv.watch.WatchLocalPrefs.attach(app)
         scope.launch {
             try {
                 // Re-sync when the history settles, when the PIN is set / removed, and when playback stops.
                 // Nothing is touched while something plays (the history changes every few seconds then).
                 val playing = RemoteBus.nowPlaying.map { it?.playing == true }.distinctUntilChanged()
-                combine(Graph.watch.history, PinStore.changes, playing) { h, _, p -> h to p }.collectLatest { (h, p) ->
+                combine(Graph.watch.history, PinStore.changes, playing, com.favlib.tv.watch.WatchLocalPrefs.tvHome) { h, _, p, _ -> h to p }.collectLatest { (h, p) ->
                     if (p) return@collectLatest
                     delay(DEBOUNCE_MS)
                     runCatching { sync(app, h) }
@@ -80,7 +82,7 @@ object WatchNextPublisher {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // App lock on: nothing on the TV home may show or open what is behind the PIN. Remove every row we
         // published and forget them (so they come back as fresh rows, not «removed by the user», once unlocked).
-        if (PinStore(ctx).isSet()) {
+        if (PinStore(ctx).isSet() || !com.favlib.tv.watch.WatchLocalPrefs.tvHome.value) {
             cr.query(TvContractCompat.WatchNextPrograms.CONTENT_URI, null, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val p = runCatching { WatchNextProgram.fromCursor(c) }.getOrNull() ?: continue

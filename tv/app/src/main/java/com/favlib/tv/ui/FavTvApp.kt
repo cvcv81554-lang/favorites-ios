@@ -302,6 +302,7 @@ fun FavTvApp() {
                 Gate()
             }
         }
+        com.favlib.tv.player.BlackoutCover()
     }
 }
 

@@ -236,6 +236,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                         },
                         onPosition = { t, d -> savePos(t, d); if (d > 60 && t > d * 0.85) com.favlib.tv.sites.SiteMarks.seen(page) },
                         strict = idx + 1 < tries.size,
+                        onWatched = { sec, d -> SitePlay.hit(page)?.let { com.favlib.tv.sites.SiteMarks.played(it, sec, d, SitePlay.who(page)) } },
                         onEnded = { com.favlib.tv.sites.SiteMarks.seen(page); if (nextUp != null && autonext()) ended = true })
                 }
                 if (ended && nextUp != null) NextUp(nextUp, { nav.webNext(nextUp.page, nextUp.title) }, { ended = false; nav.back() })
@@ -634,6 +635,11 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
     }
     LaunchedEffect(gone) { if (gone) savePos(); if (gone && generation < 2) { delay(1_500); resumed = false; generation++; gone = false } }
 
+    fun dark() {
+        val was = status.has && !status.paused
+        js("window.__favPause&&__favPause()")
+        com.favlib.tv.player.Blackout.show { if (was) js("window.__favToggle&&__favToggle()") }
+    }
     fun onKey(e: KeyEvent): Boolean {
         if (browse) return pointerKey(e)  // D-pad moves the pointer, OK taps; Back is handled by BackHandler
         if (e.action != KeyEvent.ACTION_DOWN) {
@@ -644,7 +650,12 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
         overlayAt = System.currentTimeMillis()
         val step = if (e.repeatCount > 8) 60 else if (e.repeatCount > 2) 30 else 10
         when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> js("window.__favToggle&&__favToggle()")
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> when (e.repeatCount) {
+                0 -> js("window.__favToggle&&__favToggle()")
+                1 -> { js("window.__favPause&&__favPause()"); com.favlib.tv.player.Blackout.show() }
+                else -> Unit
+            }
+            KeyEvent.KEYCODE_MENU -> dark()
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> js("window.__favSeek&&__favSeek($step)")
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> js("window.__favSeek&&__favSeek(-$step)")
             KeyEvent.KEYCODE_DPAD_UP -> direct?.let { m -> if (e.repeatCount == 0) { savePos(); onNative(m) } } // else just shows the overlay
@@ -746,7 +757,7 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
                             style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
                     }
                     if (direct != null) Text("▲ شغّله بمشغّل التطبيق (أوضح وبدون إعلانات)", style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
-                    Text("OK تشغيل/إيقاف  ·  ◀ ▶ عشر ثواني (اضغط مطوّل أسرع)  ·  ▼ تصفّح الصفحة  ·  رجوع للخروج",
+                    Text("OK تشغيل/إيقاف (مطوّل: تعتيم)  ·  ◀ ▶ عشر ثواني  ·  ▼ تصفّح الصفحة  ·  رجوع للخروج",
                         style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
                 }
             }

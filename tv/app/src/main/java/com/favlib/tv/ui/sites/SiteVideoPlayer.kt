@@ -69,7 +69,7 @@ import kotlinx.coroutines.delay
 
 /**
  * The app's own player for a direct link read from a site page (Media3, the site's headers on every request).
- * Remote: OK = play/pause, ◀ ▶ = 10 s (held: faster), ▲ ▼ = info, Back = handled by the caller.
+ * Remote: OK = play/pause (held: black screen), ◀ ▶ = 10 s (held: faster), ▲ = info, ▼ = info, then black screen, Back = handled by the caller.
  * Any playback error → [onFail] (the caller opens the site's page instead). Kept small for a 2 GB TV:
  * one ExoPlayer, modest buffers, released when the screen leaves.
  */
@@ -85,6 +85,8 @@ internal fun SiteVideoPlayer(
     /** Another copy can still be tried: a video cut much shorter than listed is given up for it. */
     strict: Boolean = false,
     onEnded: () -> Unit = {},
+    /** Seconds really watched, once, when the player goes. */
+    onWatched: (sec: Int, dur: Int) -> Unit = { _, _ -> },
 ) {
     val ctx = LocalContext.current
     val player = remember(media.url) { buildPlayer(ctx, media) }
@@ -93,6 +95,9 @@ internal fun SiteVideoPlayer(
     var paused by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
     var overlayAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val watched = remember(player) { androidx.compose.runtime.mutableIntStateOf(0) }
+    // ◀ ▶ move a mark first (with the picture of that moment); the video jumps there once he stops pressing
+    var target by remember(player) { mutableLongStateOf(-1L) }
     val focus = remember { FocusRequester() }
     var ready by remember(player) { mutableStateOf(false) }
     var failed by remember(player) { mutableStateOf(false) }
@@ -149,6 +154,7 @@ internal fun SiteVideoPlayer(
         player.prepare()
         player.playWhenReady = true
         onDispose {
+            onWatched(watched.intValue, if (player.duration > 0) (player.duration / 1000).toInt() else 0)
             onPosition(player.currentPosition / 1000.0, if (player.duration > 0) player.duration / 1000.0 else 0.0)
             player.removeListener(l)
             player.release()
@@ -170,6 +176,7 @@ internal fun SiteVideoPlayer(
             if (!ready && ticks >= 25) fail("stall")       // never got ready (a link that hangs)
             t = player.currentPosition / 1000.0
             dur = if (player.duration > 0) player.duration / 1000.0 else 0.0
+            if (player.isPlaying) watched.intValue++
             if (++ticks % 15 == 0) onPosition(t, dur)
             delay(1_000)
         }
@@ -177,10 +184,19 @@ internal fun SiteVideoPlayer(
 
     fun seek(by: Int) {
         val d = player.duration
-        var to = player.currentPosition + by * 1000L
+        var to = (if (target >= 0) target else player.currentPosition) + by * 1000L
         if (d > 0) to = to.coerceAtMost(d - 1_000)
-        player.seekTo(to.coerceAtLeast(0))
+        target = to.coerceAtLeast(0)
     }
+    fun land() { if (target >= 0) { player.seekTo(target); t = target / 1000.0; target = -1L } }
+    LaunchedEffect(target) { if (target >= 0) { delay(600); land() } }
+    fun dark(was: Boolean) {
+        player.playWhenReady = false; paused = true
+        com.favlib.tv.player.Blackout.show { overlayAt = System.currentTimeMillis(); if (was) { player.playWhenReady = true; paused = false } }
+    }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
+    val show = now - overlayAt < 4_000 || paused || buffering || target >= 0
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
@@ -192,16 +208,23 @@ internal fun SiteVideoPlayer(
                     AKeyEvent.KEYCODE_MEDIA_PLAY, AKeyEvent.KEYCODE_MEDIA_PAUSE, AKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AKeyEvent.KEYCODE_MEDIA_REWIND)
                 if (!ours) return@onPreviewKeyEvent false
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
+                val seen = show
                 overlayAt = System.currentTimeMillis()
                 val step = if (k.repeatCount > 8) 60 else if (k.repeatCount > 2) 30 else 10
                 when (k.keyCode) {
                     AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER, AKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        if (k.repeatCount == 0) { player.playWhenReady = !player.playWhenReady; paused = !player.playWhenReady }
+                        when {
+                            k.repeatCount == 1 && k.keyCode != AKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> dark(was = !player.playWhenReady)
+                            k.repeatCount > 0 -> Unit
+                            target >= 0 -> land()
+                            else -> { player.playWhenReady = !player.playWhenReady; paused = !player.playWhenReady }
+                        }
                     }
                     AKeyEvent.KEYCODE_MEDIA_PLAY -> { player.playWhenReady = true; paused = false }
                     AKeyEvent.KEYCODE_MEDIA_PAUSE -> { player.playWhenReady = false; paused = true }
                     AKeyEvent.KEYCODE_DPAD_RIGHT, AKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seek(step)
                     AKeyEvent.KEYCODE_DPAD_LEFT, AKeyEvent.KEYCODE_MEDIA_REWIND -> seek(-step)
+                    AKeyEvent.KEYCODE_DPAD_DOWN -> if (seen && k.repeatCount == 0) dark(was = player.playWhenReady)
                     else -> Unit
                 }
                 true
@@ -223,9 +246,6 @@ internal fun SiteVideoPlayer(
             },
             onRelease = { it.player = null },
         )
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
-        val show = now - overlayAt < 4_000 || paused || buffering
         if (buffering && t < 1) {
             Text("يجهّز الفيديو…", style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
@@ -245,13 +265,16 @@ internal fun SiteVideoPlayer(
                     }
                     if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (dur > 0) {
+                        val at = if (target >= 0) target / 1000.0 else t
+                        if (target >= 0) StoryBox(com.favlib.tv.sites.Story.at(media.story, at), clockText(at), media.headers,
+                            Modifier.align(androidx.compose.ui.BiasAlignment.Horizontal((at / dur * 2 - 1).toFloat().coerceIn(-0.98f, 0.98f))))
                         Box(Modifier.fillMaxWidth().height(5.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp))) {
-                            Box(Modifier.fillMaxWidth((t / dur).toFloat().coerceIn(0f, 1f)).height(5.dp).background(Fav.gold, RoundedCornerShape(3.dp)))
+                            Box(Modifier.fillMaxWidth((at / dur).toFloat().coerceIn(0f, 1f)).height(5.dp).background(Fav.gold, RoundedCornerShape(3.dp)))
                         }
                         Text("${clockText(t)} / ${clockText(dur)}" + if (paused) "  ·  موقوف" else "",
                             style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
                     }
-                    Text("OK تشغيل/إيقاف  ·  ◀ ▶ عشر ثواني (اضغط مطوّل أسرع)  ·  رجوع للخروج",
+                    Text("OK تشغيل/إيقاف  ·  ◀ ▶ عشر ثواني (اضغط مطوّل أسرع)  ·  ▼ تعتيم  ·  رجوع للخروج",
                         style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
                 }
             }

@@ -85,7 +85,7 @@ import kotlinx.coroutines.delay
 
 // The TV player: Media3 ExoPlayer under a remote-first overlay.
 // OK = pause/play + info · Left/Right = −10/+10 s on a scrub bar (hold = 30 s, then 60 s steps) ·
-// Up = panel (audio, subtitles, speed, sleep timer, links, info) · Down = info · Back = hide, then exit (saved).
+// Up = panel (audio, subtitles, speed, sleep timer, links, info) · Down = info, again = black screen (holding OK too) · Back = hide, then exit (saved).
 
 private fun nowMs() = SystemClock.uptimeMillis()
 
@@ -249,13 +249,32 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
                 true
             }
             AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                if (scrubTarget >= 0) commitScrub() else session.togglePlay()
+                when {
+                    // held: black screen. The press itself has just turned play around, so «was playing» is the opposite of now
+                    ev.nativeKeyEvent.repeatCount == 1 && session.finished.not() -> {
+                        val was = !session.player.playWhenReady
+                        session.applyPlaybackCommand(false)
+                        Blackout.show { if (was) session.applyPlaybackCommand(true) }
+                    }
+                    ev.nativeKeyEvent.repeatCount > 0 -> Unit
+                    scrubTarget >= 0 -> commitScrub()
+                    else -> session.togglePlay()
+                }
                 controls = true
                 swallowUp = code
                 true
             }
             AndroidKeyEvent.KEYCODE_DPAD_UP -> { panel = true; swallowUp = code; true }
-            AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { controls = !controls; swallowUp = code; true }
+            AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (ev.nativeKeyEvent.repeatCount == 0) {
+                    if (!controls) controls = true else {
+                        val was = session.player.playWhenReady
+                        session.applyPlaybackCommand(false)
+                        Blackout.show { if (was) session.applyPlaybackCommand(true) }
+                    }
+                }
+                swallowUp = code; true
+            }
             else -> false
         }
     }
@@ -455,6 +474,7 @@ private fun BoxScope.Controls(s: PlayerSession, scrubTarget: Long) {
             Hint(if (s.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (s.isPlaying) "OK إيقاف" else "OK تشغيل")
             Hint(null, "\u2066◀▶\u2069 10ث")
             Hint(null, "▲ المزيد")
+            Hint(Icons.Filled.Bedtime, "▼ تعتيم")
             if (s.speed != 1f) Hint(Icons.Filled.Speed, speedLabel(s.speed))
             if (s.sleepMode == 1) Hint(Icons.Filled.Bedtime, "نوم بعد ${s.sleepLeftMin} د")
             if (s.sleepMode == 2) Hint(Icons.Filled.Bedtime, "نوم مع النهاية")

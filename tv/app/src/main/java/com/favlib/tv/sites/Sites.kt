@@ -101,6 +101,9 @@ data class SiteHit(
     val sure: Boolean = true,
     /** Key of the library work it is, when recognised. */
     val work: String? = null,
+    /** The site's short silent clip of it, and still pictures its API lists ([Peek]). */
+    val clip: String = "",
+    val stills: List<String> = emptyList(),
 )
 
 /** What we are looking for: built from a library work or a watch item. */
@@ -897,9 +900,13 @@ object Sites {
             if (page.isEmpty()) return@mapNotNull null
             val names = o.arr("pornstars")?.mapNotNull { it.obj()?.str("pornstar_name")?.ifEmpty { null } } ?: emptyList()
             SiteHit(def, unescape(o.str("title")), https(page), https(o.str("default_thumb").ifEmpty { o.str("thumb") }),
-                Match.clock(o.str("duration")), names)
+                Match.clock(o.str("duration")), names, stills = stills(o))
         }
     }
+
+    /** The API lists 16 pictures of each video: five of them, spread out. */
+    private fun stills(o: JsonObject): List<String> = o.arr("thumbs")?.mapNotNull { t -> t.obj()?.str("src")?.ifEmpty { null } }.orEmpty()
+        .let { l -> if (l.size < 5) emptyList() else (0 until 5).map { https(l[it * (l.size - 1) / 4]) } }
 
     internal fun parseRedtube(def: SiteDef, body: String): List<SiteHit> {
         val vids = json(body).obj()?.arr("videos") ?: return emptyList()
@@ -911,7 +918,7 @@ object Sites {
             val names = o.arr("pornstars")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull ?: it.obj()?.str("pornstar_name") }
                 ?.filter { it.isNotBlank() } ?: emptyList()
             SiteHit(def, unescape(o.str("title")), https(page), https(o.str("default_thumb").ifEmpty { o.str("thumb") }),
-                Match.clock(o.str("duration")), names)
+                Match.clock(o.str("duration")), names, stills = stills(o))
         }
     }
 
@@ -1021,7 +1028,7 @@ object Sites {
             val wide = source.substring(m.range.first, (m.range.last + 9000).coerceAtMost(nextStart).coerceAtLeast(m.range.last + 1).coerceAtMost(source.length))
             val dur = Match.durationIn(block).let { if (it > 0) it else Match.durationIn(wide) }
             val q = HitRules.cardQuality(wide).let { if (it == 0 && def.id == "hqporner") 1080 else it }   // that site has nothing less
-            out += SiteHit(def, unescape(title), url, https(thumb), dur, q = q)
+            out += SiteHit(def, unescape(title), url, https(thumb), dur, q = q, clip = Peek.clip(wide + before).let { if (it.startsWith("/") && !it.startsWith("//")) origin + it else https(it) })
             if (out.size >= 80) break
         }
         return out

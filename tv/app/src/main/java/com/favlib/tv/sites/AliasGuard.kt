@@ -51,7 +51,15 @@ object AliasGuard {
         return HitRules.Her(firm.map { it.value }, loose.map { it.value })
     }
 
-    suspend fun of(p: Performer, library: List<Performer>): HitRules.Her = split(p, library, taken(p))
+    /** [wrong]: titles he said are not her. An alias behind two of them stops proving anything alone. */
+    suspend fun of(p: Performer, library: List<Performer>, wrong: List<String> = emptyList()): HitRules.Her =
+        split(p, library, taken(p)?.let { it + misleading(p, wrong) })
+
+    internal fun misleading(p: Performer, wrong: List<String>): Set<String> {
+        if (wrong.size < 2) return emptySet()
+        val t = wrong.map { " " + normTitle(it) + " " }
+        return names(p).drop(1).map { normTitle(it) }.filter { n -> t.count { " $n " in it } >= 2 }.toSet()
+    }
 
     /** Names of hers other performers with some work also have; null when StashDB can't be asked. Asked once in 45 days. */
     private suspend fun taken(p: Performer): Set<String>? {

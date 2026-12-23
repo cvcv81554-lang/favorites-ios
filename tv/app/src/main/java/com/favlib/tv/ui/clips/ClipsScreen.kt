@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -693,6 +694,7 @@ private fun SidePanel(
                 if (saved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                 if (saved) "محفوظ" else "احفظ", onSave, labels, tint = if (saved) Fav.gold else null,
             )
+            PanelButton(Icons.Filled.Bedtime, "تعتيم", { val was = !controller.userPaused; if (was) controller.togglePause(); com.favlib.tv.player.Blackout.show { if (was) controller.togglePause() } }, labels)
             if (work != null) PanelButton(Icons.Filled.Movie, "افتح العمل", { onWork(work.key) }, labels)
             PanelButton(Icons.Filled.MoreHoriz, "المزيد", onMore, labels, Modifier.focusRequester(moreFocus))
         }

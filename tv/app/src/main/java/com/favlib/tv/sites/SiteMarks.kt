@@ -14,11 +14,17 @@ data class KeptHit(val site: String, val title: String, val page: String, val th
 }
 fun SiteHit.keep(who: List<String>) = KeptHit(site.id, title, page, thumb, durSec, q, who, System.currentTimeMillis())
 
+/** One play of a site video: how long it was really watched ([Taste] learns from it). */
+@Serializable
+data class SitePlayed(val page: String, val title: String, val site: String, val watched: Int, val dur: Int, val who: List<String> = emptyList(), val at: Long = 0)
+
 /** «للمشاهدة»، «شفته»، «أخفه»، «مو لها» for site videos. On this TV only (the phone has no such list). */
 object SiteMarks {
     @Serializable
     data class State(val saved: List<KeptHit> = emptyList(), val seen: Set<String> = emptySet(), val hidden: Set<String> = emptySet(),
-                     /** "performer id|page" */ val notHer: Set<String> = emptySet())
+                     /** "performer id|page" */ val notHer: Set<String> = emptySet(),
+                     /** performer → titles he said are not her ([Taste.rejected] learns from them) */ val wrong: Map<String, List<String>> = emptyMap(),
+                     val hiddenTitles: List<String> = emptyList(), val played: List<SitePlayed> = emptyList())
     private val json = Json { ignoreUnknownKeys = true }
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -50,7 +56,17 @@ object SiteMarks {
     /** The copies on other sites are the same video. */
     fun setSeen(h: SiteHit, on: Boolean) { val s = _state.value; set(s.copy(seen = if (on) (s.seen + pages(h)).cap() else s.seen - pages(h).toSet())) }
     fun seen(page: String) { if (page !in _state.value.seen) set(_state.value.let { it.copy(seen = (it.seen + page).cap()) }) }
-    fun hide(h: SiteHit) { val s = _state.value; set(s.copy(hidden = (s.hidden + pages(h)).cap(), saved = s.saved.filterNot { it.page in pages(h) })) }
-    fun notHer(h: SiteHit, pid: String) { val s = _state.value; set(s.copy(notHer = (s.notHer + pages(h).map { "$pid|$it" }).cap())) }
-    fun showHidden() { val s = _state.value; set(s.copy(hidden = emptySet(), notHer = emptySet())) }
+    fun hide(h: SiteHit) { val s = _state.value; set(s.copy(hidden = (s.hidden + pages(h)).cap(), hiddenTitles = (s.hiddenTitles + h.title).takeLast(300), saved = s.saved.filterNot { it.page in pages(h) })) }
+    fun notHer(h: SiteHit, pid: String) { val s = _state.value; set(s.copy(notHer = (s.notHer + pages(h).map { "$pid|$it" }).cap(),
+        wrong = s.wrong + (pid to (s.wrong[pid].orEmpty() + h.title).distinct().takeLast(80)))) }
+    /** Added up over one evening's visits to the same video. */
+    fun played(h: SiteHit, watched: Int, dur: Int, who: List<String>) {
+        if (watched < 5) return
+        val s = _state.value
+        val now = System.currentTimeMillis()
+        val last = s.played.lastOrNull { it.page == h.page && now - it.at < 12 * 3600_000L }
+        val p = SitePlayed(h.page, h.title, h.site.id, watched + (last?.watched ?: 0), maxOf(dur, h.durSec), who.ifEmpty { last?.who.orEmpty() }, now)
+        set(s.copy(played = (s.played.filterNot { it === last } + p).takeLast(1_000)))
+    }
+    fun showHidden() { val s = _state.value; set(s.copy(hidden = emptySet(), notHer = emptySet(), wrong = emptyMap(), hiddenTitles = emptyList())) }
 }

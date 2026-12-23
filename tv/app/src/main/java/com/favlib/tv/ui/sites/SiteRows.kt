@@ -81,6 +81,8 @@ object SiteFeed {
     private const val DEEP_MS = 20_000L
     /** Results of a second name change slowly: asked once a day (her main name every [TTL]). */
     private const val TTL_ALIAS = 24 * 3_600_000L
+    /** How long an answer is kept to be shown while a new one is fetched. */
+    private const val KEEP = 5 * 24 * 3_600_000L
     /** Video pages read per pass to prove, date or grade a result (kept in [SiteFacts], so each pass gets further). */
     private const val CHECKS_WIDE = 60
     private const val CHECKS_HOME = 10
@@ -89,6 +91,7 @@ object SiteFeed {
     internal data class CHit(val s: String, val t: String, val p: String, val th: String = "", val d: Int = 0,
                              val n: List<String> = emptyList(), val sc: Double = 0.0, val q: Int = 0,
                              /** 1 = only maybe hers ([HitRules.Claim.CHECK]) */ val ck: Int = 0,
+                             /** [SiteHit.clip], [SiteHit.stills] */ val pv: String = "", val st: List<String> = emptyList(),
                              /** uploader tags ([SiteHit.weak]): the age rule reads them too */ val w: List<String> = emptyList())
 
     /** One slice: when it was fetched, how many results the site gave (before filtering), and the ones that are hers. */
@@ -142,7 +145,7 @@ object SiteFeed {
         if (safeSiteNames(name, "", library).isEmpty()) return emptyList()
         val owner = library.first { PerformerMatcher.tokens(it.name) == PerformerMatcher.tokens(name) }
         // every name of hers is searched, the main one first; names other women share need the video's page to agree
-        val her = AliasGuard.of(owner.copy(name = name, aliases = aliases), library)
+        val her = AliasGuard.of(owner.copy(name = name, aliases = aliases), library, com.favlib.tv.sites.SiteMarks.state.value.wrong[owner.id].orEmpty())
         val names = if (first) her.firm.take(2) else her.all
         val works = HitRules.Works(com.favlib.tv.data.Graph.library.snapshot.value.works.filter { owner.id in it.who }, her.all)
         val today = java.time.LocalDate.now()
@@ -160,8 +163,13 @@ object SiteFeed {
         var lastEmit = 0L
         var quiet = true   // what is already kept is shown at once, never piece by piece (the list on screen would shrink first)
         val marks = com.favlib.tv.sites.SiteMarks.state.value
+        val wrong = marks.wrong[owner.id].orEmpty()
+        val good = if (wrong.isEmpty()) emptyList() else (marks.saved.filter { owner.id in it.who }.map { it.title } + marks.played.filter { owner.id in it.who && it.watched > 300 }.map { it.title })
+        val own = her.all.flatMap { Match.words(it) }.toSet()
+        // like the ones he said are not her: only under «غير مؤكدة», unless the video's own page names her
+        fun doubted(h: SiteHit) = wrong.isNotEmpty() && h.sure && h.work == null && h.names.none { her.firm("", listOf(it)) } && com.favlib.tv.sites.Taste.rejected(h.title, wrong, good, own)
         fun mine(h: SiteHit): SiteHit? = if (h.page in marks.hidden || owner.id + "|" + h.page in marks.notHer) null else known(h, her, works)
-            ?.takeIf { x -> blockedMatcher == null || blockedMatcher.matchSite(x.title, x.names + x.weak).isEmpty() }
+            ?.takeIf { x -> blockedMatcher == null || blockedMatcher.matchSite(x.title, x.names + x.weak).isEmpty() }?.let { if (doubted(it)) it.copy(sure = false) else it }
         fun assemble(): List<SiteHit> = synchronized(acc) {
             // Alternate the matching queries too: a large first page should not hide later aliases.
             rotateQueries(if (wide) acc.values else acc.values.filter { it.sure }) { origins[it.page] }
@@ -188,6 +196,9 @@ object SiteFeed {
             }
         }
         val now = System.currentTimeMillis()
+        // everything found in the last days is on screen at once, whatever its age; the sites are asked again behind it
+        withContext(Dispatchers.Default) { for ((k, sl) in perf.snapshot()) if (now - sl.at < KEEP) add(sl, k.substringAfterLast('|')) }
+        if (onUpdate != null && synchronized(acc) { acc.isNotEmpty() }) onUpdate(assemble())
         /** A site with a page for her files all her videos there, whatever name the title uses: names others share add nothing. */
         fun skip(def: SiteDef, n: String) = def.performer.isNotEmpty() && n in her.loose && (perf.get(sliceKey(def, 0, her.all.first()), now, TTL_ALIAS)?.raw ?: 0) >= 8
         // everything already cached (Back, another row of the same performer): no waiting for a turn behind the
@@ -221,6 +232,7 @@ object SiteFeed {
         if (allCached) {
             if (onUpdate != null) onUpdate(assemble())
             running.withPermit { verify() }
+            com.favlib.tv.sites.SiteNews.found(synchronized(acc) { acc.values.toList() }, owner.id)
             return assemble()
         }
         if (onUpdate != null && synchronized(acc) { acc.isNotEmpty() }) onUpdate(assemble())
@@ -249,6 +261,7 @@ object SiteFeed {
         } finally {
             save(perf)   // what arrived is kept even when the screen was left
         }
+        com.favlib.tv.sites.SiteNews.found(synchronized(acc) { acc.values.toList() }, owner.id)
         return assemble()
     }
 
@@ -350,7 +363,7 @@ object SiteFeed {
 
     private fun ttl(main: String, name: String) = if (name == main) TTL else TTL_ALIAS
 
-    private fun chit(h: SiteHit, score: Double, check: Int) = CHit(h.site.id, h.title, h.page, h.thumb, h.durSec, h.names, score, h.q, check, h.weak)
+    private fun chit(h: SiteHit, score: Double, check: Int) = CHit(h.site.id, h.title, h.page, h.thumb, h.durSec, h.names, score, h.q, check, h.clip, h.stills, h.weak)
 
     /** [h] with what its page said (when it was read) and the library work it is; null = not hers after all, or gone. */
     private fun known(h: SiteHit, her: HitRules.Her, works: HitRules.Works): SiteHit? {
@@ -376,7 +389,7 @@ object SiteFeed {
         // the disk cache outlives rule updates: the house rule is checked again on the way out
         if (Match.isExcluded(c.t) || HitRules.offTopic(c.t)) return null
         val def = Sites.all.firstOrNull { it.id == c.s } ?: return null
-        return SiteHit(def, Sites.unescape(c.t), c.p, c.th, c.d, c.n, c.sc, q = c.q, sure = c.ck == 0, weak = c.w)
+        return SiteHit(def, Sites.unescape(c.t), c.p, c.th, c.d, c.n, c.sc, q = c.q, sure = c.ck == 0, weak = c.w, clip = c.pv, stills = c.st)
     }
 
     // ── memory + disk ──────────────────────────────────────────────────────────────────────────────
@@ -396,7 +409,7 @@ object SiteFeed {
         try {
             val now = System.currentTimeMillis()
             val m = json.decodeFromString(mapSer, f.readText())
-            synchronized(p) { for ((k, v) in m) if (now - v.at < TTL_ALIAS) p.slices[k] = v }
+            synchronized(p) { for ((k, v) in m) if (now - v.at < KEEP) p.slices[k] = v }
         } catch (e: Exception) {
             Log.w(TAG, "cache read failed: ${e.javaClass.simpleName}")
             f.delete()
@@ -414,7 +427,7 @@ object SiteFeed {
                 val f = file(p.key) ?: return@withContext
                 val now = System.currentTimeMillis()
                 val tmp = java.io.File(dir, f.name + ".tmp")
-                tmp.writeText(json.encodeToString(mapSer, p.snapshot().filterValues { now - it.at < TTL_ALIAS }))
+                tmp.writeText(json.encodeToString(mapSer, p.snapshot().filterValues { now - it.at < KEEP }))
                 if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
                 // keep the folder small: the 60 newest performers
                 dir.listFiles()?.filter { it.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }?.drop(60)?.forEach { it.delete() }

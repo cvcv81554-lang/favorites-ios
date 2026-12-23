@@ -212,6 +212,21 @@ fun SettingsScreen(nav: AppNav) {
             }
         }
 
+        item(key = "tvwatch") {
+            val tvHome by com.favlib.tv.watch.WatchLocalPrefs.tvHome.collectAsState()
+            val peek by com.favlib.tv.watch.WatchLocalPrefs.peek.collectAsState()
+            Section("الخصوصية والمعاينة", note = "على التلفزيون بس") {
+                Text("اللي وقفته في نصه يطلع في شاشة التلفزيون الرئيسية؟ مقفّل أحسن: أي أحد يفتح التلفزيون يشوفه. داخل التطبيق تلقاه في «كمّل» دايم.",
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    com.favlib.tv.ui.components.FavChip("ما يطلع", selected = !tvHome, onClick = { com.favlib.tv.watch.WatchLocalPrefs.setTvHome(false) }, modifier = Modifier.focusKey(mem, "tvhome:off"))
+                    com.favlib.tv.ui.components.FavChip("يطلع", selected = tvHome, onClick = { com.favlib.tv.watch.WatchLocalPrefs.setTvHome(true) }, modifier = Modifier.focusKey(mem, "tvhome:on"))
+                    com.favlib.tv.ui.components.FavChip("معاينة على البطاقات", selected = peek, onClick = { com.favlib.tv.watch.WatchLocalPrefs.setPeek(!peek) }, modifier = Modifier.focusKey(mem, "peek"))
+                }
+            }
+        }
+
         // TV only (not synced): how much «كمّل المشاهدة» / history the TV keeps
         item(key = "history") {
             val store = Graph.watch as? com.favlib.tv.data.WatchStore
