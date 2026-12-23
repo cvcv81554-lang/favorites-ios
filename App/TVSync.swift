@@ -343,6 +343,9 @@ private struct TVStateOut: Encodable {
     var tvBackupHave: Int64?
     /// نسختنا، مرة وحدة بعد ما يطلبها تلفزيون جديد.
     var tvBackupRestore: JSONValue?
+    // v4 (tv/SYNC.md): لحظاته، وكم مرة شاف. تنرسل كاملة لمن يتغيّر شي، والدمج اتحاد.
+    var moments: JSONValue?
+    var plays: JSONValue?
 }
 
 /// عنصر يُتجاهل لو ما انقرأ (بدل ما يرفض الرد كله).
@@ -398,7 +401,10 @@ private struct TVStateIn: Decodable {
     var tvBackup: TVBackup?
     var tvBackupWant = false
     var alerts: [TVAlert] = []
-    private enum K: String, CodingKey { case history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
+    // v4
+    var moments: JSONValue?
+    var plays: JSONValue?
+    private enum K: String, CodingKey { case moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         history = ((try? c.decodeIfPresent([TVLossy<WatchProgress>].self, forKey: .history)) ?? []).compactMap(\.value)
@@ -417,6 +423,8 @@ private struct TVStateIn: Decodable {
         tvBackup = TVBackup(json: try? c.decodeIfPresent(JSONValue.self, forKey: .tvBackup))
         tvBackupWant = (try? c.decodeIfPresent(Bool.self, forKey: .tvBackupWant)) ?? false
         alerts = ((try? c.decodeIfPresent(JSONValue.self, forKey: .alerts))?.array ?? []).prefix(60).compactMap(TVAlert.init(json:))
+        moments = (try? c.decodeIfPresent(JSONValue.self, forKey: .moments)) ?? nil
+        plays = (try? c.decodeIfPresent(JSONValue.self, forKey: .plays)) ?? nil
     }
 }
 
@@ -561,6 +569,9 @@ private enum TVBuild {
     private(set) var feats: [String: Set<String>] = [:]
     /// تلفزيون جديد طلب نسخة إعداداته: تروح له الجولة الجاية مرة وحدة.
     @ObservationIgnored private var wantsBackup: Set<String> = []
+    /// آخر نسخة من اللحظات والمرات وصلت كل تلفزيون (بالذاكرة: أول جولة بعد الفتح ترسلها كاملة).
+    @ObservationIgnored private var momentsSent: [String: Int] = [:]
+    @ObservationIgnored private var playsSent: [String: Int] = [:]
     /// عدّاد التغييرات عند التلفزيون (لـ /v1/wait).
     @ObservationIgnored private var since: [String: Int64] = [:]
     @ObservationIgnored private var lastHeard: [String: Date] = [:]
@@ -925,11 +936,16 @@ private enum TVBuild {
             out.tvBackupHave = copy?.updated ?? 0
             if sendsBackup { out.tvBackupRestore = copy?.json }
         }
+        if h.libraryRev == 0 { momentsSent[p.id] = nil; playsSent[p.id] = nil }   // تلفزيون بدا من الصفر
+        let momentsRev = MomentStore.shared.rev, playsRev = PlayStore.shared.rev
+        if h.feat.contains("moments"), momentsSent[p.id] != momentsRev { out.moments = MomentStore.shared.data.wire }
+        if h.feat.contains("plays"), playsSent[p.id] != playsRev { out.plays = PlayStore.shared.data.wire }
         let d = try await TVWire.post(p, ep, "/v1/state", JSONEncoder().encode(out))
         let res = try JSONDecoder().decode(TVStateIn.self, from: d)
         heard(p.id)
         if let c = res.change { since[p.id] = c }
         if marksSync { SiteStore.shared.received(res.siteData, empty: res.siteDataEmpty, from: p.id) }
+        takeMarks(res, p.id, h.feat, momentsRev, playsRev)
         if sendsBackup { wantsBackup.remove(p.id) }
         if let b = res.tvBackup, !res.tvBackupWant { var all = m.store.tvBackups; if all.keep(p.id, b) { try? m.store.setTVBackups(all) } }
         if res.tvBackupWant, !sendsBackup, m.store.tvBackups.newest != nil { wantsBackup.insert(p.id); again = true }   // الجولة الجاية على طول
@@ -982,6 +998,20 @@ private enum TVBuild {
         }
 
         if var cur = pairs.first(where: { $0.id == p.id }) { cur.lastSync = Date().timeIntervalSince1970; update(cur) }
+    }
+
+    /// اللحظات والمرات من رد التلفزيون. اللي جا منه ما يرجع ينرسل له، إلا لو تغيّر شي عندنا والطلب في الطريق.
+    private func takeMarks(_ r: TVStateIn, _ tv: String, _ feat: Set<String>, _ momentsRev: Int, _ playsRev: Int) {
+        if feat.contains("moments") {
+            let same = MomentStore.shared.rev == momentsRev
+            if let m = r.moments { MomentStore.shared.merge(Moments(wire: m)) }
+            if same { momentsSent[tv] = MomentStore.shared.rev }
+        }
+        if feat.contains("plays") {
+            let same = PlayStore.shared.rev == playsRev
+            if let p = r.plays { PlayStore.shared.merge(Plays(wire: p)) }
+            if same { playsSent[tv] = PlayStore.shared.rev }
+        }
     }
 
     private func sendLibrary(_ p: TVPair, _ ep: TVWire.Endpoint, _ built: TVLibraryBuilt) async throws {
@@ -1179,6 +1209,7 @@ private enum TVBuild {
         h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
         h.combine(SiteStore.shared.rev)
+        h.combine(MomentStore.shared.rev); h.combine(PlayStore.shared.rev)
         return h.finalize()
     }
 
@@ -1314,6 +1345,10 @@ private enum TVBuild {
 
     /// يشغّل عنصر مشاهدة على التلفزيون. [seconds] = -1: يكمل من آخر موضع.
     func playItemOnTV(_ item: WatchItem, at seconds: Double = -1) async -> Bool {
+        if item.key.hasPrefix("site:") {
+            let page = String(item.key.dropFirst(5)), who = SitePlayQueue.who(page)
+            return await playSiteOnTV(page: page, title: item.title, thumb: item.poster, who: who.isEmpty ? item.performerIds : who, at: seconds)
+        }
         if let m = AppModel.shared, item.performerIds.contains(where: { m.performer($0)?.isMinor == true }) {
             lastPlayError = "هذا العمل ما ينعرض"
             return false
@@ -1321,6 +1356,23 @@ private enum TVBuild {
         var start = seconds.isFinite ? seconds : -1
         if start < 0, let e = WatchHistory.shared.entry(item.key), !e.done, e.pos >= 20, e.remaining > 60 { start = e.pos }
         return await sendPlay(TVPlayOut(kind: "item", item: item, startAt: start))
+    }
+
+    /// التلفزيون اللي بنرسل له يعرف يشغّل فيديو موقع؟ nil = ما فيه تلفزيون موصول.
+    var tvPlaysSites: Bool? { canPlayOnTV ? livePair(v2Only: true).map { feats[$0.id]?.contains("playSite") == true } : nil }
+
+    /// فيديو من موقع: التلفزيون يفتحه في مشغّل المواقع عنده. [seconds] = -1: من آخر مكان وقف فيه.
+    func playSiteOnTV(page: String, title: String, thumb: String, who: [String], at seconds: Double = -1) async -> Bool {
+        guard let u = URL(string: page), u.scheme == "https", let host = u.host else { lastPlayError = "الرابط ما ينفع للتلفزيون"; return false }
+        // نفس شرط التلفزيون: كل ممثلة معروفة وبالغة
+        guard let m = AppModel.shared, who.allSatisfy({ m.performer($0)?.isMinor == false }) else { lastPlayError = "هذا الفيديو ما ينعرض"; return false }
+        if canPlayOnTV, tvPlaysSites == false { lastPlayError = "حدّث «المفضلة TV» عشان يشغّل فيديوهات المواقع من الجوال"; return false }
+        var start = seconds.isFinite ? seconds : -1
+        if start < 0 { let p = SitesPrefs.shared.position(page); if p > 30 { start = p } }
+        var out = TVPlayOut(kind: "site", startAt: start)
+        out.page = page; out.title = String(title.prefix(300)); out.thumb = thumb.hasPrefix("https://") ? thumb : ""
+        out.site = SiteCatalog.byHost(host)?.id ?? ""; out.who = who
+        return await sendPlay(out)
     }
 
     /// يشغّل عمل من المكتبة (التلفزيون يدوّر رابطه بنفسه).

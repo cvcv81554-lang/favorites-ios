@@ -125,7 +125,7 @@ struct JournalView: View {
 struct StatsView: View {
     @Environment(AppModel.self) private var model
     @State private var year = Calendar.current.component(.year, from: Date())
-    struct Data { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double }
+    struct Data: Sendable { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double }
     nonisolated static func data(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ year: Int) -> Data {
         let seenYear = ws.filter { $0.seen && $0.wd.hasPrefix("\(year)") }
         var byMonth = [Int](repeating: 0, count: 12); for g in seenYear { if let m = Int(g.wd.dropFirst(5).prefix(2)), (1...12).contains(m) { byMonth[m - 1] += 1 } }
@@ -147,6 +147,7 @@ struct StatsView: View {
         let hof = d.hof, cc = d.cc, ages = d.ages, byMonth = d.byMonth
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                NavigationLink(value: Route.section("yearstory")) { Label("شفها كقصة", systemImage: "sparkles.rectangle.stack").font(Theme.font(TextSize.body, .semibold)) }
                 Picker("السنة", selection: $year) { ForEach((2015...Calendar.current.component(.year, from: Date())).reversed(), id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.menu)
                 HStack(spacing: 8) { StatTile(value: "\(d.seen)", label: "شاهدت"); StatTile(value: "\(d.minutes / 60) س", label: "وقت المشاهدة"); StatTile(value: "\(hof.performers.count)", label: "أضفت (مقيّمات)") }
                 Chart(0..<12, id: \.self) { m in BarMark(x: .value("الشهر", arMonths[m]), y: .value("العدد", byMonth[m])).foregroundStyle(Theme.gold) }.frame(height: 160)

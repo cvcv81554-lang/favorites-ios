@@ -10,7 +10,6 @@ struct Entry: TimelineEntry {
 }
 
 struct Provider: TimelineProvider {
-    static let group = "group.com.favlib.favoritesnative"
     func placeholder(in context: Context) -> Entry { Entry(date: Date(), priv: false, star: "نجمة اليوم", next: "إصدار قادم") }
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) { completion(read()) }
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
@@ -18,7 +17,7 @@ struct Provider: TimelineProvider {
     }
     func read() -> Entry {
         var e = Entry(date: Date())
-        guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.group),
+        guard let dir = SharedFolder.url,
               let d = try? Data(contentsOf: dir.appendingPathComponent("widget.json")),
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return e }
         e.priv = o["private"] as? Bool ?? true

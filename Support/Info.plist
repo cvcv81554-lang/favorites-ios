@@ -8,6 +8,19 @@
 		<string>com.favlib.favoritesnative.socialdeep</string>
 		<string>com.favlib.favoritesnative.photos</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.favlib.favoritesnative</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>vktefav</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>لحفظ صورة من «سنتك قصة» في صورك.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

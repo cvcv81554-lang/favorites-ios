@@ -498,6 +498,7 @@ struct WorkSheetView: View {
                 quickSection(g)
                 if !g.who.isEmpty { performersSection(g) }
                 stateSection(g)
+                PlaysSection(g: g)
                 ratingSection(g)
                 Section("ملاحظة") {
                     TextField("ملاحظتك", text: $note, axis: .vertical)
@@ -540,6 +541,7 @@ struct WorkSheetView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         NavigationLink { HistoryView(workKey: g.key).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
+                        RemindMenu(work: g)
                         DontSuggestButton(key: Ignored.work(g.key), title: g.t)
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات")
                 }

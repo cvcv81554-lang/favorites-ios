@@ -13,6 +13,7 @@ import FavCore
     private(set) var log: [AlertItem] = []
     private(set) var permission: UNAuthorizationStatus = .notDetermined
     @ObservationIgnored private var running = false
+    @ObservationIgnored private var remindGen = 0
     private nonisolated static let releases = "https://api.github.com/repos/cvcv81554-lang/favorites-ios/releases/tags/"
 
     static func cfg(_ s: Store) -> AlertSettings {
@@ -93,6 +94,19 @@ import FavCore
         for d in r.digests { await post(d) }
     }
 
+    /// «ذكّرني»: طلبها بنفسه، فتوصل حتى لو أنواع التنبيهات مطفية. النص خاص مثل غيره، والأقرب [Reminders.scheduled] تنحجز عند iOS.
+    func remind(_ book: Reminders, _ m: AppModel) async {
+        remindGen += 1
+        let gen = remindGen, cfg = Self.cfg(m.store), now = nowMs(), center = UNUserNotificationCenter.current()
+        let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("rem.") }
+        guard gen == remindGen else { return }   // تغيّرت القائمة وهو يقرا: اللي بعده يكمّل
+        let next = book.coming(now: now).filter { ReminderCenter.allowed($0.target, m) }.prefix(Reminders.scheduled)
+        center.removePendingNotificationRequests(withIdentifiers: old)
+        for r in next {
+            await post(AlertDigest(id: "rem." + r.id, title: cfg.details ? "تذكير" : "المفضلة", body: cfg.details && !r.title.isEmpty ? r.title : "عندك تذكير", target: r.target, deliverAt: r.fires(cfg), count: 1))
+        }
+    }
+
     private func post(_ d: AlertDigest) async {
         let c = UNMutableNotificationContent()
         c.title = d.title; c.body = d.body; c.sound = .default
@@ -143,6 +157,7 @@ import FavCore
         let center = UNUserNotificationCenter.current(), cal = Calendar.current
         center.removePendingNotificationRequests(withIdentifiers: (0..<40).map { "rel\($0)" } + (0..<15).map { "bday\($0)" })
         guard cfg.on else { return }
+        let reminders = Reminders(json: store.kv("reminders")).coming(now: nowMs()).count
         func add(_ id: String, _ title: String, _ body: String, _ to: String, _ when: DateComponents) async {
             guard let d = cal.date(from: when), d > Date() else { return }
             let c = UNMutableNotificationContent()
@@ -151,7 +166,7 @@ import FavCore
             try? await center.add(UNNotificationRequest(identifier: id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: cal.dateComponents([.year, .month, .day, .hour, .minute], from: at), repeats: false)))
         }
         if Self.remindsBeforeRelease(store) {
-            let soon = works.filter { g in g.isUpcoming() && g.d.count == 10 && g.who.contains(where: \.fav) && !g.who.contains(where: \.isMinor) && !ignored.hides(g) }.sorted { $0.d < $1.d }.prefix(40)
+            let soon = works.filter { g in g.isUpcoming() && g.d.count == 10 && g.who.contains(where: \.fav) && !g.who.contains(where: \.isMinor) && !ignored.hides(g) }.sorted { $0.d < $1.d }.prefix(40 - min(28, reminders))   // حد iOS 64 موعد للتطبيق كله
             for (i, g) in soon.enumerated() {
                 guard let y = Int(g.d.prefix(4)), let m = Int(g.d.dropFirst(5).prefix(2)), let d = Int(g.d.suffix(2)) else { continue }
                 await add("rel\(i)", "إصدار بكرة", cfg.details ? [g.who.first(where: \.fav)?.name ?? "", g.t].filter { !$0.isEmpty }.joined(separator: " · ") : "عمل جديد لإحدى مفضلاتك ينزل بكرة", "w:" + g.key, DateComponents(year: y, month: m, day: d - 1, hour: 20))
@@ -186,7 +201,7 @@ extension AlertCenter: UNUserNotificationCenterDelegate {
         case "p": return m.performer(v) != nil ? .performer(v) : .section("notify")
         case "w": return m.work(v) != nil ? .work(v) : .section("notify")
         case "st": return .studio(v)
-        case "site": return .watchItem(WatchItem(key: "site:" + v, title: log.first { $0.target == target }?.text ?? "", date: "", poster: "", performerIds: [], metas: []))
+        case "site": return .watchItem(WatchItem(key: "site:" + v, title: log.first { $0.target == target }?.text ?? ReminderCenter.shared.book.all.first { $0.target == target }?.title ?? "", date: "", poster: "", performerIds: [], metas: []))
         case "sec": return AppSection.byId[v]?.route ?? .section("notify")
         default: return .section("notify")
         }
@@ -280,7 +295,7 @@ struct NotificationsView: View {
     }
 
     private func reschedule() {
-        Task { await center.schedule(works: model.works, people: model.performers, ignored: model.ignored, model.store, cfg) }
+        Task { await center.schedule(works: model.works, people: model.performers, ignored: model.ignored, model.store, cfg); await ReminderCenter.shared.reschedule() }
     }
 
     @ViewBuilder private var permission: some View {

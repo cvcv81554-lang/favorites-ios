@@ -784,37 +784,6 @@ extension WatchFix {
     }
 }
 
-// MARK: لحظاتك (تنحفظ مع النسخة الاحتياطية)
-
-@MainActor enum WatchMoments {
-    static func list(_ key: String, _ m: AppModel) -> [Double] { (m.store.kv("watch_moments")?[key]?["m"]?.array ?? []).compactMap(\.number).sorted() }
-    static func all(_ m: AppModel) -> [(WatchItem, Double)] {
-        var out: [(WatchItem, Double)] = []
-        for (_, v) in m.store.kv("watch_moments")?.object ?? [:] {
-            guard let iv = v["i"], let it = fromJSON(iv, WatchItem.self) else { continue }
-            for s in (v["m"]?.array ?? []).compactMap(\.number) { out.append((it, s)) }
-        }
-        return out
-    }
-    static func add(_ item: WatchItem, _ t: Double, _ m: AppModel) {
-        var o = m.store.kv("watch_moments")?.object ?? [:]
-        var e = o[item.key]?.object ?? [:]
-        if e["i"] == nil, let iv = toJSON(item) { e["i"] = iv }
-        var l = (e["m"]?.array ?? []).compactMap(\.number)
-        if !l.contains(where: { abs($0 - t) < 3 }) { l.append(t.rounded()) }
-        e["m"] = .array(l.sorted().map { .double($0) })
-        o[item.key] = .object(e)
-        try? m.store.setKV("watch_moments", .object(o))
-    }
-    static func remove(_ key: String, _ t: Double, _ m: AppModel) {
-        var o = m.store.kv("watch_moments")?.object ?? [:]
-        guard var e = o[key]?.object else { return }
-        let l = (e["m"]?.array ?? []).compactMap(\.number).filter { abs($0 - t) >= 1 }
-        if l.isEmpty { o[key] = nil } else { e["m"] = .array(l.map { .double($0) }); o[key] = .object(e) }
-        try? m.store.setKV("watch_moments", .object(o))
-    }
-}
-
 // MARK: إحصائيات المشاهدة (تنحفظ مع النسخة الاحتياطية)
 
 @MainActor final class WatchStats {

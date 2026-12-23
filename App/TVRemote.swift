@@ -4,9 +4,14 @@ import FavCore
 // الجوال ريموت كامل للتلفزيون (`POST /v1/remote`، docs/PLAN-NEXT.md). ما يطلع إلا لتلفزيون قال إنه يدعمه.
 
 extension TVSync {
+    /// رد التلفزيون على أمر: [why] nil = تنفّذ. [note] شي نقوله حتى وهو متنفّذ.
+    struct RemoteReply { var why: String?; var note = "" }
+
     /// nil = وصل وتنفّذ، وإلا سبب للمستخدم.
-    func remote(_ c: TVRemoteCommand, to pair: TVPair? = nil) async -> String? {
-        guard !DemoData.enabled, let p = pair ?? remotePair, let body = try? c.json.encoded() else { return Self.openTVMessage }
+    func remote(_ c: TVRemoteCommand, to pair: TVPair? = nil) async -> String? { await remoteReply(c, to: pair).why }
+
+    func remoteReply(_ c: TVRemoteCommand, to pair: TVPair? = nil) async -> RemoteReply {
+        guard !DemoData.enabled, let p = pair ?? remotePair, let body = try? c.json.encoded() else { return RemoteReply(why: Self.openTVMessage) }
         func send(_ ep: TVWire.Endpoint) async throws -> TVPlayIn { try JSONDecoder().decode(TVPlayIn.self, from: await TVWire.post(p, ep, "/v1/remote", body, timeout: 4)) }
         do {
             let r: TVPlayIn
@@ -14,28 +19,39 @@ extension TVSync {
                 guard let ep = endpoint(p) else { throw TVSyncError.notFound }
                 r = try await send(ep)
             } catch let e as URLError where e.code != .cancelled {
-                guard let ep = await findAgain(p) else { return Self.openTVMessage }
+                guard let ep = await findAgain(p) else { return RemoteReply(why: Self.openTVMessage) }
                 r = try await send(ep)
             }
-            if r.ok { return nil }
-            switch r.reason {
-            case "locked": return "افتح القفل على التلفزيون أول"
-            case "background": return Self.openTVMessage
-            default: if case .text = c { return "افتح خانة كتابة على التلفزيون أول" }; return "ما ينفع هنا"
+            if r.ok {
+                guard c == .lock else { return RemoteReply() }
+                return RemoteReply(note: r.reason == "noPin" ? "وقّفته وعتّمت الشاشة، بس التلفزيون ما عليه رمز. حطه من إعدادات التلفزيون عشان ينقفل فعلًا." : "انقفل التلفزيون")
             }
+            return RemoteReply(why: Self.refusal(r.reason, c))
         } catch {
             if let t = error as? TVSyncError {
-                if case .http(404) = t { dropRemote(p.id); return "حدّث «المفضلة TV» عشان يشتغل الريموت" }
-                if case .unauthorized = t { return t.errorDescription }
+                if case .http(404) = t { dropRemote(p.id); return RemoteReply(why: "حدّث «المفضلة TV» عشان يشتغل الريموت") }
+                if case .unauthorized = t { return RemoteReply(why: t.errorDescription) }
             }
-            return Self.openTVMessage
+            return RemoteReply(why: Self.openTVMessage)
         }
     }
+    private static func refusal(_ reason: String, _ c: TVRemoteCommand) -> String {
+        switch reason {
+        case "locked": return "افتح القفل على التلفزيون أول"
+        case "background": return openTVMessage
+        default:
+            if case .text = c { return "افتح خانة كتابة على التلفزيون أول" }
+            return c == .lock ? "ما قدرت أقفل التلفزيون، جرّب مرة ثانية" : "ما ينفع هنا"
+        }
+    }
+    func canLock(_ p: TVPair) -> Bool { feats[p.id]?.contains("lock") == true }
 }
 
 /// الأوامر بالترتيب، وحدة ورا وحدة. لو التلفزيون أبطأ من الأصابع ننسى الحركات القديمة بدل ما يكمل يتحرك بعد ما توقف.
 @MainActor @Observable final class RemoteSender {
     private(set) var error = ""
+    /// رسالة مو خطأ («انقفل التلفزيون»).
+    private(set) var note = ""
     private(set) var sending = false
     @ObservationIgnored private var queue: [TVRemoteCommand] = []
 
@@ -48,9 +64,10 @@ extension TVSync {
         Task {
             while !queue.isEmpty {
                 let next = queue.removeFirst()
-                let why = await TVSync.shared.remote(next)
-                error = why ?? ""
-                if why != nil { queue.removeAll(); Haptic.warn() } else { applied(next) }
+                let r = await TVSync.shared.remoteReply(next)
+                error = r.why ?? ""; note = r.note
+                if !r.note.isEmpty { Haptic.success() }
+                if r.why != nil { queue.removeAll(); Haptic.warn() } else { applied(next) }
             }
             sending = false
         }
@@ -59,6 +76,7 @@ extension TVSync {
         switch c {
         case .seek(let s): TVSync.shared.adjustNowPlaying { $0.pos = s }
         case .blackout(let on): TVSync.shared.adjustNowPlaying { $0.blackout = on; if on { $0.playing = false } }
+        case .lock: TVSync.shared.adjustNowPlaying { $0.playing = false; $0.blackout = true }
         case .key(.playPause): TVSync.shared.adjustNowPlaying { $0.playing.toggle() }
         default: break
         }
@@ -71,6 +89,7 @@ struct TVRemoteView: View {
     @State private var typing = false
     @State private var text = ""
     @FocusState private var field: Bool
+    @State private var lockNote = false
 
     var body: some View {
         Group {
@@ -85,6 +104,7 @@ struct TVRemoteView: View {
         .background(Theme.bg)
         .navigationTitle("الريموت").navigationBarTitleDisplayMode(.inline)
         .onAppear { if tv.remotePair == nil { tv.resync() } }
+        .alert("حدّث «المفضلة TV»", isPresented: $lockNote) { Button("تمام", role: .cancel) {} } message: { Text("القفل من الجوال يحتاج آخر نسخة من تطبيق التلفزيون.") }
     }
 
     private func content(_ p: TVPair) -> some View {
@@ -92,6 +112,7 @@ struct TVRemoteView: View {
             VStack(spacing: Space.xs) {
                 Text(p.name).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 if !out.error.isEmpty { Text(out.error).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.rose).multilineTextAlignment(.center) }
+                else if !out.note.isEmpty { Text(out.note).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.ok).multilineTextAlignment(.center) }
             }
             if let np = tv.tvNowPlaying, tv.nowPlayingPair?.id == p.id { NowPlayingControls(np: np, received: tv.nowPlayingReceived, out: out) }
             RemotePad(out: out)
@@ -101,6 +122,8 @@ struct TVRemoteView: View {
                 key("القائمة", "line.3.horizontal", .menu)
                 Button { Haptic.tap(); typing.toggle(); field = typing } label: { RemoteKeyFace(text: "كيبورد", icon: "keyboard", on: typing) }.buttonStyle(PressScale())
             }
+            Button { Haptic.tap(); if tv.canLock(p) { out.send(.lock) } else { lockNote = true } } label: { RemoteKeyFace(text: "اقفل التلفزيون", icon: "lock.fill") }
+                .buttonStyle(PressScale()).accessibilityHint("يوقف الفيديو ويعتّم الشاشة ويطلب الرمز")
             if typing {
                 HStack(spacing: Space.s) {
                     TextField("اكتب للتلفزيون", text: $text).focused($field).submitLabel(.send).onSubmit(sendText).autocorrectionDisabled()

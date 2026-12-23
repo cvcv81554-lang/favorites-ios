@@ -220,6 +220,40 @@ final class FavoritesUITests: XCTestCase {
         if kind.exists && kind.isHittable { kind.tap(); sleep(2); shot("21-watch-maybe") }
     }
 
+    /// ما بعد الشاشة الأولى للأقسام الجديدة.
+    func additions(_ id: String) {
+        func at(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        switch id {
+        case "starmap":
+            at(0.5, 0.45).tap(); sleep(1); shot("40-starmap-tap")
+            app.pinch(withScale: 2, velocity: 2); sleep(2); shot("40-starmap-zoom")
+            let list = app.buttons["قائمة"].firstMatch
+            if list.exists { list.tap(); sleep(2); shot("40-starmap-list") } else { XCTFail("starmap list") }
+        case "covers":
+            app.buttons["افحص"].firstMatch.tap(); sleep(25); shot("40-covers-found")
+            let poor = app.buttons["ضعيفة"].firstMatch
+            if poor.exists { poor.tap(); sleep(3); shot("40-covers-weak") }
+            let stop = app.buttons["وقّف"].firstMatch; if stop.exists { stop.tap() }
+        case "looks":
+            app.collectionViews.cells.element(boundBy: 0).tap(); sleep(4); shot("40-looks-page")
+            app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.8); sleep(2); shot("40-looks-later")
+            back(); sleep(1)
+        case "yearstory":
+            let year = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'story.20'")).firstMatch
+            guard year.waitForExistence(timeout: 10) else { return XCTFail("story: no year") }
+            year.tap(); sleep(3); shot("40-story-1")
+            for i in 2...8 where app.buttons["story.next"].exists || app.otherElements["story.next"].exists {
+                at(0.2, 0.5).tap(); sleep(2); shot("40-story-\(i)")
+                if i == 3 {
+                    app.buttons["احفظ الصفحة كصورة"].firstMatch.tap(); sleep(3); shot("40-story-share")
+                    app.buttons["إغلاق"].firstMatch.tap(); sleep(1)
+                }
+            }
+            let x = app.buttons["إغلاق"].firstMatch; if x.exists { x.tap(); sleep(1) }
+        default: break
+        }
+    }
+
     /// أكبر خط: الشاشات الأساسية ما تنقص ولا تتداخل.
     func testLargeText() {
         guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
@@ -245,9 +279,11 @@ final class FavoritesUITests: XCTestCase {
                 // لقطات لما كان رماديًا، وللمشاهدة (ألوان فقط)
                 let id = String(next.label.dropLast(5))
                 if ["taste", "records", "social", "diag", "tvsync", "watch", "missed", "directors", "studioMonth", "career", "rating", "evening",
-                    "notify", "photosearch", "ignored", "changes", "history", "liststats", "duplicates", "tvremote", "smartlists"].contains(id) {
+                    "notify", "photosearch", "ignored", "changes", "history", "liststats", "duplicates", "tvremote", "smartlists",
+                    "starmap", "covers", "looks", "moments", "mostplayed", "reminders", "yearstory", "addlink", "care"].contains(id) {
                     sleep(3); shot("20-\(id)")
                     if id == "watch" { watchSites() }
+                    additions(id)
                     let stats = app.buttons["الإحصائيات والترتيبات"].firstMatch
                     if id == "rating", stats.exists { for _ in 0..<3 where !stats.isHittable { app.swipeUp() }; stats.tap(); sleep(4); shot("20-rating-stats") }
                 }

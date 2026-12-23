@@ -36,6 +36,7 @@ enum DemoData {
                                      "d": .string(String(format: "%04d-%02d-%02d", 2018 + k % 9, 1 + k % 12, 1 + scene % 27)),
                                      "is": .string("demo-s-\(scene)"), "du": .int(Int64(20 + scene % 40))]
                 if k % 4 == 0 { w["w"] = .int(1); w["wd"] = .string("2026-0\(1 + k % 9)-15") }
+                if i < 24, !refs.isEmpty { w["p"] = .string(refs[(i + k) % refs.count]) }
                 if k % 6 == 0 { w["r"] = .int(Int64(1 + scene % 5)) }
                 works.append(.object(w))
             }
@@ -55,6 +56,7 @@ enum DemoData {
         try? store.setKV("enrich", ["demo-23": ["s": ["iafd": ["st": "ok", "at": 1], "babepedia": ["st": "none", "at": 1]], "f": ["height": 168, "band_size": 34, "waist_size": 24, "hip_size": 35],
                                                 "fs": ["height": "IAFD", "band_size": "FreeOnes", "cup_size": "FreeOnes", "waist_size": "FreeOnes", "hip_size": "FreeOnes"], "al": ["Demo Alias"]]])
         try? store.setKV("attr_cache", .object(attrs))
+        seedMarks(store, refs, nowMs)
         // مرشحات اكتشاف (بلا صور ولا شبكة): يعمل معها الترتيب والعرض كاملًا
         var pool: [JSONValue] = [], cand: JSONObject = [:]
         for j in 0..<150 {
@@ -69,6 +71,22 @@ enum DemoData {
         try? store.setKV("rec_pool", .array(pool))
         try? store.setKV("rec_pool_at", .double(Date().timeIntervalSince1970))
         try? store.setKV("cand_attrs", .object(cand))
+    }
+
+    /// لحظات، مرات مشاهدة، وتذكيرات: عشان شاشاتها ما تطلع فاضية في الجولة.
+    static func seedMarks(_ store: Store, _ refs: [String], _ now: Int64) {
+        let day: Int64 = 86_400_000
+        var moments = Moments(), plays = Plays(), book = Reminders(json: nil)
+        for i in 0..<6 {
+            let site = i % 2 == 1, scene = i * 7, key = site ? "site:https://www.eporner.com/video-demo\(i)/" : "w:is:demo-s-\(scene)"
+            let item: JSONValue = ["key": .string(key), "title": .string(site ? "لقطة تجريبية \(i)" : "عمل \(scene)"), "date": "", "poster": .string(refs.isEmpty ? "" : refs[i % refs.count]),
+                                   "performerIds": .array([.string("demo-\(i)")]), "metas": .array([]), "studio": .string(site ? "" : "استوديو \(scene % 14)")]
+            for k in 0..<3 { moments.add(key, item: item, at: Double(95 + k * 410 + i * 20), label: k == 1 ? "بداية القصة" : "", now: now - Int64(i) * day) }
+            for k in 0..<(6 - i) { plays.add("is:demo-s-\(scene)", at: now - Int64(k * 9 + i + 1) * day) }
+        }
+        book.add(Reminder(id: "d1", target: "w:is:demo-s-7", title: "عمل 7", thumb: refs.first ?? "", at: now + day / 4, exact: false))
+        book.add(Reminder(id: "d2", target: "p:demo-3", title: "ممثلة 4", thumb: refs.last ?? "", at: now + 2 * day, exact: true))
+        try? store.setKV("watch_moments", moments.store); try? store.setKV("plays", plays.store); try? store.setKV("reminders", book.json)
     }
 
     static func ymdNow() -> (Int, Int, Int) {

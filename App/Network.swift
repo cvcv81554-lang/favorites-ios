@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
     /// اختصارات أيقونة التطبيق: عند التشغيل من اختصار، وعند الضغط والتطبيق شغّال (QuickSceneDelegate).
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let u = options.urlContexts.first?.url { Task { @MainActor in LinkInbox.shared.take(u) } }
         if let t = options.shortcutItem?.type { Task { @MainActor in QuickLaunch.shared.pending = t } }
         let c = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         c.delegateClass = QuickSceneDelegate.self

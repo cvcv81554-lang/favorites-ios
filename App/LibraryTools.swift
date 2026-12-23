@@ -88,7 +88,9 @@ struct PhotoTidyView: View {
     }
     func save() {
         guard let p = model.performer(id) else { return }
-        if model.save(p.with(["photos": .array(refs.map { .string($0) }), "thumb": .string(refs.first ?? "")])) { Haptic.success(); model.toast = "حُفظ ترتيب الصور"; dismiss() }
+        var ch: JSONObject = ["photos": .array(refs.map { .string($0) }), "thumb": .string(refs.first ?? "")]
+        if refs.first != p.cover { ch["coverBy"] = "me"; ch["coverWas"] = .null }   // اختاره بنفسه: «أفضل غلاف» ما يغيّره
+        if model.save(p.with(ch)) { Haptic.success(); model.toast = "حُفظ ترتيب الصور"; dismiss() }
     }
 }
 

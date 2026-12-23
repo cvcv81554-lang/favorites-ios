@@ -29,9 +29,11 @@ struct TVActivityAttributes: ActivityAttributes {
     var itemKey: String
     /// «تعتيم» يحتاج تلفزيون فيه الريموت.
     var canBlackout: Bool
+    /// nil = نشاط بدا قبل هالنسخة.
+    var canLock: Bool?
 }
 
-enum TVActivityAction: String { case pause, resume, blackout, light }
+enum TVActivityAction: String { case pause, resume, blackout, light, lock }
 
 /// أزرار النشاط: تشتغل داخل التطبيق نفسه (iOS يصحّيه في الخلفية). مخفية من «الاختصارات».
 struct TVActivityIntent: LiveActivityIntent {

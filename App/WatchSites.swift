@@ -180,7 +180,7 @@ struct SiteSourcesSheet: View {
                                 if h.durSec > 0 { Text(fmtTime(Double(h.durSec))).foregroundStyle(Theme.muted) }
                             }.font(Theme.font(TextSize.small, .semibold))
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).sourceActions(h, entry)
                 }
             }
             .navigationTitle("كل المصادر").navigationBarTitleDisplayMode(.inline)
