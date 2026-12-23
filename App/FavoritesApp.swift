@@ -226,13 +226,13 @@ final class AppModel {
     // MARK: «لا تقترح لي هذا»
     /// نفس شكل siteData.ignored (docs/PLAN-NEXT.md)، محفوظ في kv «ignored».
     private(set) var ignored = Ignored()
-    func setIgnored(_ key: String, _ on: Bool, title: String = "") {
+    @MainActor func setIgnored(_ key: String, _ on: Bool, title: String = "") {
         var i = ignored; i.set(key, on: on, title: title)
         adoptIgnored(i)
     }
     /// محفوظة وما تنعرض: عمرها مو مؤكد فوق 18. للفحص بس (بحث المواقع يرفض اسمها ويشيل فيديوهاتها).
     @ObservationIgnored private(set) var unverified: [Performer] = []
-    func adoptIgnored(_ i: Ignored) {
+    @MainActor func adoptIgnored(_ i: Ignored) {
         guard i != ignored else { return }
         do { try store.setKV("ignored", i.json) } catch { toast = "ما انحفظ، جرّب مرة ثانية"; return }
         if discover.loaded {

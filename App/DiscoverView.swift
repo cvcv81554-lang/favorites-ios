@@ -315,7 +315,7 @@ extension AppModel {
         return i
     }
     /// اللي شغّله من المواقع هنا وعلى التلفزيون (`siteData.played`، docs/PLAN-NEXT.md). التخزين عند قسم المواقع (App/SitesStore.swift).
-    func sitePlayed() -> [TastePlayed] {
+    @MainActor func sitePlayed() -> [TastePlayed] {
         SiteStore.shared.marks.played.compactMap { $0.who.isEmpty ? nil : TastePlayed(who: $0.who, watched: Double(max(0, $0.watched)), dur: Double(max(0, $0.dur)), at: Double($0.at) / 1000) }
     }
 }
