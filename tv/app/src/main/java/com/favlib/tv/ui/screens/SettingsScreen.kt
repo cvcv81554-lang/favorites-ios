@@ -169,6 +169,21 @@ fun SettingsScreen(nav: AppNav) {
             }
         }
 
+        item(key = "tvwatch") {
+            val tvHome by com.favlib.tv.watch.WatchLocalPrefs.tvHome.collectAsState()
+            val peek by com.favlib.tv.watch.WatchLocalPrefs.peek.collectAsState()
+            Section("الخصوصية والمعاينة", note = "على التلفزيون بس") {
+                Text("اللي وقفته في نصه يطلع في شاشة التلفزيون الرئيسية؟ مقفّل أحسن: أي أحد يفتح التلفزيون يشوفه. داخل التطبيق تلقاه في «كمّل» دايم.",
+                    style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    com.favlib.tv.ui.components.FavChip("ما يطلع", selected = !tvHome, onClick = { com.favlib.tv.watch.WatchLocalPrefs.setTvHome(false) }, modifier = Modifier.focusKey(mem, "tvhome:off"))
+                    com.favlib.tv.ui.components.FavChip("يطلع", selected = tvHome, onClick = { com.favlib.tv.watch.WatchLocalPrefs.setTvHome(true) }, modifier = Modifier.focusKey(mem, "tvhome:on"))
+                    com.favlib.tv.ui.components.FavChip("معاينة على البطاقات", selected = peek, onClick = { com.favlib.tv.watch.WatchLocalPrefs.setPeek(!peek) }, modifier = Modifier.focusKey(mem, "peek"))
+                }
+            }
+        }
+
         item(key = "cloud") {
             Section("التخزين السحابي") {
                 Text("ملفاتك في MEGA. لربط ممثلة معيّنة افتح صفحتها من المكتبة.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
@@ -209,21 +224,6 @@ fun SettingsScreen(nav: AppNav) {
                 Fact("التالي تلقائيًا", if (prefs.autonext) "نعم" else "لا")
                 Fact("الإضافات", "${addons.count { it.on }} مفعّلة من ${addons.size}")
                 Fact("Real-Debrid", if (rdKey.isNotEmpty()) "مضبوط" else "مو مضبوط")
-            }
-        }
-
-        item(key = "tvwatch") {
-            val tvHome by com.favlib.tv.watch.WatchLocalPrefs.tvHome.collectAsState()
-            val peek by com.favlib.tv.watch.WatchLocalPrefs.peek.collectAsState()
-            Section("الخصوصية والمعاينة", note = "على التلفزيون بس") {
-                Text("اللي وقفته في نصه يطلع في شاشة التلفزيون الرئيسية؟ مقفّل أحسن: أي أحد يفتح التلفزيون يشوفه. داخل التطبيق تلقاه في «كمّل» دايم.",
-                    style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    com.favlib.tv.ui.components.FavChip("ما يطلع", selected = !tvHome, onClick = { com.favlib.tv.watch.WatchLocalPrefs.setTvHome(false) }, modifier = Modifier.focusKey(mem, "tvhome:off"))
-                    com.favlib.tv.ui.components.FavChip("يطلع", selected = tvHome, onClick = { com.favlib.tv.watch.WatchLocalPrefs.setTvHome(true) }, modifier = Modifier.focusKey(mem, "tvhome:on"))
-                    com.favlib.tv.ui.components.FavChip("معاينة على البطاقات", selected = peek, onClick = { com.favlib.tv.watch.WatchLocalPrefs.setPeek(!peek) }, modifier = Modifier.focusKey(mem, "peek"))
-                }
             }
         }
 
