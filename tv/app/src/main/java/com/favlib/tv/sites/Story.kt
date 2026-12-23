@@ -29,9 +29,9 @@ object Story {
         return (0..last).flatMap { s -> (0 until 25).map { c -> StoryFrame((s * 25 + c) * every, url.replace(m.value, s.toString()), (c % 5) * w, (c / 5) * h, w, h) } }
     }
 
-    private val VTT = Regex("""["'=]((?:https?:)?(?:\\?/){1,2}[^"'\s<>]{3,300}\.vtt[^"'\s<>]{0,200})""")
+    private val VTT = Regex("""["'=]((?:https?:)?(?:\\?/){1,2}[^"'\s<>]{3,300}\.vtt[^"'\s<>]{0,200}|/vttSprite\?[^"'\s<>]{5,500})""")
     internal fun vttUrl(html: String, page: String): String? = VTT.findAll(html).map { it.groupValues[1].replace("\\/", "/").replace("&amp;", "&") }
-        .firstOrNull { u -> Regex("(?i)thumb|sprite|preview|timeline|story|scrub|seek").containsMatchIn(u) }?.let { Extract.absolute(it, page) }
+        .firstOrNull { u -> Regex("(?i)thumb|sprite|preview|timeline|story|scrub|seek|webvtt").containsMatchIn(u) }?.let { Extract.absolute(it, page) }
 
     private val CUE = Regex("""((?:\d+:)?\d{1,2}:\d{2}(?:[.,]\d+)?)\s*-->\s*\S+[^\n]*\n\s*(\S+)""")
     private fun sec(s: String): Double { var t = 0.0; for (p in s.replace(',', '.').split(':')) t = t * 60 + (p.toDoubleOrNull() ?: 0.0); return t }
@@ -69,7 +69,7 @@ object Peek {
 
     private val KVS = Regex("""/(\d{2,4}x\d{2,4})/(\d{1,2})\.(jpe?g|webp)""")
     private val EPORNER = Regex("""/(\d{1,2})_(\d{3})\.jpg""")
-    private val XV = Regex("""\.(\d{1,2})\.jpg$""")
+    private val XV = Regex("""_(\d{1,2})_t\.jpg""")
 
     /** Pictures from other moments of the same video, worked out from its cover's address (or listed by the site's API). */
     fun stills(h: SiteHit): List<String> {
@@ -77,7 +77,7 @@ object Peek {
         val t = h.thumb
         KVS.find(t)?.let { m -> return (1..8).map { t.replaceRange(m.range, "/${m.groupValues[1]}/$it.${m.groupValues[3]}") } }
         if (h.site.id == "eporner") EPORNER.find(t)?.let { m -> return (1..15 step 2).map { t.replaceRange(m.range, "/${it}_${m.groupValues[2]}.jpg") } }
-        if (h.site.id == "xvideos" || h.site.id == "xnxx") XV.find(t)?.let { m -> return (2..30 step 4).map { t.replaceRange(m.range, ".$it.jpg") } }
+        if (h.site.id == "xvideos" || h.site.id == "xnxx") XV.find(t)?.let { m -> return (2..30 step 4).map { t.replaceRange(m.range, "_${it}_t.jpg") } }
         return emptyList()
     }
     fun has(h: SiteHit) = h.clip.isNotEmpty() || stills(h).size >= 3

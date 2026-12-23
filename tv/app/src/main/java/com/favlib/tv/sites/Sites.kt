@@ -942,7 +942,7 @@ object Sites {
             val dur = nearest(win, at, RE_XH_DUR)?.toIntOrNull() ?: 0
             val thumb = nearest(win, at, RE_XH_THUMB) ?: ""
             val q = if (RE_XH_UHD.containsMatchIn(win)) 2160 else if (RE_XH_HD.containsMatchIn(win)) 720 else 0
-            out += SiteHit(def, unescape(title), url, thumb, dur, q = q)
+            out += SiteHit(def, unescape(title), url, thumb, dur, q = q, clip = nearest(win, at, RE_XH_CLIP).orEmpty())
             if (out.size >= 40) break
         }
         return out
@@ -953,12 +953,15 @@ object Sites {
     private val RE_XH_DUR = Regex(""""duration"\s*:\s*(\d{1,5})""")
     private val RE_XH_THUMB = Regex(""""thumbURL"\s*:\s*"(https://[^"]+)"""")
     private val RE_TITLE_TEXT = Regex("""(?i)class=["'][^"']*title[^"']*["'][^>]*>\s*(?:<[^>]*>\s*)?([^<]{4,200})<""")
+    private val RE_XH_CLIP = Regex(""""trailerURL"\s*:\s*"(https://[^"]+)"""")
     private val RE_XH_UHD = Regex(""""isUHD"\s*:\s*true""")
     private val RE_XH_HD = Regex(""""isHD"\s*:\s*true""")
     private val RE_TITLE_ATTR = Regex("""title="([^"]{6,250})"""")
     /** The title of a button on the card, not of the video. */
     private val RE_BUTTON = Regex("""(?i)^(?:add to|watch later|remove from|favou?rites?|play(?: video)?|like|dislike|share|report|download|preview)\b.{0,20}$""")
     private val RE_ALT_ATTR = Regex("""alt="([^"]{6,250})"""")
+    private val RE_STANDIN = Regex("(?i)placeholder|blank|loading|spinner|pixel|1x1|18plus|no[-_]?image|/icons?/|logo|avatar")
+    private val RE_ANY_IMAGE = Regex("""(?:https?:)?//[^"'()\s<>,]{8,400}\.(?:jpe?g|webp)""")
     private val RE_THUMB = Regex("""(?:data-src|data-original|data-thumb_url|data-mediumthumb|data-poster|data-thumbnail|poster|src)="((?:https?:)?//[^"]+\.(?:jpe?g|webp|png)[^"]*)"""")
     private val linkRx = java.util.concurrent.ConcurrentHashMap<String, Regex>()
 
@@ -1023,7 +1026,10 @@ object Sites {
                 ?: RE_TITLE_TEXT.find(source.substring(m.range.first, (m.range.last + 5000).coerceAtMost(nextStart).coerceAtLeast(m.range.last + 1).coerceAtMost(source.length)))?.groupValues?.get(1)?.trim()
                 ?: slugTitle(url)
             val thumbRx = RE_THUMB
-            val thumb = thumbRx.find(block)?.groupValues?.get(1) ?: thumbRx.scan(before).lastOrNull()?.groupValues?.get(1) ?: ""
+            val thumb = thumbRx.scan(block).map { it.groupValues[1] }.firstOrNull { !RE_STANDIN.containsMatchIn(it) }
+                ?: thumbRx.scan(before).map { it.groupValues[1] }.lastOrNull { !RE_STANDIN.containsMatchIn(it) }
+                ?: RE_ANY_IMAGE.scan(source.substring(m.range.first, (m.range.last + 9000).coerceAtMost(nextStart).coerceAtLeast(m.range.last + 1).coerceAtMost(source.length)))
+                    .map { it.value }.firstOrNull { !RE_STANDIN.containsMatchIn(it) } ?: ""
             // some cards carry a dozen preview pictures or drawings before the length
             val wide = source.substring(m.range.first, (m.range.last + 9000).coerceAtMost(nextStart).coerceAtLeast(m.range.last + 1).coerceAtMost(source.length))
             val dur = Match.durationIn(block).let { if (it > 0) it else Match.durationIn(wide) }
