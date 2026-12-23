@@ -73,7 +73,7 @@ struct ChangeWatchView: View {
                     EmptyStateView(icon: "checkmark.circle", title: "بياناتك مثل المصادر", message: "كل ما حدّثنا أعمالك وبياناتها نقارن، واللي يختلف يطلع هنا.").listRowBackground(Color.clear)
                 } else {
                     Section {
-                        Text("\(diffs.count) فرق").font(Theme.font(TextSize.title, .bold))
+                        Text("\(diffs.count) فرق").font(Theme.display(TextSize.title))
                         if diffs.count > 1 { Button("تجاهلها كلها") { model.ignoreDiffs(diffs.map(\.id)); Haptic.tap() }.font(Theme.font(TextSize.note, .semibold)) }
                     } footer: { Text("اللي تتجاهله ما يرجع إلا إذا المصدر غيّر رأيه.").font(Theme.font(TextSize.small)) }
                 }

@@ -15,8 +15,8 @@ struct JournalView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $tab) { Text("ملخص الشهر").tag(0); Text("الأهداف").tag(1); Text("التقويم").tag(2) }.pickerStyle(.segmented).padding()
-            ScrollView { VStack(alignment: .leading, spacing: 14) { if tab == 0 { monthTab } else if tab == 1 { goalsTab } else { calendarTab } }.padding(16) }
+            WordTabs(selection: $tab, items: [(0, "ملخص الشهر"), (1, "الأهداف"), (2, "التقويم")]).padding()
+            ScrollView { VStack(alignment: .leading, spacing: 14) { if tab == 0 { monthTab } else if tab == 1 { goalsTab } else { calendarTab } }.padding(Space.page) }
         }
         .background(Theme.bg).navigationTitle("يومياتي")
         .onAppear { goal = model.store.kv("watch_goal")?.int ?? 0 }
@@ -52,7 +52,7 @@ struct JournalView: View {
             }
             if !r.firstTime.isEmpty { SectionHeader(title: "اكتشافات الشهر (أول مرة)"); FlowLayout { ForEach(r.firstTime) { p in NavigationLink(value: Route.performer(p.id)) { Text(p.name).font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } } }
             if !r.topStudios.isEmpty { SectionHeader(title: "الاستوديوهات"); ForEach(r.topStudios, id: \.0) { s in BarRow(label: s.0, value: Double(s.1), max: Double(r.topStudios[0].1), text: "\(s.1)") } }
-            if !r.topTags.isEmpty { SectionHeader(title: "الطابع الغالب"); FlowLayout { ForEach(r.topTags, id: \.0) { t in Text("\(t.0) · \(t.1)").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) } } }
+            if !r.topTags.isEmpty { SectionHeader(title: "الطابع الغالب"); FlowLayout { ForEach(r.topTags, id: \.0) { t in Text("\(t.0)، \(t.1)").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) } } }
             if r.bestDayCount > 1 { Text("أنشط يوم: \(r.bestDay) — \(r.bestDayCount) أعمال").font(Theme.font(13)).foregroundStyle(Theme.muted) }
             if r.watched == 0 { Text("لا مشاهدات مسجلة في هذا الشهر").foregroundStyle(Theme.muted) }
         }
@@ -75,15 +75,15 @@ struct JournalView: View {
         let total = g.total, cur = g.cur, st = g.streak
         let ms = nextMilestone(total)
         return VStack(alignment: .leading, spacing: 14) {
-            Card {
+            Block {
                 HStack { Text("هدف الشهر").font(Theme.font(16, .bold)); Spacer(); Button(goal > 0 ? "تغيير" : "حدّد هدفًا") { goalText = goal > 0 ? "\(goal)" : ""; editGoal = true } }
                 if goal > 0 { goalBar(cur) } else { Text("حدّد عدد الأعمال التي تريد مشاهدتها كل شهر.").font(Theme.font(13)).foregroundStyle(Theme.muted) }
             }
-            Card {
-                Text("المرحلة التالية").font(Theme.font(16, .bold))
+            Block("المرحلة التالية") {
+                
                 Text("شاهدت \(total) — باقي \(ms.next - total) على \(ms.next)").font(Theme.font(13)).foregroundStyle(Theme.muted)
                 ProgressView(value: Double(total - ms.prev) / Double(ms.next - ms.prev)).tint(Theme.gold)
-                Text("سلسلتك الحالية: \(st.current) يوم · الأطول: \(st.best) يوم").font(Theme.font(13)).foregroundStyle(Theme.gold)
+                Text("سلسلتك الحالية: \(st.current) يوم، الأطول: \(st.best) يوم").font(Theme.font(13)).foregroundStyle(Theme.gold)
             }
             SectionHeader(title: "إكمال أعمال مفضلاتك")
             ForEach(g.rows, id: \.p.id) { m in
@@ -103,7 +103,7 @@ struct JournalView: View {
         let end = cal.date(byAdding: .day, value: 6 - (cal.component(.weekday, from: today) % 7), to: today)!
         let start = cal.date(byAdding: .day, value: -(weeks * 7 - 1), to: end)!
         return VStack(alignment: .leading, spacing: 10) {
-            Text("\(hm.values.reduce(0, +)) عملًا في آخر ستة أشهر · \(hm.count) يوم مشاهدة").font(Theme.font(14, .semibold))
+            Text("\(hm.values.reduce(0, +)) عملًا في آخر ستة أشهر، \(hm.count) يوم مشاهدة").font(Theme.font(14, .semibold))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
                     ForEach(0..<weeks, id: \.self) { w in
@@ -161,7 +161,7 @@ struct StatsView: View {
                 ForEach(["18–24", "25–29", "30–34", "35–39", "40+"], id: \.self) { k in BarRow(label: k, value: Double(ages[k] ?? 0), max: Double(max(1, ages.values.max() ?? 1)), text: "\(ages[k] ?? 0)") }
                 SectionHeader(title: "توزيع تقييماتك")
                 Chart(Array(stride(from: 0.5, through: 5.0, by: 0.5)), id: \.self) { r in BarMark(x: .value("التقييم", String(r)), y: .value("العدد", d.ratings[r] ?? 0)).foregroundStyle(Theme.copper) }.frame(height: 140)
-            }.padding(16)
+            }.padding(Space.page)
         }
     }
 }

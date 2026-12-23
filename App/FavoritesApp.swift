@@ -14,6 +14,13 @@ struct FavoritesApp: App {
         // عناوين الصفحات بنفس خط العناوين (الخلفية والزجاج يبقون من النظام)
         if let f = UIFont(name: "Alexandria-SemiBold", size: 31) { UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: f)] }
         if let f = UIFont(name: "Alexandria-SemiBold", size: 16) { UINavigationBar.appearance().titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: f)] }
+        // شريط الاختيار الضيق (النماذج): هادي وبخط التطبيق
+        let seg = UISegmentedControl.appearance()
+        seg.selectedSegmentTintColor = UIColor(white: 1, alpha: 0.16); seg.backgroundColor = UIColor(white: 1, alpha: 0.05)
+        if let f = UIFont(name: "IBMPlexSansArabic-Medium", size: 14) {
+            seg.setTitleTextAttributes([.font: f, .foregroundColor: UIColor(Theme.muted)], for: .normal)
+            seg.setTitleTextAttributes([.font: f, .foregroundColor: UIColor(Theme.text)], for: .selected)
+        }
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
         Background.register()
     }
@@ -28,7 +35,8 @@ struct FavoritesApp: App {
                 .font(Theme.font(16))
                 .preferredColorScheme(.dark)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // يكبر مع إعدادات الخط لحد يبقى فيه التصميم سليم
-                .tint(Theme.gold)
+                .tint(Theme.text)   // لون التمييز للمختار والنجوم والتقدّم فقط
+                .toggleStyle(AccentToggleStyle())
                 .task { DiagLog.markLaunch(); TVSync.shared.startAuto(); await model.startup() }
         }
         .onChange(of: phase) { _, p in

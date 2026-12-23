@@ -106,13 +106,13 @@ struct AddonsManagerView: View {
     @AppStorage("watch_autonext") private var autoNext = true
     @AppStorage("watch_incog") private var incognito = false
     func healthLine(_ e: AddonEntry) -> String {
-        var parts = ["\(e.host) · \(store.manifests[e.id]?.catalogs.count ?? 0) كتالوج"]
+        var parts = ["\(e.host)، \(store.manifests[e.id]?.catalogs.count ?? 0) كتالوج"]
         if let h = AddonHealth.shared.h[e.id] {
             if h.ms > 0 { parts.append(String(format: "%.1f ث", h.ms / 1000)) }
             if h.playOK + h.playFail > 0 { parts.append("تشغيل \(h.playOK)/\(h.playOK + h.playFail)") }
             if h.streak >= 5 { parts.append("ما ترد") }
         }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: "، ")
     }
     var body: some View {
         List {

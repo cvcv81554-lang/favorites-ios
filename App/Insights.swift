@@ -40,8 +40,8 @@ struct ActivityHeatmap: View {
     let p: Performer
     @State private var grid: [(year: Int, months: [Int])] = []
     var body: some View {
-        Card {
-            Text("خريطة نشاطها").font(Theme.font(15, .semibold))
+        Block("خريطة نشاطها") {
+            
             if grid.isEmpty { Text("لا تواريخ كافية").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             else {
                 let mx = max(1, grid.flatMap(\.months).max() ?? 1)
@@ -75,7 +75,7 @@ struct PerformerPulseCard: View {
         let nr = nextRelease(p)
         let lastPost = st?.key == "stopped" ? lastSocialPost(p) : nil   // يفك مقاطعها المحفوظة: بس لما نحتاجه
         if !titles.isEmpty || nr != nil || (st?.key == "stopped" && lastPost != nil) {
-            Card {
+            Block {
                 if !titles.isEmpty {
                     FlowLayout { ForEach(titles, id: \.self) { t in Label(t, systemImage: "crown.fill").font(Theme.font(12, .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.gold.opacity(0.18), in: Capsule()).foregroundStyle(Theme.gold) } }
                 }
@@ -112,7 +112,7 @@ struct StudioMonthView: View {
                 ForEach(Array(items.prefix(20).enumerated()), id: \.1.id) { i, s in
                     Section {
                         NavigationLink(value: Route.studio(s.name)) {
-                            HStack { Text("\(i + 1)").font(Theme.font(18, .bold)).foregroundStyle(i == 0 ? Theme.gold : Theme.muted).frame(width: 26); Text(s.name).font(Theme.font(15.5, .bold)); Spacer(); Text("\(s.works.count) عمل · \(s.favs) لمفضلاتك").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                            HStack { Text("\(i + 1)").font(Theme.font(18, .bold)).foregroundStyle(i == 0 ? Theme.gold : Theme.muted).frame(width: 26); Text(s.name).font(Theme.font(15.5, .bold)); Spacer(); Text("\(s.works.count) عمل، \(s.favs) لمفضلاتك").font(Theme.font(12)).foregroundStyle(Theme.muted) }
                         }
                         ForEach(s.works.prefix(3), id: \.key) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
                     }
@@ -132,7 +132,7 @@ struct DebutsView: View {
     @State private var sort = 0
     var body: some View {
         ScrollView {
-            Picker("", selection: $sort) { Text("الأحدث").tag(0); Text("الأقدم").tag(1); Text("الأصغر عمرًا").tag(2) }.pickerStyle(.segmented).padding(.horizontal, 16)
+            WordTabs(selection: $sort, items: [(0, "الأحدث"), (1, "الأقدم"), (2, "الأصغر عمرًا")]).padding(.horizontal, Space.page)
             if let items {
                 let l = sort == 0 ? items : sort == 1 ? Array(items.reversed()) : items.sorted { ($0.age ?? 99) < ($1.age ?? 99) }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 14) {
@@ -142,11 +142,11 @@ struct DebutsView: View {
                                 PhotoView(ref: d.g.p, whole: true).frame(height: 100).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 10))
                                     .overlay(alignment: .bottomLeading) { Avatar(p: d.p, size: 34).padding(6) }
                                 Text(d.p.name).font(Theme.font(13.5, .bold)).lineLimit(1)
-                                Text([String(d.g.date.prefix(4)), d.age.map { "بعمر \($0)" } ?? "", d.g.s].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                                Text([String(d.g.date.prefix(4)), d.age.map { "بعمر \($0)" } ?? "", d.g.s].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1)
                             }
                         }.buttonStyle(.plain)
                     }
-                }.padding(16)
+                }.padding(Space.page)
             } else { LoadingRows(count: 4) }
         }
         .background(Theme.bg)
@@ -162,7 +162,7 @@ struct ChallengeCard: View {
     var body: some View {
         let t = model.derived.today
         if !t.challenges.isEmpty || t.streak.current > 0 {
-            Card {
+            Block {
                 HStack {
                     Label("تحدّي الأسبوع", systemImage: "flag.checkered").font(Theme.font(15, .bold))
                     Spacer()
@@ -179,7 +179,7 @@ struct ChallengeCard: View {
                     }
                 }
                 if t.streak.best > 1 { Text("أطول سلسلة لك: \(t.streak.best) أيام").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-            }.padding(.horizontal, 16)
+            }.padding(.horizontal, Space.page)
         }
     }
 }
@@ -202,7 +202,7 @@ struct ExceptionsSection: View {
                         HStack { Avatar(p: e.0, size: 36); VStack(alignment: .leading) { Text(e.0.name).font(Theme.font(14, .semibold)); Text("قيّمتها \(Int(e.0.rating))★ مع أنها \(Int(e.1 * 100))٪ فقط من ذوقك المعتاد").font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
                     }
                 }
-            } header: { Text("استثناءاتك") } footer: { Text("ممثلات أحببتهن رغم أنهن بعيدات عن شكلك المفضل — غالبًا شدّك فيهن الأداء أو الاستوديو أو الشريكات.").font(Theme.font(11)) }
+            } header: { ListHeader("استثناءاتك") } footer: { Text("ممثلات أحببتهن رغم أنهن بعيدات عن شكلك المفضل — غالبًا شدّك فيهن الأداء أو الاستوديو أو الشريكات.").font(Theme.font(11)) }
         }
     }
 }

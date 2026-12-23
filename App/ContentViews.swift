@@ -65,8 +65,8 @@ struct CareerStatusView: View {
     }
     func detail(_ s: CareerStatus) -> String {
         switch s {
-        case .returned(_, let back): return " · رجعت \(dayString(back).prefix(7))"
-        case .quiet(let l): return " · آخر عمل \(dayString(l).prefix(7))"
+        case .returned(_, let back): return "، رجعت \(dayString(back).prefix(7))"
+        case .quiet(let l): return "، آخر عمل \(dayString(l).prefix(7))"
         default: return ""
         }
     }
@@ -101,8 +101,8 @@ struct PerformerExtraCards: View {
     }
 
     var timelineCard: some View {
-        Card {
-            Text("خطها الزمني").font(Theme.font(15, .semibold))
+        Block("خطها الزمني") {
+            
             let list = allEvents ? events : Array(events.prefix(7))
             ForEach(list) { e in
                 HStack(alignment: .top, spacing: 10) {
@@ -171,7 +171,7 @@ struct PerformerMoviesCard: View {
     @State private var err: String?
     var body: some View {
         if !p.pdbIds.isEmpty {
-            Card {
+            Block {
                 HStack {
                     Text("أفلامها الكاملة").font(Theme.font(15, .semibold)); Spacer()
                     if busy { ProgressView() } else { Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }.font(Theme.font(13)) }
@@ -208,7 +208,7 @@ struct MovieDetailView: View {
                     PhotoView(ref: movie.poster).frame(width: 120, height: 175).clipShape(RoundedRectangle(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 6) {
                         Text(movie.title).font(Theme.font(18, .bold))
-                        Text([movie.studio, dateLabel(movie.date), movie.duration > 0 ? "\(movie.duration) دقيقة" : "", movie.scenes > 0 ? "\(movie.scenes) مشاهد" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text([movie.studio, dateLabel(movie.date), movie.duration > 0 ? "\(movie.duration) دقيقة" : "", movie.scenes > 0 ? "\(movie.scenes) مشاهد" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
                             .font(Theme.font(12.5)).foregroundStyle(Theme.muted)
                         if !movie.directors.isEmpty { NavigationLink(value: Route.director(movie.directors[0])) { Label("إخراج " + movie.directors.joined(separator: "، "), systemImage: "megaphone").font(Theme.font(12.5)) } }
                     }
@@ -217,7 +217,7 @@ struct MovieDetailView: View {
                 if !movie.trailer.isEmpty { Button { playing = true } label: { Label("تشغيل الإعلان", systemImage: "play.circle.fill") } }
                 if let u = URL(string: movie.url), movie.url.hasPrefix("https://") { Link(destination: u) { Label("صفحته في المصدر", systemImage: "safari") } }
             }
-            Section("الممثلات") {
+            PageSection("الممثلات") {
                 ForEach(Array(zip(movie.performers.indices, movie.performers)), id: \.0) { i, name in
                     let pid = i < movie.performerIds.count ? movie.performerIds[i] : ""
                     if let p = model.performers.first(where: { $0.pdbIds.contains(pid) || norm($0.name) == norm(name) }) {
@@ -253,7 +253,7 @@ struct MoviesView: View {
                         PhotoView(ref: e.0.poster).frame(width: 56, height: 80).clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(e.0.title).font(Theme.font(14.5, .semibold)).lineLimit(2)
-                            Text([e.1.map(\.name).prefix(3).joined(separator: "، "), e.0.studio, String(e.0.date.prefix(4))].filter { !$0.isEmpty }.joined(separator: " · "))
+                            Text([e.1.map(\.name).prefix(3).joined(separator: "، "), e.0.studio, String(e.0.date.prefix(4))].filter { !$0.isEmpty }.joined(separator: "، "))
                                 .font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(2)
                         }
                     }
@@ -297,7 +297,7 @@ struct MissedWorksView: View {
                     NavigationLink(value: Route.work(m.g.key)) {
                         VStack(alignment: .leading, spacing: 4) {
                             WorkRow(g: m.g)
-                            if !m.why.isEmpty { Text(m.why.joined(separator: " · ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold).lineLimit(2) }
+                            if !m.why.isEmpty { Text(m.why.joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold).lineLimit(2) }
                         }
                     }
                     .swipeActions {
@@ -328,7 +328,7 @@ struct DirectorsView: View {
     var body: some View {
         ThemedList {
             Section {
-                Picker("ترتيب", selection: $sort) { Text("تحب شغلهم").tag(0); Text("الأكثر أعمالًا").tag(1) }.pickerStyle(.segmented)
+                WordTabs(selection: $sort, items: [(0, "تحب شغلهم"), (1, "الأكثر أعمالًا")])
                 Text("من أعمال مكتبتك التي يذكر مصدرها المخرج (StashDB / ThePornDB). الأعمال القديمة تكتمل تدريجيًا مع تحديث أعمال الممثلات.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }
             if let stats {
@@ -339,7 +339,7 @@ struct DirectorsView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack { Text(d.name).font(Theme.font(15, .semibold)); Spacer(); Text("\(d.works.count) عمل").font(Theme.font(12)).foregroundStyle(Theme.muted) }
                             Text([d.rated > 0 ? String(format: "تقييمك %.1f★", d.avgRating) : "", d.seen > 0 ? "شاهدت \(d.seen)" : "", d.favShare > 0 ? "مفضلاتك في \(pct(d.favShare))" : ""]
-                                .filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.gold)
+                                .filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.gold)
                             if !d.performers.isEmpty { Text(d.performers.prefix(3).joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1) }
                         }
                     }
@@ -365,12 +365,12 @@ struct DirectorView: View {
         let top = pc.values.sorted { $0.1 > $1.1 }.prefix(12).map(\.0)
         return ThemedList {
             if !top.isEmpty {
-                Section("أكثر من عملت معه في مكتبتك") {
+                PageSection("أكثر من عملت معه في مكتبتك") {
                     ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 10) { ForEach(top) { p in NavigationLink(value: Route.performer(p.id)) { MiniPerformer(p: p) }.buttonStyle(.plain) } } }
                         .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                 }
             }
-            Section("\(ws.count) عمل · شاهدت \(ws.filter(\.seen).count)") { ForEach(ws) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
+            PageSection("\(ws.count) عمل، شاهدت \(ws.filter(\.seen).count)") { ForEach(ws) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
         }
     }
 }
@@ -416,7 +416,7 @@ struct FreshView: View {
     var body: some View {
         ThemedList {
             Section {
-                Picker("المدة", selection: $days) { Text("أسبوع").tag(7); Text("أسبوعين").tag(14); Text("شهر").tag(30) }.pickerStyle(.segmented)
+                WordTabs(selection: $days, items: [(7, "أسبوع"), (14, "أسبوعين"), (30, "شهر")])
                 Text("ما صدر لممثلات مكتبتك مؤخرًا، مرتبًا بما يهمك: كم من مفضلاتك فيه، تقييماتهن، والاستوديوهات التي تتابعها. المصادر لا تنشر أرقام مشاهدات، فالترتيب من مكتبتك أنت.")
                     .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }
@@ -467,14 +467,14 @@ struct StudioPageView: View {
                     Toggle(isOn: Binding(get: { followed }, set: { setFollow($0) })) { Label("تابع إصداراته الجديدة", systemImage: "bell") }
                 }
                 if !st.topPerformers.isEmpty {
-                    Section("أكثر ممثلاتك معه") {
+                    PageSection("أكثر ممثلاتك معه") {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 10) { ForEach(st.topPerformers, id: \.0.id) { e in NavigationLink(value: Route.performer(e.0.id)) { MiniPerformer(p: e.0, caption: "\(e.1) عمل") }.buttonStyle(.plain) } }
                         }.listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                     }
                 }
                 if !st.topTags.isEmpty || !st.directors.isEmpty {
-                    Section("طابعه") {
+                    PageSection("طابعه") {
                         if !st.topTags.isEmpty { FlowLayout { ForEach(st.topTags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0)").font(Theme.font(12)).padding(.horizontal, 9).padding(.vertical, 4).background(Theme.bg, in: Capsule()) }.buttonStyle(.plain) } } }
                         ForEach(st.directors, id: \.0) { d in NavigationLink(value: Route.director(d.0)) { HStack { Label(d.0, systemImage: "megaphone"); Spacer(); Text("\(d.1)").foregroundStyle(Theme.muted) } } }
                     }
@@ -493,7 +493,7 @@ struct StudioPageView: View {
                         if net.parent == nil && sib.isEmpty { Text("استوديو مستقل (ليس ضمن شبكة في StashDB)").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
                     } else if netBusy { ProgressView() }
                     else { Button { Task { await loadNet() } } label: { Label("اعرض شبكته ومواقعه الأخوات", systemImage: "point.3.connected.trianglepath.dotted") } }
-                } header: { Text("الشبكة") }
+                } header: { ListHeader("الشبكة") }
                 Section {
                     if let latest {
                         if latest.isEmpty { Text("لم يُعثر عليه في StashDB").foregroundStyle(Theme.muted) }
@@ -501,8 +501,8 @@ struct StudioPageView: View {
                     } else if loadingLatest { ProgressView() }
                     else { Button { Task { await loadLatest() } } label: { Label("أحدث إصداراته من StashDB", systemImage: "sparkles.rectangle.stack") } }
                     if let err { Text(err).font(Theme.font(12)).foregroundStyle(Theme.rose) }
-                } header: { Text("آخر إصداراته") }
-                Section("في مكتبتك") {
+                } header: { ListHeader("آخر إصداراته") }
+                PageSection("في مكتبتك") {
                     ForEach(allWorks ? st.works : Array(st.works.prefix(15))) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
                     if st.works.count > 15 && !allWorks { Button("كل الأعمال (\(st.works.count))") { allWorks = true } }
                 }
@@ -536,7 +536,7 @@ struct StudioPageView: View {
             PhotoView(ref: w["p"]?.text ?? "", whole: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 7))
             VStack(alignment: .leading, spacing: 2) {
                 Text(w["t"]?.text ?? "").font(Theme.font(13.5, .semibold)).lineLimit(2)
-                Text([names.prefix(2).joined(separator: "، "), w["d"]?.text ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                Text([names.prefix(2).joined(separator: "، "), w["d"]?.text ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
                 if !inLib.isEmpty { Text("في مكتبتك: " + inLib.map(\.name).joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.gold).lineLimit(1) }
             }
         }
@@ -584,7 +584,7 @@ struct TasteView: View {
                 Text("مبني على مفضلاتك وما قيّمته 4★ فأكثر — من البيانات الموثّقة في المصادر وأعمالك المشاهدة فقط.").font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
             if prof.sufficient {
-                Section("شكلها وخلفيتها (\(prof.analyzed) ممثلة)") {
+                PageSection("شكلها وخلفيتها (\(prof.analyzed) ممثلة)") {
                     ForEach(["hair_color", "ethnicity", "eye_color", "country", "breast_type", "tattoos"], id: \.self) { f in
                         if let c = prof.cats[f], c.n >= 3 {
                             VStack(alignment: .leading, spacing: 5) {
@@ -599,13 +599,13 @@ struct TasteView: View {
             }
             if let e = extras, e.basis > 0 {
                 if !e.ageBuckets.isEmpty {
-                    Section("عمرها وقت التصوير (في الأعمال التي أحببتها)") {
+                    PageSection("عمرها وقت التصوير (في الأعمال التي أحببتها)") {
                         Chart(e.ageBuckets, id: \.0) { b in BarMark(x: .value("العمر", b.0), y: .value("النسبة", b.1 * 100)).foregroundStyle(Theme.gold) }.frame(height: 150)
                     }
                 }
-                if !e.studios.isEmpty { Section("استوديوهاتك") { ForEach(e.studios, id: \.0) { s in NavigationLink(value: Route.studio(s.0)) { bar(s.0, s.1) } } } }
+                if !e.studios.isEmpty { PageSection("استوديوهاتك") { ForEach(e.studios, id: \.0) { s in NavigationLink(value: Route.studio(s.0)) { bar(s.0, s.1) } } } }
                 if !e.tags.isEmpty {
-                    Section("أكثر ما يتكرر فيما أحببته") {
+                    PageSection("أكثر ما يتكرر فيما أحببته") {
                         FlowLayout { ForEach(e.tags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0) \(pct(t.1))").font(Theme.font(12)).padding(.horizontal, 9).padding(.vertical, 4).background(Theme.bg, in: Capsule()) }.buttonStyle(.plain) } }
                         if e.avgDuration > 0 { Text("متوسط مدة ما تحبه \(e.avgDuration) دقيقة").font(Theme.font(12)).foregroundStyle(Theme.muted) }
                     }
@@ -614,14 +614,14 @@ struct TasteView: View {
             ExceptionsSection()
             let recs = model.derived.scored.filter { $0.match < 0 || $0.match >= minTasteMatch }.prefix(8)
             if !recs.isEmpty {
-                Section("قريبات من ذوقك وما أضفتهن") {
+                PageSection("قريبات من ذوقك وما أضفتهن") {
                     ForEach(Array(recs)) { s in
                         NavigationLink(value: Route.candidate(s.c)) {
                             HStack(spacing: 10) {
                                 PhotoView(ref: s.c.image).frame(width: 44, height: 44).clipShape(Circle())
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack { Text(s.c.name).font(Theme.font(14.5, .semibold)); if s.match >= 0 { Text(pct(s.match)).font(Theme.font(11.5, .bold)).foregroundStyle(Theme.gold) } }
-                                    if !s.why.isEmpty { Text(s.why.prefix(2).joined(separator: " · ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2) }
+                                    if !s.why.isEmpty { Text(s.why.prefix(2).joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2) }
                                 }
                             }
                         }

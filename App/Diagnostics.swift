@@ -73,7 +73,7 @@ final class DiagLog: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
         for p in payloads {
             let at = p.timeStampEnd
             for c in p.crashDiagnostics ?? [] {
-                let why = [c.exceptionType.map { "استثناء \($0)" }, c.signal.map { "إشارة \($0)" }, c.terminationReason].compactMap { $0 }.joined(separator: " · ")
+                let why = [c.exceptionType.map { "استثناء \($0)" }, c.signal.map { "إشارة \($0)" }, c.terminationReason].compactMap { $0 }.joined(separator: "، ")
                 add(DiagEntry(at: at, kind: "crash", title: "انهيار", detail: why + "\n" + topFrames(c.callStackTree), screen: "—"))
             }
             for h in p.hangDiagnostics ?? [] {
@@ -161,7 +161,7 @@ struct DiagnosticsView: View {
     var week: [DiagEntry] { entries.filter { $0.at > Date().addingTimeInterval(-7 * 86400) } }
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section {
                 HStack(spacing: 8) {
                     tile("\(week.filter { $0.kind == "crash" }.count)", "انهيار", week.contains { $0.kind == "crash" } ? Theme.rose : Theme.ok)
@@ -214,8 +214,8 @@ struct DiagnosticsView: View {
             HStack(spacing: 10) {
                 Image(systemName: icon.0).foregroundStyle(icon.1).frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(e.kind == "launch" ? "فتح التطبيق · \(String(format: "%.1f", Double(e.ms) / 1000)) ث" : e.title).font(Theme.font(14, .semibold))
-                    Text([e.at.formatted(date: .abbreviated, time: .shortened), e.screen].filter { !$0.isEmpty && $0 != "—" }.joined(separator: " · "))
+                    Text(e.kind == "launch" ? "فتح التطبيق، \(String(format: "%.1f", Double(e.ms) / 1000)) ث" : e.title).font(Theme.font(14, .semibold))
+                    Text([e.at.formatted(date: .abbreviated, time: .shortened), e.screen].filter { !$0.isEmpty && $0 != "—" }.joined(separator: "، "))
                         .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                 }
             }

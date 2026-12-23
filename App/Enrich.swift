@@ -369,8 +369,8 @@ struct EnrichedView: View {
                 if let ph = e["ph"]?.array, !ph.isEmpty { line("صورة", "\(ph.count)", "", "ph") }
                 if let w = e["w"]?.int { line("أفلام", "\(w)", "IAFD", "w") }
                 if e["bd"] != nil { line("تاريخ الميلاد", model.performer(id)?.birth ?? "", "مصدرين متفقين", "birth") }
-            } header: { Text("معلومات مضافة") } footer: { Text("أضفناها لأنها كانت ناقصة. اللي كتبته بيدك ما يتغير.").font(Theme.font(12)) }
-            Section("المصادر") {
+            } header: { ListHeader("معلومات مضافة") } footer: { Text("أضفناها لأنها كانت ناقصة. اللي كتبته بيدك ما يتغير.").font(Theme.font(12)) }
+            PageSection("المصادر") {
                 ForEach(EnrichSource.allCases, id: \.self) { s in
                     let o = e["s"]?[s.rawValue]
                     Button { if let u = o?["u"]?.string.flatMap(URL.init(string:)) { openURL(u) } } label: {
@@ -419,7 +419,7 @@ struct EnrichSection: View {
         Section {
             Toggle(isOn: Binding(get: { on }, set: { on = $0; en.setOn($0, model) })) { Text("تعبئة المعلومات من المواقع").font(Theme.font(15, .semibold)) }
             row("راجعنا", "\(t.done) من \(model.performers.count)")
-            row("كمّلنا", "\(t.filled) ممثلة · \(t.fields) معلومة")
+            row("كمّلنا", "\(t.filled) ممثلة، \(t.fields) معلومة")
             ForEach(t.sources, id: \.0) { s in row(s.0.name, s.1) }
             if !en.status.isEmpty { Text(en.status).font(Theme.font(12.5)).foregroundStyle(Theme.gold) }
         } footer: { Text("تشتغل لحالها والتطبيق مفتوح على الواي فاي، وتبدأ بمفضلاتك. تضيف الناقص بس، ومصدر كل معلومة مكتوب جنبها.").font(Theme.font(12)) }

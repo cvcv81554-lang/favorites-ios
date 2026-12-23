@@ -92,13 +92,13 @@ struct DataHealthView: View {
                 }
             }
             EnrichSection()
-            Section("الممثلات (\(h.performers))") {
+            PageSection("الممثلات (\(h.performers))") {
                 line("مرتبطة بمصدر", h.linked, h.performers)
                 line("لها بيانات وصفية (شعر، عرق، طول…)", h.withAttrs, h.performers)
                 line("لها تاريخ ميلاد", h.withBirth, h.performers)
                 line("لها صور", h.withPhotos, h.performers)
             }
-            Section("الأعمال (\(h.works))") {
+            PageSection("الأعمال (\(h.works))") {
                 line("لها تاريخ", h.worksDated, h.works)
                 line("لها صورة", h.worksPoster, h.works)
                 line("معروف مخرجها", h.worksDirector, h.works)
@@ -108,10 +108,10 @@ struct DataHealthView: View {
                 Button { Task { busy = "ربط وتحديث الأعمال…"; msg = await model.refreshAllWorks(link: true); busy = nil; h = LibraryHealth.compute(model) } } label: { Label("اربط غير المربوطات وحدّث الأعمال (والمخرجين)", systemImage: "link") }
                 if let busy { HStack { ProgressView(); Text(busy).font(Theme.font(12.5)).foregroundStyle(Theme.muted) } }
                 if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.ok) }
-            } header: { Text("كمّل الآن") } footer: { Text("الصور وتواريخ الميلاد تأتي مع «ربط وتحديث». الممثلة غير المرتبطة بمصدر لا يمكن تكميلها تلقائيًا — اربطها من صفحتها.").font(Theme.font(11)) }
+            } header: { ListHeader("كمّل الآن") } footer: { Text("الصور وتواريخ الميلاد تأتي مع «ربط وتحديث». الممثلة غير المرتبطة بمصدر لا يمكن تكميلها تلقائيًا — اربطها من صفحتها.").font(Theme.font(11)) }
             let missing = model.performers.filter { !$0.isMinor && ($0.fav || $0.rating >= 4) && ($0.stashIds.isEmpty && $0.pdbIds.isEmpty) }.prefix(30)
             if !missing.isEmpty {
-                Section("مفضلات غير مرتبطة بمصدر") {
+                PageSection("مفضلات غير مرتبطة بمصدر") {
                     ForEach(Array(missing)) { p in NavigationLink(value: Route.link(p.id)) { HStack { Avatar(p: p, size: 32); Text(p.name); Spacer(); Text("اربط").font(Theme.font(12)).foregroundStyle(Theme.gold) } } }
                 }
             }

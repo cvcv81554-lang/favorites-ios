@@ -116,7 +116,7 @@ struct HomeView: View {
                     }
                     ForEach(ready ? filled.dropFirst() : filled[...]) { blk in block(blk, t, ps, shelves) }
                     Button { editing = true } label: { Label("رتّب الرئيسية", systemImage: "slider.horizontal.3").font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 32) }
-                        .buttonStyle(.bordered).frame(maxWidth: .infinity)
+                        .buttonStyle(.quiet).frame(maxWidth: .infinity)
                 } else { homeSkeleton }
             }
             .padding(.bottom, Space.xl)
@@ -165,7 +165,7 @@ struct HomeView: View {
             RoundedRectangle(cornerRadius: Radius.s).fill(Theme.surface).frame(width: 160, height: 24)
             HStack(spacing: Space.m) { ForEach(0..<2, id: \.self) { _ in RoundedRectangle(cornerRadius: Radius.m).fill(Theme.surface).frame(width: 232, height: 130) } }
         }
-        .padding(.horizontal, Space.l).frame(maxWidth: .infinity, alignment: .leading).clipped()
+        .padding(.horizontal, Space.page).frame(maxWidth: .infinity, alignment: .leading).clipped()
         .accessibilityElement(children: .ignore).accessibilityLabel("جاري التحميل")
     }
 
@@ -239,10 +239,10 @@ struct HomeView: View {
         ].compactMap { $0 }
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text("يومك").font(Theme.font(TextSize.title, .bold)).accessibilityAddTraits(.isHeader)
+                Text("يومك").font(Theme.display(TextSize.title)).accessibilityAddTraits(.isHeader)
                 Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-            }.padding(.horizontal, 16)
-            if chips.isEmpty { Text("لا جديد اليوم — تصفّح خلطة الأسبوع تحت.").font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
+            }.padding(.horizontal, Space.page)
+            if chips.isEmpty { Text("لا جديد اليوم — تصفّح خلطة الأسبوع تحت.").font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page) }
             else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -251,7 +251,7 @@ struct HomeView: View {
                                 LinkChip(text: c.0, icon: c.1)
                             }.buttonStyle(PressScale())
                         }
-                    }.padding(.horizontal, 16)
+                    }.padding(.horizontal, Space.page)
                 }
             }
         }
@@ -283,7 +283,7 @@ struct HomeView: View {
         case .birthdays:
             let bd = model.derived.birthdays
             let bdById = Dictionary(bd.map { ($0.0.id, ($0.1, $0.2)) }, uniquingKeysWith: { a, _ in a })
-            PerformerShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in bdById[p.id].map { $0.0 == 0 ? "اليوم، تكمل \($0.1)" : "بعد \($0.0) يوم · \($0.1)" } }
+            PerformerShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in bdById[p.id].map { $0.0 == 0 ? "اليوم، تكمل \($0.1)" : "بعد \($0.0) يوم، \($0.1)" } }
         case .toRate: PerformerShelf(title: "بانتظار تقييمك", items: ps.toRate)
         case .added: PerformerShelf(title: "أُضيفت حديثًا", items: ps.added)
         }
@@ -301,8 +301,8 @@ struct HomeView: View {
     @ViewBuilder func memoriesCard(_ t: TodayData) -> some View {
         let hits = t.dreamHits
         if !t.memories.isEmpty || !hits.isEmpty {
-            Card {
-                Label("ذكريات وأحداث", systemImage: "clock.arrow.circlepath").font(Theme.font(15, .bold))
+            Block("ذكريات وأحداث") {
+                
                 ForEach(hits.prefix(3), id: \.1.key) { h in
                     NavigationLink(value: Route.work(h.1.key)) {
                         HStack(spacing: 10) {
@@ -322,7 +322,7 @@ struct HomeView: View {
                         }
                     }.buttonStyle(.plain)
                 }
-            }.padding(.horizontal, 16)
+            }.padding(.horizontal, Space.page)
         }
     }
 
@@ -337,14 +337,14 @@ struct HomeView: View {
     @ViewBuilder func dreamsCard(_ t: TodayData) -> some View {
         if let d = t.dreams.first {
             NavigationLink { DreamPairsView().themedScreen() } label: {
-                Card {
+                Block {
                     HStack { Label("ثنائي تتمناه", systemImage: "person.2.wave.2").font(Theme.font(15, .bold)); Spacer(); Image(systemName: "chevron.forward").font(.system(size: 12)).foregroundStyle(Theme.muted) }
                     HStack(spacing: 12) {
                         Avatar(p: d.a, size: 52); Image(systemName: "plus").foregroundStyle(Theme.muted); Avatar(p: d.b, size: 52)
                         VStack(alignment: .leading, spacing: 2) { Text("\(d.a.name) و\(d.b.name)").font(Theme.font(14, .bold)).lineLimit(2); Text(d.why.first ?? "").font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2) }
                     }
                 }
-            }.buttonStyle(.plain).padding(.horizontal, 16)
+            }.buttonStyle(.plain).padding(.horizontal, Space.page)
         }
     }
 
@@ -355,7 +355,7 @@ struct HomeView: View {
         let items = model.derived.topNews
         if !items.isEmpty {
             NavigationLink(value: Route.news) {
-                Card {
+                Block {
                     HStack { Label("آخر الأخبار", systemImage: "newspaper.fill").font(Theme.font(16, .bold)); Spacer(); Image(systemName: "chevron.forward").font(.system(size: 12)).foregroundStyle(Theme.muted) }
                     ForEach(items) { n in
                         HStack(spacing: 10) {
@@ -364,7 +364,7 @@ struct HomeView: View {
                         }
                     }
                 }
-            }.buttonStyle(.plain).padding(.horizontal, 16)
+            }.buttonStyle(.plain).padding(.horizontal, Space.page)
         }
     }
 
@@ -394,10 +394,10 @@ struct HomeView: View {
                                    .init(color: Theme.bg.opacity(0.8), location: 0.75), .init(color: Theme.bg, location: 1)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 6) {
                 Text("نجمة اليوم").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold)
-                Text(star.name).font(Theme.font(TextSize.display, .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                Text(star.name).font(Theme.display(TextSize.display)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
                     if star.rating > 0 { Stars(value: star.rating, size: 14) }
-                    Text([star.age.map { "\($0) سنة" } ?? "", star.country].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
+                    Text([star.age.map { "\($0) سنة" } ?? "", star.country].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
                 }
                 HStack(spacing: 10) {
                     NavigationLink(value: Route.performer(star.id)) {
@@ -406,7 +406,7 @@ struct HomeView: View {
                     GlassButton(icon: star.fav ? "heart.fill" : "heart", tint: star.fav ? Theme.rose : .white, label: star.fav ? "إزالة من المفضلة" : "أضف للمفضلة") { model.save(star.with(["fav": .bool(!star.fav)])) }
                     GlassButton(icon: "shuffle", label: "نجمة ثانية") { withAnimation(.snappy) { skip += 1 } }
                 }.padding(.top, 6)
-            }.padding(.horizontal, Space.l).padding(.bottom, Space.s)
+            }.padding(.horizontal, Space.page).padding(.bottom, Space.s)
         }
         .containerRelativeFrame(.vertical) { h, _ in Self.heroHeight(h) }
         .frame(maxWidth: .infinity)
@@ -430,7 +430,7 @@ struct HomeView: View {
                 } else {
                     ForEach(Array(pinned)) { sec in link(sec.shortTitle, sec.icon, sec.route) }
                 }
-            }.padding(.horizontal, Space.l)
+            }.padding(.horizontal, Space.page)
         }
     }
     func link(_ t: String, _ i: String, _ r: Route) -> some View {
@@ -440,12 +440,12 @@ struct HomeView: View {
     @ViewBuilder var insightCard: some View {
         if let top = model.derived.insight {
             NavigationLink(value: Route.intelligence) {
-                Card {
+                Block {
                     Label("من ذكاء المفضلة", systemImage: "brain.head.profile").font(Theme.font(13, .semibold)).foregroundStyle(.secondary)
                     Text("أقوى ما يرفع تقييمك: \(top.label)").font(Theme.font(15, .semibold))
-                    Text("\(top.n) ممثلة · متوسطك لها \(String(format: "%.1f", top.mean))").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text("\(top.n) ممثلة، متوسطك لها \(String(format: "%.1f", top.mean))").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }
-            }.buttonStyle(.plain).padding(.horizontal, 16)
+            }.buttonStyle(.plain).padding(.horizontal, Space.page)
         }
     }
 

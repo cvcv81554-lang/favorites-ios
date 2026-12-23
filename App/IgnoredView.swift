@@ -43,7 +43,7 @@ struct IgnoredView: View {
 
     @ViewBuilder private func group(_ title: String, _ l: [(key: String, entry: Ignored.Entry)]) -> some View {
         if !l.isEmpty {
-            Section("\(title) (\(l.count))") {
+            PageSection("\(title) (\(l.count))") {
                 ForEach(l.prefix(300), id: \.key) { x in
                     HStack {
                         Text(name(x.key, x.entry)).lineLimit(2)

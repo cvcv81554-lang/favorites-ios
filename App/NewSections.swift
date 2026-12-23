@@ -23,7 +23,7 @@ struct SimilarView: View {
             if let cf = candFeats[c.id] { cands.append((c, cf)) }
         }
         return mostSimilar(to: f, among: cands, limit: 40).map { x in
-            SimItem(id: x.0.id, name: x.0.name, image: x.0.image, sub: [x.0.age.map { "\($0) سنة" } ?? "", x.0.country].filter { !$0.isEmpty }.joined(separator: " · "), s: x.1, route: .candidate(x.0))
+            SimItem(id: x.0.id, name: x.0.name, image: x.0.image, sub: [x.0.age.map { "\($0) سنة" } ?? "", x.0.country].filter { !$0.isEmpty }.joined(separator: "، "), s: x.1, route: .candidate(x.0))
         }
     }
     nonisolated static func mineItems(_ id: String, _ f: Features, lib: [Performer], feats: [String: Features]) -> [SimItem] {
@@ -53,11 +53,11 @@ struct SimilarView: View {
                         if !loading && !msg.isEmpty { Text(msg).font(Theme.font(12)).foregroundStyle(Theme.rose) }
                     }
                 }
-                Section("جديدات يشبهنها (\(newOnes.count))") {
+                PageSection("جديدات يشبهنها (\(newOnes.count))") {
                     ForEach(newOnes) { x in NavigationLink(value: x.route) { simRow(image: x.image, name: x.name, sub: x.sub, s: x.s) } }
                     if newOnes.isEmpty && !f.isEmpty { Text("لا أحد بعد — اضغط «ابحث عن المزيد».").foregroundStyle(Theme.muted) }
                 }
-                Section("في مكتبتك (\(mine.count))") {
+                PageSection("في مكتبتك (\(mine.count))") {
                     ForEach(mine) { x in NavigationLink(value: x.route) { simRow(image: x.image, name: x.name, sub: x.sub, s: x.s) } }
                 }
             }
@@ -69,7 +69,7 @@ struct SimilarView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(name).font(Theme.font(15, .semibold))
                 if !sub.isEmpty { Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-                Text(s.same.prefix(3).joined(separator: " · ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(2)
+                Text(s.same.prefix(3).joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(2)
             }
             Spacer()
             Text("\(Int((s.match * 100).rounded()))٪").font(Theme.font(16, .bold)).foregroundStyle(Theme.ok)
@@ -178,8 +178,8 @@ struct CompareView: View {
                     }
                 }
                 if ps.count >= 2 {
-                    Card {
-                        Text("التشابه").font(Theme.font(15, .bold))
+                    Block("التشابه") {
+                        
                         ForEach(0..<ps.count, id: \.self) { i in
                             ForEach((i + 1)..<ps.count, id: \.self) { j in
                                 let s = pairSimilarity(model.feats[ps[i].id] ?? [:], model.feats[ps[j].id] ?? [:])
@@ -202,7 +202,7 @@ struct CompareView: View {
                     .padding(.vertical, 6)
                     Divider().opacity(0.3)
                 }
-            }.padding(16)
+            }.padding(Space.page)
         }
         .background(Theme.bg).navigationTitle("مقارنة")
         .sheet(isPresented: $picking) {

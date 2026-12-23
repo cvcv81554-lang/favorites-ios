@@ -19,7 +19,7 @@ struct DuplicatesView: View {
     func list(_ d: RepeatsData) -> some View {
         let groups = d.sure
         return ThemedList {
-            Section { Picker("", selection: $works) { Text("ممثلات (\(groups.count + d.people.count))").tag(false); Text("أعمال (\(d.works.count))").tag(true) }.pickerStyle(.segmented) }.listRowBackground(Color.clear)
+            Section { WordTabs(selection: $works, items: [(false, "ممثلات (\(groups.count + d.people.count))"), (true, "أعمال (\(d.works.count))")]) }.listRowBackground(Color.clear)
             if works {
                 if d.works.isEmpty { Label("ما لقينا أعمال مكررة", systemImage: "checkmark.circle").foregroundStyle(Theme.ok) }
                 RepeatWorksSections(pairs: d.works)
@@ -32,7 +32,7 @@ struct DuplicatesView: View {
                             HStack { Avatar(p: p, size: 44)
                                 VStack(alignment: .leading) {
                                     Text(p.name).font(Theme.font(15, .semibold))
-                                    Text("\(p.works.count) عمل · \(p.photos.count) صورة\(p.rating > 0 ? String(format: " · %.1f★", p.rating) : "")\(p.stashIds.isEmpty && p.pdbIds.isEmpty ? "" : " · مرتبطة")")
+                                    Text("\(p.works.count) عمل، \(p.photos.count) صورة\(p.rating > 0 ? String(format: "، %.1f★", p.rating) : "")\(p.stashIds.isEmpty && p.pdbIds.isEmpty ? "" : "، مرتبطة")")
                                         .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                                 }
                                 if p.id == g[0].id { Spacer(); Text("الأساس").font(Theme.font(11, .bold)).foregroundStyle(Theme.gold) }
@@ -226,13 +226,13 @@ struct SwipeDiscoverView: View {
                         circle("bookmark.fill", Theme.gold) { decide(CGSize(width: 0, height: -500)) }
                         circle("heart.fill", Theme.ok) { decide(CGSize(width: 500, height: 0)) }
                     }
-                }.padding(16)
+                }.padding(Space.page)
             } else {
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.seal.fill").font(.system(size: 54)).foregroundStyle(Theme.gold)
                     Text("انتهت المرشحات").font(Theme.font(20, .bold))
                     Text("أُضيفت \(added) — وتعلّم التحليل من كل اختيار").foregroundStyle(Theme.muted)
-                    Button("تم") { dismiss() }.buttonStyle(.borderedProminent)
+                    Button("تم") { dismiss() }.buttonStyle(.primary)
                 }
             }
         }
@@ -248,7 +248,7 @@ struct SwipeDiscoverView: View {
             LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 5) {
                 HStack { Text(s.c.name).font(Theme.font(26, .bold)); Spacer(); Text("\(Int((s.match * 100).rounded()))٪").font(Theme.font(20, .bold)).foregroundStyle(Theme.ok) }
-                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
+                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
                 ForEach(s.why.prefix(3), id: \.self) { Text("• \($0)").font(Theme.font(12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
             }.padding(18).foregroundStyle(.white)
         }

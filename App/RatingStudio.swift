@@ -85,7 +85,7 @@ struct RatingStudioView: View {
     func header(_ p: Performer) -> some View {
         let done = p.ratedCriteriaCount, total = settings.bodyDetails ? 16 : 8
         let pct = Int((Double(min(done, total)) / Double(total) * 100).rounded())
-        return Card {
+        return Block {
             HStack(spacing: 12) {
                 PhotoView(ref: p.cover, smart: true).frame(width: 54, height: 66).clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 4) {
@@ -133,7 +133,7 @@ struct RatingStudioView: View {
         let hasOld = (start.map { criterionOf($0, k) } ?? 0) > 0
         let hidden = settings.hidePrevious && hasOld && !ratedNow.contains(k) && !reveal.contains(k) && !reveal.contains("__all")
         let shown = hidden ? 0 : saved
-        return Card {
+        return Block {
             HStack {
                 Text("تقييمك").font(Theme.font(15, .semibold))
                 Spacer()
@@ -159,7 +159,7 @@ struct RatingStudioView: View {
             if k == "body" && settings.bodyDetails, only == nil, let i = steps.firstIndex(of: "face") {
                 Button { withAnimation { idx = i }; saveResume("face") } label: {
                     Label("تفاصيل تقييم الجسم", systemImage: "figure.stand").frame(maxWidth: .infinity)
-                }.buttonStyle(.bordered).tint(Theme.gold)
+                }.buttonStyle(.quiet)
             }
             HStack {
                 Button { noteKey = k; noteText = p.criterionNotes[k] ?? "" } label: {
@@ -178,10 +178,10 @@ struct RatingStudioView: View {
 
     func navRow(_ p: Performer, _ k: String) -> some View {
         HStack(spacing: 10) {
-            Button { go(p, -1) } label: { Label("السابق", systemImage: "chevron.right").frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(idx == 0)
-            Button { go(p, +1) } label: { Text("تخطّي").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+            Button { go(p, -1) } label: { Label("السابق", systemImage: "chevron.right").frame(maxWidth: .infinity) }.buttonStyle(.quiet).disabled(idx == 0)
+            Button { go(p, +1) } label: { Text("تخطّي").frame(maxWidth: .infinity) }.buttonStyle(.quiet)
             Button { go(p, +1) } label: { Label(idx + 1 >= steps.count ? "الملخص" : "التالي", systemImage: "chevron.left").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).tint(Theme.gold)
+                .buttonStyle(.primary)
         }.font(Theme.font(14, .semibold))
     }
 
@@ -192,7 +192,7 @@ struct RatingStudioView: View {
         let changed = steps.filter { criterionOf(s, $0) != criterionValue(p, $0) && !($0 == "body" && !p.bodyValues.isEmpty && criterionOf(s, $0) == (p.criteriaValues["body"] ?? 0)) }
         return ScrollView {
             VStack(spacing: 14) {
-                Card {
+                Block {
                     Text("الملخص").font(Theme.font(20, .bold))
                     HStack(spacing: 20) {
                         VStack { Text("قبل").font(Theme.font(12)).foregroundStyle(Theme.muted); Stars(value: s.rating, size: 16); Text(s.rating > 0 ? s.rating.formatted() : "—").font(Theme.font(15, .bold)) }
@@ -202,7 +202,7 @@ struct RatingStudioView: View {
                     if p.ratingIsManual, let m = p.criteriaMean { Text("التقييم العام يدوي، ومتوسط معاييرها \(m.formatted())").font(Theme.font(12)).foregroundStyle(Theme.gold) }
                     ConfidenceChip(conf: conf)
                 }
-                Card {
+                Block {
                     Text(changed.isEmpty ? "ما تغيّر شي" : "اللي تغيّر (\(changed.count))").font(Theme.font(15, .semibold))
                     ForEach(changed, id: \.self) { k in
                         HStack {
@@ -213,11 +213,11 @@ struct RatingStudioView: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    Button { showSummary = false; idx = 0 } label: { Text("راجع المعايير").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                    Button { showSummary = false; idx = 0 } label: { Text("راجع المعايير").frame(maxWidth: .infinity) }.buttonStyle(.quiet)
                     Button {
                         model.clearResume(pid)
                         if let onFinish { onFinish() } else { dismiss() }
-                    } label: { Text(onFinish == nil ? "تم" : "التالية").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).tint(Theme.gold)
+                    } label: { Text(onFinish == nil ? "تم" : "التالية").frame(maxWidth: .infinity) }.buttonStyle(.primary)
                 }.font(Theme.font(15, .semibold))
                 if model.performer(pid)?.ratingHistory.count ?? 0 > 1 {
                     Button("تراجع عن آخر تعديل") { if model.undoLastRating(pid) { Haptic.tap() } }.font(Theme.font(13)).buttonStyle(.borderless)
@@ -307,7 +307,7 @@ struct ConfidenceChip: View {
     var color: Color { conf.score >= 75 ? Theme.ok : conf.score >= 50 ? Theme.gold : Theme.rose }
     var body: some View {
         Button { open.toggle() } label: {
-            TagBadge(text: "الثقة \(conf.score)% · \(conf.level)", icon: "info.circle", tint: color)
+            TagBadge(text: "الثقة \(conf.score)%، \(conf.level)", icon: "info.circle", tint: color)
                 .contentShape(Rectangle().inset(by: -10))
         }
         .buttonStyle(.plain)
@@ -318,7 +318,7 @@ struct ConfidenceChip: View {
                 ForEach(conf.reasons, id: \.self) { r in Label(r, systemImage: "circle.fill").font(Theme.font(13)).labelStyle(DotLabel()) }
                 Text("الثقة ما تغيّر نجومها، بس توضح كم تقييمك مبني على بيانات.").font(Theme.font(11)).foregroundStyle(Theme.muted)
             }
-            .padding(16).frame(minWidth: 260).presentationCompactAdaptation(.popover)
+            .padding(Space.page).frame(minWidth: 260).presentationCompactAdaptation(.popover)
         }
     }
 }
@@ -381,7 +381,7 @@ struct CriterionGalleryView: View {
         let photos = g.photos, videos = g.videos
         VStack(spacing: 8) {
             if !videos.isEmpty {
-                Picker("", selection: $tab) { Text("الصور (\(photos.count))").tag(0); Text("المقاطع (\(videos.count))").tag(1) }.pickerStyle(.segmented)
+                WordTabs(selection: $tab, items: [(0, "الصور (\(photos.count))"), (1, "المقاطع (\(videos.count))")])
             }
             if tab == 1 && !videos.isEmpty {
                 VideoPane(videos: videos, settings: st)
@@ -467,7 +467,7 @@ struct CriterionGalleryView: View {
             .animation(.easeInOut(duration: 0.35), value: page)
             HStack(spacing: 8) {
                 if photos[safe: page]?.pinned == true { Image(systemName: "pin.fill").foregroundStyle(Theme.gold) }
-                if st.showSource, let x = photos[safe: page] { Text(x.item.date.isEmpty ? x.item.sourceLabel : x.item.sourceLabel + " · " + String(x.item.date.prefix(7))).lineLimit(1) }
+                if st.showSource, let x = photos[safe: page] { Text(x.item.date.isEmpty ? x.item.sourceLabel : x.item.sourceLabel + "، " + String(x.item.date.prefix(7))).lineLimit(1) }
                 Spacer()
                 Text("\(min(page + 1, photos.count))/\(photos.count)").environment(\.layoutDirection, .leftToRight)
                 if photos[safe: page]?.focus != nil {
@@ -521,7 +521,7 @@ struct CriterionGalleryView: View {
                 Button("حدّث المعرض من المصادر") { Task { await engine.prepare(p, model: model, force: true); await engine.refreshFlags(p, model: model); await engine.analyze(p, criterion: criterion, model: model) } }
             } label: { Image(systemName: "ellipsis.circle") }
         }
-        .font(Theme.font(12.5)).labelStyle(.titleAndIcon).buttonStyle(.bordered).controlSize(.small)
+        .font(Theme.font(12.5)).labelStyle(.titleAndIcon).buttonStyle(.quiet).controlSize(.small)
     }
 }
 
@@ -601,7 +601,7 @@ struct MediaInfoSheet: View {
     let pick: GalleryPick
     var body: some View {
         ThemedList {
-            Section("المصدر") {
+            PageSection("المصدر") {
                 Text(pick.item.origin.isEmpty ? pick.item.sourceLabel : pick.item.origin)
                 if !pick.item.date.isEmpty { LabeledContent("التاريخ", value: pick.item.date) }
                 if !pick.item.title.isEmpty { LabeledContent("العنوان", value: pick.item.title) }
@@ -609,7 +609,7 @@ struct MediaInfoSheet: View {
                 if pick.pinned { Label("مثبتة في هذا المعيار", systemImage: "pin.fill") }
             }
             if let a = pick.analysis {
-                Section("تحليل الجهاز (ترتيب وجودة بس)") {
+                PageSection("تحليل الجهاز (ترتيب وجودة بس)") {
                     LabeledContent("الإطار", value: ["face": "وجه", "half": "نص جسم", "full": "جسم كامل", "none": "—"][a.frame] ?? a.frame)
                     LabeledContent("الوجوه", value: "\(a.faces)")
                     if a.view != "-" { LabeledContent("اتجاه الجسم", value: ["front": "أمامي", "side": "جانبي", "back": "خلفي"][a.view] ?? a.view) }
@@ -643,7 +643,7 @@ struct VideoPane: View {
                 .frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 16)).background(Color.black, in: RoundedRectangle(cornerRadius: 16))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(v.item.title.isEmpty ? v.item.sourceLabel : v.item.title).font(Theme.font(13, .semibold)).lineLimit(2)
-                    Text([v.item.origin, v.item.duration > 0 ? durationText(v.item.duration) : "", v.item.date].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([v.item.origin, v.item.duration > 0 ? durationText(v.item.duration) : "", v.item.date].filter { !$0.isEmpty }.joined(separator: "، "))
                         .font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
@@ -652,7 +652,7 @@ struct VideoPane: View {
                     Text("\(i + 1)/\(videos.count)").font(Theme.font(12)).environment(\.layoutDirection, .leftToRight)
                     Spacer()
                     Button { i = min(videos.count - 1, i + 1) } label: { Label("التالي", systemImage: "chevron.left") }.disabled(i + 1 >= videos.count)
-                }.buttonStyle(.bordered).controlSize(.small).font(Theme.font(12.5))
+                }.buttonStyle(.quiet).controlSize(.small).font(Theme.font(12.5))
             }
         }
         .onChange(of: videos.map(\.id)) { _, l in if i >= l.count { i = 0 } }
@@ -727,8 +727,8 @@ struct MediaReviewSheet: View {
                             Text(m.title.isEmpty ? m.sourceLabel : m.title).font(Theme.font(13)).lineLimit(2)
                             Text(m.origin).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1)
                             HStack {
-                                Button("هذي لها") { engine.confirm(m.id, cur, model: model) }.buttonStyle(.bordered).tint(Theme.ok)
-                                Button("مو لها") { engine.exclude(m, .notHer, criterion: "", cur, model: model) }.buttonStyle(.bordered).tint(Theme.rose)
+                                Button("هذي لها") { engine.confirm(m.id, cur, model: model) }.buttonStyle(.quiet).tint(Theme.ok)
+                                Button("مو لها") { engine.exclude(m, .notHer, criterion: "", cur, model: model) }.buttonStyle(.quiet).tint(Theme.rose)
                             }.controlSize(.small).font(Theme.font(12))
                         }
                     }

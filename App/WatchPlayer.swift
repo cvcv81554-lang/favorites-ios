@@ -162,7 +162,7 @@ struct PlayerView: View {
             if rdWait != nil && !rating && !playedOK { rdCard }
             if controls && !rating && !allFailed && !locked { overlay.transition(.opacity) }
             if locked { lockOverlay }
-            if !flash.isEmpty { Text(flash).font(Theme.font(15, .bold)).padding(.horizontal, 16).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark).allowsHitTesting(false) }
+            if !flash.isEmpty { Text(flash).font(Theme.font(15, .bold)).padding(.horizontal, Space.page).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark).allowsHitTesting(false) }
             if !toast.isEmpty { VStack { Text(toast).font(Theme.font(12.5, .semibold)).padding(.horizontal, 14).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark).padding(.top, 60); Spacer() }.allowsHitTesting(false) }
             if rating { rateCard.transition(.scale(scale: 0.95).combined(with: .opacity)) }
         }
@@ -481,14 +481,14 @@ struct PlayerView: View {
                 }.accessibilityLabel("تعتيم")
                 circleBtn("lock") { withAnimation { locked = true; controls = false } }
                 Menu {
-                    Section("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }
-                    Section("مؤقت النوم") {
+                    PageSection("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }
+                    PageSection("مؤقت النوم") {
                         ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { stopAtEnd = false; sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
                         Button("نهاية هذا العمل") { sleepAt = nil; stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
                         if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
                     }
-                    if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } }
-                    if !c.subs.isEmpty { Section("الترجمة") { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } }
+                    if !c.audio.isEmpty { PageSection("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } }
+                    if !c.subs.isEmpty { PageSection("الترجمة") { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } }
                 } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
             }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
             Spacer()
@@ -528,7 +528,7 @@ struct PlayerView: View {
         VStack {
             Spacer()
             Button { withAnimation { locked = false; controls = true }; autoHide() } label: {
-                Label("فك القفل", systemImage: "lock.open").font(Theme.font(13, .semibold)).padding(.horizontal, 16).padding(.vertical, 10).background(.ultraThinMaterial, in: Capsule())
+                Label("فك القفل", systemImage: "lock.open").font(Theme.font(13, .semibold)).padding(.horizontal, Space.page).padding(.vertical, 10).background(.ultraThinMaterial, in: Capsule())
             }.foregroundStyle(.white).environment(\.colorScheme, .dark).padding(.bottom, 40)
         }
     }
@@ -538,12 +538,12 @@ struct PlayerView: View {
             Image(systemName: "icloud.and.arrow.down").font(.system(size: 34)).foregroundStyle(Theme.gold)
             Text("الديبريد ينزّل العمل الحين").font(Theme.font(16, .bold))
             ProgressView(value: rdProgress / 100).tint(Theme.gold).environment(\.layoutDirection, .leftToRight).frame(width: 220)
-            Text("\(safeInt(rdProgress))%" + (rdSpeed > 0 ? " · \(ByteCountFormatter.string(fromByteCount: rdSpeed, countStyle: .file))/ث" : "")).font(Theme.font(13, .semibold)).foregroundStyle(.white.opacity(0.85))
+            Text("\(safeInt(rdProgress))%" + (rdSpeed > 0 ? "، \(ByteCountFormatter.string(fromByteCount: rdSpeed, countStyle: .file))/ث" : "")).font(Theme.font(13, .semibold)).foregroundStyle(.white.opacity(0.85))
             Text("ما لقيت رابط جاهز، فأرسلته للريل ديبريد. أول ما يخلص يشتغل هنا لحاله — ولو طلعت أنبهك لمن يجهز.").font(Theme.font(12)).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
             if blocked > 0 { Text("\(blocked) رابط محجوب من الريل ديبريد (فلتر الأسماء)").font(Theme.font(11)).foregroundStyle(Theme.copper) }
             HStack(spacing: 10) {
-                Button("رجوع (يكمل التنزيل)") { dismiss() }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
-                Button("روابط ثانية") { rdWait = nil; retryLater() }.buttonStyle(.bordered).tint(.white)
+                Button("رجوع (يكمل التنزيل)") { dismiss() }.buttonStyle(.primary)
+                Button("روابط ثانية") { rdWait = nil; retryLater() }.buttonStyle(.quiet)
             }
         }
         .foregroundStyle(.white).padding(24).frame(maxWidth: 340)
@@ -556,11 +556,11 @@ struct PlayerView: View {
             Text(caching ? "العمل يتجهز على الديبريد" : blocked > 0 ? "الريل ديبريد حاجب الملف" : "تعذّر تشغيل الروابط").font(Theme.font(16, .bold))
             Text(caching ? "جرّبت \(tried + 1) رابط وكلها مو جاهزة. الإضافة أرسلتها للريل ديبريد عشان ينزّلها — عادة ياخذ دقيقة لين كم دقيقة." : "جرّبت \(tried + 1) رابط وما اشتغل منها شي — جرّب بعد شوي أو اختر رابط ثاني.")
                 .font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
-            if !reasons.isEmpty { Text(reasons.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }.joined(separator: " · ")).font(Theme.font(11.5, .semibold)).foregroundStyle(Theme.copper).multilineTextAlignment(.center) }
+            if !reasons.isEmpty { Text(reasons.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }.joined(separator: "، ")).font(Theme.font(11.5, .semibold)).foregroundStyle(Theme.copper).multilineTextAlignment(.center) }
             if retryIn > 0 { Text("بعيد المحاولة تلقائيًا بعد \(retryIn) ث (محاولة \(retries + 1) من 5)").font(Theme.font(12, .semibold)).foregroundStyle(Theme.gold) }
             HStack(spacing: 10) {
-                Button { retryLater() } label: { Label("جرّب الحين", systemImage: "arrow.clockwise") }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
-                Button("رجوع") { dismiss() }.buttonStyle(.bordered).tint(.white)
+                Button { retryLater() } label: { Label("جرّب الحين", systemImage: "arrow.clockwise") }.buttonStyle(.primary)
+                Button("رجوع") { dismiss() }.buttonStyle(.quiet)
             }
         }
         .foregroundStyle(.white).padding(24).frame(maxWidth: 340)
@@ -594,11 +594,11 @@ struct PlayerView: View {
                     Spacer(minLength: 0)
                 }
                 HStack(spacing: 10) {
-                    Button { Task { await playNext(next) } } label: { Label("شغّل التالي", systemImage: "forward.end.fill") }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
-                    Button("إغلاق") { dismiss() }.buttonStyle(.bordered).tint(.white)
+                    Button { Task { await playNext(next) } } label: { Label("شغّل التالي", systemImage: "forward.end.fill") }.buttonStyle(.primary)
+                    Button("إغلاق") { dismiss() }.buttonStyle(.quiet)
                 }
             } else {
-                Button("تم") { dismiss() }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
+                Button("تم") { dismiss() }.buttonStyle(.primary)
             }
         }
         .foregroundStyle(.white).padding(24).frame(maxWidth: 360)

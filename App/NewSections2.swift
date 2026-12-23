@@ -23,13 +23,13 @@ struct BracketView: View {
                 if br.history.count >= 2, let final = br.history.dropLast().last, final.count == 2 {
                     Text("النهائي: \(final.compactMap { model.performer($0)?.name }.joined(separator: " ضد "))").font(Theme.font(13)).foregroundStyle(Theme.muted)
                 }
-                Button("بطولة جديدة") { b = nil; try? model.store.setKV("bracket", .null) }.buttonStyle(.borderedProminent)
+                Button("بطولة جديدة") { b = nil; try? model.store.setKV("bracket", .null) }.buttonStyle(.primary)
                 Spacer()
             } else {
                 setup
             }
         }
-        .padding(16).background(Theme.bg).navigationTitle("البطولة")
+        .padding(Space.page).background(Theme.bg).navigationTitle("البطولة")
         .onAppear { if b == nil { b = Bracket(json: model.store.kv("bracket")) } }
     }
     var pool: [Performer] {
@@ -44,8 +44,8 @@ struct BracketView: View {
             Image(systemName: "trophy").font(.system(size: 44)).foregroundStyle(Theme.gold)
             Text("بطولة بين مفضلاتك").font(Theme.font(22, .semibold))
             Text("المصنفات حسب «ترتيبي» ثم تقييمك: الأولى تواجه الأخيرة. اختر من كل مواجهة حتى تبقى واحدة.").font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-            Picker("الحجم", selection: $size) { Text("8").tag(8); Text("16").tag(16); Text("32").tag(32) }.pickerStyle(.segmented)
-            Button("ابدأ") { start() }.buttonStyle(.borderedProminent).disabled(pool.count < 4)
+            WordTabs(selection: $size, items: [(8, "8"), (16, "16"), (32, "32")])
+            Button("ابدأ") { start() }.buttonStyle(.primary).disabled(pool.count < 4)
             if pool.count < 4 { Text("تحتاج 4 مفضلات لها صور على الأقل").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             Spacer()
         }
@@ -100,12 +100,12 @@ struct TagsBrowseView: View {
                 Section(chosen.isEmpty ? "الوسوم" : "ضيّق أكثر") {
                     FlowLayout {
                         ForEach(next.indices, id: \.self) { i in
-                            Button { chosen.append(next[i].tag) } label: { Text("\(next[i].tag)  \(next[i].count)").font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.line)) }.buttonStyle(.plain)
+                            Button { chosen.append(next[i].tag) } label: { Text("\(next[i].tag)  \(next[i].count)").font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain)
                         }
                     }
                 }
             }
-            if !chosen.isEmpty { Section("الأعمال") { ForEach(works) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
+            if !chosen.isEmpty { PageSection("الأعمال") { ForEach(works) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
         }
     }
 }
@@ -142,9 +142,9 @@ struct MyStudiosView: View {
             }
             let sug = suggestions
             if !sug.isEmpty {
-                Section("مقترحة من أعمال مفضلاتك") {
+                PageSection("مقترحة من أعمال مفضلاتك") {
                     ForEach(0..<min(15, sug.count), id: \.self) { i in
-                        HStack { Text(sug[i].0); Spacer(); Text("\(sug[i].1)").foregroundStyle(Theme.muted); Button("تابع") { followed.append(sug[i].0); save(); Task { await refresh() } }.buttonStyle(.bordered) }
+                        HStack { Text(sug[i].0); Spacer(); Text("\(sug[i].1)").foregroundStyle(Theme.muted); Button("تابع") { followed.append(sug[i].0); save(); Task { await refresh() } }.buttonStyle(.quiet) }
                     }
                 }
             }
@@ -175,7 +175,7 @@ struct MyStudiosView: View {
             PhotoView(ref: w["p"]?.text ?? "").frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 2) {
                 Text(w["t"]?.text ?? "").font(Theme.font(13.5, .medium)).lineLimit(1)
-                Text([w["d"]?.text ?? "", names.prefix(2).joined(separator: "، ")].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                Text([w["d"]?.text ?? "", names.prefix(2).joined(separator: "، ")].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
                 if !mine.isEmpty { Text("من مكتبتك: \(mine.joined(separator: "، "))").font(Theme.font(12)).foregroundStyle(Theme.gold).lineLimit(1) }
             }
         }
@@ -203,7 +203,7 @@ struct AppearanceView: View {
     @State private var iconMsg = ""
     let icons: [(String?, String, String)] = [(nil, "AppIcon", "الأصلية"), ("AltNotes", "AltNotes", "ملاحظات (متخفية)"), ("AltFiles", "AltFiles", "ملفات (متخفية)")]
     var body: some View {
-        ThemedList {
+        FormList {
             Section("أيقونة التطبيق") {
                 ForEach(icons.indices, id: \.self) { i in
                     Button { setIcon(icons[i].0) } label: {
@@ -260,7 +260,7 @@ struct PaletteSwatch: View {
             }.padding(8)
         }
         .frame(width: 64, height: 44).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line))
+        
     }
 }
 

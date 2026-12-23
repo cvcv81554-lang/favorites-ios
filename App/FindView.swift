@@ -62,7 +62,7 @@ struct FindView: View {
         let secs = nlMode || nq.isEmpty ? [] : AppSection.catalog(model).filter { $0.matches(nq) }
         let key = SearchKey(q: nq, nl: nl.labels + [nl.text], rev: model.revision, clips: clipIndex.count)
         ThemedList {
-            if !secs.isEmpty { Section("الأقسام والإعدادات") { ForEach(secs) { $0.link } } }
+            if !secs.isEmpty { PageSection("الأقسام والإعدادات") { ForEach(secs) { $0.link } } }
             if nlMode {
                 Section(byAI ? "فهمت (بنموذج Apple على جهازك)" : "فهمت") {
                     FlowLayout { ForEach(nl.labels, id: \.self) { l in Button { nl = nl.without(l) } label: { Label(l, systemImage: "xmark.circle.fill").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
@@ -72,12 +72,12 @@ struct FindView: View {
                     }
                 }
             }
-            if !perf.isEmpty { Section("الممثلات (\(perf.count))") { ForEach(perf.prefix(60)) { p in NavigationLink(value: Route.performer(p.id)) { PerformerRow(p: p) } } } }
-            if !works.isEmpty { Section("الأعمال (\(found.worksTotal))") { ForEach(works) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
-            if !studios.isEmpty { Section("الاستوديوهات") { ForEach(studios.prefix(20), id: \.self) { s in NavigationLink(value: Route.studio(s)) { Text(s) } } } }
-            if !tags.isEmpty { Section("الوسوم") { ForEach(tags.prefix(20), id: \.self) { t in NavigationLink(value: Route.tag(t)) { Text("#\(t)") } } } }
+            if !perf.isEmpty { PageSection("الممثلات (\(perf.count))") { ForEach(perf.prefix(60)) { p in NavigationLink(value: Route.performer(p.id)) { PerformerRow(p: p) } } } }
+            if !works.isEmpty { PageSection("الأعمال (\(found.worksTotal))") { ForEach(works) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
+            if !studios.isEmpty { PageSection("الاستوديوهات") { ForEach(studios.prefix(20), id: \.self) { s in NavigationLink(value: Route.studio(s)) { Text(s) } } } }
+            if !tags.isEmpty { PageSection("الوسوم") { ForEach(tags.prefix(20), id: \.self) { t in NavigationLink(value: Route.tag(t)) { Text("#\(t)") } } } }
             if !clips.isEmpty {
-                Section("مقاطع الحسابات (\(clips.count))") {
+                PageSection("مقاطع الحسابات (\(clips.count))") {
                     ForEach(clips) { h in
                         let row = HStack(spacing: 10) {
                             PlatformBadge(p: h.clip.platform, size: 26)
@@ -93,7 +93,7 @@ struct FindView: View {
                 }
             }
             if q.isEmpty && !history.isEmpty {
-                Section("عمليات البحث الأخيرة") {
+                PageSection("عمليات البحث الأخيرة") {
                     FlowLayout { ForEach(history, id: \.self) { h in Button { q = h } label: { Label(h, systemImage: "clock.arrow.circlepath").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } }
                     Button("مسح السجل", role: .destructive) { history = []; try? model.store.setKV("search_hist", .array([])) }.font(Theme.font(12))
                 }

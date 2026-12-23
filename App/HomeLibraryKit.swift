@@ -172,8 +172,8 @@ struct HomeSpotlight: View {
             var keys = Set<String>()
             func add(_ g: FavCore.WorkGroup, _ why: String) { if ok(g), keys.insert(g.key).inserted { out.append((g, why)) } }
             for g in works.filter({ $0.q && ok($0) }).sorted(by: { $0.date > $1.date }).prefix(5) { add(g, "من قائمة المشاهدة") }
-            for f in fresh.prefix(5) { add(f.0, f.1.isEmpty ? "جديد لمفضلاتك" : "جديد · " + f.1) }
-            for m in missed.prefix(5) { add(m.0, m.1.isEmpty ? "فاتك" : "فاتك · " + m.1) }
+            for f in fresh.prefix(5) { add(f.0, f.1.isEmpty ? "جديد لمفضلاتك" : "جديد، " + f.1) }
+            for m in missed.prefix(5) { add(m.0, m.1.isEmpty ? "فاتك" : "فاتك، " + m.1) }
             return out
         }.value
         guard !Task.isCancelled else { return }
@@ -199,7 +199,7 @@ struct HomeSpotlight: View {
                     CardImage(ratio: 16 / 9) { PhotoView(ref: g.p, whole: true) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
-                        Text([g.who.prefix(2).map(\.name).joined(separator: "، "), g.s, String(g.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text([g.who.prefix(2).map(\.name).joined(separator: "، "), g.s, String(g.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: "، "))
                             .font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
                         Text(why).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold).lineLimit(1)
                     }
@@ -210,6 +210,6 @@ struct HomeSpotlight: View {
             .buttonStyle(PressScale())
             .workMenu(g)
         }
-        .padding(.horizontal, Space.l)
+        .padding(.horizontal, Space.page)
     }
 }

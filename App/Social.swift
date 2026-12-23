@@ -399,23 +399,23 @@ extension AppModel {
                 let before = f.responses
                 let r = await f.feed(p, followingOnly: cfg.followingOnly(p))
                 if r.wall { notes.append("انتهت جلستك في \(p.name) — سجّل الدخول من جديد") }
-                clips = r.clips; line = "\(f.responses - before) رد · " + (r.wall ? "يطلب الدخول · " : "")
+                clips = r.clips; line = "\(f.responses - before) رد، " + (r.wall ? "يطلب الدخول، " : "")
             } else {
                 let r: ([SocialClip], String?)
                 if p == .rg { r = await RedGifs.trending() } else { r = await Bluesky.feed(followingOnly: cfg.followingOnly(p)) }
-                clips = r.0; if let e = r.1 { notes.append(e); line = e + " · " }
+                clips = r.0; if let e = r.1 { notes.append(e); line = e + "، " }
             }
             let failed = (p.viaWeb && line.contains("يطلب الدخول")) || (!p.viaWeb && clips.isEmpty && !line.isEmpty)
-            SourceHealth.record(self, p, ok: !failed, err: failed ? (p.viaWeb ? "انتهت جلستك — سجّل الدخول من جديد" : line.replacingOccurrences(of: " · ", with: "")) : "")
+            SourceHealth.record(self, p, ok: !failed, err: failed ? (p.viaWeb ? "انتهت جلستك — سجّل الدخول من جديد" : line.replacingOccurrences(of: "، ", with: "")) : "")
             let new = Set(clips.map(\.key)).subtracting(oldKeys).count
-            diag.append("\(p.name): " + line + "\(clips.count) مقطع · \(new) جديد")
+            diag.append("\(p.name): " + line + "\(clips.count) مقطع، \(new) جديد")
             got += clips
         }
         fetcher?.close()
         let added = Set(got.map(\.key)).subtracting(oldKeys).count
         try? store.setKV("social_feed", .array(mergeClips(old, got, keep: 600, now: now).map(\.json)))
         try? store.setKV("social_diag", ["at": .double(now), "lines": .array(diag.map { .string($0) })])
-        return ([added > 0 ? "\(added) مقطع جديد" : "لا مقاطع جديدة"] + notes).joined(separator: " · ")
+        return ([added > 0 ? "\(added) مقطع جديد" : "لا مقاطع جديدة"] + notes).joined(separator: "، ")
     }
 
     /// جولة جلب: روابط مفضلات بلا روابط ← الحسابات المستحقة واحدًا واحدًا (بفاصل 1.5–3.5 ث) ← حفظ.
@@ -460,7 +460,7 @@ extension AppModel {
         var added = 0, hit = 0, walls = Set<SocialPlatform>(), down = Set<String>()
         for (i, t) in queue.enumerated() {
             if walls.contains(t.platform) || down.contains(t.platform.rawValue) { continue }
-            progress?("\(t.platform.name) · @\(t.handle) (\(i + 1)/\(queue.count))")
+            progress?("\(t.platform.name)، @\(t.handle) (\(i + 1)/\(queue.count))")
             var r: (clips: [SocialClip], wall: Bool)
             if t.platform.viaWeb {
                 let f = fetcher ?? SocialFetcher(); fetcher = f
@@ -484,7 +484,7 @@ extension AppModel {
         try? store.setKV("social_cache", .object(cache))
         try? store.setKV("social_checked", .object(checked.mapValues { .double($0) }))
         var m = added > 0 ? "\(added) مقطع جديد من \(hit) حساب" : "لا مقاطع جديدة (\(queue.count - walls.count) حساب فُحص)"
-        for p in walls { m += p.viaWeb ? " · انتهت جلستك في \(p.name) — سجّل الدخول من جديد" : " · \(p.name) لا يستجيب على شبكتك (قد يحتاج VPN)" }
+        for p in walls { m += p.viaWeb ? "، انتهت جلستك في \(p.name) — سجّل الدخول من جديد" : "، \(p.name) لا يستجيب على شبكتك (قد يحتاج VPN)" }
         if !linkNote.isEmpty { m += "\n" + linkNote }
         try? store.setKV("social_status", ["at": .double(now), "msg": .string(m), "n": .int(Int64(added))])
         return m
@@ -542,11 +542,11 @@ struct SocialAccountsView: View {
     @State private var newWord = ""
     var faceState: String {
         let n = (model.store.kv("face_prof")?.object ?? [:]).count
-        return !FaceEngine.ready ? "نزّل النموذج" : n == 0 ? "جهّز البصمات" : "جاهز · \(n) ممثلة"
+        return !FaceEngine.ready ? "نزّل النموذج" : n == 0 ? "جهّز البصمات" : "جاهز، \(n) ممثلة"
     }
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section { summary }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             Section {
                 ForEach(SocialPlatform.allCases) { p in
@@ -635,16 +635,16 @@ struct SocialAccountsView: View {
             } label: {
                 HStack { if running { ProgressView().tint(.black) } else { Image(systemName: "arrow.clockwise") }; Text(running ? "جارٍ الجلب…" : "تحديث الآن") }
                     .font(Theme.font(15, .bold)).frame(maxWidth: .infinity).padding(.vertical, 11)
-                    .background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+                    .background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary)
             }.buttonStyle(.plain).disabled(running || !cfg.on)
             if !progress.isEmpty { Text(progress).font(Theme.font(12)).foregroundStyle(Theme.muted) }
             else if let st = model.store.kv("social_status"), let at = st["at"]?.number {
                 Text("آخر جلب \(agoText(at)) — \(st["msg"]?.text ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(3)
             }
         }
-        .padding(16)
+        .padding(Space.page)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line))
+        
         .padding(.vertical, 4)
     }
 
@@ -667,7 +667,7 @@ struct SocialAccountsView: View {
         var n: [SocialPlatform: Int] = [:]
         for p in model.performers where !p.isMinor { for h in socialHandles(p) { n[h.0, default: 0] += 1 } }
         let parts = SocialPlatform.allCases.compactMap { p in n[p].map { "\(p.name) \($0)" } }
-        return parts.isEmpty ? "لا حسابات معروفة بعد" : parts.joined(separator: " · ")
+        return parts.isEmpty ? "لا حسابات معروفة بعد" : parts.joined(separator: "، ")
     }
 
     func save() { try? model.store.setKV("social_cfg", cfg.json) }
@@ -686,7 +686,7 @@ struct SocialPlatformView: View {
     @State private var bskyMsg = ""
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section {
                 HStack(spacing: 14) {
                     PlatformBadge(p: p, size: 54)
@@ -791,7 +791,7 @@ struct SocialHandlesView: View {
                     Text("الكل").tag(SocialPlatform?.none)
                     ForEach(SocialPlatform.allCases) { p in Text(p.name).tag(Optional(p)) }
                 }
-                Text("الممثلات \(all.count) · لها حساب \(Set(r.map(\.pid)).count) · مربوطة بالمصادر \(all.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count)")
+                Text("الممثلات \(all.count)، لها حساب \(Set(r.map(\.pid)).count)، مربوطة بالمصادر \(all.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count)")
                     .font(Theme.font(12)).foregroundStyle(Theme.muted)
             } footer: { Text("«تحديث الآن» يبحث عن حساباتهن في StashDB وThePornDB (حتى 60 ممثلة في كل مرة). تقدر تضيف حسابًا بنفسك من ملفها ← تعديل ← الحسابات.") }
             Section {

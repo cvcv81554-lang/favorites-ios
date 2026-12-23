@@ -226,13 +226,13 @@ struct FrequentAccountsSection: View {
                     }
                     HStack {
                         if let p = r.face {
-                            Button { link(r.platform, r.handle, to: p) } label: { Label("اربطه بـ\(p.name) (تطابق الوجه)", systemImage: "faceid") }.buttonStyle(.bordered).font(Theme.font(12))
+                            Button { link(r.platform, r.handle, to: p) } label: { Label("اربطه بـ\(p.name) (تطابق الوجه)", systemImage: "faceid") }.buttonStyle(.quiet).font(Theme.font(12))
                         }
                         NavigationLink(value: Route.sources(r.name.isEmpty ? r.handle : r.name)) { Label("ابحث عنها في المصادر", systemImage: "magnifyingglass") }.font(Theme.font(12))
                     }
                 }
             }
-        } header: { Text("حسابات تتكرر عليك") } footer: { Text("حسابات ليست لممثلة في مكتبتك وظهرت لك 4 مرات فأكثر. إن طابق وجهها ممثلة عندك تقدر تربط الحساب بها.").font(Theme.font(11)) }
+        } header: { ListHeader("حسابات تتكرر عليك") } footer: { Text("حسابات ليست لممثلة في مكتبتك وظهرت لك 4 مرات فأكثر. إن طابق وجهها ممثلة عندك تقدر تربط الحساب بها.").font(Theme.font(11)) }
         .task { rows = compute() }
     }
     func compute() -> [(platform: SocialPlatform, handle: String, name: String, count: Int, face: Performer?)] {

@@ -13,7 +13,7 @@ struct NetworkView: View {
     @State private var embedMsg = ""
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section {
                 NavigationLink(value: Route.social) { Label("مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)", systemImage: "person.crop.square.badge.video") }
             }
@@ -44,7 +44,7 @@ struct NetworkView: View {
                 Toggle("تمرير تلقائي", isOn: Binding(get: { cfg.auto }, set: { cfg.auto = $0; saveCfg() }))
             }
             Section("المقاطع المحفوظة والتحميل المسبق") {
-                HStack { Text("محفوظة على جهازك"); Spacer(); Text("\(cache.0) · \(ByteCountFormatter.string(fromByteCount: cache.1, countStyle: .file))").foregroundStyle(Theme.muted) }
+                HStack { Text("محفوظة على جهازك"); Spacer(); Text("\(cache.0)، \(ByteCountFormatter.string(fromByteCount: cache.1, countStyle: .file))").foregroundStyle(Theme.muted) }
                 Toggle("تحميل مسبق على Wi-Fi", isOn: Binding(get: { cfg.prefetch }, set: { cfg.prefetch = $0; saveCfg() }))
                 Stepper("عدد المقاطع: \(cfg.count)", value: Binding(get: { cfg.count }, set: { cfg.count = $0; saveCfg() }), in: 10...300, step: 10)
                 Stepper("الحد: \(cfg.gb) GB", value: Binding(get: { cfg.gb }, set: { cfg.gb = $0; saveCfg() }), in: 1...20)
@@ -140,7 +140,7 @@ struct StashLibraryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $tab) { Text("الفيديوهات (\(count))").tag(0); Text("الممثلات").tag(1); Text("تابع المشاهدة (\(resume.count))").tag(2) }.pickerStyle(.segmented).padding()
+            WordTabs(selection: $tab, items: [(0, "الفيديوهات (\(count))"), (1, "الممثلات"), (2, "تابع المشاهدة (\(resume.count))")]).padding()
             if !StashServer.configured { EmptyStateView(icon: "server.rack", title: "خادم Stash غير مضبوط", message: "أضف عنوانه من «الشبكة والمقاطع».") }
             else if tab == 0 { scenes } else if tab == 1 { performersList } else { resumeList }
         }
@@ -180,7 +180,7 @@ struct StashLibraryView: View {
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .bottomLeading) {
                 PhotoView(ref: g.p, whole: true).aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 10))
-                Text([g.du > 0 ? "\(g.du) د" : "", ex.height >= 2000 ? "4K" : ex.height >= 1000 ? "HD" : "", ex.direct ? "" : "HLS", ex.plays > 0 ? "\(ex.plays) مشاهدة" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([g.du > 0 ? "\(g.du) د" : "", ex.height >= 2000 ? "4K" : ex.height >= 1000 ? "HD" : "", ex.direct ? "" : "HLS", ex.plays > 0 ? "\(ex.plays) مشاهدة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
                     .font(Theme.font(10.5)).padding(4).background(.black.opacity(0.6), in: Capsule()).padding(4)
             }
             Text(g.t).font(Theme.font(12.5, .semibold)).lineLimit(1)
@@ -192,7 +192,7 @@ struct StashLibraryView: View {
         let linked = localMap   // مرة لكل رسم بدل مرة لكل صف
         return List(perfs) { p in
             Button { performer = (p.id, p.name); tab = 0; Task { await reload() } } label: {
-                HStack { PhotoView(ref: p.image).frame(width: 44, height: 44).clipShape(Circle()); VStack(alignment: .leading) { Text(p.name); Text("\(p.scenes) فيديو\(linked[p.id] != nil ? " · في مكتبتك" : "")").font(Theme.font(12)).foregroundStyle(Theme.muted) } }
+                HStack { PhotoView(ref: p.image).frame(width: 44, height: 44).clipShape(Circle()); VStack(alignment: .leading) { Text(p.name); Text("\(p.scenes) فيديو\(linked[p.id] != nil ? "، في مكتبتك" : "")").font(Theme.font(12)).foregroundStyle(Theme.muted) } }
             }
         }.scrollContentBackground(.hidden)
     }
@@ -241,11 +241,11 @@ struct MissingView: View {
                         ForEach(r.missing.indices, id: \.self) { i in
                             let w = r.missing[i]
                             HStack { PhotoView(ref: w["p"]?.text ?? "").frame(width: 80, height: 45).clipShape(RoundedRectangle(cornerRadius: 6))
-                                VStack(alignment: .leading) { Text(w["t"]?.text ?? "").lineLimit(1); Text([w["s"]?.text ?? "", w["d"]?.text ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(11)).foregroundStyle(Theme.muted) } }
+                                VStack(alignment: .leading) { Text(w["t"]?.text ?? "").lineLimit(1); Text([w["s"]?.text ?? "", w["d"]?.text ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted) } }
                         }
                     } label: {
                         HStack { Avatar(p: r.p, size: 38); VStack(alignment: .leading) { Text(r.p.name)
-                            Text(r.linked ? "لديك \(r.have) من \(r.total)\(r.missing.isEmpty ? " ✓" : " · ينقص \(r.missing.count)")" : "غير موجودة في خادمك").font(Theme.font(12)).foregroundStyle(Theme.muted) } }
+                            Text(r.linked ? "لديك \(r.have) من \(r.total)\(r.missing.isEmpty ? " ✓" : "، ينقص \(r.missing.count)")" : "غير موجودة في خادمك").font(Theme.font(12)).foregroundStyle(Theme.muted) } }
                     }
                 }
             } else { HStack { ProgressView(); Text(msg) } }

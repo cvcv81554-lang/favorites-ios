@@ -138,7 +138,7 @@ struct StudioView: View {
                 Chip(text: shuffleSeed == 0 ? "ترتيب: الأحدث" : "ترتيب: عشوائي", on: shuffleSeed != 0) { shuffleSeed = shuffleSeed == 0 ? Int.random(in: 1...999_999) : 0 }
                 Text("\(shown.count) صورة").font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
-            Picker("", selection: $tab) { Text("جديد (\(all.filter { !$0.seen }.count))").tag(0); Text("الكل").tag(1); Text("المفضلة").tag(2); Text("الألبومات").tag(3) }.pickerStyle(.segmented).padding(16)
+            WordTabs(selection: $tab, items: [(0, "جديد (\(all.filter { !$0.seen }.count))"), (1, "الكل"), (2, "المفضلة"), (3, "الألبومات")]).padding(Space.page)
             if tab == 3 { albums(all) } else { grid(shown) }
         }
         .background(Theme.bg)
@@ -214,10 +214,10 @@ struct StudioView: View {
     func albums(_ all: [StudioImg]) -> some View {
         let groups = albumGroups(all)
         return ThemedList {
-            Section("ألبومات ذكية وحقب") {
+            PageSection("ألبومات ذكية وحقب") {
                 ForEach(groups.filter { !$0.1.isEmpty }, id: \.0) { g in NavigationLink { grid(g.1).navigationTitle(g.0) } label: { HStack { Text(g.0); Spacer(); Text("\(g.1.count)").foregroundStyle(Theme.muted) } } }
             }
-            Section("حسب الممثلة") {
+            PageSection("حسب الممثلة") {
                 ForEach(Dictionary(grouping: all, by: \.pid).sorted { $0.value.count > $1.value.count }, id: \.key) { e in
                     NavigationLink { grid(e.value).navigationTitle(model.performer(e.key)?.name ?? "") } label: { HStack { Text(model.performer(e.key)?.name ?? e.key); Spacer(); Text("\(e.value.count)").foregroundStyle(Theme.muted) } }
                 }

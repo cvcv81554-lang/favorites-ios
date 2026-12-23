@@ -41,7 +41,7 @@ extension AppModel {
             let unlinked = follow.filter { $0.stashIds.isEmpty && $0.pdbIds.isEmpty }.prefix(8)
             var n = 0
             for p in unlinked { busy = "ربط \(p.name) بالمصادر…"; let r = await refreshFromSources(p); if r.hasPrefix("تم") { n += 1 } }
-            if n > 0 { linkedMsg = " · رُبطت \(n) ممثلة" }
+            if n > 0 { linkedMsg = "، رُبطت \(n) ممثلة" }
         }
         let linked = performers.filter { p in follow.contains { $0.id == p.id } && (!p.stashIds.isEmpty || !p.pdbIds.isEmpty) }
         if linked.isEmpty { return "لا ممثلات مرتبطة بمصدر بعد — افتح ممثلة ← «تحديث من المصدرين»\(linkedMsg)" }
@@ -106,8 +106,8 @@ extension AppModel {
         let now = Date().timeIntervalSince1970
         try? store.setKV("works_at", .double(failed >= linked.count ? now - 5.5 * 3600 : now))
         WidgetBridge.publish(self)
-        let fail = failed > 0 ? " · تعذّر \(failed) (الشبكة أو المفتاح)" : ""
-        let nw = news > 0 ? " · \(news) خبر جديد" : ""
+        let fail = failed > 0 ? "، تعذّر \(failed) (الشبكة أو المفتاح)" : ""
+        let nw = news > 0 ? "، \(news) خبر جديد" : ""
         return "حُدّثت \(linked.count) ممثلة: \(added == 0 ? "لا أعمال جديدة" : "\(added) عمل جديد")\(nw)\(fail)\(linkedMsg)"
     }
 
@@ -160,7 +160,7 @@ struct YoungView: View {
         let shown = onlyMatch ? scored.filter { $0.match >= minTasteMatch } : scored.sorted { $0.match > $1.match }
         let mine = model.performers.filter { verifiedYoungAdult($0.birth) != nil }.sorted { $0.birth > $1.birth }
         VStack(spacing: 0) {
-            Picker("", selection: $tab) { Text("مقترحات (\(shown.count))").tag(0); Text("في مكتبتك (\(mine.count))").tag(1) }.pickerStyle(.segmented).padding()
+            WordTabs(selection: $tab, items: [(0, "مقترحات (\(shown.count))"), (1, "في مكتبتك (\(mine.count))")]).padding()
             if tab == 0 {
                 ThemedList {
                     Section {
@@ -177,7 +177,7 @@ struct YoungView: View {
                     if shown.isEmpty && st.at > 0 { Text(onlyMatch ? "لا مرشحات 18–21 بتطابق 70٪+ الآن — جرّب إلغاء الحد أو حدّث لاحقًا." : "لا مرشحات الآن").foregroundStyle(Theme.muted) }
                 }.scrollContentBackground(.hidden)
             } else {
-                List(mine) { p in NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 44); VStack(alignment: .leading) { Text(p.name); Text("\(verifiedYoungAdult(p.birth) ?? 0) سنة · \(p.country)").font(Theme.font(12)).foregroundStyle(Theme.muted) } } } }
+                List(mine) { p in NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 44); VStack(alignment: .leading) { Text(p.name); Text("\(verifiedYoungAdult(p.birth) ?? 0) سنة، \(p.country)").font(Theme.font(12)).foregroundStyle(Theme.muted) } } } }
                     .scrollContentBackground(.hidden)
                     .overlay { if mine.isEmpty { Text("لا أحد في مكتبتك بين 18 و21 (بتاريخ كامل)").foregroundStyle(Theme.muted) } }
             }
@@ -191,7 +191,7 @@ struct YoungView: View {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 3) {
                 Text(s.c.name).font(Theme.font(15, .semibold))
-                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
                 if let w = s.why.first { Text(w).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1) }
                 Text(model.discover.youngVerify[s.id] == "2" ? "العمر مؤكد من مصدرين" : "العمر من مصدر واحد").font(Theme.font(11)).foregroundStyle(model.discover.youngVerify[s.id] == "2" ? Theme.ok : Theme.muted)
             }

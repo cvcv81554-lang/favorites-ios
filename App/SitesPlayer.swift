@@ -94,7 +94,7 @@ struct SitePlayerView: View {
                 ProgressView().tint(.white)
                 Text("أجهّز الفيديو من \(siteName)…").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white)
                 if !main.title.isEmpty { Text(main.title).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center) }
-                Text(progress + (tries.count > 1 ? " · نسخة \(idx + 1) من \(tries.count)" : "")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold)
+                Text(progress + (tries.count > 1 ? "، نسخة \(idx + 1) من \(tries.count)" : "")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold)
                 Button { capturer?.destroy(); mode = .web } label: {
                     Label("افتح صفحة الموقع", systemImage: "globe").font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44)
                 }.tint(.white.opacity(0.8))
@@ -108,7 +108,7 @@ struct SitePlayerView: View {
         return VStack(spacing: Space.m) {
             Image(systemName: fail == .blocked || fail == .ageWall ? "wifi.exclamationmark" : "play.slash").font(.system(size: 34)).foregroundStyle(Theme.gold)
             Text(SiteCapture.message(fail)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
-            Text(siteName + (tries.count > 1 ? " · جرّبت \(tries.count) نسخ" : "")).font(Theme.font(TextSize.small)).foregroundStyle(.white.opacity(0.65))
+            Text(siteName + (tries.count > 1 ? "، جرّبت \(tries.count) نسخ" : "")).font(Theme.font(TextSize.small)).foregroundStyle(.white.opacity(0.65))
             Button {
                 if let more { tries.append(SitePlayItem(page: more.page, title: more.title, thumb: more.thumb)); idx = tries.count - 1 } else { idx = 0 }
                 restart()
@@ -139,7 +139,7 @@ struct SitePlayerView: View {
                         mode = .native
                     } label: {
                         Label("شغّله بمشغّل الآيفون", systemImage: "play.rectangle.fill").font(Theme.font(TextSize.note, .semibold))
-                            .padding(.horizontal, Space.m).frame(minHeight: 44).background(Theme.gold, in: Capsule()).foregroundStyle(.black)
+                            .padding(.horizontal, Space.m).frame(minHeight: 44).background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary)
                     }
                 }
             }
@@ -148,8 +148,8 @@ struct SitePlayerView: View {
 
     var noteChip: some View {
         Text(note).font(Theme.font(TextSize.note, .semibold)).padding(.horizontal, 14).padding(.vertical, 7)
-            .background(Theme.gold, in: Capsule()).foregroundStyle(.black).multilineTextAlignment(.center)
-            .padding(.top, 60).padding(.horizontal, Space.l).allowsHitTesting(false)
+            .background(Theme.primary, in: Capsule()).foregroundStyle(Theme.onPrimary).multilineTextAlignment(.center)
+            .padding(.top, 60).padding(.horizontal, Space.page).allowsHitTesting(false)
     }
 
     // MARK: اللي بعده
@@ -497,7 +497,7 @@ struct SiteNativePlayer: View {
             HStack(spacing: 0) { zone(-10); zone(10) }.environment(\.layoutDirection, .leftToRight).ignoresSafeArea()
             if e.buffering { ProgressView().tint(.white).scaleEffect(1.4).allowsHitTesting(false) }
             if !flash.isEmpty {
-                Text(flash).font(Theme.font(TextSize.body, .bold)).padding(.horizontal, Space.l).padding(.vertical, Space.s)
+                Text(flash).font(Theme.font(TextSize.body, .bold)).padding(.horizontal, Space.page).padding(.vertical, Space.s)
                     .background(.ultraThinMaterial, in: Capsule()).allowsHitTesting(false)
             }
             if controls { overlay.transition(.opacity) }
@@ -536,7 +536,7 @@ struct SiteNativePlayer: View {
                 GlassButton(icon: "xmark", label: "إغلاق", action: close)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title.isEmpty ? site : title).font(Theme.font(TextSize.note, .semibold)).lineLimit(1)
-                    Text(site + (e.height > 0 ? " · \(e.height)p" : media.label.isEmpty ? "" : " · \(media.label)")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold)
+                    Text(site + (e.height > 0 ? "، \(e.height)p" : media.label.isEmpty ? "" : "، \(media.label)")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold)
                 }
                 Spacer(minLength: Space.s)
                 GlassButton(icon: "moon.fill", label: "تعتيم", action: dark)
@@ -560,7 +560,7 @@ struct SiteNativePlayer: View {
             }.environment(\.layoutDirection, .leftToRight)
             Spacer()
             SeekBar(time: e.time, length: e.length, story: media.story, headers: media.headers, scrub: $scrub) { e.seek($0); autoHide() }
-                .padding(.horizontal, Space.l).padding(.bottom, Space.m)
+                .padding(.horizontal, Space.page).padding(.bottom, Space.m)
         }
         .background(LinearGradient(colors: [.black.opacity(0.6), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false))
         .environment(\.colorScheme, .dark)

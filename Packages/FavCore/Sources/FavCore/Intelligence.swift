@@ -150,7 +150,7 @@ public func archetypes(_ s: [Sample], seed: UInt64 = 7) -> [Archetype] {
         if members.count < 2 { continue }
         var cnt: [String: Int] = [:]; for m in members { for k in traitKeys(m.f) { cnt[k, default: 0] += 1 } }
         let traits = cnt.map { ($0.key, Double($0.value) / Double(members.count)) }.filter { $0.1 >= 0.6 }.sorted { $0.1 > $1.1 }
-        let name = traits.prefix(3).map { traitLabel($0.0).components(separatedBy: ": ").last ?? $0.0 }.joined(separator: " · ")
+        let name = traits.prefix(3).map { traitLabel($0.0).components(separatedBy: ": ").last ?? $0.0 }.joined(separator: "، ")
         let id = "arch:" + traits.prefix(3).map(\.0).joined(separator: "|")
         out.append(Archetype(id: id, name: name.isEmpty ? "نمط متنوع" : name, traits: Array(traits.prefix(6)), members: members.map(\.p), avgRating: members.map(\.y).reduce(0, +) / Double(members.count)))
     }

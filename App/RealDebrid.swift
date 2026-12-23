@@ -262,7 +262,7 @@ struct RealDebridSettings: View {
                     .swipeActions { Button("احذف", role: .destructive) { Task { await rd.delete(j.hash) } } }
                 }
             }
-        } header: { Text("الريل ديبريد (مجهّز الروابط)") } footer: {
+        } header: { ListHeader("الريل ديبريد (مجهّز الروابط)") } footer: {
             Text("التطبيق يكلم الريل ديبريد مباشرة من جوالك: يشغّل الجاهز فورًا، واللي مو جاهز يخليه ينزل ويوريك النسبة. ويجهّز «قائمة الليلة» مسبقًا، ويحذف اللي أضافه وما شفته بعد 3 أيام. المفتاح يبقى في Keychain جوالك بس.").font(Theme.font(11))
         }
     }

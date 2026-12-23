@@ -105,7 +105,7 @@ struct SitesResultsView: View {
                     HStack(spacing: 10) { ProgressView(); Text("أدوّر في \(active.count) موقع…").foregroundStyle(Theme.muted) }
                         .font(Theme.font(13)).frame(maxWidth: .infinity).padding(.vertical, 30)
                 }
-            }.padding(16)
+            }.padding(Space.page)
         }
         .background(Theme.bg)
         .navigationTitle("من المواقع").navigationBarTitleDisplayMode(.inline)
@@ -143,7 +143,7 @@ struct SitesResultsView: View {
     func chip(_ s: SiteDef) -> some View {
         let on = prefs.isOn(s.id)
         let r = search.perSite[s.id]
-        let text = !on ? s.name : r.map { "\(s.name) · \($0.label)" } ?? (search.hits == nil ? "\(s.name) …" : s.name)
+        let text = !on ? s.name : r.map { "\(s.name)، \($0.label)" } ?? (search.hits == nil ? "\(s.name) …" : s.name)
         let tint: Color = !on ? Theme.muted : (r?.failed == true ? Theme.rose : (r?.state == .ok ? Theme.gold : Theme.muted))
         return Button { prefs.set(s.id, on: !on) } label: {
             HStack(spacing: 4) {
@@ -165,7 +165,7 @@ struct SitesResultsView: View {
         } else if let hits = search.hits {
             HStack {
                 if search.busy { ProgressView().controlSize(.small) }
-                Text("\(hits.count) نتيجة · " + (query.performerOnly ? "المؤكدة الكاملة أول" : "الأقرب للعمل أول")).font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                Text("\(hits.count) نتيجة، " + (query.performerOnly ? "المؤكدة الكاملة أول" : "الأقرب للعمل أول")).font(Theme.font(12.5)).foregroundStyle(Theme.muted)
                 Spacer()
                 if failed > 0 { Button { round += 1 } label: { Label("جرّب مرة ثانية", systemImage: "arrow.clockwise") }.font(Theme.font(12.5, .semibold)).tint(Theme.gold) }
             }

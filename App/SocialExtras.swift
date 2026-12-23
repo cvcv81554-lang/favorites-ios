@@ -156,15 +156,15 @@ struct SocialAccountGrid: View {
                         }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(target.title).font(Theme.font(19, .bold))
-                            Text("@\(c.handle) · \(c.platform.name)").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                            Text("@\(c.handle)، \(c.platform.name)").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
                             let unseen = reels.filter { model.reelSig.clips[$0.g.key]?["n"] == nil }.count
-                            Text("\(reels.count) مقطع" + (unseen > 0 ? " · \(unseen) لم تشاهدها" : "")).font(Theme.font(12.5, .semibold)).foregroundStyle(Theme.gold)
+                            Text("\(reels.count) مقطع" + (unseen > 0 ? "، \(unseen) لم تشاهدها" : "")).font(Theme.font(12.5, .semibold)).foregroundStyle(Theme.gold)
                         }
                         Spacer()
                         if let u = URL(string: c.platform == .x ? "https://x.com/\(c.handle)" : c.platform == .ig ? "https://www.instagram.com/\(c.handle)/" : c.platform == .rg ? "https://www.redgifs.com/users/\(c.handle)" : "https://bsky.app/profile/\(c.handle)") {
                             Link(destination: u) { Image(systemName: "arrow.up.forward.app").font(.system(size: 20)) }
                         }
-                    }.padding(16)
+                    }.padding(Space.page)
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
                     ForEach(reels) { r in

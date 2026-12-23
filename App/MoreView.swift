@@ -114,7 +114,7 @@ struct KeysView: View {
     @State private var stash = Keychain.get(APIKeyName.stash.rawValue)
     @State private var msg: [String: String] = [:]
     var body: some View {
-        ThemedList {
+        FormList {
             Section("ThePornDB") {
                 SecureField("API Token", text: $tpdb).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("حفظ واختبار") { Keychain.set(APIKeyName.tpdb.rawValue, tpdb.trimmingCharacters(in: .whitespacesAndNewlines)); Task { await test("t") } }
@@ -147,7 +147,7 @@ struct PrivacySettingsView: View {
     @State private var setting = false
     var body: some View {
         @Bindable var pv = model.privacy
-        ThemedList {
+        FormList {
             Section("الرمز السري") {
                 if pv.hasPin {
                     Text("الرمز مفعّل (\(pv.pinLength) أرقام)").foregroundStyle(Theme.ok)
@@ -188,7 +188,7 @@ struct ImportView: View {
     @State private var error: String?
 
     var body: some View {
-        ThemedList {
+        FormList {
             if let report { reportSection(report) }
             else if let plan { previewSection(plan) }
             else if encryptedText != nil { passwordSection }
@@ -311,7 +311,7 @@ struct RollbackView: View {
     @State private var done = false
     @State private var confirm = false
     var body: some View {
-        ThemedList {
+        FormList {
             Text("يعيد مكتبتك كما كانت قبل آخر استيراد تمامًا. ما أضفته أو عدّلته بعد الاستيراد سيضيع.").foregroundStyle(Theme.muted)
             if done { Text("✓ أُعيدت المكتبة لما قبل الاستيراد").foregroundStyle(Theme.ok) }
             else { Button("التراجع عن آخر استيراد", role: .destructive) { confirm = true } }
@@ -333,7 +333,7 @@ struct ExportView: View {
     @State private var error: String?
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section("نسخة عادية (JSON)") { Button("إنشاء النسخة") { make(encrypted: false) } }
             Section("نسخة مشفّرة (.vkte)") {
                 SecureField("كلمة مرور (8 أحرف على الأقل)", text: $password)
@@ -393,7 +393,7 @@ struct LibraryCareView: View {
     @State private var error = ""
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section("صور المكتبة") { Text(report) }
             Section("المحذوفات على هالجهاز") {
                 Text("الاسترجاع يرجّع السجل بدون ما يستبدل سجل موجود. المحذوفات ما تدخل في النسخ الجديدة.")
@@ -441,7 +441,7 @@ struct LibraryCareView: View {
                 return (names.count, missing, bytes)
             }.value
             if !Task.isCancelled {
-                report = "عدد الصور: \(result.0) · الناقصة: \(result.1) · الحجم: \(ByteCountFormatter.string(fromByteCount: result.2, countStyle: .file))"
+                report = "عدد الصور: \(result.0)، الناقصة: \(result.1)، الحجم: \(ByteCountFormatter.string(fromByteCount: result.2, countStyle: .file))"
             }
         }
     }

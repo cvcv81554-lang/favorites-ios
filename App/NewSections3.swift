@@ -59,7 +59,7 @@ struct CalendarView: View {
                     if list.isEmpty { Text("لا شيء").foregroundStyle(Theme.muted) }
                     ForEach(list) { e in eventRow(e) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.padding(16)
+            }.padding(Space.page)
         }
     }
     @ViewBuilder func eventRow(_ e: CalendarEvent) -> some View {
@@ -68,7 +68,7 @@ struct CalendarView: View {
             if let p { Avatar(p: p, size: 40) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.title).font(Theme.font(14, .medium)).lineLimit(1)
-                Text((e.kind == .release ? "إصدار · " : "عيد ميلاد · ") + String(e.day.suffix(5))).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text((e.kind == .release ? "إصدار، " : "عيد ميلاد، ") + String(e.day.suffix(5))).font(Theme.font(12)).foregroundStyle(Theme.muted)
             }
             Spacer()
         }
@@ -95,7 +95,7 @@ struct PairingsView: View {
         let l = byRating ? all.filter { $0.avgRating != nil }.sorted { ($0.avgRating ?? 0) > ($1.avgRating ?? 0) } : all
         return ThemedList {
             Section {
-                Picker("", selection: $byRating) { Text("الأكثر معًا").tag(false); Text("الأعلى تقييمًا").tag(true) }.pickerStyle(.segmented)
+                WordTabs(selection: $byRating, items: [(false, "الأكثر معًا"), (true, "الأعلى تقييمًا")])
                 Toggle("بين مفضلاتي فقط", isOn: $favOnly)
             }
             ForEach(l.prefix(100)) { p in
@@ -104,7 +104,7 @@ struct PairingsView: View {
                         HStack(spacing: -12) { Avatar(p: p.a, size: 46); Avatar(p: p.b, size: 46).overlay(Circle().stroke(Theme.bg, lineWidth: 2)) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(p.a.name) و\(p.b.name)").font(Theme.font(14, .medium)).lineLimit(1)
-                            Text("\(p.count) عمل معًا · شاهدت \(p.seen)" + (p.avgRating.map { String(format: " · تقييمك %.1f", $0) } ?? "")).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                            Text("\(p.count) عمل معًا، شاهدت \(p.seen)" + (p.avgRating.map { String(format: "، تقييمك %.1f", $0) } ?? "")).font(Theme.font(12)).foregroundStyle(Theme.muted)
                         }
                     }
                 }
@@ -163,10 +163,10 @@ struct CohortsView: View {
     func shelves(_ groups: [(year: Int, performers: [Performer])], _ missing: Int) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
-                if missing > 0 { Text("\(missing) ممثلة بلا سنة بداية موثّقة — حدّث بياناتها من المصدرين").font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
+                if missing > 0 { Text("\(missing) ممثلة بلا سنة بداية موثّقة — حدّث بياناتها من المصدرين").font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page) }
                 ForEach(groups.indices, id: \.self) { i in
                     let g = groups[i]
-                    PerformerShelf(title: "دفعة \(String(g.year)) · \(g.performers.count)", items: g.performers)
+                    PerformerShelf(title: "دفعة \(String(g.year))، \(g.performers.count)", items: g.performers)
                 }
             }.padding(.vertical, 12)
         }

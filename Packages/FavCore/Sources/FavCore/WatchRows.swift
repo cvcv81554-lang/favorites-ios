@@ -151,7 +151,7 @@ public enum WatchRows {
             let k = norm(w.s)
             if !k.isEmpty, (sw[k] ?? 0) > 0 { parts.append((followed.contains(k) ? "تتابع " : "تشوف لـ") + rlm(w.s)) }
             if let g = w.tg.filter({ (tw[norm($0)] ?? 0) >= maxTag * 0.4 }).max(by: { (tw[norm($0)] ?? 0) < (tw[norm($1)] ?? 0) }) { parts.append("تحب " + rlm(g)) }
-            return parts.prefix(3).joined(separator: " · ")
+            return parts.prefix(3).joined(separator: "، ")
         }
 
         var scored: [(w: WorkGroup, s: Double)] = []
@@ -172,7 +172,7 @@ public enum WatchRows {
         var againWhy: [String: String] = [:]
         for w in again {
             let last = lastWork[w.key].map { "آخر مرة " + ago($0, today) }
-            againWhy[w.key] = [last, w.r > 0 ? "قيّمته \(w.r) من 5" : "من أعمالك المفضلة"].compactMap { $0 }.joined(separator: " · ")
+            againWhy[w.key] = [last, w.r > 0 ? "قيّمته \(w.r) من 5" : "من أعمالك المفضلة"].compactMap { $0 }.joined(separator: "، ")
         }
 
         // «نسيتها»: وقف في نصها، ثم أعمال ما شافها لمفضلات ما شاف لهن من فترة
@@ -180,7 +180,7 @@ public enum WatchRows {
         let half = past.filter { !$0.done && $0.pos >= 60 && $0.len - $0.pos > 60 }.sorted { $0.pos / max(1, $0.len) > $1.pos / max(1, $1.len) }
         for h in half where forgotten.count < perRow / 2 {
             guard let k = h.workKey, let w = byKey[k], let d = day(h.updated), !seen(w), d <= today - leftDays, forgotWhy[k] == nil else { continue }
-            forgotWhy[k] = "وقفت عند الدقيقة \(Int(h.pos / 60)) · " + ago(d, today)
+            forgotWhy[k] = "وقفت عند الدقيقة \(Int(h.pos / 60))، " + ago(d, today)
             forgotten.append(w)
         }
         let away = favs.filter { id in lastPerf[id].map { $0 <= today - forgotDays } ?? false }
@@ -193,14 +193,14 @@ public enum WatchRows {
         for k in mine.keys { mine[k]!.sort { ($0.r, $0.date) > ($1.r, $1.date) } }
         for _ in 0..<3 { for id in away where forgotten.count < perRow {
             guard let w = mine[id]?.first(where: { forgotWhy[$0.key] == nil }) else { continue }
-            forgotWhy[w.key] = "شفت لها " + ago(lastPerf[id] ?? today, today) + " · من مفضلتك " + rlm(perf[id]?.name ?? "")
+            forgotWhy[w.key] = "شفت لها " + ago(lastPerf[id] ?? today, today) + "، من مفضلتك " + rlm(perf[id]?.name ?? "")
             forgotten.append(w)
         } }
 
         var out: [WatchShelfPlan] = []
         if !tonight.isEmpty {
             let mins = tonight.map { workSeconds($0.du) / 60 }
-            let sub = mins.allSatisfy { $0 > 0 } ? "\(tonight.count) أعمال · \(hours(mins.reduce(0, +))) — تتغيّر كل يوم" : "\(tonight.count) أعمال — تتغيّر كل يوم"
+            let sub = mins.allSatisfy { $0 > 0 } ? "\(tonight.count) أعمال، \(hours(mins.reduce(0, +))) — تتغيّر كل يوم" : "\(tonight.count) أعمال — تتغيّر كل يوم"
             out.append(WatchShelfPlan(id: "tonight", title: "سهرة الليلة", sub: sub, works: tonight.map(\.key), why: Dictionary(tonight.map { ($0.key, why($0)) }, uniquingKeysWith: { a, _ in a })))
         }
         if forgotten.count >= minItems {

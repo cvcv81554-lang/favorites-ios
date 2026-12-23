@@ -198,7 +198,7 @@ struct SourceSearchView: View {
                         Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(c.name).font(Theme.font(15, .semibold))
-                            Text([c.source == "stash" ? "StashDB" : "ThePornDB", c.birth, c.country].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                            Text([c.source == "stash" ? "StashDB" : "ThePornDB", c.birth, c.country].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
                             if !c.aliases.isEmpty { Text(c.aliases).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1) }
                         }
                     }
@@ -218,7 +218,7 @@ struct SourceSearchView: View {
         let all = (await s) + (await t)
         results = all.filter(\.adult)   // بوابة +18 قبل عرض أي صورة
         let hidden = all.count - results.count
-        msg = results.isEmpty ? "لا نتائج (تأكد من مفاتيح المصادر في «المزيد»)" : "\(results.count) نتيجة" + (hidden > 0 ? " · \(hidden) مستبعدة (أقل من 18 أو تاريخ غير صالح)" : "")
+        msg = results.isEmpty ? "لا نتائج (تأكد من مفاتيح المصادر في «المزيد»)" : "\(results.count) نتيجة" + (hidden > 0 ? "، \(hidden) مستبعدة (أقل من 18 أو تاريخ غير صالح)" : "")
         busy = false
     }
 

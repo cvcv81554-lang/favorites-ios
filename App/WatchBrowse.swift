@@ -444,9 +444,9 @@ struct BrowseCard: View {
         if showWhy && !e.why.isEmpty { return e.why }
         if !e.siteName.isEmpty {
             let more = e.siteHit?.others.count ?? 0
-            return [e.siteName + (more > 0 ? " +\(more)" : ""), names].filter { !$0.isEmpty }.joined(separator: " · ")
+            return [e.siteName + (more > 0 ? " +\(more)" : ""), names].filter { !$0.isEmpty }.joined(separator: "، ")
         }
-        return [names, String(e.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [names, String(e.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: "، ")
     }
 }
 
@@ -515,7 +515,7 @@ struct BrowsePreview: View {
             }.frame(width: 340, height: 191).clipped()
             VStack(alignment: .leading, spacing: 3) {
                 Text(e.title).font(Theme.font(TextSize.body, .bold)).lineLimit(3)
-                Text([e.siteName, names, e.durSec > 0 ? "\(e.durSec / 60) د" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([e.siteName, names, e.durSec > 0 ? "\(e.durSec / 60) د" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : ""].filter { !$0.isEmpty }.joined(separator: "، "))
                     .font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2)
             }.padding(.horizontal, Space.m).padding(.bottom, Space.m)
         }.frame(width: 340).background(Theme.surface)
@@ -538,7 +538,7 @@ struct BrowseGrid: View {
                     .background { if peek, let h = e.siteHit, SitePeek.has(h) { PeekProbe(id: e.id) } }
             }
         }
-        .padding(.horizontal, Space.l)
+        .padding(.horizontal, Space.page)
         .onPreferenceChange(PeekKey.self) { m in MainActor.assumeIsolated { spot.moved(m) { resting = $0 } } }
         .onDisappear { spot.stop(); resting = nil }
     }
@@ -638,7 +638,7 @@ struct WatchSearchAllView: View {
         VStack(spacing: 0) {
             Picker("المصدر", selection: $src) {
                 Text("الإضافات").tag(0); Text("المكتبة").tag(1); Text("المواقع").tag(2)
-            }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
+            }.pickerStyle(.segmented).padding(.horizontal, Space.page).padding(.vertical, 8)
             switch src {
             case 0: WatchResultsView(query: query)
             case 1: library

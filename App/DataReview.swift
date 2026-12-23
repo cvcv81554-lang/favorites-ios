@@ -240,7 +240,7 @@ struct DataReviewView: View {
             ForEach(ReviewGroup.allCases, id: \.self) { g in
                 let gi = issues.filter { $0.kind.group == g }
                 if !gi.isEmpty {
-                    Section("\(g.title) (\(gi.count))") {
+                    PageSection("\(g.title) (\(gi.count))") {
                         ForEach(ReviewKind.allCases.filter { $0.group == g }, id: \.self) { k in
                             let ki = gi.filter { $0.kind == k }
                             if !ki.isEmpty {
@@ -446,7 +446,7 @@ struct PerformerReviewView: View {
                 } footer: {
                     if p.recordTags.isEmpty { Text("ما هي مربوطة بمصدر — اربطها من صفحتها عشان نقدر نتأكد من صورها.").font(Theme.font(11)) }
                 }
-                Section("صورها (\(p.photos.count))") {
+                PageSection("صورها (\(p.photos.count))") {
                     let verified = Set(verifiedPhotos(p))
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         ForEach(p.photos, id: \.self) { ref in

@@ -111,7 +111,7 @@ struct ToastBar: View {
                 .buttonStyle(PressScale())
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 11)
+        .padding(.horizontal, Space.page).padding(.vertical, 11)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().stroke(.white.opacity(0.08)))
         .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
@@ -242,7 +242,7 @@ struct TabsEditorView: View {
     var body: some View {
         let all = TabsConfig.choices(model)
         let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        ThemedList {
+        FormList {
             Section {
                 ForEach(picked, id: \.self) { id in
                     if let c = byId[id] { Label(c.title, systemImage: c.icon) }
@@ -351,7 +351,7 @@ struct LoadingRows: View {
                 }
             }
         }
-        .padding(16).shimmer().accessibilityLabel("جاري التحميل")
+        .padding(Space.page).shimmer().accessibilityLabel("جاري التحميل")
     }
 }
 

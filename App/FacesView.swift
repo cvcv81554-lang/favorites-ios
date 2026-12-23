@@ -162,7 +162,7 @@ struct FaceModelGate<Content: View>: View {
                 Text("تمييز الوجوه").font(Theme.font(20, .bold))
                 Text("يحتاج نموذج AuraFace (ترخيص Apache-2.0) — 130 م.ب تُنزَّل مرة واحدة ويُتحقق منها. بعدها كل شيء على جهازك: لا تُرسل أي صورة لأي جهة.").font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 if let progress { ProgressView(value: progress).tint(Theme.gold); Text(progress >= 0.999 ? "تجهيز النموذج على جهازك…" : "تنزيل \(Int(progress * 130)) من 130 م.ب").font(Theme.font(12)) }
-                else { Button("تنزيل النموذج (130 م.ب)") { Task { progress = 0; let ok = await FaceEngine.install { p in Task { @MainActor in progress = p } }; progress = nil; ready = ok; failed = !ok } }.buttonStyle(.borderedProminent) }
+                else { Button("تنزيل النموذج (130 م.ب)") { Task { progress = 0; let ok = await FaceEngine.install { p in Task { @MainActor in progress = p } }; progress = nil; ready = ok; failed = !ok } }.buttonStyle(.primary) }
                 if failed { Text("تعذّر التنزيل أو لم تطابق البصمة — لم يُثبَّت شيء.").foregroundStyle(Theme.rose).font(Theme.font(12)) }
             }.padding(24)
         }

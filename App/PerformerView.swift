@@ -121,9 +121,9 @@ struct PerformerScreen: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(p.name).font(Theme.font(TextSize.display, .bold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7).shadow(radius: 6).accessibilityAddTraits(.isHeader)
+                        Text(p.name).font(Theme.display(TextSize.display)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7).shadow(radius: 6).accessibilityAddTraits(.isHeader)
                         if !p.aliases.isEmpty { Text(p.aliases).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
-                        let state = [statusLine(p), p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: " · ")
+                        let state = [statusLine(p), p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: "، ")
                         if !state.isEmpty { Text(state).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold) }
                     }
                     Spacer()
@@ -133,7 +133,7 @@ struct PerformerScreen: View {
                     Haptic.success()
                     model.applyRating(p, RatingChange(rating: v), source: .quick)
                 }
-            }.padding(.horizontal, 16).padding(.bottom, 8)
+            }.padding(.horizontal, Space.page).padding(.bottom, 8)
         }
         .containerRelativeFrame(.vertical) { h, _ in min(600, max(420, h * 0.6)) }
         .frame(maxWidth: .infinity)
@@ -173,12 +173,12 @@ struct PerformerScreen: View {
             tiles.append((n.perYear >= 1 ? String(format: "%.0f", n.perYear) : String(format: "%.1f", n.perYear), "في السنة"))
             tiles.append(("\(n.activeYears)", n.activeYears == 1 ? "سنة نشاط" : "سنوات نشاط"))
         }
-        let note = [(n?.avgDuration ?? 0) > 0 ? "متوسط مدة أعمالها \(n!.avgDuration) دقيقة" : "", (n?.upcoming ?? 0) > 0 ? "\(n!.upcoming) قادم" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let note = [(n?.avgDuration ?? 0) > 0 ? "متوسط مدة أعمالها \(n!.avgDuration) دقيقة" : "", (n?.upcoming ?? 0) > 0 ? "\(n!.upcoming) قادم" : ""].filter { !$0.isEmpty }.joined(separator: "، ")
         let tags = n?.topTags ?? []
         let rest = official.filter { $0.0 != "الطول" && $0.0 != "المسيرة" }
         let cells = tiles
-        return Card {
-            Text("معلوماتها").font(Theme.font(TextSize.body, .semibold)).accessibilityAddTraits(.isHeader)
+        return Block("معلوماتها") {
+            
             LazyVGrid(columns: [GridItem(.adaptive(minimum: factWidth), spacing: Space.s)], spacing: Space.m) {
                 ForEach(cells.indices, id: \.self) { i in
                     VStack(spacing: 2) {
@@ -189,9 +189,9 @@ struct PerformerScreen: View {
             }.padding(.vertical, Space.xs)
             if p.age == nil { row("تاريخ الميلاد", p.birth.isEmpty ? "غير معروف — غير موثّق" : p.birth) }
             row("المسيرة", years.isEmpty ? fact("المسيرة") : years)
-            ForEach(rest.indices, id: \.self) { i in row(rest[i].0, rest[i].1 + (known[rest[i].0] == rest[i].1 ? "" : from[rest[i].0].map { " · \($0)" } ?? "")) }
-            row("المواجهات", p.raw["duels"] == nil ? "" : "\(Int(p.elo)) · \(p.raw["duels"]?.int ?? 0) مواجهة")
-            row("المصادر", [p.stashIds.isEmpty ? "" : "StashDB ×\(p.stashIds.count)", p.pdbIds.isEmpty ? "" : "ThePornDB ×\(p.pdbIds.count)"].filter { !$0.isEmpty }.joined(separator: " · "))
+            ForEach(rest.indices, id: \.self) { i in row(rest[i].0, rest[i].1 + (known[rest[i].0] == rest[i].1 ? "" : from[rest[i].0].map { "، \($0)" } ?? "")) }
+            row("المواجهات", p.raw["duels"] == nil ? "" : "\(Int(p.elo))، \(p.raw["duels"]?.int ?? 0) مواجهة")
+            row("المصادر", [p.stashIds.isEmpty ? "" : "StashDB ×\(p.stashIds.count)", p.pdbIds.isEmpty ? "" : "ThePornDB ×\(p.pdbIds.count)"].filter { !$0.isEmpty }.joined(separator: "، "))
             row("المصدر", p.raw["source"]?.text ?? "")
             if hasExtra {
                 NavigationLink { EnrichedView(id: p.id).themedScreen() } label: {
@@ -202,7 +202,7 @@ struct PerformerScreen: View {
             if !note.isEmpty { Text(note).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
             if !tags.isEmpty {
                 Text("أكثر ما يتكرر في أعمالها").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
-                FlowLayout { ForEach(tags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0) · \(t.1)").font(Theme.font(TextSize.small)).foregroundStyle(Theme.text).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.surface2, in: Capsule()).contentShape(Rectangle().inset(by: -6)) }.buttonStyle(.plain) } }
+                FlowLayout { ForEach(tags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0)  \(t.1)").font(Theme.font(TextSize.small)).foregroundStyle(Theme.text).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.surface2, in: Capsule()).contentShape(Rectangle().inset(by: -6)) }.buttonStyle(.plain) } }
             }
         }
     }
@@ -235,7 +235,7 @@ struct PerformerScreen: View {
 
     @ViewBuilder func predictionCard(_ p: Performer) -> some View {
         if p.rating == 0, let pr = info?.prediction {
-            Card {
+            Block {
                 HStack { Label("تقييمك المتوقع", systemImage: "wand.and.stars").font(Theme.font(15, .semibold)); Spacer(); ConfidenceBadge(value: pr.confidence) }
                 HStack { Stars(value: pr.rating, size: 14); Text(String(format: "%.1f", pr.rating)).font(Theme.font(15, .bold)) }
                 ForEach(pr.reasons, id: \.self) { Text("• \($0)").font(Theme.font(12.5)) }
@@ -249,14 +249,14 @@ struct PerformerScreen: View {
     @ViewBuilder func ratingCards(_ p: Performer) -> some View {
         RatingProfileCards(p: p)
         if !p.criteriaValues.isEmpty {
-            Card {
-                Text("المعايير").font(Theme.font(15, .semibold))
+            Block("المعايير") {
+                
                 ForEach(Performer.criteria.indices, id: \.self) { i in if let v = p.criteriaValues[Performer.criteria[i].0] { BarRow(label: Performer.criteria[i].1, value: v, max: 5) } }
             }
         }
         if !p.bodyValues.isEmpty {
-            Card {
-                Text("تفاصيل الجسم").font(Theme.font(15, .semibold))
+            Block("تفاصيل الجسم") {
+                
                 ForEach(Performer.bodyDetails.indices, id: \.self) { i in if let v = p.bodyValues[Performer.bodyDetails[i].0] { BarRow(label: Performer.bodyDetails[i].1, value: v, max: 5) } }
             }
         }
@@ -267,8 +267,8 @@ struct PerformerScreen: View {
             let traits = inf.traits
             let costars = inf.costarFavs
             if !traits.isEmpty || !costars.isEmpty {
-                Card {
-                    Text("لماذا تحبها؟").font(Theme.font(15, .semibold))
+                Block("لماذا تحبها؟") {
+                    
                     ForEach(Array(traits.prefix(6).enumerated()), id: \.offset) { _, t in BarRow(label: t.0, value: t.2, max: 1, text: "\(t.1)/\(inf.othersCount)") }
                     if !costars.isEmpty { Text("عملت مع مفضلاتك: " + costars.prefix(5).joined(separator: "، ")).font(Theme.font(12.5)) }
                     Text("من بيانات المصادر الموثّقة فقط — تشابه وليس سببًا مؤكدًا.").font(Theme.font(11)).foregroundStyle(Theme.muted)
@@ -279,8 +279,8 @@ struct PerformerScreen: View {
 
     @ViewBuilder func careerCard(_ p: Performer) -> some View {
         if let c = info?.career, !c.isEmpty {
-            Card {
-                Text("مسيرتها").font(Theme.font(15, .semibold))
+            Block("مسيرتها") {
+                
                 Chart(c.years, id: \.year) { y in
                     BarMark(x: .value("السنة", String(y.year)), y: .value("الأعمال", y.count)).foregroundStyle(Theme.copper.opacity(0.6))
                     BarMark(x: .value("السنة", String(y.year)), y: .value("شاهدت", y.seen)).foregroundStyle(Theme.gold)
@@ -295,7 +295,7 @@ struct PerformerScreen: View {
         if let f = c.first { parts.append("أول سنة \(f)") }
         if let pk = c.peak { parts.append("الذروة \(pk)") }
         if let t = c.trend { parts.append(t > 0.2 ? "تقييمك لها يرتفع" : t < -0.2 ? "تقييمك لها ينخفض" : "تقييمك ثابت") }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: "، ")
     }
 
     @ViewBuilder func relatedCard(_ p: Performer) -> some View {
@@ -316,8 +316,8 @@ struct PerformerScreen: View {
         let hosts = Set(mine.compactMap { $0.1.host })
         let acc = mine + official.filter { !hosts.contains($0.1.host ?? "") }
         if !acc.isEmpty {
-            Card {
-                Text("حساباتها").font(Theme.font(15, .semibold))
+            Block("حساباتها") {
+                
                 FlowLayout { ForEach(acc, id: \.1) { a in Link(destination: a.1) { Text(a.0).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold).padding(.horizontal, Space.m).frame(minHeight: 44).background(Theme.surface2, in: Capsule()) } } }
             }
         }
@@ -334,8 +334,8 @@ struct PerformerScreen: View {
     @ViewBuilder func bioCard(_ p: Performer) -> some View {
         let bio = (p.raw["bio"]?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !bio.isEmpty {
-            Card {
-                Text("نبذة").font(Theme.font(15, .semibold))
+            Block("نبذة") {
+                
                 Text(bio).font(Theme.font(14)).foregroundStyle(.primary.opacity(0.9)).lineLimit(bioOpen ? nil : 5)
                 if bio.count > 280 { Button(bioOpen ? "أقل" : "المزيد") { withAnimation { bioOpen.toggle() } }.font(Theme.font(13)) }
             }
@@ -346,8 +346,8 @@ struct PerformerScreen: View {
     @ViewBuilder func coStarsCard(_ p: Performer) -> some View {
         let inLib = info?.coStars ?? []
         if !inLib.isEmpty || !p.pdbIds.isEmpty {
-            Card {
-                Text("عملت معهن").font(Theme.font(15, .semibold))
+            Block("عملت معهن") {
+                
                 if !inLib.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
@@ -385,7 +385,7 @@ struct PerformerScreen: View {
     }
 
     func extrasCard(_ p: Performer) -> some View {
-        Card {
+        Block {
             if !p.tags.isEmpty { FlowLayout { ForEach(p.tags, id: \.self) { t in Text("#\(t)").font(Theme.font(12.5)).padding(.horizontal, 8).padding(.vertical, 4).background(Theme.surface2, in: Capsule()) } } }
             if !p.lists.isEmpty { Text("القوائم: " + p.lists.map(model.listName).joined(separator: "، ")).font(Theme.font(13)) }
             if !p.notes.isEmpty { Text(p.notes).font(Theme.font(14)) }
@@ -393,10 +393,10 @@ struct PerformerScreen: View {
     }
 
     func detectiveCard(_ d: [FieldConflict]) -> some View {
-        Card {
-            Text("محقق البيانات").font(Theme.font(15, .semibold))
+        Block("محقق البيانات") {
+            
             if d.isEmpty { Text("المصدران متفقان في الحقول المتاحة.").font(Theme.font(13)) }
-            ForEach(d) { c in VStack(alignment: .leading) { Text(c.field).font(Theme.font(13, .semibold)); Text("StashDB: \(c.stash) · ThePornDB: \(c.tpdb)").font(Theme.font(12.5)).foregroundStyle(Theme.muted) } }
+            ForEach(d) { c in VStack(alignment: .leading) { Text(c.field).font(Theme.font(13, .semibold)); Text("StashDB: \(c.stash)، ThePornDB: \(c.tpdb)").font(Theme.font(12.5)).foregroundStyle(Theme.muted) } }
         }
     }
 
@@ -437,7 +437,7 @@ struct PerformerScreen: View {
                     let byAge = Dictionary(grouping: filterWorks(all).filter { ageThen.fits($0, performerId: p.id) }) { exactAgeAtWork(birth: b, workDate: $0.d) ?? 0 }
                     if byAge.isEmpty { Text(ageThen == .any ? "يحتاج تاريخ ميلادها وتواريخ أعمالها كاملة" : "ما لها أعمال بهالعمر").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
                     ForEach(byAge.keys.sorted(), id: \.self) { a in
-                        Text("عمرها \(a) · \(byAge[a]!.count) عمل").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold).padding(.top, 6)
+                        Text("عمرها \(a)، \(byAge[a]!.count) عمل").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold).padding(.top, 6)
                         ForEach(byAge[a]!) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
                     }
                 } else {

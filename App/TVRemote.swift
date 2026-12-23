@@ -135,7 +135,7 @@ private struct RemoteKeyFace: View {
         .foregroundStyle(on ? Theme.onWine : Theme.text)
         .frame(maxWidth: .infinity, minHeight: 62)
         .background(on ? Theme.wine : Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
+        
     }
 }
 
@@ -146,10 +146,10 @@ private struct RemotePad: View {
     @State private var held = false
     var body: some View {
         ZStack {
-            Circle().fill(Theme.surface).overlay(Circle().stroke(Theme.line))
+            Circle().fill(Theme.surface)
             VStack { arrow("chevron.up", "فوق", .up); Spacer(); arrow("chevron.down", "تحت", .down) }
             HStack { arrow("chevron.left", "يسار", .left); Spacer(); arrow("chevron.right", "يمين", .right) }
-            Text("OK").font(Theme.font(TextSize.title, .bold)).foregroundStyle(Theme.gold)
+            Text("OK").font(Theme.display(TextSize.title)).foregroundStyle(Theme.gold)
                 .frame(width: 116, height: 116).background(Theme.surface2, in: Circle()).contentShape(Circle())
                 .scaleEffect(held ? 0.94 : 1).animation(.snappy(duration: 0.15), value: held)
                 .onTapGesture { Haptic.tap(); out.send(.key(.ok)) }
@@ -205,7 +205,7 @@ private struct NowPlayingControls: View {
         }
         .padding(Space.l).frame(maxWidth: .infinity)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
+        
     }
     private func button(_ i: String, _ label: String, big: Bool = false, on: Bool = false, _ f: @escaping () -> Void) -> some View {
         Button { Haptic.tap(); f() } label: {

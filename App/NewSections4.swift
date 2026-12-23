@@ -21,7 +21,7 @@ struct JourneyView: View {
     var body: some View {
         ThemedList {
             if path.isEmpty {
-                Section("ابدأ من ممثلة تحبها") {
+                PageSection("ابدأ من ممثلة تحبها") {
                     let favs = model.performers.filter { $0.fav || $0.rating >= 4 }.sorted { $0.rating > $1.rating }.prefix(30)
                     if favs.isEmpty { Text("أضف مفضلات أولًا.").foregroundStyle(Theme.muted) }
                     ForEach(Array(favs)) { p in
@@ -29,11 +29,11 @@ struct JourneyView: View {
                     }
                 }
             } else {
-                Section("مسارك (\(path.count - 1) من \(Self.steps))") {
+                PageSection("مسارك (\(path.count - 1) من \(Self.steps))") {
                     ForEach(Array(path.enumerated()), id: \.offset) { i, s in stopRow(s, index: i) }
                 }
                 if path.count - 1 < Self.steps {
-                    Section("الخطوة \(path.count): اختر واحدة") {
+                    PageSection("الخطوة \(path.count): اختر واحدة") {
                         if options.isEmpty { Text("لا يوجد من عملن معها في بياناتك بعد — حدّث «اكتشف» أو أعمالها من المصدرين.").foregroundStyle(Theme.muted) }
                         ForEach(options) { o in
                             HStack(spacing: 12) {
@@ -146,27 +146,27 @@ struct MonthRecapView: View {
                     StatTile(value: "\(watched.count)", label: "شاهدت"); StatTile(value: rated.isEmpty ? "—" : String(format: "%.1f", rated.map(\.stars).reduce(0, +) / Double(rated.count)), label: "متوسط تقييمك")
                 }
                 if let top = byP.first, let p = model.performer(top.key) {
-                    Card {
-                        Text("أكثر من شاهدت لها").font(Theme.font(15, .semibold))
+                    Block("أكثر من شاهدت لها") {
+                        
                         NavigationLink(value: Route.performer(p.id)) { HStack { Avatar(p: p, size: 52); VStack(alignment: .leading) { Text(p.name).font(Theme.font(16, .bold)); Text("\(top.value) عمل هذا الشهر").font(Theme.font(12.5)).foregroundStyle(Theme.muted) } } }.buttonStyle(.plain)
                     }
                 }
                 if !studios.isEmpty {
-                    Card {
-                        Text("الاستوديوهات").font(Theme.font(15, .semibold))
+                    Block("الاستوديوهات") {
+                        
                         ForEach(Array(studios.prefix(5)), id: \.key) { e in BarRow(label: e.key, value: Double(e.value), max: Double(studios.first?.value ?? 1), text: "\(e.value)") }
                     }
                 }
                 if !shift.isEmpty {
-                    Card {
-                        Text("ذوقك هذا الشهر").font(Theme.font(15, .semibold))
+                    Block("ذوقك هذا الشهر") {
+                        
                         ForEach(shift, id: \.self) { Text("• \($0)").font(Theme.font(13)) }
                         Text("مقارنة صفات من أضفت هذا الشهر بمكتبتك كلها — من بيانات المصادر الموثّقة فقط.").font(Theme.font(11)).foregroundStyle(Theme.muted)
                     }
                 }
                 if !added.isEmpty { PerformerShelf(title: "أضفت هذا الشهر", items: added).padding(.horizontal, -16) }
                 if added.isEmpty && watched.isEmpty { EmptyStateView(icon: "calendar", title: "لا نشاط مسجّل", message: "أضف ممثلات أو علّم أعمالًا «شاهدته» ليظهر ملخصك.").frame(height: 260) }
-            }.padding(16)
+            }.padding(Space.page)
         }
         .background(Theme.bg).navigationTitle("ملخص \(monthName(offset))")
     }

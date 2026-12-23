@@ -61,7 +61,7 @@ struct HomeLayoutEditor: View {
     @State private var hidden: Set<HomeBlock> = []
     var body: some View {
         NavigationStack {
-            ThemedList {
+            FormList {
                 Section { Text("اسحب لترتيب أقسام الرئيسية، وأطفئ ما لا تريده. الأقسام الفارغة تختفي وحدها.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
                 ForEach(order) { b in
                     Toggle(b.title, isOn: Binding(get: { !hidden.contains(b) }, set: { on in if on { hidden.remove(b) } else { hidden.insert(b) } }))
@@ -104,7 +104,7 @@ struct MixView: View {
     let mix: WorkMix
     var body: some View {
         ThemedList {
-            Section { Text(mix.subtitle + " · تتجدد كل أسبوع").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section { Text(mix.subtitle + "، تتجدد كل أسبوع").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             ForEach(mix.works, id: \.key) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }
         }.navigationTitle(mix.title)
     }
@@ -118,7 +118,7 @@ struct DreamPairsView: View {
         let t = model.derived.today
         ThemedList {
             if !t.dreamHits.isEmpty {
-                Section("تحقّقت مؤخرًا") {
+                PageSection("تحقّقت مؤخرًا") {
                     ForEach(t.dreamHits, id: \.1.key) { h in NavigationLink(value: Route.work(h.1.key)) { VStack(alignment: .leading) { Text("\(h.0.a.name) و\(h.0.b.name)").font(Theme.font(14, .bold)); WorkRow(g: h.1) } } }
                 }
             }
@@ -131,7 +131,7 @@ struct DreamPairsView: View {
                     NavigationLink(value: Route.performer(d.b.id)) { Avatar(p: d.b, size: 48) }.buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(d.a.name) و\(d.b.name)").font(Theme.font(14, .semibold)).lineLimit(2)
-                        Text(d.why.joined(separator: " · ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2)
+                        Text(d.why.joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2)
                     }
                 }
             }
@@ -207,15 +207,15 @@ struct GuessGameView: View {
                     }
                     if picked != nil {
                         HStack {
-                            NavigationLink(value: Route.performer(r.answer.id)) { Label("ملفها", systemImage: "person.crop.rectangle") }.buttonStyle(.bordered)
-                            Button { next() } label: { Label("التالي", systemImage: "arrow.left") }.buttonStyle(.borderedProminent).tint(Theme.gold)
+                            NavigationLink(value: Route.performer(r.answer.id)) { Label("ملفها", systemImage: "person.crop.rectangle") }.buttonStyle(.quiet)
+                            Button { next() } label: { Label("التالي", systemImage: "arrow.left") }.buttonStyle(.primary)
                         }
                     }
                 } else {
                     EmptyStateView(icon: "questionmark.circle", title: "تحتاج 4 ممثلات بصور", message: "أضف صورًا لممثلات مكتبتك لتلعب.")
                 }
                 Toggle("صعب (الصورة مموّهة حتى تجاوب)", isOn: $hard).font(Theme.font(13))
-            }.padding(16)
+            }.padding(Space.page)
         }
         .navigationTitle("خمّن مين")
         .onAppear { if round == nil { next() } }
@@ -249,7 +249,7 @@ struct SeriesListView: View {
                         PhotoView(ref: s.parts.first?.g.p ?? "", whole: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(s.title).font(Theme.font(14.5, .semibold)).lineLimit(1)
-                            Text("\(s.parts.count) أجزاء · شاهدت \(s.seenCount)" + (s.missing.isEmpty ? "" : " · ناقص \(s.missing.map(String.init).joined(separator: "، "))") + (s.studio.isEmpty ? "" : " · \(s.studio)"))
+                            Text("\(s.parts.count) أجزاء، شاهدت \(s.seenCount)" + (s.missing.isEmpty ? "" : "، ناقص \(s.missing.map(String.init).joined(separator: "، "))") + (s.studio.isEmpty ? "" : "، \(s.studio)"))
                                 .font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2)
                         }
                     }

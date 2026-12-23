@@ -18,7 +18,7 @@ struct TVPairView: View {
     @State private var confirmUnpair: TVPair?
 
     var body: some View {
-        ThemedList {
+        FormList {
             if sync.remotePair != nil {
                 Section {
                     NavigationLink(value: Route.section("tvremote")) { Label("الريموت", systemImage: "appletvremote.gen4") }

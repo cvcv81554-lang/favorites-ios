@@ -384,7 +384,7 @@ struct DiscoverView: View {
                     if !hasKeys && !all.isEmpty {
                         NavigationLink(value: Route.section("keys")) { NavRowFace(icon: "key.fill", title: "اربط مصدر عشان نجيب لك وجوه جديدة", note: "مفتاح StashDB أو ThePornDB — يبقى في جهازك") }.buttonStyle(PressScale())
                     }
-                }.padding(.horizontal, Space.l)
+                }.padding(.horizontal, Space.page)
                 if lanes != nil && !(st.loading && all.isEmpty) {
                     youngLane(young)
                     lane("اشتغلن مع مفضلاتك", nil, Array(costar.prefix(12)), all: costar)
@@ -394,7 +394,7 @@ struct DiscoverView: View {
                 HStack(spacing: Space.m) {
                     discoverTile("ثنائيات تتمناها", "person.2.wave.2", "\(model.derived.today.dreams.count) ثنائي") { AnyView(DreamPairsView()) }
                     discoverTile("خمّن مين", "questionmark.circle.fill", "لعبة من صورك") { AnyView(GuessGameView()) }
-                }.padding(.horizontal, Space.l)
+                }.padding(.horizontal, Space.page)
                 if hasKeys && !st.loading { lastUpdate(total: all.count, shown: scored.count) }
                 if showDiag || (lanes != nil && model.derived.ready && hasKeys && !st.loading && scored.count < 4) { diagCard(model.derived.profile, shown: scored.count) }
             }.padding(.vertical, Space.m)
@@ -442,7 +442,7 @@ struct DiscoverView: View {
             Button { swiping = SwipeBatch(items: scored.filter { !st.saved.contains($0.id) }) } label: { PrimaryLabel(text: "مراجعة بالسحب (\(scored.count))", icon: "hand.draw.fill") }
                 .buttonStyle(PressScale()).disabled(scored.isEmpty)
             Button { showFilter = true } label: { MenuChip(text: filter.isDefault ? "فلاتر" : "فلاتر مفعّلة", icon: "line.3.horizontal.decrease", on: !filter.isDefault, chevron: false) }.buttonStyle(PressScale())
-        }.padding(.horizontal, Space.l)
+        }.padding(.horizontal, Space.page)
     }
 
     /// تحميل ⇒ وش يسوي الحين؛ خطأ ⇒ نصه وزر إعادة.
@@ -451,17 +451,17 @@ struct DiscoverView: View {
             if st.loading { HStack(spacing: Space.s) { ProgressView(); Text(st.msg.isEmpty ? "أجمع المرشحات…" : st.msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
             ForEach(st.errors, id: \.self) { e in Label(e, systemImage: "exclamationmark.triangle.fill").font(Theme.font(TextSize.small)).foregroundStyle(Theme.rose) }
             if !st.loading { Button("جرّب مرة ثانية") { Task { await st.refresh(model) } }.font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44) }
-        }.padding(.horizontal, Space.l)
+        }.padding(.horizontal, Space.page)
     }
 
     /// آخر الصفحة: متى تحدثت، وكم معروضة، و«ليش ما تطلع اقتراحات؟».
     func lastUpdate(total: Int, shown: Int) -> some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(st.at == 0 ? "ما جمعنا مرشحات للحين — اسحب للأسفل" : "آخر تحديث \(Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named))) · يتجدد كل 12 ساعة")
+            Text(st.at == 0 ? "ما جمعنا مرشحات للحين — اسحب للأسفل" : "آخر تحديث \(Date(timeIntervalSince1970: st.at).formatted(.relative(presentation: .named)))، يتجدد كل 12 ساعة")
             if total > 0 { Text("\(shown) معروضة من \(total) مرشحة") }
             if st.errors.isEmpty && !st.msg.isEmpty { Text(st.msg) }
             Button(showDiag ? "إخفاء التشخيص" : "ليش ما تطلع اقتراحات؟") { showDiag.toggle() }.foregroundStyle(Theme.gold).frame(minHeight: 44)
-        }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).padding(.horizontal, Space.l)
+        }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page)
     }
 
     /// «لماذا لا تظهر اقتراحات؟» — أين تنقطع السلسلة بالأرقام.
@@ -471,8 +471,8 @@ struct DiscoverView: View {
         let favs = model.performers.filter { $0.fav || $0.rating >= 4 }
         let linked = favs.filter { !$0.stashIds.isEmpty || !$0.pdbIds.isEmpty }.count
         let analyzed = st.pool.filter { st.candFeats[$0.id] != nil }.count
-        return Card {
-            Text("تشخيص الاقتراحات").font(Theme.font(15, .semibold))
+        return Block("تشخيص الاقتراحات") {
+            
             diagRow("ممثلات لهن إشارة ذوق (تقييم/مفضلة/مشاهدة)", "\(t.performersUsed)", t.performersUsed >= 3)
             diagRow("مفضلاتك المرتبطة بمصدر", "\(linked)", linked >= 3)
             diagRow("لها بيانات موثّقة", "\(p.analyzed)", p.sufficient)
@@ -483,7 +483,7 @@ struct DiscoverView: View {
             diagRow("معروضة الآن", "\(shown)", shown > 0)
             if !t.sufficient { Text("الحل: قيّم 3 ممثلات على الأقل أو علّمهن مفضلة، واربطهن بمصدر من ملفاتهن.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             else if st.pool.isEmpty { Text("الحل: اسحب للأسفل لجمع المرشحات.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-        }.padding(.horizontal, 16)
+        }.padding(.horizontal, Space.page)
     }
     func diagRow(_ k: String, _ v: String, _ ok: Bool) -> some View {
         HStack { Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(ok ? Theme.ok : Theme.rose).font(.system(size: 13)); Text(k).font(Theme.font(12.5)); Spacer(); Text(v).font(Theme.font(12.5, .semibold)) }
@@ -491,7 +491,7 @@ struct DiscoverView: View {
 
     func skeleton(_ title: String) -> some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            SectionHeader(title: title).padding(.horizontal, Space.l)
+            SectionHeader(title: title).padding(.horizontal, Space.page)
             HStack(spacing: Space.m) {
                 ForEach(0..<3, id: \.self) { _ in
                     VStack(alignment: .leading, spacing: 6) {
@@ -508,7 +508,7 @@ struct DiscoverView: View {
             VStack(alignment: .leading, spacing: Space.s) {
                 SectionHeader(title: "من 18 إلى 21")
                 Text(st.pool.isEmpty ? "تطلع هنا بعد أول جمع للمرشحات." : "ما فيه أحد بتاريخ كامل بين 18 و21 يطابق فلاترك الحين — تتجدد تلقائيًا.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-            }.padding(.horizontal, Space.l)
+            }.padding(.horizontal, Space.page)
         } else {
             lane("من 18 إلى 21", "تاريخ ميلاد كامل فقط", Array(l.prefix(12)), all: l, always: true,
                  allNote: "تظهر بس اللي تاريخ ميلادها كامل (يوم وشهر وسنة) وعمرها اليوم بين 18 و21. التاريخ الناقص أو المجهول ما يطلع هنا.")
@@ -522,7 +522,7 @@ struct DiscoverView: View {
                 Text(title).font(Theme.font(14, .bold)).foregroundStyle(.primary)
                 Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous)).overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         }.buttonStyle(PressScale())
     }
 
@@ -568,9 +568,9 @@ struct NavRowFace: View {
             Spacer(minLength: Space.s)
             Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
         }
-        .padding(.horizontal, Space.l).padding(.vertical, Space.m).frame(minHeight: 44)
+        .padding(.horizontal, Space.page).padding(.vertical, Space.m).frame(minHeight: 44)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
+        
         .contentShape(Rectangle()).accessibilityElement(children: .combine)
     }
 }
@@ -591,11 +591,11 @@ struct TasteWeights: View {
                 if likes.isEmpty { Text("للحين ما فيه نمط واضح — ذوقك متنوع.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 ForEach(likes) { t in BarRow(label: Self.name(t), value: t.weight, max: 1, text: "+\(Int((t.weight * 100).rounded()))") }
             }
-        } header: { Text("ذوقك من \(taste.performersUsed) ممثلة و\(taste.worksUsed) عمل") } footer: {
+        } header: { ListHeader("ذوقك من \(taste.performersUsed) ممثلة و\(taste.worksUsed) عمل") } footer: {
             Text("الأوزان من تقييماتك العالية مقابل المنخفضة، ومفضلاتك، واللي كمّلته أو تخطيته، والمقاطع اللي عجبتك.").font(Theme.font(TextSize.small))
         }
         if taste.sufficient && !taste.dislikes.isEmpty {
-            Section("تقيّمها أقل") {
+            PageSection("تقيّمها أقل") {
                 ForEach(Array(taste.dislikes.prefix(4))) { t in
                     HStack { Text(Self.name(t)).font(Theme.font(TextSize.note)); Spacer(); Text("\(Int((t.weight * 100).rounded()))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.rose) }
                 }
@@ -654,7 +654,7 @@ struct CandRow: View {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 48, height: 72).clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(s.c.name).font(Theme.font(15, .semibold))
-                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country), s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country), s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
                 if let w = s.why.first { Text(w).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2) }
             }
             Spacer()
@@ -666,7 +666,7 @@ struct CandRow: View {
 /// بطاقة مرشحة: نفس شكل `PerformerTile`، ونسبة التطابق فوق الصورة والسبب تحتها.
 struct CandCard: View {
     let s: Scored
-    private var line: String { [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: " · ") }
+    private var line: String { [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: "، ") }
     private var match: String? { s.match >= 0 ? "\(Int((s.match * 100).rounded()))٪" : nil }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -705,15 +705,15 @@ struct CandidateScreen: View {
                     Spacer()
                     if let s, s.match >= 0 { Text("\(Int((s.match * 100).rounded()))٪ تطابق").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold) }
                 }
-                Text([c.age.map { "\($0) سنة" } ?? "", c.country.isEmpty ? "" : countryNameAr(c.country), c.careerStart.map { "منذ \($0)" } ?? "", c.scenes.map { "\($0) مشهد" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
+                Text([c.age.map { "\($0) سنة" } ?? "", c.country.isEmpty ? "" : countryNameAr(c.country), c.careerStart.map { "منذ \($0)" } ?? "", c.scenes.map { "\($0) مشهد" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).foregroundStyle(Theme.muted)
                 Text(c.id.hasPrefix("tp:") ? "المصدر: ThePornDB" : "المصدر: StashDB").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 let why = s?.why ?? c.reasons
-                if !why.isEmpty { Card { Text("ليش نقترحها").font(Theme.font(15, .semibold)); ForEach(why, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
-                if let d = s?.diff, !d.isEmpty { Card { Text("انتبه").font(Theme.font(15, .semibold)).foregroundStyle(Theme.rose); ForEach(d, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
+                if !why.isEmpty { Block("ليش نقترحها") { ForEach(why, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
+                if let d = s?.diff, !d.isEmpty { Block { Text("انتبه").font(Theme.font(15, .semibold)).foregroundStyle(Theme.rose); ForEach(d, id: \.self) { Text("• \($0)").font(Theme.font(13)) } } }
                 let facts = factLines(f, x)
-                if !facts.isEmpty { Card { Text("بياناتها").font(Theme.font(15, .semibold)); ForEach(facts, id: \.self) { Text($0).font(Theme.font(13)) } } }
+                if !facts.isEmpty { Block("بياناتها") { ForEach(facts, id: \.self) { Text($0).font(Theme.font(13)) } } }
                 if let pred {
-                    Card {
+                    Block {
                         HStack { Text("تقييمك المتوقع").font(Theme.font(15, .semibold)); Spacer(); ConfidenceBadge(value: pred.confidence) }
                         HStack { Stars(value: pred.rating, size: 14); Text(String(format: "%.1f", pred.rating)).font(Theme.font(15, .bold)) }
                         ForEach(pred.reasons, id: \.self) { Text("• \($0)").font(Theme.font(12.5)) }
@@ -724,11 +724,11 @@ struct CandidateScreen: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    Button { Task { await add(f) } } label: { Label("أضفها لمكتبتي", systemImage: "plus.circle.fill") }.buttonStyle(.borderedProminent).disabled(busy || !c.adult)
-                    Button { st.saved.insert(c.id); st.persist(model.store); model.toast = "حفظتها لبعدين" } label: { Label("لبعدين", systemImage: "bookmark") }.buttonStyle(.bordered)
-                    Button(role: .destructive) { model.rejectCandidate(c, feats: f); dismiss() } label: { Text("مو ذوقي") }.buttonStyle(.bordered)
+                    Button { Task { await add(f) } } label: { Label("أضفها لمكتبتي", systemImage: "plus.circle.fill") }.buttonStyle(.primary).disabled(busy || !c.adult)
+                    Button { st.saved.insert(c.id); st.persist(model.store); model.toast = "حفظتها لبعدين" } label: { Label("لبعدين", systemImage: "bookmark") }.buttonStyle(.quiet)
+                    Button(role: .destructive) { model.rejectCandidate(c, feats: f); dismiss() } label: { Text("مو ذوقي") }.buttonStyle(.quiet)
                 }
-            }.padding(16)
+            }.padding(Space.page)
         }
         .background(Theme.bg).navigationTitle(c.name).navigationBarTitleDisplayMode(.inline)
         .task(id: "\(model.tasteRevision)|\(f.count)") {
@@ -763,7 +763,7 @@ struct TasteSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var ignore = Set<String>()
     var body: some View {
-        ThemedList {
+        FormList {
             Section("الخصائص المحسوبة في تحليل ذوقك") {
                 ForEach(catFields + numFields, id: \.self) { k in
                     Toggle(fieldNames[k] ?? k, isOn: Binding(get: { !ignore.contains(k) }, set: { if $0 { ignore.remove(k) } else { ignore.insert(k) }; try? model.store.setKV("taste_ignore", .array(ignore.sorted().map { .string($0) })); model.derived.refresh(model, force: true) }))
@@ -785,7 +785,7 @@ struct SimulatorView: View {
     var body: some View {
         let base = userFieldWeights((model.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string })
         let trial = base.merging(w) { _, b in b }
-        ThemedList {
+        FormList {
             Section("أوزان مؤقتة (ماذا لو؟)") {
                 ForEach(catFields + ["height", "age"], id: \.self) { k in
                     HStack { Text(fieldNames[k] ?? k).frame(width: 110, alignment: .leading); Slider(value: Binding(get: { w[k] ?? base[k] ?? 1 }, set: { w[k] = $0 }), in: 0...2); Text(String(format: "×%.1f", w[k] ?? base[k] ?? 1)).font(Theme.font(12)) }
@@ -844,14 +844,14 @@ struct TasteMapView: View {
                 }
                 Text("ذوقك عبر الزمن").font(Theme.font(17, .bold))
                 ForEach(years, id: \.year) { y in
-                    Card {
-                        Text("\(y.year)").font(Theme.font(15, .bold))
-                        Text("أضفت \(y.added) · شاهدت \(y.watched)").font(Theme.font(12.5))
+                    Block("\(y.year)") {
+                        
+                        Text("أضفت \(y.added)، شاهدت \(y.watched)").font(Theme.font(12.5))
                         if !y.traits.isEmpty { Text("الغالب: " + y.traits.joined(separator: "، ")).font(Theme.font(12.5)) }
                         if !y.studios.isEmpty { Text("استوديوهات: " + y.studios.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
                     }
                 }
-            }.padding(16)
+            }.padding(Space.page)
         }
     }
 }

@@ -12,7 +12,7 @@ struct ToolsView: View {
     var body: some View {
         List {
             ForEach(Self.groups, id: \.0) { g in
-                Section(g.0) { ForEach(g.1.compactMap { AppSection.byId[$0] }) { $0.link } }.listRowBackground(Theme.surface)
+                Section(g.0) { ForEach(g.1.compactMap { AppSection.byId[$0] }) { $0.link } }
             }
         }.navigationTitle("الأدوات")
     }
@@ -27,7 +27,7 @@ struct DuelView: View {
     var pool: [Performer] { model.performers.filter { !$0.cover.isEmpty && (!favOnly || $0.fav) } }
     var body: some View {
         VStack(spacing: 14) {
-            Picker("", selection: $board) { Text("العب").tag(false); Text("الترتيب").tag(true) }.pickerStyle(.segmented)
+            WordTabs(selection: $board, items: [(false, "العب"), (true, "الترتيب")])
             if board {
                 List(Array(pool.filter { duelsOf($0) > 0 }.sorted { $0.elo > $1.elo }.prefix(100).enumerated()), id: \.element.id) { e in
                     HStack { Text("\(e.offset + 1)").frame(width: 30); Avatar(p: e.element, size: 32); Text(e.element.name); Spacer(); Text("\(Int(e.element.elo))").foregroundStyle(Theme.gold); Text("\(e.element.raw["dw"]?.int ?? 0)/\(duelsOf(e.element))").font(Theme.font(11)).foregroundStyle(Theme.muted) }
@@ -89,7 +89,7 @@ struct RatingSessionView: View {
     var body: some View {
         VStack(spacing: 14) {
             if let id = queue.first, let p = model.performer(id) {
-                Text("جلسة تقييم · \(queue.count)").foregroundStyle(Theme.muted)
+                Text("جلسة تقييم، \(queue.count)").foregroundStyle(Theme.muted)
                 PhotoView(ref: p.cover).frame(height: 420).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 20))
                 Text(p.name).font(Theme.font(22, .bold))
                 StarPicker(value: p.rating) { v in model.applyRating(p, RatingChange(rating: v), source: .session); queue.removeFirst() }
@@ -136,7 +136,7 @@ struct CompletenessView: View {
     func list(_ score: Int, _ least: [(Performer, [(String, Bool)])]) -> some View {
         ThemedList {
             Section { HStack { Text("صحة المكتبة"); Spacer(); Text("\(score)/100").font(Theme.font(20, .bold)).foregroundStyle(Theme.gold) } }
-            Section("الأقل اكتمالًا") {
+            PageSection("الأقل اكتمالًا") {
                 ForEach(least, id: \.0.id) { x in
                     NavigationLink(value: Route.performer(x.0.id)) { VStack(alignment: .leading) { Text(x.0.name); Text("ينقص: " + x.1.filter { !$0.1 }.map(\.0).joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
                 }
@@ -151,9 +151,9 @@ struct OnThisDayView: View {
         let d = onThisDay(model.works)
         let b = upcomingBirthdays(model.performers, days: 0)
         ThemedList {
-            if !b.isEmpty { Section("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in Text("\(x.0.name) — تكمل \(x.2)") } } }
-            Section("شاهدته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("لا شيء").foregroundStyle(Theme.muted) } }
-            Section("صدر في مثل هذا اليوم") { ForEach(d.released.prefix(30)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
+            if !b.isEmpty { PageSection("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in Text("\(x.0.name) — تكمل \(x.2)") } } }
+            PageSection("شاهدته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("لا شيء").foregroundStyle(Theme.muted) } }
+            PageSection("صدر في مثل هذا اليوم") { ForEach(d.released.prefix(30)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
         }.navigationTitle("في مثل هذا اليوم")
     }
 }
@@ -211,13 +211,13 @@ struct SmartListsView: View {
     @State private var rule = ""
     var body: some View {
         ThemedList {
-            Section("قائمة ذكية جديدة") {
+            PageSection("قائمة ذكية جديدة") {
                 TextField("الاسم", text: $name)
                 TextField("الشرط، مثل: شقراء تقييمها 4 فما فوق", text: $rule)
                 if !rule.isEmpty { Text("فهمت: " + parseQuery(rule).labels.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.gold) }
                 Button("حفظ") { lists.append((name, rule)); persist(); name = ""; rule = "" }.disabled(name.isEmpty || parseQuery(rule).isEmpty)
             }
-            Section("قوائمي الذكية") {
+            PageSection("قوائمي الذكية") {
                 ForEach(lists.indices, id: \.self) { i in
                     let q = parseQuery(lists[i].1)
                     let members = nlSort(q, model.performers.filter { nlMatch(q, $0, model.feats[$0.id] ?? [:]) })
@@ -241,7 +241,7 @@ struct RandomPickView: View {
         VStack(spacing: 16) {
             Toggle("من المفضلات فقط", isOn: $favOnly)
             if let g = pick { NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
-            Button { draw() } label: { Label("اسحب عملًا لم تشاهده", systemImage: "dice.fill") }.buttonStyle(.borderedProminent)
+            Button { draw() } label: { Label("اسحب عملًا لم تشاهده", systemImage: "dice.fill") }.buttonStyle(.primary)
             Spacer()
         }.padding().navigationTitle("سحب عشوائي")
     }

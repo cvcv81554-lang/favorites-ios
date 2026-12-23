@@ -150,7 +150,7 @@ struct AutoBackupView: View {
     @State private var restore: URL?
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section {
                 Toggle("نسخ احتياطي تلقائي", isOn: $cfg.on)
                 Picker("كل", selection: $cfg.days) { Text("يوم").tag(1); Text("3 أيام").tag(3); Text("أسبوع").tag(7); Text("أسبوعين").tag(14) }
@@ -191,7 +191,7 @@ struct AutoBackupView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(f.date.formatted(date: .abbreviated, time: .shortened)).font(Theme.font(14, .semibold))
-                            Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file) + (f.url.pathExtension == "vkte" ? " · مشفّرة" : "")).font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                            Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file) + (f.url.pathExtension == "vkte" ? "، مشفّرة" : "")).font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                         }
                         Spacer()
                         ShareLink(item: f.url) { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)
@@ -214,7 +214,7 @@ struct AutoBackupView: View {
     @ViewBuilder var lastLine: some View {
         if let l = model.store.kv("autobk_last")?.object {
             let t = l["t"]?.number ?? 0
-            if t > 0 { Text("آخر نسخة ناجحة: \(Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened))\(l["cp"]?.bool == true ? " · في مجلدك أيضًا" : "")").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
+            if t > 0 { Text("آخر نسخة ناجحة: \(Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened))\(l["cp"]?.bool == true ? "، في مجلدك أيضًا" : "")").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
             if let f = l["fail"]?.number, f > t { Text("آخر محاولة فشلت: \(l["m"]?.string ?? "")").font(Theme.font(11.5)).foregroundStyle(Theme.rose) }
         }
     }

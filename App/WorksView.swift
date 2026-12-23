@@ -277,7 +277,7 @@ struct WorksView: View {
                     StatTile(value: "\(stats.queued)", label: "للمشاهدة")
                 }.padding(.bottom, Space.s)
             }
-        }.padding(.horizontal, Space.l)
+        }.padding(.horizontal, Space.page)
     }
     func clearFacets() { studio = ""; performerId = ""; tag = ""; length = .any; ageThen = .any }
 
@@ -285,9 +285,9 @@ struct WorksView: View {
         if selecting {
             Button { if selected.contains(g.key) { selected.remove(g.key) } else { selected.insert(g.key) } } label: {
                 HStack { Image(systemName: selected.contains(g.key) ? "checkmark.circle.fill" : "circle").foregroundStyle(Theme.gold); WorkRow(g: g, fullDate: true) }
-            }.buttonStyle(.plain).listRowBackground(Theme.surface).accessibilityAddTraits(selected.contains(g.key) ? .isSelected : [])
+            }.buttonStyle(.plain).accessibilityAddTraits(selected.contains(g.key) ? .isSelected : [])
         } else {
-            NavigationLink(value: Route.work(g.key)) { WorkRow(g: g, fullDate: true) }.listRowBackground(Theme.surface).workSwipes(g, model)
+            NavigationLink(value: Route.work(g.key)) { WorkRow(g: g, fullDate: true) }.workSwipes(g, model)
         }
     }
 
@@ -303,7 +303,7 @@ struct WorksView: View {
                 Button("شيلها من للمشاهدة") { bulk("شلت \(selected.count) من للمشاهدة") { $0["q"] = nil } }
                 Button("إلغاء المشاهدة", role: .destructive) { bulk("ألغيت مشاهدة \(selected.count)") { $0["w"] = nil; $0["wd"] = nil } }
             } label: { Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("المزيد")
-        }.font(Theme.font(14)).padding(.horizontal, Space.l).padding(.vertical, Space.xs).background(.ultraThinMaterial)
+        }.font(Theme.font(14)).padding(.horizontal, Space.page).padding(.vertical, Space.xs).background(.ultraThinMaterial)
     }
 
     /// تعديل جماعي: كل نسخ العمل عند كل ممثلاته، بحفظ واحد.
@@ -334,7 +334,7 @@ struct WorkFacetPicker: View {
         ThemedList {
             Button { pick(nil); dismiss() } label: {
                 HStack { Text("الكل"); Spacer(); if !facets.contains(where: isOn) { Image(systemName: "checkmark").foregroundStyle(Theme.gold) } }
-            }.listRowBackground(Theme.surface)
+            }
             ForEach(l.prefix(500)) { f in
                 Button { Haptic.select(); pick(f); dismiss() } label: {
                     HStack(spacing: 10) {
@@ -344,7 +344,7 @@ struct WorkFacetPicker: View {
                         Text("\(f.count)").font(Theme.font(12)).foregroundStyle(Theme.muted)
                         if isOn(f) { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
                     }
-                }.foregroundStyle(.primary).listRowBackground(Theme.surface)
+                }.foregroundStyle(.primary)
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
@@ -368,7 +368,7 @@ struct ForYouList: View {
         ThemedList {
             if !t.sufficient { Text("قيّم أو شاهد 5 أعمال على الأقل ليبدأ «لك» بالتعلم.").foregroundStyle(Theme.muted) }
             if !t.top("st:").isEmpty {
-                Section("ذوقك في الأعمال") {
+                PageSection("ذوقك في الأعمال") {
                     Text("استوديوهات: " + t.top("st:").map(\.label).joined(separator: "، ")).font(Theme.font(13))
                     if !t.top("tg:").isEmpty { Text("وسوم: " + t.top("tg:").map(\.label).joined(separator: "، ")).font(Theme.font(13)) }
                 }
@@ -380,10 +380,10 @@ struct ForYouList: View {
         NavigationLink(value: Route.work(x.g.key)) {
             VStack(alignment: .leading, spacing: 4) {
                 WorkRow(g: x.g)
-                Text(x.why.joined(separator: " · ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold)
+                Text(x.why.joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold)
                 if let pr = predictWork(x.g, t) { Text("تقييمك المتوقع \(String(format: "%.1f", pr.rating)) ★").font(Theme.font(11)).foregroundStyle(Theme.muted) }
             }
-        }.listRowBackground(Theme.surface)
+        }
     }
 }
 
@@ -408,7 +408,7 @@ struct ByPerformerList: View {
                     VStack(alignment: .leading) { Text(r.p.name).font(Theme.font(14, .semibold)); ProgressView(value: Double(r.seen) / Double(r.total)).tint(Theme.gold) }
                     Text("\(r.seen)/\(r.total)").font(Theme.font(12))
                 }
-            }.listRowBackground(Theme.surface)
+            }
         }.scrollContentBackground(.hidden)
     }
 }
@@ -432,11 +432,11 @@ struct StudiosList: View {
         List(rows) { r in
             NavigationLink(value: Route.studio(r.name)) {
                 HStack {
-                    VStack(alignment: .leading) { Text(r.name).font(Theme.font(14, .semibold)); Text("\(r.n) عمل · شاهدت \(r.seen)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                    VStack(alignment: .leading) { Text(r.name).font(Theme.font(14, .semibold)); Text("\(r.n) عمل، شاهدت \(r.seen)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
                     Spacer()
                     if r.avg > 0 { Text(String(format: "%.1f ★", r.avg)).font(Theme.font(12)) }
                 }
-            }.listRowBackground(Theme.surface)
+            }
         }.scrollContentBackground(.hidden)
     }
 }
@@ -447,7 +447,7 @@ struct DiaryList: View {
         let months = Dictionary(grouping: works.filter { $0.wd.count >= 7 }) { String($0.wd.prefix(7)) }
         ThemedList {
             ForEach(months.keys.sorted(by: >), id: \.self) { m in
-                Section("\(m) · \(months[m]!.count)") { ForEach(months[m]!) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface) } }
+                PageSection("\(m)، \(months[m]!.count)") { ForEach(months[m]!) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
             }
         }.scrollContentBackground(.hidden)
     }
@@ -464,7 +464,7 @@ struct FilteredWorksView: View {
             .statsButton(title) { .works(model.works.filter(filter)) }
     }
     func list(_ l: [FavCore.WorkGroup]) -> some View {
-        ThemedList { Section("\(l.count) عمل · شاهدت \(l.filter(\.seen).count)") { ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface).workSwipes(g, model) } } }
+        ThemedList { PageSection("\(l.count) عمل، شاهدت \(l.filter(\.seen).count)") { ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.workSwipes(g, model) } } }
             .scrollContentBackground(.hidden)
     }
 }
@@ -499,16 +499,16 @@ struct WorkSheetView: View {
                 if !g.who.isEmpty { performersSection(g) }
                 stateSection(g)
                 ratingSection(g)
-                Section("ملاحظة") {
+                PageSection("ملاحظة") {
                     TextField("ملاحظتك", text: $note, axis: .vertical)
                     Button("حفظ الملاحظة") { apply { $0["n"] = .string(note) } }
                 }
                 if !model.wlists.isEmpty { listsSection(g) }
                 if let ft = model.derived.today.firstTime[g.key], !ft.isEmpty {
-                    Section("جديد عليها") { ForEach(ft.indices, id: \.self) { i in Label("أول مرة لـ\(ft[i].performer) في #\(ft[i].tag)", systemImage: "sparkle").font(Theme.font(13)) } }
+                    PageSection("جديد عليها") { ForEach(ft.indices, id: \.self) { i in Label("أول مرة لـ\(ft[i].performer) في #\(ft[i].tag)", systemImage: "sparkle").font(Theme.font(13)) } }
                 }
                 if let sid = model.derived.today.seriesOf[g.key], let ser = model.derived.today.series.first(where: { $0.id == sid }) {
-                    Section("السلسلة: \(ser.title)") {
+                    PageSection("السلسلة: \(ser.title)") {
                         ForEach(ser.parts, id: \.n) { p in
                             if p.g.key == g.key { HStack { Text("\(p.n)").bold().foregroundStyle(Theme.gold); Text("هذا العمل").foregroundStyle(Theme.muted) } }
                             else { NavigationLink(value: Route.work(p.g.key)) { HStack { Text("\(p.n)").bold().foregroundStyle(Theme.gold); Text(p.g.t).lineLimit(1); Spacer(); if p.g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok) } } } }
@@ -519,14 +519,14 @@ struct WorkSheetView: View {
                 if !page.similar.isEmpty { worksShelf("أعمال قريبة منه", page.similar) }
                 if !page.studio.isEmpty { worksShelf("المزيد من \(g.s)", page.studio) }
                 if !g.s.isEmpty || !g.tg.isEmpty {
-                    Section("استكشف") {
+                    PageSection("استكشف") {
                         if !g.s.isEmpty { NavigationLink(value: Route.studio(g.s)) { Label("صفحة \(g.s)", systemImage: "building.2") } }
                         if !g.tg.isEmpty {
                             FlowLayout(spacing: 6) {
                                 ForEach(g.tg.prefix(24), id: \.self) { t in
                                     NavigationLink(value: Route.tag(t)) {
                                         Text("#\(t)").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5)
-                                            .background(Theme.bg, in: Capsule()).overlay(Capsule().stroke(Theme.line))
+                                            .background(Theme.bg, in: Capsule())
                                     }.buttonStyle(.borderless).foregroundStyle(.primary)
                                 }
                             }.padding(.vertical, 4)
@@ -593,7 +593,7 @@ struct WorkSheetView: View {
 
     /// الممثلات بصورهن: عمرها وقت العمل، وكم عمل لها ما شفته.
     func performersSection(_ g: FavCore.WorkGroup) -> some View {
-        Section("الممثلات") {
+        PageSection("الممثلات") {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(g.who) { p in
@@ -630,12 +630,12 @@ struct WorkSheetView: View {
                 else { PhotoView(ref: g.p, whole: true) }
             }.frame(height: 200).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 14)).listRowInsets(EdgeInsets())
             Text(g.t).font(Theme.font(19, .bold))
-            Text([g.s, workDateLabel(g), g.du > 0 ? "\(g.du) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
+            Text([g.s, workDateLabel(g), g.du > 0 ? "\(g.du) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: "، ")).foregroundStyle(Theme.muted)
             if g.isUpcoming(), let d = daysUntilDate(g.d), d >= 0 {
                 Label(countdownLabel(d), systemImage: "calendar.badge.clock").font(Theme.font(13, .semibold)).foregroundStyle(Theme.copper)
             }
             if let av = WatchAvail.shared.map[g.key] {
-                NavigationLink(value: Route.watchItem(av.item)) { Label("شغّل الحين" + (WatchAvail.shared.label(g.key).map { $0 == "متاح" ? "" : " · \($0)" } ?? ""), systemImage: "play.fill").font(Theme.font(14, .bold)) }.buttonStyle(.borderless).tint(Theme.ok)
+                NavigationLink(value: Route.watchItem(av.item)) { Label("شغّل الحين" + (WatchAvail.shared.label(g.key).map { $0 == "متاح" ? "" : "، \($0)" } ?? ""), systemImage: "play.fill").font(Theme.font(14, .bold)) }.buttonStyle(.borderless).tint(Theme.ok)
             } else {
                 NavigationLink(value: Route.watchWork(g.key)) { Label("شاهد عبر إضافاتك", systemImage: "play.tv").font(Theme.font(14, .semibold)) }.buttonStyle(.borderless)
             }
@@ -657,7 +657,7 @@ struct WorkSheetView: View {
 
     func stateSection(_ g: FavCore.WorkGroup) -> some View {
         // شاهدته / للمشاهدة / مفضّل صارت أزرار فوق (quickSection)
-        Section("حالتي") {
+        PageSection("حالتي") {
             if g.seen, !g.wd.isEmpty { Text("شاهدته \(workDateLabel(g.wd).isEmpty ? g.wd : workDateLabel(g.wd))").font(Theme.font(13)).foregroundStyle(Theme.muted) }
             Toggle("قادم", isOn: bind({ $0.upc }) { on, w in w["upc"] = on ? 1 : nil })
             Toggle("أنصح به", isOn: bind({ $0.rec }) { on, w in w["rec"] = on ? 1 : nil })
@@ -665,7 +665,7 @@ struct WorkSheetView: View {
     }
 
     func ratingSection(_ g: FavCore.WorkGroup) -> some View {
-        Section("تقييمي") {
+        PageSection("تقييمي") {
             HStack { Text("التقييم"); Spacer(); StarPicker(value: g.stars) { v in apply { $0["r"] = workRatingJSON(v) } } }
             if g.r == 0, let pr = page.prediction {
                 Text("المتوقع \(String(format: "%.1f", pr.rating)) ★ — \(pr.reasons.first ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted)
@@ -678,7 +678,7 @@ struct WorkSheetView: View {
     }
 
     func listsSection(_ g: FavCore.WorkGroup) -> some View {
-        Section("قوائم الأعمال") {
+        PageSection("قوائم الأعمال") {
             ForEach(model.wlists.indices, id: \.self) { i in
                 let id = model.wlists[i]["id"]?.string ?? ""
                 Toggle(model.wlists[i]["name"]?.text ?? id, isOn: Binding(get: { g.ls.contains(id) }, set: { on in apply { w in
@@ -714,12 +714,12 @@ struct EveningView: View {
     }
     func list(_ picks: [WorkPick]) -> some View {
         ThemedList {
-            Section("المزاج") { Picker("المزاج", selection: $mood) { ForEach(EveningMood.allCases, id: \.self) { m in Label(m.rawValue, systemImage: m.icon).tag(m) } }.pickerStyle(.inline).labelsHidden() }
-            Section("الوقت") { Picker("", selection: $minutes) { Text("أي مدة").tag(0); Text("20 د").tag(20); Text("40 د").tag(40); Text("ساعة").tag(60) }.pickerStyle(.segmented) }
-            Section("أفضل 3 لليلة") {
+            PageSection("المزاج") { Picker("المزاج", selection: $mood) { ForEach(EveningMood.allCases, id: \.self) { m in Label(m.rawValue, systemImage: m.icon).tag(m) } }.pickerStyle(.inline).labelsHidden() }
+            PageSection("الوقت") { WordTabs(selection: $minutes, items: [(0, "أي مدة"), (20, "20 د"), (40, "40 د"), (60, "ساعة")]) }
+            PageSection("أفضل 3 لليلة") {
                 if picks.isEmpty { Text("لا أعمال مناسبة — جرّب مزاجًا أو مدة أخرى.").foregroundStyle(Theme.muted) }
                 ForEach(picks, id: \.g.key) { x in
-                    NavigationLink(value: Route.work(x.g.key)) { VStack(alignment: .leading) { WorkRow(g: x.g); Text(x.why.joined(separator: " · ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold) } }
+                    NavigationLink(value: Route.work(x.g.key)) { VStack(alignment: .leading) { WorkRow(g: x.g); Text(x.why.joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold) } }
                 }
                 Button { seed &+= 1 } label: { Label("غيّرها", systemImage: "shuffle") }
             }

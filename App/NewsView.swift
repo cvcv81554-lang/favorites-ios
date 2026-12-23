@@ -59,9 +59,9 @@ extension AppModel {
         }
         if added > 0 { try? store.setKV("news_log", .array(trimNewsLog(log).map { .object($0) })) }
         if !items.isEmpty { try? store.setKV("press_at", .double(now)) }
-        try? store.setKV("press_status", .string(failed.joined(separator: " · ")))
+        try? store.setKV("press_status", .string(failed.joined(separator: "، ")))
         if added > 0 { tasteRevision += 1 }
-        return (added, failed.joined(separator: " · "))
+        return (added, failed.joined(separator: "، "))
     }
 
     /// روابط الأخبار المقروءة (kv: news_read، آخر 800).
@@ -125,12 +125,12 @@ struct NewsView: View {
                 if let st = model.store.kv("press_status")?.string, !st.isEmpty { Text("مصادر الأخبار: \(st) — نعيد المحاولة تلقائيًا.").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
             }.listRowBackground(Color.clear)
             if !shown.isEmpty {
-                Section(unread > 0 ? "الأخبار · \(unread) جديد" : "الأخبار") {
+                Section(unread > 0 ? "الأخبار، \(unread) جديد" : "الأخبار") {
                     ForEach(shown.prefix(150)) { s in
                         NavigationLink { NewsStoryView(story: s) } label: { storyRow(s) }
                             .contextMenu { ForEach(s.performerIds.prefix(3), id: \.self) { id in if let p = model.performer(id) { Button { model.dontSuggest(Ignored.performer(id), title: p.name) } label: { Label("لا تقترح لي \(p.name)", systemImage: "eye.slash") } } } }
                     }
-                }.listRowBackground(Theme.surface)
+                }
             } else if ready {
                 Section {
                     if mine {
@@ -145,9 +145,9 @@ struct NewsView: View {
                 }.listRowBackground(Color.clear)
             }
             if mine && !profile.isEmpty {
-                Section("من ملفاتهن الرسمية") {
+                PageSection("من ملفاتهن الرسمية") {
                     ForEach(profile.prefix(60)) { n in NavigationLink(value: Route.performer(n.performerId)) { profileRow(n) }.contextMenu { DontSuggestButton(key: Ignored.performer(n.performerId), title: n.name) } }
-                }.listRowBackground(Theme.surface)
+                }
             }
         }
         .accessibilityIdentifier("news.list")
@@ -233,7 +233,7 @@ struct NewsView: View {
                 Text(s.title).font(Theme.font(13.5, isRead(s) ? .regular : .medium)).lineLimit(3)
                     .multilineTextAlignment(.leading).environment(\.layoutDirection, .leftToRight)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(([s.sources.prefix(2).joined(separator: " · ")] + (s.sources.count > 2 ? ["+\(s.sources.count - 2)"] : []) + [s.date]).filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(([s.sources.prefix(2).joined(separator: "، ")] + (s.sources.count > 2 ? ["+\(s.sources.count - 2)"] : []) + [s.date]).filter { !$0.isEmpty }.joined(separator: "، "))
                     .font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(1)
             }
         }.padding(.vertical, 2)
@@ -304,7 +304,7 @@ struct NewsStoryView: View {
                         }.buttonStyle(.plain)
                     }
                 }
-            }.padding(16)
+            }.padding(Space.page)
         }
         .background(Theme.bg)
         .navigationTitle("الخبر").navigationBarTitleDisplayMode(.inline)

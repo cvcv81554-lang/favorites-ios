@@ -179,9 +179,9 @@ struct LibraryView: View {
                 } else if grid {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols == 3 ? 8 : 12), count: cols), spacing: cols == 3 ? 10 : 14) {
                         ForEach(items) { p in cell(p) { PerformerCard(p: p, rotate: livePhotos && !reduceMotion, compact: cols == 3, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } }
-                    }.padding(.horizontal, 16)
+                    }.padding(.horizontal, Space.page)
                 } else {
-                    LazyVStack(spacing: Space.s) { ForEach(items) { p in cell(p) { PerformerRow(p: p, rotate: livePhotos && !reduceMotion, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } } }.padding(.horizontal, 16)
+                    LazyVStack(spacing: Space.s) { ForEach(items) { p in cell(p) { PerformerRow(p: p, rotate: livePhotos && !reduceMotion, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } } }.padding(.horizontal, Space.page)
                 }
                 if shownRun == nil && !model.performers.isEmpty { ProgressView().padding(40) }
                 else if items.isEmpty && !model.performers.isEmpty {
@@ -315,7 +315,7 @@ struct PerformerRow: View {
     var status: CareerStatus? = nil
     var unseen = 0
     private var line: String {
-        [p.age.map { "\($0) سنة" } ?? "", p.country, "\(p.works.count) عمل", unseen > 0 ? "\(unseen) ما شفتها" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        [p.age.map { "\($0) سنة" } ?? "", p.country, "\(p.works.count) عمل", unseen > 0 ? "\(unseen) ما شفتها" : ""].filter { !$0.isEmpty }.joined(separator: "، ")
     }
     var body: some View {
         HStack(spacing: Space.m) {
@@ -349,7 +349,7 @@ struct AddChooser: View {
     @State private var pasted: String?
     @State private var resolving = false
     var body: some View {
-        ThemedList {
+        FormList {
             Section {
                 PasteButton(payloadType: String.self) { s in Task { await resolve(s.first ?? "") } }
                     .tint(Theme.gold)
@@ -383,13 +383,13 @@ struct ListsManager: View {
     @State private var newName = ""
     var body: some View {
         ThemedList {
-            Section("قائمة جديدة") {
+            PageSection("قائمة جديدة") {
                 HStack { TextField("اسم القائمة", text: $newName); Button("إضافة") {
                     let n = newName.trimmingCharacters(in: .whitespaces); guard !n.isEmpty else { return }
                     model.setLists(model.lists + [["id": .string("L" + UUID().uuidString.prefix(8)), "name": .string(n)]]); newName = ""
                 }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty) }
             }
-            Section("قوائمي") {
+            PageSection("قوائمي") {
                 ForEach(model.lists, id: \.self) { l in
                     let id = l["id"]?.string ?? ""
                     let members = model.performers.filter { $0.lists.contains(id) }
