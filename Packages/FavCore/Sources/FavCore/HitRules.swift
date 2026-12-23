@@ -132,7 +132,7 @@ public enum HitRules {
     static let mixRx = #"(?i)\b(?:compilations?|compil\w*|cumpilation|[chp]mv|best of|top \d+|highlights?|montage|se(?:l)+ection|mega ?mix|trailers?|teasers?|previews?|promo|podcasts?|vlogs?|behind the scenes|bts|q ?& ?a|bloopers|music video|x?vr|vr ?180|180 ?vr|oculus|side by side|joi countdown)\b"#
 
     /// قطع من فيديوهات كثيرة أو إعلان أو نظارات VR: ما تنحسب عمل كامل مهما طالت.
-    public static func mix(_ title: String) -> Bool { rxHas(mixRx, title) }
+    public static func mix(_ title: String) -> Bool { facts(title).mix }
 
     /// عمل كامل: ثلاثة أرباع عمل المكتبة اللي هو، وإلا [fullSec] وفوق. مدة مجهولة = ما ندري.
     public static func full(_ sec: Int, _ workSec: Int) -> Bool {
@@ -150,6 +150,32 @@ public enum HitRules {
 
     // MARK: نفس الفيديو مرتين
 
+    /// اللي ينقرا من العنوان مرة وحدة: القائمة تنرتب وتنجمع من جديد مع كل موقع يرد.
+    final class TitleFacts {
+        let words: [String]
+        let bare: Set<String>
+        let numbers: Set<String>
+        let mix: Bool
+        let pixels: Int
+        init(_ title: String) {
+            let quality = #"(?i)\b(4k|2160p?|1440p?|1080p?|720p?|480p?|360p?|uhd|fhd|hd|60\s*fps)\b"#
+            let year = #"\b(?:19|20)\d{2}\b|\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b"#
+            let b = rxReplace(year, rxReplace(quality, title, " "), " ")
+            words = SiteMatch.words(title)
+            bare = Set(SiteMatch.words(b)).filter { !$0.allSatisfy(\.isNumber) }
+            numbers = Set(rxAll(#"\d+"#, b).map { String($0.groups[0].drop { $0 == "0" }) })
+            mix = rxHas(mixRx, title)
+            pixels = SiteChoice.readPixels(title)
+        }
+    }
+    private static let titles: NSCache<NSString, TitleFacts> = { let c = NSCache<NSString, TitleFacts>(); c.countLimit = 8000; return c }()
+    static func facts(_ title: String) -> TitleFacts {
+        if let f = titles.object(forKey: title as NSString) { return f }
+        let f = TitleFacts(title)
+        titles.setObject(f, forKey: title as NSString)
+        return f
+    }
+
     struct Key {
         let h: SiteHit
         let picture: Bool
@@ -157,11 +183,9 @@ public enum HitRules {
         let numbers: Set<String>
         init(_ h: SiteHit, noise: Set<String>, picture: Bool) {
             self.h = h; self.picture = picture
-            let quality = #"(?i)\b(4k|2160p?|1440p?|1080p?|720p?|480p?|360p?|uhd|fhd|hd|60\s*fps)\b"#
-            let year = #"\b(?:19|20)\d{2}\b|\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b"#
-            let bare = rxReplace(year, rxReplace(quality, h.title, " "), " ")
-            words = Set(SiteMatch.words(bare)).filter { !noise.contains($0) && !$0.allSatisfy(\.isNumber) }
-            numbers = Set(rxAll(#"\d+"#, bare).map { String($0.groups[0].drop { $0 == "0" }) })
+            let f = HitRules.facts(h.title)
+            words = f.bare.subtracting(noise)
+            numbers = f.numbers
         }
     }
 
@@ -188,7 +212,7 @@ public enum HitRules {
     static func noise(_ hits: [SiteHit]) -> Set<String> {
         if hits.count < 6 { return [] }
         var n: [String: Int] = [:]
-        for h in hits { for w in Set(SiteMatch.words(h.title)) { n[w, default: 0] += 1 } }
+        for h in hits { for w in Set(facts(h.title).words) { n[w, default: 0] += 1 } }
         return Set(n.filter { $0.value >= 4 && $0.value * 14 >= hits.count }.keys)
     }
 

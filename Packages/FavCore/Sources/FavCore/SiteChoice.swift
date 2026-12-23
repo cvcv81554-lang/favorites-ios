@@ -16,10 +16,23 @@ public struct SiteStats: Codable, Equatable, Sendable {
 /// نفس الفيديو من عدة مواقع = بطاقة وحدة بأحسن نسخة، وترتيب المواقع والنتايج.
 /// نفس التلفزيون: tv/.../sites/SourceChoice.kt وترتيب SiteFeed في ui/sites/SiteRows.kt.
 public enum SiteChoice {
+    /// ترتيب ثابت بمفتاحين، الأعلى أول، والتعادل بمكانه.
+    private struct Ranked {
+        let i: Int
+        let first: Int
+        let then: Double
+        var hit: SiteHit?
+        static func before(_ a: Ranked, _ b: Ranked) -> Bool {
+            if a.first != b.first { return a.first > b.first }
+            if a.then != b.then { return a.then > b.then }
+            return a.i < b.i
+        }
+    }
+
     public static func longForm(_ h: SiteHit) -> Bool {
         h.durSec >= 600 && !rxHas(#"(?i)\b(trailer|preview|sample|teaser|promo|excerpt|highlights?)\b"#, h.title)
     }
-    public static func pixels(_ title: String) -> Int {
+    static func readPixels(_ title: String) -> Int {
         switch (rx1(#"(?i)\b(4k|2160p|1080p|720p|480p|360p|uhd|hd)\b"#, title) ?? "").lowercased() {
         case "4k", "uhd", "2160p": return 2160
         case "1080p": return 1080
@@ -30,7 +43,7 @@ public enum SiteChoice {
         }
     }
     /// أحسن دقة معروفة للنتيجة.
-    public static func quality(_ h: SiteHit) -> Int { max(h.q, pixels(h.title)) }
+    public static func quality(_ h: SiteHit) -> Int { max(h.q, HitRules.facts(h.title).pixels) }
 
     static func merit(_ h: SiteHit, _ s: SiteStats, _ preference: Int?) -> Double {
         let q = quality(h), resolution = min(1080, q > 0 ? q : s.height)
@@ -45,8 +58,12 @@ public enum SiteChoice {
             if list.count == 1 { return list[0] }
             // نسخة أقصر بكثير من الباقي تبقى احتياط
             let longest = list.map(\.durSec).max() ?? 0
-            let sorted = list.enumerated().map { (i: $0, h: $1, long: $1.durSec >= longest * 9 / 10, m: merit($1, stats[$1.siteId] ?? SiteStats(), rank[$1.siteId])) }
-                .sorted { a, b in a.long != b.long ? a.long : a.m != b.m ? a.m > b.m : a.i < b.i }.map(\.h)
+            var rows: [Ranked] = []
+            for (i, h) in list.enumerated() {
+                rows.append(Ranked(i: i, first: h.durSec >= longest * 9 / 10 ? 1 : 0, then: merit(h, stats[h.siteId] ?? SiteStats(), rank[h.siteId]), hit: h))
+            }
+            rows.sort(by: Ranked.before)
+            let sorted: [SiteHit] = rows.compactMap(\.hit)
             var first = sorted[0]
             // نسخة مؤكدة تثبت الباقي
             first.others = Array(sorted.dropFirst().prefix(9))
@@ -69,8 +86,12 @@ public enum SiteChoice {
     /// ترتيبه هو أول، بعده اللي اشتغلت أحسن هنا.
     public static func ordered(_ sites: [SiteDef], order: [String], stats: [String: SiteStats]) -> [SiteDef] {
         let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        return sites.enumerated().map { (i: $0, d: $1, r: rank[$1.id] ?? Int.max, s: standing(stats[$1.id] ?? SiteStats())) }
-            .sorted { a, b in a.r != b.r ? a.r < b.r : a.s != b.s ? a.s > b.s : a.i < b.i }.map(\.d)
+        var rows: [Ranked] = []
+        for (i, d) in sites.enumerated() {
+            rows.append(Ranked(i: i, first: -(rank[d.id] ?? 1_000_000), then: standing(stats[d.id] ?? SiteStats())))
+        }
+        rows.sort(by: Ranked.before)
+        return rows.map { sites[$0.i] }
     }
 
     // MARK: ترتيب نتايج ممثلة
@@ -78,7 +99,9 @@ public enum SiteChoice {
     /// المؤكدة والكاملة أول، بعدها الجودة: 1080 وفوق، 720 أو مجهولة، أقل.
     public static func grade(_ h: SiteHit, stats: [String: SiteStats] = [:]) -> Int {
         let q = quality(h)
-        let picture = q >= 1080 ? 9 : q >= 720 ? 6 : q > 0 ? 0 : (1...719).contains(stats[h.siteId]?.height ?? 0) ? 3 : 5
+        let picture: Int
+        if q >= 1080 { picture = 9 } else if q >= 720 { picture = 6 } else if q > 0 { picture = 0 }
+        else { picture = (1...719).contains(stats[h.siteId]?.height ?? 0) ? 3 : 5 }
         let length = h.durSec >= HitRules.fullSec && !HitRules.mix(h.title) ? 40 : h.durSec >= 300 ? 20 : 0
         return (h.sure ? 100 : 0) + length + picture
     }

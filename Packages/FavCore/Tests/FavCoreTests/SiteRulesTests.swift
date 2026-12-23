@@ -457,6 +457,12 @@ final class SiteParserUpdateTests: XCTestCase {
         XCTAssertEqual(d.searchForms(page: 1, working: d.alt[0]).first, d.alt[0])
         XCTAssertTrue(d.searchForms(page: 2, working: nil).isEmpty)
     }
+    func testBestVariantOfAMasterPlaylist() {
+        let m = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=854x480\n480/i.m3u8\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=5000000,RESOLUTION=1920x1080\n1080/i.m3u8?t=1\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160\n4k.m3u8\n"
+        XCTAssertEqual(SiteExtract.bestVariant(m, base: "https://c.com/v/master.m3u8?x=1"), SiteMediaCand("https://c.com/v/1080/i.m3u8?t=1", 1080, true))
+        XCTAssertNil(SiteExtract.bestVariant("#EXTM3U\n#EXTINF:4,\na.ts", base: "https://c.com/a.m3u8"))
+        XCTAssertNil(SiteExtract.bestVariant("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,AUDIO=\"a\"\nx.m3u8", base: "https://c.com/a.m3u8"))
+    }
     func testWatchPagesAndAgeWall() {
         XCTAssertEqual(SiteExtract.watchURL("https://www.redtube.com/embed/77"), "https://www.redtube.com/77")
         XCTAssertEqual(SiteExtract.watchURL("https://www.youporn.com/embed/16012345/some-title"), "https://www.youporn.com/watch/16012345/")

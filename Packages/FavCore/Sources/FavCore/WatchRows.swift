@@ -77,7 +77,11 @@ public enum WatchRows {
     static func evening(_ ranked: [WorkGroup], today: Int) -> [WorkGroup] {
         if ranked.count < minItems { return [] }
         var r = JavaRandom(Int64(today) * 7919)
-        let order = ranked.enumerated().map { (at: $0 + r.next(25), i: $0, w: $1) }.sorted { ($0.at, $0.i) < ($1.at, $1.i) }.map(\.w)
+        // خلط خفيف: القريب لذوقه يبقى قدّام
+        var slots: [(at: Int, i: Int)] = []
+        for i in ranked.indices { slots.append((i + r.next(25), i)) }
+        slots.sort { $0.at != $1.at ? $0.at < $1.at : $0.i < $1.i }
+        let order = slots.map { ranked[$0.i] }
         var out: [WorkGroup] = [], who = Set<String>(), min = 0
         for w in order where out.count < eveningCount {
             let m = workSeconds(w.du) / 60
@@ -150,7 +154,10 @@ public enum WatchRows {
             return parts.prefix(3).joined(separator: " · ")
         }
 
-        let ranked = pool.map { (w: $0, s: score($0)) }.filter { $0.s >= 2 }.sorted { ($0.s, $0.w.date) > ($1.s, $1.w.date) }.map(\.w)
+        var scored: [(w: WorkGroup, s: Double)] = []
+        for w in pool { let s = score(w); if s >= 2 { scored.append((w, s)) } }
+        scored.sort { $0.s != $1.s ? $0.s > $1.s : $0.w.date > $1.w.date }
+        let ranked = scored.map(\.w)
         let tonight = evening(Array(ranked.prefix(60)), today: today)
 
         // «ارجع لها»: عجبته وشافها، وصار له فترة

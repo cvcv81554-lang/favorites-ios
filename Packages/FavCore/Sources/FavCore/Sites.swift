@@ -810,6 +810,21 @@ public enum SiteExtract {
         return cands.filter { ($0.url.hasPrefix("http") || $0.url.hasPrefix("/")) && !bad($0.url) }.max { rank($0) < rank($1) }
     }
 
+    /// قائمة HLS الرئيسية → أوضح نسخة ≤ 1080p برابطها. nil: مو قائمة رئيسية، أو صوتها منفصل (وقتها تنشغل الرئيسية نفسها).
+    public static func bestVariant(_ master: String, base: String) -> SiteMediaCand? {
+        guard master.contains("#EXT-X-STREAM-INF"), let root = URL(string: base) else { return nil }
+        let lines = master.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        var best: (url: String, h: Int, rate: Int)?
+        for (i, l) in lines.enumerated() where l.hasPrefix("#EXT-X-STREAM-INF") {
+            guard i + 1 < lines.count, !lines[i + 1].hasPrefix("#"), !l.contains("AUDIO="),
+                  let h = rx1(#"RESOLUTION=\d+x(\d+)"#, l).flatMap({ Int($0) }), h <= maxHeight,
+                  rx1(#"CODECS="([^"]*)""#, l)?.contains("av01") != true, let u = URL(string: lines[i + 1], relativeTo: root)?.absoluteString else { continue }
+            let rate = rx1(#"(?:^|[:,])BANDWIDTH=(\d+)"#, l).flatMap { Int($0) } ?? 0
+            if best == nil || (h, rate) > (best!.h, best!.rate) { best = (u, h, rate) }
+        }
+        return best.map { SiteMediaCand($0.url, $0.h, true) }
+    }
+
     static func bad(_ u: String) -> Bool {
         let l = u.lowercased()
         return ["preview", "thumb", "/tn/", "sprite", "teaser", "trailer", "/ads/", "advert", "vast", "doubleclick", "_small.mp4"].contains { l.contains($0) }
