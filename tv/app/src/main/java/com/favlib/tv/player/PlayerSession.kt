@@ -218,14 +218,14 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         private set
     var speed by mutableStateOf(1f)
         private set
-    /** 0 = off, 1 = at [sleepAtMs], 2 = at the end of this video. */
-    var sleepMode by mutableIntStateOf(0)
-        private set
+    /** 0 = off, 1 = at a time ([SleepTimer]), 2 = at the end of this video. */
+    val sleepMode: Int get() = SleepTimer.mode
     /** Minutes left on the sleep timer (mode 1), for the panel / overlay. */
-    var sleepLeftMin by mutableIntStateOf(0)
-        private set
-    /** The sleep timer stopped playback (the screen may turn off). */
+    val sleepLeftMin: Int get() = SleepTimer.leftMin
+    /** The sleep timer or «لسا تتفرج؟» stopped playback (the screen may turn off), and which. */
     var slept by mutableStateOf(false)
+        private set
+    var sleptWhy by mutableStateOf("")
         private set
 
     private var retries = 0
@@ -264,7 +264,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     private var resumeGate: CompletableDeferred<Boolean>? = null
     private var upNextDismissed = false
     private var nextAsked = false
-    private var sleepAtMs = 0L
+    private val pause = PauseClock()
     /** Real playback of the current link, for link memory (≥ 2 min = it works). */
     private var linkPlayedMs = 0L
     private var linkRecorded = false
@@ -279,6 +279,8 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
 
     fun start() {
         player.addListener(this)
+        SleepTimer.opened()
+        StillWatching.touched()
         val w = item
         if (w != null && (w.metas.isNotEmpty() || w.key.startsWith("local:"))) {
             WatchCache.put(w)
@@ -313,8 +315,10 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     fun onBackground() {
         if (released) return
         bg = true
+        StillWatching.cancel()
         save()
         player.pause()
+        pause.paused(now())
         publishNow()
     }
 
@@ -333,6 +337,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         if (released) return
         save()
         released = true
+        StillWatching.cancel()
         RemoteBus.nowPlaying.value = null
         resumeGate?.cancel()
         ticker?.cancel()
@@ -354,8 +359,10 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         // opened without a choice (continue row, launcher, phone): ask when there is a real position to come back to
         val ask = startAt < 0 && resumable && hist != null && hist.pos > 60
         startMs = when {
+            // «كمّل من …» hands over the saved place itself
+            startAt > 0 && hist != null && kotlin.math.abs(startAt - hist.pos) < 1.0 -> (resumeAt(startAt) * 1000).toLong()
             startAt >= 0 -> (startAt * 1000).toLong()
-            resumable && hist != null -> (hist.pos * 1000).toLong()
+            resumable && hist != null -> (resumeAt(hist.pos) * 1000).toLong()
             else -> 0L
         }
         cands.clear()
@@ -722,12 +729,20 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     fun remotePlayback(key: String?, play: Boolean) {
         if (bg || released || slept || finished || RemoteBus.locked.value || key == null || item?.key != key) return
         applyPlaybackCommand(play)
+        StillWatching.touched()
         RemoteBus.touch()
     }
 
     fun applyPlaybackCommand(play: Boolean) {
         if (phase != Phase.Playing) return
-        if (play) player.play() else player.pause()
+        if (play) {
+            val back = pause.playing(now())
+            if (back > 0) seekBy(-back)
+            player.play()
+        } else {
+            player.pause()
+            pause.paused(now())
+        }
         publishNow()
     }
 
@@ -751,23 +766,22 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     }
 
     /** [minutes] > 0: stop after that long; -1: at the end of this video; 0: off. */
-    fun setSleep(minutes: Int) {
-        when {
-            minutes > 0 -> { sleepMode = 1; sleepAtMs = now() + minutes * 60_000L; sleepLeftMin = minutes; toast = "مؤقت النوم: بعد $minutes دقيقة" }
-            minutes < 0 -> { sleepMode = 2; sleepAtMs = 0L; sleepLeftMin = 0; toast = "مؤقت النوم: مع نهاية الفيديو" }
-            else -> { sleepMode = 0; sleepAtMs = 0L; sleepLeftMin = 0; toast = "انلغى مؤقت النوم" }
-        }
-    }
+    fun setSleep(minutes: Int) { toast = SleepTimer.set(minutes) }
 
-    private fun sleepNow() {
-        sleepMode = 0
-        sleepAtMs = 0L
-        sleepLeftMin = 0
+    private fun sleepNow(why: String = "مؤقت النوم") {
+        SleepTimer.set(0)
         upNext = false
         save()
         player.pause()
+        pause.paused(now())
+        sleptWhy = why
         slept = true
         publishNow()
+    }
+
+    private fun askStill() {
+        applyPlaybackCommand(false)
+        StillWatching.ask(onYes = { applyPlaybackCommand(true) }, onNo = { sleepNow("ما رد أحد") })
     }
 
     /** Any key after the sleep timer stopped playback. */
@@ -825,25 +839,6 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         val br = v?.bitrate ?: 0
         if (br > 0) out.add(Pair("معدل البت", String.format(Locale.US, "%.1f Mbps", br / 1_000_000.0)))
         return out
-    }
-
-    private fun codecName(mime: String?, codecs: String?): String {
-        val m = (mime ?: "").lowercase()
-        val n = when {
-            m.contains("hevc") || m.contains("h265") -> "HEVC (H.265)"
-            m.contains("avc") || m.contains("h264") -> "H.264"
-            m.contains("av01") || m.endsWith("/av1") -> "AV1"
-            m.contains("vp9") -> "VP9"
-            m.contains("eac3") -> "E-AC-3"
-            m.contains("ac3") -> "AC-3"
-            m.contains("mp4a") || m.contains("aac") -> "AAC"
-            m.contains("opus") -> "Opus"
-            m.contains("dts") -> "DTS"
-            m.contains("truehd") -> "TrueHD"
-            m.contains("flac") -> "FLAC"
-            else -> mime?.substringAfter('/')?.uppercase(Locale.US) ?: ""
-        }
-        return if (n.isEmpty() && !codecs.isNullOrBlank()) codecs else n
     }
 
     /** RemoteBus «now playing» for the phone (every ~5 s and on pause/stop). */
@@ -912,6 +907,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
 
     fun playNext(n: WatchItem) {
         if (released) return
+        StillWatching.next()
         countdown = 0
         item = n
         WatchCache.put(n)
@@ -1020,11 +1016,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
 
     private fun tick() {
         if (released || bg) return
-        if (sleepMode == 1) {
-            val left = sleepAtMs - now()
-            sleepLeftMin = ((left + 59_999) / 60_000).toInt().coerceAtLeast(0)
-            if (left <= 0) sleepNow()
-        }
+        if (SleepTimer.tick()) sleepNow()
         when (phase) {
             Phase.Playing -> tickPlaying()
             Phase.RdWaiting -> { pollTick += 1; if (pollTick % 5 == 0) pollRD() }
@@ -1067,6 +1059,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
                 LinkMemory.ok(cands.getOrNull(index)?.sig)
             }
         }
+        if (playedOK && player.isPlaying && StillWatching.due()) { askStill(); return }
         checkFinish(force = false)
         tickUpNext(pos)
     }

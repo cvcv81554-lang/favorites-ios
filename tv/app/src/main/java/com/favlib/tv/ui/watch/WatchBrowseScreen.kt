@@ -1026,7 +1026,7 @@ internal fun BrowseCard(
     MediaCard(
         httpsRef(e.poster), e.title, meta,
         onClick = { e.siteHit?.let { com.favlib.tv.sites.SitePlay.note(listOf(it)) }; onClick() },
-        modifier = modifier.onFocusChanged { on = it.isFocused }.onPreviewKeyEvent { ev ->
+        modifier = modifier.onFocusChanged { on = it.isFocused; com.favlib.tv.sites.Ahead.focus(e.page, on) }.onPreviewKeyEvent { ev ->
             if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) { onMenu(); true } else false
         },
         width = width, extra = if (showWhy) e.why.substringBefore(" · ") else null, decode = 220.dp, onLongClick = onMenu, seen = e.seen, progress = e.progress.toFloat(),

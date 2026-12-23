@@ -315,4 +315,4 @@ Reply `{"ok":true,"reason":""}` or `{"ok":false,"reason":"locked"|"background"|"
 - Keys go into the window of the app with the focus, dialogs included; `home` opens the app's first page. More than 8 waiting keys are dropped.
 - `text`: replaces what is on the app's on-screen keyboard while one is shown, else is typed at the cursor of the focused text field; no field = `bad`.
 - `seek`: `bad` when no video is open.
-- `nowPlaying` gains `"blackout": bool` and `"canSeek": bool`. Site videos are not in `nowPlaying` (yet), though `seek` works on them.
+- `nowPlaying` gains `"blackout": bool` and `"canSeek": bool`. A site video is in it too, with `"page"` = its page and `item.key` = `site:<page>` (`page` is "" for everything else); `/v1/play` pauseCurrent / resumeCurrent and `seek` work on it. It is never written to the watch history.

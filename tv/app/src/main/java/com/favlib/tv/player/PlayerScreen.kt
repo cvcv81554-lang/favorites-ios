@@ -2,7 +2,6 @@ package com.favlib.tv.player
 
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
-import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,13 +61,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -85,7 +81,7 @@ import kotlinx.coroutines.delay
 
 // The TV player: Media3 ExoPlayer under a remote-first overlay.
 // OK = pause/play + info · Left/Right = −10/+10 s on a scrub bar (hold = 30 s, then 60 s steps) ·
-// Up = panel (audio, subtitles, speed, sleep timer, links, info) · Down = info, again = black screen (holding OK too) · Back = hide, then exit (saved).
+// Up = panel (audio, subtitles, speed, sound, picture, sleep timer, links, info) · Down = info, again = black screen (holding OK too) · Back = hide, then exit (saved).
 
 private fun nowMs() = SystemClock.uptimeMillis()
 
@@ -113,6 +109,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         session.start()
         onDispose { session.close() }
     }
+    val watch = rememberPlayWatch(session.player)
 
     // The screen stays on through the video view's own keepScreenOn (see the PlayerView below), so it never
     // fights the clips screen over a shared window flag; off once the sleep timer stopped playback.
@@ -189,7 +186,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         }
     }
 
-    BackHandler {
+    fun back() {
         when {
             // the sleep card says «رجوع للخروج»: Back leaves right away (any other key wakes)
             session.slept -> exit()
@@ -201,12 +198,18 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             else -> exit()
         }
     }
+    BackHandler { back() }
 
     fun handleDown(ev: KeyEvent): Boolean {
         val code = ev.nativeKeyEvent.keyCode
         lastInput = nowMs()
+        // taken here: Compose spends a Back pressed inside a panel or card on moving the focus out of it
+        if (code == AndroidKeyEvent.KEYCODE_BACK) {
+            if (ev.nativeKeyEvent.repeatCount == 0) back()
+            swallowUp = code
+            return true
+        }
         if (session.slept) {
-            if (code == AndroidKeyEvent.KEYCODE_BACK) return false
             session.wake()
             controls = true
             swallowUp = code
@@ -297,25 +300,8 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             .focusRequester(rootFocus)
             .focusable(),
     ) {
-        AndroidView(
-            factory = { c ->
-                PlayerView(c).apply {
-                    useController = false
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
-                    setKeepContentOnPlayerReset(true)
-                    isFocusable = false
-                    isFocusableInTouchMode = false
-                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    keepScreenOn = !slept
-                    player = session.player
-                }
-            },
-            update = { v -> v.keepScreenOn = !slept },
-            onRelease = { v -> v.player = null },
-            modifier = Modifier.fillMaxSize(),
-        )
+        VideoSurface(session.player, keepOn = !slept, hdr = watch.hdr)
+        InfoLine(watch, Modifier.align(Alignment.TopEnd).padding(top = 96.dp))
 
         // spinner ONLY while ExoPlayer is really buffering
         if (phase == Phase.Playing && session.buffering && scrubTarget < 0) {
@@ -326,7 +312,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             Phase.Preparing -> if (session.askResume > 0.0) ResumeCard(session, onBack = { exit() }) else PreparingCard(session)
             Phase.Playing -> {
                 if ((controls || scrubTarget >= 0) && !panel && !upNext) Controls(session, scrubTarget)
-                if (panel) PlayerPanel(session, onClose = { panel = false })
+                if (panel) PlayerPanel(session, watch, onClose = { panel = false })
                 if (upNext) UpNextCard(session)
             }
             Phase.RdWaiting -> RdCard(session, onBack = { exit() })
@@ -335,7 +321,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             Phase.Missing -> MissingCard(onBack = { exit() })
         }
 
-        if (session.slept) SleptCard()
+        if (session.slept) SleptCard(session.sleptWhy)
 
         if (session.toast.isNotEmpty()) {
             Text(
@@ -541,11 +527,11 @@ private fun BoxScope.ResumeCard(s: PlayerSession, onBack: () -> Unit) {
 }
 
 @Composable
-private fun BoxScope.SleptCard() {
+internal fun BoxScope.SleptCard(why: String) {
     Box(Modifier.fillMaxSize().background(Color(0xCC000000)))
     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(Icons.Filled.Bedtime, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(56.dp))
-        Text("وقّفته لك — مؤقت النوم", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
+        Text("وقّفته لك — $why", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
         Text("اضغط أي زر وتكمل، أو رجوع للخروج.", style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
     }
 }

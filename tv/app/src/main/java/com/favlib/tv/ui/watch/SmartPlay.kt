@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.NotInterested
@@ -243,6 +244,7 @@ fun SmartPlayDialogs(sp: SmartPlay, /** The cards are suggestions: the menu can 
         )
     }
     sp.menu?.let { e -> EntryMenu(e, sp, inQueue(e), suggested) }
+    com.favlib.tv.ui.sites.WhatIsDialog()
 }
 
 @Composable
@@ -286,6 +288,7 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested:
                     icon = if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, dense = true)
             }
             e.siteHit?.let { h ->
+                FavButton("وش هذا الفيديو؟", { close(); com.favlib.tv.ui.sites.WhatIsThis.open(h.page, h.title, e.performerIds) }, w, icon = Icons.Filled.ImageSearch, dense = true)
                 FavButton("أخفه", { close(); com.favlib.tv.sites.SiteMarks.hide(h) }, w, icon = Icons.Filled.VisibilityOff, dense = true)
                 e.performerIds.firstOrNull()?.let { pid ->
                     val who = remember(pid) { runCatching { Graph.library.performer(pid)?.name }.getOrNull().orEmpty() }

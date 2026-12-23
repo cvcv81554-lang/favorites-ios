@@ -281,4 +281,6 @@ data class NowPlaying(
     val blackout: Boolean = false,
     /** v3: `/v1/remote` seek works on it. */
     val canSeek: Boolean = true,
+    /** v3: a site video: its page (`item.key` is then `site:<page>`), "" for everything else. */
+    val page: String = "",
 )

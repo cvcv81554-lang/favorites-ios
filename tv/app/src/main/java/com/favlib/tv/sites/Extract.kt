@@ -36,6 +36,18 @@ data class SiteMedia(
         quality > 0 -> "${quality}p"
         else -> ""
     }
+
+    /** The client its requests go through: the site's cookie jar, and the WebView's cookies when a page there gave the link. */
+    internal fun client(): okhttp3.OkHttpClient {
+        val b = Sites.http.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS).readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        if (web) b.addNetworkInterceptor { chain ->
+            val req = chain.request()
+            val wc = runCatching { android.webkit.CookieManager.getInstance().getCookie(req.url.toString()) }.getOrNull()
+            if (wc.isNullOrBlank()) chain.proceed(req)
+            else chain.proceed(req.newBuilder().header("Cookie", Capture.mergeCookies(req.header("Cookie"), wc)).build())
+        }
+        return b.build()
+    }
 }
 
 /** One link found in a page before choosing. */
@@ -124,7 +136,7 @@ object Extract {
      * Like [resolve], with the reason. Parsing runs off the main thread (pages are up to a few MB).
      * Reads the video's own page ([watchPage]) and, when that gives no link, the embed it came from.
      */
-    suspend fun quick(page: String, limitMs: Long = 15_000): Quick {
+    suspend fun quick(page: String, limitMs: Long = 15_000, /** The smallest usable picture instead of the best. */ small: Boolean = false): Quick {
         val t0 = System.currentTimeMillis()
         fun ms() = System.currentTimeMillis() - t0
         val host = Uri.parse(page).host ?: return Quick(null, null, 0)
@@ -164,14 +176,14 @@ object Extract {
                         step.append(' ').append(t)
                         if (title.isNotEmpty()) step.append(" title=").append(title.take(30))
                         trace += step.toString()
-                        val best = pick(cands)
+                        val best = if (small) pickSmall(cands) else pick(cands)
                         if (best == null) {
                             if (pf != null && pageFail == null) pageFail = pf
                             continue
                         }
                         val url = absolute(best.url, at)
                         val ref = if (def.media == SiteMediaKind.IFRAME) lastIframe ?: at else at
-                        return@withContext Quick(SiteMedia(url, headersFor(url, ref), best.quality, best.hls, story = withTimeoutOrNull(3_000) { Story.read(res.body, at) }.orEmpty()), null, ms(), cands.size,
+                        return@withContext Quick(SiteMedia(url, headersFor(url, ref), best.quality, best.hls, story = if (small) emptyList() else withTimeoutOrNull(3_000) { Story.read(res.body, at) }.orEmpty()), null, ms(), cands.size,
                             trace.joinToString(" | "))
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         val f = Capture.netFail(e)
@@ -249,6 +261,10 @@ object Extract {
         }
         return ok.maxByOrNull { rank(it) }
     }
+
+    /** The smallest picture still fit for [Recognize] (240 lines or more), an mp4 before HLS. */
+    internal fun pickSmall(cands: List<MediaCand>): MediaCand? =
+        cands.filter { it.quality in 240..720 && !it.hls && pick(listOf(it)) != null }.minByOrNull { it.quality } ?: pick(cands)
 
     /** Previews, thumbnails and ads are never the video. */
     private fun bad(u: String): Boolean {

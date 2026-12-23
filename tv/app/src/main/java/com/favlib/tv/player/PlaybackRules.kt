@@ -28,6 +28,22 @@ fun streamMime(url: String, contentType: String? = null): String? {
 /** A link that expired (RD / host links have a life): a fresh unrestrict of the same file fixes it. */
 fun isExpiredHttp(code: Int): Boolean = code == 403 || code == 404 || code == 410
 
+/** Coming back to a stopped video starts a little earlier: the last seconds are the ones he forgot. */
+const val REWIND_SEC = 8.0
+fun resumeAt(sec: Double): Double = (sec - REWIND_SEC).coerceAtLeast(0.0)
+
+/** Remembers when the video was paused: after five minutes it goes on a little earlier, the same as a resume. */
+class PauseClock(private val longMs: Long = 5 * 60_000L) {
+    private var at = -1L
+    fun paused(now: Long) { if (at < 0) at = now }
+    /** He plays again: how far back to go (ms). */
+    fun playing(now: Long): Long {
+        val since = at
+        at = -1L
+        return if (since >= 0 && now - since >= longMs) (REWIND_SEC * 1000).toLong() else 0L
+    }
+}
+
 /** What a two-byte range probe says about a link. */
 sealed class ProbeVerdict {
     data class Ok(val url: String, val mime: String?) : ProbeVerdict()

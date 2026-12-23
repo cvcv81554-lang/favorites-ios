@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +26,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,24 +45,16 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import kotlinx.coroutines.delay
 
-// Up on the remote: audio, subtitles (incl. off), speed, sleep timer, links («الرابط التالي») and info.
-
-private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
-
-/**
- * Minutes of the last timed sleep choice. The session only keeps the end time, so the panel remembers which
- * chip set it; it is marked while that timer runs (sleepMode 1).
- */
-private object SleepChoice { var minutes by mutableIntStateOf(0) }
+// Up on the remote: audio, subtitles (incl. off), speed, sound and picture, sleep timer, links («الرابط التالي») and info.
+// The sections both players have are in PanelParts.kt.
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun PanelRow(
+internal fun PanelRow(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -103,7 +92,7 @@ private fun PanelRow(
 }
 
 @Composable
-private fun PanelHeader(t: String) {
+internal fun PanelHeader(t: String) {
     Text(t, style = MaterialTheme.typography.titleLarge, color = Fav.gold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 8.dp))
 }
 
@@ -138,7 +127,7 @@ private fun InfoBlock(lines: List<Pair<String, String>>) {
 }
 
 @Composable
-internal fun BoxScope.PlayerPanel(s: PlayerSession, onClose: () -> Unit) {
+internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
     val state = rememberLazyListState()
     // read once when the panel opens (formats are known by then)
@@ -179,39 +168,9 @@ internal fun BoxScope.PlayerPanel(s: PlayerSession, onClose: () -> Unit) {
                 PanelRow(t.label, t.selected && !s.subsOff, onClick = { s.selectTrack(t, C.TRACK_TYPE_TEXT) })
             }
         }
-        item(key = "h-speed") { PanelHeader("السرعة") }
-        item(key = "speed") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
-                items(SPEEDS, key = { it.toString() }) { v ->
-                    FavChip(speedLabel(v), selected = s.speed == v, onClick = { s.changeSpeed(v) })
-                }
-            }
-        }
-        item(key = "h-sleep") { PanelHeader("مؤقت النوم") }
-        item(key = "sleep") {
-            val opts = listOf(
-                Pair(0, "إيقاف"),
-                Pair(15, "15 د"),
-                Pair(30, "30 د"),
-                Pair(60, "60 د"),
-                Pair(-1, "نهاية الفيديو"),
-            )
-            Column {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
-                    items(opts, key = { it.first }) { (min, label) ->
-                        val sel = when {
-                            min == 0 -> s.sleepMode == 0
-                            min < 0 -> s.sleepMode == 2
-                            else -> s.sleepMode == 1 && SleepChoice.minutes == min
-                        }
-                        FavChip(label, selected = sel, onClick = { if (min > 0) SleepChoice.minutes = min; s.setSleep(min) })
-                    }
-                }
-                if (s.sleepMode == 1) {
-                    Text("يوقف بعد ${s.sleepLeftMin} دقيقة", style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-        }
+        speedSection(s.speed) { s.changeSpeed(it) }
+        comfortSections(w)
+        sleepSection { s.setSleep(it) }
         item(key = "h-links") { PanelHeader("الروابط (${s.cands.size})") }
         item(key = "next-link") {
             PanelRow("الرابط التالي", false, onClick = { s.nextLink(); onClose() }, icon = Icons.Filled.SkipNext, sub = "لو الصورة أو الصوت فيهم مشكلة")
