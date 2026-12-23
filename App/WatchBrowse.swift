@@ -21,60 +21,175 @@ struct BrowseInputs: Sendable {
     var favs: [String] = []
     var forYou: [String] = []
     var sites: [String: [SiteHit]] = [:]
+    /// للمواقع: المكتبة كلها (العمر والأسماء)، علاماته، إحصائيات المواقع، والمفعّلة منها.
+    var performers: [Performer] = []
+    var marks = SiteMarks()
+    var marksRev = 0
+    var stats: [String: SiteStats] = [:]
+    var sitesOn: Set<String> = []
+}
+
+/// اللي ينبني مرة لكل تغيير في المكتبة أو العلامات: مطابقة الأسماء وذوقه.
+final class SiteContext: @unchecked Sendable {
+    let all: PerformerMatcher
+    /// الأسماء الأساسية بس: الاسم الثاني يمكن يكون لغيرها.
+    let primary: PerformerMatcher
+    let taste: SiteTaste
+    private init(_ i: BrowseInputs) {
+        all = PerformerMatcher(i.performers, strictAliases: true)
+        primary = PerformerMatcher(i.performers.map { Performer(["id": .string($0.id), "name": .string($0.name)]) }, strictAliases: true)
+        taste = SiteTaste(performers: i.performers, works: i.works, marks: i.marks)
+    }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var last: (key: Int, ctx: SiteContext)?
+    static func of(_ i: BrowseInputs) -> SiteContext {
+        var h = Hasher()
+        for p in i.performers { h.combine(p.id); h.combine(p.name); h.combine(p.aliases); h.combine(p.rating); h.combine(p.fav) }
+        h.combine(i.works.count); h.combine(i.marksRev)
+        let k = h.finalize()
+        if let l = lock.withLock({ last }), l.key == k { return l.ctx }
+        let c = SiteContext(i)
+        lock.withLock { last = (k, c) }
+        return c
+    }
+}
+
+/// رف فوق الشبكة.
+struct BrowseShelf: Identifiable, Sendable {
+    let id: String
+    let title: String
+    let sub: String
+    let entries: [BrowseEntry]
 }
 
 enum BrowseBuild {
-    static func seconds(_ du: Int) -> Int { du > 0 && du <= 400 ? du * 60 : du }
+    static func seconds(_ du: Int) -> Int { workSeconds(du) }
 
-    static func entries(_ tab: BrowseTab, _ i: BrowseInputs, picked: [String]) -> [BrowseEntry] {
-        let works = i.works.filter { g in !g.who.contains { $0.isMinor || i.minors.contains($0.id) } }
-        let today = todayStr()
-        var linked: [String: WatchItem] = [:]
-        for x in i.feed + i.queue + i.resume { if let wk = x.workKey, linked[wk] == nil { linked[wk] = x } }
-        let queueKeys = Set(i.queue.map(\.key))
-        let worksByKey = Dictionary(works.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+    static func entries(_ tab: BrowseTab, _ i: BrowseInputs, picked: [String]) -> [BrowseEntry] { BrowseMaker(i).entries(tab, picked: picked) }
+}
 
-        func item(_ x: WatchItem, _ match: Double = 0) -> BrowseEntry {
-            var e = BrowseEntry(id: x.workKey.map { "w:" + $0 } ?? x.key, title: x.title)
-            let g = x.workKey.flatMap { worksByKey[$0] }
-            e.date = x.date.isEmpty ? (g?.date ?? "") : x.date
-            e.durSec = seconds(g?.du ?? 0)
-            e.quality = i.quality[x.key] ?? x.workKey.flatMap { i.quality[$0] } ?? 0
-            e.performerIds = x.performerIds
-            e.studio = x.studio.isEmpty ? (g?.s ?? "") : x.studio
-            e.tags = g?.tg ?? []
-            e.rating = Double(g?.r ?? 0)
-            e.seen = i.doneItems.contains(x.key) || g?.seen == true
-            e.cached = i.cached.contains(x.key)
-            e.queued = queueKeys.contains(x.key) || g?.q == true
-            e.sources = e.cached ? [.addon, .rd] : [.addon]
-            e.match = match
-            e.poster = x.poster.isEmpty ? (g?.p ?? "") : x.poster
-            e.workKey = x.workKey; e.itemKey = x.key
-            e.progress = i.progress[x.key] ?? 0
+/// يبني الكروت من المكتبة والإضافات والمواقع (في الخلفية).
+struct BrowseMaker {
+    let i: BrowseInputs
+    private let works: [FavCore.WorkGroup]
+    private let worksByKey: [String: FavCore.WorkGroup]
+    private let linked: [String: WatchItem]
+    private let queueKeys: Set<String>
+    private let today = todayStr()
+    private let ctx: SiteContext?
+
+    init(_ i: BrowseInputs) {
+        self.i = i
+        let ok = i.works.filter { g in !g.who.contains { $0.isMinor || i.minors.contains($0.id) } }
+        works = ok
+        worksByKey = Dictionary(ok.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        var l: [String: WatchItem] = [:]
+        for x in i.feed + i.queue + i.resume { if let wk = x.workKey, l[wk] == nil { l[wk] = x } }
+        linked = l
+        queueKeys = Set(i.queue.map(\.key))
+        ctx = i.performers.isEmpty ? nil : SiteContext.of(i)
+    }
+
+    private func seconds(_ du: Int) -> Int { workSeconds(du) }
+    private func released(_ g: FavCore.WorkGroup) -> Bool { !g.upc && (g.d.isEmpty || g.d <= today) }
+    private func okItem(_ x: WatchItem) -> Bool { !x.performerIds.contains(where: i.minors.contains) }
+
+    func item(_ x: WatchItem, _ match: Double = 0) -> BrowseEntry {
+        var e = BrowseEntry(id: x.workKey.map { "w:" + $0 } ?? x.key, title: x.title)
+        let g = x.workKey.flatMap { worksByKey[$0] }
+        e.date = x.date.isEmpty ? (g?.date ?? "") : x.date
+        e.durSec = seconds(g?.du ?? 0)
+        e.quality = i.quality[x.key] ?? x.workKey.flatMap { i.quality[$0] } ?? 0
+        e.performerIds = x.performerIds
+        e.studio = x.studio.isEmpty ? (g?.s ?? "") : x.studio
+        e.tags = g?.tg ?? []
+        e.rating = Double(g?.r ?? 0)
+        e.seen = i.doneItems.contains(x.key) || g?.seen == true
+        e.cached = i.cached.contains(x.key)
+        e.queued = queueKeys.contains(x.key) || g?.q == true
+        e.sources = e.cached ? [.addon, .rd] : [.addon]
+        e.match = match
+        e.poster = x.poster.isEmpty ? (g?.p ?? "") : x.poster
+        e.workKey = x.workKey; e.itemKey = x.key
+        e.progress = i.progress[x.key] ?? 0
+        return e
+    }
+
+    func work(_ g: FavCore.WorkGroup, _ match: Double = 0) -> BrowseEntry {
+        var e = BrowseEntry(id: "w:" + g.key, title: g.t)
+        e.date = g.date; e.durSec = seconds(g.du); e.performerIds = g.who.map(\.id); e.studio = g.s; e.tags = g.tg
+        e.rating = g.stars; e.seen = g.seen || i.doneWorks.contains(g.key); e.queued = g.q
+        e.sources = [.library]; e.match = match; e.poster = g.p; e.workKey = g.key
+        e.quality = i.quality[g.key] ?? 0
+        if let x = linked[g.key] { return WatchBrowse.merge([[e, item(x, match)]]).first ?? e }
+        return e
+    }
+
+    /// نتيجة موقع لقيناها لـ[pid]: تنشال لو فيها ممثلة مو مؤكد عمرها أو أخفاها. عمل كامل من مكتبته ياخذ عنوانه وغلافه وتاريخه وتقييمه.
+    func site(_ h: SiteHit, _ pid: String) -> BrowseEntry? {
+        guard let ctx, !i.marks.hidden.contains(h.page), !i.marks.notHer.contains(pid + "|" + h.page),
+              !ctx.all.matchSite(h.title, h.names + h.weak).contains(where: i.minors.contains) else { return nil }
+        let w = h.work.flatMap { worksByKey[$0] }
+        let whole = HitRules.full(h.durSec, seconds(w?.du ?? 0)) && (w != nil || !HitRules.mix(h.title))
+        let g = whole ? w : nil
+        var who = [pid]
+        for id in (g?.who.map(\.id) ?? []) + ctx.primary.matchSite(h.title, h.names) where !who.contains(id) { who.append(id) }
+        let like = ctx.taste.of(h, who: who, tags: g?.tg ?? [])
+        var e = BrowseEntry(id: "site:" + h.page, title: g?.t ?? HitRules.display(h.title))
+        e.date = g?.date ?? ""; e.durSec = h.durSec; e.performerIds = who; e.studio = g?.s ?? ""; e.tags = g?.tg ?? []
+        e.rating = g?.stars ?? 0
+        e.seen = i.marks.seen.contains(h.page) || (g.map { $0.seen || i.doneWorks.contains($0.key) } ?? false)
+        e.queued = i.marks.savedPages.contains(h.page)
+        e.sources = [.site]; e.quality = SiteChoice.quality(h)
+        e.match = (Double(SiteChoice.grade(h, stats: i.stats)) + 12 + like.score * 12) / 200
+        e.poster = g.flatMap { $0.p.isEmpty ? nil : $0.p } ?? h.thumb
+        e.page = h.page; e.siteName = h.siteName; e.siteHit = h
+        e.link = w?.key; e.sure = h.sure; e.full = whole
+        if !like.why.isEmpty { e.why = "تحب «\(like.why)»" }
+        return e
+    }
+
+    /// فيديو محفوظ أو لقاه البحث اليومي: تحت أول ممثلاته الباقيات في المكتبة.
+    private func kept(_ k: KeptHit) -> BrowseEntry? {
+        guard i.sitesOn.contains(k.site), let h = k.hit, let pid = k.who.first(where: { id in !i.minors.contains(id) && i.performers.contains { $0.id == id } }) else { return nil }
+        return site(h, pid)
+    }
+    func saved() -> [BrowseEntry] { i.marks.saved.compactMap(kept) }
+
+    /// «سهرة الليلة»، «نسيتها»، «ارجع لها»، «لقيت لك»، «جديد مفضلاتك في المواقع».
+    func shelves(_ plan: [WatchShelfPlan], _ news: SiteNews) -> [BrowseShelf] {
+        var out = plan.map { p in
+            BrowseShelf(id: p.id, title: p.title, sub: p.sub, entries: p.works.compactMap { k in worksByKey[k].map { var e = work($0); e.why = p.why[k] ?? ""; return e } })
+        }
+        var found: [BrowseEntry] = []
+        for (k, v) in news.found.sorted(by: { $0.value.at > $1.value.at }) where found.count < 30 {
+            guard let g = worksByKey[k], !g.seen, !i.doneWorks.contains(k), i.sitesOn.contains(v.site), !i.marks.hidden.contains(v.page), let h = v.hit else { continue }
+            var e = work(g)
+            if e.cached { continue }
+            e.page = h.page; e.siteName = h.siteName; e.siteHit = h
+            e.sources.insert(.site); e.quality = max(e.quality, SiteChoice.quality(h))
+            found.append(e)
+        }
+        if !found.isEmpty { out.append(BrowseShelf(id: "found", title: "لقيت لك", sub: "أعمال من مكتبتك ما كان لها رابط، لقيتها كاملة في المواقع", entries: found)) }
+        let fresh = news.items.contains(where: \.fresh)
+        let new = news.items.prefix(40).compactMap { n -> BrowseEntry? in
+            guard var e = kept(n.hit), !e.seen else { return nil }
+            e.why = n.fresh ? "جديد" : ""
             return e
         }
-        func work(_ g: FavCore.WorkGroup, _ match: Double = 0) -> BrowseEntry {
-            var e = BrowseEntry(id: "w:" + g.key, title: g.t)
-            e.date = g.date; e.durSec = seconds(g.du); e.performerIds = g.who.map(\.id); e.studio = g.s; e.tags = g.tg
-            e.rating = g.stars; e.seen = g.seen || i.doneWorks.contains(g.key); e.queued = g.q
-            e.sources = [.library]; e.match = match; e.poster = g.p; e.workKey = g.key
-            e.quality = i.quality[g.key] ?? 0
-            if let x = linked[g.key] { return WatchBrowse.merge([[e, item(x, match)]]).first ?? e }
-            return e
+        if !new.isEmpty {
+            out.append(BrowseShelf(id: "sitenews", title: fresh ? "جديد مفضلاتك في المواقع" : "لمفضلاتك من المواقع",
+                                   sub: fresh ? "يتحدث كل يوم" : "أول ما ينزل شي جديد لهن يطلع هنا", entries: Array(new.prefix(30))))
         }
-        func site(_ h: SiteHit, _ pid: String) -> BrowseEntry {
-            var e = BrowseEntry(id: "site:" + h.page, title: h.title)
-            e.durSec = h.durSec; e.performerIds = [pid]; e.sources = [.site]; e.match = min(1, max(0, h.score))
-            e.poster = h.thumb; e.page = h.page
-            return e
-        }
-        func ranked(_ l: [BrowseEntry]) -> [BrowseEntry] {
-            l.enumerated().map { n, e in var x = e; x.match = max(e.match, 1 - Double(n) / Double(max(1, l.count))); return x }
-        }
-        let okItems = i.feed.filter { !$0.performerIds.contains(where: i.minors.contains) }
-        func released(_ g: FavCore.WorkGroup) -> Bool { !g.upc && (g.d.isEmpty || g.d <= today) }
+        return out.filter { !$0.entries.isEmpty }
+    }
 
+    private func ranked(_ l: [BrowseEntry]) -> [BrowseEntry] {
+        l.enumerated().map { n, e in var x = e; x.match = max(e.match, 1 - Double(n) / Double(max(1, l.count))); return x }
+    }
+
+    func entries(_ tab: BrowseTab, picked: [String]) -> [BrowseEntry] {
+        let okItems = i.feed.filter(okItem)
         switch tab {
         case .forYou:
             let byKey = Dictionary(okItems.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
@@ -88,11 +203,10 @@ enum BrowseBuild {
             return ranked(i.resume.filter { !$0.performerIds.contains(where: i.minors.contains) }.map { item($0) })
         case .performers:
             let ids = Set(picked.isEmpty ? i.favs : picked)
-            return WatchBrowse.merge([
+            return WatchBrowse.merge(WatchBrowse.onto(works: WatchBrowse.merge([
                 works.filter { g in released(g) && g.who.contains { ids.contains($0.id) } }.map { work($0) },
                 okItems.filter { $0.performerIds.contains(where: ids.contains) }.map { item($0) },
-                picked.flatMap { pid in (i.sites[pid] ?? []).map { site($0, pid) } },
-            ])
+            ]), sites: picked.flatMap { pid in (i.sites[pid] ?? []).compactMap { site($0, pid) } }))
         case .studios:
             return WatchBrowse.merge([works.filter { released($0) && !$0.s.isEmpty }.map { work($0) },
                                       okItems.filter { !$0.studio.isEmpty }.map { item($0) }])
@@ -101,10 +215,11 @@ enum BrowseBuild {
                                       okItems.filter { $0.performerIds.count >= 2 }.map { item($0) }])
         case .sites:
             let ids = Array((picked.isEmpty ? i.favs : picked).prefix(6))
-            return WatchBrowse.merge(ids.map { pid in (i.sites[pid] ?? []).map { site($0, pid) } })
+            return WatchBrowse.merge(ids.map { pid in (i.sites[pid] ?? []).compactMap { site($0, pid) } })
         case .watchlist:
             return WatchBrowse.merge([i.queue.filter { !$0.performerIds.contains(where: i.minors.contains) }.map { item($0) },
-                                      works.filter { $0.q && !$0.seen }.map { work($0) }])
+                                      works.filter { $0.q && !$0.seen }.map { work($0) },
+                                      saved().filter { !$0.seen }])
         }
     }
 }
@@ -121,6 +236,26 @@ enum BrowseBuild {
     var pushSites: SiteQuery?
     var pushWork: String?
     var sitePlay: SitePlayItem?
+    /// «كل المصادر»: نسخ الفيديو في المواقع.
+    var sources: BrowseEntry?
+    /// القائمة اللي هو فيها: «التالي» منها.
+    @ObservationIgnored var line: [BrowseEntry] = []
+
+    /// يجهّز «التالي» والبدائل ويفتح المشغّل على هالنسخة.
+    func open(_ e: BrowseEntry, _ hit: SiteHit? = nil) {
+        guard let page = hit?.page ?? e.page else { return }
+        if let h = e.siteHit {
+            SitePlayQueue.note([h])
+            SitePlayQueue.setWho(h.page, e.performerIds)
+            if let hit, hit.page != h.page { SitePlayQueue.select(h, hit) }
+            let pid = e.performerIds.first
+            let same = line.filter { $0.siteHit != nil && $0.performerIds.first == pid }
+            for x in same { if let y = x.siteHit { SitePlayQueue.note([y]); SitePlayQueue.setWho(y.page, x.performerIds) } }
+            SitePlayQueue.setLine(same.contains { $0.id == e.id } ? same.compactMap(\.siteHit) : [])
+            if let hit, hit.page != h.page { SitePlayQueue.select(h, hit) }
+        }
+        sitePlay = SitePlayItem(page: page, title: e.title, thumb: e.poster.isEmpty ? (e.siteHit?.thumb ?? "") : e.poster)
+    }
 
     static var askEveryTime: Bool { UserDefaults.standard.bool(forKey: "watch_ask_source") }
 
@@ -129,8 +264,16 @@ enum BrowseBuild {
         if let k = e.itemKey, k.hasPrefix("site:") {
             sitePlay = SitePlayItem(page: String(k.dropFirst(5)), title: e.title, thumb: e.poster); return
         }
+        if e.itemKey == nil && e.workKey == nil && e.page != nil { open(e); return }
         if Self.askEveryTime { ask = e; return }
         Task { await auto(e, m) }
+    }
+
+    func hide(_ e: BrowseEntry, _ m: AppModel) { guard let h = e.siteHit else { return }; SiteStore.shared.hide(h); m.flash("أخفيته") { SiteStore.shared.bringBack(h, pid: nil) } }
+    func notHer(_ e: BrowseEntry, _ m: AppModel) {
+        guard let h = e.siteHit, let pid = e.performerIds.first else { return }
+        SiteStore.shared.notHer(h, pid: pid)
+        m.flash("شلته من نتايجها، وأنتبه للي مثله") { SiteStore.shared.bringBack(h, pid: pid) }
     }
 
     func known(_ key: String) -> WatchItem? {
@@ -164,12 +307,12 @@ enum BrowseBuild {
         guard !ps.isEmpty, ps.count == e.performerIds.count, ps.allSatisfy({ !$0.isMinor }) else { return nil }
         let g = work(e.workKey, m)
         return SiteQuery(title: e.title.isEmpty ? (g?.t ?? "") : e.title, performers: ps.map(\.name),
-                         studio: e.studio.isEmpty ? (g?.s ?? "") : e.studio, durSec: e.durSec > 0 ? e.durSec : SitesQuery.seconds(g?.du ?? 0))
+                         studio: e.studio.isEmpty ? (g?.s ?? "") : e.studio, durSec: e.durSec > 0 ? e.durSec : SitesQuery.seconds(g?.du ?? 0), source: g?.u ?? "")
     }
 
     func auto(_ e: BrowseEntry, _ m: AppModel) async {
         guard busy == nil else { return }
-        if e.itemKey == nil && e.workKey == nil, let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title, thumb: e.poster); return }
+        if e.itemKey == nil && e.workKey == nil && e.page != nil { open(e); return }
         busy = e.id
         defer { busy = nil }
         let it = await item(e, m)
@@ -177,11 +320,11 @@ enum BrowseBuild {
             let s = await WatchFeed.shared.streams(it, AddonStore.shared)
             if s.contains(where: { canPlay($0) }) { pushItem = it; return }
         }
-        if let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title, thumb: e.poster); return }
+        if e.page != nil { open(e); return }
         guard let q = siteQuery(e, m) else { openPage(e, it); return }
-        let hits = await SitesNet.searchAll(q, sites: SitesPrefs.shared.enabled)
+        let hits = await SitesQuery.search(q)
         switch WatchBrowse.pick(hasPlayableStream: false, bestSiteScore: hits.first?.score) {
-        case .site: if let h = hits.first { sitePlay = SitePlayItem(page: h.page, title: h.title, thumb: h.thumb) }
+        case .site: if let h = SiteChoice.best(hits, stats: SitesPrefs.shared.stats) { SitePlayQueue.setWho(h.page, e.performerIds); sitePlay = SitePlayItem(page: h.page, title: e.title.isEmpty ? h.title : e.title, thumb: h.thumb) }
         default: m.flash("ما لقيت رابط أكيد — اختر من المواقع"); pushSites = q
         }
     }
@@ -194,24 +337,31 @@ enum BrowseBuild {
     }
 
     func sites(_ e: BrowseEntry, _ m: AppModel) {
-        if let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title, thumb: e.poster); return }
+        if e.page != nil { open(e); return }
         if let q = siteQuery(e, m) { pushSites = q } else { m.flash("ما أدوّر في المواقع لعمل ممثلاته مو مؤكد عمرهن") }
     }
 
     func openPage(_ e: BrowseEntry, _ it: WatchItem?) {
-        if let wk = e.workKey { pushWork = wk }
+        if let wk = e.workKey ?? e.link { pushWork = wk }
         else if let it { pushLinks = it }
         else if let k = e.itemKey, let it = known(k) { pushLinks = it }
-        else if let p = e.page { sitePlay = SitePlayItem(page: p, title: e.title) }
+        else if e.page != nil { open(e) }
     }
 
     func toggleQueue(_ e: BrowseEntry, _ m: AppModel) {
-        if let k = e.itemKey, let it = known(k) { WatchQueue.shared.toggle(it) }
+        if e.workKey == nil, let h = e.siteHit {
+            SiteStore.shared.toggleSaved(h, who: e.performerIds)
+            m.flash(SiteStore.shared.isSaved(h.page) ? "انحفظ في «المحفوظة» و«للمشاهدة»" : "شلته من المحفوظة")
+        } else if let k = e.itemKey, let it = known(k) { WatchQueue.shared.toggle(it) }
         else if let g = work(e.workKey, m) { QuickEdit.toggleQueue(m, g) }
     }
 
     func toggleSeen(_ e: BrowseEntry, _ m: AppModel) {
-        if let g = work(e.workKey, m) { QuickEdit.toggleSeen(m, g) }
+        if e.workKey == nil, let h = e.siteHit {
+            SiteStore.shared.setSeen(h, !e.seen)
+            // العمل كامل من مكتبته، مو مقطع منه
+            if e.full, let g = work(e.link, m), g.seen == e.seen { QuickEdit.toggleSeen(m, g) }
+        } else if let g = work(e.workKey, m) { QuickEdit.toggleSeen(m, g) }
         else if let k = e.itemKey, let it = known(k) { WatchHistory.shared.markDone(it, !e.seen) }
     }
 }
@@ -227,6 +377,7 @@ struct WatchSmartPlayHost: ViewModifier {
             .navigationDestination(item: $smart.pushSites) { q in SitesResultsView(query: q).themedScreen() }
             .navigationDestination(item: $smart.pushWork) { k in RouteView(r: .work(k)).themedScreen() }
             .fullScreenCover(item: $smart.sitePlay) { p in SitePlayerView(item: p) }
+            .sheet(item: $smart.sources) { e in SiteSourcesSheet(entry: e) { h in smart.sources = nil; smart.open(e, h) } }
             .confirmationDialog("من وين تبغى تشغّل؟", isPresented: Binding(get: { smart.ask != nil }, set: { if !$0 { smart.ask = nil } }), titleVisibility: .visible, presenting: smart.ask) { e in
                 Button("أفضل مصدر تلقائي") { Task { await smart.auto(e, model) } }
                 Button("ريل ديبريد والإضافات") { Task { await smart.links(e, model) } }
@@ -246,70 +397,145 @@ struct BrowseCard: View {
     let e: BrowseEntry
     let names: String
     var busy = false
+    var width: CGFloat? = nil
+    /// البطاقة اللي وقف عندها: مقطع صامت أو لقطات من الفيديو.
+    var peeking = false
+    /// «ليش طلع لك» تحت العنوان (الرفوف).
+    var showWhy = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Color.clear.aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
-                .overlay { PhotoView(ref: e.poster, trusted: e.workKey == nil || e.itemKey != nil) }
-                .overlay { if e.seen && !busy { Color.black.opacity(0.35) } }
-                .overlay(alignment: .topLeading) {
-                    HStack(spacing: 4) {
-                        if e.cached { badge("جاهز", bg: Theme.gold, fg: .black) }
-                        if e.quality > 0 { badge(WatchBrowse.qualityLabel(e.quality)) }
-                        if e.sources.contains(.site), let p = e.page, let sid = SiteCatalog.byHost(URL(string: p)?.host ?? "")?.name ?? Optional("موقع") { badge(sid) }
-                    }.padding(6)
+            CardImage(ratio: 16 / 9, width: width) {
+                ZStack {
+                    PhotoView(ref: e.poster, trusted: e.workKey == nil || e.itemKey != nil || e.siteHit != nil)
+                    if peeking, let h = e.siteHit { PeekLayer(h: h).allowsHitTesting(false) }
+                    if e.seen && !busy { Color.black.opacity(0.35) }
                 }
-                .overlay(alignment: .topTrailing) {
-                    if e.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.gold).padding(6) }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if e.durSec > 0 { badge(fmtTime(Double(e.durSec))).environment(\.layoutDirection, .leftToRight).padding(6) }
-                }
-                .overlay(alignment: .bottom) {
-                    if e.progress > 0 { ProgressView(value: e.progress).tint(Theme.gold).environment(\.layoutDirection, .leftToRight) }
-                }
-                .overlay { if busy { ZStack { Color.black.opacity(0.55); ProgressView().tint(.white) } } }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            Text(e.title.isEmpty ? "بدون عنوان" : e.title).font(Theme.font(12.5, .semibold)).lineLimit(2).multilineTextAlignment(.leading)
-            let sub = [names, String(e.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: " · ")
-            if !sub.isEmpty { Text(sub).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1) }
+            }
+            .overlay(alignment: .topTrailing) { status }
+            .overlay(alignment: .bottomLeading) { if e.durSec > 0 { ImageBadge(text: fmtTime(Double(e.durSec))).environment(\.layoutDirection, .leftToRight) } }
+            .overlay(alignment: .bottom) {
+                if e.progress > 0 { ProgressView(value: e.progress).tint(Theme.gold).environment(\.layoutDirection, .leftToRight).padding(.horizontal, Space.xs) }
+            }
+            .overlay { if busy { ZStack { Color.black.opacity(0.55); ProgressView().tint(.white) }.clipShape(RoundedRectangle(cornerRadius: Radius.m)) } }
+            Text(e.title.isEmpty ? "بدون عنوان" : e.title).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text)
+                .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+            Text(line.isEmpty ? " " : line).font(Theme.font(TextSize.small)).foregroundStyle(showWhy && !e.why.isEmpty ? Theme.gold : Theme.muted).lineLimit(1)
         }
+        .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([e.title, line, e.durSec > 0 ? "\(e.durSec / 60) دقيقة" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : "", e.seen ? "شفته" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+        .accessibilityAddTraits(.isButton)
     }
-    func badge(_ t: String, bg: Color = .black.opacity(0.65), fg: Color = .white) -> some View {
-        Text(t).font(Theme.font(10.5, .bold)).padding(.horizontal, 6).padding(.vertical, 2)
-            .background(bg, in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(fg)
+
+    /// شارة وحدة: شفته، ثم جاهز، ثم الجودة.
+    @ViewBuilder private var status: some View {
+        if e.seen { ImageBadge(icon: "checkmark", tint: Theme.ok) }
+        else if e.cached { ImageBadge(text: e.quality > 0 ? "جاهز \(WatchBrowse.qualityLabel(e.quality))" : "جاهز", icon: "bolt.fill", tint: Theme.ok) }
+        else if e.quality > 0 { ImageBadge(text: WatchBrowse.qualityLabel(e.quality)) }
+    }
+    /// «الموقع +٢ · الأسماء» لنتايج المواقع، و«الأسماء · التاريخ» لغيرها.
+    private var line: String {
+        if showWhy && !e.why.isEmpty { return e.why }
+        if !e.siteName.isEmpty {
+            let more = e.siteHit?.others.count ?? 0
+            return [e.siteName + (more > 0 ? " +\(more)" : ""), names].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        return [names, String(e.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
-/// شبكة كروت مع القائمة (ضغطة مطوّلة) — تُستخدم في المتصفح والبحث.
-struct BrowseGrid: View {
+/// بطاقة بالضغط والقائمة المطوّلة (ومعاينتها) — في الشبكة والرفوف والبحث.
+struct BrowseCell: View {
     @Environment(AppModel.self) private var model
+    let e: BrowseEntry
+    let names: [String: String]
+    let smart: WatchSmartPlay
+    let line: [BrowseEntry]
+    var width: CGFloat? = nil
+    var peeking = false
+    var showWhy = false
+
+    var body: some View {
+        Button { smart.line = line; smart.play(e, model) } label: {
+            BrowseCard(e: e, names: people(2), busy: smart.busy == e.id, width: width, peeking: peeking, showWhy: showWhy)
+        }
+        .buttonStyle(PressScale())
+        .contextMenu { menu } preview: { BrowsePreview(e: e, names: people(4)) }
+    }
+
+    private func people(_ n: Int) -> String {
+        let l = e.performerIds.compactMap { names[$0] }
+        return l.prefix(n).joined(separator: "، ") + (l.count > n ? " +\(l.count - n)" : "")
+    }
+
+    @ViewBuilder private var menu: some View {
+        SwiftUI.Section {
+            Button { smart.line = line; Task { await smart.auto(e, model) } } label: { Label("شغّل أفضل مصدر", systemImage: "play.fill") }
+            if e.workKey != nil || e.itemKey != nil {
+                Button { Task { await smart.links(e, model) } } label: { Label("ريل ديبريد والإضافات", systemImage: "bolt") }
+            }
+            if let n = e.siteHit?.others.count, n > 0 {
+                Button { smart.line = line; smart.sources = e } label: { Label("كل المصادر (\(n + 1))", systemImage: "list.bullet") }
+            } else {
+                Button { smart.line = line; smart.sites(e, model) } label: { Label("من المواقع", systemImage: "globe") }
+            }
+        } header: { if !e.why.isEmpty { Text("ليش طلع لك: " + e.why) } }
+        SwiftUI.Section {
+            Button { smart.toggleQueue(e, model) } label: { Label(e.queued ? "شيله من «للمشاهدة»" : "أضفه لـ«للمشاهدة»", systemImage: e.queued ? "bookmark.slash" : "bookmark") }
+            Button { smart.toggleSeen(e, model) } label: { Label(e.seen ? "ما شفته" : "علّمه شفته", systemImage: e.seen ? "eye.slash" : "checkmark.circle") }
+            if e.workKey != nil || e.link != nil || e.itemKey != nil {
+                Button { smart.openPage(e, nil) } label: { Label("صفحة العمل", systemImage: "info.circle") }
+            }
+        }
+        if e.siteHit != nil {
+            SwiftUI.Section {
+                if let n = e.performerIds.first.flatMap({ names[$0] }) { Button { smart.notHer(e, model) } label: { Label("مو \(n)", systemImage: "person.slash") } }
+                Button(role: .destructive) { smart.hide(e, model) } label: { Label("أخفه", systemImage: "eye.slash") }
+            }
+        }
+    }
+}
+
+/// معاينة الضغط المطوّل: الصورة كبيرة والمقطع الصامت.
+struct BrowsePreview: View {
+    let e: BrowseEntry
+    let names: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            ZStack {
+                PhotoView(ref: e.poster, trusted: true)
+                if let h = e.siteHit, SitesPrefs.shared.peek { PeekLayer(h: h, wait: 0.2) }
+            }.frame(width: 340, height: 191).clipped()
+            VStack(alignment: .leading, spacing: 3) {
+                Text(e.title).font(Theme.font(TextSize.body, .bold)).lineLimit(3)
+                Text([e.siteName, names, e.durSec > 0 ? "\(e.durSec / 60) د" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2)
+            }.padding(.horizontal, Space.m).padding(.bottom, Space.m)
+        }.frame(width: 340).background(Theme.surface)
+    }
+}
+
+/// شبكة كروت مع القائمة (ضغطة مطوّلة) — تُستخدم في المتصفح والبحث. البطاقة اللي يوقف عندها تعرض لمحة من الفيديو.
+struct BrowseGrid: View {
     let entries: [BrowseEntry]
     let names: [String: String]
     let smart: WatchSmartPlay
+    @State private var resting: String?
+    @State private var spot = PeekSpot()
+
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 16) {
+        let peek = SitesPrefs.shared.peek && !UIAccessibility.isReduceMotionEnabled
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: Space.m, alignment: .top)], spacing: Space.l) {
             ForEach(entries.uniqued) { e in
-                Button { smart.play(e, model) } label: {
-                    BrowseCard(e: e, names: e.performerIds.prefix(2).compactMap { names[$0] }.joined(separator: " · "), busy: smart.busy == e.id)
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button { Task { await smart.auto(e, model) } } label: { Label("شغّل أفضل مصدر", systemImage: "play.fill") }
-                    Menu {
-                        if e.workKey != nil || e.itemKey != nil {
-                            Button { Task { await smart.links(e, model) } } label: { Label("ريل ديبريد والإضافات", systemImage: "bolt") }
-                        }
-                        Button { smart.sites(e, model) } label: { Label("من المواقع", systemImage: "globe") }
-                    } label: { Label("اختر المصدر", systemImage: "list.bullet") }
-                    if e.page == nil || e.workKey != nil {
-                        Button { smart.toggleQueue(e, model) } label: { Label(e.queued ? "شيله من «للمشاهدة»" : "أضفه لـ«للمشاهدة»", systemImage: e.queued ? "bookmark.slash" : "bookmark") }
-                        Button { smart.toggleSeen(e, model) } label: { Label(e.seen ? "ما شفته" : "علّمه شفته", systemImage: e.seen ? "eye.slash" : "checkmark.circle") }
-                    }
-                    Button { smart.openPage(e, nil) } label: { Label("صفحة العمل", systemImage: "info.circle") }
-                }
+                BrowseCell(e: e, names: names, smart: smart, line: entries, peeking: resting == e.id)
+                    .background { if peek, let h = e.siteHit, SitePeek.has(h) { PeekProbe(id: e.id) } }
             }
-        }.padding(.horizontal, 16)
+        }
+        .padding(.horizontal, Space.l)
+        .onPreferenceChange(PeekKey.self) { m in MainActor.assumeIsolated { spot.moved(m) { resting = $0 } } }
+        .onDisappear { spot.stop(); resting = nil }
     }
 }
 
@@ -441,16 +667,5 @@ struct WatchSearchAllView: View {
         }
     }
 
-    /// المواقع: لازم النص فيه اسم ممثلة من مكتبتك وكلهن فوق 18 مؤكد، وإلا ما ندوّر (نفس بوابة المواقع).
-    @ViewBuilder var sites: some View {
-        let nq = normTitle(query)
-        let named = model.performers.filter { p in let n = normTitle(p.name); return !n.isEmpty && nq.contains(n) }
-        if named.isEmpty || named.contains(where: \.isMinor) {
-            Text(named.isEmpty ? "اكتب اسم ممثلة من مكتبتك (فوق 18 مؤكد) عشان أدوّر لك في المواقع." : "ما أدوّر في المواقع لهالاسم.")
-                .font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(30).frame(maxHeight: .infinity, alignment: .top)
-        } else {
-            let exact = named.first.map { normTitle($0.name) == nq } ?? false
-            SitesResultsView(query: SiteQuery(title: exact ? "" : query, performers: named.map(\.name)))
-        }
-    }
+    var sites: some View { SiteSearchView(query: query, smart: smart) }
 }

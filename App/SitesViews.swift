@@ -8,12 +8,12 @@ import FavCore
 
 enum SitesQuery {
     /// مدة العمل بالدقايق في المكتبة، والمواقع بالثواني.
-    static func seconds(_ du: Int) -> Int { du > 0 && du <= 400 ? du * 60 : du }
+    static func seconds(_ du: Int) -> Int { workSeconds(du) }
 
     /// nil لو ما فيه ممثلات أو وحدة منهن مو مؤكد إنها فوق 18 — ما ندوّر في المواقع أبدًا.
     static func forWork(_ g: FavCore.WorkGroup) -> SiteQuery? {
         guard !g.who.isEmpty, g.who.allSatisfy({ !$0.isMinor }) else { return nil }
-        return SiteQuery(title: g.t, performers: g.who.map(\.name), studio: g.s, durSec: seconds(g.du))
+        return SiteQuery(title: g.t, performers: g.who.map(\.name), studio: g.s, durSec: seconds(g.du), source: g.u)
     }
 
     @MainActor static func forWatch(_ item: WatchItem, model: AppModel) -> SiteQuery? {
@@ -21,11 +21,21 @@ enum SitesQuery {
         guard !ps.isEmpty, ps.count == item.performerIds.count, ps.allSatisfy({ !$0.isMinor }) else { return nil }
         let g = WatchLink.work(item)
         return SiteQuery(title: item.title.isEmpty ? (g?.t ?? "") : item.title, performers: ps.map(\.name),
-                         studio: item.studio.isEmpty ? (g?.s ?? "") : item.studio, durSec: seconds(g?.du ?? 0))
+                         studio: item.studio.isEmpty ? (g?.s ?? "") : item.studio, durSec: seconds(g?.du ?? 0), source: g?.u ?? "")
     }
 
     @MainActor static func forPerformer(_ p: Performer) -> SiteQuery? {
         p.isMinor || p.name.isEmpty ? nil : SiteQuery(title: "", performers: [p.name])
+    }
+
+    /// بحث عمل في كل المواقع لين ٢٢ ثانية: اللي وصل لين وقتها يكفي.
+    @MainActor static func search(_ q: SiteQuery) async -> [SiteHit] {
+        final class Box { var hits: [SiteHit] = [] }
+        let box = Box(), sites = SitesPrefs.shared.enabled
+        let done = try? await withTimeout(22) { await SitesNet.searchAll(q, sites: sites, onPartial: { box.hits = $0 }) }
+        let hits = (done ?? nil) ?? box.hits
+        SitePlayQueue.offer(q, hits)
+        return hits
     }
 }
 
@@ -34,12 +44,28 @@ enum SitesQuery {
 @MainActor @Observable final class SitesSearch {
     var hits: [SiteHit]?
     var perSite: [String: SiteResult] = [:]
+    var busy = false
 
-    func run(_ q: SiteQuery, sites: [SiteDef]) async {
-        hits = nil
-        perSite = [:]
-        let found = await SitesNet.searchAll(q, sites: sites, deep: q.performerOnly) { [weak self] id, r in self?.perSite[id] = r }
-        if !Task.isCancelled { hits = Array(found.prefix(200)); SitePlayQueue.offer(q, found) }
+    /// عمل: كل المواقع بصيغه. ممثلة لحالها: كل أسمائها وصفحاتها (نفس «من المواقع»).
+    func run(_ q: SiteQuery, model: AppModel) async {
+        hits = nil; perSite = [:]; busy = true
+        defer { if !Task.isCancelled { busy = false } }
+        await SiteStore.shared.load()
+        let prefs = SitesPrefs.shared
+        guard q.performerOnly, let name = q.performers.first else {
+            let l = await SitesNet.searchAll(q, sites: prefs.enabled, onSite: { [weak self] id, r in self?.perSite[id] = r }, onPartial: { [weak self] l in self?.hits = l })
+            if !Task.isCancelled { hits = l; SitePlayQueue.offer(q, l) }
+            return
+        }
+        for d in [SiteFeed.Depth.first, .all, .deep] {
+            guard let s = SiteFeed.Setup(name, depth: d, model: model) else { hits = []; return }
+            let l = await SiteFeed.hits(s, depth: d) { l in
+                Task { @MainActor [weak self] in if let self, self.busy { self.hits = SiteChoice.neverShrink(self.hits ?? [], l); self.perSite = prefs.health } }
+            }
+            if Task.isCancelled { return }
+            hits = l; perSite = prefs.health
+            SitePlayQueue.note(l)
+        }
     }
 }
 
@@ -55,7 +81,10 @@ struct SitePlayItem: Identifiable, Hashable {
 
 /// نتائج عمل واحد (أو ممثلة) من كل المواقع المفعّلة، الأقرب أول.
 struct SitesResultsView: View {
+    @Environment(AppModel.self) private var model
     let query: SiteQuery
+    @State private var store = SiteStore.shared
+    @State private var smart = WatchSmartPlay()
     @State private var prefs = SitesPrefs.shared
     @State private var search = SitesSearch()
     @State private var round = 0
@@ -67,13 +96,10 @@ struct SitesResultsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header(active)
-                if let hits = search.hits {
-                    if hits.isEmpty && !active.isEmpty { empty }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 16) {
-                        ForEach(hits) { h in
-                            Button { playing = SitePlayItem(page: h.page, title: h.title, thumb: h.thumb) } label: { SiteHitCard(h: h) }.buttonStyle(.plain)
-                        }
-                    }
+                if search.hits != nil {
+                    let l = cards
+                    if l.isEmpty && !active.isEmpty && !search.busy { empty }
+                    BrowseGrid(entries: l, names: Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }), smart: smart).padding(.horizontal, -Space.l)
                     browse(active)
                 } else if !active.isEmpty {
                     HStack(spacing: 10) { ProgressView(); Text("أدوّر في \(active.count) موقع…").foregroundStyle(Theme.muted) }
@@ -84,9 +110,18 @@ struct SitesResultsView: View {
         .background(Theme.bg)
         .navigationTitle("من المواقع").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button { settings = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("إعدادات المواقع") }
-        .sheet(isPresented: $settings) { NavigationStack { SitesSettingsView() }.presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $settings) { NavigationStack { SitesSettingsView() } }
         .fullScreenCover(item: $playing) { p in SitePlayerView(item: p) }
-        .task(id: "\(round)|" + prefs.off.sorted().joined(separator: ",")) { await search.run(query, sites: prefs.enabled) }
+        .watchSmartPlay(smart)
+        .task(id: "\(round)|" + prefs.signature) { await search.run(query, model: model) }
+    }
+
+    /// المؤكدة لها أول، وعلاماته عليها.
+    private var cards: [BrowseEntry] {
+        let ids = query.performers.compactMap { n in model.performers.first { $0.name == n }?.id }
+        return (search.hits ?? []).filter { h in !store.marks.hidden.contains(h.page) && !(query.performerOnly && ids.contains { store.marks.notHer.contains($0 + "|" + h.page) }) }.prefix(600).map { h in
+            BrowseEntry.site(h, who: ids, marks: store.marks, why: !h.sure ? "مو مؤكد إنها لها" : query.performerOnly ? "" : SiteMatch.label(h.score))
+        }
     }
 
     func header(_ active: [SiteDef]) -> some View {
@@ -98,7 +133,7 @@ struct SitesResultsView: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(SiteCatalog.all) { s in chip(s) }
+                    ForEach(active) { s in chip(s) }
                 }.padding(.vertical, 2)
             }
             status(active)
@@ -129,7 +164,8 @@ struct SitesResultsView: View {
             Text("فعّل موقع واحد على الأقل").font(Theme.font(13)).foregroundStyle(Theme.gold)
         } else if let hits = search.hits {
             HStack {
-                Text("\(hits.count) نتيجة · الأقرب للعمل أول").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                if search.busy { ProgressView().controlSize(.small) }
+                Text("\(hits.count) نتيجة · " + (query.performerOnly ? "المؤكدة الكاملة أول" : "الأقرب للعمل أول")).font(Theme.font(12.5)).foregroundStyle(Theme.muted)
                 Spacer()
                 if failed > 0 { Button { round += 1 } label: { Label("جرّب مرة ثانية", systemImage: "arrow.clockwise") }.font(Theme.font(12.5, .semibold)).tint(Theme.gold) }
             }
@@ -170,107 +206,41 @@ struct SitesResultsView: View {
     }
 }
 
-/// بطاقة نتيجة: الصورة، اسم الموقع، المدة، العنوان، ودرجة التطابق.
-struct SiteHitCard: View {
-    let h: SiteHit
-    var width: CGFloat? = nil
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Color.clear.aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
-                .overlay { PhotoView(ref: h.thumb, trusted: true) }
-                .overlay(alignment: .topLeading) {
-                    Text(h.site?.name ?? h.siteId).font(Theme.font(10.5, .semibold)).padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(.white).padding(6)
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if h.durSec > 0 {
-                        Text(fmtClock(h.durSec)).font(Theme.font(10.5, .semibold)).padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4)).foregroundStyle(.white).padding(6)
-                            .environment(\.layoutDirection, .leftToRight)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            Text(h.title.isEmpty ? "بدون عنوان" : h.title).font(Theme.font(12.5, .semibold)).lineLimit(2).multilineTextAlignment(.leading)
-            let label = SiteMatch.label(h.score)
-            if !label.isEmpty { Label(label, systemImage: "checkmark.seal.fill").font(Theme.font(11, .semibold)).foregroundStyle(Theme.gold) }
-        }
-        .frame(width: width)
-        .contentShape(Rectangle())
-    }
-    func fmtClock(_ s: Int) -> String { s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60) }
-}
-
 // MARK: «فلانة من المواقع»
 
 /// صف أعمالها من المواقع؛ يختفي لو أقل من 3 نتايج.
 struct SitePerformerRow: View {
+    @Environment(AppModel.self) private var model
     let name: String
     var aliases = ""
-    @State private var hits: [SiteHit]?
-    @State private var playing: SitePlayItem?
+    @State private var prefs = SitesPrefs.shared
+    @State private var store = SiteStore.shared
+    @State private var hits: [SiteHit] = []
+    @State private var smart = WatchSmartPlay()
     var body: some View {
+        let pid = model.performers.first { $0.name == name }?.id
+        let shown = hits.filter { h in !store.marks.hidden.contains(h.page) && !store.marks.notHer.contains((pid ?? "") + "|" + h.page) }
         Group {
-            if let hits, hits.count >= 3 {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("\(name) من المواقع").font(Theme.font(16, .bold))
-                        Spacer()
-                        NavigationLink(value: Route.sites(SiteQuery(title: "", performers: [name]))) { Text("كل نتايجها").font(Theme.font(12.5, .semibold)) }
-                            .tint(Theme.gold)
-                    }
+            if shown.count >= 3 {
+                let entries = shown.map { BrowseEntry.site($0, who: pid.map { [$0] } ?? [], marks: store.marks) }
+                VStack(alignment: .leading, spacing: Space.m) {
+                    SectionHeader("\(name) من المواقع") { NavigationLink(value: Route.sites(SiteQuery(title: "", performers: [name]))) { MoreLabel() } }
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(hits) { h in
-                                Button { playing = SitePlayItem(page: h.page, title: h.title, thumb: h.thumb) } label: { SiteHitCard(h: h, width: 190) }.buttonStyle(.plain)
-                            }
+                        LazyHStack(alignment: .top, spacing: Space.m) {
+                            ForEach(entries.uniqued) { e in BrowseCell(e: e, names: [pid ?? "": name], smart: smart, line: entries, width: 190) }
                         }
                     }
                 }
-                .fullScreenCover(item: $playing) { p in SitePlayerView(item: p) }
+                .fullScreenCover(item: $smart.sitePlay) { p in SitePlayerView(item: p) }
+                .sheet(item: $smart.sources) { e in SiteSourcesSheet(entry: e) { h in smart.sources = nil; smart.open(e, h) } }
             } else { Color.clear.frame(height: 0) }
         }
-        .task(id: name) {
-            let prefs = SitesPrefs.shared
-            let sites = prefs.enabled.filter { SiteCatalog.homeSet.contains($0.id) && !prefs.recentlyFailed($0.id) }
-            guard !sites.isEmpty else { hits = []; return }
-            hits = await SitesRowCache.shared.hits(for: name, aliases: aliases, sites: sites)
+        .task(id: name + aliases + prefs.signature) {
+            await SiteStore.shared.load()
+            guard !DemoData.enabled, let s = SiteFeed.Setup(name, depth: .row, model: model) else { return }
+            let l = await SiteFeed.hits(s, depth: .row, limit: 20) { l in Task { @MainActor in if hits.count < l.count { hits = l } } }
+            if !Task.isCancelled { hits = l; SitePlayQueue.note(l) }
         }
-    }
-}
-
-/// صفوف الصفحة الرئيسية للمشاهدة: أعلى 3 مفضّلات (فوق 18 مؤكد).
-struct SitesWatchHomeRows: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        let favs = model.performers.filter { $0.fav && !$0.isMinor && !$0.name.isEmpty }.sorted { $0.rating > $1.rating }.prefix(3)
-        ForEach(Array(favs)) { p in SitePerformerRow(name: p.name, aliases: p.aliases).padding(.horizontal, 16) }
-    }
-}
-
-// MARK: الإعدادات
-
-struct SitesSettingsView: View {
-    @State private var prefs = SitesPrefs.shared
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        List {
-            Section {
-                Toggle("جرّب مشغّل الآيفون أول", isOn: Binding(get: { prefs.preferNative }, set: { prefs.preferNative = $0 }))
-            } footer: { Text("يقرا رابط الفيديو المباشر من صفحة الموقع ويشغّله بمشغّل الآيفون (أوضح، بدون إعلانات، صورة داخل صورة). لو ما ضبط يفتح صفحة الموقع.") }
-            SwiftUI.Section {
-                ForEach(SiteCatalog.all) { s in
-                    Toggle(isOn: Binding(get: { prefs.isOn(s.id) }, set: { prefs.set(s.id, on: $0) })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 4) { Text(s.name); if s.official { Image(systemName: "checkmark.seal.fill").font(.system(size: 11)).foregroundStyle(Theme.gold) } }
-                            if let r = prefs.health[s.id] { Text("آخر بحث: " + r.label).font(Theme.font(11.5)).foregroundStyle(r.failed ? Theme.rose : Theme.muted) }
-                        }
-                    }
-                }
-            } header: { Text("المواقع") } footer: { Text("العلامة = واجهة رسمية. الباقي من صفحة البحث العامة للموقع.") }
-        }
-        .navigationTitle("المواقع").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("تم") { dismiss() } }
-        .themedScreen()
     }
 }
 

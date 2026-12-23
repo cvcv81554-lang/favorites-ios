@@ -372,6 +372,7 @@ enum SocialAuto {
         // المهمة الطويلة (غالبًا ليلًا والجهاز على الشاحن) فرصة للنسخ الاحتياطي المستحق
         if deep && !Task.isCancelled { await AutoBackup.runIfDue(m) }
         if !Task.isCancelled { await WeeklyClipSummary.runIfDue(m) }
+        if deep && !Task.isCancelled { await SitePrep.shared.background(seconds: 240) }
         return n
     }
 }

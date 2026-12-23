@@ -11,8 +11,8 @@ final class HitRulesTests: XCTestCase {
     private func perf(_ id: String, _ name: String, _ aliases: String = "", birth: String = "1990-01-01", stash: String = "") -> Performer {
         Performer(["id": .string(id), "name": .string(name), "aliases": .string(aliases), "birth": .string(birth), "stashId": .string(stash)])
     }
-    private func work(_ k: String, _ t: String, _ s: String = "", du: Int = 0, who: [Performer] = []) -> WorkGroup {
-        var g = WorkGroup(key: k); g.t = t; g.s = s; g.du = du; g.who = who; return g
+    private func work(_ k: String, _ t: String, _ s: String = "", du: Int = 0, who: [Performer] = []) -> FavCore.WorkGroup {
+        var g = FavCore.WorkGroup(key: k); g.t = t; g.s = s; g.du = du; g.who = who; return g
     }
 
     func testOnlyRealCreditIsProof() {
@@ -178,7 +178,7 @@ final class SiteTasteTests: XCTestCase {
         XCTAssertTrue(a.score <= 1 && b.score >= -1)
     }
     func testRatingsCount() {
-        let works = (0..<4).map { i -> WorkGroup in var g = WorkGroup(key: "w\(i)"); g.t = "x"; g.s = "Lumen"; g.tg = ["Outdoor"]; g.r = 5; return g }
+        let works = (0..<4).map { i -> FavCore.WorkGroup in var g = FavCore.WorkGroup(key: "w\(i)"); g.t = "x"; g.s = "Lumen"; g.tg = ["Outdoor"]; g.r = 5; return g }
         let t = SiteTaste(performers: [perf("a", "Aa Bb", 5, fav: true), perf("b", "Cc Dd", 1)], works: works, marks: SiteMarks())
         XCTAssertGreaterThan(t.of(hit("One"), who: ["a"]).score, t.of(hit("One"), who: ["b"]).score)
         XCTAssertGreaterThan(t.of(hit("Outdoor fun"), who: ["a"]).score, t.of(hit("Indoor fun"), who: ["a"]).score)
@@ -478,8 +478,8 @@ final class SiteParserUpdateTests: XCTestCase {
 
 final class WatchRowsTests: XCTestCase {
     private func perf(_ id: String, fav: Bool = false, _ r: Double = 0, birth: String = "1990-01-01") -> Performer { Performer(["id": .string(id), "name": .string("Name \(id)"), "fav": .bool(fav), "rating": .double(r), "birth": .string(birth)]) }
-    private func work(_ k: String, _ who: [Performer], du: Int = 30, r: Int = 0, seen: Bool = false, wd: String = "") -> WorkGroup {
-        var g = WorkGroup(key: k); g.t = "Work \(k)"; g.du = du; g.r = r; g.who = who; g.seen = seen; g.wd = wd; g.d = "2024-01-01"; return g
+    private func work(_ k: String, _ who: [Performer], du: Int = 30, r: Int = 0, seen: Bool = false, wd: String = "") -> FavCore.WorkGroup {
+        var g = FavCore.WorkGroup(key: k); g.t = "Work \(k)"; g.du = du; g.r = r; g.who = who; g.seen = seen; g.wd = wd; g.d = "2024-01-01"; return g
     }
     private let now = Date(timeIntervalSince1970: 1_790_000_000)
 
@@ -546,5 +546,20 @@ final class SiteMatcherTests: XCTestCase {
         XCTAssertEqual(m.matchSite("Lily in the pool", ["Lily Rader"]), [])
         XCTAssertEqual(m.matchSite("Lily gets wild", []), ["lily"])
         XCTAssertEqual(m.matchSite("Jessa Rhode at home", []), ["jessa"])
+    }
+}
+
+final class SiteSearchRulesTests: XCTestCase {
+    func testFreeSearchNamesAndAges() {
+        func p(_ id: String, _ n: String, _ birth: String) -> Performer { Performer(["id": .string(id), "name": .string(n), "birth": .string(birth)]) }
+        let lib = [p("a", "Alina Vale", "1990-01-01"), p("y", "Nora Finch", ""), p("s", "Annabelle Rose", "1990-01-01")]
+        XCTAssertEqual(SiteSearchRules.named("alina vale beach", lib).map(\.id), ["a"])
+        XCTAssertEqual(SiteSearchRules.named("Nora Finch", lib).map(\.isMinor), [true])
+        XCTAssertTrue(SiteSearchRules.named("Anna", lib).isEmpty)
+        let m = PerformerMatcher(lib), by = Dictionary(uniqueKeysWithValues: lib.map { ($0.id, $0) })
+        XCTAssertEqual(SiteSearchRules.who(SiteHit(siteId: "eporner", title: "Alina Vale at home", page: "1"), library: by, matcher: m), ["a"])
+        XCTAssertNil(SiteSearchRules.who(SiteHit(siteId: "eporner", title: "Home", page: "1", weak: ["Nora Finch"]), library: by, matcher: m))
+        XCTAssertEqual(SiteSearchRules.who(SiteHit(siteId: "eporner", title: "Home", page: "1"), library: by, matcher: m), [])
+        XCTAssertEqual(SiteSearchRules.text("  a   b "), "a b")
     }
 }

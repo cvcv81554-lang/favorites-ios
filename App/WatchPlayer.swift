@@ -168,6 +168,7 @@ struct PlayerView: View {
         }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
+        .playerScreen()
         .onAppear {
             Orientation.allow(.allButUpsideDown); autoHide()
             if let w, WatchHistory.shared.entry(w.key)?.done == true { WatchHistory.shared.markDone(w, false) }
@@ -181,12 +182,15 @@ struct PlayerView: View {
         .onDisappear {
             save(); WatchHistory.shared.flush(); WatchStats.shared.flush(model); WatchHistory.shared.exportProgress(model)
             c.stop(); Orientation.allow(.portrait)
+            UIApplication.shared.isIdleTimerDisabled = false
         }
     }
 
     // MARK: المنطق
 
     func tick() {
+        // mpv ما يمنع قفل الشاشة لحاله مثل مشغّل النظام
+        if !Blackout.shared.on, UIApplication.shared.isIdleTimerDisabled != c.playing { UIApplication.shared.isIdleTimerDisabled = c.playing }
         if c.playing && !rating { secsSince += 1; if secsSince >= 10 { if let w { WatchStats.shared.tick(w, secs: secsSince, model) }; secsSince = 0; save() } }
         if c.time > 3, !playedOK {
             playedOK = true; caching = false; rdWait = nil
@@ -199,7 +203,7 @@ struct PlayerView: View {
         if allFailed, retryIn > 0 { retryIn -= 1; if retryIn == 0 { Task { await refetch() } } }
         checkFinish()
         if let s = sleepAt, Date() >= s { sleepAt = nil; countdown = 0; stopAtEnd = true; c.pause(); show("مؤقت النوم: وقّفت التشغيل") }
-        if rating, countdown > 0 { countdown -= 1; if countdown == 0, let next { Task { await playNext(next) } } }
+        if rating, countdown > 0, !Blackout.shared.on { countdown -= 1; if countdown == 0, let next { Task { await playNext(next) } } }
     }
 
     /// يجرب الرابط ثم البدائل بالترتيب حتى يلقى رابط فيه العمل فعلًا.
@@ -471,6 +475,10 @@ struct PlayerView: View {
                                  onSent: { save(); c.pause(); dismiss() }, onFail: { show($0) })
                 }
                 AirPlayButton().frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())
+                circleBtn("moon.fill") {
+                    let was = c.playing
+                    Blackout.shared.show(pause: { c.pause() }, resume: { if was { c.play() }; autoHide() })
+                }.accessibilityLabel("تعتيم")
                 circleBtn("lock") { withAnimation { locked = true; controls = false } }
                 Menu {
                     Section("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }

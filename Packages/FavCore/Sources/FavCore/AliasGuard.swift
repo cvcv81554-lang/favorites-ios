@@ -100,3 +100,29 @@ public enum SceneCredits {
         }
     }
 }
+
+// MARK: بحث حر في المواقع (tv/.../watch/SiteSearch.kt)
+
+public enum SiteSearchRules {
+    /// ممثلات المكتبة اللي يسميهن النص: كلمات كاملة من اسمها أو اسم ثاني قوي، أو النص كله اسمها.
+    /// فيها اللي مو مؤكد عمرهن بقصد: اللي ينادي يرفض أي بحث يسميهن.
+    public static func named(_ q: String, _ ps: [Performer], matcher: PerformerMatcher? = nil) -> [Performer] {
+        let nq = normTitle(watchFold(q))
+        if nq.isEmpty { return [] }
+        let by = Dictionary(ps.filter { !$0.id.isEmpty && !$0.name.isEmpty }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out = (matcher ?? PerformerMatcher(ps)).match(q).compactMap { by[$0] }
+        for p in ps where normTitle(watchFold(p.name)) == nq && !out.contains(where: { $0.id == p.id }) { out.append(p) }
+        return out
+    }
+    /// النص اللي ينرسل للموقع.
+    public static func text(_ q: String) -> String { String(rxReplace(#"\s+"#, q, " ").trimmingCharacters(in: .whitespaces).prefix(100)) }
+
+    /// ممثلات المكتبة في نتيجة بحث حر، أو nil لو فيها وحدة مو مؤكد إنها فوق 18 (النتيجة تنشال).
+    public static func who(_ h: SiteHit, library: [String: Performer], matcher: PerformerMatcher) -> [String]? {
+        let ids = matcher.match(h.title) + matcher.match(title: "", cast: h.names + h.weak)
+        if ids.contains(where: { library[$0]?.isMinor != false }) { return nil }
+        let cast = matcher.match(title: "", cast: h.names)
+        var seen = Set<String>()
+        return (cast.isEmpty ? matcher.match(h.title) : cast).filter { seen.insert($0).inserted }
+    }
+}

@@ -138,8 +138,21 @@ struct WatchHomeView: View {
     @State private var shown: [BrowseEntry] = []
     @State private var baseGen = 0
     @State private var building = true
-    @State private var siteHits: [String: [SiteHit]] = [:]
-    @State private var wideFetched: Set<String> = []   // ممثلات انبحث عنهن في كل المواقع (تبويب المواقع)
+    // «من المواقع»: النتايج والعلامات واللي لقاه لحاله، ونوع اللي ينعرض
+    @State private var fetch = SiteFetch.shared
+    @State private var marks = SiteStore.shared
+    @State private var siteNews = SiteNewsStore.shared
+    @State private var prefs = SitesPrefs.shared
+    @AppStorage("sites_kind") private var kindId = WatchBrowse.SiteKindFilter.full.rawValue
+    @AppStorage("sites_hd") private var siteHd = false
+    @State private var oneSite = ""
+    @State private var sitesManager = false
+    @State private var kinds: [WatchBrowse.SiteKindFilter: [BrowseEntry]] = [:]
+    @State private var siteCounts: [BrowseFacet] = []
+    @State private var savedSites: [BrowseEntry] = []
+    @State private var browseShelves: [BrowseShelf] = []
+    /// أول الشبكة ظاهر: وهو نازل بين الكروت ما يتحرك شي من مكانه.
+    @State private var atTop = true
     @State private var filtering = false
     @State private var naming = false
     @State private var newName = ""
@@ -165,8 +178,18 @@ struct WatchHomeView: View {
     }
     var buildKey: String {
         [tab.rawValue, "\(index.snap?.sig ?? 0)", "\(feed.items.count)", "\(scan.fresh.count)", "\(hist.rev)", "\(queue.updated)",
-         "\(model.works.count)", filter.performers.joined(separator: ","), "\(siteHits.values.map(\.count).reduce(0, +))",
+         "\(model.works.count)", filter.performers.joined(separator: ","), "\(fetch.rev)", "\(marks.rev)",
          shelves.tonight?.item.key ?? "", "\(shelves.topUnseen.count)"].joined(separator: "|")
+    }
+
+    var kind: WatchBrowse.SiteKindFilter { .init(rawValue: kindId) ?? .full }
+    /// اللي في الشبكة: «من المواقع» حسب نوعه، والباقي كما هو.
+    var gridEntries: [BrowseEntry] { tab != .sites ? shown : kind == .saved ? savedSites : kinds[kind] ?? [] }
+    var plain: Bool { filter == WatchBrowse.defaultFilter(tab) }
+    var visibleShelves: [BrowseShelf] {
+        guard plain else { return [] }
+        if tab == .forYou { return browseShelves }
+        return tab == .sites && kind == .full ? browseShelves.filter { $0.id == "found" || $0.id == "sitenews" } : []
     }
 
     /// أكثر الفلاتر استخدامًا بضغطة وحدة (الشيت فيه الكل)
@@ -188,14 +211,9 @@ struct WatchHomeView: View {
             HStack(spacing: 8) {
                 ForEach(items.indices, id: \.self) { i in
                     let it = items[i]
-                    Button { setFilter(it.2()) } label: {
-                        Text(it.0).font(Theme.font(12.5, .semibold))
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(it.1 ? Theme.gold : Theme.surface, in: Capsule())
-                            .foregroundStyle(it.1 ? Color.black : Color.white)
-                    }.buttonStyle(.plain)
+                    Chip(text: it.0, on: it.1) { setFilter(it.2()) }
                 }
-            }.padding(.horizontal, 16)
+            }.padding(.horizontal, 16).padding(.vertical, Space.xs)
         }
     }
 
@@ -213,11 +231,18 @@ struct WatchHomeView: View {
                 if incognito { Label("الوضع الخفي شغّال — ما يتسجل شي", systemImage: "eye.slash").font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).padding(.horizontal, 16) }
                 SwiftUI.Section {
                     tabPicker
-                    quickFilters
+                    if tab == .sites {
+                        SiteKindBar(kind: Binding(get: { kind }, set: { kindId = $0.rawValue }), hd: $siteHd, site: $oneSite, counts: kinds.mapValues(\.count).merging([.saved: savedSites.count]) { $1 },
+                                    sites: siteCounts, hidden: marks.marks.hidden.count + marks.marks.notHer.count) { sitesManager = true }
+                    } else { quickFilters }
                     if tab == .forYou { forYouExtras }
                     if tab == .resume { TVNowPlayingBanner() }
+                    ForEach(visibleShelves) { s in BrowseShelfRow(shelf: s, names: names, smart: smart) }
+                    if !visibleShelves.isEmpty && !gridEntries.isEmpty { SectionHeader(title: tab == .forYou ? "كل المقترح لك" : "كل النتايج").padding(.horizontal, Space.l) }
                     statusLine
-                    BrowseGrid(entries: shown, names: names, smart: smart)
+                    Color.clear.frame(height: 1).onAppear { atTop = true }.onDisappear { atTop = false }
+                    if tab == .sites && gridEntries.isEmpty { sitesEmpty }
+                    else { BrowseGrid(entries: gridEntries, names: names, smart: smart) }
                 } header: { browseBar }
             }
             .padding(.vertical, 12)
@@ -227,7 +252,7 @@ struct WatchHomeView: View {
         .searchable(text: $q, prompt: "ابحث: إضافاتك، مكتبتك، المواقع")
         .onSubmit(of: .search) { let t = q.trimmingCharacters(in: .whitespaces); if !t.isEmpty { searchFor = t } }
         .navigationDestination(item: $searchFor) { t in WatchSearchAllView(query: t).themedScreen() }
-        .refreshable { await feed.load(store, force: true); await recompute() }
+        .refreshable { if tab == .sites { fetch.again(); fetchSites() } else { await feed.load(store, force: true); await recompute() } }
         .toolbar {
             Menu {
                 Toggle(isOn: $showAll) { Label("اعرض كل الأعمال (مو بس ممثلاتي)", systemImage: "line.3.horizontal.decrease.circle") }
@@ -238,9 +263,11 @@ struct WatchHomeView: View {
                 NavigationLink { WatchStatsView().themedScreen() } label: { Label("إحصائيات المشاهدة", systemImage: "chart.bar") }
                 NavigationLink { WatchDownloadsView().themedScreen() } label: { Label("التحميلات", systemImage: "arrow.down.circle") }
                 Button { manage = true } label: { Label("إدارة الإضافات", systemImage: "puzzlepiece.extension") }
+                Button { sitesManager = true } label: { Label("إدارة المواقع", systemImage: "globe") }
             } label: { Image(systemName: "ellipsis.circle") }
         }
         .sheet(isPresented: $manage, onDismiss: { Task { await feed.load(store, force: true); await recompute() } }) { NavigationStack { AddonsManagerView().themedScreen() } }
+        .sheet(isPresented: $sitesManager) { NavigationStack { SitesSettingsView() } }
         .sheet(isPresented: $filtering) { BrowseFilterSheet(tab: tab, filter: filterBinding, base: base, names: names) }
         .alert("احفظ هالعرض", isPresented: $naming) {
             TextField("الاسم", text: $newName)
@@ -263,14 +290,24 @@ struct WatchHomeView: View {
             await feed.load(store)
             await recompute()
             ready = true
+            UserSites.shared.tick()
         }
         .task(id: buildKey) { await rebuildEntries() }
         .task(id: "\(baseGen)|\(filter.hashValue)|\(tab.rawValue)") {
             let b = base, f = filter, cap = tab == .sites ? 3000 : WatchBrowse.cap   // «من المواقع»: كل الأعمال
             let l = await Task.detached(priority: .userInitiated) { WatchBrowse.apply(b, f, cap: cap) }.value
-            if !Task.isCancelled { shown = l; building = false }
+            if !Task.isCancelled { shown = l; building = false; await splitSites() }
         }
-        .task(id: tab.rawValue + "|" + wantedSites.joined(separator: ",")) { await fetchSites() }
+        .onChange(of: "\(siteHd)|\(oneSite)") { kinds = [:]; Task { await splitSites() } }
+        .task(id: tab.rawValue + "|" + wantedSites.joined(separator: ",") + "|" + prefs.signature) { fetchSites() }
+        .task(id: "\(index.snap?.sig ?? 0)|\(hist.rev)|\(marks.rev)|\(siteNews.news.items.count)|\(siteNews.news.found.count)|\(prefs.signature)") { await rebuildShelves() }
+        .task(id: tab.rawValue) {
+            // النظرة اليومية على مفضلاته، وهو مو في تبويب يسأل المواقع
+            guard tab != .sites, tab != .performers else { return }
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if !Task.isCancelled { await SitePrep.shared.daily(model) }
+        }
+        .onDisappear { fetch.stop() }
         .onChange(of: showAll) { Task { await feed.rebuild(); await recompute() } }
         .onChange(of: index.snap?.sig) { Task { await feed.rebuild(); await recompute() } }
     }
@@ -283,52 +320,32 @@ struct WatchHomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(BrowseTab.allCases) { t in
-                        Button { tabId = t.rawValue; activeView = nil } label: {
-                            Text(t.title).font(Theme.font(13.5, .semibold)).padding(.horizontal, 13).padding(.vertical, 7)
-                                .background(t == tab ? Theme.gold : Theme.surface, in: Capsule())
-                                .foregroundStyle(t == tab ? .black : .primary)
-                        }.buttonStyle(.plain)
+                        Chip(text: t.title, on: t == tab) { tabId = t.rawValue; activeView = nil }
                     }
                 }.padding(.horizontal, 16)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     let n = filter.activeCount
-                    Button { filtering = true } label: {
-                        Label(n > 0 ? "فلترة (\(n))" : "فلترة", systemImage: "line.3.horizontal.decrease.circle")
-                            .font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 6)
-                            .background(n > 0 ? Theme.gold.opacity(0.25) : Theme.surface, in: Capsule())
-                    }.buttonStyle(.plain)
+                    Chip(text: n > 0 ? "فلترة (\(n))" : "فلترة", on: n > 0, icon: "line.3.horizontal.decrease") { filtering = true }
                     Menu {
                         Picker("الترتيب", selection: Binding(get: { filter.sort }, set: { var f = filter; f.sort = $0; setFilter(f) })) {
                             ForEach(BrowseSort.allCases, id: \.self) { Text($0.title).tag($0) }
                         }
-                    } label: {
-                        Label(filter.sort.title, systemImage: "arrow.up.arrow.down").font(Theme.font(12.5, .semibold))
-                            .padding(.horizontal, 11).padding(.vertical, 6).background(Theme.surface, in: Capsule())
-                    }
-                    quickToggle("ما شفته", on: filter.unseen) { var f = filter; f.unseen.toggle(); setFilter(f) }
-                    quickToggle("جاهز", on: filter.cached) { var f = filter; f.cached.toggle(); setFilter(f) }
-                    quickToggle("4K", on: filter.quality >= 2160) { var f = filter; f.quality = f.quality >= 2160 ? 0 : 2160; setFilter(f) }
+                    } label: { MenuChip(text: filter.sort.title, icon: "arrow.up.arrow.down") }
+                    // باقي الفلاتر السريعة في سطرها تحت؛ «من المواقع» مكانها أنواع النتايج
+                    if tab == .sites { Chip(text: "ما شفته", on: filter.unseen) { var f = filter; f.unseen.toggle(); setFilter(f) } }
                     ForEach(views) { v in
-                        Button {
+                        Chip(text: v.name, on: activeView == v.name, icon: "bookmark.fill") {
                             let t = BrowseTab.of(v.tab); tabId = t.rawValue; filters[t.rawValue] = v.filter; activeView = v.name
-                        } label: {
-                            Label(v.name, systemImage: "bookmark.fill").font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 6)
-                                .background(activeView == v.name ? Theme.gold : Theme.surface, in: Capsule())
-                                .foregroundStyle(activeView == v.name ? .black : .primary)
                         }
-                        .buttonStyle(.plain)
                         .contextMenu {
                             Button(role: .destructive) {
                                 viewsData = WatchBrowse.encode(views.filter { $0.name != v.name }); if activeView == v.name { activeView = nil }
                             } label: { Label("احذف العرض", systemImage: "trash") }
                         }
                     }
-                    Button { newName = WatchBrowse.autoName(tab, filter); naming = true } label: {
-                        Label("احفظ العرض", systemImage: "bookmark").font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 6)
-                            .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-                    }.buttonStyle(.plain)
+                    Chip(text: "احفظ العرض", icon: "bookmark") { newName = WatchBrowse.autoName(tab, filter); naming = true }
                 }.padding(.horizontal, 16)
             }
         }
@@ -336,12 +353,7 @@ struct WatchHomeView: View {
         .background(Theme.bg)
     }
 
-    func quickToggle(_ t: String, on: Bool, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            Text(t).font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 6)
-                .background(on ? Theme.gold : Theme.surface, in: Capsule()).foregroundStyle(on ? .black : .primary)
-        }.buttonStyle(.plain)
-    }
+    func quickToggle(_ t: String, on: Bool, _ act: @escaping () -> Void) -> some View { Chip(text: t, on: on, action: act) }
 
     /// اختيار داخل التبويب: الممثلات (أكثر من وحدة)، الاستديو، أو الثنائي.
     @ViewBuilder var tabPicker: some View {
@@ -416,7 +428,7 @@ struct WatchHomeView: View {
 
     @ViewBuilder var statusLine: some View {
         HStack {
-            if building && shown.isEmpty { ProgressView().controlSize(.small) }
+            if (building && shown.isEmpty) || (tab == .sites && kind != .saved && fetch.busy) { ProgressView().controlSize(.small) }
             Text(statusText).font(Theme.font(12)).foregroundStyle(Theme.muted)
             Spacer()
             if shown.isEmpty && filter.activeCount > 0 && !building {
@@ -426,6 +438,11 @@ struct WatchHomeView: View {
     }
 
     var statusText: String {
+        if tab == .sites {
+            let n = gridEntries.count
+            if kind == .saved { return n == 0 ? "" : "\(n) محفوظة" }
+            return n == 0 ? (fetch.busy ? "أدوّر في \(prefs.enabled.count) موقع…" : "") : "\(n) عمل" + (fetch.busy ? " · أجيب المزيد…" : "")
+        }
         if building && shown.isEmpty { return "أجهّز…" }
         if shown.isEmpty {
             if filter.activeCount > 0 { return "ما فيه شي يطابق الفلاتر" }
@@ -441,22 +458,73 @@ struct WatchHomeView: View {
         return "\(n) عمل · " + (askSource ? "يسألك قبل التشغيل" : "اضغط وأشغّل لك أفضل مصدر، مطوّل للخيارات")
     }
 
-    func fetchSites() async {
-        let prefs = SitesPrefs.shared
-        // تبويب «من المواقع»: كل المواقع المفعّلة (مو بس الخفيفة)، ولين 60 عمل لكل ممثلة
-        let wide = tab == .sites
-        let sites = prefs.enabled.filter { (wide || SiteCatalog.homeSet.contains($0.id)) && !prefs.recentlyFailed($0.id) }
-        guard !sites.isEmpty else { return }
-        for pid in wantedSites where siteHits[pid] == nil || (wide && !wideFetched.contains(pid)) {
-            guard let p = model.performer(pid), !p.isMinor, !p.name.isEmpty else { continue }
-            let h = await SitesRowCache.shared.hits(for: p.name, aliases: p.aliases, sites: sites, limit: wide ? .max : 20, deep: wide)
-            if Task.isCancelled { return }
-            siteHits[pid] = h
-            if wide { wideFetched.insert(pid) }
+    /// «من المواقع» فاضي: ليش، وزر واحد يحلّه.
+    @ViewBuilder var sitesEmpty: some View {
+        let others = shown.count
+        if prefs.enabled.isEmpty {
+            EmptyStateView(icon: "globe", title: "المواقع مقفّلة", message: "اختر المواقع اللي أدوّر فيها.", actionTitle: "اختر مواقعك") { sitesManager = true }
+        } else if kind == .saved {
+            EmptyStateView(icon: "bookmark", title: "ما حفظت شي للحين", message: "اضغط مطوّل على أي فيديو من المواقع واختر «أضفه لـ«للمشاهدة»».", actionTitle: "الأعمال الكاملة") { kindId = "full" }
+        } else if others > 0 {
+            EmptyStateView(icon: "line.3.horizontal.decrease", title: fetch.busy ? "أتأكد من النتايج…" : "ما فيه شي هنا بهذا الاختيار",
+                           message: "فيه \(others) نتيجة ثانية: قصيرة أو جودتها أقل أو ما تأكدت إنها لها.", actionTitle: "اعرض الكل") {
+                oneSite = ""
+                kindId = kinds[.all]?.isEmpty != false && kinds[.maybe]?.isEmpty == false ? "maybe" : "all"
+                if kinds[.all]?.isEmpty != false && kinds[.maybe]?.isEmpty != false { siteHd = false }
+            }
+        } else if filter.activeCount > 0 && !fetch.busy {
+            EmptyStateView(icon: "line.3.horizontal.decrease", title: "ما فيه شي يطابق الفلاتر", message: "") {}
+        } else if !fetch.busy && !building {
+            let blocked = prefs.health.values.filter { $0.state == .blocked || $0.state == .offline }.count
+            EmptyStateView(icon: "globe", title: wantedSites.isEmpty ? "اختر ممثلة من فوق" : "ما لقيت شي",
+                           message: blocked >= 3 ? "\(blocked) مواقع ما فتحت، غالبًا محجوبة عن شبكتك. شغّل الـVPN وجرّب." : "جرّب ممثلة ثانية أو شغّل مواقع أكثر.",
+                           actionTitle: "جرّب مرة ثانية") { fetch.again(); fetchSites() }
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: Space.m)], spacing: Space.l) {
+                ForEach(0..<6, id: \.self) { _ in RoundedRectangle(cornerRadius: Radius.m).fill(Theme.surface).aspectRatio(16 / 9, contentMode: .fit) }
+            }.padding(.horizontal, Space.l).accessibilityHidden(true)
         }
     }
 
-    func rebuildEntries() async {
+    func fetchSites() {
+        guard !DemoData.enabled else { return }
+        let ps = wantedSites.compactMap { model.performer($0) }.filter { !$0.isMinor && !$0.name.isEmpty }
+        if ps.isEmpty { fetch.stop() } else { fetch.want(ps, wide: tab == .sites, model: model) }
+    }
+
+    /// يوزّع «من المواقع» على أنواعها. وهو بين الكروت (أو لمس الشاشة توه) كل بطاقة تبقى مكانها والجديد بعدها.
+    func splitSites() async {
+        guard tab == .sites else { return }
+        let l = shown, hd = siteHd, one = oneSite
+        let hold = !atTop || Date().timeIntervalSince(TouchClock.last) < 4, old = kinds
+        let r = await Task.detached(priority: .userInitiated) { () -> ([WatchBrowse.SiteKindFilter: [BrowseEntry]], [BrowseFacet]) in
+            var k = WatchBrowse.siteKinds(l, hd: hd, site: one)
+            if hold { for (n, o) in old { if let x = k[n] { k[n] = WatchBrowse.keepPlaces(o, x) } } }
+            return (k, WatchBrowse.siteCounts(l))
+        }.value
+        guard !Task.isCancelled, tab == .sites else { return }
+        kinds = r.0; siteCounts = r.1
+    }
+
+    func rebuildShelves() async {
+        TouchClock.watch()
+        await marks.load(); await siteNews.load()
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        guard !Task.isCancelled else { return }
+        let i = inputs(), news = siteNews.news, studios = (model.store.kv("my_studios")?.array ?? []).compactMap(\.string)
+        let past = hist.entries.values.map { e in
+            WatchPast(workKey: e.item.workKey, performerIds: e.item.performerIds, studio: e.item.studio, pos: e.pos, len: e.len, done: e.done, updated: e.updated)
+        }
+        let r = await Task.detached(priority: .userInitiated) { () -> ([BrowseShelf], [BrowseEntry]) in
+            let m = BrowseMaker(i)
+            return (m.shelves(WatchRows.plan(performers: i.performers, works: i.works, past: past, studios: studios), news), m.saved())
+        }.value
+        guard !Task.isCancelled else { return }
+        browseShelves = r.0; savedSites = r.1
+    }
+
+    /// نسخة من كل اللي يبني الكروت، تنقل للخلفية.
+    func inputs() -> BrowseInputs {
         var i = BrowseInputs()
         i.works = model.works
         var keys = Set<String>()
@@ -480,8 +548,18 @@ struct WatchHomeView: View {
         fy += shelves.week.map(\.key) + shelves.complete.flatMap { $0.left.map(\.key) } + shelves.topUnseen.map(\.key)
             + shelves.firsts.map(\.key) + shelves.pairs.map(\.key) + shelves.fourK.map(\.key) + shelves.short.map(\.key)
         i.forYou = fy
-        i.sites = siteHits
-        let t = tab, picked = filter.performers, input = i
+        i.sites = fetch.hits
+        i.performers = model.performers
+        i.marks = marks.marks; i.marksRev = marks.rev
+        i.stats = prefs.stats
+        i.sitesOn = Set(prefs.enabled.map(\.id))
+        return i
+    }
+
+    func rebuildEntries() async {
+        // دفعة تغييرات ورا بعض = حساب واحد
+        if !base.isEmpty { try? await Task.sleep(nanoseconds: 150_000_000); if Task.isCancelled { return } }
+        let t = tab, picked = filter.performers, input = inputs()
         let l = await Task.detached(priority: .userInitiated) { BrowseBuild.entries(t, input, picked: picked) }.value
         guard !Task.isCancelled else { return }
         base = l

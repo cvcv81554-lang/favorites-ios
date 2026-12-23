@@ -124,6 +124,7 @@ final class AppModel {
         await autoUpdate()
         Task { await socialLoop() }
         Task { await Enricher.shared.loop(self) }
+        Task { await SitePrep.shared.loop(self) }   // «من المواقع» يتجهز لحاله (App/SitesPrep.swift)
     }
 
     /// والتطبيق مفتوح: «الحسابات» تتحدث كل ساعة من نفسها (الخلاصات + حسابات ممثلاتك + التحليل).

@@ -148,6 +148,15 @@ public struct SiteData: Codable, Equatable, Sendable {
     public mutating func notHer(_ h: SiteHit, pid: String, now: Int64) -> Set<String> {
         Set(h.copies.map { c in put("n", pid + "|" + c.page, true, now) { $0.title = h.title } })
     }
+    /// تراجع عن «أخفه» أو «مو فلانة» لهالفيديو.
+    public mutating func bringBack(_ h: SiteHit, pid: String?, now: Int64) -> Set<String> {
+        var out = Set<String>()
+        for c in h.copies {
+            if hidden[c.page]?.on == true { out.insert(put("h", c.page, false, now)) }
+            if let pid, notHer[pid + "|" + c.page]?.on == true { out.insert(put("n", pid + "|" + c.page, false, now)) }
+        }
+        return out
+    }
     public mutating func setIgnored(_ key: String, _ on: Bool, now: Int64) -> Set<String> { [put("i", key, on, now)] }
     /// «رجّع المخفي».
     public mutating func showHidden(now: Int64) -> Set<String> {

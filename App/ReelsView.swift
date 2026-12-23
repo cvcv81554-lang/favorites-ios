@@ -862,6 +862,9 @@ struct ReelPage: View {
             TVPlayButton(style: .side, send: { await TVSync.shared.playReelOnTV(reel) }, onSent: { player?.pause(); paused = true })
         }
         side("hand.thumbsdown", .white, "مو مهتم") { model.reelSig = recordAction(model.reelSig, g, "nope"); model.saveReelSig(); Haptic.tap(); onNope() }
+        if !g.key.hasPrefix("emb:"), player != nil {
+            side("moon.fill", .white, "تعتيم") { Blackout.shared.show(pause: { player?.pause() }, resume: { if let p = player, live, !paused { play(p) } }) }
+        }
         if AVPictureInPictureController.isPictureInPictureSupported(), !g.key.hasPrefix("emb:"), player != nil {
             side("pip.enter", .white, "نافذة") { startPiP() }
         }
@@ -1223,6 +1226,7 @@ struct FullVideoView: View {
         }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
+        .playerScreen()
         .environment(\.dynamicTypeSize, .large)
         .task { await MainActor.run { Orientation.allow(.allButUpsideDown) }; await setup() }
         .onDisappear { finish(); Orientation.allow(.portrait) }
@@ -1234,6 +1238,7 @@ struct FullVideoView: View {
                 Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
                 Text(title).font(Theme.font(14, .semibold)).lineLimit(1)
                 Spacer()
+                BlackoutButton(pause: { player?.pause() }, resume: { if !paused { player?.play() }; autoHide() })
                 Button { fill.toggle(); autoHide() } label: { Image(systemName: fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 15)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
             }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
             Spacer()
