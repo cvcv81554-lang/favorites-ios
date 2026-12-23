@@ -140,6 +140,7 @@ internal fun SiteVideoPlayer(
                     counted = true
                     val d = player.duration
                     com.favlib.tv.sites.SiteFacts.played(page, player.videoSize.height, if (d > 0) (d / 1000).toInt() else 0)
+                    android.util.Log.i("FavSites", "started host=${siteHost(media.url)} h=${player.videoSize.height} s=${player.duration / 1000}")
                     onStarted(player.videoSize.height)
                 }
             }
