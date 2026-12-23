@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
             val lib = Graph.library
             if (lib.snapshot.value.performers.isEmpty() && lib is LibraryStore) lib.replaceSnapshot(DemoData.snapshot())
             DemoLaunch.active = true
+            Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = WatchItem(key = "local:demo", title = "Demo"), pos = 40.0, len = 100.0,
+                streamURL = "http://127.0.0.1:8000/demo.mp4"))
             DemoLaunch.route = intent?.getStringExtra("route")
             runCatching {
                 val clips = Clips.repo(this)

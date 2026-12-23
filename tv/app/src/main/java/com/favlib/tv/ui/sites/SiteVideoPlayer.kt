@@ -242,7 +242,12 @@ internal fun SiteVideoPlayer(
             .focusRequester(focus).focusable()
             .onPreviewKeyEvent { e ->
                 val k = e.nativeKeyEvent
-                if (panel || asking) return@onPreviewKeyEvent false
+                if (panel || asking) {
+                    // taken here: Compose spends a Back pressed inside the panel on moving the focus out of it
+                    if (k.keyCode != AKeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
+                    if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) { if (asking) asking = false else panel = false }
+                    return@onPreviewKeyEvent true
+                }
                 if (slept.isNotEmpty() && k.keyCode != AKeyEvent.KEYCODE_BACK) {
                     if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) { slept = ""; overlayAt = System.currentTimeMillis() }
                     return@onPreviewKeyEvent true

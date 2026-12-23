@@ -88,7 +88,7 @@ jobs:
       - name: Test video
         run: |
           sudo apt-get install -y -q ffmpeg >/dev/null
-          mkdir -p web && ffmpeg -v error -y -f lavfi -i "mandelbrot=s=640x360:r=24:end_scale=0.0001:end_pts=2000" -f lavfi -i "sine=f=300:r=44100" -t 90 -c:v libx264 -preset veryfast -g 96 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart web/demo.mp4
+          mkdir -p web && ffmpeg -v error -y -f lavfi -i "mandelbrot=s=640x360:r=24:end_scale=0.0001:end_pts=2000" -f lavfi -i "sine=f=300:r=44100" -t 100 -c:v libx264 -preset veryfast -g 96 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart web/demo.mp4
           cat > web/serve.py <<'PY'
           import http.server, os
           class H(http.server.BaseHTTPRequestHandler):
@@ -144,9 +144,12 @@ jobs:
             adb reverse tcp:8000 tcp:8000
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "web/http%3A%2F%2F127.0.0.1%3A8000%2Fdemo.mp4/Demo" ; sleep 14 ; adb shell input keyevent 20 ; sleep 1 ; adb exec-out screencap -p > shots/player-site.png
             adb shell input keyevent 19 ; sleep 2 ; adb exec-out screencap -p > shots/player-panel.png
-            for k in 20 20 20 23 20 23 20 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/player-panel-picture.png
+            for k in 20 20 20 23 20 23 20 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/player-panel-picture.png
             adb shell input keyevent 4 ; sleep 6 ; adb exec-out screencap -p > shots/player-warm.png
             for k in 19 20 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 3 ; adb exec-out screencap -p > shots/player-what.png ; sleep 60 ; adb exec-out screencap -p > shots/player-what-done.png ; adb shell input keyevent 23 ; sleep 5 ; adb exec-out screencap -p > shots/player-after-what.png
+            # the main player with its panel, then closed with one Back
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "player/%7B%22itemKey%22%3A%22local%3Ademo%22%7D" ; sleep 16 ; adb shell input keyevent 20 ; sleep 1 ; adb exec-out screencap -p > shots/player-main.png
+            adb shell input keyevent 19 ; sleep 2 ; for k in 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb exec-out screencap -p > shots/player-main-panel.png ; adb shell input keyevent 4 ; sleep 6 ; adb exec-out screencap -p > shots/player-main-back.png
             adb logcat -d -s AndroidRuntime:E FavSync:* FavSites:* FavClips:* ExoPlayerImpl:E MediaCodec:E > shots/logcat.txt || true
       - name: Screenshots artifact (per run)
         if: always()

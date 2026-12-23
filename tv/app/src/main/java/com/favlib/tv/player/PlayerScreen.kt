@@ -185,7 +185,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         }
     }
 
-    BackHandler {
+    fun back() {
         when {
             // the sleep card says «رجوع للخروج»: Back leaves right away (any other key wakes)
             session.slept -> exit()
@@ -197,12 +197,18 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             else -> exit()
         }
     }
+    BackHandler { back() }
 
     fun handleDown(ev: KeyEvent): Boolean {
         val code = ev.nativeKeyEvent.keyCode
         lastInput = nowMs()
+        // taken here: Compose spends a Back pressed inside a panel or card on moving the focus out of it
+        if (code == AndroidKeyEvent.KEYCODE_BACK) {
+            if (ev.nativeKeyEvent.repeatCount == 0) back()
+            swallowUp = code
+            return true
+        }
         if (session.slept) {
-            if (code == AndroidKeyEvent.KEYCODE_BACK) return false
             session.wake()
             controls = true
             swallowUp = code

@@ -37,7 +37,7 @@ internal class NightSound {
             if (e != null && e.setEnabled(true) == AudioEffect.SUCCESS) e else { e?.release(); null }
         } catch (x: RuntimeException) {
             // an effect this TV lists but can't start
-            FavLog.w("night sound: ${x.javaClass.simpleName}")
+            FavLog.w("night sound: ${x.javaClass.simpleName} ${x.message.orEmpty().take(120)}")
             runCatching { e?.release() }
             null
         }
