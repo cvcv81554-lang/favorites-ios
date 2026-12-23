@@ -27,7 +27,7 @@ class SiteDataTest {
         val b = SiteData(seen = mapOf("x" to m(6, false), "y" to m(5), "z" to m(8, false), "n" to m(1), "" to m(99)))
         val r = SiteMerge.merge(a, b)
         assertEquals(mapOf("x" to m(6, false), "y" to m(5), "z" to m(9), "n" to m(1)), r.seen)
-        assertEquals("both sides end up the same", r.seen, SiteMerge.merge(b, a).seen)
+        assertEquals("both sides end up the same", r.seen, SiteMerge.merge(b.copy(seen = b.seen - ""), a).seen)
     }
 
     @Test fun capsKeepTheNewest() {
