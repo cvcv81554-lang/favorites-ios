@@ -1,0 +1,236 @@
+import Foundation
+
+// فيديوهات المواقع اللي حفظها / شافها / أخفاها، وش انشغل فعلًا — مخزن واحد يتزامن مع التلفزيون (`siteData` في tv/SYNC.md).
+// ما ينحذف شي: ينقلب ‎on: false‎ بوقت أحدث.
+
+/// فيديو محفوظ أو لقاه البحث اليومي: يكفي عشان ينعرض وينشغل بعدين.
+public struct KeptHit: Codable, Hashable, Sendable {
+    public var site: String
+    public var title: String
+    public var page: String
+    public var thumb: String
+    public var dur: Int
+    public var q: Int
+    public var who: [String]
+    public var at: Int64
+    public init(site: String, title: String, page: String, thumb: String = "", dur: Int = 0, q: Int = 0, who: [String] = [], at: Int64 = 0) {
+        self.site = site; self.title = title; self.page = page; self.thumb = thumb; self.dur = dur; self.q = q; self.who = who; self.at = at
+    }
+    public init(_ h: SiteHit, who: [String], at: Int64) {
+        self.init(site: h.siteId, title: h.title, page: h.page, thumb: h.thumb, dur: h.durSec, q: h.q, who: who, at: at)
+    }
+    public var hit: SiteHit? { SiteCatalog.def(site) == nil ? nil : SiteHit(siteId: site, title: title, page: page, thumb: thumb, durSec: dur, q: q) }
+}
+
+/// اللي تحتاجه القوائم من المخزن، محسوب مرة لكل تغيير.
+public struct SiteMarks: Sendable {
+    public var saved: [KeptHit] = []
+    public var savedPages: Set<String> = []
+    public var seen: Set<String> = []
+    public var hidden: Set<String> = []
+    /// ‎"معرّف الممثلة|الصفحة"‎
+    public var notHer: Set<String> = []
+    /// الممثلة ← عناوين قال إنها مو لها.
+    public var wrong: [String: [String]] = [:]
+    public var hiddenTitles: [String] = []
+    public var ignored: Set<String> = []
+    public var played: [SiteData.Played] = []
+    public init() {}
+}
+
+public struct SiteData: Codable, Equatable, Sendable {
+    public struct Mark: Codable, Equatable, Sendable {
+        public var on: Bool
+        public var ts: Int64
+        public var title: String?
+        public var site: String?
+        public var thumb: String?
+        public var dur: Int?
+        public var q: Int?
+        public var who: [String]?
+        public init(on: Bool, ts: Int64, title: String? = nil) { self.on = on; self.ts = ts; self.title = title }
+
+        private enum K: String, CodingKey { case on, ts, title, site, thumb, dur, q, who }
+        /// متسامحة: حقل غريب أو ناقص من نسخة ثانية ما يضيّع الباقي.
+        public init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: K.self)
+            func n(_ k: K) -> Double? { try? c.decodeIfPresent(Double.self, forKey: k) }
+            on = (try? c.decodeIfPresent(Bool.self, forKey: .on)) ?? true
+            ts = Int64(exactly: (n(.ts) ?? 0).rounded()) ?? 0
+            title = try? c.decodeIfPresent(String.self, forKey: .title)
+            site = try? c.decodeIfPresent(String.self, forKey: .site)
+            thumb = try? c.decodeIfPresent(String.self, forKey: .thumb)
+            dur = n(.dur).flatMap { Int(exactly: $0.rounded()) }
+            q = n(.q).flatMap { Int(exactly: $0.rounded()) }
+            who = try? c.decodeIfPresent([String].self, forKey: .who)
+        }
+        /// الأحدث يفوز، والتعادل يبقى مفتوح.
+        func beats(_ o: Mark) -> Bool { ts != o.ts ? ts > o.ts : on && !o.on }
+    }
+
+    public struct Played: Codable, Equatable, Sendable {
+        public var page: String
+        public var title: String
+        public var site: String
+        public var watched: Int
+        public var dur: Int
+        public var who: [String]
+        public var at: Int64
+        public init(page: String, title: String, site: String, watched: Int, dur: Int, who: [String] = [], at: Int64) {
+            self.page = page; self.title = title; self.site = site; self.watched = watched; self.dur = dur; self.who = who; self.at = at
+        }
+        private enum K: String, CodingKey { case page, title, site, watched, dur, who, at }
+        public init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: K.self)
+            func n(_ k: K) -> Int64 { ((try? c.decodeIfPresent(Double.self, forKey: k)) ?? nil).flatMap { Int64(exactly: $0.rounded()) } ?? 0 }
+            page = try c.decode(String.self, forKey: .page)
+            title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+            site = (try? c.decodeIfPresent(String.self, forKey: .site)) ?? ""
+            watched = Int(n(.watched)); dur = Int(n(.dur)); at = n(.at)
+            who = (try? c.decodeIfPresent([String].self, forKey: .who)) ?? []
+        }
+        /// نفس الفيديو في نفس اليوم (UTC عشان الجهازين يتفقون) = سطر واحد.
+        public var key: String { "\(page)|\(at / 86_400_000)" }
+    }
+
+    public var saved: [String: Mark] = [:]
+    public var seen: [String: Mark] = [:]
+    public var hidden: [String: Mark] = [:]
+    public var notHer: [String: Mark] = [:]
+    public var ignored: [String: Mark] = [:]
+    public var played: [Played] = []
+    public init() {}
+
+    private enum K: String, CodingKey { case saved, seen, hidden, notHer, ignored, played }
+    private struct Lossy<T: Decodable>: Decodable {
+        let v: T?
+        init(from d: Decoder) throws { v = try? d.singleValueContainer().decode(T.self) }
+    }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        func m(_ k: K) -> [String: Mark] { ((try? c.decodeIfPresent([String: Lossy<Mark>].self, forKey: k)) ?? nil)?.compactMapValues(\.v) ?? [:] }
+        saved = m(.saved); seen = m(.seen); hidden = m(.hidden); notHer = m(.notHer); ignored = m(.ignored)
+        played = ((try? c.decodeIfPresent([Lossy<Played>].self, forKey: .played)) ?? nil)?.compactMap(\.v) ?? []
+    }
+
+    public var isEmpty: Bool { Self.maps.allSatisfy { self[keyPath: $0.path].isEmpty } && played.isEmpty }
+
+    /// الخرائط وحد كل وحدة، ورمزها في قائمة اللي ينتظر المزامنة.
+    static let maps: [(id: String, path: WritableKeyPath<SiteData, [String: Mark]>, cap: Int)] = [
+        ("v", \.saved, 500), ("s", \.seen, 6000), ("h", \.hidden, 2000), ("n", \.notHer, 2000), ("i", \.ignored, 2000)]
+    public static let playedCap = 1000
+
+    // MARK: التعديل (يرجّع مفاتيح اللي تغيّر)
+
+    private mutating func put(_ id: String, _ key: String, _ on: Bool, _ now: Int64, _ fill: (inout Mark) -> Void = { _ in }) -> String {
+        let path = Self.maps.first { $0.id == id }!.path
+        var m = self[keyPath: path][key] ?? Mark(on: on, ts: 0)
+        m.on = on; m.ts = max(now, m.ts + 1)
+        fill(&m)
+        self[keyPath: path][key] = m
+        return id + ":" + key
+    }
+
+    public mutating func setSaved(_ h: SiteHit, _ on: Bool, who: [String], now: Int64) -> Set<String> {
+        [put("v", h.page, on, now) { $0.title = h.title; $0.site = h.siteId; $0.thumb = h.thumb; $0.dur = h.durSec; $0.q = h.q; $0.who = who }]
+    }
+    /// نسخه في المواقع الثانية نفس الفيديو.
+    public mutating func setSeen(_ pages: [String], _ on: Bool, now: Int64) -> Set<String> {
+        var out = Set<String>()
+        for p in pages where (seen[p]?.on ?? false) != on { out.insert(put("s", p, on, now)) }
+        return out
+    }
+    public mutating func hide(_ h: SiteHit, now: Int64) -> Set<String> {
+        var out = Set(h.copies.map { c in put("h", c.page, true, now) { $0.title = h.title } })
+        for c in h.copies where saved[c.page]?.on == true { out.insert(put("v", c.page, false, now)) }
+        return out
+    }
+    public mutating func notHer(_ h: SiteHit, pid: String, now: Int64) -> Set<String> {
+        Set(h.copies.map { c in put("n", pid + "|" + c.page, true, now) { $0.title = h.title } })
+    }
+    public mutating func setIgnored(_ key: String, _ on: Bool, now: Int64) -> Set<String> { [put("i", key, on, now)] }
+    /// «رجّع المخفي».
+    public mutating func showHidden(now: Int64) -> Set<String> {
+        var out = Set<String>()
+        for (k, m) in hidden where m.on { out.insert(put("h", k, false, now)) }
+        for (k, m) in notHer where m.on { out.insert(put("n", k, false, now)) }
+        return out
+    }
+    /// زيارات نفس اليوم لنفس الفيديو تنجمع.
+    public mutating func addPlayed(_ p: Played) -> Set<String> {
+        if p.watched < 5 { return [] }
+        if let i = played.firstIndex(where: { $0.key == p.key }) {
+            played[i].watched += p.watched
+            played[i].dur = max(played[i].dur, p.dur)
+            played[i].at = max(played[i].at, p.at)
+            if !p.who.isEmpty { played[i].who = p.who }
+        } else { played.append(p) }
+        cap()
+        return ["p:" + p.key]
+    }
+
+    // MARK: المزامنة
+
+    /// يدمج نسخة الجهاز الثاني ويرجّع مفاتيح اللي تغيّر عندنا.
+    public mutating func merge(_ o: SiteData) -> Set<String> {
+        var out = Set<String>()
+        for (id, path, _) in Self.maps {
+            for (k, theirs) in o[keyPath: path] {
+                guard let mine = self[keyPath: path][k] else { self[keyPath: path][k] = theirs; out.insert(id + ":" + k); continue }
+                guard theirs.beats(mine) else { continue }
+                var m = theirs
+                // «رجّعه» توصل بدون العنوان: نبقي اللي نعرفه
+                if (m.title ?? "").isEmpty { m.title = mine.title }
+                if (m.site ?? "").isEmpty { m.site = mine.site; m.thumb = m.thumb ?? mine.thumb; m.dur = m.dur ?? mine.dur; m.q = m.q ?? mine.q; m.who = m.who ?? mine.who }
+                self[keyPath: path][k] = m
+                out.insert(id + ":" + k)
+            }
+        }
+        var at = Dictionary(played.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { a, _ in a })
+        for p in o.played {
+            if let i = at[p.key] { if p.watched > played[i].watched { played[i] = p; out.insert("p:" + p.key) } }
+            else { at[p.key] = played.count; played.append(p); out.insert("p:" + p.key) }
+        }
+        cap()
+        return out
+    }
+
+    /// نفس الحد على الجهازين: الأحدث يبقى.
+    public mutating func cap() {
+        for (_, path, n) in Self.maps where self[keyPath: path].count > n {
+            let keep = self[keyPath: path].sorted { ($0.value.ts, $1.key) > ($1.value.ts, $0.key) }.prefix(n)
+            self[keyPath: path] = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        if played.count > Self.playedCap { played = Array(played.sorted { ($0.at, $1.page) > ($1.at, $0.page) }.prefix(Self.playedCap)) }
+    }
+
+    /// اللي ينتظر بس (الطلب يبقى صغير).
+    public func only(_ keys: Set<String>) -> SiteData {
+        var out = SiteData()
+        for (id, path, _) in Self.maps {
+            for k in keys where k.hasPrefix(id + ":") { let key = String(k.dropFirst(2)); if let m = self[keyPath: path][key] { out[keyPath: path][key] = m } }
+        }
+        out.played = played.filter { keys.contains("p:" + $0.key) }
+        return out
+    }
+
+    public var marks: SiteMarks {
+        var m = SiteMarks()
+        m.saved = saved.filter { $0.value.on }.sorted { ($0.value.ts, $1.key) > ($1.value.ts, $0.key) }.map { p, v in
+            KeptHit(site: v.site ?? "", title: v.title ?? "", page: p, thumb: v.thumb ?? "", dur: v.dur ?? 0, q: v.q ?? 0, who: v.who ?? [], at: v.ts)
+        }
+        m.savedPages = Set(m.saved.map(\.page))
+        m.seen = Set(seen.filter { $0.value.on }.keys)
+        let hid = hidden.filter { $0.value.on }
+        m.hidden = Set(hid.keys)
+        m.hiddenTitles = Array(Set(hid.sorted { $0.value.ts > $1.value.ts }.prefix(300).compactMap(\.value.title).filter { !$0.isEmpty }))
+        for (k, v) in notHer.sorted(by: { $0.value.ts > $1.value.ts }) where v.on {
+            m.notHer.insert(k)
+            let pid = k.components(separatedBy: "|")[0]
+            if let t = v.title, !t.isEmpty, m.wrong[pid]?.contains(t) != true, (m.wrong[pid]?.count ?? 0) < 80 { m.wrong[pid, default: []].append(t) }
+        }
+        m.ignored = Set(ignored.filter { $0.value.on }.keys)
+        m.played = played.sorted { $0.at < $1.at }
+        return m
+    }
+}

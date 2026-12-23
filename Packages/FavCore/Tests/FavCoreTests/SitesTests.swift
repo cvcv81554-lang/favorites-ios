@@ -49,7 +49,8 @@ final class SitesTests: XCTestCase {
         let e = SiteParse.parse(def("eporner"), ep)
         XCTAssertEqual(e.first?.page, "https://www.eporner.com/embed/abc123/")
         XCTAssertEqual(e.first?.durSec, 1805)
-        XCTAssertEqual(e.first?.names, ["Alina Vale"])
+        XCTAssertEqual(e.first?.names, [])   // وسوم اللي رفعه: تلميح مو طاقم
+        XCTAssertEqual(e.first?.weak, ["Alina Vale"])
         let ph = #"{"videos":[{"video_id":"ph5f1","title":"Golden Hour","duration":"30:05","default_thumb":"https://ci.phncdn.com/t.jpg","pornstars":[{"pornstar_name":"Alina Vale"}]}]}"#
         let p = SiteParse.parse(def("pornhub"), ph)
         XCTAssertEqual(p.first?.page, "https://www.pornhub.com/embed/ph5f1")

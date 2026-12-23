@@ -19,7 +19,8 @@ public struct PerformerMatcher: Sendable {
     let castOnly: [String: Pat]
     public let isEmpty: Bool
 
-    public init(_ ps: [Performer]) {
+    /// [strictAliases] (نتائج المواقع): الاسم الثاني من كلمة وحدة ينحسب بس لو «=Name» — عناوين المواقع فوضى واللقب لحاله يلقط غيرها.
+    public init(_ ps: [Performer], strictAliases: Bool = false) {
         var cands: [String: [Cand]] = [:]
         for p in ps where !p.id.isEmpty {
             let aliases = p.aliases.components(separatedBy: CharacterSet(charactersIn: ",،;/|\n"))
@@ -27,6 +28,7 @@ public struct PerformerMatcher: Sendable {
                 let s = raw.trimmingCharacters(in: .whitespaces)
                 let toks = Self.tokens(s)
                 guard !toks.isEmpty else { continue }
+                if strictAliases, i > 0, toks.count == 1, !s.hasPrefix("=") { continue }
                 let strong = s.hasPrefix("=") || Self.acceptable(toks, primary: i == 0)
                 // الاسم الأساسي يُحفظ حتى لو ضعيف (للمطابقة الحرفية مع قائمة الممثلين)
                 guard strong || (i == 0 && toks.joined().count >= 3) else { continue }
@@ -75,6 +77,23 @@ public struct PerformerMatcher: Sendable {
             let key = c.joined(separator: " ")
             let pat = byFirst[c[0]]?.first(where: { $0.tokens == c }) ?? (c.count == 1 ? byGlued[c[0]] : nil) ?? castOnly[key]
             if let pat, !ids.contains(pat.id) { ids.append(pat.id) }
+        }
+        return ids
+    }
+
+    /// نتيجة موقع: قائمة الموقع والعنوان مع بعض (قوائم المواقع ناقصة غالبًا)، والاسم القصير داخل اسم أطول مو هي.
+    public func matchSite(_ title: String, _ cast: [String]) -> [String] {
+        let castToks = cast.map(Self.tokens).filter { !$0.isEmpty }
+        var ids: [String] = []
+        for c in castToks where !castToks.contains(where: { $0.count > c.count && $0.containsRun(c) }) {
+            let pat = byFirst[c[0]]?.first(where: { $0.tokens == c }) ?? (c.count == 1 ? byGlued[c[0]] : nil) ?? castOnly[c.joined(separator: " ")]
+            if let pat, !ids.contains(pat.id) { ids.append(pat.id) }
+        }
+        let rt = Self.rich(title)
+        let noCase = rt.filter(\.cap).count <= 1
+        for h in hits(rt.map(\.low)) where !ids.contains(h.pat.id) && Self.plausible(h, rt, noCase: noCase) {
+            if castToks.contains(where: { $0.count > h.pat.tokens.count && $0.containsRun(h.pat.tokens) }) { continue }
+            ids.append(h.pat.id)
         }
         return ids
     }
@@ -142,14 +161,14 @@ public struct PerformerMatcher: Sendable {
 
     /// اسم من كلمة وحدة («Jessa») داخل اسم أطول لممثلة ثانية («Jessa Rhodes»، «Anna Jessa») ليس هي:
     /// يُرفض إذا قبله اسم أول شائع، أو بعده مباشرة (بمسافة فقط) كلمة بحرف كبير مو كلمة عامة.
-    static func plausible(_ h: Hit, _ rt: [Tok]) -> Bool {
+    static func plausible(_ h: Hit, _ rt: [Tok], noCase: Bool = false) -> Bool {
         guard h.pat.tokens.count == 1, h.end - h.start == 1, rt.count > 1, h.start < rt.count else { return true }
         func spaceOnly(_ g: String) -> Bool { !g.isEmpty && g.allSatisfy { $0 == " " || $0 == "\u{00A0}" } }
         let i = h.start
         if i > 0, spaceOnly(rt[i - 1].gapAfter), firstNames.contains(rt[i - 1].low) { return false }
         if i + 1 < rt.count, spaceOnly(rt[i].gapAfter) {
             let n = rt[i + 1]
-            if n.cap && !commonWords.contains(n.low) && !titleWords.contains(n.low) { return false }
+            if (n.cap || (noCase && n.low.contains(where: \.isLetter))) && !commonWords.contains(n.low) && !titleWords.contains(n.low) { return false }
         }
         return true
     }
