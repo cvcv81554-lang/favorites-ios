@@ -101,7 +101,12 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     val session = remember(request) { PlayerSession(ctx.applicationContext, scope, request) }
     LaunchedEffect(session) {
         com.favlib.tv.data.RemoteBus.controls.collect { command ->
-            if (command.kind == "seekCurrent") session.seekTo((command.startAt * 1000).toLong())
+            if (command.kind == "seekCurrent") { StillWatching.touched(); session.seekTo((command.startAt * 1000).toLong()) }
+            else if (command.kind == "blackoutCurrent") {
+                val was = session.player.playWhenReady
+                session.applyPlaybackCommand(false)
+                Blackout.show { if (was) session.applyPlaybackCommand(true) }
+            }
             else session.remotePlayback(command.workKey, command.kind == "resumeCurrent")
         }
     }

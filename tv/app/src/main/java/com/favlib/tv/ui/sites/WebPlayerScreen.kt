@@ -257,7 +257,8 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                         strict = idx + 1 < tries.size,
                         copies = copies, onCopy = { c, at -> switchTo(c, at) }, who = SitePlay.who(page),
                         onWatched = { sec, d -> SitePlay.hit(page)?.let { com.favlib.tv.sites.SiteMarks.played(it, sec, d, SitePlay.who(page)) } },
-                        onEnded = { com.favlib.tv.sites.SiteMarks.seen(page); if (nextUp != null && autonext()) ended = true })
+                        onEnded = { com.favlib.tv.sites.SiteMarks.seen(page); if (nextUp != null && autonext()) ended = true },
+                        onSlept = { ended = false })
                 }
                 if (ended && nextUp != null) NextUp(nextUp, { nav.webNext(nextUp.page, nextUp.title) }, { ended = false; nav.back() })
                 if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
@@ -660,6 +661,7 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
         js("window.__favPause&&__favPause()")
         com.favlib.tv.player.Blackout.show { if (was) js("window.__favToggle&&__favToggle()") }
     }
+    LaunchedEffect(Unit) { com.favlib.tv.data.RemoteBus.controls.collect { if (it.kind == "blackoutCurrent") dark() } }
     fun onKey(e: KeyEvent): Boolean {
         if (browse) return pointerKey(e)  // D-pad moves the pointer, OK taps; Back is handled by BackHandler
         if (e.action != KeyEvent.ACTION_DOWN) {

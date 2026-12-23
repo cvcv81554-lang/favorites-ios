@@ -103,8 +103,8 @@ object Perf {
         move(PerfRules.next(state, look, t))
     }
 
-    /** [DiagMonitor]: the app is close to its memory limit. */
-    fun pressure() = move(PerfRules.pressure(state, now()))
+    /** [DiagMonitor]: the app is close to its memory limit. A playing video fills it by itself, which says nothing about the pages. */
+    fun pressure() { if (!Cloud.playback.value) move(PerfRules.pressure(state, now())) }
 
     private fun move(s: PerfRules.State) {
         val before = state.level

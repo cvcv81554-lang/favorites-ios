@@ -110,7 +110,10 @@ object WatchLocalPrefs {
     fun setSaverNames(on: Boolean) { _saverNames.value = on; sp?.edit()?.putBoolean("saver_names", on)?.apply() }
 
     /** For [com.favlib.tv.sync.TvBackup]: these settings and nothing else in the file. */
-    private val KEPT = setOf(K_TRAILER, K_ASK, K_VIEWS, "site_kind", "site_hd", "tv_home_row", "card_peek", "perf_fixed", "saver_minutes", "saver_names")
+    private val BOOLS = setOf(K_TRAILER, K_ASK, "site_hd", "tv_home_row", "card_peek", "saver_names", "play_night", "play_smooth", "play_info")
+    private val INTS = setOf("perf_fixed", "saver_minutes")
+    private val TEXTS = setOf(K_VIEWS, "site_kind", "play_look")
+    private val KEPT = BOOLS + INTS + TEXTS
     internal fun export(): String = encode(sp?.all.orEmpty().filterKeys { it in KEPT })
     internal fun encode(m: Map<String, Any?>): String = kotlinx.serialization.json.JsonObject(m.toSortedMap().mapNotNull { (k, v) ->
         when (v) {
@@ -125,7 +128,8 @@ object WatchLocalPrefs {
         return o.mapNotNull { (k, v) ->
             val p = v as? kotlinx.serialization.json.JsonPrimitive ?: return@mapNotNull null
             val x: Any? = if (p.isString) p.content else when (p.content) { "true" -> true; "false" -> false; else -> p.content.toIntOrNull() }
-            if (k in KEPT && x != null) k to x else null
+            // another type under a key would throw at every start
+            if ((x is Boolean && k in BOOLS) || (x is Int && k in INTS) || (x is String && k in TEXTS)) k to x else null
         }.toMap()
     }
     internal fun import(s: String) {
@@ -134,6 +138,7 @@ object WatchLocalPrefs {
         for ((k, v) in decode(s)) when (v) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v) }
         e.apply()
         runCatching { read(p) }
+        android.os.Handler(android.os.Looper.getMainLooper()).post { com.favlib.tv.player.PlayPrefs.reload() }
     }
 
     /** Last browser tab (the screen opens where you left it). */

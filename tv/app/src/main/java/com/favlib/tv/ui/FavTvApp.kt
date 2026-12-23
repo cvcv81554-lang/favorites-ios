@@ -519,6 +519,7 @@ private fun MainShell() {
         val r = pending ?: return@LaunchedEffect
         PendingPlay.req.value = null
         if (PendingPlay.isStale(r)) return@LaunchedEffect
+        com.favlib.tv.ui.saver.Saver.hide()
         when (r.kind) {
             "clip" -> {
                 val c = r.clip ?: r.workKey?.let { k -> Graph.library.work(k)?.let { w -> ClipFeed.trailers(listOf(w)).firstOrNull() } }

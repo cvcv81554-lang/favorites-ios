@@ -23,6 +23,11 @@ object PlayPrefs {
         // the same file as the other TV-only watch settings, so a copy of it has these too
         val p = ctx.applicationContext.getSharedPreferences("watch_local", Context.MODE_PRIVATE)
         sp = p
+        reload()
+    }
+    /** Also after a restored copy. */
+    fun reload() {
+        val p = sp ?: return
         night = p.getBoolean("play_night", false)
         smooth = p.getBoolean("play_smooth", true)
         info = p.getBoolean("play_info", false)

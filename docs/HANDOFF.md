@@ -192,3 +192,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - «وش هذا الفيديو؟» (`sites/PictureHash.kt` pure, `sites/Recognize.kt`, `ui/sites/WhatIsThis.kt`): goimagehash-style 64×64 DCT, not 32×32, because that is what the submitted hashes use. Limits: 48 MB, 2 min, one at a time, 10 a day when idle (called by `SitePrep.step` when nothing else is left). Only a sure match writes the page's cast (`SiteFacts`). The player lets go of its decoder while it reads.
 - Back inside a player's panel or card now works with one press (Compose used the first one to move the focus).
 - CI draws a test video and plays it in both players (shots `player-*.png`); the emulator's fingerprint of the first test video equalled one worked out separately with ffmpeg + numpy. Not tested on the TCL, on live sites or against StashDB.
+
+## 2026-12-23 — Claude: joining the TV branches (work/next), after an independent review
+- Site videos are in `nowPlaying` too (`page`, key `site:<page>`); the phone can pause, resume, seek and black them out. New bus command `blackoutCurrent`: each player darkens itself, no simulated button.
+- Site health: a blocked or silent site counts only while most of the other sites answer and the app's VPN isn't down.
+- Sleep timer survives the gap between two videos; ends 5 min after the last open player. Memory pressure during a video no longer lowers the performance level.
+- Player settings are part of the TV backup; restored values are checked by type. An unreadable `site_data.json` asks the phone for everything.

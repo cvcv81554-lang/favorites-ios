@@ -52,7 +52,7 @@ object RemoteHands {
     }
 
     private fun open(route: String): String {
-        main.post { Blackout.hide(resume = false) }
+        main.post { Blackout.hide(resume = false); com.favlib.tv.ui.saver.Saver.hide() }
         return if (RemoteBus.open.subscriptionCount.value > 0 && RemoteBus.open.tryEmit(route)) "" else "background"
     }
 
@@ -101,8 +101,8 @@ object RemoteHands {
             if (on == Blackout.on) return@post
             if (!on) { Blackout.hide(); return@post }
             when (route) {
-                // the players black out on a held OK, stop by themselves and go on when the picture is back
-                Routes.PLAYER, "web" -> press(KeyEvent.KEYCODE_DPAD_CENTER, long = true)
+                // the player stops by itself and goes on when the picture is back; never a pressed button: it could land on a row of its panel
+                Routes.PLAYER, "web" -> if (RemoteBus.controls.subscriptionCount.value == 0 || !RemoteBus.controls.tryEmit(RemotePlay(kind = "blackoutCurrent"))) Blackout.show()
                 // held OK is a like there
                 Routes.CLIPS -> {
                     press(KeyEvent.KEYCODE_MEDIA_PAUSE, false)   // before the cover: any button lifts it

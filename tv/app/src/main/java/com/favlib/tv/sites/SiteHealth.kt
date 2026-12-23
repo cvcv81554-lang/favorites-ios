@@ -116,6 +116,14 @@ object SiteHealth {
     private var unsaved = 0
     private var lastOk = "" to 0L
     private var lastPlay = "" to 0L
+    /** Who answered lately, results or not (this session). */
+    private val answered = HashMap<String, Pair<Boolean, Long>>()
+
+    /** The way out works: most of the other sites asked in the last minutes answered, and the app's own VPN isn't down. */
+    @Synchronized private fun netOk(id: String, now: Long): Boolean {
+        val l = answered.filter { it.key != id && now - it.value.second < 10 * 60_000 }.values
+        return l.size >= 3 && l.count { it.first } * 2 > l.size && SitePrep.routeOk()
+    }
 
     internal fun init(p: SharedPreferences) {
         prefs = p
@@ -141,7 +149,10 @@ object SiteHealth {
     }
 
     @Synchronized internal fun searched(id: String, r: SiteResult, whole: Int) {
-        val others = lastOk.first != id && r.at - lastOk.second < 10 * 60_000
+        val up = r.state == SiteState.OK || r.state == SiteState.EMPTY
+        answered[id] = up to r.at
+        // blocked or silent says nothing about the site while the VPN is off: then most of the others are silent too
+        val others = lastOk.first != id && r.at - lastOk.second < 10 * 60_000 && (up || netOk(id, r.at))
         if (r.state == SiteState.OK && r.count > 0) lastOk = id to r.at
         check(id, HealthRules.searched(log(id), r.state, r.count, whole, r.why.ifEmpty { Sites.stateLabel(r) }, others, r.at), r.at)
     }
@@ -186,7 +197,7 @@ object SiteHealth {
             return "رد وجاب ${hits.size} نتيجة" + if (!deep) "" else if ((media?.h ?: 0) > 0) "، وفيديوهاته تنقرا (${media?.h}p)" else "، والفيديو يحتاج صفحة الموقع"
         } finally { _testing.update { it - def.id } }
     }
-    private fun failed(def: SiteDef): String { retried(def.id); return "ما رد. لو أغلب المواقع كذا شغّل الـVPN" }
+    private fun failed(def: SiteDef): String { if (netOk(def.id, System.currentTimeMillis())) retried(def.id); return "ما رد. لو أغلب المواقع كذا شغّل الـVPN" }
     private fun retried(id: String) { if (log(id).paused > 0) put(id, log(id).copy(retried = System.currentTimeMillis()), true) }
     private suspend fun <T> quiet(b: suspend () -> T): T? = try { b() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
 
@@ -194,7 +205,7 @@ object SiteHealth {
     /** Opening the watch section: stopped sites whose week is over, one at a time and never beside a video. */
     fun tick() {
         Sites.refresh()
-        if (weekly?.isActive == true) return
+        if (weekly?.isActive == true || !SitePrep.routeOk()) return
         val now = System.currentTimeMillis()
         val due = _logs.value.filterValues { HealthRules.due(it, now) }.keys.mapNotNull { Sites.byId(it) }
         if (due.isEmpty()) return

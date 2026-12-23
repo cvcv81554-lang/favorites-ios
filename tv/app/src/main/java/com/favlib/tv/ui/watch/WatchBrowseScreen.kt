@@ -837,7 +837,7 @@ private class BrowseData(
                     }
                 }.distinctBy { it.key }.map { work(it).copy(why = why[it.key].orEmpty()) }
                 val fresh = feed.asSequence().filter { okItem(it) }.map { item(it).copy(why = "جديد في إضافاتك") }.filter { !it.seen }.take(80).toList()
-                Browse.merge(listOf(ranked(fromPlan), fresh.map { it.copy(match = it.match * 0.5) })).filterNot(::off)
+                Browse.merge(listOf(ranked(fromPlan), fresh.map { it.copy(match = it.match * 0.5) }))
             }
             BrowseTab.Continue -> ranked(continueList(history).map { item(it.item) }.filter { it.performerIds.none { p -> p in minors } })
             BrowseTab.Performers -> {
@@ -867,7 +867,10 @@ private class BrowseData(
             ))
         }
         // the same work told by two sources: one card (the sites tab has its own rules for that)
-        return if (tab == BrowseTab.Sites) out else com.favlib.tv.watch.Fold.apply(out)
+        if (tab == BrowseTab.Sites) return out
+        val folded = com.favlib.tv.watch.Fold.apply(out)
+        // after the joining: an ignored work's second card would come back alone
+        return if (tab == BrowseTab.ForYou) folded.filterNot(::off) else folded
     }
 }
 

@@ -90,6 +90,8 @@ internal fun SiteVideoPlayer(
     /** Another copy can still be tried: a video cut much shorter than listed is given up for it. */
     strict: Boolean = false,
     onEnded: () -> Unit = {},
+    /** The sleep timer or «لسا تتفرج؟» stopped it: nothing may start by itself. */
+    onSlept: () -> Unit = {},
     /** Seconds really watched, once, when the player goes. */
     onWatched: (sec: Int, dur: Int) -> Unit = { _, _ -> },
     /** The same video on other sites, this one included, for the panel. */
@@ -190,7 +192,7 @@ internal fun SiteVideoPlayer(
         player.playWhenReady = on
         paused = !on
     }
-    fun stop(why: String) { play(false); panel = false; slept = why }
+    fun stop(why: String) { play(false); panel = false; slept = why; onSlept() }
 
     val lifecycle = LocalLifecycleOwner.current
     DisposableEffect(lifecycle, player) {
@@ -234,10 +236,16 @@ internal fun SiteVideoPlayer(
     LaunchedEffect(player) {
         com.favlib.tv.data.RemoteBus.controls.collect {
             if (it.workKey != null && it.workKey != nowKey) return@collect
+            StillWatching.touched()   // answers the question first when it is up
             when (it.kind) {
-                "seekCurrent" -> { player.seekTo((it.startAt * 1000).toLong()); overlayAt = System.currentTimeMillis() }
+                "seekCurrent" -> {
+                    val end = player.duration
+                    player.seekTo((it.startAt * 1000).toLong().coerceAtLeast(0).let { to -> if (end > 0) to.coerceAtMost((end - 1_000).coerceAtLeast(0)) else to })
+                    overlayAt = System.currentTimeMillis()
+                }
                 "pauseCurrent" -> play(false)
-                "resumeCurrent" -> { slept = ""; play(true) }
+                "resumeCurrent" -> { com.favlib.tv.player.Blackout.hide(resume = false); slept = ""; play(true) }
+                "blackoutCurrent" -> dark(was = player.playWhenReady)
             }
         }
     }

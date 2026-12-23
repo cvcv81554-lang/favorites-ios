@@ -13,6 +13,7 @@ object SleepTimer {
     var minutes by mutableIntStateOf(0); private set
     var leftMin by mutableIntStateOf(0); private set
     private var at = 0L
+    private var ticked = 0L
 
     /** [min] > 0: after that long; -1: at the end of this video; 0: off. Returns what to tell him. */
     fun set(min: Int): String {
@@ -23,13 +24,20 @@ object SleepTimer {
         return when (mode) { 1 -> "مؤقت النوم: بعد $min دقيقة"; 2 -> "مؤقت النوم: مع نهاية الفيديو"; else -> "انلغى مؤقت النوم" }
     }
 
-    /** A player opened: a timer that ran out while nothing played is over. */
-    fun opened() { if (mode == 1 && SystemClock.elapsedRealtime() >= at) set(0) }
+    /**
+     * A player opened. A timer that ran out, or «the end of this video», is over once no player was open for a while; between
+     * two videos (a link being looked for, another copy) it still counts, or the night would go on without it.
+     */
+    fun opened() {
+        val now = SystemClock.elapsedRealtime()
+        if ((mode == 2 || (mode == 1 && now >= at)) && now - ticked > 5 * 60_000L) set(0)
+    }
 
     /** Every second while a player is open; true = time to stop. */
     fun tick(): Boolean {
+        ticked = SystemClock.elapsedRealtime()
         if (mode != 1) return false
-        val left = at - SystemClock.elapsedRealtime()
+        val left = at - ticked
         leftMin = ((left + 59_999) / 60_000).toInt().coerceAtLeast(0)
         return left <= 0
     }

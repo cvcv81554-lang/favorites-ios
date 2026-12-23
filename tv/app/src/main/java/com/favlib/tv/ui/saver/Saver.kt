@@ -100,7 +100,7 @@ fun SaverHost() {
         Saver.touch()
         while (true) {
             delay(5_000)
-            if (Cloud.playback.value || Blackout.on || !DiagMonitor.foreground) Saver.touch()
+            if (Cloud.playback.value || Blackout.on || !DiagMonitor.foreground) { if (Saver.on) Saver.hide() else Saver.touch() }
             else if (!Saver.on && Saver.idle() >= minutes * 60_000L) Saver.show()
         }
     }

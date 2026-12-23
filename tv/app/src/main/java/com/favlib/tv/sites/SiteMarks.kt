@@ -57,6 +57,8 @@ object SiteMarks {
     /** The last reply: its `change` counter, what it carried, and whether that was everything. */
     private class Sent(val change: Long, val upTo: Long, val full: Boolean)
     private var sent: Sent? = null
+    /** The file couldn't be read: the phone is asked for everything, whatever was found instead. */
+    private var lost = false
 
     @Synchronized internal fun init(dir: File) {
         if (file != null) return
@@ -64,7 +66,10 @@ object SiteMarks {
         file = f
         saver = DebouncedSaver(scope, 700, "site_data.json") { f.write(synchronized(this) { store }) }
         val old = File(dir, "site_marks.json")
-        store = f.read() ?: if (old.isFile) runCatching { migrate(DataJson.json.decodeFromString(State.serializer(), old.readText())) }.getOrNull()
+        val was = File(dir, "site_data.json").isFile
+        val kept = f.read()
+        lost = was && kept == null
+        store = kept ?: if (old.isFile) runCatching { migrate(DataJson.json.decodeFromString(State.serializer(), old.readText())) }.getOrNull()
             ?.also { saver?.schedule() } ?: Store() else Store()   // the old file stays where it is
         _state.value = view(store)
     }
@@ -158,7 +163,8 @@ object SiteMarks {
      */
     @Synchronized internal fun exchange(remote: SiteData?, peerEmpty: Boolean, change: Long): Reply {
         if (file == null || (remote == null && !peerEmpty && !store.peer)) return Reply(null, null)
-        val wasEmpty = store.data.isEmpty
+        val wasEmpty = store.data.isEmpty || lost
+        if (remote != null) lost = false
         val merged = if (remote == null) store.data else SiteMerge.merge(store.data, remote)
         if (merged != store.data || !store.peer) put(store.copy(data = merged, peer = true))
         val full = peerEmpty || !fullDone

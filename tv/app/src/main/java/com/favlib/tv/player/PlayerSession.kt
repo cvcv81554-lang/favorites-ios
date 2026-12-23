@@ -728,8 +728,10 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
 
     fun remotePlayback(key: String?, play: Boolean) {
         if (bg || released || slept || finished || RemoteBus.locked.value || key == null || item?.key != key) return
-        applyPlaybackCommand(play)
+        // the cover and the question go first: their own «go on» must not come after this command
         StillWatching.touched()
+        if (play) Blackout.hide(resume = false)
+        applyPlaybackCommand(play)
         RemoteBus.touch()
     }
 

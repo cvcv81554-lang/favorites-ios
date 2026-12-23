@@ -265,7 +265,6 @@ object DiagMonitor {
             }, 3_000L)
         } else if (rss > RELIEF_RSS_KB && (lastRelief == 0L || now - lastRelief > 60_000L)) {
             lastRelief = now
-            Perf.pressure()
             main.post {
                 runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }
             }
