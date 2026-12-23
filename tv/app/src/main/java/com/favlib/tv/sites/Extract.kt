@@ -182,7 +182,7 @@ object Extract {
                             continue
                         }
                         val url = absolute(best.url, at)
-                        val ref = if (def.media == SiteMediaKind.IFRAME) lastIframe ?: at else at
+                        val ref = frames.remove(at) ?: at
                         return@withContext Quick(SiteMedia(url, headersFor(url, ref), best.quality, best.hls, story = if (small) emptyList() else withTimeoutOrNull(3_000) { Story.read(res.body, at) }.orEmpty()), null, ms(), cands.size,
                             trace.joinToString(" | "))
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -234,7 +234,7 @@ object Extract {
             trace.append(def.media.name.lowercase()).append('=').append(own.size)
         }
         if (own.isNotEmpty()) return own
-        val gen = generic(html).ifEmpty { encodings(html) }.ifEmpty { playerConfig(watch, html) }
+        val gen = generic(html).ifEmpty { encodings(html) }.ifEmpty { playerConfig(watch, html) }.ifEmpty { if (def.media == SiteMediaKind.GENERIC) iframe(watch, html, own = true) else emptyList() }
         if (trace != null) trace.append(if (trace.isEmpty()) "gen=" else " gen=").append(gen.size)
         return gen
     }
@@ -529,25 +529,32 @@ object Extract {
 
     // ── Player iframe (HQporner → mydaddy.cc …): read the iframe page with the site as Referer ──
 
-    @Volatile private var lastIframe: String? = null
+    /** page → the player page its link was read from: that one is the Referer the video server wants. */
+    private val frames = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    internal fun playerIframe(html: String, page: String): String? {
+    /** [own]: the player page may be on the site itself («player.site.com/…»). */
+    internal fun playerIframe(html: String, page: String, own: Boolean = false): String? {
         val home = Sites.baseDomain(Capture.host(page))
         return Regex("""<iframe[^>]+src=["']((?:https?:)?//[^"']+)["']""").scan(html).map { it.groupValues[1] }
             .map { if (it.startsWith("//")) "https:$it" else it }
             .firstOrNull { u ->
                 val h = Sites.baseDomain(Capture.host(u))
-                h != home && !bad(u) && (u.contains("/video/") || u.contains("embed") || u.contains("player"))
+                (h != home || (own && u.substringBefore('?') != page.substringBefore('?'))) && !bad(u) && !AD_FRAME.containsMatchIn(u) && (u.contains("/video/") || u.contains("embed") || u.contains("player"))
             }
             // HQporner (assumed format): the player page is written by script — "…altplayer.php?i=//mydaddy.cc/video/<id>/"
             ?: Regex("""(?:https?:)?//(?:www\.)?(?:mydaddy\.cc|[a-z0-9-]+\.bigcdn\.cc)/video/[A-Za-z0-9]+/?""").find(html)?.value
                 ?.let { if (it.startsWith("//")) "https:$it" else it }
     }
 
-    private suspend fun iframe(page: String, html: String): List<MediaCand> {
-        val src = playerIframe(html, page) ?: return emptyList()
-        lastIframe = src
-        return generic(Sites.get(src, referer = page))
+    private val AD_FRAME = Regex("(?i)syndication|exosrv|exoclick|magsrv|adserv|/ads?[/.-]|/spots?/|googletag|banner|chaturbate|/zone/")
+
+    private suspend fun iframe(page: String, html: String, own: Boolean = false): List<MediaCand> {
+        val src = playerIframe(html, page, own) ?: return emptyList()
+        val inner = Sites.get(src, referer = page)
+        // the Pornhub network's own embeds have their own reader
+        val found = if (own && Sites.byHost(Capture.host(src))?.media == SiteMediaKind.PH_NETWORK) phNetwork(src, inner) else generic(inner)
+        if (found.isNotEmpty()) { if (frames.size > 40) frames.clear(); frames[page] = src }
+        return found
     }
 
     // ── Generic: <source src>, jwplayer/fluid "file", KVS-like video_url, HLS links in the page ──
@@ -580,6 +587,12 @@ object Extract {
         Regex("""["']?(?:file|src|videoUrl|video_url|contentUrl|hls|hlsUrl|mp4|url)["']?\s*:\s*["']((?:https?:)?\\?/\\?/[^"']+?\.(?:mp4|m3u8)[^"']*)["']""").scan(html).forEach {
             val u = clean(it.groupValues[1])
             out += MediaCand(u, height(u), u.contains(".m3u8"))
+        }
+        // players that build their <source> by script
+        Regex("""setAttribute\(\s*["']src["']\s*,\s*["']((?:https?:)?//[^"']+?\.(?:mp4|m3u8)[^"']*)["']""").scan(html).forEach {
+            val u = clean(it.groupValues[1])
+            // «123_360p.mp4» beside a plain «123.mp4»: the plain one is the better file
+            out += MediaCand(u, height(u).takeIf { h -> h > 0 } ?: if ("p.mp4" in html) 720 else 0, u.contains(".m3u8"))
         }
         if (out.isEmpty()) Regex("""https?:\\?/\\?/[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]*)?""").find(html)?.let { out += MediaCand(clean(it.value), 0, true) }
         return out.distinctBy { it.url }

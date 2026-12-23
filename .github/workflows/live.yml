@@ -2,7 +2,7 @@ name: live
 on: { push: { branches: [work/live] } }
 jobs:
   live:
-    strategy: { fail-fast: false, matrix: { include: [ { os: ubuntu-latest, what: hosts }, { os: macos-latest, what: builtin } ] } }
+    strategy: { fail-fast: false, matrix: { include: [ { os: macos-latest, what: hosts }, { os: macos-latest, what: builtin } ] } }
     runs-on: ${{ matrix.os }}
     env: { LIVE_WHAT: "${{ matrix.what }}" }
     timeout-minutes: 90

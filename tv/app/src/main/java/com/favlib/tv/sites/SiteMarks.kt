@@ -147,6 +147,8 @@ object SiteMarks {
         val old = d.follows[key]
         d.copy(follows = d.follows + (key to FollowMark(on, after(old), c.title.ifEmpty { old?.title.orEmpty() }, site.name, thumb.ifEmpty { old?.thumb.orEmpty() })))
     }
+    /** Of a site this TV doesn't have. */
+    fun unfollow(key: String) = edit { d -> val old = d.follows[key] ?: return@edit d; d.copy(follows = d.follows + (key to old.copy(on = false, ts = after(old)))) }
     fun follows(site: String, url: String) = synchronized(this) { store.data.follows["$site|$url"]?.on == true }
 
     /** [Rescue]: [h] is the same video as the dead page [old]. */

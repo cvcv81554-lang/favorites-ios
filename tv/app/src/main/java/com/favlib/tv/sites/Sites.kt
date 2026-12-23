@@ -320,6 +320,10 @@ object Sites {
     internal const val KVS_LINK =
         """href="((?:https?://[^/"]+)?/(?:videos?|v)/(?:[0-9]{2,}(?:/[^"?#/]+)?|[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+)/?)""""
 
+    /** First parts of addresses that are never a video, whatever a broad link pattern says. */
+    private val MENU = setOf("pornstar", "pornstars", "model", "models", "channel", "channels", "category", "categories", "tag", "tags", "search", "user", "users", "member", "members", "profile", "profiles")
+    private fun path(u: String) = (if ("://" in u) u.substringAfter("://").substringAfter('/', "") else u.trimStart('/')).substringBefore('?')
+
     /** Listing pages a broad link pattern also matches (/videos/most-popular/): never a video. */
     private val LISTING = setOf("most-popular", "top-rated", "most-viewed", "most-commented", "most-favourited", "most-favorited",
         "being-watched", "latest-updates", "new-videos", "longest-videos", "random-videos", "hd-videos", "top-videos")
@@ -1078,6 +1082,7 @@ object Sites {
         val all = rx.scan(source).filter { m ->
             val u = m.groupValues[1]
             if (u.trimEnd('/').substringAfterLast('/') in LISTING) return@filter false
+            if (path(u).substringBefore('/').lowercase() in MENU) return@filter false
             if (!u.startsWith("http", true)) return@filter u.startsWith("/") && !u.startsWith("//")
             // an absolute link: only the site's own domains / mirrors (never an ad or a partner site's video)
             val d = baseDomain(Capture.host(u))

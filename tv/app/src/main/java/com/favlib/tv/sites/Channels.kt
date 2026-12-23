@@ -38,8 +38,9 @@ object Channels {
     /** The video's channel, studio or uploader, as its page links it; null = the page names none. */
     fun read(html: String, page: String, own: (String) -> Boolean): SiteChannel? {
         var best: SiteChannel? = null; var rank = Int.MAX_VALUE
+        val base = "https://" + Capture.host(page)
         for (m in LINK.scan(HitRules.about(html, before = 4_000))) {
-            val u = clean(Extract.absolute(Sites.unescape(m.groupValues[1]), page), own) ?: continue
+            val u = SiteFinder.absolute(m.groupValues[1], base)?.let { clean(it, own) } ?: continue
             val k = kind(path(u)) ?: continue
             if (k >= rank) continue
             val text = Sites.unescape(TAGS.replace(m.groupValues[2], " ")).trim()
