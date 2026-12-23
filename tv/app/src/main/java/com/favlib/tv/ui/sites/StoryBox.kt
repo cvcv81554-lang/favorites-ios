@@ -44,13 +44,13 @@ internal fun StoryBox(f: StoryFrame?, time: String, headers: Map<String, String>
     }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         val now = img
-        if (f != null && now != null) Canvas(Modifier.size(256.dp, 144.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, Fav.gold, RoundedCornerShape(10.dp))) {
+        if (f != null && now != null) Canvas(Modifier.size(256.dp, 144.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, Fav.focus, RoundedCornerShape(10.dp))) {
             val b = now.second
             // the next sheet may still be on its way: the last picture stays meanwhile
             val cell = f.w > 0 && now.first == f.url && f.x + f.w <= b.width && f.y + f.h <= b.height
             if (cell) drawImage(b, IntOffset(f.x, f.y), IntSize(f.w, f.h), dstSize = IntSize(size.width.toInt(), size.height.toInt()))
             else if (f.w == 0) drawImage(b, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
         }
-        Text(time, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        Text(time, style = com.favlib.tv.ui.theme.FavType.number, color = Color.White)
     }
 }

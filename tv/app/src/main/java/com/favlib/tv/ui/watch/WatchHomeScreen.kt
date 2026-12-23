@@ -1,5 +1,7 @@
 package com.favlib.tv.ui.watch
 
+import com.favlib.tv.ui.components.bringIntoViewOnFocus
+import com.favlib.tv.ui.components.CardRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -317,20 +319,17 @@ private fun InfoLine(t: String) {
 /** Compact call to action above the library rows when no add-on is set up yet. */
 @Composable
 internal fun NoAddons(nav: AppNav, focus: FocusRequester, modifier: Modifier = Modifier.padding(horizontal = Dims.padH), onClose: (() -> Unit)? = null) {
-    // a slim 48 dp strip: the grid below stays the main thing on screen
+    // one slim line: the grid below stays the main thing on screen
     Row(
         modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Fav.surface)
-            .padding(start = 16.dp, end = 6.dp),
+            .height(44.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(Icons.Filled.Extension, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(20.dp))
         Text(
-            "أضف إضافاتك من جوالك وزامن — للحين تشوف أعمال مكتبتك",
+            "أضف إضافاتك من جوالك وزامن. للحين تشوف أعمال مكتبتك.",
             style = MaterialTheme.typography.bodyMedium, color = Fav.text, maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
@@ -353,12 +352,9 @@ fun ContinueWatchingRow(nav: AppNav, mem: FocusMemory? = null, first: FocusReque
     val history by Graph.watch.history.collectAsState()
     val list = remember(history) { continueList(history) }
     if (list.isEmpty()) return
-    Column {
-        RowTitle("أكمل المشاهدة")
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
+    Column(Modifier.padding(top = 22.dp).bringIntoViewOnFocus()) {
+        RowTitle("كمّل")
+        CardRow {
             itemsIndexed(list, key = { _, it -> it.item.key }) { i, e ->
                 WatchCard(
                     item = e.item,

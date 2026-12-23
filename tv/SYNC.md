@@ -294,7 +294,7 @@ All fields are optional; an older peer ignores them. The TV says what it underst
 ### `tvBackup` — the TV's own settings kept on the phone
 - Request `tvBackupHave`: ms of the phone's copy, 0 = none (missing = a phone that keeps none: the TV sends nothing).
 - Response `tvBackup`: `{"updated": ms, "data": {"<name>": "<text>"}}` only when newer than `tvBackupHave`. Names: `userSites`, `siteOrder`, `siteEnabled`,
-  `watchLocal`, `siteNews`, `rows` (texts are the TV's own; the phone doesn't read them). Changes in `siteNews` alone count at most every 12 h.
+  `watchLocal`, `siteNews`, `rows`, `look` (the palette) (texts are the TV's own; the phone doesn't read them). Changes in `siteNews` alone count at most every 12 h.
 - A TV that never had a library (new install) answers `"tvBackupWant": true` and sends no copy while `tvBackupHave` > 0; the phone puts its copy, same
   shape, in the next request as `tvBackupRestore`. The TV applies it once and only in that state; otherwise it is ignored.
 - Never in it: keys, add-on addresses, the VPN, the PIN, cookies.

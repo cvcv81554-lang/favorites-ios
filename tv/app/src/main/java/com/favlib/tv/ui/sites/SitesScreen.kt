@@ -1,5 +1,13 @@
 package com.favlib.tv.ui.sites
 
+import com.favlib.tv.ui.components.ButtonLook
+import com.favlib.tv.ui.components.LocalButtons
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
+import com.favlib.tv.ui.theme.FavType
+import androidx.compose.foundation.layout.offset
+import com.favlib.tv.ui.components.panel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +73,6 @@ import com.favlib.tv.ui.components.MediaCard
 import com.favlib.tv.ui.components.StatusBadge
 import com.favlib.tv.ui.components.TimeBadge
 import com.favlib.tv.ui.components.Fmt
-import com.favlib.tv.ui.components.ScreenTitle
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.components.freshPress
@@ -85,6 +92,8 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
     val perSite = remember(q) { mutableStateMapOf<String, SiteResult>() }
     var native by remember { mutableStateOf(Sites.preferNative) }
     val mem = rememberFocusMemory()
+    val stage = remember { StageFocus() }
+    StageFollower(stage, hits?.firstOrNull()?.thumb.orEmpty())
     val first = remember { FocusRequester() }
     val chipsFocus = remember { FocusRequester() }
 
@@ -114,29 +123,30 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
 
     val active = Sites.all.filter { it.id in enabled }
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(Dims.card16x9),
-        modifier = Modifier.fillMaxSize().background(Fav.bg),
-        contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, bottom = 48.dp),
+        columns = GridCells.Adaptive(Dims.workW),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = Dims.cards(0.dp, 48.dp),
         horizontalArrangement = Arrangement.spacedBy(Dims.gap),
-        verticalArrangement = Arrangement.spacedBy(Dims.gap),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                ScreenTitle("من المواقع", Modifier.padding(start = 0.dp), subtitle = q.text())
-                Spacer(Modifier.height(14.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+            Column(Modifier.padding(horizontal = Dims.ring)) {
+                Text("من المواقع", style = FavType.pageTitle, color = Fav.text, modifier = Modifier.padding(top = Dims.padTop))
+                Text(q.text(), style = FavType.lead, color = Fav.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                LazyRow(Modifier.offset(x = (-11).dp), horizontalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                     items(Sites.all, key = { it.id }) { s ->
                         val on = s.id in enabled
                         val r = perSite[s.id] ?: health[s.id]?.takeIf { searching && it.at >= startedAt }
                         val label = when {
-                            !on -> s.name
-                            r == null -> if (hits == null) "${s.name} …" else s.name
-                            else -> "${s.name} · " + stateLabel(r)
+                            !on -> ""
+                            r == null -> if (hits == null) "…" else ""
+                            else -> stateLabel(r)
                         }
                         FavChip(
-                            if (s.id in Sites.optional) "$label · تجريبي" else label, selected = on, onClick = { Sites.setEnabled(s.id, !on) },
+                            if (s.id in Sites.optional) "${s.name} (تجريبي)" else s.name, selected = on, onClick = { Sites.setEnabled(s.id, !on) },
                             modifier = (if (s == Sites.all.first()) Modifier.focusRequester(chipsFocus) else Modifier).focusKey(mem, "site:${s.id}"),
-                            icon = if (s.official) Icons.Filled.Verified else null,
+                            icon = if (s.official) Icons.Filled.Verified else null, secondary = label.ifEmpty { null }, dense = true,
                         )
                     }
                 }
@@ -144,22 +154,22 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                 val status = when {
                     active.isEmpty() -> "فعّل موقع واحد على الأقل"
                     hits == null -> "أدوّر في ${Fmt.count(active.size.toLong(), "موقع واحد", "موقعين", "مواقع", "موقع")}…"
-                    searching -> "${hits!!.size} نتيجة للحين · أدوّر على المزيد…"
-                    else -> "${hits!!.size} نتيجة · الأقرب للعمل أول"
+                    searching -> "${hits!!.size} نتيجة للحين، أدوّر على المزيد…"
+                    else -> "${hits!!.size} نتيجة، الأقرب للعمل أول"
                 }
-                Text(status, style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Text(status, style = FavType.meta, color = Fav.muted)
                 val failed = perSite.values.count { it.failed }
                 val unreachable = perSite.values.count { it.state == SiteState.OFFLINE || it.state == SiteState.BLOCKED }
                 if (hits != null && unreachable >= 3) {
-                    Text("$unreachable مواقع ما فتحت — غالبًا محجوبة عن الشبكة. شغّل الـVPN وجرّب مرة ثانية.",
-                        style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+                    Text("$unreachable مواقع ما فتحت، غالبًا محجوبة عن الشبكة. شغّل الـVPN وجرّب مرة ثانية.",
+                        style = FavType.meta, color = Fav.text)
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                    if (hits != null && failed > 0) item(key = "retry") { FavChip("جرّب البحث مرة ثانية", false, onClick = { round++ }, icon = Icons.Filled.Refresh) }
-                    if (hits != null && unreachable >= 3) item(key = "vpn") { FavChip("إعدادات الـVPN", false, onClick = { nav.vpn() }) }
+                LazyRow(Modifier.offset(x = (-11).dp), horizontalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                    if (hits != null && failed > 0) item(key = "retry") { FavChip("جرّب البحث مرة ثانية", false, onClick = { round++ }, icon = Icons.Filled.Refresh, dense = true) }
+                    if (hits != null && unreachable >= 3) item(key = "vpn") { FavChip("إعدادات الـVPN", false, onClick = { nav.vpn() }, dense = true) }
                     item(key = "native") {
                         FavChip(if (native) "المشغّل: التطبيق أول" else "المشغّل: صفحة الموقع", native,
-                            onClick = { native = !native; Sites.preferNative = native }, icon = Icons.Filled.PlayCircle)
+                            onClick = { native = !native; Sites.preferNative = native }, icon = Icons.Filled.PlayCircle, dense = true)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -172,7 +182,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                     EmptyState(
                         Icons.Filled.SearchOff, "ما لقيت شي",
                         if (perSite.values.count { it.failed } >= 3) "أغلب المواقع ما فتحت. تأكد من الـVPN، أو افتح بحث أي موقع وتصفّحه بنفسك."
-                        else "ما لقيت هالعمل في المواقع المفعّلة. يمكن الاسم مكتوب بطريقة ثانية — افتح بحث أي موقع وتصفّحه بنفسك.",
+                        else "ما لقيت هالعمل في المواقع المفعّلة. يمكن الاسم مكتوب بطريقة ثانية. افتح بحث أي موقع وتصفّحه بنفسك.",
                         actionLabel = "جرّب مرة ثانية", onAction = { round++ },
                     )
                 }
@@ -180,19 +190,19 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
         }
         if (list != null) {
             items(list, key = { it.page }) { h ->
-                HitCard(h, { if (q.performerOnly) com.favlib.tv.sites.SitePlay.line(list); nav.web(h.page, h.title) }, (if (h == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "hit:${h.page}")) { nav.web(it.page, it.title) }
+                HitCard(h, { if (q.performerOnly) com.favlib.tv.sites.SitePlay.line(list); nav.web(h.page, h.title) }, (if (h == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "hit:${h.page}").follow(stage, h.thumb)) { nav.web(it.page, it.title) }
             }
             // Manual fallback: open each site's own search page in the browser mode.
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.padding(top = 18.dp)) {
-                    Text("تصفّح بنفسك", style = MaterialTheme.typography.titleMedium, color = Fav.text)
+                Column(Modifier.padding(top = 18.dp, start = Dims.ring)) {
+                    Text("تصفّح بنفسك", style = FavType.section, color = Fav.text)
                     Spacer(Modifier.height(10.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                         items(active, key = { "open:" + it.id }) { s ->
                             val url = remember(s, q) { s.browseUrl(q.text()) }
-                            FavButton(s.name, { nav.web(url, "بحث ${s.name}") }, Modifier.focusKey(mem, "open:${s.id}"), icon = Icons.Filled.Language)
+                            FavButton(s.name, { nav.web(url, "بحث ${s.name}") }, Modifier.focusKey(mem, "open:${s.id}"), dense = true)
                         }
-                        item(key = "refresh") { FavButton("حدّث", { round++ }, icon = Icons.Filled.Refresh) }
+                        item(key = "refresh") { FavButton("حدّث", { round++ }, icon = Icons.Filled.Refresh, dense = true) }
                     }
                 }
             }
@@ -215,7 +225,7 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, onChoi
         h.thumb, h.title, emptyList(), { com.favlib.tv.sites.SitePlay.note(listOf(h)); onClick() }, modifier, width = Dims.card16x9,
         alignment = Alignment.TopCenter,
         onLongClick = if (h.others.isNotEmpty() && onChoice != null) ({ showChoices = true }) else null,
-        extra = listOf(com.favlib.tv.sites.SourceChoice.quality(h).let { if (it > 0) com.favlib.tv.watch.Browse.qualityLabel(it) else "" }, Match.label(h.score)).filter { it.isNotEmpty() }.joinToString(" · "),
+        extra = listOf(com.favlib.tv.sites.SourceChoice.quality(h).let { if (it > 0) com.favlib.tv.watch.Browse.qualityLabel(it) else "" }, Match.label(h.score)).filter { it.isNotEmpty() }.joinToString("   "),
     ) {
         StatusBadge(false, h.site.name + if (h.others.isEmpty()) "" else " +${h.others.size}")
         TimeBadge(Fmt.duration(h.durSec))
@@ -227,18 +237,18 @@ internal fun SourcePicker(h: SiteHit, dismiss: () -> Unit, choose: (SiteHit) -> 
     val first = remember { FocusRequester() }
     val options = (listOf(h) + h.others).filter { it.site.id in Sites.enabled.value }
     androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
-        Column(Modifier.freshPress().width(440.dp).background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp),
+        Column(Modifier.freshPress().panel(440.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("اختر موقع التشغيل", color = Fav.text, style = MaterialTheme.typography.titleLarge)
-            Text(h.title, maxLines = 2, color = Fav.muted)
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(6.dp)) {
+            Text("اختر موقع التشغيل", color = Fav.text, style = FavType.section, modifier = Modifier.padding(start = 16.dp))
+            Text(h.title, maxLines = 2, color = Fav.muted, style = FavType.meta, modifier = Modifier.padding(start = 16.dp))
+            androidx.compose.runtime.CompositionLocalProvider(LocalButtons provides ButtonLook.MENU) { androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(options, key = { it.page }) { option ->
                     val px = com.favlib.tv.sites.SourceChoice.quality(option)
-                    val label = option.site.name + (if (px > 0) " · ${px}p" else "") + (if (option.durSec > 0) " · " + Fmt.duration(option.durSec) else "") + (if (option == h) " · المقترح" else "")
+                    val label = option.site.name + (if (px > 0) "   ${px}p" else "") + (if (option.durSec > 0) "   " + Fmt.duration(option.durSec) else "") + (if (option == h) "   المقترح" else "")
                     FavButton(label, { choose(option) }, if (option == h) Modifier.focusRequester(first) else Modifier, dense = true)
                 }
-            }
+            } }
             FavButton("رجوع", dismiss, dense = true)
         }
         LaunchedEffect(Unit) { delay(60); first.tryFocus() }

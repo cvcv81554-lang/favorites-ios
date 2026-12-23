@@ -1,5 +1,7 @@
 package com.favlib.tv.ui.sites
 
+import com.favlib.tv.ui.components.field
+import com.favlib.tv.ui.components.panel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -71,7 +73,7 @@ internal fun AddSiteDialog(open: ((String, String) -> Unit)?, close: () -> Unit)
     fun add() { if (text.isNotBlank()) { note = UserSites.add(text); text = "" } }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
-            Modifier.width(820.dp).fillMaxHeight().background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
+            Modifier.fillMaxHeight().panel(820.dp),
             horizontalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             Column(Modifier.width(290.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -79,14 +81,14 @@ internal fun AddSiteDialog(open: ((String, String) -> Unit)?, close: () -> Unit)
                 info?.let { pi ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         QrCode("http://${pi.h}:${pi.p}/sites?t=$token", 170.dp)
-                        Text("صوّره بجوالك والصق الرابط (نفس الواي فاي)", style = MaterialTheme.typography.bodyMedium, color = Fav.text, textAlign = TextAlign.Center)
+                        Text("صوّره بجوالك والصق الرابط (نفس الواي فاي)", style = FavType.meta, color = Fav.muted, textAlign = TextAlign.Center)
                     }
                 }
-                Text("أو اكتبه بالريموت", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Text("أو اكتبه بالريموت", style = FavType.meta, color = Fav.muted)
                 var focus by remember { mutableStateOf(false) }
                 BasicTextField(
                     text, { text = it.take(300) },
-                    Modifier.focusProperties { canFocus = armed }.fillMaxWidth().border(2.dp, if (focus) Fav.gold else Fav.line, RoundedCornerShape(8.dp)).padding(10.dp).onFocusChanged { focus = it.isFocused },
+                    Modifier.focusProperties { canFocus = armed }.fillMaxWidth().onFocusChanged { focus = it.isFocused }.field(focus),
                     singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Fav.text, textDirection = TextDirection.Ltr),
                     cursorBrush = SolidColor(Fav.gold),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -96,16 +98,19 @@ internal fun AddSiteDialog(open: ((String, String) -> Unit)?, close: () -> Unit)
                     FavButton("أضف", { add() }, Modifier.focusRequester(first), icon = Icons.Filled.Add, primary = true, dense = true)
                     FavButton("رجوع", close, dense = true)
                 }
-                if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+                if (note.isNotEmpty()) Text(note, style = FavType.meta, color = Fav.text)
             }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (sites.isEmpty()) item {
-                    Text("ما أضفت مواقع للحين. أول ما تضيف واحد أدوّر على بحثه وأجرّبه وأشغّله لحالي.", style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
+                    Text("ما أضفت مواقع للحين. أول ما تضيف واحد أدوّر على بحثه وأجرّبه وأشغّله لحالي.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
                 }
                 items(sites.sortedWith(compareBy({ it.ready }, { -it.at })), key = { it.host }) { s ->
                     val busy = s.host in testing
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(s.name.ifEmpty { s.host } + " · " + s.host, style = FavType.cardTitle, color = Fav.text, maxLines = 1)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(s.name.ifEmpty { s.host }, style = FavType.cardTitle, color = Fav.text, maxLines = 1)
+                            Text(s.host, style = FavType.meta, color = Fav.muted, maxLines = 1)
+                        }
                         Text(
                             when {
                                 busy -> "أفحصه الحين…"

@@ -1,5 +1,7 @@
 package com.favlib.tv.ui.watch
 
+import com.favlib.tv.ui.components.bringIntoViewOnFocus
+import com.favlib.tv.ui.components.CardRow
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -58,7 +60,7 @@ import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.httpsRef
 import java.util.Locale
 
-// Small building blocks of the watch screens: 10-foot sizes, gold focus border + slight scale, RTL-friendly.
+// Small building blocks of the watch screens: 10-foot sizes, light focus, RTL-friendly.
 
 /** Keeps a Latin run (names, studio) in one piece inside Arabic text: Unicode first-strong isolate … pop. */
 fun isolate(s: String): String = com.favlib.tv.ui.components.Fmt.iso(s)
@@ -103,7 +105,7 @@ fun isSeen(item: WatchItem, history: Map<String, WatchProgress>): Boolean {
 }
 
 fun performerNames(item: WatchItem, max: Int = 2): String =
-    item.performerIds.take(max).mapNotNull { id -> try { Graph.library.performer(id)?.name } catch (e: Exception) { null } }.joinToString(" · ")
+    item.performerIds.take(max).mapNotNull { id -> try { Graph.library.performer(id)?.name } catch (e: Exception) { null } }.joinToString("، ")
 
 fun fmtTime(sec: Double): String {
     val t = if (sec.isFinite()) sec.toLong().coerceAtLeast(0) else 0L
@@ -123,7 +125,8 @@ fun WatchCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    width: Dp = Dims.card16x9,
+    /** null = as wide as its grid cell. */
+    width: Dp? = Dims.card16x9,
     progress: WatchProgress? = null,
     seen: Boolean = false,
     focusRequester: FocusRequester? = null,
@@ -159,12 +162,9 @@ fun ItemRow(
 ) {
     val list = remember(items) { items.distinctBy { it.key } }
     if (list.isEmpty()) return
-    Column {
+    Column(Modifier.padding(top = 22.dp).bringIntoViewOnFocus()) {
         RowTitle(title, sub)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        CardRow {
             itemsIndexed(list, key = { _, it -> it.key }) { i, item ->
                 WatchCard(
                     item = item,

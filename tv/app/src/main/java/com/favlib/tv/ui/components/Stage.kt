@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,6 +68,17 @@ fun StagePicture(ref: String, kind: StageKind) {
     DisposableEffect(Unit) { onDispose { if (Stage.owner === me) { Stage.owner = null; Stage.shot = null } } }
 }
 
+/** Which card's picture the page takes: cards write it with [follow], only [StageFollower] reads it (moving focus recomposes nothing else). */
+@androidx.compose.runtime.Stable
+class StageFocus { var ref by mutableStateOf(""); internal set }
+
+fun Modifier.follow(s: StageFocus?, ref: String): Modifier =
+    if (s == null || ref.isEmpty()) this else this.onFocusChanged { if (it.isFocused) s.ref = ref }
+
+/** The page's picture is the focused card's; [first] until a card had the focus. */
+@Composable
+fun StageFollower(s: StageFocus, first: String = "", kind: StageKind = StageKind.MOOD) = StagePicture(s.ref.ifEmpty { first }, kind)
+
 /** Drawn once by the shell, behind everything. */
 @Composable
 fun StageHost(modifier: Modifier = Modifier) {
@@ -89,15 +102,11 @@ private fun Shot(s: StageShot) {
     val bg = Fav.bg
     Box(Modifier.fillMaxSize()) {
         when (s.kind) {
-            StageKind.HERO -> Box(Modifier.align(Alignment.TopEnd).fillMaxHeight(0.84f).aspectRatio(16f / 10f)) {
-                FavImage(s.ref, 720.dp, 450.dp, Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -0.35f), bg = Color.Transparent)
-                Box(Modifier.fillMaxSize().background(side(bg, 0.12f, 0.8f)))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.72f to bg.copy(alpha = 0.62f), 1f to bg)))
-            }
+            StageKind.HERO -> HeroFrame { FavImage(s.ref, 720.dp, 450.dp, Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -0.35f), bg = Color.Transparent) }
             StageKind.PORTRAIT -> Box(Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.43f)) {
                 FavImage(s.ref, 412.dp, 540.dp, Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -0.6f), bg = Color.Transparent)
                 Box(Modifier.fillMaxSize().background(side(bg, 0.42f, 1f)))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.76f to Color.Transparent, 1f to bg)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.58f to bg.copy(alpha = 0f), 0.86f to bg.copy(alpha = 0.72f), 1f to bg)))
             }
             // decoded at a few dozen pixels and stretched: soft like a blur, for nothing
             StageKind.MOOD -> {
@@ -105,6 +114,17 @@ private fun Shot(s: StageShot) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bg.copy(alpha = 0.55f), 0.85f to bg)))
             }
         }
+    }
+}
+
+/** The place and the fades of [StageKind.HERO], for its picture and for a trailer that plays over it. */
+@Composable
+fun BoxScope.HeroFrame(content: @Composable BoxScope.() -> Unit) {
+    val bg = Fav.bg
+    Box(Modifier.align(Alignment.TopEnd).fillMaxHeight(0.84f).aspectRatio(16f / 10f)) {
+        content()
+        Box(Modifier.fillMaxSize().background(side(bg, 0.12f, 0.8f)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to bg.copy(alpha = 0f), 0.72f to bg.copy(alpha = 0.62f), 1f to bg)))
     }
 }
 

@@ -1,15 +1,19 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
+import com.favlib.tv.ui.components.CardText
+import com.favlib.tv.ui.components.PictureCard
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -22,9 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Text
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.SmartList
 import com.favlib.tv.data.SmartLists
@@ -32,7 +34,6 @@ import com.favlib.tv.data.Work
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
-import com.favlib.tv.ui.components.FavCard
 import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
@@ -45,8 +46,6 @@ import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.list
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
-import com.favlib.tv.ui.theme.Fav
-import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.watch.MyRow
 import com.favlib.tv.watch.RowKind
 
@@ -66,8 +65,10 @@ fun ListsScreen(nav: AppNav) {
     }
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
+    val stage = remember { StageFocus() }
     val l = lists
     InitialFocus(mem, first, ready = l != null)
+    StageFollower(stage, l?.firstOrNull()?.covers?.firstOrNull().orEmpty())
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("قوائمي", subtitle = l?.size?.takeIf { it > 0 }?.let { Fmt.count(it.toLong(), "قائمة وحدة", "قائمتين", "قوائم", "قائمة") })
         when {
@@ -77,20 +78,28 @@ fun ListsScreen(nav: AppNav) {
                     actionLabel = "رجوع", onAction = { nav.back() }, actionFocus = first)
             }
             else -> LazyVerticalGrid(
-                GridCells.Adaptive(Dims.workW), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 14.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(Dims.gap),
+                GridCells.Adaptive(240.dp), Modifier.fillMaxSize(), contentPadding = Dims.cards(14.dp, 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(l, key = { it.list.id }) { c ->
-                    FavCard({ nav.list(c.list.id) }, (if (c === l.first()) Modifier.focusRequester(first) else Modifier).fillMaxWidth().focusKey(mem, "l:" + c.list.id)) {
-                        Row(Modifier.fillMaxWidth().height(120.dp)) {
-                            if (c.covers.isEmpty()) FavImage("", 120.dp, 120.dp, Modifier.fillMaxSize(), placeholder = c.list.name.take(1))
-                            for (p in c.covers) FavImage(p, if (c.list.people) 80.dp else 200.dp, 120.dp, Modifier.weight(1f).height(120.dp))
-                        }
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Text(c.list.name, style = FavType.cardTitle, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(countLine(c.list), style = FavType.meta, color = Fav.muted, maxLines = 1)
-                        }
-                    }
+                    PictureCard(
+                        { nav.list(c.list.id) }, (if (c === l.first()) Modifier.focusRequester(first) else Modifier).fillMaxWidth().focusKey(mem, "l:" + c.list.id).follow(stage, c.covers.firstOrNull().orEmpty()),
+                        frame = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                        picture = {
+                            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (c.covers.isEmpty()) FavImage("", 120.dp, 120.dp, Modifier.fillMaxSize(), placeholder = c.list.name.take(1))
+                                // people side by side; of works one leads and two stand beside it
+                                else if (c.list.people || c.covers.size < 3) for (p in c.covers) FavImage(p, if (c.list.people) 90.dp else 200.dp, 130.dp, Modifier.weight(1f).fillMaxHeight())
+                                else {
+                                    FavImage(c.covers[0], 200.dp, 130.dp, Modifier.weight(2f).fillMaxHeight(), alignment = Alignment.Center)
+                                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        for (p in c.covers.drop(1)) FavImage(p, 110.dp, 64.dp, Modifier.fillMaxWidth().weight(1f), alignment = Alignment.Center)
+                                    }
+                                }
+                            }
+                        },
+                        text = { CardText(c.list.name, listOf(countLine(c.list))) },
+                    )
                 }
             }
         }
@@ -111,11 +120,13 @@ fun ListScreen(id: String, nav: AppNav) {
     }
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
+    val stage = remember { StageFocus() }
     val d = data
     InitialFocus(mem, first, ready = d != null)
+    StageFollower(stage, d?.people?.firstOrNull()?.cover ?: d?.works?.firstOrNull()?.p ?: "")
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            ScreenTitle(l?.name ?: "القائمة", Modifier.weight(1f), subtitle = l?.let { countLine(it) + if (it.count > it.ids.size) " · أول ${it.ids.size}" else "" })
+            ScreenTitle(l?.name ?: "القائمة", Modifier.weight(1f), subtitle = l?.let { countLine(it) + if (it.count > it.ids.size) "، هذي أول ${it.ids.size}" else "" })
             if (l != null) PinButton(MyRow(RowKind.SMART.id, l.id, l.name), Modifier.padding(end = Dims.padH).focusKey(mem, "pin"), dense = true)
         }
         when {
@@ -125,15 +136,15 @@ fun ListScreen(id: String, nav: AppNav) {
                     actionLabel = "رجوع", onAction = { nav.back() }, actionFocus = first)
             }
             else -> LazyVerticalGrid(
-                GridCells.Adaptive(if (d.people.isNotEmpty()) Dims.perfW else Dims.workW), Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 14.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(Dims.gap),
+                GridCells.Adaptive(if (d.people.isNotEmpty()) Dims.perfW - 4.dp else Dims.workW), Modifier.fillMaxSize(),
+                contentPadding = Dims.cards(14.dp, 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(d.people, key = { "p:" + it.id }) { p ->
-                    PerformerCard(p, { nav.performer(p.id) }, (if (p === d.people.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "p:" + p.id), fill = true)
+                    PerformerCard(p, { nav.performer(p.id) }, (if (p === d.people.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "p:" + p.id).follow(stage, p.cover), fill = true)
                 }
                 items(d.works, key = { "w:" + it.key }) { w ->
-                    WorkCard(w, { nav.work(w.key) }, (if (w === d.works.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "w:" + w.key), width = null, today = d.today)
+                    WorkCard(w, { nav.work(w.key) }, (if (w === d.works.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "w:" + w.key).follow(stage, w.p), width = null, today = d.today)
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.favlib.tv.player
 
+import com.favlib.tv.ui.theme.FavType
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
@@ -337,7 +338,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
                     .align(Alignment.TopCenter)
                     .padding(top = 36.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color(0xCC1B1317))
+                    .background(Fav.badgeBg)
                     .padding(horizontal = 22.dp, vertical = 10.dp),
             )
         }
@@ -370,14 +371,14 @@ private fun ScrubBar(pos: Long, len: Long, target: Long) {
                     Text(
                         label,
                         style = MaterialTheme.typography.titleLarge,
-                        color = Color.Black,
+                        color = Fav.onFocus,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         modifier = Modifier
                             .offset(x = x)
                             .width(bubbleW)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Fav.gold)
+                            .background(Fav.focus)
                             .padding(vertical = 6.dp),
                     )
                 }
@@ -385,8 +386,8 @@ private fun ScrubBar(pos: Long, len: Long, target: Long) {
                     Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
                         .background(Color(0x40FFFFFF)),
                 ) {
                     if (target >= 0 && len > 0) {
@@ -400,11 +401,10 @@ private fun ScrubBar(pos: Long, len: Long, target: Long) {
                     Box(
                         Modifier
                             .align(Alignment.BottomStart)
-                            .offset(x = (w * tf - 9.dp).coerceIn(0.dp, w - 18.dp), y = 5.dp)
+                            .offset(x = (w * tf - 9.dp).coerceIn(0.dp, w - 18.dp), y = 6.dp)
                             .size(18.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
-                            .border(2.dp, Fav.gold, CircleShape),
+                            .background(Color.White),
                     )
                 }
             }
@@ -422,10 +422,10 @@ private fun ScrubBar(pos: Long, len: Long, target: Long) {
 private fun Hint(icon: ImageVector?, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(19.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = Fav.text)
+        Text(text, style = FavType.meta, color = Fav.muted)
     }
 }
 
@@ -439,10 +439,10 @@ private fun BoxScope.Controls(s: PlayerSession, scrubTarget: Long) {
             .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent)))
             .padding(horizontal = 48.dp, vertical = 28.dp),
     ) {
-        Text(s.item?.title ?: "", style = MaterialTheme.typography.headlineMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(s.item?.title ?: "", style = FavType.pageTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val cur = s.cands.getOrNull(s.index)
-        val sub = listOfNotNull(cur?.label, if (s.tried > 0) "رابط بديل ${s.tried}" else null).joinToString(" · ")
-        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyLarge, color = Fav.muted, maxLines = 1)
+        val sub = listOfNotNull(cur?.label, if (s.tried > 0) "رابط بديل ${s.tried}" else null).joinToString("   ")
+        if (sub.isNotEmpty()) Text(sub, style = FavType.meta, color = Fav.muted, maxLines = 1)
     }
     if (!s.isPlaying && !s.buffering && scrubTarget < 0) {
         Box(
@@ -488,17 +488,16 @@ private fun BoxScope.UpNextCard(s: PlayerSession) {
             .align(Alignment.BottomEnd)
             .padding(end = 48.dp, bottom = 40.dp)
             .width(460.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xF21B1317))
-            .border(2.dp, Fav.gold.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .clip(com.favlib.tv.ui.theme.Radius.panel)
+            .background(Fav.surface.copy(alpha = 0.96f))
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             FavImage(httpsRef(n.poster), 144.dp, 81.dp, Modifier.width(144.dp).height(81.dp).clip(RoundedCornerShape(10.dp)))
             Column(Modifier.weight(1f)) {
-                Text("التالي بعد ${s.upNextLeft.coerceAtLeast(0)} ث", style = MaterialTheme.typography.titleMedium, color = Fav.gold)
-                Text(n.title, style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("التالي بعد ${s.upNextLeft.coerceAtLeast(0)} ث", style = FavType.meta, color = Fav.muted)
+                Text(n.title, style = FavType.cardTitle, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -535,8 +534,8 @@ private fun BoxScope.ResumeCard(s: PlayerSession, onBack: () -> Unit) {
 internal fun BoxScope.SleptCard(why: String) {
     Box(Modifier.fillMaxSize().background(Color(0xCC000000)))
     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Filled.Bedtime, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(56.dp))
-        Text("وقّفته لك — $why", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
+        Icon(Icons.Filled.Bedtime, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(48.dp))
+        Text("وقّفته لك: $why", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
         Text("اضغط أي زر وتكمل، أو رجوع للخروج.", style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
     }
 }

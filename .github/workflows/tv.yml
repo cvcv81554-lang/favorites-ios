@@ -76,7 +76,7 @@ jobs:
   shots:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/download-artifact@v4
         with: { name: tv-apk }
@@ -143,6 +143,24 @@ jobs:
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route discover ; sleep 14 ; adb shell input keyevent --longpress 23 ; sleep 2 ; adb exec-out screencap -p > shots/suggest-menu.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route settings ; sleep 14 ; for k in 20 20 20 20 20 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb exec-out screencap -p > shots/settings-2.png ; for k in 20 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb exec-out screencap -p > shots/settings-3.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; for k in 20 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/my-rows.png ; adb shell input keyevent 23 ; sleep 2 ; adb exec-out screencap -p > shots/my-rows-add.png
+            # the other tabs of her page, pages without a shot until now, and the other palettes
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "performer/demo-p0" ; sleep 9 ; for k in 20 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/performer-sites.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "performer/demo-p0" ; sleep 9 ; for k in 20 21 21 23 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/performer-photos.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "performer/demo-p0" ; sleep 9 ; for k in 20 21 21 21 23 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/performer-partners.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "performer/demo-p0" ; sleep 9 ; for k in 20 21 21 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/performer-about.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "performer/demo-p0" ; sleep 9 ; for k in 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/rate-dialog.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "performer/demo-p0" ; sleep 9 ; for k in 20 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/performer-down.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "work/demo-w1" ; sleep 9 ; for k in 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/work-down.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "diag" ; sleep 9 ; adb exec-out screencap -p > shots/diag.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "vpn" ; sleep 9 ; adb exec-out screencap -p > shots/vpn.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "watchItem/local%3Ademo" ; sleep 9 ; adb exec-out screencap -p > shots/watch-item.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "sites/%7B%22title%22%3A%22City%20Lights%22%2C%22performers%22%3A%5B%22Elle%20Vale%22%5D%7D" ; sleep 9 ; adb exec-out screencap -p > shots/sites.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "works" ; sleep 9 ; for k in 20 20 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/works-pick.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "settings" ; sleep 9 ; for k in 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/settings-look.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es palette night ; sleep 12 ; adb exec-out screencap -p > shots/palette-night-home.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es palette emerald --es route "performer/demo-p1" ; sleep 9 ; adb exec-out screencap -p > shots/palette-emerald-performer.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es palette black --es route "stats" ; sleep 9 ; adb exec-out screencap -p > shots/palette-black-stats.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es palette picture --es route "works" ; sleep 9 ; for k in 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/palette-picture-works.png
             # last: the browser remembers its tab. The performers tab (its picker in the filter row), notice closed
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; for k in 20 20 21 21 21 19 23 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 3 ; adb exec-out screencap -p > shots/watch-performers.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; for k in 21 21 21 23 22 22 22 22 22 20 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/watch-sites.png ; for k in 20 21 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/watch-manage.png

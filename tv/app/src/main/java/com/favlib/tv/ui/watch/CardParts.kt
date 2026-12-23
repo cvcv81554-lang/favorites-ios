@@ -25,10 +25,10 @@ fun GridSkeleton(modifier: Modifier = Modifier, columns: Int = 4, gap: Dp = 16.d
         repeat(2) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 repeat(columns) {
-                    Column(Modifier.weight(1f).background(Fav.surface, Radius.card)) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Fav.surface2, Radius.card))
-                        Box(Modifier.padding(12.dp).fillMaxWidth(0.7f).height(14.dp).background(Fav.surface2, Radius.badge))
-                        Box(Modifier.padding(start = 12.dp, bottom = 14.dp).fillMaxWidth(0.45f).height(12.dp).background(Fav.surface2, Radius.badge))
+                    Column(Modifier.weight(1f)) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Fav.surface, Radius.card))
+                        Box(Modifier.padding(top = 12.dp).fillMaxWidth(0.7f).height(14.dp).background(Fav.surface, Radius.badge))
+                        Box(Modifier.padding(top = 8.dp, bottom = 14.dp).fillMaxWidth(0.45f).height(12.dp).background(Fav.surface, Radius.badge))
                     }
                 }
             }

@@ -1,5 +1,10 @@
 package com.favlib.tv.ui.sites
 
+import com.favlib.tv.ui.components.ButtonLook
+import androidx.compose.runtime.CompositionLocalProvider
+import com.favlib.tv.ui.components.LocalButtons
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.components.panel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -38,15 +43,15 @@ internal fun CreatorScreen(nav: AppNav, preselected: String?, close: () -> Unit)
     val p = people.firstOrNull { it.id == current } ?: people.firstOrNull()
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(740.dp).fillMaxHeight().background(Fav.surface, RoundedCornerShape(20.dp)).padding(20.dp),
+        Column(Modifier.fillMaxHeight().panel(740.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("منصات ممثلاتي", color = Fav.text, style = MaterialTheme.typography.titleLarge)
+            Text("منصات ممثلاتي", color = Fav.text, style = FavType.section)
             if (p == null) {
                 Text("ما فيه ممثلات بعمر مؤكّد في مكتبتك", color = Fav.muted)
                 FavButton("رجوع", close)
                 return@Column
             }
-            LazyRow(contentPadding = PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(people, key = { it.id }) { person ->
                     FavChip(person.name, person.id == p.id, { current = person.id },
                         modifier = if (person == people.first()) Modifier.focusRequester(first) else Modifier, dense = true)
@@ -74,20 +79,20 @@ internal fun CreatorScreen(nav: AppNav, preselected: String?, close: () -> Unit)
                         .distinctBy { it.work.ifEmpty { it.clip.ifEmpty { it.link } } }
                         .sortedByDescending { it.date }
                 }
-                LazyRow(contentPadding = PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(listOf("") + CreatorCatalog.hosts.values.distinct()) { provider ->
                         FavChip(provider.ifEmpty { "الكل" }, provider == platform, { platform = provider }, dense = true)
                     }
                 }
-                Text(remote.info, color = Fav.muted, maxLines = 2)
+                Text(remote.info, style = FavType.meta, color = Fav.muted, maxLines = 2)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FavButton("راجع الاسم في AdultEmpire", { platform = "AdultEmpire"; fetchEmpire++ }, dense = true)
                     FavButton("رجوع",close,dense = true)
                 }
-                if (empire.info.isNotEmpty()) Text(empire.info,color = Fav.muted,maxLines = 2)
-                if (rows.isEmpty()) Text("ما لقينا أعمال أو حسابات موثّقة هنا للحين",color = Fav.text)
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (empire.info.isNotEmpty()) Text(empire.info, style = FavType.meta, color = Fav.muted, maxLines = 2)
+                if (rows.isEmpty()) Text("ما لقينا أعمال أو حسابات موثّقة هنا للحين", style = FavType.meta, color = Fav.muted)
+                CompositionLocalProvider(LocalButtons provides ButtonLook.MENU) { LazyColumn(Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(rows) { row ->
                         val type = when {
                             row.work.isNotEmpty() -> "من مكتبتك"
@@ -101,11 +106,11 @@ internal fun CreatorScreen(nav: AppNav, preselected: String?, close: () -> Unit)
                                 row.clip.isNotEmpty() && nav is FavNav -> { close(); nav.openClips(row.clip) }
                                 row.link.isNotEmpty() -> qr = row.link
                             }
-                        }, Modifier.fillMaxWidth(), sub = listOf(row.platform,type,row.date).filter { it.isNotEmpty() }.joinToString(" · "))
+                        }, Modifier.fillMaxWidth(), sub = listOf(row.platform,type,row.date).filter { it.isNotEmpty() }.joinToString("   "))
                     }
-                }
+                } }
                 if (qr.isNotEmpty()) Dialog(onDismissRequest = { qr = "" }) {
-                    Column(Modifier.background(Fav.surface,RoundedCornerShape(16.dp)).padding(20.dp),
+                    Column(Modifier.panel(420.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("امسح الرمز بالجوال لفتح الرابط الرسمي",color = Fav.text)
                         QrCode(qr,220.dp)

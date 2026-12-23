@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui.lock
 
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.components.panel
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -112,11 +114,11 @@ fun LockScreen(store: PinStore, onUnlock: () -> Unit) {
         while (lockedUntil > System.currentTimeMillis()) { delay(1000); now = System.currentTimeMillis() }
         now = System.currentTimeMillis()
     }
-    Box(Modifier.fillMaxSize().background(Fav.bg), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Filled.Lock, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(36.dp))
+            Icon(Icons.Filled.Lock, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(30.dp))
             Spacer(Modifier.height(10.dp))
-            Text("المفضلة مقفلة", style = MaterialTheme.typography.headlineMedium, color = Fav.text)
+            Text("المفضلة مقفلة", style = FavType.pageTitle, color = Fav.text)
             Spacer(Modifier.height(4.dp))
             Text(
                 when {
@@ -179,9 +181,7 @@ fun PinPad(enabled: Boolean = true, onComplete: (String) -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             repeat(4) { i ->
                 Box(
-                    Modifier.size(16.dp)
-                        .background(if (i < entered.length) Fav.text else Color.Transparent, CircleShape)
-                        .border(2.dp, Fav.muted, CircleShape),
+                    Modifier.size(14.dp).background(if (i < entered.length) Fav.gold else Fav.glass, CircleShape),
                 )
             }
         }
@@ -211,15 +211,15 @@ fun PinPad(enabled: Boolean = true, onComplete: (String) -> Unit) {
 private fun PadKey(label: String, modifier: Modifier = Modifier, icon: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier.size(width = 76.dp, height = 52.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        modifier = modifier.size(width = 76.dp, height = 54.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Fav.surface2,
+            containerColor = Color.Transparent,
             contentColor = Fav.text,
-            focusedContainerColor = Fav.gold,
-            focusedContentColor = Color.Black,
-            pressedContainerColor = Fav.gold,
-            pressedContentColor = Color.Black,
+            focusedContainerColor = Fav.focus,
+            focusedContentColor = Fav.onFocus,
+            pressedContainerColor = Fav.focus,
+            pressedContentColor = Fav.onFocus,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
     ) {
@@ -227,7 +227,7 @@ private fun PadKey(label: String, modifier: Modifier = Modifier, icon: Boolean =
             if (icon) {
                 Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "حذف", modifier = Modifier.size(22.dp))
             } else {
-                Text(label, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                Text(label, style = if (label.length == 1) FavType.number else FavType.meta, textAlign = TextAlign.Center)
             }
         }
     }
@@ -248,7 +248,7 @@ fun PinSetupDialog(onDismiss: () -> Unit, onSet: (String) -> Unit) {
             when {
                 f == null -> { firstPin = pin; error = null }
                 f == pin -> onSet(pin)
-                else -> { firstPin = null; error = "الرمزين مو نفس بعض — من جديد" }
+                else -> { firstPin = null; error = "الرمزين مو نفس بعض، من جديد" }
             }
         }
     }
@@ -267,10 +267,10 @@ fun PinVerifyDialog(store: PinStore, title: String, onDismiss: () -> Unit, onVer
 private fun PinDialogFrame(title: String, message: String?, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.width(400.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp),
+            Modifier.panel(400.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = Fav.text)
+            Text(title, style = FavType.section, color = Fav.text)
             Spacer(Modifier.height(4.dp))
             Text(message ?: "رجوع للإلغاء", style = MaterialTheme.typography.bodySmall, color = if (message != null) Fav.rose else Fav.muted)
             Spacer(Modifier.height(18.dp))

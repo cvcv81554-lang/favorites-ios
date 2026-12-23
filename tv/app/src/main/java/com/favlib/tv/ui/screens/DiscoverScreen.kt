@@ -1,5 +1,8 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -129,6 +132,7 @@ fun DiscoverScreen(nav: AppNav) {
     val data by rememberDerived(snap, off) { computeDiscover(it, off) }
     val mem = rememberFocusMemory()
     val none = remember { FocusRequester() }
+    val stage = remember { StageFocus() }
     val first = remember { FocusRequester() }
     val d = data
     val today = java.time.LocalDate.now()
@@ -179,13 +183,14 @@ fun DiscoverScreen(nav: AppNav) {
     }
 
     if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
+    StageFollower(stage, other.firstOrNull()?.image ?: d?.longAgo?.firstOrNull()?.p?.cover ?: "")
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         val hasKeys = snap.taste?.hasKeys == true || keys.any
         item(key = "title") {
             ScreenTitle("اكتشف", subtitle = when {
-                !hasKeys -> "أضف مفتاح StashDB أو ThePornDB بالجوال: المزيد ← المفاتيح، وبعدين زامن"
+                !hasKeys -> "الترشيحات تحتاج مفتاح StashDB أو ThePornDB من جوالك: المزيد، ثم المفاتيح"
                 suggestions.isEmpty() -> "افتح «اكتشف» بالجوال مرة وزامن عشان توصلك الترشيحات"
-                else -> "مرتبة على ذوقك، وكل وحدة معها السبب"
+                else -> "على ذوقك، وكل وحدة معها السبب"
             })
         }
         item(key = "taste") { TasteCard(snap.taste) }
@@ -195,8 +200,8 @@ fun DiscoverScreen(nav: AppNav) {
                     subtitle = if (prefix == "pick:") "اضغط لمعرفة السبب" else "تاريخ ميلاد كامل فقط") { choice ->
                     val p = Performer(id = choice.id, name = choice.name, birth = choice.birth,
                         photos = listOf(choice.image).filter { it.startsWith("https://") })
-                    val sub = listOfNotNull(com.favlib.tv.discover.DiscoverLogic.matchLabel(choice), com.favlib.tv.discover.DiscoverLogic.headline(choice).ifBlank { null }).joinToString(" · ")
-                    PerformerCard(p, { detail = choice }, perfMod(prefix + choice.id), subtitle = sub.ifBlank { null },
+                    val sub = listOfNotNull(com.favlib.tv.discover.DiscoverLogic.matchLabel(choice), com.favlib.tv.discover.DiscoverLogic.headline(choice).ifBlank { null }).joinToString("   ")
+                    PerformerCard(p, { detail = choice }, perfMod(prefix + choice.id).follow(stage, choice.image), subtitle = sub.ifBlank { null },
                         onLongClick = { menu.suggestion(choice) { detail = choice } })
                 }
             }
@@ -204,7 +209,7 @@ fun DiscoverScreen(nav: AppNav) {
         if (d == null) {
             item(key = "sk") { SkeletonShelf(Dims.perfW, Dims.perfW * 1.5f) }
         } else {
-            discoverShelves(d, nav, perfMod, menu)
+            discoverShelves(d, nav, perfMod, menu, stage)
         }
     }
 }
@@ -214,25 +219,26 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoverShelves(
     nav: AppNav,
     perfMod: (String) -> Modifier,
     menu: com.favlib.tv.ui.components.SuggestMenu,
+    stage: StageFocus,
 ) {
     if (d.longAgo.isNotEmpty()) item(key = "longAgo") {
         Shelf("ممثلات ما شفت لهن من زمان", d.longAgo, { it.p.id }, subtitle = "عندهن أعمال ما شفتها") { a ->
-            PerformerCard(a.p, { nav.performer(a.p.id) }, perfMod("la:${a.p.id}"), subtitle = a.label, onLongClick = { menu.performer(a.p) { nav.performer(a.p.id) } })
+            PerformerCard(a.p, { nav.performer(a.p.id) }, perfMod("la:${a.p.id}").follow(stage, a.p.cover), subtitle = a.label, onLongClick = { menu.performer(a.p) { nav.performer(a.p.id) } })
         }
     }
     if (d.neverTried.isNotEmpty()) item(key = "neverTried") {
         Shelf("ما جربتهن", d.neverTried, { it.p.id }, subtitle = "مفضلات أو تقييمهن عالي، وما شفت لهن شي") { a ->
-            PerformerCard(a.p, { nav.performer(a.p.id) }, perfMod("nt:${a.p.id}"), subtitle = a.label, onLongClick = { menu.performer(a.p) { nav.performer(a.p.id) } })
+            PerformerCard(a.p, { nav.performer(a.p.id) }, perfMod("nt:${a.p.id}").follow(stage, a.p.cover), subtitle = a.label, onLongClick = { menu.performer(a.p) { nav.performer(a.p.id) } })
         }
     }
     if (d.favUnseen.isNotEmpty()) item(key = "favUnseen") {
         Shelf("أعمال عالية لمفضلاتك ما شفتها", d.favUnseen, { it.key }) { w ->
-            WorkCard(w, { nav.work(w.key) }, perfMod("fu:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+            WorkCard(w, { nav.work(w.key) }, perfMod("fu:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
         }
     }
     if (d.studios.isNotEmpty()) item(key = "studios") {
         Shelf("من استديوهات تتابعها", d.studios, { it.key }, subtitle = Fmt.studios(d.studioCount)) { w ->
-            WorkCard(w, { nav.work(w.key) }, perfMod("st:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+            WorkCard(w, { nav.work(w.key) }, perfMod("st:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
         }
     }
     for (g in d.countries) {
@@ -241,13 +247,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoverShelves(
                 "من ${g.country}", g.people, { it.id },
                 subtitle = "نفس بلد " + Fmt.count(g.favCount.toLong(), "مفضلة وحدة", "مفضلتين", "من مفضلاتك", "من مفضلاتك"),
             ) { p ->
-                PerformerCard(p, { nav.performer(p.id) }, perfMod("c:${g.country}:${p.id}"), onLongClick = { menu.performer(p) { nav.performer(p.id) } })
+                PerformerCard(p, { nav.performer(p.id) }, perfMod("c:${g.country}:${p.id}").follow(stage, p.cover), onLongClick = { menu.performer(p) { nav.performer(p.id) } })
             }
         }
     }
     if (d.unrated.isNotEmpty()) item(key = "unrated") {
         Shelf("ما قيّمتها للحين", d.unrated, { it.id }, subtitle = "الأحدث إضافة") { p ->
-            PerformerCard(p, { nav.performer(p.id) }, perfMod("ur:${p.id}"), subtitle = Fmt.country(p.country).ifEmpty { null }, onLongClick = { menu.performer(p) { nav.performer(p.id) } })
+            PerformerCard(p, { nav.performer(p.id) }, perfMod("ur:${p.id}").follow(stage, p.cover), subtitle = Fmt.country(p.country).ifEmpty { null }, onLongClick = { menu.performer(p) { nav.performer(p.id) } })
         }
     }
 }

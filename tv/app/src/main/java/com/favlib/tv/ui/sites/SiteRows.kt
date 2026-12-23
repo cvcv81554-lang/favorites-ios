@@ -1,5 +1,9 @@
 package com.favlib.tv.ui.sites
 
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.components.bringIntoViewOnFocus
+import com.favlib.tv.ui.components.CardRow
+import com.favlib.tv.ui.components.SectionHeader
 import android.util.Log
 import com.favlib.tv.data.Performer
 import com.favlib.tv.sites.SiteDef
@@ -501,17 +505,20 @@ internal fun interleave(hits: List<SiteHit>): List<SiteHit> {
 
 /** «<name> من المواقع»: her works found on the video sites; hidden when nothing is found. */
 @Composable
-fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: String = "") {
+fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: String = "", /** The only thing under its tab: no title, and it says so when there is nothing. */ alone: Boolean = false) {
     val enabled by Sites.enabled.collectAsState()
     var hits by remember(name, aliases, enabled) { mutableStateOf<List<SiteHit>?>(null) }
     LaunchedEffect(name, aliases, enabled) { SiteFeed.stream(name, aliases = aliases).collect { hits = it } }
-    val list = hits ?: return
-    if (enabled.isEmpty() || list.isEmpty()) return
-    Column {
-        Text("$name من المواقع", style = MaterialTheme.typography.titleLarge, color = Fav.text,
-            modifier = Modifier.padding(horizontal = Dims.padH))
-        Spacer(Modifier.height(12.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(Dims.gap)) {
+    val list = hits.orEmpty()
+    if (enabled.isEmpty() || list.isEmpty()) {
+        if (alone) Text(
+            if (enabled.isEmpty()) "كل المواقع مقفّلة. تفتحها من المشاهدة، ثم «من المواقع»." else if (hits == null) "أدوّر عليها في المواقع…" else "ما لقيت لها شي في المواقع للحين.",
+            style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Dims.start, top = 16.dp))
+        return
+    }
+    Column(Modifier.bringIntoViewOnFocus()) {
+        if (!alone) SectionHeader("$name من المواقع", Modifier.padding(top = 22.dp))
+        CardRow {
             items(list, key = { it.page }) { h ->
                 HitCard(h, { SitePlay.line(hits.orEmpty()); nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}")) { nav.web(it.page, it.title) }
             }

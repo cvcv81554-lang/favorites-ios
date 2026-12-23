@@ -304,7 +304,7 @@ private fun NextUp(h: com.favlib.tv.sites.SiteHit, go: () -> Unit, stop: () -> U
         Column(Modifier.widthIn(max = 620.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("التالي بعد $left ثواني", style = MaterialTheme.typography.titleMedium, color = Fav.muted)
             Text(h.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            Text(h.site.name, style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+            Text(h.site.name, style = MaterialTheme.typography.bodyMedium, color = Fav.text)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FavButton("شغّله الحين", go, Modifier.focusRequester(focus), primary = true)
                 FavButton("وقّف", stop)
@@ -316,8 +316,8 @@ private fun NextUp(h: com.favlib.tv.sites.SiteHit, go: () -> Unit, stop: () -> U
 @Composable
 private fun NoteChip(text: String, modifier: Modifier = Modifier) {
     Text(
-        text, style = MaterialTheme.typography.labelLarge, color = Color.Black,
-        modifier = modifier.padding(top = 20.dp).background(Fav.gold, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
+        text, style = MaterialTheme.typography.labelLarge, color = Fav.onFocus,
+        modifier = modifier.padding(top = 20.dp).background(Fav.focus, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
     )
 }
 
@@ -448,15 +448,15 @@ private fun CaptureStage(
                 Spinner(52.dp)
                 Spacer(Modifier.height(22.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Language, null, tint = Fav.gold, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.Language, null, tint = Fav.muted, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(siteName(page), style = MaterialTheme.typography.titleMedium, color = Fav.gold)
+                    Text(siteName(page), style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
                 }
                 Spacer(Modifier.height(8.dp))
-                Text(title.ifBlank { "أجهّز الفيديو" }, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                Text(title.ifBlank { "أجهّز الفيديو" }, style = MaterialTheme.typography.headlineSmall,
                     color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
-                Text(progress + (if (secs >= 3) "  ·  $secs ث" else "") + (if (step.isNotEmpty()) "  ·  $step" else ""),
+                Text(progress + (if (secs >= 3) "   $secs ث" else "") + (if (step.isNotEmpty()) "   $step" else ""),
                     style = MaterialTheme.typography.bodyMedium, color = Fav.muted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -527,19 +527,18 @@ private fun FailedStage(
     Box(Modifier.fillMaxSize().background(Fav.bg), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 760.dp).fillMaxWidth(0.8f)
-                .clip(RoundedCornerShape(20.dp)).background(Fav.surface)
                 .padding(horizontal = 32.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(failIcon(fail), null, tint = Fav.gold, modifier = Modifier.size(48.dp))
+            Icon(failIcon(fail), null, tint = Fav.muted, modifier = Modifier.size(44.dp))
             Spacer(Modifier.height(14.dp))
-            Text(Capture.reason(fail, vpnOn), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+            Text(Capture.reason(fail, vpnOn), style = MaterialTheme.typography.headlineMedium,
                 color = Fav.text, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text(vpnLine, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, maxLines = 2,
-                color = if (vpnLine == Capture.advice(fail, vpnOn, hasConf)) Fav.muted else Fav.gold)
+                color = if (vpnLine == Capture.advice(fail, vpnOn, hasConf)) Fav.muted else Fav.text)
             Spacer(Modifier.height(6.dp))
-            Text(siteName(page) + (if (tried > 1) "  ·  جرّبت $tried نتايج" else "") + "  ·  " + (if (vpnOn) "VPN شغّال" else "VPN طافي"),
+            Text(siteName(page) + (if (tried > 1) "   جرّبت $tried نتايج" else "") + "   " + (if (vpnOn) "VPN شغّال" else "VPN طافي"),
                 style = MaterialTheme.typography.labelMedium, color = Fav.muted)
             Spacer(Modifier.height(22.dp))
             // at most three buttons: the action that fits, «جرّب مرة ثانية», «خيارات أكثر»
@@ -752,7 +751,7 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
                 }
             },
         ) }
-        if (gone) Text(if (generation < 2) "الصفحة وقفت (ذاكرة التلفزيون) — أفتحها من جديد…" else "الصفحة وقفت أكثر من مرة — ارجع وجرّب نتيجة ثانية",
+        if (gone) Text(if (generation < 2) "الصفحة وقفت (ذاكرة التلفزيون)، أفتحها من جديد…" else "الصفحة وقفت أكثر من مرة. ارجع وجرّب نتيجة ثانية",
             style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.align(Alignment.Center))
 
         val showOverlay = !browse && (System.currentTimeMillis() - overlayAt < 4_000 || !status.has || status.paused)
@@ -764,9 +763,9 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Language, null, tint = Fav.gold, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Filled.Language, null, tint = Fav.muted, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(siteHost(page), style = MaterialTheme.typography.labelLarge, color = Fav.gold)
+                        Text(siteHost(page), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
                     }
                     if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (status.has && status.dur > 0) {
@@ -775,11 +774,11 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
                         }
                         Text("${clockText(status.t)} / ${clockText(status.dur)}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
                     } else if (!loading) {
-                        Text("ما لقيت الفيديو في الصفحة للحين — اضغط ▼ وتصفّح الصفحة (مثلاً زر التشغيل أو تأكيد العمر)",
+                        Text("ما لقيت الفيديو في الصفحة للحين. اضغط ▼ وتصفّح الصفحة (مثلاً زر التشغيل أو تأكيد العمر)",
                             style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
                     }
-                    if (direct != null) Text("▲ شغّله بمشغّل التطبيق (أوضح وبدون إعلانات)", style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
-                    Text("OK تشغيل/إيقاف (مطوّل: تعتيم)  ·  ◀ ▶ عشر ثواني  ·  ▼ تصفّح الصفحة  ·  رجوع للخروج",
+                    if (direct != null) Text("▲ شغّله بمشغّل التطبيق (أوضح وبدون إعلانات)", style = MaterialTheme.typography.bodyMedium, color = Fav.text)
+                    Text("OK تشغيل وإيقاف، ومطوّل تعتيم     ◀ ▶ عشر ثواني     ▼ تصفّح الصفحة",
                         style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
                 }
             }
@@ -796,17 +795,17 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
         }
         if (browse) {
             Text(
-                "وضع التصفّح: حرّك المؤشر بالأسهم واضغط OK للضغط · رجوع يرجّعك للفيديو",
-                style = MaterialTheme.typography.labelLarge, color = Color.Black,
+                "وضع التصفّح: حرّك المؤشر بالأسهم واضغط OK للضغط، ورجوع يرجّعك للفيديو",
+                style = MaterialTheme.typography.labelLarge, color = Fav.onFocus,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)
-                    .background(Fav.gold, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
+                    .background(Fav.focus, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
             )
         }
         if (noteShown && note.isNotEmpty()) {
             Text(
-                note, style = MaterialTheme.typography.labelLarge, color = Color.Black,
+                note, style = MaterialTheme.typography.labelLarge, color = Fav.onFocus,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 20.dp)
-                    .background(Fav.gold, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
+                    .background(Fav.focus, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 8.dp),
             )
         }
         if (loading && !status.has) {

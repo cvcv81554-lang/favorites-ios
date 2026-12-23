@@ -1,5 +1,10 @@
 package com.favlib.tv.ui.watch
 
+import com.favlib.tv.ui.components.field
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
+import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.delay
 import com.favlib.tv.ui.components.returning
 import android.app.Activity
@@ -109,6 +114,8 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     val fieldFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val mem = rememberFocusMemory()
+    val stage = remember { StageFocus() }
+    StageFollower(stage)
 
     LaunchedEffect(submitted, lib) {
         libHits = if (submitted.isBlank()) emptyList() else withContext(Dispatchers.Default) { searchLibrary(lib, submitted) }
@@ -235,21 +242,21 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         }.distinctBy { it.key }
     }
     val status = when {
-        submitted.isBlank() -> "اكتب اسم ممثلة أو عمل واضغط «ابحث» — أدوّر في إضافاتك ومكتبتك والمواقع"
+        submitted.isBlank() -> "اكتب اسم ممثلة أو عمل واضغط «ابحث». أدوّر في إضافاتك ومكتبتك والمواقع"
         src == "library" -> if (libHits.isEmpty()) "ما لقيت شي في مكتبتك" else "${libHits.size} من مكتبتك"
         src == "sites" && siteDef != null -> when {
             manual.hits.isEmpty() && manual.busy -> "أدوّر في ${siteDef.name}…"
             manual.hits.isEmpty() && manual.note.isNotEmpty() -> manual.note
             manual.hits.isEmpty() -> "ما لقيت شي في ${siteDef.name}"
-            else -> "${manual.hits.size} من ${siteDef.name}" + if (manual.busy) " · أجيب المزيد…" else ""
+            else -> "${manual.hits.size} من ${siteDef.name}" + if (manual.busy) "، أجيب المزيد…" else ""
         }
-        src == "sites" && enabled.isEmpty() -> "كل المواقع مقفّلة — فعّلها من المشاهدة ثم من المواقع ثم إدارة المواقع"
-        src == "sites" -> when (val sh = siteHits) { null -> "أدوّر في المواقع…"; else -> if (sh.isEmpty()) "ما لقيت شي في المواقع — لازم يكون فيه اسم ممثلة من مكتبتك، أو اختر موقع تحت وابحث فيه بحرية" else "${sh.size} من المواقع" }
+        src == "sites" && enabled.isEmpty() -> "كل المواقع مقفّلة. تفتحها من المشاهدة، «من المواقع»، «إدارة المواقع»"
+        src == "sites" -> when (val sh = siteHits) { null -> "أدوّر في المواقع…"; else -> if (sh.isEmpty()) "ما لقيت شي. لازم اسم ممثلة من مكتبتك، أو اختر موقع وابحث فيه بحرية" else "${sh.size} من المواقع" }
         !hasAddons -> "أضف إضافاتك من جوالك وزامن"
         searching -> "أدوّر في كل إضافاتك…"
         r == null -> ""
         r.all.isEmpty() -> "ما فيه نتائج لـ«$submitted»"
-        r.mine.isEmpty() -> "ما لقيت ممثلاتك في النتائج — هذي كل النتائج"
+        r.mine.isEmpty() -> "ما لقيت ممثلاتك فيها، فهذي كل النتائج"
         else -> "${shown.size} نتيجة"
     }
 
@@ -282,22 +289,23 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.padding(horizontal = Dims.padH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(start = Dims.start - 13.dp, end = Dims.padH), verticalAlignment = Alignment.CenterVertically) {
             if (submitted.isNotBlank()) {
-                FavChip("الإضافات", selected = src == "addons", onClick = { src = "addons" }, modifier = Modifier.focusKey(mem, "src:addons"), secondary = r?.all?.size?.toString())
-                FavChip("المكتبة", selected = src == "library", onClick = { src = "library" }, modifier = Modifier.focusKey(mem, "src:library"), secondary = libHits.size.toString())
-                FavChip("المواقع", selected = src == "sites", onClick = { src = "sites" }, modifier = Modifier.focusKey(mem, "src:sites"), secondary = if (siteDef != null) manual.hits.size.toString() else siteHits?.size?.toString() ?: "…")
+                FavChip("الإضافات", selected = src == "addons", onClick = { src = "addons" }, modifier = Modifier.focusKey(mem, "src:addons"), tab = true, secondary = r?.all?.size?.toString())
+                FavChip("المكتبة", selected = src == "library", onClick = { src = "library" }, modifier = Modifier.focusKey(mem, "src:library"), tab = true, secondary = libHits.size.toString())
+                FavChip("المواقع", selected = src == "sites", onClick = { src = "sites" }, modifier = Modifier.focusKey(mem, "src:sites"), tab = true, secondary = if (siteDef != null) manual.hits.size.toString() else siteHits?.size?.toString() ?: "…")
             }
             if (src == "addons" && r != null && r.mine.isNotEmpty() && r.all.size > r.mine.size) {
-                FavChip("ممثلاتي (${r.mine.size})", selected = !showAll, onClick = { showAll = false }, modifier = Modifier.focusKey(mem, "tab:mine"))
-                FavChip("كل النتائج (${r.all.size})", selected = showAll, onClick = { showAll = true }, modifier = Modifier.focusKey(mem, "tab:all"))
+                Spacer(Modifier.width(28.dp))
+                FavChip("ممثلاتي", selected = !showAll, onClick = { showAll = false }, modifier = Modifier.focusKey(mem, "tab:mine"), secondary = "${r.mine.size}", dense = true)
+                FavChip("كل النتائج", selected = showAll, onClick = { showAll = true }, modifier = Modifier.focusKey(mem, "tab:all"), secondary = "${r.all.size}", dense = true)
             }
         }
         if (src == "sites" && submitted.isNotBlank()) {
             // the site picker: «كل المواقع» or one site to search freely; each chip shows its state on this search
             LazyRow(
-                contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(start = Dims.words, end = Dims.padH, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 item(key = "site:all") {
                     FavChip("كل المواقع", selected = siteDef == null, onClick = { siteId = "" }, modifier = Modifier.focusKey(mem, "pick:all"), dense = true)
@@ -313,7 +321,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             }
         }
         if (status.isNotEmpty()) {
-            Text(status, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1,
+            Text(status, style = FavType.meta, color = Fav.muted, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp))
         }
@@ -329,7 +337,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                 if (src == "sites" && d != null && !manual.refused) {
                     // the site's own search page, in the web player (same text the free search used)
                     EmptyState(
-                        Icons.Filled.Language, "ما لقيت شي في ${d.name}", "جرّب بحث الموقع نفسه — تتصفّح وتختار بنفسك.",
+                        Icons.Filled.Language, "ما لقيت شي في ${d.name}", "جرّب بحث الموقع نفسه، تتصفّح وتختار بنفسك.",
                         actionLabel = "افتح بحث الموقع",
                         onAction = { nav.web(d.browseUrl(com.favlib.tv.watch.manualSiteText(submitted)), d.name) },
                         modifier = Modifier.focusKey(mem, "openSite"),
@@ -347,9 +355,9 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 12.dp, bottom = 48.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = Dims.cards(12.dp, 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(Dims.gap),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (src != "addons") {
                 val oneSite = src == "sites" && siteDef != null
@@ -360,7 +368,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                 }
                 // lazy grids crash on a repeated key
                 items(list.distinctBy { it.id }, key = { it.id }) { e ->
-                    BrowseCard(e, onClick = { smart.play(e) }, onMenu = { smart.menu = e }, busy = smart.busy == e.id, modifier = Modifier.focusKey(mem, "e:" + e.id))
+                    BrowseCard(e, onClick = { smart.play(e) }, onMenu = { smart.menu = e }, busy = smart.busy == e.id, modifier = Modifier.focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)))
                 }
                 // stays once there are results (a button that vanished while focused left the remote with nothing)
                 if (oneSite && list.isNotEmpty()) {
@@ -383,7 +391,8 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             } else items(shown, key = { it.key }) { item ->
                 WatchCard(
                     item = item,
-                    modifier = Modifier.focusKey(mem, item.key),
+                    modifier = Modifier.focusKey(mem, item.key).follow(stage, httpsRef(item.poster)),
+                    width = null,
                     onClick = { WatchCache.put(item); nav.watchItem(item.key) },
                     seen = isSeen(item, history),
                     progress = history[item.key],
@@ -567,7 +576,6 @@ private fun hasRecognizer(ctx: Context): Boolean = try {
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
     BasicTextField(
         value = value,
         onValueChange = onChange,
@@ -578,10 +586,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: () 
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
-            .clip(shape)
-            .background(Fav.surface2)
-            .border(if (focused) 3.dp else 1.dp, if (focused) Fav.gold else Fav.line, shape)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .field(focused),
         decorationBox = { inner ->
             Box {
                 if (value.isEmpty()) Text("اكتب اسم ممثلة أو عمل…", style = MaterialTheme.typography.titleMedium, color = Fav.muted)

@@ -75,7 +75,7 @@ internal fun StillCard() {
     Box(Modifier.fillMaxSize()) {
         CenterCard {
             Text("لسا تتفرج؟", style = MaterialTheme.typography.headlineMedium, color = Fav.text)
-            Text("اضغط أي زر وتكمل.", style = MaterialTheme.typography.titleMedium, color = Fav.gold)
+            Text("اضغط أي زر وتكمل.", style = com.favlib.tv.ui.theme.FavType.lead, color = Fav.text)
             Text("بدون رد أوقّفه بعد $left ث", style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
         }
     }

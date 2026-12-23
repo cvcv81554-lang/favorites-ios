@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.sites
 
+import com.favlib.tv.ui.theme.Fav
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,9 +45,9 @@ internal fun BoxScope.SitePanel(
     LaunchedEffect(Unit) { delay(40); first.tryFocus() }
     Box(Modifier.fillMaxSize().background(Color(0x66000000)))
     LazyColumn(
-        Modifier.align(Alignment.CenterStart).fillMaxHeight().width(520.dp).background(Color(0xF21B1317)),
+        Modifier.align(Alignment.CenterStart).fillMaxHeight().width(460.dp).background(Fav.surface.copy(alpha = 0.96f)),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         item(key = "h-quick") { PanelHeader("الفيديو") }
         item(key = "dark") { PanelRow("تعتيم", false, onDark, Modifier.focusRequester(first), "يوقف الفيديو والشاشة سودا، وأي زر يرجّعه", Icons.Filled.Bedtime) }

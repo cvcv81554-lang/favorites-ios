@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
             Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = WatchItem(key = "local:demo", title = "Demo"), pos = 40.0, len = 100.0,
                 streamURL = "http://127.0.0.1:8000/demo.mp4"))
             DemoLaunch.route = intent?.getStringExtra("route")
+            intent?.getStringExtra("palette")?.let { com.favlib.tv.ui.theme.FavLook.preview(it) }
             runCatching {
                 val clips = Clips.repo(this)
                 if (clips.phoneClips.value.isEmpty()) clips.replaceFromPhone(DemoData.clips())

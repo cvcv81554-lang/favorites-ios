@@ -1,5 +1,8 @@
 package com.favlib.tv.cloud
 
+import com.favlib.tv.ui.components.field
+import com.favlib.tv.ui.components.panel
+import com.favlib.tv.ui.theme.FavType
 import androidx.compose.ui.graphics.asImageBitmap
 import com.favlib.tv.ui.components.FavImage
 import androidx.compose.foundation.background
@@ -30,9 +33,9 @@ import java.time.LocalDate
                               keyboard: KeyboardType = if (hidden) KeyboardType.Password else KeyboardType.Text,
                               change: (String)->Unit) {
     var focus by remember { mutableStateOf(false) }
-    Text(label,color=Fav.muted)
+    Text(label,color=Fav.muted,style=FavType.meta)
     BasicTextField(value,{ change(it.take(300)) },
-        modifier.fillMaxWidth().border(2.dp,if(focus) Fav.gold else Fav.muted).padding(9.dp).onFocusChanged { focus=it.isFocused },
+        modifier.fillMaxWidth().onFocusChanged { focus=it.isFocused }.field(focus),
         singleLine=true, textStyle=MaterialTheme.typography.bodyLarge.copy(color=Fav.text),
         cursorBrush=SolidColor(Fav.gold), keyboardOptions=KeyboardOptions(
             keyboardType=keyboard, autoCorrectEnabled=false),
@@ -66,9 +69,9 @@ import java.time.LocalDate
         else if (screen!="main") screen="main" else close()
     }
     Dialog(onDismissRequest=::back,properties=DialogProperties(usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)) {
-        Column(Modifier.fillMaxHeight().width(690.dp).background(Fav.surface).padding(22.dp),
+        Column(Modifier.fillMaxHeight().panel(690.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text("ربط التخزين السحابي · "+name.orEmpty(),color=Fav.gold,style=MaterialTheme.typography.titleLarge)
+            Text("التخزين السحابي"+(name?.let { ": "+it } ?: ""),color=Fav.text,style=FavType.section)
             if (msg.isNotEmpty() && screen!="login" && screen!="setup") Text(msg,color=Fav.text,maxLines=2)
             val f = selected
             key(screen,f?.id) {
@@ -76,7 +79,7 @@ import java.time.LocalDate
                     var email by remember { mutableStateOf("") }
                     var pass by remember { mutableStateOf("") }
                     var code by remember { mutableStateOf("") }
-                    Text("حساب MEGA رقم $slot · نحفظ الجلسة مشفّرة على التلفزيون بس",color=Fav.text)
+                    Text("حساب MEGA رقم $slot. نحفظ الجلسة مشفّرة على التلفزيون بس",color=Fav.text)
                     Entry("البريد",email,modifier=start,keyboard=KeyboardType.Email) { email=it }
                     Entry("كلمة المرور",pass,true) { pass=it }
                     Entry("رمز التحقق لو مفعّل",code,true,keyboard=KeyboardType.NumberPassword) { code=it.filter(Char::isDigit).take(8) }
@@ -111,12 +114,12 @@ import java.time.LocalDate
                             }
                         }
                     } else {
-                        Text(f.name+" · "+f.seconds+" ثانية",color=Fav.text)
+                        Text(f.name+"، "+f.seconds+" ثانية",color=Fav.text)
                         var confirmed by remember { mutableStateOf("") }
                         var checkDate by remember { mutableStateOf("") }
                         if (confirmed.isEmpty()) {
                             Entry("للمعاينة فقط، أكّد أقدم تاريخ تصوير للمقطع الفردي (YYYY-MM-DD)",checkDate,modifier=start) { checkDate=it }
-                            FavButton("أؤكد إن المقطع لها وحدها · عاين", { confirmed=checkDate },dense=true,
+                            FavButton("أؤكد إن المقطع لها وحدها، عاين", { confirmed=checkDate },dense=true,
                                 enabled=runCatching { val day=LocalDate.parse(checkDate)
                                     day<=LocalDate.now() && lib.performers.any { it.id==id && com.favlib.tv.sites.CreatorCatalog.eligible(it,day) }
                                 }.getOrDefault(false))
@@ -139,7 +142,7 @@ import java.time.LocalDate
                                     if(ref.isNotBlank()) FavImage(ref,100.dp,60.dp,Modifier.size(100.dp,60.dp))
                                     FavButton(work.t,{ Cloud.match(f.id,work.key); selected=null },
                                         (if (i==0 && confirmed.isNotEmpty()) start else Modifier).weight(1f),
-                                        sub=if (hint!=null) hint.reason+" · "+work.date else work.s+" · "+work.date,
+                                        sub=if (hint!=null) hint.reason+"   "+work.date else work.s+"   "+work.date,
                                         enabled=!busy,dense=true)
                                 }
                             }
@@ -151,13 +154,13 @@ import java.time.LocalDate
                         FavButton("فك ربط الممثلة",{ Cloud.reset(); close() },enabled=!busy,dense=true)
                     if (name!=null) FavButton("اضبط الاستوديو والاسم والصور",{ screen="setup" },start,enabled=!busy,dense=true)
                     if ((index.person==id && id.isNotBlank()) || index.slots.isNotEmpty()) {
-                        Text("١–٤ للاستوديو المحدد · ٥ للفيديوهات والصور من أي استوديو",color=Fav.text)
+                        Text("١–٤ للاستوديو المحدد، و٥ للفيديوهات والصور من أي استوديو",color=Fav.text)
                         LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             items(5) { pos ->
                                 val n = pos+1
                                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                     val count = index.slots[n]
-                                    FavButton(if(count==null) "اربط حساب $n" else "تحديث $n · $count ملف",{
+                                    FavButton(if(count==null) "اربط حساب $n" else "تحديث $n ($count ملف)",{
                                         slot=n
                                         if(count==null) screen="login" else Cloud.refresh(n)
                                     },enabled=!busy,dense=true)
@@ -170,14 +173,14 @@ import java.time.LocalDate
                         }
                         if (scanning) {
                             Text(progress,color=Fav.text,maxLines=2)
-                            Box(Modifier.fillMaxWidth().height(5.dp).background(Fav.muted)) {
+                            Box(Modifier.fillMaxWidth().height(5.dp).background(Fav.line)) {
                                 Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Fav.gold))
                             }
                             FavButton("وقف الفحص التلقائي",{ Cloud.stopScan() },enabled=!busy,dense=true)
                         } else FavButton("افحص الكل وتابع الجديد تلقائيًا",{ Cloud.inspect() },
-                            sub="يستخدم من حصة MEGA · حتى ٤ م.ب لكل جولة فحص للفيديو",
+                            sub="يستخدم من حصة MEGA، حتى ٤ م.ب لكل جولة فحص للفيديو",
                             enabled=!busy && index.slots.isNotEmpty(),dense=true)
-                        FavButton("راجع الملفات · "+index.pending.size+" بدون ربط · "+index.works.size+" عمل",{ screen="review" },dense=true)
+                        FavButton("راجع الملفات: "+index.pending.size+" بدون ربط، "+index.works.size+" عمل",{ screen="review" },dense=true)
                     }
                 }
             }

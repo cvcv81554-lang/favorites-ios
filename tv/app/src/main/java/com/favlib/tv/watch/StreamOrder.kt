@@ -151,7 +151,7 @@ fun fmtBytes(b: Long): String {
 
 /** «4K · 2.1 GB · جاهز» */
 fun qualityLabel(s: AddonStream): String =
-    listOf(resLabel(s.resolution), fmtBytes(s.bytes), if (s.cached) "جاهز" else "").filter { it.isNotEmpty() }.joinToString(" · ")
+    listOf(resLabel(s.resolution), fmtBytes(s.bytes), if (s.cached) "جاهز" else "").filter { it.isNotEmpty() }.joinToString("   ")
 
 /** Why is this link first? (explains the order) */
 fun streamWhy(s: AddonStream): String {
@@ -163,5 +163,5 @@ fun streamWhy(s: AddonStream): String {
     if (LinkMemory.workedBefore(s)) r.add("اشتغل معك قبل")
     val sc = AddonHealth.playScores()[s.addon]
     if (sc != null && sc >= 0.7) r.add("إضافة روابطها تشتغل")
-    return "ليش أول: " + (if (r.isEmpty()) "أعلى ترتيب" else r.joinToString(" · "))
+    return "ليش أول: " + (if (r.isEmpty()) "أعلى ترتيب" else r.joinToString("، "))
 }

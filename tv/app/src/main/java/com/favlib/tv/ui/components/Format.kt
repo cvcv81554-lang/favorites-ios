@@ -88,12 +88,12 @@ object Fmt {
     fun iso(s: String): String = if (s.isEmpty()) s else "\u200F$s\u200F"
 
     /**
-     * Joins non-empty parts with « · » as one right-to-left line; each part keeps its own order and
-     * the RLMs around the dot stop digits from joining the Latin part before them.
+     * Joins non-empty parts, apart by space only, as one right-to-left line; each part keeps its own order and
+     * the RLMs around the space stop digits from joining the Latin part before them.
      */
     fun meta(vararg parts: String): String {
         val kept = parts.filter { it.isNotEmpty() }
-        return if (kept.isEmpty()) "" else "\u200F" + kept.joinToString(" \u200F·\u200F ")
+        return if (kept.isEmpty()) "" else "\u200F" + kept.joinToString("\u200F   \u200F")
     }
 
     /** "قبل 5 دقايق" style relative time for a ms timestamp. */

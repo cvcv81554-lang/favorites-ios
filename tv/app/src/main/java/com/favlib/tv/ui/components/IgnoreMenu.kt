@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.components
 
+import com.favlib.tv.ui.theme.FavType
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -63,13 +64,12 @@ fun rememberSuggestMenu(onGone: () -> Unit = {}): SuggestMenu {
     menu.target?.let { t ->
         val first = remember { FocusRequester() }
         fun close() { menu.target = null }
-        Dialog(onDismissRequest = { close() }) {
+        MenuDialog({ close() }) {
             Column(
-                Modifier.freshPress().width(460.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.freshPress().panel(420.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(t.title, style = MaterialTheme.typography.titleLarge, color = Fav.text, maxLines = 2)
-                val w = Modifier.width(380.dp)
+                Text(t.title, style = FavType.section, color = Fav.text, maxLines = 2, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
+                val w = Modifier.fillMaxWidth()
                 FavButton("افتح", { close(); t.open() }, w.focusRequester(first), icon = Icons.Filled.OpenInFull, primary = true)
                 t.pin?.let { p -> PinButton(p, w) }
                 FavButton("لا تقترح لي هذا", {
@@ -87,13 +87,13 @@ fun rememberSuggestMenu(onGone: () -> Unit = {}): SuggestMenu {
 
 /** Pins / unpins one thing as a row of his («صفوفي»). */
 @Composable
-fun PinButton(r: MyRow, modifier: Modifier = Modifier, dense: Boolean = false) {
+fun PinButton(r: MyRow, modifier: Modifier = Modifier, dense: Boolean = false, brief: Boolean = false) {
     val rows by MyRows.rows.collectAsState()
     val ctx = LocalContext.current
     val on = rows.any { it.id == r.id }
     FavButton(if (on) "شيله من صفوفي" else "ثبّته صف عندي", {
         if (!MyRows.toggle(r)) Toast.makeText(ctx.applicationContext, "وصلت الحد (${MyRows.MAX} صف). شيل صف من «صفوفي» أول", Toast.LENGTH_SHORT).show()
-    }, modifier, icon = Icons.Filled.PushPin, dense = dense)
+    }, modifier, icon = Icons.Filled.PushPin, iconTint = if (on) Fav.gold else null, dense = dense, brief = brief)
 }
 
 /** «اللي ما تبغاه يُقترح»: everything he turned away, each with its way back. */
@@ -109,15 +109,15 @@ fun IgnoredDialog(close: () -> Unit) {
     }
     val back = remember { FocusRequester() }
     Dialog(onDismissRequest = close) {
-        Column(Modifier.width(560.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("ما تبغاه يُقترح (${list.size})", style = MaterialTheme.typography.titleLarge, color = Fav.text)
+        Column(Modifier.panel(560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("ما تبغاه يُقترح", style = FavType.section, color = Fav.text)
             Text("اضغط على واحد يرجع للاقتراحات.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), contentPadding = PaddingValues(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalButtons provides ButtonLook.MENU) { LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(list, key = { it.first }) { (k, name) ->
                     FavButton(name, { back.tryFocus(); SiteMarks.ignore(k, false) }, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Filled.Undo, dense = true,
                         sub = when (k.take(2)) { "p:" -> "ممثلة"; "s:" -> "مقترحة في اكتشف"; else -> "عمل" })
                 }
-            }
+            } }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FavButton("رجوع", close, Modifier.focusRequester(back), dense = true)
                 if (list.isNotEmpty()) FavButton("رجّع الكل", { list.forEach { SiteMarks.ignore(it.first, false) }; close() }, dense = true)

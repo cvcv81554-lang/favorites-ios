@@ -89,7 +89,7 @@ private fun Step(name: String, v: Int, min: Int, set: (Int) -> Unit) {
     Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(name, style = MaterialTheme.typography.titleSmall, color = Fav.text, modifier = Modifier.width(110.dp))
         FavChip("أقل", selected = false, onClick = { set((v - 1).coerceAtLeast(min)) })
-        Text("\u2066" + (if (v > 0) "+$v" else "$v") + "\u2069", style = MaterialTheme.typography.titleSmall, color = if (v == 0) Fav.muted else Fav.gold,
+        Text("\u2066" + (if (v > 0) "+$v" else "$v") + "\u2069", style = MaterialTheme.typography.titleSmall, color = if (v == 0) Fav.muted else Fav.text,
             textAlign = TextAlign.Center, modifier = Modifier.width(40.dp))
         FavChip("أكثر", selected = false, onClick = { set((v + 1).coerceAtMost(5)) })
     }

@@ -400,34 +400,34 @@ private fun MainShell() {
         NavHost(
             navController = nc,
             startDestination = Routes.HOME,
-            modifier = Modifier.fillMaxSize().focusRequester(contentFocus).padding(start = if (showRail) Dims.railW else 0.dp),
+            modifier = Modifier.fillMaxSize().focusRequester(contentFocus),
             enterTransition = { fadeIn(fast) },
             exitTransition = { fadeOut(fast) },
             popEnterTransition = { fadeIn(fast) },
             popExitTransition = { fadeOut(fast) },
         ) {
             composable(Routes.HOME) {
-                HomeScreen(nav)
+                BesideRail { HomeScreen(nav) }
                 // CI screenshots: jump to the requested screen once.
                 LaunchedEffect(Unit) { DemoLaunch.route?.let { r -> DemoLaunch.route = null; runCatching { nc.navigate(r) } } }
             }
             composable(
                 "${Routes.LIBRARY}?filter={filter}",
                 arguments = listOf(navArgument("filter") { type = NavType.IntType; defaultValue = -1 }),
-            ) { e -> LibraryScreen(nav, e.arguments?.getInt("filter") ?: -1) }
+            ) { e -> BesideRail { LibraryScreen(nav, e.arguments?.getInt("filter") ?: -1) } }
             composable(
                 "${Routes.WORKS}?tab={tab}",
                 arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = -1 }),
-            ) { e -> WorksScreen(nav, e.arguments?.getInt("tab") ?: -1) }
-            composable(Routes.WATCH) { com.favlib.tv.ui.watch.WatchBrowseScreen(nav) }
+            ) { e -> BesideRail { WorksScreen(nav, e.arguments?.getInt("tab") ?: -1) } }
+            composable(Routes.WATCH) { BesideRail { com.favlib.tv.ui.watch.WatchBrowseScreen(nav) } }
             composable(
                 "${Routes.CLIPS}?start={start}",
                 arguments = listOf(navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null }),
             ) { e -> ClipsScreen(e.arguments?.getString("start")?.ifEmpty { null }, nav) }
-            composable(Routes.DISCOVER) { DiscoverScreen(nav) }
-            composable(Routes.NEWS) { NewsScreen(nav) }
-            composable(Routes.STATS) { StatsScreen(nav) }
-            composable(Routes.SETTINGS) { SettingsScreen(nav) }
+            composable(Routes.DISCOVER) { BesideRail { DiscoverScreen(nav) } }
+            composable(Routes.NEWS) { BesideRail { NewsScreen(nav) } }
+            composable(Routes.STATS) { BesideRail { StatsScreen(nav) } }
+            composable(Routes.SETTINGS) { BesideRail { SettingsScreen(nav) } }
             composable("performer/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                 PerformerScreen(e.arguments?.getString("id").orEmpty(), nav)
             }
@@ -519,7 +519,7 @@ private fun MainShell() {
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 36.dp)
-                    .background(Color(0xCC1B1317), RoundedCornerShape(50))
+                    .background(Fav.badgeBg, RoundedCornerShape(50))
                     .padding(horizontal = 22.dp, vertical = 10.dp),
             )
         }
@@ -575,6 +575,14 @@ private fun MainShell() {
     // Back on Home's content opens the rail; Back again (rail focused) leaves the app.
     // Other top-level screens pop to Home through NavHost's own handler.
     BackHandler(enabled = showRail && base == Routes.HOME && !railHasFocus) { railFocus.tryFocus() }
+}
+
+/** A section's own place next to the rail. Per page, not on the host: a page that fades out keeps its place. */
+@Composable
+private fun BesideRail(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(start = Dims.railW)) {
+        CompositionLocalProvider(com.favlib.tv.ui.components.LocalEdge provides com.favlib.tv.ui.theme.Space.rail, content = content)
+    }
 }
 
 @Composable

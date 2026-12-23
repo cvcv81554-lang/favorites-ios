@@ -70,6 +70,7 @@ object TvBackup {
     private fun collect(): Map<String, String> = mapOf(
         "userSites" to UserSites.export(), "siteOrder" to SourceChoice.export(), "siteEnabled" to Sites.export(),
         "watchLocal" to WatchLocalPrefs.export(), "siteNews" to SiteNews.export(), "rows" to MyRows.export(),
+        "look" to com.favlib.tv.ui.theme.FavLook.export(),
     )
 
     /** One after the other: a part that can't be read is left as it is. */
@@ -81,6 +82,7 @@ object TvBackup {
         part("watchLocal", WatchLocalPrefs::import)
         part("siteNews", SiteNews::import)
         part("rows", MyRows::import)
+        part("look", com.favlib.tv.ui.theme.FavLook::import)
         com.favlib.tv.diag.Perf.apply()
     }
 

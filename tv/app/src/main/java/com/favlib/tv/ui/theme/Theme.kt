@@ -47,6 +47,11 @@ object FavLook {
         reload()
     }
     fun reload() { chosen = Palette.all.firstOrNull { it.id == sp?.getString("palette", null) } ?: Palette.WINE }
+    /** For screenshots: shown, not kept. */
+    fun preview(id: String) { Palette.all.firstOrNull { it.id == id }?.let { chosen = it } }
+    /** For the TV's backup on the phone; an unknown name is left alone. */
+    fun export(): String = chosen.id
+    fun import(id: String) { Palette.all.firstOrNull { it.id == id }?.let { choose(it) } }
     fun choose(p: Palette) { chosen = p; sp?.edit()?.putString("palette", p.id)?.apply() }
 
     /** The main colour of the page's picture; null = none. Ignored by the fixed palettes. */
@@ -82,6 +87,8 @@ object Fav {
     /** What has the focus: a button, a tab, the ring of a card. One colour in every look. */
     val focus = Color(0xFFF7F0F1)
     val onFocus = Color(0xFF1A0A11)
+    /** Under words that have the focus and are no button (a line of a list, a chart). */
+    val lit = Color(0x1AFFFFFF)
     /** A quiet button or field over a picture. */
     val glass = Color(0x24FFFFFF)
     /** The one dark overlay (busy card, progress strip, player cards). */
@@ -128,7 +135,13 @@ object FavType {
     /** A performer's name or a work's title over its picture. */
     val hero = title(50, 1.12)
     val pageTitle = title(30, 1.25)
-    val section = title(20, 1.35)
+    val section = title(21, 1.35)
+    /** A tab of the page. */
+    val tab = style(18, FontWeight.Medium)
+    /** A quiet word above a big one, or the first sentence under it. */
+    val lead = style(18, line = 1.5)
+    /** A long title over its picture, and the name of a section that fills a page. */
+    val heroSmall = title(34, 1.22)
     /** A number that is the point of its place. */
     val number = title(28, 1.15)
     val cardTitle = style(16, FontWeight.SemiBold, 1.35)
@@ -147,13 +160,13 @@ private fun body(size: Int) = style(size, line = 1.6)
 
 /** Sizes for a TV viewed from ~2-3 m (10-foot UI). */
 private val typography = Typography(
-    displayLarge = style(48, FontWeight.Bold),
-    displayMedium = style(40, FontWeight.Bold),
-    displaySmall = style(34, FontWeight.Bold),
-    headlineLarge = style(30, FontWeight.Bold),
-    headlineMedium = style(26, FontWeight.SemiBold),
-    headlineSmall = style(24, FontWeight.SemiBold),
-    titleLarge = style(22, FontWeight.SemiBold),
+    displayLarge = title(48, 1.15),
+    displayMedium = title(40, 1.15),
+    displaySmall = title(34, 1.2),
+    headlineLarge = title(30, 1.25),
+    headlineMedium = title(26, 1.3),
+    headlineSmall = title(22, 1.35),
+    titleLarge = title(20, 1.35),
     titleMedium = style(19, FontWeight.Medium),
     titleSmall = style(17, FontWeight.Medium),
     bodyLarge = body(18),

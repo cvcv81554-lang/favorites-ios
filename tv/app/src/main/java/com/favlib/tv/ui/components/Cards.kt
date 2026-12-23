@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui.components
 
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.border
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.BorderStroke
@@ -91,8 +93,19 @@ import com.favlib.tv.ui.theme.Radius
 import com.favlib.tv.ui.watch.ProgressLine
 import com.favlib.tv.ui.watch.Spinner
 
+/** Where a page starts on the reading side: 48 dp from the edge, or 24 beside the rail (set by the shell). */
+val LocalEdge = androidx.compose.runtime.compositionLocalOf { 48.dp }
+
 /** Layout constants for a 960x540 dp TV canvas (5% overscan safe area = 48 x 27 dp). */
 object Dims {
+    /** The page's own reading edge; the free side is always [padH]. */
+    val start: Dp @Composable get() = LocalEdge.current
+    /** The same for a row that begins with a dense chip: its word stands on the edge. */
+    val words: Dp @Composable get() = LocalEdge.current - 11.dp
+    /** Padding of a row or grid of picture cards, so the pictures (not their rings) stand on the page's edges. */
+    @Composable
+    fun cards(top: Dp = 8.dp, bottom: Dp = 8.dp) = PaddingValues(start = start - ring, end = padH - ring, top = top, bottom = bottom)
+
     val padH = 48.dp
     val padTop = 27.dp
     /** Between two picture cards: their focus ring needs [ring] on each side, so what is seen is 16. */
@@ -101,9 +114,11 @@ object Dims {
     /** Collapsed side rail: 34 start inset + 14 button padding puts its icons 48 dp from the edge. */
     val railW = 94.dp
     val perfW = 124.dp
-    val workW = 236.dp
+    val workW = 204.dp
+    /** Narrowest work card of a grid: four beside the rail. */
+    val gridW = 186.dp
     /** Width of the 16:9 cards in the rows of the watch section and the clips. */
-    val card16x9 = 280.dp
+    val card16x9 = 220.dp
 }
 
 val CardShape = Radius.card
@@ -143,6 +158,71 @@ fun FavCard(
     )
 }
 
+/** Something to press that has no picture of its own (a line of a list, a number, a chart): only words on the page until it has the focus. */
+@Composable
+fun PlainCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Surface(
+        onClick = onClick, onLongClick = onLongClick, modifier = modifier, interactionSource = interactionSource,
+        shape = ClickableSurfaceDefaults.shape(CardShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent, contentColor = Fav.text, focusedContainerColor = Fav.lit, focusedContentColor = Fav.text,
+            pressedContainerColor = Fav.lit, pressedContentColor = Fav.text,
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.5.dp, Fav.focus), shape = CardShape), pressedBorder = Border(BorderStroke(2.5.dp, Fav.focus), shape = CardShape),
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        content = content,
+    )
+}
+
+/** A number that is the point of its place, its name small under it. No box; three to five of them in a row. */
+@Composable
+fun Figure(value: String, label: String, modifier: Modifier = Modifier, note: String? = null, color: Color = Fav.text, big: Boolean = false) {
+    Column(modifier) {
+        Text(value, style = if (big) FavType.heroSmall else FavType.number, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = FavType.meta, color = if (big) Fav.text else Fav.muted, maxLines = 1)
+        if (note != null) Text(note, style = FavType.badge, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A name or a title over its picture: as large as its length allows. Latin is laid out left to right on the reading edge. */
+@Composable
+fun HeroTitle(text: String, modifier: Modifier = Modifier) {
+    val style = when { text.length <= 17 -> FavType.hero; text.length <= 48 -> FavType.heroSmall; else -> FavType.pageTitle }
+    Text(
+        text, style = style.copy(textDirection = if (hasArabic(text)) TextDirection.Rtl else TextDirection.Ltr, shadow = softShadow), color = Fav.text,
+        textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left,
+        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = modifier.fillMaxWidth(),
+    )
+}
+private val softShadow = androidx.compose.ui.graphics.Shadow(Color(0x66000000), blurRadius = 24f)
+
+/** Facts in one line, apart by space only. Latin ones keep their own direction. */
+@Composable
+fun Facts(parts: List<String?>, modifier: Modifier = Modifier, color: Color = Fav.muted) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (p in parts) if (!p.isNullOrBlank()) Text(p, style = FavType.meta, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** First line of a page: its tabs on the reading side, a few quiet tools at the free side. */
+@Composable
+fun TopLine(modifier: Modifier = Modifier, tools: @Composable RowScope.() -> Unit = {}, tabs: @Composable RowScope.() -> Unit) {
+    Row(modifier.fillMaxWidth().padding(top = Dims.padTop, end = Dims.padH), verticalAlignment = Alignment.CenterVertically) {
+        ScrollRow(Modifier.weight(1f), spacing = 0.dp, end = 12.dp, start = Dims.start - TAB_PAD, content = tabs)
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically, content = tools)
+    }
+}
+/** A chip keeps this room beside its word for the focus: rows of them start that much earlier, so the words stand on the page's edge. */
+private val TAB_PAD = 13.dp
+
 /**
  * A picture with its text under it on the page itself, no box around them. With the focus: a light ring around the picture and a
  * slight lift. [text] is not clipped to the picture's width by a frame, so titles start where the picture starts.
@@ -179,7 +259,7 @@ fun PictureCard(
 
 /** The ring sits outside the picture, in the room [PictureCard] keeps for it. */
 private fun Modifier.ring(focused: Boolean, selected: Boolean) = if (!focused && !selected) this else drawBehind {
-    val out = 3.2.dp.toPx(); val w = (if (focused) 2.6.dp else 1.6.dp).toPx()
+    val out = 3.dp.toPx(); val w = (if (focused) 3.dp else 1.6.dp).toPx()
     drawRoundRect(
         if (focused) Fav.focus else Fav.gold, topLeft = androidx.compose.ui.geometry.Offset(-out, -out),
         size = androidx.compose.ui.geometry.Size(size.width + 2 * out, size.height + 2 * out),
@@ -313,7 +393,7 @@ fun BoxScope.StatusBadge(seen: Boolean, text: String, icon: ImageVector? = null,
 /** Bottom-left of a [MediaCard]: how long it is, or how much is left. */
 @Composable
 fun BoxScope.TimeBadge(text: String, progress: Boolean = false) {
-    if (text.isNotEmpty()) PictureText(text, Modifier.align(Alignment.BottomEnd).padding(start = 9.dp, end = 9.dp, bottom = if (progress) 10.dp else 7.dp))
+    if (text.isNotEmpty()) PictureText(text, Modifier.align(Alignment.BottomEnd).padding(start = 9.dp, end = 9.dp, bottom = if (progress) 9.dp else 6.dp))
 }
 
 /** The one performer card: photo 2:3, name, stars (or a custom subtitle). */
@@ -396,7 +476,7 @@ fun WorkCard(
         extra = cast, seen = w.seen, busy = busy, onLongClick = onLongClick,
     ) {
         StatusBadge(w.seen, status, if (upcoming) Icons.Filled.Event else if (w.q) Icons.Filled.Bookmark else Icons.Filled.Cloud)
-        if (rated) PictureText("★ " + Fmt.one(w.r.toDouble()), Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 7.dp), color = Fav.gold)
+        if (rated) PictureText("★ " + Fmt.one(w.r.toDouble()), Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 6.dp), color = Fav.gold)
         if (!full) TimeBadge(length)
     }
 }
@@ -411,13 +491,13 @@ fun inCloud(workKey: String?): Boolean {
 /** Last tile of a shelf: opens the full list. */
 @Composable
 fun MoreTile(onClick: () -> Unit, width: Dp, height: Dp, modifier: Modifier = Modifier, label: String = "الكل") {
-    FavCard(onClick, modifier.size(width, height)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.height(6.dp))
-                Text(label, style = MaterialTheme.typography.titleSmall)
+    PlainCard(onClick, modifier.size(width, height)) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(44.dp).background(Fav.glass, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Fav.text, modifier = Modifier.size(22.dp))
             }
+            Spacer(Modifier.height(8.dp))
+            Text(label, style = FavType.cardTitle)
         }
     }
 }
@@ -438,6 +518,9 @@ fun Stars(value: Double, size: Dp = 16.dp, modifier: Modifier = Modifier) {
     }
 }
 
+/** Inside settings a [FavChip] is a choice: a pill, filled when it is the one in use. */
+val LocalChoices = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** A tab or a filter: words on the page. The chosen one is bright over a gold line; the one with the focus is a light pill. */
 @Composable
 fun FavChip(
@@ -451,13 +534,16 @@ fun FavChip(
     secondary: String? = null,
     /** Less vertical padding, for screens with two chip rows. */
     dense: Boolean = false,
+    /** A tab of the page: one size larger than a filter. */
+    tab: Boolean = false,
 ) {
+    val choice = LocalChoices.current
     Surface(
         onClick = onClick,
         modifier = if (onFocused != null) modifier.onFocusChanged { if (it.isFocused) onFocused() } else modifier,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent, contentColor = if (selected) Fav.text else Fav.muted,
+            containerColor = if (!choice) Color.Transparent else if (selected) Fav.wine else Fav.glass, contentColor = if (selected || choice) Fav.text else Fav.muted,
             focusedContainerColor = Fav.focus, focusedContentColor = Fav.onFocus,
             pressedContainerColor = Fav.focus, pressedContentColor = Fav.onFocus,
         ),
@@ -467,18 +553,19 @@ fun FavChip(
         val lit = LocalContentColor.current == Fav.onFocus
         Row(
             Modifier.padding(horizontal = if (dense) 11.dp else 13.dp, vertical = if (dense) 5.dp else 7.dp).then(
-                if (!selected || lit) Modifier else Modifier.drawBehind {
+                if (!selected || lit || choice) Modifier else Modifier.drawBehind {
                     val h = 2.5.dp.toPx()
                     drawRoundRect(line, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height + 1.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, h),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
                 }),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+            val mark = icon ?: if (choice && selected) Icons.Filled.Check else null
+            if (mark != null) {
+                Icon(mark, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else null), maxLines = 1)
+            Text(text, style = (if (tab) FavType.tab else MaterialTheme.typography.labelLarge).let { if (selected) it.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else it }, maxLines = 1)
             if (!secondary.isNullOrEmpty()) {
                 Spacer(Modifier.width(6.dp))
                 Text(secondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, color = LocalContentColor.current.copy(alpha = 0.6f))
@@ -501,17 +588,23 @@ fun FavButton(
     sub: String? = null,
     /** Shorter, for the control rows above a grid. */
     dense: Boolean = false,
+    /** Only the icon until it has the focus: for the lesser actions of a row. */
+    brief: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val look = LocalButtons.current
+    val row = look == ButtonLook.MENU
+    val words = look == ButtonLook.WORDS
+    @Suppress("NAME_SHADOWING") val text = if (brief && !row && !focused) "" else text
     Button(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        shape = ButtonDefaults.shape(RoundedCornerShape(50)),
+        shape = ButtonDefaults.shape(if (row) CardShape else RoundedCornerShape(50)),
         colors = ButtonDefaults.colors(
-            containerColor = Fav.glass,
-            contentColor = if (primary) Fav.gold else Fav.text,
+            containerColor = if (row || words) Color.Transparent else Fav.glass,
+            contentColor = if (primary) Fav.gold else if (words) Fav.muted else Fav.text,
             focusedContainerColor = Fav.focus,
             focusedContentColor = Fav.onFocus,
             pressedContainerColor = Fav.focus,
@@ -519,12 +612,14 @@ fun FavButton(
             disabledContainerColor = Color.Transparent,
             disabledContentColor = Fav.muted,
         ),
-        scale = ButtonDefaults.scale(focusedScale = 1.04f),
+        scale = ButtonDefaults.scale(focusedScale = if (row) 1f else 1.04f),
         border = ButtonDefaults.border(
             border = Border.None,
             focusedBorder = Border.None, pressedBorder = Border.None, disabledBorder = Border.None, focusedDisabledBorder = Border.None,
         ),
         contentPadding = when {
+            row -> PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+            words -> PaddingValues(horizontal = 11.dp, vertical = 5.dp)
             dense && text.isEmpty() -> PaddingValues(horizontal = 10.dp, vertical = 6.dp)
             dense -> PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             text.isEmpty() -> PaddingValues(horizontal = 14.dp, vertical = 10.dp)
@@ -534,19 +629,39 @@ fun FavButton(
     ) {
         if (icon != null) {
             Icon(
-                icon, contentDescription = null, modifier = Modifier.size(20.dp),
+                icon, contentDescription = null, modifier = Modifier.size(if (words) 18.dp else 20.dp),
                 tint = if (focused || iconTint == null) LocalContentColor.current else iconTint,
             )
-            if (text.isNotEmpty()) Spacer(Modifier.width(8.dp))
+            if (text.isNotEmpty()) Spacer(Modifier.width(if (row) 14.dp else 8.dp))
         }
         if (text.isNotEmpty()) {
-            if (sub.isNullOrEmpty()) Text(text, style = MaterialTheme.typography.labelLarge)
+            if (sub.isNullOrEmpty() || words) Text(text, style = MaterialTheme.typography.labelLarge)
             else Column {
                 Text(text, style = MaterialTheme.typography.labelLarge)
-                Text(sub, style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.75f))
+                Text(sub, style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (row) Spacer(Modifier.weight(1f))
     }
+}
+
+/** How the [FavButton]s inside look: pills, the lines of a menu that all start on one edge, or quiet words (their second line is left out). */
+enum class ButtonLook { PILL, MENU, WORDS }
+val LocalButtons = androidx.compose.runtime.staticCompositionLocalOf { ButtonLook.PILL }
+
+/** The one dialog panel. Its title is [FavType.section]; a list of actions is a [MenuDialog]. */
+@Composable
+fun Modifier.panel(width: Dp): Modifier = width(width).background(Fav.surface, Radius.panel).padding(24.dp)
+
+/** A field to write in. */
+@Composable
+fun Modifier.field(focused: Boolean): Modifier =
+    background(Fav.surface2, CardShape).border(if (focused) 2.5.dp else 1.dp, if (focused) Fav.focus else Fav.line, CardShape).padding(horizontal = 18.dp, vertical = 12.dp)
+
+/** A dialog whose buttons are the lines of a menu ([ButtonLook.MENU]). */
+@Composable
+fun MenuDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) = androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalButtons provides ButtonLook.MENU, content = content)
 }
 
 /** Read-only fact chip (age, country, tag). */
@@ -554,24 +669,22 @@ fun FavButton(
 fun InfoChip(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) =
     Badge(text, modifier.heightIn(min = 28.dp), icon = icon, bg = Fav.surface2, iconTint = Fav.muted)
 
-/** The one shelf / section title: 24 sp with a muted note beside it. */
+/** The one shelf / section title, its note small under it. [pad] is for a header inside something that has its own padding. */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, subtitle: String? = null, pad: Dp = Dims.padH) {
-    Row(modifier.padding(horizontal = pad), verticalAlignment = Alignment.Bottom) {
-        Text(title, style = FavType.section, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (!subtitle.isNullOrEmpty()) {
-            Spacer(Modifier.width(12.dp))
-            Text(subtitle, style = FavType.meta, color = Fav.muted, maxLines = 1, modifier = Modifier.padding(bottom = 4.dp))
-        }
+fun SectionHeader(title: String, modifier: Modifier = Modifier, subtitle: String? = null, pad: Dp = Dp.Unspecified) {
+    Column(modifier.padding(start = if (pad == Dp.Unspecified) Dims.start else pad, end = if (pad == Dp.Unspecified) Dims.padH else pad)) {
+        Text(title, style = FavType.section, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!subtitle.isNullOrEmpty()) Text(subtitle, style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** One row of chips that scrolls; the side with more chips fades out under a gold arrow, so a cut row never looks complete. */
 @Composable
-fun ScrollRow(modifier: Modifier = Modifier, spacing: Dp = 8.dp, start: Dp = Dims.padH, end: Dp = Dims.padH, content: @Composable RowScope.() -> Unit) {
+fun ScrollRow(modifier: Modifier = Modifier, spacing: Dp = 8.dp, start: Dp = Dp.Unspecified, end: Dp = Dims.padH, content: @Composable RowScope.() -> Unit) {
+    val from = if (start == Dp.Unspecified) Dims.start else start
     val state = rememberScrollState()
     // the row is cut at the overscan-safe edge, so the arrow is always visible; 4 dp keep the focused chip's lift whole
-    Box(modifier.fillMaxWidth().padding(start = start - 4.dp, end = end - 4.dp)) {
+    Box(modifier.fillMaxWidth().padding(start = (from - 4.dp).coerceAtLeast(0.dp), end = (end - 4.dp).coerceAtLeast(0.dp))) {
         Row(
             Modifier.horizontalScroll(state).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically, content = content,
@@ -593,21 +706,23 @@ fun BoxScope.ScrollCues(state: ScrollableState) {
 
 @Composable
 private fun BoxScope.ScrollCue(side: Alignment, right: Boolean) {
-    val clear = Fav.bg.copy(alpha = 0f)
     Box(Modifier.matchParentSize()) {
-        Box(
-            Modifier.align(side).width(48.dp).fillMaxHeight()
-                .background(Brush.horizontalGradient(if (right) listOf(clear, Fav.bg, Fav.bg) else listOf(Fav.bg, Fav.bg, clear))),
-            contentAlignment = side,
-        ) {
-            // an absolute direction: never mirrored
-            Icon(
-                if (right) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft, contentDescription = null, tint = Fav.gold,
-                modifier = Modifier.size(24.dp),
-            )
-        }
+        // an absolute direction: never mirrored. No fade behind it: the page's picture shows through.
+        Icon(
+            if (right) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft, contentDescription = null, tint = Fav.text,
+            modifier = Modifier.align(side).size(28.dp).background(Fav.bg.copy(alpha = 0.82f), CircleShape).padding(2.dp),
+        )
     }
 }
+
+/** A sideways row of picture cards whose first picture stands on the page's edge. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun CardRow(modifier: Modifier = Modifier, state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(), content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) =
+    // the page may scroll by another rule ([PageScroll]); sideways the next card always keeps showing
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CalmScroll) {
+        LazyRow(modifier, state, contentPadding = Dims.cards(), horizontalArrangement = Arrangement.spacedBy(Dims.gap), content = content)
+    }
 
 /** A titled horizontal row of cards; scrolls fully into view when focus enters it. */
 @Composable
@@ -621,13 +736,9 @@ fun <T> Shelf(
     allSize: Pair<Dp, Dp> = Dims.perfW to Dims.perfW * 1.5f,
     content: @Composable (T) -> Unit,
 ) {
-    Column(modifier.bringIntoViewOnFocus().padding(top = 18.dp)) {
-        SectionHeader(title, subtitle = subtitle)
-        Spacer(Modifier.height(6.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = Dims.padH - Dims.ring, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(Dims.gap),
-        ) {
+    Column(modifier.bringIntoViewOnFocus().padding(top = 22.dp)) {
+        if (title.isNotEmpty()) SectionHeader(title, subtitle = subtitle)
+        CardRow {
             items(items, key = { key(it) }) { content(it) }
             if (onAll != null) {
                 item(key = "__all") { MoreTile(onAll, allSize.first, allSize.second, Modifier.padding(Dims.ring)) }
@@ -664,9 +775,9 @@ fun EmptyState(
 @Composable
 fun SkeletonShelf(cardW: Dp, cardH: Dp, modifier: Modifier = Modifier, count: Int = 6) {
     Column(modifier.padding(top = 18.dp)) {
-        Box(Modifier.padding(horizontal = Dims.padH).size(160.dp, 20.dp).background(Fav.surface, RoundedCornerShape(6.dp)))
+        Box(Modifier.padding(start = Dims.start).size(160.dp, 20.dp).background(Fav.surface, RoundedCornerShape(6.dp)))
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.padding(horizontal = Dims.padH), horizontalArrangement = Arrangement.spacedBy(Dims.gap)) {
+        Row(Modifier.padding(start = Dims.start), horizontalArrangement = Arrangement.spacedBy(Dims.gap + Dims.ring * 2)) {
             repeat(count) { Box(Modifier.size(cardW, cardH).background(Fav.surface, CardShape)) }
         }
     }
@@ -675,7 +786,7 @@ fun SkeletonShelf(cardW: Dp, cardH: Dp, modifier: Modifier = Modifier, count: In
 /** Screen title line used by top-level screens. */
 @Composable
 fun ScreenTitle(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
-    Row(modifier.padding(start = Dims.padH, end = Dims.padH, top = Dims.padTop), verticalAlignment = Alignment.Bottom) {
+    Row(modifier.padding(start = Dims.start, end = Dims.padH, top = Dims.padTop), verticalAlignment = Alignment.Bottom) {
         Text(title, style = FavType.pageTitle, color = Fav.text, maxLines = 1)
         if (!subtitle.isNullOrEmpty()) {
             Spacer(Modifier.width(12.dp))

@@ -1,5 +1,8 @@
 package com.favlib.tv.ui.watch
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.components.MenuDialog
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -262,23 +265,22 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested:
         }
         return
     }
-    Dialog(onDismissRequest = { close() }) {
+    MenuDialog({ close() }) {
         Column(
-            Modifier.freshPress().width(520.dp).heightIn(max = 500.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(horizontal = 24.dp, vertical = 16.dp)
+            Modifier.freshPress().width(460.dp).heightIn(max = 500.dp).background(Fav.surface, com.favlib.tv.ui.theme.Radius.panel).padding(horizontal = 12.dp, vertical = 10.dp)
                 .verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(e.title.ifBlank { "بدون عنوان" }, style = MaterialTheme.typography.titleLarge, color = Fav.text, maxLines = 2)
-            if (e.why.isNotBlank()) Text("ليش طلع لك: " + e.why, style = MaterialTheme.typography.bodyMedium, color = Fav.gold, maxLines = 2)
-            val w = Modifier.width(440.dp)
+            Text(e.title.ifBlank { "بدون عنوان" }, style = FavType.section, color = Fav.text, maxLines = 2, modifier = Modifier.padding(horizontal = 16.dp))
+            if (e.why.isNotBlank()) Text(e.why.replace(" · ", "، "), style = FavType.meta, color = Fav.muted, maxLines = 2, modifier = Modifier.padding(horizontal = 16.dp))
+            val w = Modifier.fillMaxWidth()
             // play actions first …
             FavButton("شغّل أفضل مصدر", { close(); sp.auto(e) }, w.focusRequester(first), icon = Icons.Filled.PlayArrow, primary = true)
             if (e.page == null || e.workKey != null || e.itemKey != null) {
                 FavButton("من ريل ديبريد والإضافات", { close(); sp.addons(e) }, w, icon = Icons.Filled.Bolt, sub = "كل الروابط واختر بنفسك")
             }
             FavButton(if (options.size > 1) "كل المصادر (${options.size})" else "من المواقع", { if (options.size > 1) choosing = true else { close(); sp.sites(e) } }, w, icon = Icons.Filled.Language,
-                sub = if (options.size > 1) options.joinToString(" · ") { it.site.name } else if (e.page != null) "افتح الصفحة" else com.favlib.tv.ui.sites.enabledSitesLine())
+                sub = if (options.size > 1) options.joinToString("، ") { it.site.name } else if (e.page != null) "افتح الصفحة" else com.favlib.tv.ui.sites.enabledSitesLine())
             // … then the list actions
             MenuDivider()
             if (e.page == null || e.siteHit != null) {
@@ -309,5 +311,5 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested:
 /** Between the play actions and the list actions. */
 @Composable
 private fun MenuDivider() {
-    androidx.compose.foundation.layout.Box(Modifier.padding(vertical = 4.dp).width(440.dp).height(1.dp).background(Fav.line))
+    androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Fav.line))
 }

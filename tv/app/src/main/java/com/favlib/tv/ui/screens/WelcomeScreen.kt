@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.theme.FavType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,29 +59,29 @@ fun WelcomeScreen(hasLibrary: Boolean, onBrowse: () -> Unit) {
     val browseFocus = remember { FocusRequester() }
 
     Row(
-        Modifier.fillMaxSize().background(Fav.bg).padding(horizontal = 64.dp, vertical = 40.dp),
+        Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_mark), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(34.dp))
-                Spacer(Modifier.width(12.dp))
-                Text("المفضلة TV", style = MaterialTheme.typography.headlineLarge, color = Fav.text)
+                Icon(painterResource(R.drawable.ic_mark), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(44.dp))
+                Spacer(Modifier.width(16.dp))
+                Text("المفضلة", style = FavType.hero, color = Fav.text)
             }
             Spacer(Modifier.height(10.dp))
             Text(
                 if (paired) "الجوال مربوط. ننتظر المكتبة توصل." else "اربط التلفزيون بجوالك عشان تطلع مكتبتك هنا.",
-                style = MaterialTheme.typography.bodyLarge, color = Fav.muted,
+                style = FavType.lead, color = Fav.muted,
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(30.dp))
             Step(1, "افتح «المفضلة» على جوالك")
-            Step(2, "المزيد ← ربط التلفزيون")
+            Step(2, "ادخل المزيد، ثم ربط التلفزيون")
             Step(3, "صوّر الرمز اللي على الشاشة")
             Spacer(Modifier.height(24.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Wifi, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("الجوال والتلفزيون لازم يكونون على نفس الواي فاي", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Text("الجوال والتلفزيون لازم يكونون على نفس الواي فاي", style = FavType.meta, color = Fav.muted)
             }
             Spacer(Modifier.height(20.dp))
             SyncLine(status)
@@ -96,10 +97,10 @@ fun WelcomeScreen(hasLibrary: Boolean, onBrowse: () -> Unit) {
             if (i != null) {
                 QrCode(pairPayload(i), 300.dp)
                 Spacer(Modifier.height(12.dp))
-                Text(i.n, style = MaterialTheme.typography.titleMedium, color = Fav.text)
+                Text(i.n, style = FavType.cardTitle, color = Fav.text)
                 // Addresses read left-to-right.
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text("${i.h}:${i.p}", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                    Text("${i.h}:${i.p}", style = FavType.badge, color = Fav.muted)
                 }
             } else {
                 Box(Modifier.size(300.dp).background(Fav.surface, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
@@ -114,12 +115,9 @@ fun WelcomeScreen(hasLibrary: Boolean, onBrowse: () -> Unit) {
 
 @Composable
 private fun Step(n: Int, text: String) {
-    Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(32.dp).background(Fav.surface2, CircleShape), contentAlignment = Alignment.Center) {
-            Text("$n", style = MaterialTheme.typography.titleMedium, color = Fav.text)
-        }
-        Spacer(Modifier.width(14.dp))
-        Text(text, style = MaterialTheme.typography.titleLarge, color = Fav.text)
+    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("$n", style = FavType.heroSmall, color = Fav.gold, modifier = Modifier.width(40.dp))
+        Text(text, style = FavType.lead, color = Fav.text)
     }
 }
 
@@ -145,7 +143,7 @@ fun SyncLine(status: SyncStatus, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(8.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
             if (status.phoneName.isNotEmpty()) {
-                Text(" · ${status.phoneName}", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Text("   ${status.phoneName}", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
             }
         }
         if (status.phase == SyncPhase.Syncing && status.photosPending > 0) {

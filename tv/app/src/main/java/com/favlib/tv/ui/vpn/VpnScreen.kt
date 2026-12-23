@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.vpn
 
+import com.favlib.tv.ui.theme.FavType
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -72,18 +73,18 @@ fun VpnScreen(@Suppress("UNUSED_PARAMETER") nav: AppNav) {
         if (i != null) consent.launch(i) else scope.launch { AppVpn.connect(ctx) }
     }
 
-    Column(Modifier.fillMaxSize().background(Fav.bg).padding(bottom = 40.dp)) {
-        ScreenTitle("VPN للتطبيق", subtitle = "يمر منه اتصال المفضلة TV بس، ويبقى شغال ما دام التطبيق مفتوح")
+    Column(Modifier.fillMaxSize().padding(bottom = 40.dp)) {
+        ScreenTitle("VPN للتطبيق", subtitle = "لاتصال هالتطبيق بس")
         Spacer(Modifier.height(24.dp))
-        Row(Modifier.padding(horizontal = Dims.padH), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-            Column(Modifier.widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.padding(start = Dims.start, end = Dims.padH), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+            Column(Modifier.widthIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 val (label, color) = when (state) {
-                    AppVpn.State.On -> "متصل ✓" to Fav.ok
-                    AppVpn.State.Connecting -> "يتصل…" to Fav.gold
+                    AppVpn.State.On -> "متصل" to Fav.ok
+                    AppVpn.State.Connecting -> "يتصل…" to Fav.text
                     AppVpn.State.Error -> "ما اتصل" to Fav.rose
                     AppVpn.State.Off -> (if (hasConfig) "مو متصل" else "ما فيه إعدادات للحين") to Fav.muted
                 }
-                Text(label, style = MaterialTheme.typography.headlineSmall, color = color)
+                Text(label, style = FavType.heroSmall, color = color)
                 if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (hasConfig) {
@@ -111,9 +112,9 @@ fun VpnScreen(@Suppress("UNUSED_PARAMETER") nav: AppNav) {
                 val url = "http://${pi.h}:${pi.p}/vpn?t=$token"
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     QrCode(url, 260.dp)
-                    Text("صوّر الرمز بجوالك (نفس الواي فاي)\nوالصق ملف الإعدادات", style = MaterialTheme.typography.bodyMedium, color = Fav.text)
-                    Text(url, style = MaterialTheme.typography.labelMedium, color = Fav.muted,
-                        modifier = Modifier.background(Fav.surface, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp).width(320.dp))
+                    Text("صوّر الرمز بجوالك (نفس الواي فاي)\nوالصق ملف الإعدادات", style = FavType.meta, color = Fav.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(url, style = FavType.badge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), color = Fav.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.width(320.dp))
                 }
             }
         }
