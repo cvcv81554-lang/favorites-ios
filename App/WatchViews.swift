@@ -150,6 +150,8 @@ struct WatchHomeView: View {
     @State private var kinds: [WatchBrowse.SiteKindFilter: [BrowseEntry]] = [:]
     @State private var siteCounts: [BrowseFacet] = []
     @State private var savedSites: [BrowseEntry] = []
+    /// الاختيار اللي ترتّبت عليه الكروت: تغيّر = ترتيب جديد من فوق.
+    @State private var heldKey = ""
     @State private var browseShelves: [BrowseShelf] = []
     /// أول الشبكة ظاهر: وهو نازل بين الكروت ما يتحرك شي من مكانه.
     @State private var atTop = true
@@ -522,14 +524,15 @@ struct WatchHomeView: View {
     func splitSites() async {
         guard tab == .sites else { return }
         let l = shown, hd = siteHd, one = oneSite
-        let hold = !atTop || Date().timeIntervalSince(TouchClock.last) < 4, old = kinds
+        let key = "\(filter.hashValue)|\(hd)|\(one)"
+        let hold = key == heldKey && (!atTop || Date().timeIntervalSince(TouchClock.last) < 4), old = kinds
         let r = await Task.detached(priority: .userInitiated) { () -> ([WatchBrowse.SiteKindFilter: [BrowseEntry]], [BrowseFacet]) in
             var k = WatchBrowse.siteKinds(l, hd: hd, site: one)
             if hold { for (n, o) in old { if let x = k[n] { k[n] = WatchBrowse.keepPlaces(o, x) } } }
             return (k, WatchBrowse.siteCounts(l))
         }.value
         guard !Task.isCancelled, tab == .sites else { return }
-        kinds = r.0; siteCounts = r.1
+        kinds = r.0; siteCounts = r.1; heldKey = key
     }
 
     func rebuildShelves() async {
@@ -975,12 +978,13 @@ struct WatchCard: View {
 
 /// بطاقة قابلة للضغط مع قائمة الإجراءات والمعاينة.
 struct WatchCardLink: View {
+    @Environment(AppModel.self) private var model
     let item: WatchItem
     var width: CGFloat? = nil
     var body: some View {
         NavigationLink(value: Route.watchItem(item)) { WatchCard(item: item, width: width) }
             .buttonStyle(.plain)
-            .contextMenu { WatchItemActions(item: item) } preview: { WatchPreview(item: item) }
+            .contextMenu { WatchItemActions(item: item) } preview: { WatchPreview(item: item).environment(model) }
     }
 }
 

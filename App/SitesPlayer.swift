@@ -51,12 +51,11 @@ struct SitePlayerView: View {
             case .resolving: resolving
             case .native:
                 if let media {
-                    // المشغّل يحفظ مكانه وهو يقفل، ووقتها الشاشة صارت على «التالي»: لازم ينحسب على فيديوه هو
+                    // «التالي» يبدّل [main] قبل ما يختفي المشغّل: اللي انشغل ينكتب على فيديوه هو
                     let m = main, c = current
                     SiteNativePlayer(media: media, page: current.page, title: main.title, site: siteName, cookies: cookies,
-                                     expected: SitePlayQueue.hit(current.page)?.durSec ?? 0, strict: idx + 1 < tries.count,
-                                     close: { dismiss() }, onStarted: didStart, onFail: playerFailed,
-                                     onPosition: { position($0, $1, m, c) }, onWatched: { watched($0, $1, m, c) }, onEnded: ended)
+                                     from: max(SitesPrefs.shared.position(c.page), SitesPrefs.shared.position(m.page)), expected: SitePlayQueue.hit(current.page)?.durSec ?? 0, strict: idx + 1 < tries.count,
+                                     close: { dismiss() }, onStarted: { didStart(m, c, $0, $1) }, onFail: playerFailed, onPosition: { position(m, c, $0, $1) }, onWatched: { watched(m, c, $0, $1) }, onEnded: ended)
                         .id(media.url)
                 }
             case .failed: failedView
@@ -248,15 +247,18 @@ struct SitePlayerView: View {
 
     // MARK: اللي انشغل
 
-    func didStart(_ height: Int, _ length: Double) {
+    func didStart(_ main: SitePlayItem, _ current: SitePlayItem, _ height: Int, _ length: Double) {
         poor = nil   // الأحسن اشتغل فعلًا: الضعيفة ما عاد لها داعي
         mark(true, height: height)
         NetworkWatch.everUsedVPN = NetworkWatch.vpnActive()   // المواقع تفتح له كذا
+        // يعيده من جديد: يرجع في «كمّل»
+        if let e = WatchHistory.shared.entry("site:" + main.page), e.done { WatchHistory.shared.markDone(e.item, false) }
         SiteFacts.shared.played(current.page, height: height, sec: safeInt(length))
     }
-    func position(_ t: Double, _ d: Double, _ main: SitePlayItem, _ current: SitePlayItem) {
+    func position(_ main: SitePlayItem, _ current: SitePlayItem, _ t: Double, _ d: Double) {
         guard d > 60, t > 20 else { return }
         SitesPrefs.shared.savePosition(current.page, t, dur: d)
+        if main.page != current.page { SitesPrefs.shared.savePosition(main.page, t, dur: d) }
         if t > d * 0.85 { SiteStore.shared.seen(page: main.page) }
         // يطلع في «كمّل المشاهدة» ويتزامن مع التلفزيون (المفتاح site:<الصفحة>)
         let old = WatchHistory.shared.entry("site:" + main.page)?.item, hit = SitePlayQueue.hit(main.page)
@@ -265,7 +267,7 @@ struct SitePlayerView: View {
         let it = WatchItem(key: "site:" + main.page, title: main.title.isEmpty ? (old?.title ?? "") : main.title, date: "", poster: img, performerIds: [], metas: [], workKey: nil)
         if t > d - 45 { WatchHistory.shared.markDone(it) } else { WatchHistory.shared.progress(it, pos: t, len: d, stream: nil) }
     }
-    func watched(_ sec: Int, _ d: Double, _ main: SitePlayItem, _ current: SitePlayItem) {
+    func watched(_ main: SitePlayItem, _ current: SitePlayItem, _ sec: Int, _ d: Double) {
         let h = SitePlayQueue.hit(main.page) ?? SiteHit(siteId: SiteCatalog.byHost(URL(string: current.page)?.host ?? "")?.id ?? "", title: main.title, page: main.page, thumb: main.thumb)
         SiteStore.shared.played(h, watched: sec, dur: safeInt(d), who: SitePlayQueue.who(main.page))
     }
@@ -471,6 +473,7 @@ struct SiteNativePlayer: View {
     let title: String
     let site: String
     let cookies: [HTTPCookie]
+    let from: Double
     let expected: Int
     let strict: Bool
     let close: () -> Void
@@ -505,7 +508,7 @@ struct SiteNativePlayer: View {
         .onAppear {
             e.onStarted = onStarted; e.onFail = onFail; e.onPosition = onPosition; e.onWatched = onWatched
             e.onEnded = { withAnimation { controls = true }; onEnded() }
-            e.start(media, cookies: cookies, at: SitesPrefs.shared.position(page), expected: expected, strict: strict)
+            e.start(media, cookies: cookies, at: from, expected: expected, strict: strict)
             autoHide()
         }
         .onDisappear { hide?.cancel(); e.stop() }

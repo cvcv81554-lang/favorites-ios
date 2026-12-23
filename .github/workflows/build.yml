@@ -84,7 +84,7 @@ jobs:
   uitest:
     needs: core
     runs-on: macos-26-intel   # arm64 عليها ضغط من GitHub (طوابير طويلة)؛ intel متاحة
-    timeout-minutes: 110
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - name: Generate the Xcode project
