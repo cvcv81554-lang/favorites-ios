@@ -1,6 +1,7 @@
 package com.favlib.tv.watch
 
 import com.favlib.tv.sites.Match
+import com.favlib.tv.sites.scan
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -12,10 +13,22 @@ object Fold {
     private val NUMBER = Regex("""\d+""")
     private val PART = setOf("part", "pt", "vol", "volume", "episode", "ep", "ii", "iii", "iv", "bts", "bonus", "trailer", "teaser", "preview", "compilation", "behind", "scenes", "remastered", "cut")
 
+    /** Titles already taken apart: a tab is rebuilt more than once a second while results come in. */
+    private val titles = object : LinkedHashMap<String, Pair<Set<String>, Set<String>>>(512, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Set<String>, Set<String>>>?) = size > 6_000
+    }
+    private fun read(t: String): Pair<Set<String>, Set<String>> = synchronized(titles) {
+        titles.getOrPut(t) {
+            Match.words(Match.cleanTitle(t)).filterTo(LinkedHashSet()) { w -> !w.all { it.isDigit() } } to
+                NUMBER.scan(t.take(160)).map { it.value.trimStart('0') }.toSet()
+        }
+    }
+
     internal class Key(val e: BrowseEntry) {
-        val words: Set<String> = Match.words(Match.cleanTitle(e.title)).filterTo(LinkedHashSet()) { w -> !w.all { it.isDigit() } }
+        private val title = read(e.title)
+        val words: Set<String> get() = title.first
         /** Every number of the title as it was written: «Scene 1» and «Scene 2» are two works. */
-        val numbers: Set<String> = NUMBER.findAll(e.title.take(160)).map { it.value.trimStart('0') }.toSet()
+        val numbers: Set<String> get() = title.second
         val who: Set<String> = e.performerIds.toSet()
         val day: Long? = e.exactDate.takeIf { it.length == 10 }?.let { runCatching { LocalDate.parse(it).toEpochDay() }.getOrNull() }
         val studio: String = normTitle(e.studio)

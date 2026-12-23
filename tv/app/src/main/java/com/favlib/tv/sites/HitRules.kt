@@ -225,6 +225,8 @@ object HitRules {
     fun groups(hits: List<SiteHit>, pics: (String) -> Long? = PicHash::get): List<List<SiteHit>> {
         val noise = noise(hits)
         val thumbs = hits.groupingBy { it.thumb }.eachCount()
+        val asked = HashMap<String, Long>()
+        val look = { u: String -> asked.getOrPut(u) { pics(u) ?: 0L }.takeIf { it != 0L } }
         val groups = ArrayList<MutableList<Key>>()
         val byLength = TreeMap<Int, MutableList<MutableList<Key>>>()
         val pages = HashSet<String>()
@@ -232,7 +234,7 @@ object HitRules {
             if (!pages.add(h.page)) continue
             val k = Key(h, noise, h.thumb.isNotEmpty() && (thumbs[h.thumb] ?: 0) < 4)   // a stand-in picture says nothing
             val near = if (h.durSec < 60) null else byLength.subMap(h.durSec * 88 / 100, true, h.durSec * 114 / 100 + 3, true)
-                .values.asSequence().flatten().firstOrNull { g -> sameVideo(g.first(), k) || samePicture(g.first(), k, pics) }
+                .values.asSequence().flatten().firstOrNull { g -> sameVideo(g.first(), k) || samePicture(g.first(), k, look) }
             if (near != null) near.add(k) else {
                 val g = arrayListOf(k)
                 groups.add(g)

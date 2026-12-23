@@ -65,7 +65,7 @@ private class HealthRow(val id: String, val name: String, val log: SiteLog, val 
 
 /** What the site gave lately, in one line. */
 internal fun healthLine(l: SiteLog): String = listOfNotNull(
-    if (l.asks == 0) null else if (l.hits == 0) "ما جاب شي في ${l.asks} بحث" else "جاب ${l.results} نتيجة في ${l.asks} بحث",
+    if (l.asks == 0) null else if (l.hits == 0) "ما جاب شي في ${l.asks} بحث" else "جاب ${Fmt.count(l.results.toLong(), "نتيجة وحدة", "نتيجتين", "نتايج", "نتيجة")} في ${l.asks} بحث",
     HealthRules.wholeShare(l).takeIf { l.results >= 5 }?.let { "$it٪ منها كاملة" },
     HealthRules.height(l).takeIf { it > 0 }?.let { "غالبًا ${Browse.qualityLabel(it)}" },
     HealthRules.startMs(l).takeIf { it > 0 }?.let { "يبدأ خلال ${Fmt.one(it / 1000.0)} ث" },

@@ -58,6 +58,8 @@ fun FavImage(
     placeholder: String = "",
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.TopCenter,
+    /** Behind the picture while it loads, and beside one that doesn't fill its frame. */
+    bg: androidx.compose.ui.graphics.Color = Fav.surface2,
 ) {
     // Synced files can be added or replaced by a sync, so re-resolve on every photo revision. Web posters never
     // change with it: they don't read the revision (a photo sync then doesn't recompose a whole grid of posters).
@@ -69,7 +71,7 @@ fun FavImage(
     val hPx = (with(density) { height.roundToPx() } * scale).toInt().coerceAtLeast(1)
     val fade = if (com.favlib.tv.diag.Perf.fades) 150 else 0
     val context = LocalContext.current
-    Box(modifier.background(Fav.surface2), contentAlignment = Alignment.Center) {
+    Box(modifier.background(bg), contentAlignment = Alignment.Center) {
         if (placeholder.isNotEmpty()) {
             Text(placeholder, style = MaterialTheme.typography.headlineSmall, color = Fav.muted)
         }

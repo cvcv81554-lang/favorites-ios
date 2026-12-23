@@ -115,7 +115,7 @@ fun AlbumScreen(id: String, at: Int, nav: AppNav) {
             key(now) {
                 FavImage(photos[now], w, h, Modifier.fillMaxSize().graphicsLayer {
                     scaleX = z; scaleY = z; translationX = px * size.width; translationY = py * size.height
-                }, contentScale = ContentScale.Fit, alignment = Alignment.Center)
+                }, contentScale = ContentScale.Fit, alignment = Alignment.Center, bg = Color.Black)
             }
         }
         Text("${now + 1} من ${photos.size}", style = MaterialTheme.typography.titleSmall, color = Fav.text,

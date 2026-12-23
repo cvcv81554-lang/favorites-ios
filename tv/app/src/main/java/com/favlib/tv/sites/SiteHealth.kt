@@ -125,13 +125,14 @@ object SiteHealth {
     fun log(id: String): SiteLog = _logs.value[id] ?: SiteLog()
     val paused: Set<String> get() = _logs.value.filterValues { it.paused > 0 }.keys
 
-    @Synchronized private fun put(id: String, l: SiteLog, now: Boolean) {
+    @Synchronized private fun put(id: String, l: SiteLog, now: Boolean, his: Boolean = false) {
         val before = log(id)
         _logs.value = _logs.value + (id to l)
         unsaved++
         if (now || unsaved >= 20) flush()
-        // never under this lock: [Sites.select] holds its own while it calls [revive]
-        if ((before.paused > 0) != (l.paused > 0)) scope.launch { Sites.refresh() }
+        // his own doing counts at once; what the app decides waits for the next opening of the watch section ([tick]): the lists
+        // are rebuilt when the asked sites change, and he may be among the cards. Never under this lock: [Sites.select] holds its own.
+        if (his && (before.paused > 0) != (l.paused > 0)) scope.launch { Sites.refresh() }
     }
     @Synchronized fun flush() {
         if (unsaved == 0) return
@@ -160,8 +161,8 @@ object SiteHealth {
     }
 
     /** He turned it on himself. */
-    fun revive(id: String) { if (log(id).paused > 0) put(id, HealthRules.revive(log(id), System.currentTimeMillis()), true) }
-    fun setKeep(id: String, on: Boolean) = put(id, log(id).let { if (on) HealthRules.revive(it, System.currentTimeMillis()).copy(keep = true) else it.copy(keep = false) }, true)
+    fun revive(id: String, his: Boolean = true) { if (log(id).paused > 0) put(id, HealthRules.revive(log(id), System.currentTimeMillis()), true, his) }
+    fun setKeep(id: String, on: Boolean) = put(id, log(id).let { if (on) HealthRules.revive(it, System.currentTimeMillis()).copy(keep = true) else it.copy(keep = false) }, true, his = true)
 
     /** The choice kept in [TvBackup] (not the counters). */
     internal fun kept(): List<String> = _logs.value.filterValues { it.keep }.keys.sorted()
@@ -180,7 +181,7 @@ object SiteHealth {
         try {
             val hits = quiet { withTimeoutOrNull(40_000) { UserSites.probe(def) } } ?: return failed(def)
             if (hits.isEmpty()) { retried(def.id); return "رد بس ما جاب نتايج" }
-            revive(def.id)
+            revive(def.id, his = deep)
             val media = if (!deep) null else quiet { withTimeoutOrNull(20_000) { SiteFacts.read(hits.first()) } }
             return "رد وجاب ${hits.size} نتيجة" + if (!deep) "" else if ((media?.h ?: 0) > 0) "، وفيديوهاته تنقرا (${media?.h}p)" else "، والفيديو يحتاج صفحة الموقع"
         } finally { _testing.update { it - def.id } }
@@ -192,6 +193,7 @@ object SiteHealth {
     private var weekly: Job? = null
     /** Opening the watch section: stopped sites whose week is over, one at a time and never beside a video. */
     fun tick() {
+        Sites.refresh()
         if (weekly?.isActive == true) return
         val now = System.currentTimeMillis()
         val due = _logs.value.filterValues { HealthRules.due(it, now) }.keys.mapNotNull { Sites.byId(it) }

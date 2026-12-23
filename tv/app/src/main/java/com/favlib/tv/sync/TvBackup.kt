@@ -81,6 +81,7 @@ object TvBackup {
         part("watchLocal", WatchLocalPrefs::import)
         part("siteNews", SiteNews::import)
         part("rows", MyRows::import)
+        com.favlib.tv.diag.Perf.apply()
     }
 
     private fun prints(d: Map<String, String>) = sha(d.filterKeys { it != "siteNews" }.toSortedMap().toString()) to sha(d["siteNews"].orEmpty())

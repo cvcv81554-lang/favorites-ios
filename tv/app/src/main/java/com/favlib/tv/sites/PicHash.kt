@@ -9,6 +9,7 @@ import coil.request.SuccessResult
 import com.favlib.tv.data.DataJson
 import com.favlib.tv.data.JsonFile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import java.io.File
@@ -53,10 +54,11 @@ object PicHash {
     suspend fun fill(urls: Collection<String>): Boolean {
         val ctx = app ?: return false
         var added = false
+        val until = android.os.SystemClock.elapsedRealtime() + 30_000   // the rest at the next look
         for (u in urls) {
             if (known(u)) continue
-            val h = try { read(ctx, u) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            put(u, h ?: NONE)
+            if (android.os.SystemClock.elapsedRealtime() > until) break
+            put(u, withTimeoutOrNull(5_000) { try { read(ctx, u) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: NONE } ?: continue)
             added = true
         }
         if (added) runCatching { file?.write(synchronized(this) { HashMap(mem) }) }
