@@ -96,7 +96,7 @@ class LiveSitesTest {
 
     private suspend fun looks() {
         for (u in listOf("https://www.4tube.com/pornstar/angela-white", "https://www.fux.com/pornstar/angela-white", "https://www.porntube.com/pornstars/angela-white", "https://www.porntube.com/search?q=angela+white", "https://www.xozilla.com/search/angela-white/", "https://www.tube8.com/search/?query=angela+white", "https://www.xhamster.com/videos")) {
-            val r = runCatching { raw(u) }.getOrElse { say("LOOK $u $it"); continue }
+            val r = runCatching { raw(u) }.onFailure { say("LOOK $u $it") }.getOrNull() ?: continue
             val b = r.body
             say("LOOK $u ${r.code} ${r.url} len=${b.length} t=${Extract.pageTitle(b)} forms=${SiteFinder.forms(b, "https://" + Capture.host(r.url))}")
             val at = Regex("(?i)angela white").findAll(b).map { it.range.first }.filter { it > b.length / 6 }.toList()
