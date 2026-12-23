@@ -1,0 +1,17 @@
+name: live
+on: { push: { branches: [work/live] } }
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - working-directory: tv
+        run: gradle --no-daemon testReleaseUnitTest --tests '*LiveSitesTest*' 2>&1 | tee ../live.log | grep -E 'LIVE|FAILED|error|^e:|Exception|BUILD' | cut -c1-900
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: live, path: live.log }
