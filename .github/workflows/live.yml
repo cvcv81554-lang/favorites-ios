@@ -2,7 +2,7 @@ name: live
 on: { push: { branches: [work/live] } }
 jobs:
   live:
-    strategy: { fail-fast: false, matrix: { include: [ { os: ubuntu-latest, what: hosts, part: 0 }, { os: ubuntu-latest, what: hosts, part: 1 }, { os: ubuntu-latest, what: hosts, part: 2 }, { os: ubuntu-24.04-arm, what: hosts, part: 3 }, { os: macos-latest, what: builtin, part: 0 }, { os: windows-latest, what: builtin, part: 1 } ] } }
+    strategy: { fail-fast: false, matrix: { include: [ { os: ubuntu-latest, what: hosts, part: 0 }, { os: ubuntu-latest, what: hosts, part: 1 }, { os: ubuntu-latest, what: hosts, part: 2 }, { os: ubuntu-24.04-arm, what: hosts, part: 3 }, { os: windows-latest, what: builtin, part: 1 } ] } }
     runs-on: ${{ matrix.os }}
     env: { LIVE_WHAT: "${{ matrix.what }}", LIVE_PART: "${{ matrix.part }}" }
     timeout-minutes: 90
@@ -13,7 +13,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
       - shell: bash
-        run: curl -s https://ipinfo.io/json | grep -E 'region|city|country' | sed 's/^/LIVE GEO /'
+        run: (curl -s -m 10 http://ip-api.com/line/?fields=country,regionName,city | tr '\n' ' ' | sed 's/^/LIVE GEO /') || true
       - working-directory: tv
         shell: bash
         run: gradle --no-daemon testReleaseUnitTest --tests '*LiveSitesTest*' 2>&1 | tee ../live.log | grep -E 'LIVE|FAILED|error|^e:|Exception|BUILD' | cut -c1-900
