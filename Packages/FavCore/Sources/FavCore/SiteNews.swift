@@ -18,6 +18,14 @@ public struct SiteNews: Codable, Sendable {
     public var tried: [String: Int64] = [:]
     public init() {}
 
+    /// الجديد كأخبار بنفس معرّفات التلفزيون (Alerts.kt)، فما يجي عن نفس الفيديو تنبيهين.
+    public func alerts(marks: SiteMarks) -> [TVAlert] {
+        items.compactMap { i in
+            guard i.fresh, let pid = i.hit.who.first, !marks.hidden.contains(i.hit.page), !marks.seen.contains(i.hit.page), !marks.notHer.contains(pid + "|" + i.hit.page) else { return nil }
+            return TVAlert(json: .object(["id": .string("siteNew:" + i.hit.page), "kind": .string("siteNew"), "pid": .string(pid), "page": .string(i.hit.page), "title": .string(i.hit.title), "at": .int(i.hit.at)]))
+        }
+    }
+
     public static let day: Int64 = 22 * 3_600_000
     static let dayMs: Int64 = 24 * 3_600_000
 

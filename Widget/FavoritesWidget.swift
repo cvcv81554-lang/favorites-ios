@@ -47,6 +47,10 @@ struct WidgetView: View {
 }
 
 @main
+struct FavoritesWidgets: WidgetBundle {
+    var body: some Widget { FavoritesWidget(); TVLiveWidget() }
+}
+
 struct FavoritesWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "FavoritesWidget", provider: Provider()) { WidgetView(e: $0) }

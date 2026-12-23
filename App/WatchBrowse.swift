@@ -20,6 +20,7 @@ struct BrowseInputs: Sendable {
     var minors: Set<String> = []
     var favs: [String] = []
     var forYou: [String] = []
+    var ignored = Ignored()
     var sites: [String: [SiteHit]] = [:]
     /// للمواقع: المكتبة كلها (العمر والأسماء)، علاماته، إحصائيات المواقع، والمفعّلة منها.
     var performers: [Performer] = []
@@ -181,7 +182,10 @@ struct BrowseMaker {
             out.append(BrowseShelf(id: "sitenews", title: fresh ? "جديد مفضلاتك في المواقع" : "لمفضلاتك من المواقع",
                                    sub: fresh ? "يتحدث كل يوم" : "أول ما ينزل شي جديد لهن يطلع هنا", entries: Array(new.prefix(30))))
         }
-        return out.filter { !$0.entries.isEmpty }
+        return out.compactMap { s in
+            let l = s.entries.filter { !i.ignored.hides($0) }
+            return l.isEmpty ? nil : BrowseShelf(id: s.id, title: s.title, sub: s.sub, entries: l)
+        }
     }
 
     private func ranked(_ l: [BrowseEntry]) -> [BrowseEntry] {
@@ -198,7 +202,7 @@ struct BrowseMaker {
             let newForFavs = works.filter { g in !g.seen && released(g) && g.who.contains { favSet.contains($0.id) } && (daysAgo(g.date) ?? 999) <= 60 }
                 .sorted { $0.date > $1.date }.prefix(60).map { work($0) }
             let fresh = okItems.filter { !i.doneItems.contains($0.key) }.prefix(80).map { item($0) }
-            return WatchBrowse.merge([ranked(picks + newForFavs), fresh.map { var x = $0; x.match *= 0.5; return x }])
+            return WatchBrowse.merge([ranked(picks + newForFavs), fresh.map { var x = $0; x.match *= 0.5; return x }]).filter { !i.ignored.hides($0) }
         case .resume:
             return ranked(i.resume.filter { !$0.performerIds.contains(where: i.minors.contains) }.map { item($0) })
         case .performers:
@@ -488,6 +492,7 @@ struct BrowseCell: View {
             if e.workKey != nil || e.link != nil || e.itemKey != nil {
                 Button { smart.openPage(e, nil) } label: { Label("صفحة العمل", systemImage: "info.circle") }
             }
+            DontSuggestButton(key: Ignored.card(e), title: e.title)
         }
         if e.siteHit != nil {
             SwiftUI.Section {

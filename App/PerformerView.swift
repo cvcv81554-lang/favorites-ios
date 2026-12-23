@@ -12,6 +12,7 @@ struct PerformerScreen: View {
     @State private var confirmDelete = false
     @State private var detective: [FieldConflict]?
     @State private var workFilter = 0
+    @State private var ageThen = AgeThen.any
     @State private var counted = false
     @State private var bioOpen = false
     @State private var outside: [(String, Int)]?
@@ -88,7 +89,7 @@ struct PerformerScreen: View {
                 if !counted {
                     counted = true
                     try? await Task.sleep(nanoseconds: 1_200_000_000)
-                    if let cur = model.performer(id) { model.save(cur.with(["views": .int(Int64(cur.views + 1)), "lastView": .double(Date().timeIntervalSince1970 * 1000)], touch: false)) }
+                    if let cur = model.performer(id) { model.save(cur.with(["views": .int(Int64(cur.views + 1)), "lastView": .double(Date().timeIntervalSince1970 * 1000)], touch: false), by: nil) }
                 }
                 await refreshExtras(p)
             }
@@ -323,7 +324,7 @@ struct PerformerScreen: View {
     }
 
     /// ملفها الموثّق كاملًا من المصادر (ذاكرة attr_cache).
-    func officialData(_ p: Performer) -> JSONObject? { AppModel.withExtra(model.store.kv("attr_cache")?[p.id]?["d"]?.object, model.store.kv("enrich")?[p.id]) }
+    func officialData(_ p: Performer) -> JSONObject? { applyOwn(AppModel.withExtra(model.store.kv("attr_cache")?[p.id]?["d"]?.object, model.store.kv("enrich")?[p.id]), p) }
     /// سطر الحالة تحت الاسم: من تواريخ أعمالها الفعلية. سنة البداية في بطاقة المعلومات.
     func statusLine(_ p: Performer) -> String {
         let st = model.derived.today.status[p.id] ?? careerStatus(p, activeFlag: model.feats[p.id]?["active"]?.str, endYear: model.feats[p.id]?["career_end_year"]?.num.map { Int($0) })
@@ -432,8 +433,9 @@ struct PerformerScreen: View {
                 if workFilter != 4 && filterWorks(all).isEmpty { Text("ما فيه أعمال بهالفلتر").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).padding(.vertical, Space.l) }
                 if workFilter == 4 {
                     let b = p.birth
-                    let byAge = Dictionary(grouping: filterWorks(all)) { ageAtWork(birth: b, workDate: $0.d) ?? 0 }
-                    if byAge.isEmpty { Text("يحتاج تاريخ ميلادها وتواريخ أعمالها").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                    ChipRow { ForEach(AgeThen.allCases, id: \.self) { a in Chip(text: a.title, on: ageThen == a) { ageThen = a } } }.padding(.horizontal, -Space.l)
+                    let byAge = Dictionary(grouping: filterWorks(all).filter { ageThen.fits($0, performerId: p.id) }) { exactAgeAtWork(birth: b, workDate: $0.d) ?? 0 }
+                    if byAge.isEmpty { Text(ageThen == .any ? "يحتاج تاريخ ميلادها وتواريخ أعمالها كاملة" : "ما لها أعمال بهالعمر").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
                     ForEach(byAge.keys.sorted(), id: \.self) { a in
                         Text("عمرها \(a) · \(byAge[a]!.count) عمل").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold).padding(.top, 6)
                         ForEach(byAge[a]!) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
@@ -451,7 +453,7 @@ struct PerformerScreen: View {
         case 3: return all.filter { $0.r > 0 }.sorted { $0.r > $1.r }
         case 4:
             let b = model.performer(id)?.birth ?? ""
-            return all.filter { ageAtWork(birth: b, workDate: $0.d) != nil }.sorted { (ageAtWork(birth: b, workDate: $0.d) ?? 0, $0.d) < (ageAtWork(birth: b, workDate: $1.d) ?? 0, $1.d) }
+            return all.filter { exactAgeAtWork(birth: b, workDate: $0.d) != nil }.sorted { $0.d < $1.d }
         default: return all
         }
     }
@@ -467,6 +469,10 @@ struct PerformerScreen: View {
             if !p.works.isEmpty { NavigationLink(value: Route.missing(p.id)) { Label("أعمالها الناقصة في خادمك", systemImage: "rectangle.stack.badge.minus") } }
             if p.photos.count >= 2 { NavigationLink(value: Route.facesAlbum(p.id)) { Label("فحص صورها بالوجه", systemImage: "face.smiling") } }
             if !p.photos.isEmpty { NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { Label("ترتيب الصور واختيار الغلاف", systemImage: "photo.stack") } }
+            NavigationLink { HistoryView(performerId: p.id).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
+            NavigationLink { ChangeWatchView(performerId: p.id).themedScreen() } label: { Label("فروقها عن المصادر", systemImage: "arrow.left.arrow.right.square") }
+            NavigationLink { ListStatsView(title: p.name, source: .performers([p])) } label: { Label("إحصائياتها", systemImage: "chart.pie") }
+            DontSuggestButton(key: Ignored.performer(p.id), title: p.name)
             Menu("ثقة تقييمي") {
                 Button("متأكد") { model.save(p.with(["rconf": 3], touch: false)) }
                 Button("جزئي") { model.save(p.with(["rconf": 2], touch: false)) }

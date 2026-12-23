@@ -3,20 +3,27 @@ import FavCore
 
 // MARK: - دمج المكرر
 
-/// كل مجموعات التكرار المحتمل (نفس الاسم، أو اسم فني لأخرى، أو معرّف مصدر مشترك) — الدمج بتأكيدك فقط، بلا فقد بيانات.
+/// المكرر الأكيد (نفس الاسم أو نفس السجل)، ثم اللي يمكن مكرر (ميلاد، أعمال مشتركة، وجه…)، ثم الأعمال. الدمج بتأكيدك فقط، بلا فقد بيانات.
 struct DuplicatesView: View {
     @Environment(AppModel.self) private var model
     @State private var confirm: [Performer]?
+    @State private var works = false
     var body: some View {
-        let ps = model.performers
-        Computed(key: model.revision) { duplicateGroups(ps) } content: { list($0) }
+        let ps = model.performers, ws = model.works, store = model.store
+        Computed(key: model.revision) { RepeatsData.compute(ps, ws, store) } content: { list($0) }
         .navigationTitle("دمج المكرر")
         .confirmationDialog("دمج \(confirm?.count ?? 0) سجلات في سجل واحد؟", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             Button("دمج") { if let g = confirm { merge(g) }; confirm = nil }
         }
     }
-    func list(_ groups: [[Performer]]) -> some View {
-        ThemedList {
+    func list(_ d: RepeatsData) -> some View {
+        let groups = d.sure
+        return ThemedList {
+            Section { Picker("", selection: $works) { Text("ممثلات (\(groups.count + d.people.count))").tag(false); Text("أعمال (\(d.works.count))").tag(true) }.pickerStyle(.segmented) }.listRowBackground(Color.clear)
+            if works {
+                if d.works.isEmpty { Label("ما لقينا أعمال مكررة", systemImage: "checkmark.circle").foregroundStyle(Theme.ok) }
+                RepeatWorksSections(pairs: d.works)
+            } else {
             Section { Text("يبقى السجل الأغنى بالبيانات، وتُضاف إليه الأعمال والصور والمعرّفات والقوائم والملاحظات من البقية، ويؤخذ أعلى تقييم.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
             ForEach(groups, id: \.first!.id) { g in
                 Section {
@@ -35,7 +42,10 @@ struct DuplicatesView: View {
                     Button { confirm = g } label: { Label("دمج الـ\(g.count) في «\(g[0].name)»", systemImage: "arrow.triangle.merge") }
                 }
             }
-            if groups.isEmpty { Text("لا تكرار في مكتبتك ✓").foregroundStyle(Theme.ok) }
+            if !d.people.isEmpty { Section { Text("يمكن نفس الممثلة").font(Theme.font(TextSize.body, .semibold)) } footer: { Text("تخمين من البيانات، وتطابق الوجه احتمال مو تأكيد. القرار لك.").font(Theme.font(TextSize.small)) } }
+            RepeatPeopleSections(pairs: d.people) { confirm = $0 }
+            if groups.isEmpty && d.people.isEmpty { Label("ما فيه تكرار في مكتبتك", systemImage: "checkmark.circle").foregroundStyle(Theme.ok) }
+            }
         }
     }
     func merge(_ g0: [Performer]) {
@@ -106,6 +116,7 @@ extension AppModel {
     }
     /// «ليست ذوقي»: إخفاء + تعلّم عكسي.
     func rejectCandidate(_ c: RecCand, feats f: Features) {
+        setIgnored(Ignored.suggestion(c.id), true, title: c.name)   // تطلع في «اللي ما يُقترح عليك» وتوصل للتلفزيون
         discover.hidden.insert(c.id); discover.feedback = learn(discover.feedback, f, -0.3); discover.persist(store)
     }
 }

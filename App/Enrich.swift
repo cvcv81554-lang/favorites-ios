@@ -307,7 +307,7 @@ import FavCore
             if let w = o["w"]?.array { ch["works"] = .array(mergeWorks(p.works, w.compactMap(\.object)).list.map { .object($0) }) }
             return ch.isEmpty ? nil : p.with(ch, touch: false)
         }
-        if !changed.isEmpty { m.save(changed) }
+        if !changed.isEmpty { m.save(changed, by: .enrich) }
         m.enrichedChanged(ids)
         sessionFilled += ids.filter { !(data[$0]?["f"]?.object ?? [:]).isEmpty }.count
         rev += 1
@@ -338,7 +338,7 @@ import FavCore
         e["f"] = .object(f); e["fs"] = .object(fs); e["off"] = .array(off.sorted().map { .string($0) })
         data[id] = .object(e)
         try? m.store.setKV("enrich", .object(data))
-        if !ch.isEmpty { m.save(p.with(ch, touch: false)) }
+        if !ch.isEmpty { m.save(p.with(ch, touch: false), by: .undo) }
         m.enrichedChanged([id]); rev += 1
     }
 }

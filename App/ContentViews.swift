@@ -309,8 +309,8 @@ struct MissedWorksView: View {
         .scrollContentBackground(.hidden)
         .navigationTitle(embedded ? "الأعمال" : "أعمال فاتتك")
         .task(id: model.tasteRevision) {
-            let ws = model.works
-            items = await Task.detached(priority: .userInitiated) { missedWorks(ws) }.value
+            let ws = model.works, ig = model.ignored
+            items = await Task.detached(priority: .userInitiated) { missedWorks(ws.filter { !ig.hides($0) }) }.value
         }
     }
     func setQueue(_ g: FavCore.WorkGroup) {
@@ -432,9 +432,9 @@ struct FreshView: View {
         .scrollContentBackground(.hidden)
         .navigationTitle(embedded ? "الأعمال" : "الجديد في مكتبتك")
         .task(id: "\(days)|\(model.tasteRevision)") {
-            let ws = model.works, d = days
+            let ws = model.works, d = days, ig = model.ignored
             let fol = Set((model.store.kv("my_studios")?.array ?? []).compactMap { $0.string.map(norm) })
-            items = await Task.detached { freshInLibrary(ws, followedStudios: fol, days: d) }.value
+            items = await Task.detached { freshInLibrary(ws.filter { !ig.hides($0) }, followedStudios: fol, days: d) }.value
         }
     }
 }

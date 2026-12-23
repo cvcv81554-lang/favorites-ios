@@ -244,7 +244,8 @@ final class FavoritesUITests: XCTestCase {
                 opened += 1; note(next.label)
                 // لقطات لما كان رماديًا، وللمشاهدة (ألوان فقط)
                 let id = String(next.label.dropLast(5))
-                if ["taste", "records", "social", "diag", "tvsync", "watch", "missed", "directors", "studioMonth", "career", "rating", "evening"].contains(id) {
+                if ["taste", "records", "social", "diag", "tvsync", "watch", "missed", "directors", "studioMonth", "career", "rating", "evening",
+                    "notify", "photosearch", "ignored", "changes", "history", "liststats", "duplicates", "tvremote", "smartlists"].contains(id) {
                     sleep(3); shot("20-\(id)")
                     if id == "watch" { watchSites() }
                     let stats = app.buttons["الإحصائيات والترتيبات"].firstMatch

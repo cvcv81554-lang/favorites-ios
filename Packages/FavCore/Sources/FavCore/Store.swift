@@ -25,6 +25,9 @@ public final class Store: @unchecked Sendable {
         try exec("PRAGMA journal_mode=WAL")
         try exec("CREATE TABLE IF NOT EXISTS recs(id TEXT PRIMARY KEY, json TEXT NOT NULL, updated INTEGER NOT NULL DEFAULT 0)")
         try exec("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, json TEXT NOT NULL)")
+        try exec("CREATE TABLE IF NOT EXISTS hist(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, pid TEXT NOT NULL, wid TEXT NOT NULL DEFAULT '', json TEXT NOT NULL)")
+        try exec("CREATE INDEX IF NOT EXISTS hist_pid ON hist(pid, at)")
+        try exec("CREATE INDEX IF NOT EXISTS hist_wid ON hist(wid)")
     }
     deinit { sqlite3_close(db) }
 
@@ -158,6 +161,51 @@ public final class Store: @unchecked Sendable {
         kvCache[k] = .some(v)
     }
 
+    // MARK: سجل التغييرات (المنطق في History.swift)
+    func histWrite(_ l: [ChangeEntry]) throws {
+        guard !l.isEmpty else { return }
+        let rows = try l.map { ($0, String(decoding: try $0.json.encoded(), as: UTF8.self)) }
+        lock.lock(); defer { lock.unlock() }
+        try transaction {
+            var st: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "INSERT INTO hist(at,pid,wid,json) VALUES(?,?,?,?)", -1, &st, nil) == SQLITE_OK else { throw StoreError.sql("hist") }
+            defer { sqlite3_finalize(st) }
+            for (e, json) in rows {
+                sqlite3_reset(st)
+                sqlite3_bind_int64(st, 1, e.at)
+                sqlite3_bind_text(st, 2, e.pid, -1, transient); sqlite3_bind_text(st, 3, e.work, -1, transient); sqlite3_bind_text(st, 4, json, -1, transient)
+                if sqlite3_step(st) != SQLITE_DONE { throw StoreError.sql("hist insert") }
+            }
+            var del: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "DELETE FROM hist WHERE pid=?1 AND id NOT IN (SELECT id FROM hist WHERE pid=?1 ORDER BY at DESC, id DESC LIMIT \(History.maxPerPerformer))", -1, &del, nil) == SQLITE_OK else { throw StoreError.sql("hist trim") }
+            defer { sqlite3_finalize(del) }
+            for id in Set(l.map(\.pid)) {
+                sqlite3_reset(del); sqlite3_bind_text(del, 1, id, -1, transient)
+                if sqlite3_step(del) != SQLITE_DONE { throw StoreError.sql("hist trim step") }
+            }
+            try exec("DELETE FROM hist WHERE id NOT IN (SELECT id FROM hist ORDER BY at DESC, id DESC LIMIT \(History.maxRows))")
+        }
+    }
+    func histRead(_ tail: String, _ args: [String]) -> [ChangeEntry] {
+        lock.lock(); defer { lock.unlock() }
+        var st: OpaquePointer?; var out: [ChangeEntry] = []
+        guard sqlite3_prepare_v2(db, "SELECT id,json FROM hist " + tail, -1, &st, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(st) }
+        for (i, a) in args.enumerated() { sqlite3_bind_text(st, Int32(i + 1), a, -1, transient) }
+        while sqlite3_step(st) == SQLITE_ROW {
+            guard let c = sqlite3_column_text(st, 1), let j = try? JSONValue.parse(String(cString: c)), var e = ChangeEntry(json: j) else { continue }
+            e.id = sqlite3_column_int64(st, 0)
+            out.append(e)
+        }
+        return out
+    }
+
+    // MARK: ملفات صغيرة جنب القاعدة (داخل النسخة الاحتياطية بمفتاحها)
+    var tvBackupURL: URL { dir.appendingPathComponent("tv_backup.json") }
+    /// إعدادات التلفزيون المحفوظة عندنا (TVExtras.swift).
+    public var tvBackups: TVBackups { TVBackups(json: (try? Data(contentsOf: tvBackupURL)).flatMap { try? JSONValue.parse($0) }) }
+    public func setTVBackups(_ b: TVBackups) throws { try b.json.encoded().write(to: tvBackupURL, options: .atomic) }
+
     // MARK: الصور
     /// يحفظ صورة data URI ملفًا ويعيد مرجعها «file:<اسم>». روابط http(s) تبقى كما هي. غير الصالح ⇒ nil.
     public func storeImage(_ src: String, id: String, index: Int) -> String? {
@@ -222,12 +270,15 @@ public final class Store: @unchecked Sendable {
     public func backupKV() -> [String: JSONValue] {
         var out: [String: JSONValue] = [:]
         for k in Backup.kvKeys { if let v = kv(k), !v.isNull { out[k] = v } }
+        if let h = historyBackup { out["history"] = h }
+        let tv = tvBackups
+        if !tv.byTV.isEmpty { out["tv_backup"] = tv.json }
         return out
     }
 
     public func apply(_ preview: Backup.Plan, progress: ((Int, Int) -> Void)? = nil) throws -> MigrationReport {
         let live = Dictionary(loadAll().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let before = Set(live.keys)
+        let before = Set(live.keys), startedAt = nowMs()
         // الخطة تُحسب من جديد على المكتبة الآن: ما عدّلته بعد فتح المعاينة لا يُستبدل بنسخة أقدم
         var plan = Backup.plan(preview.file, current: live)
         plan.newLists = preview.newLists; plan.newWlists = preview.newWlists
@@ -254,10 +305,14 @@ public final class Store: @unchecked Sendable {
         try setKV("prefs", .object(Backup.mergePrefs(prefs, plan.file.prefs).mapValues { .string($0) }))
         var cur: [String: JSONValue] = [:]
         for k in Backup.kvKeys { if let v = kv(k) { cur[k] = v } }
-        for (k, v) in Backup.mergeKV(cur, plan.file.kv) { try setKV(k, v) }
+        for (k, v) in Backup.mergeKV(cur, plan.file.kv.filter { !Backup.fileKeys.contains($0.key) }) { try setKV(k, v) }
+        if let h = plan.file.kv["history"] { try importHistory(h) }
+        if let t = plan.file.kv["tv_backup"] { try setTVBackups(tvBackups.merged(TVBackups(json: t))) }
         progress?(todo.count, todo.count)
         NotificationCenter.default.post(name: Store.didRestore, object: nil)
         let after = Dictionary(loadAll().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // السجل ما يوقف استيراد نجح
+        try? logChanges(todo.compactMap { it in it.record["id"]?.string.flatMap { after[$0] } }.flatMap { History.diff(live[$0.id], $0, by: .imported, at: startedAt) })
         return MigrationReport.verify(plan: plan, before: before, after: after)
     }
 }

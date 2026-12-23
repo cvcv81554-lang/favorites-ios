@@ -128,6 +128,7 @@ struct NewsView: View {
                 Section(unread > 0 ? "الأخبار · \(unread) جديد" : "الأخبار") {
                     ForEach(shown.prefix(150)) { s in
                         NavigationLink { NewsStoryView(story: s) } label: { storyRow(s) }
+                            .contextMenu { ForEach(s.performerIds.prefix(3), id: \.self) { id in if let p = model.performer(id) { Button { model.dontSuggest(Ignored.performer(id), title: p.name) } label: { Label("لا تقترح لي \(p.name)", systemImage: "eye.slash") } } } }
                     }
                 }.listRowBackground(Theme.surface)
             } else if ready {
@@ -145,7 +146,7 @@ struct NewsView: View {
             }
             if mine && !profile.isEmpty {
                 Section("من ملفاتهن الرسمية") {
-                    ForEach(profile.prefix(60)) { n in NavigationLink(value: Route.performer(n.performerId)) { profileRow(n) } }
+                    ForEach(profile.prefix(60)) { n in NavigationLink(value: Route.performer(n.performerId)) { profileRow(n) }.contextMenu { DontSuggestButton(key: Ignored.performer(n.performerId), title: n.name) } }
                 }.listRowBackground(Theme.surface)
             }
         }
@@ -171,7 +172,8 @@ struct NewsView: View {
 
     /// يبني القصص بعيدًا عن الواجهة: المقالات المحفوظة + منشورات حساباتهن، مصنفة ومطابقة وبلا تكرار.
     @MainActor func rebuild() async {
-        let lib = model.performers, store = model.store, rev = model.tasteRevision
+        let ig = model.ignored
+        let lib = model.performers.filter { !ig.hides($0) }, store = model.store, rev = model.tasteRevision
         let since = todayStr(Calendar.current.date(byAdding: .day, value: -60, to: Date()) ?? Date())
         let out = await Task.detached(priority: .userInitiated) { () -> ([PressStory], [NewsItem]) in
             let items = pressCacheItems(store.kv("press_cache"))

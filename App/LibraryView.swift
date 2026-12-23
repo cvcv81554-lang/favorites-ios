@@ -392,7 +392,8 @@ struct ListsManager: View {
             Section("قوائمي") {
                 ForEach(model.lists, id: \.self) { l in
                     let id = l["id"]?.string ?? ""
-                    HStack { Text(l["name"]?.text ?? id); Spacer(); Text("\(model.performers.filter { $0.lists.contains(id) }.count)").foregroundStyle(Theme.muted) }
+                    let members = model.performers.filter { $0.lists.contains(id) }
+                    NavigationLink { MemberList(title: l["name"]?.text ?? id, members: members) } label: { HStack { Text(l["name"]?.text ?? id); Spacer(); Text("\(members.count)").foregroundStyle(Theme.muted) } }
                 }
                 .onDelete { idx in model.setLists(model.lists.enumerated().filter { !idx.contains($0.offset) }.map(\.element)) }
             }

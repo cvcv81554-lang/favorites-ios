@@ -573,7 +573,7 @@ struct WatchHomeView: View {
         if let t = shelves.tonight { fy.append(t.item.key) }
         fy += shelves.week.map(\.key) + shelves.complete.flatMap { $0.left.map(\.key) } + shelves.topUnseen.map(\.key)
             + shelves.firsts.map(\.key) + shelves.pairs.map(\.key) + shelves.fourK.map(\.key) + shelves.short.map(\.key)
-        i.forYou = fy
+        i.forYou = fy; i.ignored = model.ignored
         i.sites = fetch.hits
         i.performers = model.performers
         i.marks = marks.marks; i.marksRev = marks.rev
@@ -1819,6 +1819,10 @@ struct TVNowPlayingBanner: View {
                 HStack {
                     Label("كمّل على الجوال", systemImage: "tv").font(Theme.font(12, .bold)).foregroundStyle(Theme.gold)
                     Spacer()
+                    if tv.remotePair != nil {
+                        NavigationLink(value: Route.section("tvremote")) { Image(systemName: "appletvremote.gen4").font(.system(size: 18)).foregroundStyle(Theme.gold).frame(width: 44, height: 32) }
+                            .buttonStyle(.plain).accessibilityLabel("الريموت")
+                    }
                     Button { withAnimation { _ = memo.dismissed.insert(np.item.key) } } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.muted)
                     }
@@ -1844,7 +1848,9 @@ struct TVNowPlayingBanner: View {
                         .background(Theme.gold, in: Capsule()).foregroundStyle(.black)
                 }
                 .buttonStyle(.plain)
-                .simultaneousGesture(TapGesture().onEnded { memo.resume[np.item.key] = max(0, np.pos); _ = memo.dismissed.insert(np.item.key) })
+                .simultaneousGesture(TapGesture().onEnded {
+                    if np.item.key.hasPrefix("site:") { SitesPrefs.shared.savePosition(String(np.item.key.dropFirst(5)), np.pos, dur: np.len) }
+                    memo.resume[np.item.key] = max(0, np.pos); _ = memo.dismissed.insert(np.item.key) })
                 .accessibilityHint("يفتحه في الجوال من \(fmtTime(np.pos))")
             }
             .padding(14)

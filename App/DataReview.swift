@@ -89,14 +89,18 @@ enum DataReviewJob {
         var batch: [(id: String, got: Fetched)] = []
         // الحفظ على نسختها الحالية وقت الكتابة: تقييم أو ملاحظة كتبتها أثناء الجلب ما تنمسح
         func flush() {
-            var lib = m.performers, out: [Performer] = []
+            var lib = m.performers, out: [Performer] = [], facts: [(id: String, source: String, facts: JSONObject)] = []
             for b in batch {
                 guard let i = lib.firstIndex(where: { $0.id == b.id }) else { continue }
                 let r = apply(b.got, to: lib[i], library: lib)
                 lib[i] = r.performer; followed += r.followed; out.append(r.performer)
+                for x in r.records where recordVerdictFor(r.performer, x).ok || !recordVerdictFor(r.performer, x).strong {
+                    facts.append((b.id, x.tag.hasPrefix("t:") ? "ThePornDB" : "StashDB", x.tag.hasPrefix("t:") ? tpdbAsStash(x.rec) : x.rec))
+                }
                 if let d = attrs(r.performer, r.records) { attrsNew[b.id] = ["t": .double(nowMs), "d": .object(d)] }
             }
-            if !out.isEmpty { m.save(out) }
+            if !out.isEmpty { m.save(out, by: .source) }
+            m.noteSourceFacts(facts)
             batch.removeAll()
         }
         for (i, p) in todo.enumerated() {
@@ -172,11 +176,11 @@ enum ReviewUndo {
             for k in fields where cur.raw[k] != b.raw[k] { ch[k] = b.raw[k] ?? .null }
             return ch.isEmpty ? nil : cur.with(ch)
         }
-        var ok = recs.isEmpty || m.save(recs)
+        var ok = recs.isEmpty || m.save(recs, by: .undo)
         let del = Set((u["del"]?.array ?? []).compactMap { $0.string })
         if !del.isEmpty {
             let back = m.bin.filter { del.contains($0.id) }
-            if !back.isEmpty, m.save(back.map { $0.with([:]) }) { try? m.writeBin(m.bin.filter { !del.contains($0.id) }) } else if !back.isEmpty { ok = false }
+            if !back.isEmpty, m.save(back.map { $0.with([:]) }, by: .restore) { try? m.writeBin(m.bin.filter { !del.contains($0.id) }) } else if !back.isEmpty { ok = false }
         }
         try? m.store.setKV("review_undo", .null)
         return ok
@@ -203,6 +207,7 @@ struct DataReviewView: View {
     @State private var job: Task<Void, Never>?
     @State private var confirmAll = false
     @State private var canUndo = false
+    @State private var changes = 0
 
     var body: some View {
         ThemedList {
@@ -253,6 +258,9 @@ struct DataReviewView: View {
                     }
                 }
             }
+            Section {
+                NavigationLink(value: Route.section("changes")) { HStack { Text("تغيّرات المصادر"); Spacer(); if changes > 0 { Text("\(changes)").foregroundStyle(Theme.gold) } } }
+            } footer: { Text("وين بياناتك تختلف عن StashDB وThePornDB والمواقع.").font(Theme.font(11)) }
             let dups = duplicateGroups(model.performers).count
             if dups > 0 {
                 Section {
@@ -277,7 +285,7 @@ struct DataReviewView: View {
     /// الحساب على المكتبة كاملة خارج خيط الواجهة.
     func refresh() {
         canUndo = ReviewUndo.available(model)
-        Task { if let l = await loadReviewIssues(model) { issues = l } }
+        Task { if let l = await loadReviewIssues(model) { issues = l }; changes = await model.sourceDiffs().count }
     }
 
     func start(_ work: @escaping @MainActor (@escaping (String) -> Void) async -> Int) {

@@ -54,6 +54,7 @@ struct AppSection: Identifiable {
         .init("pairs", "الثنائيات", "person.2", keys: "ثنائي مشترك", route: .pairings),
         // الصور والقوائم
         .init("gallery", "الاستديو (صورك)", "photo.on.rectangle.angled", keys: "استديو صور البوم معرض", route: .gallery),
+        .init("photosearch", "ابحث في صورك بالوصف", "text.magnifyingglass", keys: "صور وصف بحث فستان شاطئ clip", view: { AnyView(PhotoSearchView()) }),
         .init("lists", "قوائمي", "folder", keys: "قوائم مجموعات ممثلات", view: { AnyView(ListsManager()) }),
         .init("smartlists", "قوائم ذكية وفلاتر محفوظة", "line.3.horizontal.decrease.circle", keys: "قائمة ذكية فلتر شرط", view: { AnyView(SmartListsView()) }),
         .init("wishlist", "قائمة الأمنيات", "wand.and.rays", keys: "امنية امنيات اسماء لاحقا", view: { AnyView(WishListView()) }),
@@ -81,6 +82,7 @@ struct AppSection: Identifiable {
         .init("intel", "ذكاء المفضلة", "brain.head.profile", keys: "ذكاء اقتراحات توصيات", route: .intelligence),
         .init("journey", "رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", keys: "رحلة اقتراح", route: .journey),
         .init("news", "آخر الأخبار", "newspaper", keys: "اخبار جديد تحديثات صحافة", route: .news),
+        .init("ignored", "اللي ما يُقترح عليك", "eye.slash", keys: "لا تقترح مخفي تراجع تجاهل", view: { AnyView(IgnoredView()) }),
         // البحث في المصادر
         .init("sources", "بحث في StashDB وThePornDB", "magnifyingglass.circle", keys: "مصادر بحث اونلاين اضافة ممثلة", route: .sources(nil)),
         .init("faces", "ابحث بصورة (الوجه)", "face.smiling", keys: "وجه صورة تعرف", route: .faces),
@@ -90,6 +92,7 @@ struct AppSection: Identifiable {
         .init("race", "سباق السنة", "flag.checkered", keys: "سباق انتاج الاكثر اعمال هالسنة", route: .race),
         // المشاهدة والمقاطع
         .init("watch", "المشاهدة (إضافات Nuvio)", "play.tv", keys: "مشاهدة نوفيو nuvio stremio ستريميو ريل ديبريد real debrid افلام تشغيل", route: .watch),
+        .init("tvremote", "ريموت التلفزيون", "appletvremote.gen4", keys: "ريموت تحكم تلفزيون شاشة اسهم كيبورد", view: { AnyView(TVRemoteView()) }),
         .init("reels", "مقاطع", "play.rectangle.on.rectangle", keys: "ريلز فيديو مقاطع", route: .reels),
         .init("social", "حسابات X وانستقرام وRedGIFs وBluesky", "person.crop.square.badge.video", keys: "تويتر انستا حسابات سوشل تواصل", route: .social),
         .init("stash", "مكتبة Stash", "server.rack", keys: "ستاش خادم سيرفر", route: .stash),
@@ -98,6 +101,7 @@ struct AppSection: Identifiable {
         // الإحصائيات والإنجازات
         .init("stats", "الإحصائيات وملخص السنة", "chart.bar", keys: "احصائيات ارقام سنة", route: .stats),
         .init("recap", "ملخص الشهر", "calendar.badge.clock", keys: "شهر ملخص", route: .recap),
+        .init("liststats", "إحصائيات أي قائمة", "chart.pie", keys: "احصائيات قائمة ذكية ارقام", view: { AnyView(ListStatsPicker()) }),
         .init("records", "الأرقام القياسية", "trophy", keys: "ارقام قياسية اطول اكثر اصغر", route: .records),
         .init("achievements", "الإنجازات", "medal", keys: "انجاز جوائز اوسمة", view: { AnyView(AchievementsView()) }),
         // بياناتك والنسخ الاحتياطي
@@ -116,6 +120,8 @@ struct AppSection: Identifiable {
         .init("find", "بحث في كل شي", "magnifyingglass", keys: "بحث شامل لغة طبيعية وصف", route: .find),
         .init("tools", "الأدوات", "wrench.and.screwdriver", keys: "ادوات تنظيف تكرار", route: .tools),
         .init("review", "مراجعة البيانات", "checkmark.shield", keys: "صور غلط مو لها معتزلة نشطة مسيرة هوية تصحيح مراجعة", view: { AnyView(DataReviewView()) }),
+        .init("changes", "تغيّرات المصادر", "arrow.left.arrow.right.square", keys: "فروق مصدر stashdb theporndb اختلاف تحديث بيانات", view: { AnyView(ChangeWatchView()) }),
+        .init("history", "سجل التغييرات", "clock.badge.checkmark", keys: "سجل تاريخ تراجع وش تغير", view: { AnyView(HistoryView()) }),
         .init("health", "اكتمال مكتبتك", "chart.pie", keys: "ناقص بيانات تكميل اكتمال مخرج صور ميلاد", view: { AnyView(DataHealthView()) }),
         .init("completeness", "الأقل اكتمالًا (صحة المكتبة)", "checkmark.seal", keys: "اكتمال المكتبة ناقص صحة", view: { AnyView(CompletenessView()) }),
         .init("duplicates", "دمج المكرر", "person.2.badge.gearshape", keys: "السجلات المكررة تكرار دمج", view: { AnyView(DuplicatesView()) }),
@@ -124,9 +130,9 @@ struct AppSection: Identifiable {
     ]
     @MainActor static let byId: [String: AppSection] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
-    /// المتاح الآن («التراجع عن آخر استيراد» يظهر فقط إذا فيه نقطة رجوع).
+    /// المتاح الآن («التراجع عن آخر استيراد» يظهر فقط إذا فيه نقطة رجوع، و«الريموت» إذا التلفزيون يدعمه).
     @MainActor static func catalog(_ m: AppModel) -> [AppSection] {
-        all.filter { $0.id != "rollback" || m.store.hasRollbackPoint }
+        all.filter { ($0.id != "rollback" || m.store.hasRollbackPoint) && ($0.id != "tvremote" || TVSync.shared.remotePair != nil) }
     }
 }
 

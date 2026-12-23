@@ -35,6 +35,7 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
                 let early = d.merge(data)
                 data = d; pending = r.1; loaded = true
                 changed(early, from: nil)
+                if let m = AppModel.shared { takeIgnored(m.ignored); giveIgnored() }
             }
         }
         await loading?.value
@@ -58,7 +59,16 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
     func hide(_ h: SiteHit) { edit { $0.hide(h, now: nowMs()) } }
     func notHer(_ h: SiteHit, pid: String) { edit { $0.notHer(h, pid: pid, now: nowMs()) } }
     func bringBack(_ h: SiteHit, pid: String?) { edit { $0.bringBack(h, pid: pid, now: nowMs()) } }
-    func setIgnored(_ key: String, _ on: Bool) { edit { $0.setIgnored(key, on, now: nowMs()) } }
+    /// «لا تقترح لي هذا» محفوظ في المكتبة (AppModel.ignored)؛ هنا نسخة تروح للتلفزيون، واللي يجي منه يرجع للمكتبة. الأحدث يغلب في الجهتين.
+    func takeIgnored(_ i: Ignored) {
+        var o = SiteData()
+        o.ignored = i.entries.mapValues { SiteData.Mark(on: $0.on, ts: $0.ts, title: $0.title.isEmpty ? nil : $0.title) }
+        edit { $0.merge(o) }
+    }
+    private func giveIgnored() {
+        guard let m = AppModel.shared, !data.ignored.isEmpty else { return }
+        m.adoptIgnored(m.ignored.merged(Ignored(marks: data.ignored)))
+    }
     func showHidden() { edit { $0.showHidden(now: nowMs()) } }
     func played(_ h: SiteHit, watched: Int, dur: Int, who: [String]) {
         guard !WatchPrefs.incognito else { return }
@@ -89,7 +99,11 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
             if r == rev { pending[tv] = []; WatchFiles.write(Self.syncFile, pending) }
         case nil: break
         }
-        if let theirs { let k = data.merge(theirs); if !k.isEmpty { changed(k, from: tv) } }
+        if let theirs {
+            let k = data.merge(theirs)
+            if !k.isEmpty { changed(k, from: tv) }
+            if k.contains(where: { $0.hasPrefix("i:") }) { giveIgnored() }
+        }
     }
 }
 

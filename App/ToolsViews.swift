@@ -192,6 +192,17 @@ struct WorkListsManager: View {
     }
 }
 
+/// أعضاء قائمة ممثلات (ذكية أو بيده) مع إحصائياتها.
+struct MemberList: View {
+    let title: String
+    let members: [Performer]
+    var body: some View {
+        List(members) { p in NavigationLink(value: Route.performer(p.id)) { PerformerRow(p: p) }.listRowBackground(Color.clear) }
+            .overlay { if members.isEmpty { EmptyStateText(icon: "person.2", title: "القائمة فاضية", message: "") } }
+            .themedScreen().navigationTitle(title).statsButton(title) { .performers(members) }
+    }
+}
+
 /// قوائم ذكية: شرط محفوظ (بحث باللغة الطبيعية) تتحدث عضويته تلقائيًا.
 struct SmartListsView: View {
     @Environment(AppModel.self) private var model
@@ -210,7 +221,7 @@ struct SmartListsView: View {
                 ForEach(lists.indices, id: \.self) { i in
                     let q = parseQuery(lists[i].1)
                     let members = nlSort(q, model.performers.filter { nlMatch(q, $0, model.feats[$0.id] ?? [:]) })
-                    NavigationLink { List(members) { p in NavigationLink(value: Route.performer(p.id)) { PerformerRow(p: p) } }.navigationTitle(lists[i].0) } label: {
+                    NavigationLink { MemberList(title: lists[i].0, members: members) } label: {
                         HStack { VStack(alignment: .leading) { Text(lists[i].0); Text(q.labels.joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted) }; Spacer(); Text("\(members.count)") }
                     }
                 }.onDelete { lists.remove(atOffsets: $0); persist() }
@@ -234,5 +245,5 @@ struct RandomPickView: View {
             Spacer()
         }.padding().navigationTitle("سحب عشوائي")
     }
-    func draw() { pick = model.works.filter { !$0.seen && !$0.isUpcoming() && (!favOnly || $0.who.contains(where: \.fav)) }.randomElement() }
+    func draw() { pick = model.works.filter { !$0.seen && !$0.isUpcoming() && !model.ignored.hides($0) && (!favOnly || $0.who.contains(where: \.fav)) }.randomElement() }
 }
