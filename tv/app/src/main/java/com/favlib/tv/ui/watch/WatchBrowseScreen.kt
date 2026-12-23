@@ -74,6 +74,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -377,11 +378,20 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
     val tabFocus = remember { FocusRequester() }
     val setupFocus = remember { FocusRequester() }
+    val placeOf by rememberUpdatedState { id: String ->
+        shown.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(if (shelves.isEmpty()) 0 else shelves.size + 1)
+    }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         if (mem.restoreKey != null) {
-            repeat(15) {
+            // the list is built again after a video and its order may have changed: the grid goes to where the card is now
+            val since = com.favlib.tv.player.Blackout.lastKey
+            val card = mem.restoreKey?.takeIf { it.startsWith("e:") }?.removePrefix("e:")
+            for (n in 0 until 40) {
                 if (mem.restore()) return@LaunchedEffect
+                if (com.favlib.tv.player.Blackout.lastKey != since) break   // he moves already
+                if (card == null && n >= 15) break
+                if (card != null && n >= 3) placeOf(card)?.let { gridState.scrollToItem(it) }
                 kotlinx.coroutines.delay(100)
             }
         }
