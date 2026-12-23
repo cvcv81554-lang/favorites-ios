@@ -7,7 +7,7 @@ struct SiteMedia: Hashable, Sendable {
     let headers: [String: String]
     let quality: Int
     let hls: Bool
-    /// التقطه المتصفح المخفي: كوكيز صفحته تروح مع الطلب (SiteAVPlayer.extraCookies).
+    /// التقطه المتصفح المخفي: كوكيز صفحته تروح مع الطلب (SiteEngine).
     var web = false
     /// القائمة الرئيسية لو [url] نسخة وحدة منها: نرجع لها لو الاتصال ما لحّق.
     var master: URL?
@@ -174,7 +174,8 @@ enum SitesNet {
 
     /// خطوة من بحث ممثلة ([SiteDef.steps]).
     static func performerStep(_ def: SiteDef, _ name: String, _ step: Int) async throws -> [SiteHit] {
-        step == 0 ? try await performerPage(def, name) : try await search(def, name, page: step)
+        if step == 0 { return try await performerPage(def, name) }
+        return try await search(def, name, page: step)
     }
 
     /// موقع واحد لعمل: صيغ البحث بالترتيب لين يطلع تطابق قوي.

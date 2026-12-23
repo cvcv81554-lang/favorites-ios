@@ -217,7 +217,59 @@ struct WatchHomeView: View {
         }
     }
 
+    // مقسومة ثلاث طبقات: المحتوى، ثم الشاشات اللي تنفتح، ثم الشغل اللي بالخلفية
     var body: some View {
+        screens
+        .task {
+            hist.importProgress(model)
+            await RealDebrid.shared.discoverKey(store)
+            await index.refresh(model)
+            if feed.items.isEmpty { await feed.rebuild() }
+            await recompute()
+            await feed.load(store)
+            await recompute()
+            ready = true
+            UserSites.shared.tick()
+        }
+        .task(id: buildKey) { await rebuildEntries() }
+        .task(id: "\(baseGen)|\(filter.hashValue)|\(tab.rawValue)") { await applyFilter() }
+        .onChange(of: siteHd) { regroup() }
+        .onChange(of: oneSite) { regroup() }
+        .task(id: sitesKey) { fetchSites() }
+        .task(id: shelvesKey) { await rebuildShelves() }
+        .task(id: tab.rawValue) { await dailyLook() }
+        .onDisappear { fetch.stop() }
+        .onChange(of: showAll) { Task { await feed.rebuild(); await recompute() } }
+        .onChange(of: index.snap?.sig) { Task { await feed.rebuild(); await recompute() } }
+    }
+
+    private var sitesKey: String { [tab.rawValue, wantedSites.joined(separator: ","), prefs.signature].joined(separator: "|") }
+    private var shelvesKey: String {
+        let nums: [Int] = [index.snap?.sig ?? 0, hist.rev, marks.rev, siteNews.news.items.count, siteNews.news.found.count]
+        return nums.map(String.init).joined(separator: "|") + prefs.signature
+    }
+    private func applyFilter() async {
+        let b = base, f = filter, cap = tab == .sites ? 3000 : WatchBrowse.cap   // «من المواقع»: كل الأعمال
+        let l = await Task.detached(priority: .userInitiated) { WatchBrowse.apply(b, f, cap: cap) }.value
+        if !Task.isCancelled { shown = l; building = false; await splitSites() }
+    }
+    private func regroup() { kinds = [:]; Task { await splitSites() } }
+    /// النظرة اليومية على مفضلاته، وهو مو في تبويب يسأل المواقع.
+    private func dailyLook() async {
+        guard tab != .sites, tab != .performers else { return }
+        try? await Task.sleep(nanoseconds: 12_000_000_000)
+        if !Task.isCancelled { await SitePrep.shared.daily(model) }
+    }
+
+    private var kindBar: some View {
+        var n = kinds.mapValues(\.count)
+        n[.saved] = savedSites.count
+        let m = marks.marks
+        return SiteKindBar(kind: Binding(get: { kind }, set: { kindId = $0.rawValue }), hd: $siteHd, site: $oneSite, counts: n,
+                           sites: siteCounts, hidden: m.hidden.count + m.notHer.count) { sitesManager = true }
+    }
+
+    private var content: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
                 if store.entries.isEmpty {
@@ -232,8 +284,7 @@ struct WatchHomeView: View {
                 SwiftUI.Section {
                     tabPicker
                     if tab == .sites {
-                        SiteKindBar(kind: Binding(get: { kind }, set: { kindId = $0.rawValue }), hd: $siteHd, site: $oneSite, counts: kinds.mapValues(\.count).merging([.saved: savedSites.count]) { $1 },
-                                    sites: siteCounts, hidden: marks.marks.hidden.count + marks.marks.notHer.count) { sitesManager = true }
+                        kindBar
                     } else { quickFilters }
                     if tab == .forYou { forYouExtras }
                     if tab == .resume { TVNowPlayingBanner() }
@@ -248,6 +299,10 @@ struct WatchHomeView: View {
             .padding(.vertical, 12)
         }
         .background(Theme.bg)
+    }
+
+    private var screens: some View {
+        content
         .navigationTitle("المشاهدة")
         .searchable(text: $q, prompt: "ابحث: إضافاتك، مكتبتك، المواقع")
         .onSubmit(of: .search) { let t = q.trimmingCharacters(in: .whitespaces); if !t.isEmpty { searchFor = t } }
@@ -281,35 +336,6 @@ struct WatchHomeView: View {
         } message: { Text("يطلع لك فوق كزر — بنفس التبويب والفلاتر والترتيب.") }
         .watchSheets()
         .watchSmartPlay(smart)
-        .task {
-            hist.importProgress(model)
-            await RealDebrid.shared.discoverKey(store)
-            await index.refresh(model)
-            if feed.items.isEmpty { await feed.rebuild() }
-            await recompute()
-            await feed.load(store)
-            await recompute()
-            ready = true
-            UserSites.shared.tick()
-        }
-        .task(id: buildKey) { await rebuildEntries() }
-        .task(id: "\(baseGen)|\(filter.hashValue)|\(tab.rawValue)") {
-            let b = base, f = filter, cap = tab == .sites ? 3000 : WatchBrowse.cap   // «من المواقع»: كل الأعمال
-            let l = await Task.detached(priority: .userInitiated) { WatchBrowse.apply(b, f, cap: cap) }.value
-            if !Task.isCancelled { shown = l; building = false; await splitSites() }
-        }
-        .onChange(of: "\(siteHd)|\(oneSite)") { kinds = [:]; Task { await splitSites() } }
-        .task(id: tab.rawValue + "|" + wantedSites.joined(separator: ",") + "|" + prefs.signature) { fetchSites() }
-        .task(id: "\(index.snap?.sig ?? 0)|\(hist.rev)|\(marks.rev)|\(siteNews.news.items.count)|\(siteNews.news.found.count)|\(prefs.signature)") { await rebuildShelves() }
-        .task(id: tab.rawValue) {
-            // النظرة اليومية على مفضلاته، وهو مو في تبويب يسأل المواقع
-            guard tab != .sites, tab != .performers else { return }
-            try? await Task.sleep(nanoseconds: 12_000_000_000)
-            if !Task.isCancelled { await SitePrep.shared.daily(model) }
-        }
-        .onDisappear { fetch.stop() }
-        .onChange(of: showAll) { Task { await feed.rebuild(); await recompute() } }
-        .onChange(of: index.snap?.sig) { Task { await feed.rebuild(); await recompute() } }
     }
 
     // MARK: المتصفح
@@ -487,7 +513,7 @@ struct WatchHomeView: View {
     }
 
     func fetchSites() {
-        guard !DemoData.enabled else { return }
+        if DemoData.enabled { fetch.demo(wantedSites.compactMap { model.performer($0) }); return }
         let ps = wantedSites.compactMap { model.performer($0) }.filter { !$0.isMinor && !$0.name.isEmpty }
         if ps.isEmpty { fetch.stop() } else { fetch.want(ps, wide: tab == .sites, model: model) }
     }
@@ -1457,9 +1483,10 @@ struct WatchItemView: View {
         guard !siteBusy else { return }
         siteBusy = true
         defer { siteBusy = false }
-        let hits = await SitesNet.searchAll(q, sites: SitesPrefs.shared.enabled)
-        if WatchBrowse.pick(hasPlayableStream: false, bestSiteScore: hits.first?.score) == .site, let h = hits.first {
-            sitePlay = SitePlayItem(page: h.page, title: h.title, thumb: h.thumb)
+        let hits = await SitesQuery.search(q)
+        if WatchBrowse.pick(hasPlayableStream: false, bestSiteScore: hits.first?.score) == .site, let h = SiteChoice.best(hits, stats: SitesPrefs.shared.stats) {
+            SitePlayQueue.setWho(h.page, item.performerIds)
+            sitePlay = SitePlayItem(page: h.page, title: item.title.isEmpty ? h.title : item.title, thumb: h.thumb)
         } else { sitesQ = q }
     }
 

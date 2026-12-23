@@ -34,7 +34,6 @@ struct SitePlayerView: View {
     @State private var tryStart = Date()
     @State private var recorded = false
     @State private var nextUp: SiteHit?
-    @State private var web = SiteWebBox()
     enum Mode { case resolving, native, failed, web }
 
     /// الفيديو اللي اختاره (يتغيّر مع «التالي»)، و[current] النسخة اللي نجربها منه.
@@ -54,11 +53,11 @@ struct SitePlayerView: View {
                 if let media {
                     SiteNativePlayer(media: media, page: current.page, title: main.title, site: siteName, cookies: cookies,
                                      expected: SitePlayQueue.hit(current.page)?.durSec ?? 0, strict: idx + 1 < tries.count,
-                                     close: { dismiss() }, onStarted: started(height:length:), onFail: playerFailed, onPosition: position, onWatched: watched, onEnded: ended)
+                                     close: { dismiss() }, onStarted: didStart, onFail: playerFailed, onPosition: position, onWatched: watched, onEnded: ended)
                         .id(media.url)
                 }
             case .failed: failedView
-            case .web: SiteWebView(page: current.page, box: web, sniffed: $sniffed).padding(.top, 52).ignoresSafeArea(edges: .bottom)
+            case .web: SiteWebView(page: current.page, sniffed: $sniffed).padding(.top, 52).ignoresSafeArea(edges: .bottom)
             }
             if mode != .native { topBar }
             if !note.isEmpty { noteChip }
@@ -130,7 +129,7 @@ struct SitePlayerView: View {
             Text(siteName).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold).lineLimit(1)
             Spacer()
             if mode == .web {
-                GlassButton(icon: "moon.fill", label: "تعتيم") { Blackout.shared.show(pause: { web.suspend(true) }, resume: { web.suspend(false) }) }
+                GlassButton(icon: "moon.fill", label: "تعتيم") { Blackout.shared.show() }
                 if let c = SiteExtract.fromSniffed(sniffed), let u = URL(string: c.url) {
                     Button {
                         queue = [SiteMedia(url: u, headers: SitesNet.headers(referer: current.page), quality: c.quality, hls: c.hls)]
@@ -246,7 +245,7 @@ struct SitePlayerView: View {
 
     // MARK: اللي انشغل
 
-    func started(height: Int, length: Double) {
+    func didStart(_ height: Int, _ length: Double) {
         mark(true, height: height)
         NetworkWatch.everUsedVPN = NetworkWatch.vpnActive()   // المواقع تفتح له كذا
         SiteFacts.shared.played(current.page, height: height, sec: safeInt(length))
@@ -357,8 +356,8 @@ struct SiteNextUp: View {
         // أزرار شاشة القفل والسماعة
         let s = MPNowPlayingSession(players: [player])
         s.automaticallyPublishesNowPlayingInfo = true
-        s.remoteCommandCenter.playCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.play() }; return .success }
-        s.remoteCommandCenter.pauseCommand.addTarget { [weak self] _ in MainActor.assumeIsolated { self?.pause() }; return .success }
+        s.remoteCommandCenter.playCommand.addTarget { [weak self] _ in Task { @MainActor in self?.play() }; return .success }
+        s.remoteCommandCenter.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.pause() }; return .success }
         s.becomeActiveIfPossible()
         session = s
         player.play()
@@ -416,7 +415,7 @@ struct SiteNextUp: View {
         if n % 40 == 0, counted { onPosition(time, length) }
     }
 
-    func play() { player.playImmediately(atRate: rate); if !counted { player.rate = rate } }
+    func play() { player.rate = rate }
     func pause() { player.pause() }
     func toggle() { playing || player.rate > 0 ? pause() : play() }
     func setRate(_ r: Float) { rate = r; if player.rate > 0 { player.rate = r } }
@@ -565,8 +564,9 @@ struct SeekBar: View {
             if let s = scrub, length > 0 {
                 GeometryReader { g in
                     let w: CGFloat = story.isEmpty ? 80 : 168
+                    let x = g.size.width * CGFloat(s / length)
                     StoryPicture(frame: SiteStory.at(story, s), time: fmtTime(s), headers: headers).frame(width: w)
-                        .position(x: min(max(w / 2, g.size.width * s / length), g.size.width - w / 2), y: g.size.height / 2)
+                        .position(x: min(max(w / 2, x), g.size.width - w / 2), y: g.size.height / 2)
                 }.frame(height: story.isEmpty ? 28 : 122).allowsHitTesting(false)
             }
             Slider(value: Binding(get: { min(scrub ?? time, max(1, length)) }, set: { scrub = $0 }), in: 0...max(1, length)) { on in
@@ -618,17 +618,10 @@ private struct StoryPicture: View {
 
 // MARK: صفحة الموقع
 
-/// ماسك المتصفح الظاهر (للتعتيم: يوقف كل وسائط الصفحة ويرجعها كما كانت).
-@MainActor final class SiteWebBox {
-    weak var view: WKWebView?
-    func suspend(_ on: Bool) { view?.setAllMediaPlaybackSuspended(on) {} }
-}
-
 /// صفحة الموقع داخل التطبيق: تبقى على الموقع (الإعلانات اللي تنقلك لموقع ثاني تنمنع، والنوافذ المنبثقة ما تفتح)،
 /// تأكيد العمر يتضغط تلقائيًا، وطلبات الفيديو اللي يسويها مشغّل الصفحة تنرصد لزر مشغّل الآيفون.
 struct SiteWebView: UIViewRepresentable {
     let page: String
-    let box: SiteWebBox
     @Binding var sniffed: [SiteMediaCand]
 
     func makeCoordinator() -> Coordinator { Coordinator(page: page, sniffed: $sniffed) }
@@ -648,7 +641,7 @@ struct SiteWebView: UIViewRepresentable {
         w.navigationDelegate = context.coordinator
         w.allowsBackForwardNavigationGestures = true
         w.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
-        box.view = w
+        Blackout.shared.cover(w)
         guard let url = URL(string: page) else { return w }
         // كوكيز «فوق 18» لدومين الموقع قبل التحميل، عشان أغلب بوابات العمر ما تطلع أصلًا
         let store = cfg.websiteDataStore.httpCookieStore

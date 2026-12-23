@@ -132,7 +132,7 @@ private final class FeedFile: @unchecked Sendable {
     func get(_ k: String, _ ttl: Int64) -> Slice? { lock.withLock { slices[k].flatMap { nowMs() - $0.at < ttl ? $0 : nil } } }
     func put(_ k: String, _ s: Slice) { lock.withLock { slices[k] = s; dirty = true } }
     /// الأقدم أول، بترتيب ثابت.
-    var all: [(key: String, slice: Slice)] { lock.withLock { slices }.map { ($0.key, $0.value) }.sorted { ($0.slice.at, $0.key) < ($1.slice.at, $1.key) } }
+    var all: [(key: String, slice: Slice)] { lock.withLock { slices }.map { (key: $0.key, slice: $0.value) }.sorted { ($0.slice.at, $0.key) < ($1.slice.at, $1.key) } }
 
     func save() {
         let copy = lock.withLock { () -> [String: Slice]? in if !dirty { return nil }; dirty = false; return slices }
@@ -324,11 +324,11 @@ enum SiteFeed {
 
         /// نسخ كاملة لأعمال المكتبة طلعت بالطريق («لقيت لك»).
         func report() async {
-            let l = found.values.filter { $0.work != nil }
+            let all = Array(found.values), l = all.filter { $0.work != nil }
             let works = Dictionary(s.works.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a }), pid = s.owner.id
             await MainActor.run {
-                SitesPrefs.shared.count(Array(found.values))
-                if !l.isEmpty { SiteNewsStore.shared.update { _ = $0.met(Array(l), pid: pid, works: works, now: nowMs()) } }
+                SitesPrefs.shared.count(all)
+                if !l.isEmpty { SiteNewsStore.shared.update { _ = $0.met(l, pid: pid, works: works, now: nowMs()) } }
             }
         }
     }
@@ -375,6 +375,25 @@ enum SiteFeed {
     func stop() { job?.cancel(); job = nil; jobKey = ""; if busy { busy = false } }
     /// رجّع المخفي أو سحب للتحديث.
     func again() { stop(); hits = [:]; done = [:]; sig = ""; rev &+= 1 }
+
+    /// اختبار المحاكي فقط (بلا شبكة): نتايج مخترعة من كل نوع.
+    func demo(_ ps: [Performer]) {
+        guard hits.isEmpty, !ps.isEmpty else { return }
+        let sites = ["eporner", "redtube", "xvideos", "hqporner"]
+        for (n, p) in ps.enumerated() {
+            hits[p.id] = (0..<9).map { i in
+                func hit(_ s: Int, _ q: Int) -> SiteHit {
+                    SiteHit(siteId: sites[(i + s) % 4], title: "\(p.name) لقطة \(n * 9 + i + 1) من عمل تجريبي طويل", page: "https://demo.invalid/\(p.id)/\(i)/\(s)", thumb: p.photos.isEmpty ? "" : p.photos[i % p.photos.count],
+                            durSec: i % 3 == 2 ? 480 : 1500 + i * 130, names: [p.name], q: q)
+                }
+                var h = hit(0, [1080, 720, 2160, 0, 480][i % 5])
+                h.others = i % 2 == 0 ? [hit(1, 720), hit(2, 480)] : []
+                h.sure = i % 4 != 3
+                return h
+            }
+        }
+        rev &+= 1
+    }
 
     private func fetch(_ p: Performer, _ depth: SiteFeed.Depth, _ model: AppModel) async {
         guard let setup = SiteFeed.Setup(p.name, depth: depth, model: model) else { return }

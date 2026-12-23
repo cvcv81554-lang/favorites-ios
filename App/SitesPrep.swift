@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 import UIKit.UIGestureRecognizerSubclass
 import FavCore
 
@@ -140,6 +141,8 @@ extension NetworkWatch {
     private(set) var on = false
     @ObservationIgnored private var window: UIWindow?
     @ObservationIgnored private var back: () -> Void = {}
+    /// صفحات فيها مشغّل (صفحة الموقع، المقاطع المضمّنة): توقف وترجع كما كانت.
+    @ObservationIgnored private let pages = NSHashTable<WKWebView>.weakObjects()
     @ObservationIgnored private var light: CGFloat?
     @ObservationIgnored private var sleep: Task<Void, Never>?
     @ObservationIgnored private var watchers: [NSObjectProtocol] = []
@@ -157,14 +160,16 @@ extension NetworkWatch {
             view.accessibilityLabel = "الشاشة معتّمة. المس مرتين عشان ترجع"
             view.accessibilityTraits = .button
         }
-        override func accessibilityActivate() -> Bool { tap(); return true }
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { tap() }
     }
 
+    func cover(_ w: WKWebView) { pages.add(w) }
+
     /// [pause] يوقف الفيديو، و[resume] ينادى لمن ترجع الصورة (شغّله لو كان شغّال).
-    func show(pause: () -> Void, resume: @escaping () -> Void) {
+    func show(pause: () -> Void = {}, resume: @escaping () -> Void = {}) {
         guard !on, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) else { return }
         pause()
+        for w in pages.allObjects { w.setAllMediaPlaybackSuspended(true) {} }
         back = resume; on = true
         let w = UIWindow(windowScene: scene), c = Cover()
         c.tap = { [weak self] in self?.hide() }
@@ -192,6 +197,7 @@ extension NetworkWatch {
         UIApplication.shared.isIdleTimerDisabled = false
         watchers.forEach { NotificationCenter.default.removeObserver($0) }; watchers = []
         window?.isHidden = true; window = nil
+        for w in pages.allObjects { w.setAllMediaPlaybackSuspended(false) {} }
         let b = back; back = {}
         b()
     }
@@ -199,8 +205,8 @@ extension NetworkWatch {
 
 /// زر «تعتيم» بشكل أزرار المشغّلات.
 struct BlackoutButton: View {
-    let pause: () -> Void
-    let resume: () -> Void
+    var pause: () -> Void = {}
+    var resume: () -> Void = {}
     var body: some View {
         Button { Blackout.shared.show(pause: pause, resume: resume) } label: {
             Image(systemName: "moon.fill").font(.system(size: 15)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())

@@ -203,6 +203,23 @@ final class FavoritesUITests: XCTestCase {
         flushNotes()
     }
 
+    /// «من المواقع»: الأنواع، قائمة البطاقة ومعاينتها، كل المصادر، والإدارة.
+    func watchSites() {
+        app.swipeUp(); sleep(2); shot("21-watch-shelves"); app.swipeDown(); app.swipeDown()
+        let tab = app.buttons["من المواقع"].firstMatch
+        guard tab.waitForExistence(timeout: 10) else { return XCTFail("tab: sites") }
+        for _ in 0..<4 where !tab.isHittable { app.buttons["ممثلاتي"].firstMatch.swipeLeft(); app.buttons["ممثلاتي"].firstMatch.swipeRight() }
+        tab.tap(); sleep(4); shot("21-watch-sites")
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'لقطة'")).firstMatch
+        guard card.waitForExistence(timeout: 15) else { return XCTFail("sites: no card") }
+        card.press(forDuration: 1.2); sleep(2); shot("21-watch-menu")
+        let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'كل المصادر'")).firstMatch
+        if all.exists { all.tap(); sleep(2); shot("21-watch-sources"); app.swipeDown(velocity: .fast) } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }
+        sleep(1)
+        let kind = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'غير مؤكدة'")).firstMatch
+        if kind.exists && kind.isHittable { kind.tap(); sleep(2); shot("21-watch-maybe") }
+    }
+
     /// أكبر خط: الشاشات الأساسية ما تنقص ولا تتداخل.
     func testLargeText() {
         guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
@@ -229,6 +246,7 @@ final class FavoritesUITests: XCTestCase {
                 let id = String(next.label.dropLast(5))
                 if ["taste", "records", "social", "diag", "tvsync", "watch", "missed", "directors", "studioMonth", "career", "rating", "evening"].contains(id) {
                     sleep(3); shot("20-\(id)")
+                    if id == "watch" { watchSites() }
                     let stats = app.buttons["الإحصائيات والترتيبات"].firstMatch
                     if id == "rating", stats.exists { for _ in 0..<3 where !stats.isHittable { app.swipeUp() }; stats.tap(); sleep(4); shot("20-rating-stats") }
                 }

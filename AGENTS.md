@@ -87,6 +87,8 @@ token page), PIN lock, Android TV home "Play Next", in-app updater.
   ranking in TV `sites/Capture.kt` / FavCore `SiteCapture`) → app player; a failed result moves to the same work on the next site
   (up to 3); clear Gulf-Arabic reasons (blocked/VPN, no video, verification). Per-site status chips.
 - TV APK is signed with a public dev key (`tv/app/debug.keystore`) — owner said it's fine.
+- Since 2026-12-24 the iPhone has the TV's site rules too (FavCore `HitRules`, `AliasGuard`, `SiteTaste`, `SiteFinder`, `SiteNews`, `SiteChoice`, `SiteStory`; app `App/Sites*.swift`,
+  `App/WatchSites.swift`): same tests on both sides, change both together. `SiteData` is the shared store of saved / seen / hidden site videos.
 - «المشاهدة» is a browser (tabs + grid + filters + saved views + one-tap best source) on both apps; its rules live in
   FavCore `WatchBrowse.swift` and TV `watch/Browse.kt` (same tests) — change both together.
 - Reviews welcome: correctness, memory on a 2 GB TV, focus/Back traps, sync edge cases vs `tv/SYNC.md`, RTL text.

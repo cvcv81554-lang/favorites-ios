@@ -19,6 +19,7 @@ struct SiteCaptureResult: @unchecked Sendable {
     let webView: WKWebView
     private(set) var progress = "أفتح الصفحة…"
     private var found: [SiteCaptured] = []
+    private var story: [StoryFrame] = []
     private var seq = 0
     private var netFail: SiteCaptureFail?
     private var httpCode = 0
@@ -110,7 +111,7 @@ struct SiteCaptureResult: @unchecked Sendable {
                let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
                 pageFail = SiteCapture.classifyPage(title: o["title"] as? String ?? "", text: o["text"] as? String ?? "")
                 // Cloudflare يحل نفسه أحيانًا خلال ثواني؛ صفحة الحجب لا
-                if pageFail == .blocked && found.isEmpty && elapsed > 4 { break }
+                if pageFail == .blocked || pageFail == .ageWall, found.isEmpty, elapsed > 4 { break }
                 if pageFail == .challenge && found.isEmpty && elapsed > 12 { break }
             }
             if let at = loadedAt, pageFail == nil,
@@ -144,7 +145,7 @@ struct SiteCaptureResult: @unchecked Sendable {
             guard let u = URL(string: c.url) else { return nil }
             let ref = c.referer.isEmpty ? currentURL : c.referer
             let origin = URL(string: ref).map { "\($0.scheme ?? "https")://\($0.host ?? "")" } ?? ""
-            return SiteMedia(url: u, headers: ["User-Agent": Self.mobileUA, "Referer": ref, "Origin": origin], quality: c.quality, hls: c.kind == .hls, web: true)
+            return SiteMedia(url: u, headers: ["User-Agent": Self.mobileUA, "Referer": ref, "Origin": origin], quality: c.quality, hls: c.kind == .hls, web: true, story: story)
         }
         let hosts = Set(media.compactMap { $0.url.host } + [pageHost])
         let cookies = all.filter { ck in
@@ -160,6 +161,7 @@ struct SiteCaptureResult: @unchecked Sendable {
         guard let html = await js("(function(){try{var h=document.documentElement.outerHTML;return h.length>2500000?h.slice(0,2500000):h;}catch(e){return ''}})()") as? String,
               html.count > 200 else { return }
         let at = currentURL
+        if story.isEmpty { story = await SitesNet.story(html, page: at) }
         let def = SiteCatalog.byHost(URL(string: at)?.host ?? "") ?? SiteCatalog.byHost(URL(string: page)?.host ?? "")
         guard let r = try? await SitesNet.candidates(def, watch: SiteExtract.watchURL(at), html: html) else { return }
         let cands = r.cands
