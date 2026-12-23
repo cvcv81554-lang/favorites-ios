@@ -177,6 +177,8 @@ internal fun SiteVideoPlayer(
             t = player.currentPosition / 1000.0
             dur = if (player.duration > 0) player.duration / 1000.0 else 0.0
             if (player.isPlaying) watched.intValue++
+            // sound without a picture: a kind of video this TV can't show. Another link or copy is looked for
+            if (watched.intValue in 7..12 && player.videoSize.height == 0) fail("no picture")
             if (++ticks % 15 == 0) onPosition(t, dur)
             delay(1_000)
         }
