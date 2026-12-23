@@ -94,7 +94,7 @@ struct SitesResultsView: View {
     var body: some View {
         let active = prefs.enabled
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Space.xl) {
                 header(active)
                 if search.hits != nil {
                     let l = cards
@@ -107,7 +107,7 @@ struct SitesResultsView: View {
                 }
             }.padding(Space.page)
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle("من المواقع").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button { settings = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("إعدادات المواقع") }
         .sheet(isPresented: $settings) { NavigationStack { SitesSettingsView() } }
@@ -127,7 +127,7 @@ struct SitesResultsView: View {
     func header(_ active: [SiteDef]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(query.performerOnly ? "\(query.performers.first ?? "") من المواقع" : query.title)
-                .font(Theme.display(18)).lineLimit(2)
+                .font(Theme.display(24)).lineLimit(2)
             if !query.performerOnly && !query.performers.isEmpty {
                 Text(query.performers.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
             }
@@ -144,15 +144,14 @@ struct SitesResultsView: View {
         let on = prefs.isOn(s.id)
         let r = search.perSite[s.id]
         let text = !on ? s.name : r.map { "\(s.name)، \($0.label)" } ?? (search.hits == nil ? "\(s.name) …" : s.name)
-        let tint: Color = !on ? Theme.muted : (r?.failed == true ? Theme.rose : (r?.state == .ok ? Theme.gold : Theme.muted))
+        let tint: Color = !on ? Theme.muted : (r?.failed == true ? Theme.rose : (r?.state == .ok ? Theme.text : Theme.muted))
         return Button { prefs.set(s.id, on: !on) } label: {
             HStack(spacing: 4) {
                 if s.official { Image(systemName: "checkmark.seal.fill").font(.system(size: 10)) }
                 Text(text).font(Theme.font(12, .semibold))
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(on ? Theme.surface : Color.clear, in: Capsule())
-            .overlay(Capsule().stroke(tint.opacity(on ? 0.6 : 0.3), lineWidth: 1))
+            .padding(.horizontal, 14).frame(minHeight: 38)
+            .background(on ? Theme.glass : Color.clear, in: Capsule())
             .foregroundStyle(tint)
         }.buttonStyle(.plain)
     }
@@ -167,7 +166,7 @@ struct SitesResultsView: View {
                 if search.busy { ProgressView().controlSize(.small) }
                 Text("\(hits.count) نتيجة، " + (query.performerOnly ? "المؤكدة الكاملة أول" : "الأقرب للعمل أول")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 Spacer()
-                if failed > 0 { Button { round += 1 } label: { Label("جرّب مرة ثانية", systemImage: "arrow.clockwise") }.font(Theme.font(12.5, .semibold)).tint(Theme.gold) }
+                if failed > 0 { Button { round += 1 } label: { Label("جرّب مرة ثانية", systemImage: "arrow.clockwise") }.font(Theme.font(TextSize.note, .semibold)) }
             }
             if unreachable >= 3 {
                 Label("\(unreachable) مواقع ما فتحت — غالبًا محجوبة عن الشبكة. شغّل الـVPN وجرّب مرة ثانية.", systemImage: "exclamationmark.shield")
@@ -180,7 +179,7 @@ struct SitesResultsView: View {
         let manyFailed = search.perSite.values.filter(\.failed).count >= 3
         return VStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 34)).foregroundStyle(Theme.muted)
-            Text("ما لقيت شي").font(Theme.font(16, .bold))
+            Text("ما لقيت شي").font(Theme.display(19))
             Text(manyFailed ? "أغلب المواقع ما فتحت. تأكد من الـVPN، أو افتح بحث أي موقع وتصفّحه بنفسك."
                  : "ما لقيت هالعمل في المواقع المفعّلة. يمكن الاسم مكتوب بطريقة ثانية — جرّب تصفّح موقع بنفسك.")
                 .font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
@@ -189,7 +188,7 @@ struct SitesResultsView: View {
 
     func browse(_ active: [SiteDef]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("تصفّح بنفسك").font(Theme.font(TextSize.body, .semibold))
+            SectionHeader(title: "تصفّح بنفسك")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(active) { s in

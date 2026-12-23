@@ -621,8 +621,8 @@ struct ReelsView: View {
                 }.fixedSize(horizontal: false, vertical: true).padding(.top, 2)
             }
             if let p = pill {
-                Text(p).font(Theme.font(13, .semibold)).foregroundStyle(.black)
-                    .padding(.horizontal, 14).padding(.vertical, 7).background(.white, in: Capsule()).shadow(radius: 8)
+                Text(p).font(Theme.font(13, .semibold)).foregroundStyle(Theme.onPrimary)
+                    .padding(.horizontal, 14).padding(.vertical, 7).background(Theme.primary, in: Capsule())
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             if let f = focus { Button { focus = nil; Task { await rebuild() } } label: { Label(f.2, systemImage: "xmark.circle.fill").font(Theme.font(13)).padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule()) }.environment(\.colorScheme, .dark) }
@@ -812,10 +812,10 @@ struct ReelPage: View {
             Spacer()
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack { ForEach(g.who.prefix(3)) { p in Button("@\(p.name)") { onFocus("pf", p.id, p.name) }.font(Theme.font(16, .bold)) } }
+                    HStack { ForEach(g.who.prefix(3)) { p in Button("@\(p.name)") { onFocus("pf", p.id, p.name) }.font(Theme.display(19)) } }
                     Text(g.t).font(Theme.font(13.5)).lineLimit(2)
                     if !g.tg.isEmpty { HStack { ForEach(g.tg.prefix(4), id: \.self) { t in Button("#\(t)") { onFocus("tg", t, "#\(t)") }.font(Theme.font(12.5, .semibold)) } } }
-                    Text(reel.why).font(Theme.font(12)).foregroundStyle(reel.explore ? Theme.rose : Theme.gold)
+                    Text(reel.why).font(Theme.font(12)).foregroundStyle(.white.opacity(0.8))
                     Button { if !g.s.isEmpty { onFocus("st", g.s, g.s) } } label: { Label([g.s, g.y, reel.src].filter { !$0.isEmpty }.joined(separator: "، "), systemImage: "building.2").font(Theme.font(12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
                 }.foregroundStyle(.white)
                 Spacer()
@@ -823,7 +823,7 @@ struct ReelPage: View {
                     if let p = g.who.first { avatar(p) }
                     side(liked ? "heart.fill" : "heart", liked ? Theme.rose : .white, "إعجاب") { toggleLike() }
                     side(saved ? "bookmark.fill" : "bookmark", saved ? Theme.gold : .white, "حفظ") { model.reelSig = toggleSave(model.reelSig, g); model.saveReelSig() }
-                    if reel.len > 0 || reel.full { side("play.rectangle.fill", Theme.gold, "كاملًا") { model.reelSig = recordAction(model.reelSig, g, "full"); model.saveReelSig(); player?.pause(); onFull() } }
+                    if reel.len > 0 || reel.full { side("play.rectangle.fill", .white, "كاملًا") { model.reelSig = recordAction(model.reelSig, g, "full"); model.saveReelSig(); player?.pause(); onFull() } }
                     else if g.key.hasPrefix("soc:"), let u = URL(string: g.u) { side("arrow.up.forward.app", .white, "المنشور") { player?.pause(); openURL(u) } }
                     else if !g.key.hasPrefix("stash:") && !g.key.hasPrefix("emb:") && !g.key.hasPrefix("cand:") { NavigationLink(value: Route.work(g.key)) { sideLabel("note.text", .white, "العمل") } }
                     extraSide
@@ -836,7 +836,7 @@ struct ReelPage: View {
 
     func avatar(_ p: Performer) -> some View {
         ZStack(alignment: .bottom) {
-            Button { openProfile() } label: { Avatar(p: p, size: 48).overlay(Circle().stroke(.white, lineWidth: 1.5)) }
+            Button { openProfile() } label: { Avatar(p: p, size: 48) }
             if st.candById[p.id] != nil || !(model.performer(p.id)?.fav ?? true) {
                 Button { follow(p) } label: { Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 20, height: 20).background(Theme.rose, in: Circle()) }.offset(y: 10)
             }
@@ -1018,14 +1018,13 @@ extension ReelPage {
                         ZStack(alignment: .bottomTrailing) {
                             Button { player?.pause(); if let who { onAccount(who.id, inLib ? who.name : (c.name.isEmpty ? "@\(c.handle)" : c.name)) } } label: {
                                 Group { if let who, !who.cover.isEmpty { Avatar(p: who, size: 42) } else { PlatformBadge(p: c.platform, size: 42) } }
-                                    .overlay(Circle().stroke(.white, lineWidth: 1.5))
                             }.buttonStyle(.plain)
                             PlatformBadge(p: c.platform, size: 17).offset(x: 3, y: 3)
                         }
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 6) {
-                                Text(inLib ? (who?.name ?? c.handle) : (c.name.isEmpty ? "@\(c.handle)" : c.name)).font(Theme.font(15.5, .bold)).lineLimit(1)
-                                if inLib { Image(systemName: st.faceTagged[g.key] != nil ? "faceid" : "checkmark.seal.fill").font(.system(size: 12)).foregroundStyle(Theme.gold) }
+                                Text(inLib ? (who?.name ?? c.handle) : (c.name.isEmpty ? "@\(c.handle)" : c.name)).font(Theme.display(17)).lineLimit(1)
+                                if inLib { Image(systemName: st.faceTagged[g.key] != nil ? "faceid" : "checkmark.seal.fill").font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)) }
                                 if c.following == true { Text("تتابعه").font(Theme.font(10.5, .semibold)).padding(.horizontal, 6).padding(.vertical, 1.5).background(.white.opacity(0.18), in: Capsule()) }
                             }
                             Text(["@\(c.handle)", agoText(c.ts)].filter { $0 != "@" && !$0.isEmpty }.joined(separator: "، "))

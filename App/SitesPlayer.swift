@@ -94,7 +94,7 @@ struct SitePlayerView: View {
                 ProgressView().tint(.white)
                 Text("أجهّز الفيديو من \(siteName)…").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white)
                 if !main.title.isEmpty { Text(main.title).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center) }
-                Text(progress + (tries.count > 1 ? "، نسخة \(idx + 1) من \(tries.count)" : "")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold)
+                Text(progress + (tries.count > 1 ? "، نسخة \(idx + 1) من \(tries.count)" : "")).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.75))
                 Button { capturer?.destroy(); mode = .web } label: {
                     Label("افتح صفحة الموقع", systemImage: "globe").font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44)
                 }.tint(.white.opacity(0.8))
@@ -106,8 +106,8 @@ struct SitePlayerView: View {
         let tried = Set(tries.map(\.page))
         let more = SitePlayQueue.alternatives(main.page, max: 8).first { !tried.contains($0.page) }
         return VStack(spacing: Space.m) {
-            Image(systemName: fail == .blocked || fail == .ageWall ? "wifi.exclamationmark" : "play.slash").font(.system(size: 34)).foregroundStyle(Theme.gold)
-            Text(SiteCapture.message(fail)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
+            Image(systemName: fail == .blocked || fail == .ageWall ? "wifi.exclamationmark" : "play.slash").font(.system(size: 36, weight: .light)).foregroundStyle(.white.opacity(0.8))
+            Text(SiteCapture.message(fail)).font(Theme.display(19)).foregroundStyle(.white).multilineTextAlignment(.center)
             Text(siteName + (tries.count > 1 ? "، جرّبت \(tries.count) نسخ" : "")).font(Theme.font(TextSize.small)).foregroundStyle(.white.opacity(0.65))
             Button {
                 if let more { tries.append(SitePlayItem(page: more.page, title: more.title, thumb: more.thumb)); idx = tries.count - 1 } else { idx = 0 }
@@ -128,7 +128,7 @@ struct SitePlayerView: View {
     var topBar: some View {
         HStack(spacing: Space.s) {
             GlassButton(icon: "xmark", label: "إغلاق") { capturer?.destroy(); dismiss() }
-            Text(siteName).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold).lineLimit(1)
+            Text(siteName).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
             Spacer()
             if mode == .web {
                 GlassButton(icon: "moon.fill", label: "تعتيم") { Blackout.shared.show() }

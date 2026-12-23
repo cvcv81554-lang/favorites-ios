@@ -176,7 +176,7 @@ struct SiteSourcesSheet: View {
                             Spacer(minLength: 0)
                             VStack(alignment: .trailing, spacing: 3) {
                                 let q = SiteChoice.quality(h)
-                                if q > 0 { Text(WatchBrowse.qualityLabel(q)).foregroundStyle(q >= 720 ? Theme.gold : Theme.muted) }
+                                if q > 0 { Text(WatchBrowse.qualityLabel(q)).foregroundStyle(q >= 720 ? Theme.text : Theme.muted) }
                                 if h.durSec > 0 { Text(fmtTime(Double(h.durSec))).foregroundStyle(Theme.muted) }
                             }.font(Theme.font(TextSize.small, .semibold))
                         }.contentShape(Rectangle())
@@ -231,11 +231,11 @@ struct SiteSearchView: View {
                         if busy { ProgressView().controlSize(.small) }
                         Text(entries.isEmpty ? (busy ? "أدوّر في المواقع…" : "ما لقيت شي. جرّب موقع ثاني أو اكتبه بشكل أقصر.") : "\(entries.count) نتيجة").foregroundStyle(Theme.muted)
                         Spacer()
-                        if !busy, state.values.contains(where: \.failed) { Button("أعد المحاولة") { round += 1 }.tint(Theme.gold).frame(minHeight: 44) }
+                        if !busy, state.values.contains(where: \.failed) { Button("أعد المحاولة") { round += 1 }.frame(minHeight: 44) }
                     }.font(Theme.font(TextSize.note)).padding(.horizontal, Space.page)
                     BrowseGrid(entries: entries, names: names, smart: smart)
                     if more && !busy && !entries.isEmpty {
-                        Button { Task { await next() } } label: { Text("المزيد").font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity, minHeight: 44) }.tint(Theme.gold)
+                        Button { Task { await next() } } label: { Text("المزيد").font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity, minHeight: 44) }
                     }
                 }
             }.padding(.bottom, Space.xl)

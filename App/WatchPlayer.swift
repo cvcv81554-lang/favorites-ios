@@ -448,11 +448,11 @@ struct PlayerView: View {
                 if right {
                     if gestureStart == nil { gestureStart = Double(c.volume) }
                     let nv = Int32((gestureStart ?? 100) + d * 200)
-                    c.volume = nv; flash = "🔊 \(Int(max(0, min(200, nv)) / 2))%"
+                    c.volume = nv; flash = "الصوت \(Int(max(0, min(200, nv)) / 2))%"
                 } else {
                     if gestureStart == nil { gestureStart = Double(UIScreen.main.brightness) }
                     let b = max(0, min(1, (gestureStart ?? 0.5) + d))
-                    UIScreen.main.brightness = CGFloat(b); flash = "☀︎ \(Int(b * 100))%"
+                    UIScreen.main.brightness = CGFloat(b); flash = "السطوع \(Int(b * 100))%"
                 }
             }.onEnded { _ in gestureStart = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { flash = "" } })
     }
@@ -474,22 +474,22 @@ struct PlayerView: View {
                     TVPlayButton(title: "كمّل على التلفزيون", style: .glass, send: { await TVSync.shared.playItemOnTV(w, at: c.time) },
                                  onSent: { save(); c.pause(); dismiss() }, onFail: { show($0) })
                 }
-                AirPlayButton().frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())
+                AirPlayButton().frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle())
                 circleBtn("moon.fill") {
                     let was = c.playing
                     Blackout.shared.show(pause: { c.pause() }, resume: { if was { c.play() }; autoHide() })
                 }.accessibilityLabel("تعتيم")
                 circleBtn("lock") { withAnimation { locked = true; controls = false } }
                 Menu {
-                    PageSection("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }
-                    PageSection("مؤقت النوم") {
+                    Section("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }
+                    Section("مؤقت النوم") {
                         ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { stopAtEnd = false; sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
                         Button("نهاية هذا العمل") { sleepAt = nil; stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
                         if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
                     }
-                    if !c.audio.isEmpty { PageSection("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } }
-                    if !c.subs.isEmpty { PageSection("الترجمة") { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } }
-                } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
+                    if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } }
+                    if !c.subs.isEmpty { Section("الترجمة") { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } }
+                } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }
             }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
             Spacer()
             HStack(spacing: 46) {
@@ -521,7 +521,7 @@ struct PlayerView: View {
     }
 
     func circleBtn(_ icon: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle()) }
+        Button(action: action) { Image(systemName: icon).font(.system(size: 15, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }
     }
 
     var lockOverlay: some View {
@@ -535,8 +535,8 @@ struct PlayerView: View {
 
     var rdCard: some View {
         VStack(spacing: 12) {
-            Image(systemName: "icloud.and.arrow.down").font(.system(size: 34)).foregroundStyle(Theme.gold)
-            Text("الديبريد ينزّل العمل الحين").font(Theme.font(16, .bold))
+            Image(systemName: "icloud.and.arrow.down").font(.system(size: 34, weight: .light)).foregroundStyle(.white.opacity(0.8))
+            Text("الديبريد ينزّل العمل الحين").font(Theme.display(19))
             ProgressView(value: rdProgress / 100).tint(Theme.gold).environment(\.layoutDirection, .leftToRight).frame(width: 220)
             Text("\(safeInt(rdProgress))%" + (rdSpeed > 0 ? "، \(ByteCountFormatter.string(fromByteCount: rdSpeed, countStyle: .file))/ث" : "")).font(Theme.font(13, .semibold)).foregroundStyle(.white.opacity(0.85))
             Text("ما لقيت رابط جاهز، فأرسلته للريل ديبريد. أول ما يخلص يشتغل هنا لحاله — ولو طلعت أنبهك لمن يجهز.").font(Theme.font(12)).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
@@ -552,12 +552,12 @@ struct PlayerView: View {
 
     var failCard: some View {
         VStack(spacing: 12) {
-            Image(systemName: caching ? "hourglass" : "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(Theme.gold)
-            Text(caching ? "العمل يتجهز على الديبريد" : blocked > 0 ? "الريل ديبريد حاجب الملف" : "تعذّر تشغيل الروابط").font(Theme.font(16, .bold))
+            Image(systemName: caching ? "hourglass" : "exclamationmark.triangle").font(.system(size: 34, weight: .light)).foregroundStyle(.white.opacity(0.8))
+            Text(caching ? "العمل يتجهز على الديبريد" : blocked > 0 ? "الريل ديبريد حاجب الملف" : "تعذّر تشغيل الروابط").font(Theme.display(19)).multilineTextAlignment(.center)
             Text(caching ? "جرّبت \(tried + 1) رابط وكلها مو جاهزة. الإضافة أرسلتها للريل ديبريد عشان ينزّلها — عادة ياخذ دقيقة لين كم دقيقة." : "جرّبت \(tried + 1) رابط وما اشتغل منها شي — جرّب بعد شوي أو اختر رابط ثاني.")
                 .font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
             if !reasons.isEmpty { Text(reasons.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }.joined(separator: "، ")).font(Theme.font(11.5, .semibold)).foregroundStyle(Theme.copper).multilineTextAlignment(.center) }
-            if retryIn > 0 { Text("بعيد المحاولة تلقائيًا بعد \(retryIn) ث (محاولة \(retries + 1) من 5)").font(Theme.font(12, .semibold)).foregroundStyle(Theme.gold) }
+            if retryIn > 0 { Text("بعيد المحاولة تلقائيًا بعد \(retryIn) ث (محاولة \(retries + 1) من 5)").font(Theme.font(13, .semibold)).foregroundStyle(.white) }
             HStack(spacing: 10) {
                 Button { retryLater() } label: { Label("جرّب الحين", systemImage: "arrow.clockwise") }.buttonStyle(.primary)
                 Button("رجوع") { dismiss() }.buttonStyle(.quiet)
@@ -571,7 +571,7 @@ struct PlayerView: View {
     var rateCard: some View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 38)).foregroundStyle(Theme.ok)
-            Text("خلصته! انسجّل «شاهدته» في مكتبتك").font(Theme.font(15, .bold)).multilineTextAlignment(.center)
+            Text("خلصته، وانسجّل شاهدته").font(Theme.display(19)).multilineTextAlignment(.center)
             Text(item.title).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center)
             RateStars(value: stars, set: { v in
                 stars = v; countdown = 0
@@ -584,11 +584,10 @@ struct PlayerView: View {
                 if let w { WatchLink.tags(w, model, Array(tags)) }
             }
             if let next {
-                Divider().overlay(.white.opacity(0.2))
                 HStack(spacing: 10) {
-                    PhotoView(ref: next.poster, trusted: true).frame(width: 72, height: 44).clipShape(RoundedRectangle(cornerRadius: 8))
+                    PhotoView(ref: next.poster, trusted: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(countdown > 0 ? "التالي بعد \(countdown)" : "التالي").font(Theme.font(11)).foregroundStyle(Theme.gold)
+                        Text(countdown > 0 ? "التالي بعد \(countdown)" : "التالي").font(Theme.font(12)).foregroundStyle(.white.opacity(0.75))
                         Text(next.title).font(Theme.font(12.5, .semibold)).lineLimit(2)
                     }
                     Spacer(minLength: 0)
