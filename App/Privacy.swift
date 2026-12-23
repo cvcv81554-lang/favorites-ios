@@ -2,7 +2,6 @@ import SwiftUI
 import LocalAuthentication
 import CryptoKit
 import BackgroundTasks
-import UserNotifications
 import WidgetKit
 import FavCore
 
@@ -143,35 +142,58 @@ struct Shake: ViewModifier {
     func body(content: Content) -> some View { content.offset(x: on ? 8 : 0).animation(on ? .default.repeatCount(3, autoreverses: true).speed(4) : .default, value: on) }
 }
 
-/// المهام الخلفية (iOS يقرر التوقيت — بلا ضمان): فحص أعمال جديدة لمفضلاتك وإشعار عام بلا أسماء.
+/// المهام الخلفية (iOS يقرر التوقيت، بلا ضمان). iOS يقبل طلب تحديث سريع واحد معلّق للتطبيق كله،
+/// فالأعمال والتنبيهات والتلفزيون ومقاطع الحسابات تمشي كلها من هنا بالترتيب لين يخلص الوقت.
 enum Background {
     static let refreshId = "com.favlib.favoritesnative.refresh"
     static func register() {
         SocialAuto.register()
         BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshId, using: nil) { task in
             schedule()
-            let work = Task {
-                let n = await checkNewWorks()
+            let work = Task { @MainActor in
+                _ = await checkNewWorks()
+                await refreshStudios()
+                if !Task.isCancelled, let store = AppModel.shared?.store ?? (try? openStore()) { await AlertCenter.shared.check(store, live: AppModel.shared) }
+                if !Task.isCancelled { await TVSync.shared.backgroundRound() }   // أخبار التلفزيون إن كان شغّال على نفس الشبكة
+                await TVActivityCenter.shared.endStale()
+                if !Task.isCancelled { await SocialAuto.quick() }
                 if !Task.isCancelled { await DataReviewJob.backgroundPass() }   // مراجعة البيانات (6 في المرة)
-                if n > 0 { await notify("أعمال جديدة لمفضلاتك", "\(n) عمل جديد — افتح المفضلة") }
-                task.setTaskCompleted(success: true)
+                task.setTaskCompleted(success: !Task.isCancelled)
             }
             task.expirationHandler = { work.cancel() }
         }
     }
     static func schedule() {
-        let r = BGAppRefreshTaskRequest(identifier: refreshId); r.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 3600)
+        let r = BGAppRefreshTaskRequest(identifier: refreshId); r.earliestBeginDate = Date(timeIntervalSinceNow: 3 * 3600)
         try? BGTaskScheduler.shared.submit(r)
         SocialAuto.schedule()
+        if ClipFiles.ready(PhotoSearch.modelDir) { PhotoSearch.schedule() }
     }
     static func notify(_ title: String, _ body: String) async {
-        let c = UNMutableNotificationContent(); c.title = title; c.body = body
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+        guard let store = AppModel.shared?.store ?? (try? openStore()) else { return }
+        await AlertCenter.shared.simple(title, body, kind: title == "المشاهدة" ? .watch : nil, store)
+    }
+    static func openStore() throws -> Store {
+        try Store(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Favorites", isDirectory: true))
+    }
+    /// أحدث أعمال الاستوديوهات اللي تتابعها (2 بالتناوب كل مرة)، لنفس مخزن «استوديوهاتي».
+    @MainActor static func refreshStudios(_ count: Int = 2) async {
+        guard let store = AppModel.shared?.store ?? (try? openStore()) else { return }
+        let l = (store.kv("my_studios")?.array ?? []).compactMap(\.string)
+        guard !l.isEmpty, !Task.isCancelled, !Net.shared.keys(.stash).isEmpty else { return }
+        let start = (store.kv("studio_cursor")?.int ?? 0) % l.count
+        for i in 0..<min(count, l.count) where !Task.isCancelled {
+            let name = l[(start + i) % l.count]
+            guard let r = try? await StashDB.studioLatest(name, limit: 20) else { continue }
+            var feed = store.kv("studio_feed")?.object ?? [:]
+            feed[name] = .array(r.works.map { .object($0) })
+            try? store.setKV("studio_feed", .object(feed))
+        }
+        try? store.setKV("studio_cursor", .int(Int64(start + count)))
     }
     /// أول صفحة من أعمال كل مفضلة مرتبطة (حتى 12) — تُدمج بلا تكرار ولا حذف.
     static func checkNewWorks() async -> Int {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Favorites", isDirectory: true)
-        guard let store = try? Store(directory: base) else { return 0 }
+        guard let store = try? openStore() else { return 0 }
         Net.shared.keys = { Keychain.get($0.rawValue) }
         var added = 0
         var results: [(Performer, [JSONObject])] = []
@@ -209,19 +231,9 @@ enum Background {
             return m.added > 0 ? cur.with(["works": .array(m.list.map { .object($0) })]) : nil
         }
         guard !out.isEmpty else { return }
-        if let live { live.save(out) } else { _ = try? store.save(out) }
-    }
-    /// تذكير بإصدارات المفضلات (مساء اليوم السابق) — إشعارات محلية بلا إنترنت، بنص عام.
-    static func scheduleReleaseReminders(_ works: [FavCore.WorkGroup]) async {
-        let c = UNUserNotificationCenter.current()
-        c.removePendingNotificationRequests(withIdentifiers: (0..<40).map { "rel\($0)" })
-        let soon = works.filter { $0.isUpcoming() && !$0.d.isEmpty && $0.who.contains(where: \.fav) }.sorted { $0.d < $1.d }.prefix(40)
-        for (i, g) in soon.enumerated() {
-            guard let y = Int(g.d.prefix(4)), let m = Int(g.d.dropFirst(5).prefix(2)), let d = Int(g.d.dropFirst(8).prefix(2)) else { continue }
-            var dc = DateComponents(year: y, month: m, day: d, hour: 20); dc.day = d - 1
-            let content = UNMutableNotificationContent(); content.title = "إصدار غدًا"; content.body = "عمل جديد لإحدى مفضلاتك يصدر غدًا"
-            try? await c.add(UNNotificationRequest(identifier: "rel\(i)", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: dc, repeats: false)))
-        }
+        if let live { live.save(out, by: .source); return }
+        let old = Dictionary(store.loadAll().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        if let ok = try? store.save(out) { try? store.logChanges(ok.flatMap { History.diff(old[$0.id], $0, by: .source) }) }
     }
 }
 
@@ -231,7 +243,8 @@ enum WidgetBridge {
     @MainActor static func publish(_ m: AppModel) {
         guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return }
         let priv = m.privacy.widgetPrivate || m.privacy.hasPin
-        let ps = m.performers, ws = m.works, store = m.store
+        let ig = m.ignored
+        let ps = m.performers.filter { !ig.hides($0) }, ws = m.works.filter { !ig.hides($0) }, store = m.store
         // المرور على كل الأعمال وفك الصورة خارج خيط الواجهة؛ المهلة تكمله لو انتقل التطبيق للخلفية
         let bg = UIApplication.shared.beginBackgroundTask(withName: "widget")
         Task.detached(priority: .utility) {

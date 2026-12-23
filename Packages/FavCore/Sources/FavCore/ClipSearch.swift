@@ -154,7 +154,7 @@ private let clipPhrases: [(String, String)] = [
     ("نظاره شمسيه", "sunglasses"), ("نظارات شمسيه", "sunglasses"), ("احمر شفايف", "red lipstick"), ("روج احمر", "red lipstick"), ("السجاده الحمرا", "red carpet"), ("السجاده الحمراء", "red carpet"), ("حوض السباحه", "swimming pool"), ("بدون مكياج", "no makeup"), ("ذيل حصان", "ponytail"),
 ]
 private let clipWords: [(stem: String, word: Word)] = [
-    ("شقر", .adj("blonde")), ("صهباء", .adj("red-haired")), ("سمراء", .adj("dark-skinned")),
+    ("شقر", .adj("blonde")), ("اشقر", .adj("blonde")), ("صهباء", .adj("red-haired")), ("سمراء", .adj("dark-skinned")),
     ("احمر", .adj("red")), ("حمرا", .adj("red")), ("ازرق", .adj("blue")), ("زرقا", .adj("blue")), ("اسود", .adj("black")), ("سودا", .adj("black")), ("ابيض", .adj("white")), ("بيضا", .adj("white")), ("اخضر", .adj("green")), ("خضرا", .adj("green")),
     ("اصفر", .adj("yellow")), ("صفرا", .adj("yellow")), ("وردي", .adj("pink")), ("بنفسجي", .adj("purple")), ("برتقالي", .adj("orange")), ("ذهبي", .adj("gold")), ("فضي", .adj("silver")), ("رمادي", .adj("grey")), ("بني", .adj("brown")),
     ("طويل", .adj("long")), ("قصير", .adj("short")), ("شفاف", .adj("sheer")), ("جلد", .adj("leather")), ("دانتيل", .adj("lace")), ("ضيق", .adj("tight")),

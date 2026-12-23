@@ -5,9 +5,11 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.favlib.favoritesnative.refresh</string>
-		<string>com.favlib.favoritesnative.social</string>
 		<string>com.favlib.favoritesnative.socialdeep</string>
+		<string>com.favlib.favoritesnative.photos</string>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

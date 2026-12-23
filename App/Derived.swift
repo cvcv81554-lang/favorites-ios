@@ -53,6 +53,10 @@ final class Derived {
         var followed: Set<String> = []
         var tasteIn = TasteInputs(performers: [], works: [], feats: [:])
         var candExtra: [String: CandExtra] = [:]
+        /// «لا تقترح لي هذا»: ينشال من كل الرفوف والاقتراحات والأخبار.
+        var ignored = Ignored()
+        /// المكتبة بدون المخفيات (للاقتراح فقط؛ الذوق والإحصاء على الكل).
+        var suggestable: [Performer] { performers.filter { !ignored.hides($0) } }
     }
     struct Output: Sendable {
         var taste = TasteModel()
@@ -77,7 +81,7 @@ final class Derived {
         var inp = Input(performers: m.performers, works: m.works, feats: m.feats,
                         cooled: cooledDown(d.seen, interacted: d.saved.union(d.hidden)),
                         pool: m.discover.pool, candFeats: m.discover.candFeats,
-                        feedback: m.discover.feedback, hidden: m.discover.hidden.union(d.youngVerify.compactMap { $0.value == "x" ? $0.key : nil }),
+                        feedback: m.discover.feedback, hidden: m.discover.hidden.union(m.ignored.suggestionIds).union(d.youngVerify.compactMap { $0.value == "x" ? $0.key : nil }),
                         ignore: Set((m.store.kv("taste_ignore")?.array ?? []).compactMap { $0.string }),
                         answers: (m.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string },
                         newsLog: (m.store.kv("news_log")?.array ?? []).compactMap { $0.object },
@@ -85,6 +89,7 @@ final class Derived {
                         followed: Set((m.store.kv("my_studios")?.array ?? []).compactMap { $0.string.map(norm) }))
         inp.tasteIn = m.tasteInputs()
         inp.candExtra = d.candExtra
+        inp.ignored = m.ignored
         job?.cancel()
         let delay: UInt64 = ready ? 200_000_000 : 0   // دمج التغييرات المتتالية
         job = Task { @MainActor [weak self] in
@@ -119,7 +124,7 @@ final class Derived {
         }
         let s = samples(i.performers, i.feats)
         let insight = s.count >= 6 ? tasteDNA(s).strong.first : nil
-        let news = Array(newsFeed(lib: i.performers, log: i.newsLog).filter { $0.date <= todayStr() }.prefix(3))
+        let news = Array(newsFeed(lib: i.suggestable, log: i.newsLog).filter { $0.date <= todayStr() }.prefix(3))
         // «لأنك تحب…»: أول من في ترتيبك لها بيانات، وإلا الأعلى تقييمًا
         let byId = Dictionary(i.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let anchor = i.myRank.lazy.compactMap { byId[$0] }.first { i.feats[$0.id] != nil }
@@ -132,11 +137,12 @@ final class Derived {
             if !l.isEmpty { because = (a, l.map { Scored(c: $0.0, score: $0.1.match, confidence: 0.7, why: $0.1.same, diff: $0.1.different, match: $0.1.match) }) }
         }
         let now = Date()
-        let up = i.works.filter { $0.isUpcoming(now: now) }
+        let shown = i.works.filter { !i.ignored.hides($0) }
+        let up = shown.filter { $0.isUpcoming(now: now) }
         let upFav = Array(up.filter { $0.who.contains(where: \.fav) }.sorted { $0.date < $1.date }.prefix(8))
         var o = Output(profile: profile, scored: scored, cooled: all.count - scored.count, insight: insight, samples: s.count, news: news, because: because,
-                       upcomingCount: up.count, upcomingFav: upFav, birthdays: Array(upcomingBirthdays(i.performers.filter { !$0.isMinor }).prefix(20)))
-        o.today = TodayData.compute(i, now: now)
+                       upcomingCount: up.count, upcomingFav: upFav, birthdays: Array(upcomingBirthdays(i.suggestable.filter { !$0.isMinor }).prefix(20)))
+        o.today = TodayData.compute(i, shown: shown, now: now)
         o.taste = taste
         return o
     }
@@ -174,25 +180,26 @@ struct TodayData: Sendable {
     var streak: (current: Int, best: Int) = (0, 0)
     var studioMonth: [StudioMonth] = []
 
-    static func compute(_ i: Derived.Input, now: Date) -> TodayData {
+    /// [shown]: الأعمال بدون «لا تقترح لي هذا».
+    static func compute(_ i: Derived.Input, shown: [FavCore.WorkGroup], now: Date) -> TodayData {
         var t = TodayData()
         let lib = i.performers.filter { !$0.isMinor }
-        t.fresh = Array(freshInLibrary(i.works, followedStudios: i.followed, days: 7, now: now).prefix(12))
+        t.fresh = Array(freshInLibrary(shown, followedStudios: i.followed, days: 7, now: now).prefix(12))
         let today = Int(now.timeIntervalSince1970 / 86400)
         for p in lib {
             let st = careerStatus(p, activeFlag: i.feats[p.id]?["active"]?.str, endYear: i.feats[p.id]?["career_end_year"]?.num.map { Int($0) }, now: now)
             t.status[p.id] = st
-            if case .returned(_, let back) = st, today - back <= 120, p.fav || p.rating >= 3 { t.returned.append((p, back)) }
+            if case .returned(_, let back) = st, today - back <= 120, p.fav || p.rating >= 3, !i.ignored.hides(p) { t.returned.append((p, back)) }
             var n = 0
             for w in p.works where w["w"]?.isOn != true { let d = w["d"]?.text ?? ""; if !d.isEmpty && d <= todayStr(now) { n += 1 } }
             t.unseen[p.id] = n
         }
         t.returned.sort { $0.1 > $1.1 }
-        let missed = missedWorks(i.works, now: now)
+        let missed = missedWorks(shown, now: now)
         t.missedCount = missed.count; t.missed = Array(missed.prefix(12))
-        t.memories = Array(FavCore.memories(lib, days: 7, now: now).prefix(10))
-        t.mixes = FavCore.weeklyMixes(i.works, seed: weekSeed(now), now: now)
-        t.dreams = FavCore.dreamPairs(lib, groups: i.works, limit: 30, now: now)
+        t.memories = Array(FavCore.memories(lib.filter { !i.ignored.hides($0) }, days: 7, now: now).prefix(10))
+        t.mixes = FavCore.weeklyMixes(shown, seed: weekSeed(now), now: now)
+        t.dreams = FavCore.dreamPairs(lib.filter { !i.ignored.hides($0) }, groups: i.works, limit: 30, now: now)
         // تحقّقت أمنية: عمل صدر خلال 60 يومًا يجمع ثنائيًا كان «متمنّى» (مفضلتان لم تجتمعا قبله)
         let recent = i.works.filter { g in g.who.filter { $0.fav || $0.rating >= 4 }.count >= 2 && (g.date >= todayStr(now.addingTimeInterval(-60 * 86400))) && g.date <= todayStr(now) }
         for g in recent {

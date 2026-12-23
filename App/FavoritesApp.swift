@@ -33,6 +33,7 @@ struct FavoritesApp: App {
             if p == .active {
                 // مهمة الخلفية قد تكتب في القاعدة بنسختها — مركز التحكم والإشعارات ما تحتاج إعادة قراءة كل شي
                 if wasInBackground { wasInBackground = false; model.store.clearCache() }
+                Task { await TVActivityCenter.shared.endStale() }
                 Task { await model.autoUpdate() }; TVSync.shared.startAuto()
             }
         }
@@ -120,6 +121,7 @@ final class AppModel {
         NetworkWatch.shared.onChange = { [weak self] in self?.networkChanged() }
         NetworkWatch.shared.start()
         WidgetBridge.publish(self)
+        AlertCenter.shared.load(store)
         await AutoBackup.runBeforeRating2(self)   // نسخة قبل أي تعديل من نظام التقييم الجديد (مرة وحدة)
         await autoUpdate()
         Task { await socialLoop() }
@@ -137,6 +139,7 @@ final class AppModel {
             await AutoBackup.runIfDue(self)
             await DataCompleter.runIfDue(self)
             await DataReviewJob.runIfDue(self)   // مراجعة البيانات: صور ومسيرة من المصدر (كل أسبوع لكل ممثلة)
+            await PhotoSearch.shared.idle(self)
             await WatchScan.runIfDue(self)
             await RealDebrid.runIfDue(self)
             let now = Date().timeIntervalSince1970
@@ -157,15 +160,17 @@ final class AppModel {
         let cache = store.kv("attr_cache")?.object ?? [:]
         var f: [String: Features] = [:]
         let extra = store.kv("enrich")?.object ?? [:]   // ما كمّلناه من المواقع (App/Enrich.swift): يعبّي الناقص فقط
-        for p in performers { if let d = Self.withExtra(cache[p.id]?["d"]?.object, extra[p.id]) { f[p.id] = featuresOf(d) } }
+        for p in performers { if let d = applyOwn(Self.withExtra(cache[p.id]?["d"]?.object, extra[p.id]), p) { f[p.id] = featuresOf(d) } }
         feats = f
+        ignored = Ignored(json: store.kv("ignored"))
         revision += 1
         tasteRevision += 1
     }
 
     // MARK: الحفظ (نقطة واحدة — ترفض القاصر دائمًا)
-    @discardableResult func save(_ ps: [Performer]) -> Bool {
-        do { let ok = try store.save(ps); merge(ok); if ok.count < ps.count { toast = "رُفض سجل: العمر أقل من 18 أو التاريخ غير صالح" }; return ok.count == ps.count }
+    /// [by]: من سوّى التغيير (سجل التغييرات)؛ nil = ما ينكتب في السجل.
+    @discardableResult func save(_ ps: [Performer], by: ChangeSource? = .me) -> Bool {
+        do { let ok = try store.save(ps); if let by { logHistory(ok, by) }; merge(ok); if ok.count < ps.count { toast = "رُفض سجل: العمر أقل من 18 أو التاريخ غير صالح" }; return ok.count == ps.count }
         catch { toast = error.localizedDescription; return false }
     }
 
@@ -195,10 +200,41 @@ final class AppModel {
         }
         // تعديل سريع (مفضلة، تقييم، شاهدته…) يحدّث مجموعاته فقط؛ التجميع الكامل لما يتغير تركيب الأعمال
         if regroup { works = patchWorks(works, old: old, changed: saved.filter { !$0.isMinor }, library: performers) ?? groupWorks(performers) }
+        for n in saved where old[n.id]?.raw["own"] != n.raw["own"] { refreshFeats(n.id) }
         revision += 1
         if tasteChange { tasteRevision += 1 }
     }
-    @discardableResult func save(_ p: Performer) -> Bool { save([p]) }
+    private func refreshFeats(_ id: String) {
+        guard let p = performer(id), let d = applyOwn(Self.withExtra(store.kv("attr_cache")?[id]?["d"]?.object, store.kv("enrich")?[id]), p) else { return }
+        feats[id] = featuresOf(d)
+    }
+    @discardableResult func save(_ p: Performer, by: ChangeSource? = .me) -> Bool { save([p], by: by) }
+
+    private static let historyQueue = DispatchQueue(label: "favorites.history", qos: .utility)
+    /// المقارنة والكتابة خارج خيط الواجهة؛ الوقت وقت الحفظ. قبل merge: نحتاج النسخة القديمة.
+    private func logHistory(_ saved: [Performer], _ by: ChangeSource) {
+        let pairs = saved.map { (performer($0.id), $0) }, at = nowMs(), store = store
+        Self.historyQueue.async { try? store.logChanges(pairs.flatMap { History.diff($0.0, $0.1, by: by, at: at) }) }
+    }
+    /// يخلّص كتابة السجل قبل قراءته في شاشته.
+    func historyReady() async { await withCheckedContinuation { c in Self.historyQueue.async { c.resume() } } }
+
+    // MARK: «لا تقترح لي هذا»
+    /// نفس شكل siteData.ignored (docs/PLAN-NEXT.md)، محفوظ في kv «ignored».
+    private(set) var ignored = Ignored()
+    func setIgnored(_ key: String, _ on: Bool, title: String = "") {
+        var i = ignored; i.set(key, on: on, title: title)
+        adoptIgnored(i)
+    }
+    func adoptIgnored(_ i: Ignored) {
+        guard i != ignored else { return }
+        do { try store.setKV("ignored", i.json) } catch { toast = "ما انحفظ، جرّب مرة ثانية"; return }
+        if discover.loaded {
+            discover.hidden.formUnion(i.suggestionIds); discover.hidden.subtract(ignored.suggestionIds.subtracting(i.suggestionIds))
+            discover.persist(store)
+        }
+        ignored = i; touch()
+    }
     // Local recovery only. Keep the original record and photo references, never sync the bin.
     var bin: [Performer] {
         (store.kv("local_bin_v1")?.array ?? []).compactMap { $0.object.map { Performer($0) } }
@@ -214,6 +250,8 @@ final class AppModel {
             try writeBin([record] + bin.filter { $0.id != id })
             try store.delete(id)
         } catch { toast = "ما تم الحذف، جرّب مرة ثانية"; return }
+        let entry = ChangeEntry(at: nowMs(), pid: id, field: "-", old: .int(Int64(record.works.count)), new: .null, source: .me, title: record.name), store = store
+        Self.historyQueue.async { try? store.logChanges([entry]) }
         performers.removeAll { $0.id == id }; works = groupWorks(performers); feats[id] = nil; revision += 1; tasteRevision += 1
     }
 
@@ -307,6 +345,7 @@ final class AppModel {
             for a in al.components(separatedBy: ", ") where !set.contains(where: { norm($0) == norm(a) }) && norm(a) != norm(cur.name) { set.append(a) }
             ch["aliases"] = .string(set.joined(separator: ", "))
         }
+        noteWorkDiffs(workDiffs(cur, incoming: d.works))
         let merged = mergeWorks(cur.works, d.works)
         ch["works"] = .array(merged.list.map { .object($0) })
         ch["stashIds"] = .array(d.stashIds.map { .string($0) }); ch["pdbIds"] = .array(d.pdbIds.map { .string($0) })
@@ -318,7 +357,7 @@ final class AppModel {
         if cur.thumb.isEmpty, let f = photos.first { ch["thumb"] = .string(f) }
         if let src = notePhotoSources(cur.with(["photos": ch["photos"]!], touch: false), d.imageSrc) { ch["photoSrc"] = src }   // مراجعة البيانات
         ch["worksAt"] = .int(Int64(Date().timeIntervalSince1970 * 1000))
-        save(cur.with(ch))
+        save(cur.with(ch), by: .source)
         if !d.attrs.isEmpty { cacheAttrs(p.id, d.attrs) }
         let errs = d.errors.isEmpty ? "" : " — " + d.errors.prefix(2).joined(separator: "؛ ")
         return "تم من \(d.sources.joined(separator: " + ")): \(merged.added) عمل جديد، \(photos.count - cur.photos.count) صورة جديدة\(errs)"
@@ -331,14 +370,14 @@ final class AppModel {
     }
     func enrichedChanged(_ ids: Set<String>) {
         let cache = store.kv("attr_cache"), extra = store.kv("enrich")
-        for id in ids where performer(id) != nil { if let d = Self.withExtra(cache?[id]?["d"]?.object, extra?[id]) { feats[id] = featuresOf(d) } }
+        for id in ids { if let p = performer(id), let d = applyOwn(Self.withExtra(cache?[id]?["d"]?.object, extra?[id]), p) { feats[id] = featuresOf(d) } }
         touch()
     }
     func cacheAttrs(_ id: String, _ d: JSONObject) {
         var cache = store.kv("attr_cache")?.object ?? [:]
         cache[id] = ["t": .double(Date().timeIntervalSince1970 * 1000), "d": .object(d)]
         try? store.setKV("attr_cache", .object(cache))
-        if performer(id) != nil { feats[id] = featuresOf(Self.withExtra(d, store.kv("enrich")?[id]) ?? d) }
+        refreshFeats(id)
         touch()
     }
 
@@ -360,7 +399,7 @@ final class AppModel {
         guard !fresh.isEmpty else { return 0 }
         // الجلب يطول: ندمج في النسخة الحالية حتى ما نمسح بيانات انحفظت أثناءه
         try? store.setKV("attr_cache", .object((store.kv("attr_cache")?.object ?? [:]).merging(fresh) { _, n in n }))
-        for (id, v) in fresh where performer(id) != nil { if let d = v["d"]?.object { feats[id] = featuresOf(Self.withExtra(d, store.kv("enrich")?[id]) ?? d) } }
+        for id in fresh.keys { refreshFeats(id) }
         touch()
         return fresh.count
     }

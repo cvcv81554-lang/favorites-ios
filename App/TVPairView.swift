@@ -6,7 +6,10 @@ import FavCore
 // «ربط التلفزيون»: تصوير رمز QR من «المفضلة TV»، والتلفزيونات المربوطة ومزامنتها.
 
 struct TVPairView: View {
+    @Environment(AppModel.self) private var model
     @State private var sync = TVSync.shared
+    @State private var live = true
+    @State private var liveTitle = false
     @State private var remoteMessage = ""
     @State private var scanning = false
     @State private var camDenied = false
@@ -16,7 +19,12 @@ struct TVPairView: View {
 
     var body: some View {
         ThemedList {
-            if let now = sync.tvNowPlaying {
+            if sync.remotePair != nil {
+                Section {
+                    NavigationLink(value: Route.section("tvremote")) { Label("الريموت", systemImage: "appletvremote.gen4") }
+                    if let now = sync.tvNowPlaying { Text((now.playing ? "يشتغل الحين: " : "موقّف: ") + now.item.title).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2) }
+                }
+            } else if let now = sync.tvNowPlaying {
                 Section("ريموت التلفزيون") {
                     Text(now.item.title).lineLimit(2)
                     HStack {
@@ -79,12 +87,21 @@ struct TVPairView: View {
                     } label: { Label("زامن الحين", systemImage: "arrow.triangle.2.circlepath") }
                         .font(Theme.font(15, .semibold))
                         .disabled(sync.status.phase == .syncing)
+                    let saved = model.store.tvBackups
+                    if let at = saved.newest?.updated { Text("إعدادات التلفزيون محفوظة هنا من \(Date(timeIntervalSince1970: Double(at) / 1000).formatted(date: .abbreviated, time: .shortened))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
                 } footer: {
                     Text("يتزامن تلقائيًا كل ما فتحت التطبيق، وكل دقيقة وهو مفتوح إذا تغيّر شي. الصور تنرسل على دفعات وتكمل المرة الجاية لو قفلت التطبيق.").font(Theme.font(11.5))
+                }
+                Section {
+                    Toggle("اعرض اللي يشتغل على شاشة القفل", isOn: $live).onChange(of: live) { _, v in TVActivityCenter.set(model.store, "on", v) }
+                    if live { Toggle("مع عنوانه", isOn: $liveTitle).onChange(of: liveTitle) { _, v in TVActivityCenter.set(model.store, "title", v) } }
+                } footer: {
+                    Text("يبدأ لما تفتح التطبيق والتلفزيون شغّال. ما يتحدث والتطبيق مقفل، فلو وقفت من ريموت التلفزيون ما يدري لين تفتحه.").font(Theme.font(11.5))
                 }
             }
         }
         .navigationTitle("ربط التلفزيون")
+        .onAppear { live = TVActivityCenter.on(model.store); liveTitle = TVActivityCenter.showsTitle(model.store) }
         // يطلّع سؤال «الشبكة المحلية» قبل التصوير، عشان أول مزامنة بعد الربط ما تفشل بسببه
         .onAppear { TVWire.primeLocalNetwork() }
         .fullScreenCover(isPresented: $scanning) {

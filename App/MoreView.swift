@@ -1,6 +1,5 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import UserNotifications
 import FavCore
 
 /// «المزيد»: أقسامه هو في مجموعات ظاهرة، والمثبّتة فوق، وأقسام بقية التبويبات في صفحة لكل تبويب. كل قسم يظهر مرة واحدة.
@@ -171,25 +170,6 @@ struct PrivacySettingsView: View {
             Button("حفظ") { let d = newPin.filter { $0.isNumber }; if (4...8).contains(d.count) { pv.setPin(d) }; newPin = "" }
             Button("إلغاء", role: .cancel) { newPin = "" }
         }
-    }
-}
-
-struct NotificationsView: View {
-    @Environment(AppModel.self) private var model
-    @State private var status = ""
-    var body: some View {
-        ThemedList {
-            Button("السماح بالتنبيهات") { Task { await allow() } }
-            if !status.isEmpty { Text(status).foregroundStyle(Theme.muted) }
-            Toggle("تذكير قبل إصدار أعمال مفضلاتك بيوم", isOn: Binding(get: { model.pref("notify_release")?.bool ?? true }, set: { model.setPref("notify_release", .bool($0)) }))
-            Toggle("فحص الأعمال الجديدة في الخلفية", isOn: Binding(get: { model.pref("notify_new")?.bool ?? true }, set: { model.setPref("notify_new", .bool($0)) }))
-            Button("جدولة تذكيرات الإصدارات الآن") { Task { await Background.scheduleReleaseReminders(model.works); status = "✓ جُدولت" } }
-            Text("iOS يقرر توقيت الفحص في الخلفية؛ قد يتأخر أو لا يحدث إن لم تفتح التطبيق كثيرًا.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
-        }.navigationTitle("التنبيهات")
-    }
-    @MainActor func allow() async {
-        let ok = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-        status = ok ? "✓ مسموح" : "مرفوض — فعّلها من إعدادات iOS"
     }
 }
 
@@ -427,7 +407,7 @@ struct LibraryCareView: View {
                             guard !model.store.loadAll().contains(where: { $0.id == p.id }) else {
                                 error = "السجل موجود في المكتبة"; return
                             }
-                            if model.save(p) { update(model.bin.filter { $0.id != p.id }) }
+                            if model.save(p, by: .restore) { update(model.bin.filter { $0.id != p.id }) }
                         }
                     }
                 }

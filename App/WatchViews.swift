@@ -1714,6 +1714,10 @@ struct TVNowPlayingBanner: View {
                 HStack {
                     Label("كمّل على الجوال", systemImage: "tv").font(Theme.font(12, .bold)).foregroundStyle(Theme.gold)
                     Spacer()
+                    if tv.remotePair != nil {
+                        NavigationLink(value: Route.section("tvremote")) { Image(systemName: "appletvremote.gen4").font(.system(size: 18)).foregroundStyle(Theme.gold).frame(width: 44, height: 32) }
+                            .buttonStyle(.plain).accessibilityLabel("الريموت")
+                    }
                     Button { withAnimation { _ = memo.dismissed.insert(np.item.key) } } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.muted)
                     }

@@ -227,7 +227,8 @@ final class FavoritesUITests: XCTestCase {
                 opened += 1; note(next.label)
                 // لقطات لما كان رماديًا، وللمشاهدة (ألوان فقط)
                 let id = String(next.label.dropLast(5))
-                if ["taste", "records", "social", "diag", "tvsync", "watch", "missed", "directors", "studioMonth", "career", "rating", "evening"].contains(id) {
+                if ["taste", "records", "social", "diag", "tvsync", "watch", "missed", "directors", "studioMonth", "career", "rating", "evening",
+                    "notify", "photosearch", "ignored", "changes", "history", "liststats", "duplicates", "tvremote", "smartlists"].contains(id) {
                     sleep(3); shot("20-\(id)")
                     let stats = app.buttons["الإحصائيات والترتيبات"].firstMatch
                     if id == "rating", stats.exists { for _ in 0..<3 where !stats.isHittable { app.swipeUp() }; stats.tap(); sleep(4); shot("20-rating-stats") }

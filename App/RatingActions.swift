@@ -9,7 +9,7 @@ extension AppModel {
     func applyRating(_ p: Performer, _ ch: RatingChange, source: RatingSource, now: Int64 = nowMs()) -> Performer? {
         let cur = performer(p.id) ?? p
         let n = rate(cur, ch, source: source, now: now)
-        guard n != cur, save(n) else { return nil }
+        guard n != cur, save(n, by: source == .tv ? .tv : source == .undo ? .undo : .me) else { return nil }
         resolvePrediction(n)
         return n
     }
@@ -25,14 +25,14 @@ extension AppModel {
     @discardableResult
     func undoLastRating(_ id: String) -> Bool {
         guard let p = performer(id), let n = undoRating(p) else { return false }
-        return save(n)
+        return save(n, by: .undo)
     }
 
     /// استعادة لقطة من السجل.
     @discardableResult
     func restoreRatingEntry(_ id: String, _ e: RatingEntry) -> Bool {
         guard let p = performer(id) else { return false }
-        return save(restoreRating(p, e))
+        return save(restoreRating(p, e), by: .restore)
     }
 
     private func resolvePrediction(_ p: Performer) {

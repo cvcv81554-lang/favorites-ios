@@ -14,6 +14,7 @@ struct WorksView: View {
     @State private var performerId = ""
     @State private var tag = ""
     @State private var length = WorkLength.any
+    @State private var ageThen = AgeThen.any
     @State private var browser: WorkBrowser?
     @State private var built = 0
     @State private var builtKey = ""
@@ -64,7 +65,7 @@ struct WorksView: View {
     var filter: WorkFilter {
         var f = WorkFilter()
         f.shelf = extra == nil ? shelf : .latest
-        f.query = query; f.studio = studio; f.performerId = performerId; f.tag = tag; f.length = length
+        f.query = query; f.studio = studio; f.performerId = performerId; f.tag = tag; f.length = length; f.ageThen = ageThen
         f.sort = WorkSort(rawValue: sortRaw) ?? .smart
         f.grouping = WorkGrouping(rawValue: groupRaw) ?? .none
         return f
@@ -152,6 +153,9 @@ struct WorksView: View {
             Menu {
                 Picker("المدة", selection: $length) { ForEach(WorkLength.allCases, id: \.self) { Text($0.title).tag($0) } }
             } label: { MenuChip(text: length == .any ? "المدة" : length.title, icon: "clock", on: length != .any) }
+            Menu {
+                Picker("عمرها وقت العمل", selection: $ageThen) { ForEach(AgeThen.allCases, id: \.self) { Text($0.title).tag($0) } }
+            } label: { MenuChip(text: ageThen == .any ? "عمرها وقتها" : "وقتها \(ageThen.title)", icon: "person.crop.circle.badge.clock", on: ageThen != .any) }
             Menu {
                 Picker("الترتيب", selection: $sortRaw) { ForEach(WorkSort.allCases, id: \.self) { Text($0.title).tag($0.rawValue) } }
             } label: { MenuChip(text: f.sort.title, icon: "arrow.up.arrow.down", on: f.sort != .smart) }
@@ -275,7 +279,7 @@ struct WorksView: View {
             }
         }.padding(.horizontal, Space.l)
     }
-    func clearFacets() { studio = ""; performerId = ""; tag = ""; length = .any }
+    func clearFacets() { studio = ""; performerId = ""; tag = ""; length = .any; ageThen = .any }
 
     @ViewBuilder func row(_ g: FavCore.WorkGroup) -> some View {
         if selecting {
@@ -354,10 +358,10 @@ struct WorkFacetPicker: View {
 struct ForYouList: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let ws = model.works
+        let ws = model.works, played = model.sitePlayed(), ig = model.ignored
         Computed(key: model.tasteRevision) { () -> (WorkTaste, [WorkPick]) in
-            let t = buildWorkTaste(ws)
-            return (t, recommendWorks(ws, t, limit: 80))
+            let t = buildWorkTaste(ws, played: playedBonus(played))
+            return (t, recommendWorks(ws.filter { !ig.hides($0) }, t, limit: 80))
         } content: { r in list(r.0, r.1) }
     }
     func list(_ t: WorkTaste, _ picks: [WorkPick]) -> some View {
@@ -457,6 +461,7 @@ struct FilteredWorksView: View {
         let ws = model.works, keep = filter
         Computed(key: model.tasteRevision) { ws.filter(keep).sorted { $0.date > $1.date } } content: { list($0) }
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle(title)
+            .statsButton(title) { .works(model.works.filter(filter)) }
     }
     func list(_ l: [FavCore.WorkGroup]) -> some View {
         ThemedList { Section("\(l.count) عمل · شاهدت \(l.filter(\.seen).count)") { ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface).workSwipes(g, model) } } }
@@ -531,6 +536,14 @@ struct WorkSheetView: View {
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle("العمل").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        NavigationLink { HistoryView(workKey: g.key).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
+                        DontSuggestButton(key: Ignored.work(g.key), title: g.t)
+                    } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات")
+                }
+            }
             .onAppear { if !noteLoaded { note = g.n; noteLoaded = true } }   // الرجوع من صفحة ثانية ما يمسح ملاحظة ما انحفظت
             .task(id: "\(key)|\(model.revision)") {
                 let all = model.works, cur = g, rev = model.revision
@@ -695,8 +708,8 @@ struct EveningView: View {
     @State private var minutes = 0
     @State private var seed: UInt64 = UInt64(Date().timeIntervalSince1970)
     var body: some View {
-        let ws = model.works, md = mood, mins = minutes, sd = seed
-        Computed(key: "\(model.tasteRevision)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws, buildWorkTaste(ws), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
+        let ws = model.works, md = mood, mins = minutes, sd = seed, played = model.sitePlayed(), ig = model.ignored
+        Computed(key: "\(model.tasteRevision)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws.filter { !ig.hides($0) }, buildWorkTaste(ws, played: playedBonus(played)), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
             .navigationTitle("سهرة").routes().toolbar { Button("إغلاق") { dismiss() } }
     }
     func list(_ picks: [WorkPick]) -> some View {

@@ -56,6 +56,7 @@ final class DiscoverState {
         candExtra = attrs.compactMapValues { $0.object.map { candExtraOf($0) } }
         feedback = (s.kv("rec_fb")?.object ?? [:]).compactMapValues { $0.number }
         hidden = Set((s.kv("rec_hidden")?.array ?? []).compactMap { $0.string }); saved = Set((s.kv("rec_saved")?.array ?? []).compactMap { $0.string })
+        hidden.formUnion(Ignored(json: s.kv("ignored")).suggestionIds)
         firstSeen = (s.kv("rec_first")?.object ?? [:]).compactMapValues { $0.number }
         lastNew = Set((s.kv("rec_last_new")?.array ?? []).compactMap { $0.string })
         seen = (s.kv("rec_seen")?.object ?? [:]).compactMapValues { $0.object?.compactMapValues { $0.number } }
@@ -309,8 +310,12 @@ extension AppModel {
             TasteWatch(performerIds: $0.item.performerIds, workKey: $0.item.workKey, pos: $0.pos, len: $0.len, done: $0.done, updated: $0.updated)
         }
         let aff = reelSig.aff.filter { !$0.key.hasPrefix("d") }
-        return TasteInputs(performers: performers, works: works, feats: feats, history: hist, clipLiked: Set(reelLiked(reelSig)), clipAff: aff)
+        var i = TasteInputs(performers: performers, works: works, feats: feats, history: hist, clipLiked: Set(reelLiked(reelSig)), clipAff: aff)
+        i.played = sitePlayed()
+        return i
     }
+    /// اللي شغّله من المواقع هنا وعلى التلفزيون (`siteData.played`، docs/PLAN-NEXT.md). التخزين عند قسم المواقع: kv «site_data».
+    func sitePlayed() -> [TastePlayed] { TastePlayed.list(store.kv("site_data")?["played"]) }
 }
 
 struct DiscoverView: View {

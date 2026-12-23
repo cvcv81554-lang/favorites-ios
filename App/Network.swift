@@ -2,6 +2,7 @@ import Foundation
 import Network
 import CFNetwork
 import UIKit
+import UserNotifications
 import FavCore
 
 /// مراقبة الشبكة: حين يتغير الاتصال (واي فاي ↔ جوال، أو تشغيل/إيقاف VPN من تطبيق تختاره أنت)
@@ -44,6 +45,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask { AppDelegate.mask }
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         DiagLog.shared.start()   // سجل الأداء والأعطال (على الجهاز فقط)
+        UNUserNotificationCenter.current().delegate = AlertCenter.shared   // قبل ما ينتهي الإطلاق: الضغط على تنبيه يفتح التطبيق من الصفر
+        TVActivityCenter.shared.start()
+        PhotoSearch.register()
         return true
     }
     /// اختصارات أيقونة التطبيق: عند التشغيل من اختصار، وعند الضغط والتطبيق شغّال (QuickSceneDelegate).

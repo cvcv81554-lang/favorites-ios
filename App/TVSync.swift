@@ -207,7 +207,9 @@ private struct TVHelloIn: Decodable {
     var photos = 0, pendingEdits = 0
     /// v2: موجود (حتى لو "") = التلفزيون يدعم المزامنة الحيّة والمقاطع والتشغيل عن بعد.
     var clipsRev: String?
-    private enum K: String, CodingKey { case tvId, name, tvVersion, libraryRev, photos, pendingEdits, clipsRev }
+    /// v3: اللي يدعمه التلفزيون (remote، alerts، tvBackup، smart…). فاضي = تلفزيون أقدم.
+    var feat: Set<String> = []
+    private enum K: String, CodingKey { case tvId, name, tvVersion, libraryRev, photos, pendingEdits, clipsRev, feat }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         tvId = (try? c.decodeIfPresent(String.self, forKey: .tvId)) ?? ""
@@ -217,6 +219,7 @@ private struct TVHelloIn: Decodable {
         photos = (try? c.decodeIfPresent(Int.self, forKey: .photos)) ?? 0
         pendingEdits = (try? c.decodeIfPresent(Int.self, forKey: .pendingEdits)) ?? 0
         clipsRev = try? c.decodeIfPresent(String.self, forKey: .clipsRev)
+        feat = Set((try? c.decodeIfPresent([String].self, forKey: .feat)) ?? [])
     }
 }
 
@@ -285,6 +288,7 @@ private struct TVLibraryCore: Encodable {
     let lists: [TVListOut]
     let suggestions: [TVSuggestion]
     var taste: TVTaste? = nil
+    var smart: [TVSmartList] = []
 }
 
 private struct TVLibraryOut: Encodable {
@@ -296,6 +300,7 @@ private struct TVLibraryOut: Encodable {
     let lists: [TVListOut]
     let suggestions: [TVSuggestion]
     var taste: TVTaste? = nil
+    var smart: [TVSmartList] = []
 }
 
 private struct TVLibraryIn: Decodable {
@@ -329,6 +334,11 @@ private struct TVStateOut: Encodable {
     var clipMarks: [String: TVClipMark]?
     var prefsUpdated: Int64?
     var addonsUpdated: Int64?
+    // v3
+    /// وقت نسخة إعدادات هذا التلفزيون عندنا (0 = ما عندنا).
+    var tvBackupHave: Int64?
+    /// نسختنا، مرة وحدة بعد ما يطلبها تلفزيون جديد.
+    var tvBackupRestore: JSONValue?
 }
 
 /// عنصر يُتجاهل لو ما انقرأ (بدل ما يرفض الرد كله).
@@ -378,7 +388,11 @@ private struct TVStateIn: Decodable {
     var addonsUpdated: Int64 = 0
     var nowPlaying: TVNowPlaying?
     var change: Int64?
-    private enum K: String, CodingKey { case history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change }
+    // v3
+    var tvBackup: TVBackup?
+    var tvBackupWant = false
+    var alerts: [TVAlert] = []
+    private enum K: String, CodingKey { case history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         history = ((try? c.decodeIfPresent([TVLossy<WatchProgress>].self, forKey: .history)) ?? []).compactMap(\.value)
@@ -392,6 +406,9 @@ private struct TVStateIn: Decodable {
         addonsUpdated = TVNum.int64(c, .addonsUpdated)
         nowPlaying = (try? c.decodeIfPresent(TVNowPlaying.self, forKey: .nowPlaying)) ?? nil
         if c.contains(.change) { change = TVNum.int64(c, .change) }
+        tvBackup = TVBackup(json: try? c.decodeIfPresent(JSONValue.self, forKey: .tvBackup))
+        tvBackupWant = (try? c.decodeIfPresent(Bool.self, forKey: .tvBackupWant)) ?? false
+        alerts = ((try? c.decodeIfPresent(JSONValue.self, forKey: .alerts))?.array ?? []).prefix(60).compactMap(TVAlert.init(json:))
     }
 }
 
@@ -412,7 +429,8 @@ private struct TVLibraryBuilt: Sendable {
 }
 
 private enum TVBuild {
-    static func library(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], studios: [String], lists: [JSONObject], suggestions: [TVSuggestion], taste: TVTaste? = nil, faceOdd: [String: [String]] = [:]) -> TVLibraryBuilt? {
+    static func library(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ feats: [String: Features], studios: [String], lists: [JSONObject], suggestions: [TVSuggestion], taste: TVTaste? = nil, faceOdd: [String: [String]] = [:],
+                        smartRules: [(name: String, rule: String)] = [], wlists: [JSONObject] = []) -> TVLibraryBuilt? {
         var refs = Set<String>()
         func note(_ r: String) { if r.hasPrefix("file:") { refs.insert(r) } }
         let reviewFlagMap = reviewFlags(reviewIssues(ps, faceOdd: faceOdd))   // مراجعة البيانات
@@ -454,14 +472,15 @@ private enum TVBuild {
             guard let id = l["id"]?.string, !id.isEmpty else { return nil }
             return TVListOut(id: id, name: l["name"]?.text ?? "")
         }
+        let smart = tvSmartLists(performers: ps, works: ws, feats: feats, smart: smartRules, lists: lists, wlists: wlists)
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard let core = try? enc.encode(TVLibraryCore(performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions, taste: taste)) else { return nil }
+        guard let core = try? enc.encode(TVLibraryCore(performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions, taste: taste, smart: smart)) else { return nil }
         let digest = Array(SHA256.hash(data: core))
         var rev: Int64 = 0
         for b in digest.prefix(8) { rev = (rev << 8) | Int64(b) }
         if rev == 0 { rev = 1 }   // 0 عند التلفزيون = «ما عندي مكتبة»
-        let out = TVLibraryOut(rev: rev, generatedAt: Int64(Date().timeIntervalSince1970 * 1000), performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions, taste: taste)
+        let out = TVLibraryOut(rev: rev, generatedAt: Int64(Date().timeIntervalSince1970 * 1000), performers: perf, works: works, studios: studios, lists: ls, suggestions: suggestions, taste: taste, smart: smart)
         guard let json = try? enc.encode(out) else { return nil }
         return TVLibraryBuilt(rev: rev, json: json, fileRefs: refs)
     }
@@ -530,6 +549,10 @@ private enum TVBuild {
     @ObservationIgnored private var nowPlayingAt = Date.distantPast
     /// تلفزيونات تدعم v2 (ردّت hello بـ clipsRev).
     @ObservationIgnored private var v2: [String: Bool] = [:]
+    /// اللي يدعمه كل تلفزيون من v3 (من آخر hello).
+    private(set) var feats: [String: Set<String>] = [:]
+    /// تلفزيون جديد طلب نسخة إعداداته: تروح له الجولة الجاية مرة وحدة.
+    @ObservationIgnored private var wantsBackup: Set<String> = []
     /// عدّاد التغييرات عند التلفزيون (لـ /v1/wait).
     @ObservationIgnored private var since: [String: Int64] = [:]
     @ObservationIgnored private var lastHeard: [String: Date] = [:]
@@ -576,9 +599,58 @@ private enum TVBuild {
         return n
     }
 
+    /// متى وصلت معلومة التشغيل (لتكملة العدّ بين رد ورد).
+    var nowPlayingReceived: Date { nowPlayingAt }
+    /// نتيجة أمر نجح (إيقاف، تقديم، تعتيم): تبان على طول بدل انتظار رد الجولة.
+    func adjustNowPlaying(_ f: (inout TVNowPlaying) -> Void) {
+        guard var n = tvNowPlaying else { return }
+        n.pos = livePosition(pos: n.pos, len: n.len, playing: n.playing, receivedAt: nowPlayingAt)
+        f(&n)
+        nowPlayingRaw = n; nowPlayingAt = Date()
+        TVActivityCenter.shared.follow()
+    }
+    var nowPlayingPair: TVPair? { pairs.first { $0.id == nowPlayingTV } }
+
+    // MARK: v3
+
+    private func note(_ h: TVHelloIn, _ id: String) {
+        if feats[id] != h.feat { feats[id] = h.feat; UserDefaults.standard.set(h.feat.sorted(), forKey: "tv_feat_" + id) }
+        if !h.tvVersion.isEmpty, Self.knownVersion(id) != h.tvVersion { UserDefaults.standard.set(h.tvVersion, forKey: "tv_version_" + id) }
+    }
+    /// آخر نسخة قالها التلفزيون عن نفسه.
+    static func knownVersion(_ id: String) -> String? { UserDefaults.standard.string(forKey: "tv_version_" + id) }
+    /// التلفزيون اللي يشتغل معه الريموت: اللي يشغّل الحين أول، وإلا الأقرب ردًّا.
+    var remotePair: TVPair? {
+        func can(_ p: TVPair) -> Bool { feats[p.id]?.contains("remote") == true }
+        if let p = nowPlayingPair, can(p), tvNowPlaying != nil { return p }
+        return pairs.filter(can).max { (lastHeard[$0.id] ?? .distantPast) < (lastHeard[$1.id] ?? .distantPast) }
+    }
+    /// الريموت ما رد عليه التلفزيون (404): تلفزيون أقدم، ينخفي.
+    func dropRemote(_ id: String) { feats[id]?.remove("remote"); UserDefaults.standard.set((feats[id] ?? []).sorted(), forKey: "tv_feat_" + id) }
+    func endpoint(_ p: TVPair) -> TVWire.Endpoint? {
+        let e = endpoints[p.id] ?? TVWire.Endpoint(host: p.host, port: p.port)
+        return e.host.isEmpty || e.port <= 0 ? nil : e
+    }
+    /// التلفزيون غيّر عنوانه: يندوّر عليه مرة.
+    func findAgain(_ p: TVPair) async -> TVWire.Endpoint? {
+        guard let ep = await TVWire.browse(id: p.id, timeout: 3) else { return nil }
+        endpoints[p.id] = ep
+        return ep
+    }
+    /// من مهمة الخلفية: جولة وحدة بحد 12 ثانية، عشان أخبار التلفزيون توصل بدون ما تفتح التطبيق.
+    func backgroundRound() async {
+        guard !pairs.isEmpty, !running else { return }
+        let work = Task { await run(auto: true, quiet: true) }
+        let limit = Task { try? await Task.sleep(nanoseconds: 12_000_000_000); work.cancel() }
+        await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        limit.cancel()
+    }
+    func resync() { Task { await run(auto: true, quiet: true) } }
+
     private func loadPairs() {
         let raw = Keychain.get(Self.pairsKey)
         pairs = raw.isEmpty ? [] : ((try? JSONDecoder().decode([TVPair].self, from: Data(raw.utf8))) ?? [])
+        for p in pairs { if let f = UserDefaults.standard.stringArray(forKey: "tv_feat_" + p.id) { feats[p.id] = Set(f) } }   // الريموت ما يختفي لين يرد التلفزيون
     }
     private func savePairs() {
         guard let d = try? JSONEncoder().encode(pairs), let s = String(data: d, encoding: .utf8) else { return }
@@ -639,6 +711,7 @@ private enum TVBuild {
         pairs.removeAll { $0.id == id }
         savePairs()
         locals[id] = nil; endpoints[id] = nil; reachable.remove(id)
+        feats[id] = nil; wantsBackup.remove(id)
         v2[id] = nil; since[id] = nil; unknownEdits[id] = nil; lastHeard[id] = nil; waitRefused.remove(id)
         try? FileManager.default.removeItem(at: WatchFiles.dir.appendingPathComponent("tvsync_\(id).json"))
         if pairs.isEmpty { stopAuto(); status = Status() }
@@ -685,6 +758,7 @@ private enum TVBuild {
             guard let h = found else { reachable.remove(p.id); continue }
             heard(p.id)
             v2[p.id] = h.clipsRev != nil
+            note(h, p.id)
             let revDiffers = libCache.map { $0.built.rev != h.libraryRev } ?? true
             if h.pendingEdits > (unknownEdits[p.id] ?? 0) || revDiffers || !local(p.id).missing.isEmpty { await run(auto: true); return }
         }
@@ -804,6 +878,7 @@ private enum TVBuild {
         let (ep, h) = try await reach(p)
         let isV2 = h.clipsRev != nil
         v2[p.id] = isV2
+        note(h, p.id)
         heard(p.id)
         waitRefused.remove(p.id)
         if !quiet { status.message = "يزامن مع \(p.name)…" }
@@ -834,16 +909,26 @@ private enum TVBuild {
         out.prefsUpdated = prefsStamp
         out.addonsUpdated = addonsStamp
         if isV2 { out.clipMarks = TVLive.phoneMarks(m) }
+        let sendsBackup = wantsBackup.contains(p.id)
+        if h.feat.contains("tvBackup") {
+            let mine = m.store.tvBackups
+            out.tvBackupHave = mine.have(p.id)
+            if sendsBackup { out.tvBackupRestore = mine.newest?.json }
+        }
         let d = try await TVWire.post(p, ep, "/v1/state", JSONEncoder().encode(out))
         let res = try JSONDecoder().decode(TVStateIn.self, from: d)
         heard(p.id)
         if let c = res.change { since[p.id] = c }
+        if sendsBackup { wantsBackup.remove(p.id) }
+        if let b = res.tvBackup, !res.tvBackupWant { var all = m.store.tvBackups; if all.keep(p.id, b) { try? m.store.setTVBackups(all) } }
+        if res.tvBackupWant, !sendsBackup, m.store.tvBackups.newest != nil { wantsBackup.insert(p.id); again = true }   // الجولة الجاية على طول
+        if !res.alerts.isEmpty { Task { await AlertCenter.shared.fromTV(res.alerts, m) } }
         if isV2 {
             if res.nowPlaying != nil || nowPlayingTV == p.id {
                 nowPlayingTV = p.id
                 if res.nowPlaying != nowPlayingRaw { nowPlayingRaw = res.nowPlaying }
             }
-            if p.id == nowPlayingTV { nowPlayingAt = Date() }
+            if p.id == nowPlayingTV { nowPlayingAt = Date(); TVActivityCenter.shared.follow() }
             if let marks = res.clipMarks { TVLive.applyMarks(marks, m, social: social) }
             // الإعدادات والإضافات: الأحدث يفوز (التلفزيون يرسلها بس إذا وقته أحدث)
             if let pr = res.prefs, res.prefsUpdated > prefsStamp {
@@ -1014,13 +1099,14 @@ private enum TVBuild {
     private func library(_ m: AppModel) async -> TVLibraryBuilt? {
         let studios = (m.store.kv("my_studios")?.array ?? []).compactMap(\.string)
         let faceOdd = loadFaceOdd(m)   // فحص الوجوه — عشان عدد «مراجعة البيانات» في التلفزيون يطابق الجوال
-        var hs = Hasher(); hs.combine(m.revision); hs.combine(studios); hs.combine(suggestionStamp(m)); hs.combine(faceOdd)
+        var hs = Hasher(); hs.combine(m.revision); hs.combine(studios); hs.combine(suggestionStamp(m)); hs.combine(faceOdd); hs.combine(m.store.kv("smart_lists")); hs.combine(m.wlists)
         let key = hs.finalize()
         if let c = libCache, c.key == key { return c.built }
         let ps = m.performers, ws = m.works, feats = m.feats, lists = m.lists
         let picks = suggestions(m)
         let taste = tasteOut(m)
-        let built = await Task.detached(priority: .utility) { TVBuild.library(ps, ws, feats, studios: studios, lists: lists, suggestions: picks, taste: taste, faceOdd: faceOdd) }.value
+        let rules = (m.store.kv("smart_lists")?.array ?? []).compactMap { x in x["n"]?.string.map { (name: $0, rule: x["r"]?.text ?? "") } }, wlists = m.wlists
+        let built = await Task.detached(priority: .utility) { TVBuild.library(ps, ws, feats, studios: studios, lists: lists, suggestions: picks, taste: taste, faceOdd: faceOdd, smartRules: rules, wlists: wlists) }.value
         if let built { libCache = (key, built) }
         return built
     }
@@ -1068,6 +1154,7 @@ private enum TVBuild {
         h.combine(m.revision)
         h.combine(suggestionStamp(m))
         h.combine((m.store.kv("my_studios")?.array ?? []).compactMap(\.string))
+        h.combine(m.store.kv("smart_lists"))
         let hist = WatchHistory.shared.entries
         h.combine(hist.count)
         h.combine(hist.values.reduce(0.0) { max($0, $1.updated) })
@@ -1117,7 +1204,7 @@ private enum TVBuild {
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
                     guard !Task.isCancelled, let self else { return }
                     // «يشتغل على التلفزيون» القديم يختفي من الواجهة حتى لو ما وصل رد جديد
-                    if self.nowPlayingRaw != nil, self.tvNowPlaying == nil { self.nowPlayingRaw = nil }
+                    if self.nowPlayingRaw != nil, self.tvNowPlaying == nil { self.nowPlayingRaw = nil; TVActivityCenter.shared.follow() }
                     guard UIApplication.shared.applicationState == .active, let m = AppModel.shared, !self.running else { continue }
                     self.stampLocal(m)
                     let sig = self.liveSig(m)
@@ -1146,6 +1233,7 @@ private enum TVBuild {
         h.combine(m.revision)
         h.combine(suggestionStamp(m))
         h.combine((m.store.kv("my_studios")?.array ?? []).compactMap(\.string))
+        h.combine(m.store.kv("smart_lists"))
         h.combine(AddonStore.shared.entries)
         h.combine(RealDebrid.shared.key)
         h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
@@ -1242,12 +1330,17 @@ private enum TVBuild {
     }
 
     func controlCurrent(_ key: String, play: Bool) async -> Bool {
-        guard let target = pairs.first(where: { $0.id == nowPlayingTV }), tvNowPlaying?.item.key == key else {
+        guard let target = nowPlayingPair, tvNowPlaying?.item.key == key else {
             lastPlayError = "تغيّر التشغيل، زامن وجرّب مرة ثانية"
             return false
         }
-        let command = TVPlayOut(kind: play ? "resumeCurrent" : "pauseCurrent", workKey: key)
-        return await sendPlay(command, target: target)
+        let ok = await control(target, key, play: play)
+        if ok { adjustNowPlaying { $0.playing = play } }
+        return ok
+    }
+    /// بلا شرط إن معلومة التشغيل عندنا (زر النشاط المباشر يصحّي التطبيق من الصفر).
+    func control(_ pair: TVPair, _ key: String, play: Bool) async -> Bool {
+        await sendPlay(TVPlayOut(kind: play ? "resumeCurrent" : "pauseCurrent", workKey: key), target: pair)
     }
 
     private func sendPlay(_ out: TVPlayOut, target: TVPair? = nil) async -> Bool {
@@ -1320,7 +1413,7 @@ private enum TVBuild {
                     if let q { w["q"] = q ? .int(1) : nil }
                     if let r { w["r"] = r > 0 ? .int(Int64(r)) : nil }
                 }
-                if !out.isEmpty, m.save(out) { saved.insert(e.id); changed = true }
+                if !out.isEmpty, m.save(out, by: .tv) { saved.insert(e.id); changed = true }
             case "performer":
                 guard var p = m.performer(e.key) else { continue }
                 let orig = p
@@ -1333,7 +1426,7 @@ private enum TVBuild {
                 }
                 guard e.set["fav"] != nil || ratingSeen else { continue }
                 if p == orig { saved.insert(e.id); continue }
-                if m.save(p) { saved.insert(e.id); changed = true }
+                if m.save(p, by: .tv) { saved.insert(e.id); changed = true }
             case "suggestion":
                 // من «اكتشف» في التلفزيون: act = add | dismiss (tv/SYNC.md). مرشحة ما عادت موجودة ⇒ يُقرّ بالتعديل ويُتجاهل.
                 let act = e.set["act"]?.string ?? ""

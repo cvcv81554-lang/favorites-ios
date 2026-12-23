@@ -43,7 +43,7 @@ struct RootView: View {
             tab = TabsConfig.ids(tabsRaw).contains(id) ? id : (TabsConfig.ids(tabsRaw).first ?? "home")
             return
         }
-        guard let r = QuickLaunch.route(t) else { return }
+        guard let r = t.hasPrefix("to:") ? AlertCenter.shared.route(String(t.dropFirst(3)), model) : QuickLaunch.route(t) else { return }
         let target = TabsConfig.ids(tabsRaw).first ?? "home"
         tab = target
         var p = NavigationPath(); p.append(r)
@@ -54,11 +54,11 @@ struct RootView: View {
 /// رفوف الرئيسية من المكتبة — بوابة +18 مرة هنا على كل الرفوف.
 struct HomeData: Sendable {
     let stars, topRated, toRate, added, recent: [Performer]
-    init(_ all: [Performer]) {
+    init(_ all: [Performer], ignored: Ignored = Ignored()) {
         let ps = all.filter { !$0.isMinor }
-        stars = Self.starPool(ps)
+        stars = Self.starPool(ps.filter { !ignored.hides($0) })
         topRated = ps.filter { $0.rating > 0 }.sorted { $0.rating > $1.rating }
-        toRate = ps.filter { $0.rating == 0 }
+        toRate = ps.filter { $0.rating == 0 && !ignored.hides($0) }
         added = ps.sorted { $0.added > $1.added }
         recent = ps.map { ($0, $0.raw["lastView"]?.number ?? 0) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.map(\.0)
     }
@@ -106,6 +106,7 @@ struct HomeView: View {
                         if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 110 } action: { pastCover = $0 } }
                         else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320).padding(.top, 60) }
                         todayHeader(t)
+                        AlertsPrompt()
                         if blocks.contains(.continueWatch) && !filled.contains(.continueWatch) { TVNowPlayingBanner() }   // «كمّل على الجوال» حتى بدون عمل ناقص
                         // لين تجهز الحسابات مكان الرف محجوز، فما يتبدّل أول رف قدّامك
                         if ready { if let first = filled.first { block(first, t, ps, shelves) } } else { shelfSkeleton.shimmer() }
@@ -125,8 +126,8 @@ struct HomeView: View {
             let rev = model.revision
             guard dataRev != rev else { return }
             if data != nil { do { try await Task.sleep(nanoseconds: 120_000_000) } catch { return } }   // دمج التعديلات المتتالية
-            let lib = model.performers
-            let d = await Task.detached(priority: .userInitiated) { HomeData(lib) }.value
+            let lib = model.performers, ig = model.ignored
+            let d = await Task.detached(priority: .userInitiated) { HomeData(lib, ignored: ig) }.value
             if Task.isCancelled { return }
             data = d; dataRev = rev
         }
@@ -418,6 +419,7 @@ struct HomeView: View {
         let pinned = pins.compactMap { cat[$0] }.prefix(6)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Space.s) {
+                if TVSync.shared.tvNowPlaying != nil, TVSync.shared.remotePair != nil { link("الريموت", "appletvremote.gen4", .section("tvremote")) }
                 if pinned.isEmpty {
                     link("المشاهدة", "play.tv.fill", .watch)
                     link("الأخبار", "newspaper.fill", .news)

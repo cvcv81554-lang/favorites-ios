@@ -74,6 +74,8 @@ public func performerDiffs(_ p: Performer, shown: JSONObject, sources: [(name: S
         if let b = f["birth_date"]?.text, !b.isEmpty {
             guard adultOk(["birth": .string(b)], now: now) else { continue }
             if !same("birth", .string(p.birth), .string(b)) { add("birth", .string(p.birth), .string(b), src) }
+            // سنة ثانية = غالبًا شخص ثاني مربوط بالغلط: الميلاد بس، وباقي بياناته ما نعرضها
+            if b.count >= 4, p.birth.count >= 4, b.prefix(4) != p.birth.prefix(4) { continue }
         }
         if let n = f["name"]?.text, !n.isEmpty, !names.contains(norm(n)), src == "StashDB" || src == "ThePornDB" { add("name", .string(p.name), .string(n), src) }
         let mine: [(String, JSONValue)] = [("country", p.country.isEmpty ? .null : .string(p.country)), ("height", p.height.map { .double($0) } ?? shown["height"] ?? .null),

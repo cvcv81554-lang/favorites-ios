@@ -21,8 +21,12 @@ struct TVNowPlaying: Decodable, Equatable, Sendable {
     var playing = false
     /// ملي ثانية (ساعة التلفزيون).
     var updated: Int64 = 0
+    // v3
+    var blackout = false
+    /// nil = تلفزيون قديم ما قال.
+    var canSeek: Bool?
 
-    private enum K: String, CodingKey { case item, pos, len, playing, updated }
+    private enum K: String, CodingKey { case item, pos, len, playing, updated, blackout, canSeek }
     init(item: WatchItem, pos: Double = 0, len: Double = 0, playing: Bool = false, updated: Int64 = 0) {
         self.item = item; self.pos = pos; self.len = len; self.playing = playing; self.updated = updated
     }
@@ -33,6 +37,8 @@ struct TVNowPlaying: Decodable, Equatable, Sendable {
         len = (try? c.decodeIfPresent(Double.self, forKey: .len)) ?? 0
         playing = (try? c.decodeIfPresent(Bool.self, forKey: .playing)) ?? false
         updated = TVNum.int64(c, .updated)
+        blackout = (try? c.decodeIfPresent(Bool.self, forKey: .blackout)) ?? false
+        canSeek = try? c.decodeIfPresent(Bool.self, forKey: .canSeek)
     }
 }
 

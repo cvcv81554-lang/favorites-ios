@@ -352,7 +352,7 @@ extension AppModel {
         if !social.isEmpty { ch["social"] = .array(social.map { .object(["p": .string($0.0.rawValue), "h": .string($0.1)]) }) }
         if let bio = tp?["bio"]?.text, !bio.isEmpty, (p.raw["bio"]?.text ?? "").isEmpty { ch["bio"] = .string(String(bio.prefix(3000))) }
         guard let cur = performer(p.id) else { return nil }
-        save(cur.with(ch, touch: false))
+        save(cur.with(ch, touch: false), by: .source)
         return !socialHandles(cur.with(ch, touch: false)).isEmpty
     }
 

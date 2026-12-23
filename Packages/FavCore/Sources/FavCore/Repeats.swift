@@ -149,7 +149,16 @@ public func repeatedWorks(_ works: [WorkGroup], library: [Performer], notSame: S
             for i in same.value.indices { for j in same.value.indices where j > i { check(same.value[i].g, same.value[j].g) } }
         }
     }
-    return Array(out.sorted { $0.score != $1.score ? $0.score > $1.score : $0.id < $1.id }.prefix(limit))
+    // عمل يشبه اثنين المصدر يقول إنهم مختلفين: يبقى الأقرب له بس
+    var partners: [String: [String]] = [:], best: [RepeatPair] = []
+    for r in out.sorted(by: { $0.score != $1.score ? $0.score > $1.score : $0.id < $1.id }) {
+        func clash(_ x: String, _ y: String) -> Bool { (partners[x] ?? []).contains { conflict(ids[$0] ?? [], ids[y] ?? []) } }
+        if clash(r.a, r.b) || clash(r.b, r.a) { continue }
+        partners[r.a, default: []].append(r.b); partners[r.b, default: []].append(r.a)
+        best.append(r)
+        if best.count == limit { break }
+    }
+    return best
 }
 private func weight(_ g: WorkGroup) -> Int { (g.seen ? 8 : 0) + (g.r > 0 ? 8 : 0) + g.refs.count * 2 + (g.p.isEmpty ? 0 : 3) + (g.d.isEmpty ? 0 : 1) + (g.key.hasPrefix("is:") ? 2 : 0) }
 

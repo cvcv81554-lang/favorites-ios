@@ -314,22 +314,12 @@ enum SocialBackground {
 // MARK: التحديث التلقائي والتطبيق مغلق
 
 /// «الحسابات» تتحدث في الخلفية: iOS يقرر التوقيت الفعلي (نطلب كل ساعة، وغالبًا يأتي أقل حسب استخدامك والبطارية).
-/// • سريع (BGAppRefresh، ~30 ث): الخلاصات (الواجهات الرسمية + X/انستقرام إن سمح الوقت) وحسابات المفضلات في RedGIFs/Bluesky.
+/// • سريع (ضمن التحديث الخلفي العام، ~30 ث): الخلاصات (الواجهات الرسمية + X/انستقرام إن سمح الوقت) وحسابات المفضلات في RedGIFs/Bluesky.
 /// • عميق (BGProcessing، حين يكون الجهاز خاملًا): جولة حسابات ممثلاتك كلها + تحليل الصور.
 enum SocialAuto {
-    static let refreshId = "com.favlib.favoritesnative.social"
     static let deepId = "com.favlib.favoritesnative.socialdeep"
 
     static func register() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshId, using: nil) { task in
-            scheduleRefresh()
-            let work = Task { @MainActor in
-                let n = await run(deep: false)
-                if n > 0 { await Background.notify("مقاطع جديدة من مفضلاتك", "\(n) مقطع جديد في «الحسابات»") }
-                task.setTaskCompleted(success: true)
-            }
-            task.expirationHandler = { work.cancel() }
-        }
         BGTaskScheduler.shared.register(forTaskWithIdentifier: deepId, using: nil) { task in
             scheduleDeep()
             let work = Task { @MainActor in
@@ -340,10 +330,11 @@ enum SocialAuto {
             task.expirationHandler = { work.cancel() }
         }
     }
-    static func schedule() { scheduleRefresh(); scheduleDeep() }
-    static func scheduleRefresh() {
-        let r = BGAppRefreshTaskRequest(identifier: refreshId); r.earliestBeginDate = Date(timeIntervalSinceNow: 3600)
-        try? BGTaskScheduler.shared.submit(r)
+    static func schedule() { scheduleDeep() }
+    /// السريع: ضمن التحديث الخلفي العام (Background).
+    @MainActor static func quick() async {
+        let n = await run(deep: false)
+        if n > 0 { await Background.notify("مقاطع جديدة من مفضلاتك", "\(n) مقطع جديد في «الحسابات»") }
     }
     static func scheduleDeep() {
         let r = BGProcessingTaskRequest(identifier: deepId)

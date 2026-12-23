@@ -6,6 +6,8 @@ struct FetchedWorks: Sendable {
     let id: String; let works: [JSONObject]; let ok: Bool
     /// ملفها الرسمي (بصيغة StashDB، مدموج من المصدرين) وعدد صورها الرسمية — للأخبار.
     var profile: JSONObject? = nil
+    /// ملفها من كل مصدر على حدة (لـ«تغيّرات المصادر»).
+    var facts: [(source: String, facts: JSONObject)] = []
     var images = 0
 }
 
@@ -20,8 +22,8 @@ extension AppModel {
         guard profile else { return r }
         var d: JSONObject? = nil
         var imgs = 0
-        if let s = p.stashIds.first, let x = try? await StashDB.performer(s) { d = x; imgs += StashDB.images(x).count }
-        if let t = p.pdbIds.first, let tp = try? await TPDB.performer(t) { let x = tpdbAsStash(tp); d = d.map { fillFrom($0, x) } ?? x; imgs += TPDB.images(tp).count }
+        if let s = p.stashIds.first, let x = try? await StashDB.performer(s) { d = x; imgs += StashDB.images(x).count; r.facts.append(("StashDB", x)) }
+        if let t = p.pdbIds.first, let tp = try? await TPDB.performer(t) { let x = tpdbAsStash(tp); r.facts.append(("ThePornDB", x)); d = d.map { fillFrom($0, x) } ?? x; imgs += TPDB.images(tp).count }
         // بوابة +18: ملف يقول إنها قاصر لا يُستخدم ولا يُعرض
         if let x = d, adultOk(["birth": x["birth_date"] ?? .null]) { r.profile = x; r.images = imgs }
         return r
@@ -50,12 +52,15 @@ extension AppModel {
         var news = 0
         var changed: [(id: String, base: JSONValue?, merged: [JSONObject], incoming: [JSONObject])] = []
         var added = 0, failed = 0, done = 0
+        var facts: [(id: String, source: String, facts: JSONObject)] = [], diffs: [FieldDiff] = []
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         func apply(_ r: FetchedWorks) {
             done += 1
             busy = "تحديث الأعمال \(done)/\(linked.count)…"
             guard r.ok else { failed += 1; return }
             guard let cur = performer(r.id) else { return }
+            facts += r.facts.map { (cur.id, $0.source, $0.facts) }
+            diffs += workDiffs(cur, incoming: r.works)
             // الأخبار: ما تغيّر في ملفها الرسمي منذ آخر تحديث (أول مرة = أساس للمقارنة فقط)
             if let d = r.profile {
                 guard let birth = d["birth_date"]?.text, birthAgreement(cur.birth, birth) != false,
@@ -87,6 +92,7 @@ extension AppModel {
         }
         if !log.isEmpty { try? store.setKV("news_log", .array(trimNewsLog((store.kv("news_log")?.array ?? []).compactMap { $0.object } + log).map { .object($0) })) }
         try? store.setKV("profile_snap", .object(snaps))
+        noteSourceFacts(facts); noteWorkDiffs(diffs)
         if !attrsNew.isEmpty { try? store.setKV("attr_cache", .object((store.kv("attr_cache")?.object ?? [:]).merging(attrsNew) { _, x in x })) }
         // على سجلها الحالي: ما قيّمته أو حذفته أو علّمته «شفته» أثناء التحديث يبقى (كانت تنحفظ نسختها القديمة فوقه)
         let updated: [Performer] = changed.compactMap { c in
@@ -94,12 +100,11 @@ extension AppModel {
             let list = cur.raw["works"] == c.base ? c.merged : mergeWorks(cur.works, c.incoming).list
             return cur.with(["works": .array(list.map { .object($0) }), "worksAt": .int(nowMs)])
         }
-        if !updated.isEmpty { save(updated) }
+        if !updated.isEmpty { save(updated, by: .source) }
         reload()
         // ما وصل شي أبدًا (بلا نت): نعيد بعد نصف ساعة بدل 6 ساعات
         let now = Date().timeIntervalSince1970
         try? store.setKV("works_at", .double(failed >= linked.count ? now - 5.5 * 3600 : now))
-        if pref("notify_release")?.bool ?? true { await Background.scheduleReleaseReminders(works) }
         WidgetBridge.publish(self)
         let fail = failed > 0 ? " · تعذّر \(failed) (الشبكة أو المفتاح)" : ""
         let nw = news > 0 ? " · \(news) خبر جديد" : ""
@@ -120,6 +125,8 @@ extension AppModel {
             if !m.contains("لا أعمال جديدة") && !m.hasPrefix("لا ممثلات") { toast = m }
         }
         if now - (store.kv("press_at")?.number ?? 0) > 30 * 60 { _ = await refreshPress() }
+        if now - (store.kv("studio_at")?.number ?? 0) > 6 * 3600 { try? store.setKV("studio_at", .double(now)); await Background.refreshStudios(4) }
+        await AlertCenter.shared.check(store, live: self)
         if discover.pool.isEmpty { discover.load(store) }
         if now - discover.at > 12 * 3600, (!Keychain.get(APIKeyName.stash.rawValue).isEmpty || !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty), !discover.loading {
             await discover.refresh(self)

@@ -20,6 +20,7 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: Shared
     dependencies:
       - package: FavCore
       - package: Nuke
@@ -55,6 +56,7 @@ targets:
     platform: iOS
     sources:
       - path: Widget
+      - path: Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.favlib.favoritesnative.widget

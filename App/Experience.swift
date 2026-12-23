@@ -53,7 +53,7 @@ extension Haptic {
                 }
                 out.append(p.with(["works": .array(ws.map { .object($0) })]))
             }
-            m.save(out)
+            m.save(out, by: .undo)
         }
     }
 
@@ -63,7 +63,7 @@ extension Haptic {
         let old: JSONObject = Dictionary(uniqueKeysWithValues: changes.keys.map { ($0, before.raw[$0] ?? .null) })
         m.save(before.with(changes))
         Haptic.tap()
-        m.flash(msg) { if let now = m.performer(p.id) { m.save(now.with(old)) } }
+        m.flash(msg) { if let now = m.performer(p.id) { m.save(now.with(old), by: .undo) } }
     }
 
     static func toggleSeen(_ m: AppModel, _ g: FavCore.WorkGroup) {
@@ -137,6 +137,7 @@ struct PerformerQuickMenu: View {
             if cur.rating > 0 { Button("بلا تقييم", role: .destructive) { QuickEdit.rate(model, cur, 0) } }
         } label: { Label(cur.rating > 0 ? "التقييم (\(cur.rating.formatted()) ★)" : "قيّمها", systemImage: "star") }
         Button { UIPasteboard.general.string = cur.name; model.flash("نُسخ الاسم") } label: { Label("انسخ الاسم", systemImage: "doc.on.doc") }
+        DontSuggestButton(key: Ignored.performer(cur.id), title: cur.name)
     }
 }
 
@@ -153,6 +154,7 @@ struct WorkQuickMenu: View {
             if cur.r > 0 { Button("بلا تقييم", role: .destructive) { QuickEdit.rateWork(model, cur, nil) } }
         } label: { Label("قيّم العمل", systemImage: "star") }
         Button { UIPasteboard.general.string = cur.t; model.flash("نُسخ العنوان") } label: { Label("انسخ العنوان", systemImage: "doc.on.doc") }
+        DontSuggestButton(key: Ignored.work(cur.key), title: cur.t)
     }
 }
 
@@ -191,7 +193,7 @@ struct TabChoice: Identifiable, Hashable {
     ]
     /// أقسام لا تصلح كتبويب (شاشة كاملة أو تحتاج معطى).
     static let excluded: Set<String> = ["reels", "compare", "missing", "find", "rollback", "import", "export",
-                                        "evening", "lists", "tabbar"]
+                                        "evening", "lists", "tabbar", "tvremote"]
 
     static func ids(_ raw: String) -> [String] {
         let l = raw.split(separator: "|").map(String.init).filter { !$0.isEmpty }
