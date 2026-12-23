@@ -29,6 +29,8 @@ interface WatchStateRepo {
     val fixes: StateFlow<Map<String, WatchFix>>
     fun saveProgress(p: WatchProgress)
     fun markDone(item: WatchItem, done: Boolean)
+    /** A dead site video was replaced by another copy: its place in «كمّل» goes to [to] (key and time as given). */
+    fun moveProgress(from: String, to: WatchProgress) {}
     fun removeProgress(key: String)
     fun toggleQueue(item: WatchItem)
     fun setFix(metaId: String, fix: WatchFix?)

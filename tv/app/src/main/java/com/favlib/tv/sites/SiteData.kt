@@ -16,7 +16,12 @@ data class SiteMark(override val on: Boolean = true, override val ts: Long = 0,
 /** «للمشاهدة» / «المحفوظة» for a site video: enough to show and play it. */
 @Serializable
 data class SavedMark(override val on: Boolean = true, override val ts: Long = 0, val site: String = "", val title: String = "", val thumb: String = "",
-                     val dur: Int = 0, val q: Int = 0, val who: List<String> = emptyList()) : Stamped
+                     val dur: Int = 0, val q: Int = 0, val who: List<String> = emptyList(),
+                     /** The dead page this one took the place of ([Rescue]). */ @EncodeDefault(EncodeDefault.Mode.NEVER) val was: String = "") : Stamped
+
+/** A channel or studio of a site he follows. */
+@Serializable
+data class FollowMark(override val on: Boolean = true, override val ts: Long = 0, val title: String = "", val site: String = "", val thumb: String = "") : Stamped
 
 /**
  * What he did with site videos, on the disk and in `/v1/state` (`siteData`, tv/SYNC.md v3). Keys: the video's page;
@@ -30,8 +35,9 @@ data class SiteData(
     val notHer: Map<String, SiteMark> = emptyMap(),
     val ignored: Map<String, SiteMark> = emptyMap(),
     val played: List<SitePlayed> = emptyList(),
+    /** `<site id>|<channel page>` */ @EncodeDefault(EncodeDefault.Mode.NEVER) val follows: Map<String, FollowMark> = emptyMap(),
 ) {
-    val isEmpty: Boolean get() = saved.isEmpty() && seen.isEmpty() && hidden.isEmpty() && notHer.isEmpty() && ignored.isEmpty() && played.isEmpty()
+    val isEmpty: Boolean get() = follows.isEmpty() && saved.isEmpty() && seen.isEmpty() && hidden.isEmpty() && notHer.isEmpty() && ignored.isEmpty() && played.isEmpty()
 }
 
 /** The merge rules of `siteData`: pure, the same on both sides. */
@@ -42,6 +48,7 @@ object SiteMerge {
     const val NOT_HER = 2_000
     const val IGNORED = 2_000
     const val PLAYED = 1_000
+    const val FOLLOWS = 200
     private const val DAY = 24 * 3600_000L
 
     /** Larger `ts` wins, a tie keeps the one that is on. */
@@ -51,6 +58,31 @@ object SiteMerge {
         val out = LinkedHashMap(local)
         for ((k, r) in remote) if (k.isNotBlank() && wins(r, out[k])) out[k] = r
         return cap(out, max)
+    }
+
+    /**
+     * The kept videos as shown. Both devices may have replaced the same dead page, each by another copy: only one of them stays
+     * (the smaller address, so both choose the same one).
+     */
+    fun kept(m: Map<String, SavedMark>): List<Map.Entry<String, SavedMark>> {
+        val on = m.entries.filter { it.value.on }
+        val one = on.filter { it.value.was.isNotEmpty() }.groupBy { it.value.was }.mapValues { (_, l) -> l.minOf { it.key } }
+        return on.filter { e -> e.value.was.isEmpty() || one[e.value.was] == e.key }.sortedByDescending { it.value.ts }
+    }
+
+    /**
+     * [old] is gone from its site and [new] is the same video: the old entry is turned off, the new one takes its place in the
+     * list (its time) and its history.
+     */
+    fun replace(d: SiteData, old: String, page: String, new: SavedMark, now: Long): SiteData {
+        val o = d.saved[old]
+        val seen = d.seen[old]?.takeIf { it.on }
+        val already = d.saved.values.any { it.on && it.was == old }
+        val saved = if (o?.on != true) d.saved else {
+            val ts = d.saved[page]?.let { if (it.ts >= o.ts) it.ts + 1 else null } ?: o.ts
+            d.saved + (old to o.copy(on = false, ts = maxOf(now, o.ts + 1))) + if (already) emptyMap() else mapOf(page to new.copy(on = true, ts = ts, who = new.who.ifEmpty { o.who }, was = old))
+        }
+        return d.copy(saved = saved, seen = if (seen == null) d.seen else d.seen + (page to SiteMark(true, maxOf(now, (d.seen[page]?.ts ?: 0) + 1))))
     }
 
     /** The newest [max] by `ts` (the key decides between equal stamps, so both sides keep the same ones). */
@@ -76,6 +108,7 @@ object SiteMerge {
     fun merge(a: SiteData, b: SiteData) = SiteData(
         marks(a.saved, b.saved, SAVED), marks(a.seen, b.seen, SEEN), marks(a.hidden, b.hidden, HIDDEN),
         marks(a.notHer, b.notHer, NOT_HER), marks(a.ignored, b.ignored, IGNORED), played(a.played, b.played),
+        marks(a.follows, b.follows, FOLLOWS),
     )
 
     /** What of [ours] the peer needs: [asked] (section + key, see [keys]) or everything, minus what [theirs] already has the same. */
@@ -89,6 +122,7 @@ object SiteMerge {
             pick("saved", ours.saved, theirs?.saved), pick("seen", ours.seen, theirs?.seen), pick("hidden", ours.hidden, theirs?.hidden),
             pick("notHer", ours.notHer, theirs?.notHer), pick("ignored", ours.ignored, theirs?.ignored),
             ours.played.filter { p -> val s = had[playKey(p)]; if (s != null) s.watched < p.watched else asked == null || "played:" + playKey(p) in asked },
+            pick("follows", ours.follows, theirs?.follows),
         )
     }
 
@@ -97,7 +131,7 @@ object SiteMerge {
         val out = LinkedHashSet<String>()
         fun <T : Stamped> diff(name: String, x: Map<String, T>, y: Map<String, T>) { if (x !== y) for ((k, v) in y) if (x[k] != v) out += "$name:$k" }
         diff("saved", a.saved, b.saved); diff("seen", a.seen, b.seen); diff("hidden", a.hidden, b.hidden)
-        diff("notHer", a.notHer, b.notHer); diff("ignored", a.ignored, b.ignored)
+        diff("notHer", a.notHer, b.notHer); diff("ignored", a.ignored, b.ignored); diff("follows", a.follows, b.follows)
         if (a.played !== b.played) { val had = a.played.toHashSet(); for (p in b.played) if (p !in had) out += "played:" + playKey(p) }
         return out
     }
