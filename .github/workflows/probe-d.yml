@@ -14,7 +14,8 @@ jobs:
           def get(x): return u.urlopen(u.Request(x,headers={'User-Agent':'probe'})).read()
           i=json.loads(get('https://huggingface.co/api/models/apple/coreml-mobileclip'))
           rev=i['sha']; print('REV',rev,i.get('cardData'),i.get('gated'))
-          for m in ['mobileclip_s0_image','mobileclip_s0_text','mobileclip_s2_image','mobileclip_s2_text']:
+          print([x['rfilename'] for x in i['siblings'] if 'mlpackage' not in x['rfilename']])
+          for m in ['mobileclip_s0_image','mobileclip_s0_text']:
               t=json.loads(get(f'https://huggingface.co/api/models/apple/coreml-mobileclip/tree/{rev}/{m}.mlpackage?recursive=true'))
               for f in t:
                   if f['type']!='file': continue
@@ -23,7 +24,14 @@ jobs:
                   if f['path'].endswith('model.mlmodel'): open(m+'.mlmodel','wb').write(d)
           j=json.loads(get('https://huggingface.co/api/models/openai/clip-vit-base-patch32')); print('CLIPREV',j['sha'])
           d=get(f"https://huggingface.co/openai/clip-vit-base-patch32/resolve/{j['sha']}/merges.txt"); print('merges',len(d),hashlib.sha256(d).hexdigest(),d[:60],len(d.decode().splitlines()))
-          print(get('https://raw.githubusercontent.com/apple/ml-mobileclip/main/LICENSE_weights_data').decode())
+          for r in ['main','v1','5a9fe2d','84433b9']:
+            for n in ['LICENSE_weights_data','LICENSE_MODELS','LICENSE_WEIGHTS','LICENSE']:
+              try: d=get(f'https://raw.githubusercontent.com/apple/ml-mobileclip/{r}/{n}').decode(); print('=====',r,n,len(d)); print(d[:3500])
+              except Exception as e: print(r,n,e)
+          for c in json.loads(get('https://api.github.com/repos/apple/ml-mobileclip/commits?path=LICENSE_weights_data')):
+            print('COMMIT',c['sha'],c['commit']['author']['date'],c['commit']['message'][:80])
+            try: d=get(f"https://raw.githubusercontent.com/apple/ml-mobileclip/{c['sha']}/LICENSE_weights_data").decode(); print(d[:4000])
+            except Exception as e: print(e)
           PY
           pip install -q coremltools transformers ftfy 2>&1 | tail -1
           python3 - <<'PY'
