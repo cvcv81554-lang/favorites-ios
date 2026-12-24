@@ -254,6 +254,21 @@ final class V3PhoneTests: XCTestCase {
         let w = Dictionary(uniqueKeysWithValues: CoverPick.weak(["cover", "a", "a2", "b", "c", "new"], cover: "cover", f).map { ($0.ref, $0.why) })
         XCTAssertEqual(w, ["a": .double, "b": .blurry, "c": .tiny])
     }
+    func testNewCoverOrderNeverDropsHisPhotos() {
+        let many = (0..<35).map { "https://i.test/\($0).jpg" }
+        let p = person("a", "Lina Vale", extra: ["photos": .array(many.map { .string($0) })])
+        let auto = CoverPick.set(p, many[34], by: "auto")
+        XCTAssertEqual(auto.cover, many[34]); XCTAssertEqual(Set(auto.photos), Set(many))
+        XCTAssertEqual(CoverPick.undo(auto)?.cover, many[0]); XCTAssertEqual(CoverPick.undo(auto)?.photos.count, 35)
+    }
+    func testUndoOfADeletedMomentKeepsItsName() {
+        var m = Moments()
+        m.add("k", item: ["key": "k"], at: 40, now: 1); m.rename("k", at: 40, "البداية", now: 2)
+        let name = m.label("k", 40)
+        m.remove("k", at: 40, now: 3)
+        XCTAssertTrue(m.add("k", item: ["key": "k"], at: 40, label: name, now: 3))
+        XCTAssertEqual(m.seconds("k"), [40]); XCTAssertEqual(m.label("k", 40), "البداية")
+    }
     func testCoverHeChoseIsNeverTouched() {
         let p = person("a", "Lina Vale", extra: ["photos": ["https://i.test/1.jpg", "https://i.test/2.jpg"]])
         XCTAssertFalse(CoverPick.chosen(p)); XCTAssertTrue(CoverPick.chosen(p, history: ["a"]))

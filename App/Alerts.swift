@@ -100,9 +100,10 @@ import FavCore
         let gen = remindGen, cfg = Self.cfg(m.store), now = nowMs(), center = UNUserNotificationCenter.current()
         let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("rem.") }
         guard gen == remindGen else { return }   // تغيّرت القائمة وهو يقرا: اللي بعده يكمّل
-        let next = book.coming(now: now).filter { ReminderCenter.allowed($0.target, m) }.prefix(Reminders.scheduled)
+        let next = book.coming(now: now).filter { ReminderCenter.allowed($0.target, title: $0.title, m) }.prefix(Reminders.scheduled)
         center.removePendingNotificationRequests(withIdentifiers: old)
         for r in next {
+            guard gen == remindGen else { return }   // حذف تذكير وحنا نحجز: ما نرجّعه بعد ما شالته الجولة اللي بعدنا
             await post(AlertDigest(id: "rem." + r.id, title: cfg.details ? "تذكير" : "المفضلة", body: cfg.details && !r.title.isEmpty ? r.title : "عندك تذكير", target: r.target, deliverAt: r.fires(cfg), count: 1))
         }
     }

@@ -97,7 +97,8 @@ public enum CoverPick {
         var l = p.photos.filter { $0 != ref }
         let was = p.cover
         l.insert(ref, at: 0)
-        if l.count > 30 { l = Array(l.prefix(30)) }
+        let cap = Swift.max(30, p.photos.count)   // ترتيب بس ما يحذف شي من صوره
+        if l.count > cap { l = Array(l.prefix(cap)) }
         return p.with(["photos": .array(l.map { .string($0) }), "thumb": .string(ref), "coverBy": .string(by), "coverWas": by == "auto" ? .string(was) : .null])
     }
     /// يرجّع اللي قبل، وما نغيّره لحالنا بعدها.

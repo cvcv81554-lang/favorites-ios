@@ -35,7 +35,7 @@ import FavCore
 
     /// يرجّع كلام للمستخدم.
     func add(_ d: Draft, at date: Date, exact: Bool, _ m: AppModel) async -> String {
-        guard Self.allowed(d.target, m) else { return "ما أقدر أذكّرك بهذا" }
+        guard Self.allowed(d.target, title: d.title, m) else { return "ما أقدر أذكّرك بهذا" }
         guard date > Date() else { return "هالوقت راح، اختر وقت قدّام" }
         let r = Reminder(target: d.target, title: d.title, thumb: d.thumb, at: Int64(date.timeIntervalSince1970 * 1000), exact: exact)
         guard edit({ $0.add(r) }) else { return "عندك \(Reminders.max) تذكير، احذف شي أول" }
@@ -52,10 +52,10 @@ import FavCore
         await AlertCenter.shared.remind(book, m)
     }
     /// ممثلة أو عمل ما تعدّي بوابة +18 ما ينكتب عنه تذكير.
-    static func allowed(_ target: String, _ m: AppModel) -> Bool {
+    static func allowed(_ target: String, title: String, _ m: AppModel) -> Bool {
         if target.hasPrefix("p:") { return m.performer(String(target.dropFirst(2)))?.isMinor == false }
         if target.hasPrefix("w:") { return m.work(String(target.dropFirst(2))).map { !$0.who.contains(where: \.isMinor) } ?? false }
-        return target.hasPrefix("site:https://")
+        return target.hasPrefix("site:https://") && SiteGate.allows(title)
     }
 }
 
@@ -140,11 +140,12 @@ struct RemindersView: View {
     }
     private func row(_ r: Reminder) -> some View {
         let fires = r.fires(AlertCenter.cfg(model.store)), quiet = fires != r.date
+        let ok = ReminderCenter.allowed(r.target, title: r.title, model)   // نفس بوابة الإشعار: عمرها ما عاد مؤكد، أو انحذفت
         return NavigationLink(value: alerts.route(r.target, model)) {
             HStack(spacing: Space.m) {
-                PhotoView(ref: r.thumb, trusted: r.target.hasPrefix("site:")).frame(width: 64, height: 44).clipShape(RoundedRectangle(cornerRadius: Radius.s))
+                PhotoView(ref: ok ? r.thumb : "", trusted: r.target.hasPrefix("site:")).frame(width: 64, height: 44).clipShape(RoundedRectangle(cornerRadius: Radius.s))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(r.title.isEmpty ? "بدون عنوان" : r.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
+                    Text(!ok ? "ما عاد ينعرض" : r.title.isEmpty ? "بدون عنوان" : r.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
                     Text(fires.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()) + (quiet ? " · بعد وقت الهدوء" : "")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
                 }
             }

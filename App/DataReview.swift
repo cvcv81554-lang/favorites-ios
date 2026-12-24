@@ -144,7 +144,7 @@ enum DataReviewJob {
 
 enum ReviewUndo {
     /// الحقول اللي تغيّرها الإصلاحات — التراجع يرجّع هذي بس، وما يلمس باقي سجلها.
-    static let fields = ["photos", "thumb", "photoSrc", "stashIds", "stashId", "pdbIds", "pdbId", "notHer", "careerManual"]
+    static let fields = ["photos", "thumb", "photoSrc", "stashIds", "stashId", "pdbIds", "pdbId", "notHer", "careerManual", "coverBy", "coverWas"]
     static let ttlMs: Double = 86_400_000
 
     /// يحفظ نسخة السجلات قبل الإصلاح، ومعرّفات المحذوفات (تروح لسلة الاسترجاع المحلية).
@@ -479,7 +479,7 @@ struct PerformerReviewView: View {
     }
     func cover(_ p: Performer, _ ref: String) {
         var l = p.photos.filter { $0 != ref }; l.insert(ref, at: 0)
-        let n = p.with(["photos": .array(l.map { .string($0) }), "thumb": .string(ref)])
+        let n = p.with(["photos": .array(l.map { .string($0) }), "thumb": .string(ref), "coverBy": "me", "coverWas": .null])   // اختاره بنفسه: «رجّعها كلها» ما يلمسه
         ReviewUndo.remember(model, before: [p], after: [n])
         model.save(n)
     }

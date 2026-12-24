@@ -368,7 +368,7 @@ struct SiteChannelView: View {
         for e in WatchHistory.shared.inProgress where e.item.key.hasPrefix("site:") {
             let page = String(e.item.key.dropFirst(5))
             guard let d = SiteCatalog.byHost(SiteCapture.host(page)), seen.insert(page).inserted else { continue }
-            out.append((page, SiteHit(siteId: d.id, title: e.item.title, page: page, thumb: e.item.poster, durSec: Int(e.len))))
+            out.append((page, SiteHit(siteId: d.id, title: e.item.title, page: page, thumb: e.item.poster, durSec: safeInt(e.len))))
         }
         return out.filter { SitesPrefs.shared.isOn($0.hit.siteId) }
     }

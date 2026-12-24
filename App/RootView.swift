@@ -33,7 +33,7 @@ struct RootView: View {
         .onChange(of: model.privacy.locked) { _, _ in handleQuick() }
         .onOpenURL { LinkInbox.shared.take($0) }
         // ورا القفل ما يطلع شي: الرابط ينتظر
-        .sheet(item: Binding(get: { model.privacy.locked ? nil : links.pending }, set: { links.pending = $0 })) { AddLinkView(item: $0) }
+        .sheet(item: Binding(get: { model.privacy.locked ? nil : links.pending }, set: { if !model.privacy.locked { links.pending = $0 } })) { AddLinkView(item: $0) }
         .sheet(item: Binding(get: { reminders.picking }, set: { reminders.picking = $0 })) { ReminderPicker(draft: $0) }
     }
 
