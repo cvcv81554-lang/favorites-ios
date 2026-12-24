@@ -194,7 +194,8 @@ object Channel {
     private suspend fun ask(id: String) {
         asked += id
         val p = Graph.library.performer(id) ?: return
-        if (!Moments.adult(listOf(id)) || !SitePrep.routeOk()) return
+        // CI screenshots never ask a site
+        if (com.favlib.tv.data.DemoLaunch.active || !Moments.adult(listOf(id)) || !SitePrep.routeOk()) return
         val hits = try { withTimeoutOrNull(12_000) { SiteFeed.forPerformer(p.name, limit = 60, aliases = p.aliases, first = true) } } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         synchronized(more) {
             for (h in hits.orEmpty()) if (h.sure && h.durSec >= HitRules.FULL_SEC && !HitRules.mix(h.title) && SourceChoice.quality(h).let { it == 0 || it >= 720 }) more[h.page] = h to listOf(id)

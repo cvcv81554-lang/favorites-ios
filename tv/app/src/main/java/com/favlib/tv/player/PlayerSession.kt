@@ -375,7 +375,8 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         begun = false
         preferId = streamId
         // the last link of this work: when resuming (explicitly or not) from its saved position
-        val resumingSaved = resumable && hist != null && (startAt < 0 || kotlin.math.abs(startAt - hist.pos) < 1.0)
+        // and when going to a place in it (a moment): one that has expired makes way for the next as always
+        val resumingSaved = hist != null && (startAt > 0 || (resumable && startAt < 0))
         savedCand = if (streamId == null && resumingSaved && hist != null && hist.streamURL.startsWith("http")) {
             Cand("saved", hist.streamURL, hist.headers, "", "", "", "آخر رابط شغّلته")
         } else null

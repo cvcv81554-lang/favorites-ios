@@ -352,7 +352,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                     )
                 } else EmptyState(Icons.Filled.Search, "ما فيه نتائج لـ«$submitted»", when (src) {
                     "sites" -> "اختر موقع من فوق وابحث فيه بحرية."
-                    "library" -> "جرّب «الإضافات» أو «المواقع»."
+                    "library" -> if (ask != null) "شيل واحد من اللي فهمته فوق، أو قلها بطريقة ثانية. لون الشعر والعيون ينعرف من الوسوم." else "جرّب «الإضافات» أو «المواقع»."
                     else -> "جرّب اسم ثاني أو «المكتبة» و«المواقع»."
                 })
             }
@@ -584,6 +584,7 @@ private fun hasRecognizer(ctx: Context): Boolean = try {
 private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     BasicTextField(
         value = value,
         onValueChange = onChange,
@@ -592,7 +593,16 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: () 
         cursorBrush = SolidColor(Fav.gold),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        // the phone's remote is no real one to Android: a text field keeps its ▲ ▼ for the cursor
         modifier = modifier
+            .onPreviewKeyEvent { ev ->
+                val to = when (ev.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> androidx.compose.ui.focus.FocusDirection.Down
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> androidx.compose.ui.focus.FocusDirection.Up
+                    else -> null
+                }
+                to != null && ev.type == KeyEventType.KeyDown && focus.moveFocus(to)
+            }
             .onFocusChanged { focused = it.isFocused }
             .clip(shape)
             .background(Fav.surface2)

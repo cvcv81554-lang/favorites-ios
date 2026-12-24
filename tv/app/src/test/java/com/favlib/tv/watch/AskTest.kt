@@ -43,7 +43,7 @@ class AskTest {
     @Test fun theOwnersSentence() {
         val a = q("شقراء أطول من نص ساعة ما شفتها")
         assertEquals(Ask(hair = setOf("BLONDE"), minMin = 30, seen = false), a); assertTrue(a.sentence)
-        assertEquals(listOf("شقراء", "المدة 30 وفوق د", "ما شفتها"), chips("شقراء أطول من نص ساعة ما شفتها"))
+        assertEquals(listOf("شقراء", "30 د وفوق", "ما شفتها"), chips("شقراء أطول من نص ساعة ما شفتها"))
         // w4, w5: her hair is known from two works she is alone in; the minor's work never
         assertEquals(listOf("w1", "w5", "w4", "w3"), works("شقراء أطول من نص ساعة ما شفتها"))
     }

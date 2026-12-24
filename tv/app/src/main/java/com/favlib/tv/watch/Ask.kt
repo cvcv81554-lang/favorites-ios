@@ -57,7 +57,7 @@ data class Ask(
         for (w in who) l += Chip("who:$w", name(w) ?: "ممثلة")
         for (s in studios) l += Chip("studio:$s", "استديو $s")
         for (t in tags) l += Chip("tag:$t", "#$t")
-        range(minMin, maxMin)?.let { l += Chip("length", "المدة $it د") }
+        range(minMin, maxMin)?.let { l += Chip("length", if (minMin != null && maxMin == null) "$minMin د وفوق" else "المدة $it د") }
         if (quality > 0) l += Chip("quality", if (quality >= 2160) "4K" else "${quality}p وفوق")
         seen?.let { l += Chip("seen", if (it) "شفتها" else "ما شفتها") }
         if (queued) l += Chip("queued", "للمشاهدة")
