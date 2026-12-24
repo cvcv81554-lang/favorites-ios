@@ -194,7 +194,6 @@ object Channel {
     private suspend fun ask(id: String) {
         asked += id
         val p = Graph.library.performer(id) ?: return
-        // CI screenshots never ask a site
         if (com.favlib.tv.data.DemoLaunch.active || !Moments.adult(listOf(id)) || !SitePrep.routeOk()) return
         val hits = try { withTimeoutOrNull(12_000) { SiteFeed.forPerformer(p.name, limit = 60, aliases = p.aliases, first = true) } } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         synchronized(more) {
@@ -205,6 +204,8 @@ object Channel {
 
     /** Everything that could play now, each with how well it fits him. */
     private fun pool(): List<ChannelVideo> {
+        // CI's made-up library: some of its names are real people's, and its screenshots are public
+        if (com.favlib.tv.data.DemoLaunch.active) return emptyList()
         val lib = Graph.library.snapshot.value
         val marks = SiteMarks.state.value
         val works = lib.works.associateBy { it.key }
