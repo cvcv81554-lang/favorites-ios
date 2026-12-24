@@ -139,13 +139,13 @@ struct RemindersView: View {
         .task { await alerts.readPermission() }
     }
     private func row(_ r: Reminder) -> some View {
-        let quiet = !r.exact && r.fires(AlertCenter.cfg(model.store)) != r.date
+        let fires = r.fires(AlertCenter.cfg(model.store)), quiet = fires != r.date
         return NavigationLink(value: alerts.route(r.target, model)) {
             HStack(spacing: Space.m) {
                 PhotoView(ref: r.thumb, trusted: r.target.hasPrefix("site:")).frame(width: 64, height: 44).clipShape(RoundedRectangle(cornerRadius: Radius.s))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(r.title.isEmpty ? "بدون عنوان" : r.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
-                    Text(r.date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()) + (quiet ? " · بعد وقت الهدوء" : "")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                    Text(fires.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()) + (quiet ? " · بعد وقت الهدوء" : "")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
                 }
             }
         }

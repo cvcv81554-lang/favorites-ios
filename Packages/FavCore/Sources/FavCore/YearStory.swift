@@ -48,10 +48,10 @@ public func yearExtras(_ works: [WorkGroup], plays: Plays, year: Int) -> YearExt
     let rated = seen.filter { $0.r > 0 }.count, studios = byS.count
     func badge(_ on: Bool, _ icon: String, _ t: String) { if on { o.badges.append(YearBadge(icon: icon, title: t)) } }
     badge(seen.count >= 100, "film.stack.fill", "\(seen.count / 100 * 100) عمل وأكثر")
-    badge(o.streak >= 3, "flame.fill", "\(o.streak) أيام ورا بعض")
+    badge(o.streak >= 3, "flame.fill", "\(o.streak) \(o.streak <= 10 ? "أيام" : "يوم") ورا بعض")
     badge(months.count == 12, "calendar", "ولا شهر فاتك")
     badge(rated >= 20, "star.fill", "قيّمت \(rated) عمل")
-    badge(o.bestDayCount >= 4, "bolt.fill", "\(o.bestDayCount) أعمال في يوم واحد")
+    badge(o.bestDayCount >= 4, "bolt.fill", "\(o.bestDayCount) \(o.bestDayCount <= 10 ? "أعمال" : "عمل") في يوم واحد")
     badge(studios >= 15, "building.2.fill", "\(studios) استوديو مختلف")
     badge(o.repeated.count >= 3, "repeat", "وفي للي يعجبك")
     return o

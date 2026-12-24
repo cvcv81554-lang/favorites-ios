@@ -212,7 +212,7 @@ struct CoversView: View {
                 SwiftUI.Section {
                     Toggle("غيّر الغلاف لحاله لو ما اخترته أنا", isOn: $auto)
                 } footer: { Text("غلاف اخترته بنفسك ما نلمسه، نقترح بس. المقارنة على الوضوح وظهور الوجه، وكلها على جهازك.\n\(progress)").font(Theme.font(TextSize.small)) }
-                if f.better.isEmpty { Text(engine.facts.isEmpty ? "الاقتراحات تطلع هنا بعد الفحص" : "أغلفتك كلها زينة").foregroundStyle(Theme.muted) }
+                if f.better.isEmpty { Text(engine.running ? "للحين أفحص، والاقتراحات تطلع هنا أول بأول" : engine.facts.isEmpty ? "الاقتراحات تطلع هنا بعد الفحص" : "ما لقيت أوضح من أغلفتك في اللي انفحص").foregroundStyle(Theme.muted) }
                 ForEach(f.better.prefix(200)) { suggestion($0) }
             }
         case 1:
@@ -259,7 +259,7 @@ struct CoversView: View {
     private func undoAll(_ l: [Performer]) { model.save(l.compactMap { CoverPick.undo($0) }); Haptic.success(); model.flash("رجعت الأغلفة السابقة") }
 
     @ViewBuilder private func weakPage(_ l: [WeakRow]) -> some View {
-        if l.isEmpty { EmptyStateView(icon: "photo", title: engine.facts.isEmpty ? "ما انفحصت الصور للحين" : "ما فيه صور ضعيفة", message: progress) }
+        if l.isEmpty { EmptyStateView(icon: "photo", title: engine.running ? "للحين أفحص" : engine.facts.isEmpty ? "ما انفحصت الصور للحين" : "ما فيه صور ضعيفة في اللي انفحص", message: progress) }
         else {
             let shown = Array(l.prefix(400))
             ThemedList {

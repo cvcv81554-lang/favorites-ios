@@ -43,7 +43,7 @@ struct StarMapView: View {
     private var bar: some View {
         ChipRow {
             Chip(text: asList ? "خريطة" : "قائمة", icon: asList ? "point.3.connected.trianglepath.dotted" : "list.bullet") { asList.toggle() }
-            ForEach([1, 2, 3, 5], id: \.self) { n in Chip(text: n == 1 ? "الكل" : "\(n) أعمال وأكثر", on: minWorks == n) { minWorks = n } }
+            ForEach([1, 2, 3, 5], id: \.self) { n in Chip(text: n == 1 ? "الكل" : n == 2 ? "عملين وأكثر" : "\(n) أعمال وأكثر", on: minWorks == n) { minWorks = n } }
         }
     }
     private var empty: some View {
@@ -89,9 +89,13 @@ struct StarMapView: View {
     private func place(_ n: StarMap.Node, _ size: CGSize) -> CGPoint {
         let k = scale * pinch, side = min(size.width, size.height * 0.85) - 56
         return CGPoint(x: size.width / 2 + (CGFloat(n.x) - 0.5) * side * k + offset.width + drag.width,
-                       y: size.height * 0.45 + (CGFloat(n.y) - 0.5) * side * 1.15 * k + offset.height + drag.height)
+                       y: size.height * 0.45 + (CGFloat(n.y) - 0.5) * min(side * 1.5, size.height * 0.72) * k + offset.height + drag.height)
     }
-    private func radius(_ n: StarMap.Node) -> CGFloat { (n.fav ? 17 : 13) * min(1.5, max(0.8, (scale * pinch).squareRoot())) }
+    /// كل ما زادت النقاط صغرت، عشان الخطوط تبان بينها.
+    private func radius(_ n: StarMap.Node) -> CGFloat {
+        let many = (map?.nodes.count ?? 0) > 35
+        return (n.fav ? (many ? 13 : 17) : (many ? 10 : 13)) * min(1.8, max(0.8, (scale * pinch).squareRoot()))
+    }
 
     private func canvas(_ m: StarMap) -> some View {
         GeometryReader { geo in

@@ -95,10 +95,34 @@ public struct StarMap: Sendable {
             }
             heat = max(0.002, heat * 0.98)
         }
-        let lx = x.min()!, hx = x.max()!, ly = y.min()!, hy = y.max()!, span = max(hx - lx, hy - ly, 1e-6)
+        Self.fit(&x, &y)
+        Self.spread(&x, &y)
+        Self.fit(&x, &y)
         var o = self
-        for i in 0..<n { o.nodes[i].x = 0.5 + (x[i] - (lx + hx) / 2) / span; o.nodes[i].y = 0.5 + (y[i] - (ly + hy) / 2) / span }
+        for i in 0..<n { o.nodes[i].x = x[i]; o.nodes[i].y = y[i] }
         return o
+    }
+    /// يعبّي المربع 0…1 بدون ما تتغيّر النسبة.
+    private static func fit(_ x: inout [Double], _ y: inout [Double]) {
+        let lx = x.min()!, hx = x.max()!, ly = y.min()!, hy = y.max()!, span = max(hx - lx, hy - ly, 1e-6)
+        for i in x.indices { x[i] = 0.5 + (x[i] - (lx + hx) / 2) / span; y[i] = 0.5 + (y[i] - (ly + hy) / 2) / span }
+    }
+    /// المرتبطات بقوة يطلعن فوق بعض والخط بينهن يختفي: مسافة أقل شي بين كل نقطتين.
+    private static func spread(_ x: inout [Double], _ y: inout [Double]) {
+        let n = x.count, need = min(0.13, 0.86 / Double(n).squareRoot())
+        for _ in 0..<120 {
+            var moved = false
+            for i in 0..<n {
+                for j in (i + 1)..<n {
+                    let dx = x[i] - x[j], dy = y[i] - y[j], d = max(1e-6, (dx * dx + dy * dy).squareRoot())
+                    guard d < need else { continue }
+                    let push = (need - d) / 2 / d
+                    x[i] += dx * push; y[i] += dy * push; x[j] -= dx * push; y[j] -= dy * push
+                    moved = true
+                }
+            }
+            if !moved { return }
+        }
     }
 
     public var places: [String: (x: Double, y: Double)] { Dictionary(nodes.map { ($0.id, (x: $0.x, y: $0.y)) }, uniquingKeysWith: { a, _ in a }) }

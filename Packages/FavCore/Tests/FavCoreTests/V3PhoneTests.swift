@@ -224,7 +224,7 @@ final class V3PhoneTests: XCTestCase {
         for i in a.nodes.indices {
             for j in a.nodes.indices where i < j {
                 let dx: Double = a.nodes[i].x - a.nodes[j].x, dy: Double = a.nodes[i].y - a.nodes[j].y
-                XCTAssertGreaterThan((dx * dx + dy * dy).squareRoot(), 0.03)
+                XCTAssertGreaterThan((dx * dx + dy * dy).squareRoot(), 0.08)
             }
         }
         let one = StarMap(pairs, focus: "p5")
