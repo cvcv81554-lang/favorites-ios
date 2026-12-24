@@ -204,8 +204,9 @@ struct WorkRow: View {
     /// التاريخ كامل («26 نوفمبر 2026») بدل السنة (قائمة الأعمال).
     var fullDate = false
     private var names: String { g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، ") }
-    private var meta: String {
-        [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", g.s].facts("  ")
+    /// [short]: بدون الاستوديو، لو ما كفّى السطر (التاريخ ما ينقص منه شي).
+    private func meta(short: Bool) -> String {
+        [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", short ? "" : g.s].facts("  ")
     }
     var body: some View {
         HStack(spacing: 14) {
@@ -213,7 +214,7 @@ struct WorkRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 if !names.isEmpty { Text(names).font(Theme.font(TextSize.note)).foregroundStyle(Theme.text.opacity(0.8)).lineLimit(1) }
-                Text(meta).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
+                ViewThatFits(in: .horizontal) { Text(meta(short: false)); Text(meta(short: true)) }.font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
                 if let a = WatchAvail.shared.label(g.key) {
                     TagBadge(text: a == "متاح" ? a : "متاح \(a)", icon: "play.fill", tint: Theme.ok)
                 }

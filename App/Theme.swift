@@ -242,13 +242,19 @@ struct PhotoView: View {
             ZStack {
                 if showWhole || lowRes {
                     // صورة صغيرة: لا تُكبَّر حتى تتشوش — تُعرض كاملة فوق خلفية ممّوهة منها
-                    filled(image, size, .center).blur(radius: 24).opacity(0.7)
-                    Image(uiImage: image).resizable().scaledToFit().frame(width: size.width, height: size.height)
+                    filled(image, size, .center).blur(radius: 24, opaque: true).opacity(lowRes ? 1 : 0.7)
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .mask { if lowRes { Self.softEdges } else { Rectangle() } }   // الصورة الكبيرة تذوب في خلفيتها بدل حد قاطع
+                        .frame(width: size.width, height: size.height)
                 } else {
                     filled(image, size, focus ?? FaceFocus.defaultFocus(image, size))
                 }
             }
         }
+    }
+
+    private static var softEdges: some View {
+        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22), .init(color: .black, location: 0.78), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
     }
 
     /// تعبئة الإطار مع إبقاء نقطة [f] (الوجه) في الوسط قدر الإمكان، بلا تشويه.

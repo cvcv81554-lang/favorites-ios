@@ -177,7 +177,7 @@ struct LibraryView: View {
                 if model.performers.isEmpty {
                     EmptyStateView(icon: "person.2", title: "لا ممثلات بعد", message: "أضف ممثلة من المصادر، أو استورد نسختك الاحتياطية من «المزيد».", actionTitle: "أضف ممثلة") { adding = true }.frame(height: 380)
                 } else if grid {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols == 3 ? 8 : 10), count: cols), spacing: cols == 3 ? 14 : 20) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: cols == 3 ? 10 : 14), count: cols), spacing: cols == 3 ? 14 : 20) {
                         ForEach(items) { p in cell(p) { PerformerCard(p: p, rotate: livePhotos && !reduceMotion, compact: cols == 3, status: model.derived.today.status[p.id], unseen: model.derived.today.unseen[p.id] ?? 0) } }
                     }.padding(.horizontal, Space.page)
                 } else {
@@ -240,7 +240,7 @@ struct LibraryView: View {
 
     /// مكان الشبكة لين تجهز أول نتيجة، بنفس شكلها.
     var gridSkeleton: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: cols), spacing: 20) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: cols), spacing: 20) {
             ForEach(0..<(cols * 2), id: \.self) { _ in CardImage { Theme.surface } }
         }.padding(.horizontal, Space.page).shimmer().accessibilityElement(children: .ignore).accessibilityLabel("جاري التحميل")
     }

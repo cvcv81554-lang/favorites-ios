@@ -132,16 +132,13 @@ struct PerformerTile: View {
             }
             .overlay(alignment: .topTrailing) { if p.fav { ImageBadge(icon: "heart.fill", tint: Theme.rose) } }
             .overlay(alignment: .bottomLeading) { if p.rating > 0 { ImageBadge(text: p.rating.formatted(), icon: "star.fill", tint: Theme.gold) } }
+            .overlay(alignment: .bottomTrailing) { if unseen > 0 { ImageBadge(text: "\(unseen)", icon: "eye.slash") } }
             .zoomSource(p.id)
             VStack(alignment: .leading, spacing: 1) {
                 Text(p.name).font(Theme.font(compact ? 13 : TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 HStack(spacing: 5) {
                     if let status, let c = StatusDot.color(status) { Circle().fill(c).frame(width: 7, height: 7) }
                     Text(line.isEmpty ? " " : line).lineLimit(1)
-                    if unseen > 0 {
-                        Spacer(minLength: 2)
-                        HStack(spacing: 2) { Image(systemName: "eye.slash").font(.system(size: 10)); Text("\(unseen)") }.fixedSize()
-                    }
                 }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
             }
         }
