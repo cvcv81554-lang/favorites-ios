@@ -44,7 +44,7 @@ class V3Test {
 
     @Test fun helloAndNowPlayingCarryTheNewFields() {
         val o = DataJson.json.encodeToJsonElement(HelloResponse.serializer(), HelloResponse("t", "n", "1")).jsonObject
-        assertEquals(listOf("remote", "siteData", "alerts", "tvBackup", "smart"), o["feat"]!!.jsonArray.map { it.toString().trim('"') })
+        assertEquals(listOf("remote", "siteData", "alerts", "tvBackup", "smart", "playSite", "lock", "moments", "plays"), o["feat"]!!.jsonArray.map { it.toString().trim('"') })
         val n = DataJson.json.encodeToJsonElement(NowPlaying.serializer(), NowPlaying(WatchItem("k"))).jsonObject
         assertEquals("false", n["blackout"].toString()); assertEquals("true", n["canSeek"].toString())
     }

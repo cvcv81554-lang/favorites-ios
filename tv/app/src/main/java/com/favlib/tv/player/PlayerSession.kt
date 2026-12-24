@@ -19,7 +19,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -76,9 +75,7 @@ internal object PlayerFactory {
 
     fun build(ctx: Context): ExoPlayer {
         // hardware decoders first (MediaCodec default order), fall back to the next decoder on init failure
-        val renderers = DefaultRenderersFactory(ctx)
-            .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+        val renderers = SoundChain.renderers(ctx)
         // bigger buffer + 8 s refill after a stall (fewer stop-start cycles on slow Real-Debrid links); the bytes follow
         // the app heap (the buffer lives there): 96 MB on a 192 MB heap was an OutOfMemoryError while playing
         val load = DefaultLoadControl.Builder()
@@ -86,11 +83,11 @@ internal object PlayerFactory {
             .setTargetBufferBytes(bufferTargetBytes(Runtime.getRuntime().maxMemory()))
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        return ExoPlayer.Builder(ctx, renderers)
+        return SoundChain.attach(ExoPlayer.Builder(ctx, renderers)
             .setLoadControl(load)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(30_000)
-            .build()
+            .build(), renderers)
     }
 
     /** [mime]: HLS / DASH from the probe (content type); else from the URL. */
@@ -270,6 +267,13 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     private var linkRecorded = false
     private var viaRd = false
     private var nowTicks = 0
+    /** A part is being repeated, or the channel decides what comes next: no «التالي» card. */
+    var hold = false
+    /** The channel goes on after this video (true = it does). */
+    var goOn: () -> Boolean = { false }
+    /** Seconds of this work really watched, for the count of plays. */
+    private var watchedSec = 0
+    private var counted = false
     /** Candidate whose expired RD link was already refreshed once in this session. */
     private var refreshedKey: String? = null
 
@@ -371,7 +375,8 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         begun = false
         preferId = streamId
         // the last link of this work: when resuming (explicitly or not) from its saved position
-        val resumingSaved = resumable && hist != null && (startAt < 0 || kotlin.math.abs(startAt - hist.pos) < 1.0)
+        // and when going to a place in it (a moment): one that has expired makes way for the next as always
+        val resumingSaved = hist != null && (startAt > 0 || (resumable && startAt < 0))
         savedCand = if (streamId == null && resumingSaved && hist != null && hist.streamURL.startsWith("http")) {
             Cand("saved", hist.streamURL, hist.headers, "", "", "", "آخر رابط شغّلته")
         } else null
@@ -910,6 +915,9 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     fun playNext(n: WatchItem) {
         if (released) return
         StillWatching.next()
+        SoftStart.next()
+        watchedSec = 0
+        counted = false
         countdown = 0
         item = n
         WatchCache.put(n)
@@ -1009,8 +1017,10 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
 
     private fun ended() {
         if (!playedOK) { failover(true, ""); return }
+        countPlay(ended = true)
         checkFinish(force = true)
         if (sleepMode == 2) { upNextDismissed = true; sleepNow(); openRate(); return }
+        if (goOn()) return
         val n = next
         if (upNext && n != null) { upNext = false; playNext(n); return }
         openRate()
@@ -1062,8 +1072,16 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
             }
         }
         if (playedOK && player.isPlaying && StillWatching.due()) { askStill(); return }
+        if (playedOK && player.isPlaying) { watchedSec += 1; countPlay(ended = false) }
         checkFinish(force = false)
         tickUpNext(pos)
+    }
+
+    private fun countPlay(ended: Boolean) {
+        val w = item ?: return
+        if (counted || !com.favlib.tv.data.PlayRules.counts(watchedSec, (durationMs / 1000).toInt(), ended)) return
+        counted = true
+        com.favlib.tv.data.Moments.played(w.workKey ?: w.key)
     }
 
     /** Near the end (last 25 s, 40 s on long videos for the credits): «التالي» with a 10 s countdown. */
@@ -1073,7 +1091,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         if (!playedOK || d <= 120_000) return
         val left = d - pos
         val autonext = try { Graph.watch.prefs.value.autonext } catch (e: Exception) { true }
-        if (!autonext || upNextDismissed || sleepMode == 2) {
+        if (!autonext || upNextDismissed || sleepMode == 2 || hold) {
             if (upNext) { upNext = false; upNextLeft = 0 }
             return
         }

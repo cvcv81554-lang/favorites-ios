@@ -10,8 +10,12 @@ object RemoteRules {
     val ROUTES = setOf("watch", "library", "search", "home")
     const val MAX_TEXT = 200
 
-    /** null = go on; else the reason. The lock comes before everything: nothing about the command is answered behind it. */
+    /** The answer to a «lock» on a TV without a PIN: done as far as it can be, and the phone may say how to set one. */
+    const val NO_PIN = "noPin"
+
+    /** null = go on; else the reason. The lock comes before everything: nothing about the command is answered behind it. Locking again is fine. */
     fun refuse(c: RemoteCommand, foreground: Boolean, locked: Boolean): String? = when {
+        c.cmd == "lock" -> null
         locked -> "locked"
         !foreground -> "background"
         !valid(c) -> "bad"
@@ -25,5 +29,12 @@ object RemoteRules {
         "blackout" -> true
         "open" -> c.route in ROUTES
         else -> false
+    }
+
+    /** `/v1/play` kind "site": an https page of a real host, and everybody named in it known here as a confirmed adult. [birth]: null = not in the library. */
+    fun site(r: com.favlib.tv.data.RemotePlay, birth: (String) -> String?): Boolean {
+        val host = runCatching { java.net.URI(r.page).takeIf { it.scheme.equals("https", true) }?.host }.getOrNull() ?: return false
+        return '.' in host && r.page.length <= 2_000 && r.startAt.isFinite() && !com.favlib.tv.sites.Match.isExcluded(r.title) &&
+            r.who.all { id -> birth(id)?.let { !com.favlib.tv.watch.isMinorBirth(it) } == true }
     }
 }

@@ -37,24 +37,60 @@ import java.util.Collections
 import java.util.Locale
 
 /**
- * What both players do beside playing: the screen's rate, «صوت الليل» and the numbers of «معلومات التشغيل». One per
+ * What both players do beside playing: the screen's rate, the sound chain, the picture's edges and the numbers of «معلومات التشغيل». One per
  * ExoPlayer, main thread; released with it.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class PlayWatch(private val player: ExoPlayer, private val activity: Activity?) : AnalyticsListener {
     private val main = Handler(Looper.getMainLooper())
-    private val night = NightSound()
+    private val sound = SoundChain.of(player)
+    private val soft = SoftStart(player, main)
     private var gone = false
 
     /** The video's own frame rate, 0 = not known yet or variable. */
     var fps by mutableStateOf(0f); private set
     var hdr by mutableStateOf(false); private set
+    /** false = the sound goes to a receiver undecoded: nothing here can change it. */
     var nightWorks by mutableStateOf(true); private set
     /** This TV has more than one rate to choose from. */
     val rates: Boolean = activity?.let { a -> runCatching { DisplayRate.several(a) }.getOrDefault(false) } ?: false
     private var speed = 0L
+    /** Stopped by him (or for him) after it had played: not a wait for data. */
+    var paused by mutableStateOf(false); private set
+    private var ran = false
 
-    fun night(on: Boolean) { night.turn(on); nightWorks = night.works }
+    /** The view the picture is on ([VideoSurface]). */
+    var view: androidx.media3.ui.PlayerView? = null
+    /** What plays ([Levels] key) and where it is from: `site:<host>` or `st:<studio>` ([Zoom] and the usual loudness). */
+    private var item = ""
+    var group by mutableStateOf(""); private set
+    /** The zoom that takes burnt-in black edges off the screen, 0 = there are none. */
+    var trim by mutableStateOf(0); private set
+    private val edges = ArrayList<BlackBars.Bars>()
+    private var looks = 0
+
+    /** Before a video is given to the player. */
+    fun tune(item: String, group: String) {
+        if (item == this.item) return
+        learn()
+        this.item = item; this.group = group
+        trim = 0; edges.clear(); looks = 0
+        sound?.begin(Levels.start(item, group))
+    }
+    private fun learn() { if (item.isNotEmpty()) sound?.measured()?.let { Levels.learn(item, group, it.first) } }
+
+    fun sound(even: Boolean, night: Boolean) { sound?.turn(even, night) }
+    fun soft(on: Boolean) { if (!on) player.volume = 1f }
+
+    /** Every ten seconds of playing, six frames at most: does the picture carry black edges? */
+    suspend fun look() {
+        if (trim > 0 || looks >= 6 || hdr || !player.isPlaying) return
+        looks++
+        BlackBars.frame(view)?.let { BlackBars.of(it) }?.let { edges += it }
+        val size = player.videoSize
+        val b = BlackBars.common(edges) ?: return
+        if (size.height > 0) trim = BlackBars.zoom(b, size.width * size.pixelWidthHeightRatio / size.height)
+    }
     fun smooth(on: Boolean) {
         player.videoChangeFrameRateStrategy = if (on) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
         if (on) follow() else DisplayRate.letGo()
@@ -64,7 +100,9 @@ internal class PlayWatch(private val player: ExoPlayer, private val activity: Ac
         gone = true
         player.removeAnalyticsListener(this)
         runCatching { player.clearVideoFrameMetadataListener(meter) }
-        night.release()
+        learn()
+        soft.release()
+        view = null
         DisplayRate.letGo()
     }
 
@@ -99,12 +137,19 @@ internal class PlayWatch(private val player: ExoPlayer, private val activity: Ac
 
     init {
         player.addAnalyticsListener(this)
-        night.bind(player.audioSessionId)
+        if (player.playWhenReady) soft.play()
         player.videoFormat?.let { seen(it) }
     }
 
     override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) = seen(format)
-    override fun onAudioSessionIdChanged(eventTime: AnalyticsListener.EventTime, audioSessionId: Int) { night.bind(audioSessionId); nightWorks = night.works }
+    override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) {
+        nightWorks = audioTrackConfig.encoding == C.ENCODING_PCM_16BIT
+    }
+    override fun onPlayWhenReadyChanged(eventTime: AnalyticsListener.EventTime, playWhenReady: Boolean, reason: Int) {
+        paused = !playWhenReady && ran
+        if (playWhenReady) soft.play() else soft.paused()
+    }
+    override fun onIsPlayingChanged(eventTime: AnalyticsListener.EventTime, isPlaying: Boolean) { if (isPlaying) { ran = true; soft.sounding() } }
     override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) { speed = bitrateEstimate }
 
     // ── «معلومات التشغيل» ──
@@ -152,7 +197,9 @@ internal fun rememberPlayWatch(player: ExoPlayer): PlayWatch {
     val ctx = LocalContext.current
     val w = remember(player) { PlayPrefs.attach(ctx); PlayWatch(player, DisplayRate.activity(ctx)) }
     DisposableEffect(w) { onDispose { w.release() } }
-    LaunchedEffect(w, PlayPrefs.night) { w.night(PlayPrefs.night) }
+    LaunchedEffect(w, PlayPrefs.night, PlayPrefs.even) { w.sound(PlayPrefs.even, PlayPrefs.night) }
+    LaunchedEffect(w, PlayPrefs.soft) { w.soft(PlayPrefs.soft) }
+    LaunchedEffect(w) { while (true) { delay(10_000); w.look() } }
     LaunchedEffect(w, PlayPrefs.smooth) { w.smooth(PlayPrefs.smooth) }
     return w
 }

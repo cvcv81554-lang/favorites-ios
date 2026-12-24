@@ -127,7 +127,7 @@ private fun InfoBlock(lines: List<Pair<String, String>>) {
 }
 
 @Composable
-internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, onClose: () -> Unit) {
+internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, tools: PlayTools, onChannel: Boolean, onNext: () -> Unit, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
     val state = rememberLazyListState()
     // read once when the panel opens (formats are known by then)
@@ -153,6 +153,7 @@ internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, onClose: () ->
         var firstTaken = false
         fun firstMod(): Modifier = if (!firstTaken) { firstTaken = true; Modifier.focusRequester(first) } else Modifier
 
+        if (onChannel) channelSection(firstMod(), onNext, { Channel.turnDown(); onNext() }) { Channel.stop(); onClose() }
         if (s.audio.isNotEmpty()) {
             val m = firstMod()
             item(key = "h-audio") { PanelHeader("الصوت") }
@@ -168,6 +169,7 @@ internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, onClose: () ->
                 PanelRow(t.label, t.selected && !s.subsOff, onClick = { s.selectTrack(t, C.TRACK_TYPE_TEXT) })
             }
         }
+        toolSection(tools, onClose)
         speedSection(s.speed) { s.changeSpeed(it) }
         comfortSections(w)
         sleepSection { s.setSleep(it) }

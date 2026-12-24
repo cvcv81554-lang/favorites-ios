@@ -33,7 +33,9 @@ class MainActivity : ComponentActivity() {
             val lib = Graph.library
             if (lib.snapshot.value.performers.isEmpty() && lib is LibraryStore) lib.replaceSnapshot(DemoData.snapshot())
             DemoLaunch.active = true
-            Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = WatchItem(key = "local:demo", title = "Demo"), pos = 40.0, len = 100.0,
+            val demo = WatchItem(key = "local:demo", title = "Demo", poster = "https://picsum.photos/seed/favtvw1/800/450", performerIds = listOf("demo-p1", "demo-p8"), workKey = "demo-w1", studio = "Velvet Films", date = "2026-11-26")
+            for (s in listOf(12, 47, 71)) com.favlib.tv.data.Moments.set(demo, s, true)
+            Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = demo, pos = 40.0, len = 100.0,
                 streamURL = "http://127.0.0.1:8000/demo.mp4"))
             DemoLaunch.route = intent?.getStringExtra("route")
             runCatching {
@@ -68,6 +70,6 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = com.favlib.tv.ui.saver.Saver.key(e) || com.favlib.tv.player.Blackout.key(e) || super.dispatchKeyEvent(e)
 
-    override fun onStart() { super.onStart(); com.favlib.tv.diag.DiagMonitor.foreground = true; DataModule.onForeground(this) }
+    override fun onStart() { super.onStart(); com.favlib.tv.ui.settings.Updater.opened(); com.favlib.tv.diag.DiagMonitor.foreground = true; DataModule.onForeground(this) }
     override fun onStop() { com.favlib.tv.player.Blackout.hide(resume = false); com.favlib.tv.diag.DiagMonitor.foreground = false; DataModule.onBackground(this); super.onStop() }
 }

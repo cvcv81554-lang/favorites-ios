@@ -5,10 +5,14 @@ import android.graphics.Paint
 import android.view.LayoutInflater
 import android.view.TextureView
 import android.view.ViewGroup
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -58,12 +62,16 @@ data class Look(val bright: Int = 0, val contrast: Int = 0, val color: Int = 0, 
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-internal fun VideoSurface(player: Player, keepOn: Boolean, hdr: Boolean) {
+internal fun VideoSurface(player: Player, keepOn: Boolean, watch: PlayWatch) {
+    val hdr = watch.hdr
+    val zoom = Zoom.of(PlayPrefs.zooms, watch.group)
     val look = PlayPrefs.look
     val filtered = !look.off && !hdr
     key(player, filtered) {
+        BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+        val z = maxOf(zoom, Zoom.FIT) / 100f
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.requiredSize(maxWidth * z, maxHeight * z),
             factory = { c ->
                 val v = if (filtered) LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView else PlayerView(c)
                 v.apply {
@@ -76,13 +84,18 @@ internal fun VideoSurface(player: Player, keepOn: Boolean, hdr: Boolean) {
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     this.player = player
+                    watch.view = this
                 }
             },
             update = { v ->
+                v.resizeMode = if (zoom == Zoom.FILL) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                // subtitles stay on the screen when the picture's edge has left it
+                v.subtitleView?.setBottomPaddingFraction(androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION + (1 - 1 / z) / 2)
                 v.keepScreenOn = keepOn
                 (v.videoSurfaceView as? TextureView)?.setLayerPaint(Paint().apply { colorFilter = ColorMatrixColorFilter(look.matrix()) })
             },
-            onRelease = { v -> v.player = null },
+            onRelease = { v -> v.player = null; if (watch.view === v) watch.view = null },
         )
+        }
     }
 }

@@ -2,6 +2,10 @@
 
 package com.favlib.tv.ui.watch
 
+import com.favlib.tv.ui.moments
+import com.favlib.tv.ui.channel
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.LiveTv
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -471,6 +475,8 @@ fun WatchBrowseScreen(nav: AppNav) {
                     if (tab == BrowseTab.ForYou) {
                         item(key = "myRows") { FavChip("صفوفي", false, { rowsOpen = true }, Modifier.focusKey(mem, "myRows"), icon = Icons.Filled.PushPin, dense = true) }
                         item(key = "lists") { FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), icon = Icons.AutoMirrored.Filled.PlaylistPlay, dense = true) }
+                        item(key = "channel") { FavChip("قناتك", false, { nav.channel() }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, dense = true) }
+                        item(key = "moments") { FavChip("لحظاتي", false, { nav.moments() }, Modifier.focusKey(mem, "moments"), icon = Icons.Filled.Bookmarks, dense = true) }
                     }
                     if (tab.hasPicker) savedViews(views, activeView, mem, ::applyView)
                     tabPicker(tab, f, picker, mem, ::setFilter)
