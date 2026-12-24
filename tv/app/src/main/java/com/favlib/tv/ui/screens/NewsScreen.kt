@@ -281,26 +281,23 @@ private fun NewsDetail(story: NewsRules.Story, nav: AppNav) {
     Column(Modifier.width(410.dp).fillMaxHeight().padding(start = 28.dp, end = Dims.padH, top = 10.dp, bottom = 24.dp)) {
         // its own picture, else whoever it is about
         val picture = story.image.ifEmpty { story.performers.firstOrNull()?.cover.orEmpty() }
-        if (picture.isNotEmpty()) FavImage(picture, 334.dp, 150.dp, Modifier.fillMaxWidth().height(150.dp).clip(Radius.card), alignment = androidx.compose.ui.BiasAlignment(0f, -0.5f))
-        if (picture.isNotEmpty()) Spacer(Modifier.height(12.dp))
-        Text(categoryName(story), style = FavType.meta, color = Fav.muted)
-        Spacer(Modifier.height(4.dp))
-        Text(story.title, style = newsStyle(FavType.section), color = Fav.text, maxLines = if (picture.isEmpty()) 5 else 3, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(8.dp))
-        val line = NewsRules.lineAr(story.category, story.performers.map { it.name })
-        Text(story.summary.ifEmpty { line }, style = newsStyle(MaterialTheme.typography.bodyMedium), color = Fav.text.copy(alpha = 0.86f), maxLines = if (picture.isEmpty()) 6 else 3, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(6.dp))
-        Text(sourceLine(story), style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        for (p in story.performers.take(2)) {
-            Spacer(Modifier.height(12.dp))
-            FavButton("ملف ${p.name}", { nav.performer(p.id) }, icon = Icons.Filled.Person, dense = true)
+        if (picture.isNotEmpty()) {
+            FavImage(picture, 334.dp, 124.dp, Modifier.fillMaxWidth().height(124.dp).clip(Radius.card), alignment = androidx.compose.ui.BiasAlignment(0f, -0.5f))
+            Spacer(Modifier.height(10.dp))
         }
+        Text(story.title, style = newsStyle(FavType.section), color = Fav.text, maxLines = if (picture.isEmpty()) 5 else 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(6.dp))
+        val line = NewsRules.lineAr(story.category, story.performers.map { it.name })
+        Text(story.summary.ifEmpty { line }, style = newsStyle(MaterialTheme.typography.bodyMedium), color = Fav.text.copy(alpha = 0.86f), maxLines = if (picture.isEmpty()) 6 else 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(4.dp))
+        Text(Fmt.meta(categoryName(story), sourceLine(story)), style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f))
-        val link = story.links.firstOrNull()
-        if (link != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            QrCode(link, 96.dp)
-            Spacer(Modifier.width(14.dp))
-            Text("صوّر الرمز وتقرا الخبر في جوالك", style = FavType.meta, color = Fav.muted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            story.links.firstOrNull()?.let { QrCode(it, 88.dp); Spacer(Modifier.width(14.dp)) }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (p in story.performers.take(2)) FavButton("ملف ${p.name}", { nav.performer(p.id) }, icon = Icons.Filled.Person, dense = true)
+                if (story.performers.size < 2) Text("صوّر الرمز وتقرا الخبر في جوالك", style = FavType.badge, color = Fav.muted)
+            }
         }
     }
 }

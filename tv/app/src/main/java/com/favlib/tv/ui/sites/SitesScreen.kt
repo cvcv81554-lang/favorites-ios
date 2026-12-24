@@ -211,7 +211,7 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, simila
         if (chosen.page == h.page) onClick() else onChoice?.invoke(chosen)
     }
     MediaCard(
-        h.thumb, h.title, emptyList(), { com.favlib.tv.sites.SitePlay.note(listOf(h)); onClick() }, modifier, width = Dims.card16x9,
+        h.thumb, h.title, emptyList(), { com.favlib.tv.sites.SitePlay.note(listOf(h)); onClick() }, modifier, width = Dims.workW,
         alignment = Alignment.TopCenter,
         onLongClick = if ((h.others.isNotEmpty() || similar != null) && onChoice != null) ({ showChoices = true }) else null,
         extra = listOf(com.favlib.tv.sites.SourceChoice.quality(h).let { if (it > 0) com.favlib.tv.watch.Browse.qualityLabel(it) else "" }, Match.label(h.score)).filter { it.isNotEmpty() }.joinToString("   "),

@@ -71,6 +71,7 @@ import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.Fmt
+import com.favlib.tv.ui.components.Facts
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.Space
@@ -160,7 +161,7 @@ fun GlimpseScreen(nav: AppNav) {
                 if (who.isNotEmpty()) Text(who.take(3).joinToString("، "), style = FavType.lead, color = Fav.text, maxLines = 1)
                 Text(HitRules.display(h.title), style = FavType.pageTitle, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 860.dp))
                 val q = SourceChoice.quality(h)
-                Text("\u200F" + listOf(h.site.name, Fmt.duration(h.durSec), if (q > 0) Browse.qualityLabel(q) else "", now.why).filter { it.isNotEmpty() }.joinToString("   "), style = FavType.meta, color = Fav.muted, maxLines = 1)
+                Facts(listOf(h.site.name, Fmt.duration(h.durSec), if (q > 0) Browse.qualityLabel(q) else "", now.why))
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     FavButton("شغّله كامل", { SitePlay.line(items.drop(at).map { it.hit }); nav.web(h.page, h.title) }, Modifier.focusRequester(focus), icon = Icons.Filled.PlayArrow, primary = true, dense = true)
                     val saved = marks.saved.any { it.page == h.page }

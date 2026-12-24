@@ -524,8 +524,9 @@ fun WatchBrowseScreen(nav: AppNav) {
             if (count.isNotEmpty()) Text(count, style = FavType.meta, color = Fav.muted, maxLines = 1)
         }
         // 3 («من المواقع» only): what to show of the results, by itself so the performers above stay one press away
-        if (tab == BrowseTab.Sites) LazyRow(
-            Modifier.fillMaxWidth().padding(top = Space.s), contentPadding = PaddingValues(start = Dims.words, end = Space.free),
+        val kindRow = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+        if (tab == BrowseTab.Sites) Box(Modifier.fillMaxWidth().padding(top = Space.s, start = Dims.words, end = Space.free)) { LazyRow(
+            Modifier.fillMaxWidth().cutFade(kindRow), state = kindRow,
             horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             for ((id, label) in SITE_KINDS) item(key = "kind:$id") {
@@ -550,6 +551,8 @@ fun WatchBrowseScreen(nav: AppNav) {
             if (marks.hidden.isNotEmpty() || marks.notHer.isNotEmpty()) item(key = "unhide") {
                 FavChip("رجّع المخفي (${marks.hidden.size + marks.notHer.size})", false, { com.favlib.tv.sites.SiteMarks.showHidden(); BrowseFetch.again() }, dense = true)
             }
+        }
+            ScrollCues(kindRow)
         }
         // until he closes it: how to add add-ons (Settings says it too)
         val noticeHidden by WatchLocalPrefs.noticeHidden.collectAsState()

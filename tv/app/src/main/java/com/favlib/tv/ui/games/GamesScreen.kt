@@ -108,7 +108,7 @@ private fun Choice(pool: List<Performer>, first: FocusRequester, open: (String) 
             GameCard("خمّن مين", "الصورة تنكشف شوي شوي، وكل ما عرفتها أبدر زادت نقاطك.",
                 if (s.asked == 0) "ما لعبتها للحين" else "${s.right} صح من ${s.asked}، أطول سلسلة ${s.best}، ${s.points} نقطة", Modifier.focusRequester(first), { open("guess") }) {
                 FavImage(faces.firstOrNull()?.cover.orEmpty(), 380.dp, 214.dp, Modifier.fillMaxSize())
-                Tiles(setOf(1, 4, 5, 8))
+                Tiles((0 until GameRules.TILES).filterTo(HashSet()) { it * 7 % 5 < 2 })
             }
             GameCard("المواجهة", "ثنتين قدامك، اختر وحدة. ويطلع لك ترتيبك من اختياراتك.",
                 if (s.duels == 0) "ما لعبتها للحين" else Fmt.count(s.duels.toLong(), "مواجهة وحدة", "مواجهتين", "مواجهات", "مواجهة"), Modifier, { open("duel") }) {
