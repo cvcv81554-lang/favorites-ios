@@ -169,13 +169,13 @@ fun PerformerScreen(id: String, nav: AppNav) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides PageScroll) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 40.dp)) {
             item(key = "header") {
-                Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.start, end = Dims.padH, top = 34.dp)) {
+                Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.start, end = Dims.padH, top = 26.dp)) {
                     HeroTitle(p.name, Modifier.widthIn(max = 560.dp))
                     Row(Modifier.height(34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (p.rating > 0) Stars(p.rating, 22.dp) else Text("ما قيّمتها للحين", style = FavType.meta, color = Fav.muted)
                         if (p.fav) Icon(Icons.Filled.Favorite, contentDescription = "مفضلة", tint = Fav.rose, modifier = Modifier.size(21.dp))
                     }
-                    Row(Modifier.padding(top = 12.dp).height(56.dp), horizontalArrangement = Arrangement.spacedBy(30.dp)) {
+                    Row(Modifier.padding(top = 8.dp).height(56.dp), horizontalArrangement = Arrangement.spacedBy(30.dp)) {
                         Fmt.age(p.birth)?.let { Figure("$it", "سنة") }
                         if (w != null && w.total > 0) {
                             Figure("${w.total}", "أعمالها")
@@ -184,7 +184,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                         }
                         if (p.country.isNotBlank()) Figure(Fmt.country(p.country), "البلد")
                     }
-                    Row(Modifier.padding(top = 18.dp).height(46.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(top = 14.dp).height(46.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (latest != null) FavButton(
                             if (smart.busy != null) "أدوّر على رابط…" else if (latest.seen) "شغّل آخر أعمالها" else "شغّل آخر جديد لها",
                             { if (smart.busy == null) smart.auto(entryOf(latest)) },
@@ -206,7 +206,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                 }
             }
             item(key = "tabs") {
-                ScrollRow(Modifier.padding(top = 22.dp).enterAt(tabFocus), spacing = 0.dp, start = Dims.start - 13.dp) {
+                ScrollRow(Modifier.padding(top = 18.dp).enterAt(tabFocus), spacing = 0.dp, start = Dims.start - 13.dp) {
                     for (t in PerfTab.entries) {
                         if (t == PerfTab.PHOTOS && p.photos.isEmpty() || t == PerfTab.PARTNERS && w?.partners.isNullOrEmpty()) continue
                         FavChip(t.title, t == tab, { tab = t }, (if (t == tab) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "tab:${t.name}"), tab = true)
