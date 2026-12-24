@@ -263,9 +263,9 @@ object Sites {
             base = "https://www.nuvid.com", performer = "https://www.nuvid.com/pornstar/{slug}", domains = listOf("nuvid.com"),
             alt = listOf("https://www.nuvid.com/search?keyword={q}", "https://www.nuvid.com/search/videos/{qd}", "https://www.nuvid.com/search?q={q}")),
         // more optional sites (URL shapes from yt-dlp's extractors and the sites' search forms; not checked live)
-        SiteDef("tube8", "Tube8", SiteKind.HTML, "https://www.tube8.com/search/?query={q}",
+        SiteDef("tube8", "Tube8", SiteKind.HTML, "https://www.tube8.com/searches.html?q={q}",
             link = """href="((?:https://www\.tube8\.com)?/(?:porn-video/[0-9]{4,}|[a-z0-9-]+/[a-z0-9-]+/[0-9]{5,})/?)"""", base = "https://www.tube8.com", performer = "https://www.tube8.com/pornstar/{slug}/",
-            media = SiteMediaKind.PH_NETWORK, domains = listOf("tube8.com", "t8cdn.com"), alt = listOf("https://www.tube8.com/searches.html?q={q}")),
+            media = SiteMediaKind.PH_NETWORK, domains = listOf("tube8.com", "t8cdn.com"), alt = listOf("https://www.tube8.com/search/?query={q}")),
         SiteDef("pornerbros", "PornerBros", SiteKind.HTML, "https://www.pornerbros.com/search?q={q}",
             link = """href="((?:https://www\.pornerbros\.com)?/videos/[^"?#/]+_[0-9]+)"""", base = "https://www.pornerbros.com",
             domains = listOf("pornerbros.com")),

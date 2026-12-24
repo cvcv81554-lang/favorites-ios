@@ -61,7 +61,7 @@ class LiveSitesTest {
         setup()
         if (System.getenv("LIVE_WHAT") == "builtin") return@runBlocking
         val gate = Semaphore(10)
-        CAND.distinct().filterIndexed { i, _ -> i % 4 == (System.getenv("LIVE_PART")?.toIntOrNull() ?: 0) }.filter { Sites.byHost(it) == null && it !in UserSites.READY }.map { h -> async { gate.withPermit {
+        CAND.distinct().filterIndexed { i, _ -> i % 3 == (System.getenv("LIVE_PART")?.toIntOrNull() ?: 0) }.filter { Sites.byHost(it) == null && it !in UserSites.READY }.map { h -> async { gate.withPermit {
             val r = withTimeoutOrNull(110_000) { runCatching { UserSites.examine(h, names) }.getOrNull() }
             say("HOST $h ${r?.test ?: "TIMEOUT"} base=${r?.base} kvs=${r?.kvs} star=${r?.performer} search=${r?.search} link=${r?.link}")
             r?.def()?.let { d -> register(d); numbers(h, d) }
@@ -95,7 +95,7 @@ class LiveSitesTest {
     }
 
     private suspend fun looks() {
-        for (u in listOf("https://www.4tube.com/pornstar/angela-white", "https://www.fux.com/pornstar/angela-white", "https://www.porntube.com/pornstars/angela-white", "https://www.porntube.com/search?q=angela+white", "https://www.xozilla.com/search/angela-white/", "https://www.tube8.com/search/?query=angela+white", "https://www.xhamster.com/videos")) {
+        for (u in listOf("https://www.4tube.com/pornstar/angela-white", "https://www.porntube.com/pornstars/angela-white", "https://www.porntube.com/search?q=angela+white", "https://www.xozilla.com/search/angela-white/", "https://www.tube8.com/search/?query=angela+white", "https://www.xhamster.com/videos")) {
             val r = runCatching { raw(u) }.onFailure { say("LOOK $u $it") }.getOrNull() ?: continue
             val b = r.body
             say("LOOK $u ${r.code} ${r.url} len=${b.length} t=${Extract.pageTitle(b)} forms=${SiteFinder.forms(b, "https://" + Capture.host(r.url))}")
@@ -105,7 +105,7 @@ class LiveSitesTest {
         for (id in listOf("4tube", "fux")) runCatching {
             val b = raw("https://www.$id.com/pornstar/angela-white").body
             val v = Regex("href=\"([^\"]*/(?:videos?|watch|out|go|redirect|view)[^\"]*)\"").findAll(b).map { it.groupValues[1] }.distinct().take(8).toList()
-            say("VID $id $v")
+            say("VID $id $v"); say("OUT $id " + Regex("<a\\b[^>]{0,400}>").findAll(b).map { it.value }.filter { "/pornstar" !in it && "/categor" !in it }.drop(60).take(6).map { one(it).take(330) }.toList())
         }
         for (id in listOf("xozilla", "analdin")) runCatching {
             val d = Sites.builtin.first { it.id == id }
@@ -134,25 +134,15 @@ class LiveSitesTest {
         say("SHMETA $id " + Regex("(?i)<meta[^>]*(?:keywords|video:tag|article:tag)[^>]*>").findAll(b).take(3).joinToString { it.value.take(160) } + " LD=" + Regex("\"(?:keywords|genre|author|publisher|productionCompany)\"\\s*:\\s*.{0,90}").findAll(b).take(4).joinToString { one(it.value) })
     }
 
-    private val CAND = ("justporn.com theyarehuge.com ah-me.com hoes.tube pornmonde.com pornrewind.com thepornbang.com hd21.com tubeon.com vivatube.com viptube.com xxxvogue.net serviporno.com playvids.com " +
-        "pornoeggs.com hqbang.com lesbianbliss.com tukif.com zenporn.com lesbify.com peekvids.com milffox.com slutload.com moviefap.com hdtube.porn pornomovies.com cumlouder.com beeg.com " +
-        "hdpornt.com tubxporn.com porn.com pornyeah.com tubxporn.xxx xxxshake.com fapality.com tub99.com xcum.com wetplace.com bellesa.co porntv.com porneq.com bang.com " +
-        "freeones.com gotporn.com porntry.com canalporno.com xecce.com muyporno.com deutschsex.com petardas.com bigporn.com whitexxxtube.com sexytube.com sex.com milfmovs.com tubsexer.com " +
-        "pervclips.com hdsexdino.com sexu.com largeporntube.com maturetube.com xxxdessert.com pornperfect.com eroxia.com tubepleasure.com porn.biz pornrox.com ebonygalore.com lesbianpornvideos.com txxx.com " +
-        "upornia.com hdzog.com vxxx.com hotmovs.com porzo.com rexporn.com bdsmx.tube blackporn.tube viewxxx.com manysex.com inporn.com tubepornclassic.com sex3.com abxxx.com " +
-        "xxxonxxx.com dansmovies.com hdmovz.com tubedupe.com redporn.xxx pornwatchers.com dinotube.com gonzoxxxmovies.com xxx.com nonktube.com tubev.sex definebabe.com pornkai.com yobt.tv " +
-        "porncore.net xxxfiles.com dampxxx.com bigfuck.tv ruleporn.com pornhd.com joysporn.com videosection.com fapnado.xxx fuqer.com xtits.xxx bigwank.com porn7.net h2porn.com " +
-        "4porn.com porno.com bestporn.com pornstar.com ozporno.com tubepornstars.com bdsmtube.com pornfuzzy.com vintagetube.xxx analdin.xxx tubator.com hdxxx.com tastyblacks.com hdporn.net " +
-        "pornoperra.com erotic.tv pornmate.com heavyfetish.com pornohdx.com fetishpapa.com hottystop.com boundhub.com maturesladies.com goodporn.se pornoid.com pornovore.fr mrsexe.com voissa.com " +
-        "freeviewmovies.com hardsextube.com tjoob.com apetube.com melonstube.com porn555.com yourlust.com tubecup.com hotntubes.com pornpapa.com pornsos.com pornlandvideos.com vipwank.com wank.xxx " +
-        "hqtube.xxx cliti.com sexmotors.com hdsexmovies.xxx pussyspot.net rude.com hqseek.com pornl.com porngames.xxx nesaporn.com interracialporn.xxx tubehd.xxx pornstarhub.com hdpornmovies.xxx " +
-        "pornstars.tube eurobabeindex.com sexjk.com pornstarclassics.co.uk sexm.xxx pornalized.com pornkay.com tub8.com ass4all.com fapvid.com wanktank.com pornjk.com hotpornfile.com pornmegaload.com " +
-        "pornhat.tv pornstarpics.com coedcherry.com watchmyporn.com bigboobtube.com bestfreetube.xxx pornstarempire.com nubilefilms.com pornclipsxxx.com porn300.tv pornhub.tube fapnado.com bigbumfun.com bustybuffy.xxx " +
-        "sexvidxxx.com vidsvidsvids.com videosdemadurasx.com pornotube.tv porngals4.com nakedgirls.xxx pornq.com hdpornsex.tv xxxhd.tube mature-tube.xxx milf300.com milfzr.net momzr.com matureclub.com " +
-        "maturetubehere.com maturesex.tv oldermaturewomen.com lesbiantubehd.com lesporn.tv lezpoo.com girlongirl.tv allgirls.xxx bigtits.tube tits.tube boobs.tube busty.tube curvyporn.tv bbwtube.porn " +
-        "analtube.xxx assporn.tv asstraffic.tv hotwife.tube interracial.tube romanticporn.tube eroticaxxx.tv femalefriendly.tube pornforher.com forhertube.com heavy.xxx pornfactors.com vid2c.com vidmax.xxx " +
-        "xxxfree.watch xvids.tube xhd.tube xhdporno.com xbef.com xxxstar.tube starporn.tv babesporn.tv glam0ur.com hdlove.xxx pornlux.com pornpics.tube porn-tube.xxx porndead.org " +
-        "pornhdvideos.net pornheal.com pornhugo.com pornicom.tv pornogids.net pornojux.com pornokeep.com pornhulk.com pornoxo.tv pornrox.tv pornsai.com pornsharing.com porntitan.com porntub.tv " +
-        "pornvid.xxx pornwild.com sexmummy.com sextube.fm sexbot.tv sleepytube.com spicytube.xxx stileproject.com sunbasket.xxx sweetshow.com tnaflix.tv tubegals.com tubepatrol.xxx tubepornup.com " +
-        "tubesplash.com tubestack.com vidz72.com wetwetporn.com xcafe.xxx xfree.com xfuckonline.com xxxbp.tv xxxmovies.xxx yourfreeporn.tv youx.xxx zegaporn.com ").trim().split(' ')
+    private val CAND = ("hqbang.com playvids.com tukif.com lesbify.com zenporn.com fapnado.com fapnado.xxx xtits.xxx xozilla.xxx pornrewind.com moviefap.com theyarehuge.com hoes.tube hd21.com " +
+        "vivatube.com xxxvogue.net milffox.com pornomovies.com beeg.com tubxporn.com pornyeah.com xxxshake.com tub99.com wetplace.com porntv.com bang.com gotporn.com canalporno.com " +
+        "muyporno.com petardas.com whitexxxtube.com sex.com tubsexer.com hdsexdino.com largeporntube.com xxxdessert.com eroxia.com porn.biz ebonygalore.com txxx.com hdzog.com hotmovs.com " +
+        "rexporn.com blackporn.tube manysex.com tubepornclassic.com abxxx.com dansmovies.com tubedupe.com pornwatchers.com gonzoxxxmovies.com nonktube.com definebabe.com yobt.tv xxxfiles.com bigfuck.tv " +
+        "pornhd.com videosection.com fuqer.com bigwank.com h2porn.com porno.com pornstar.com tubepornstars.com pornfuzzy.com analdin.xxx hdxxx.com hdporn.net erotic.tv heavyfetish.com " +
+        "fetishpapa.com boundhub.com goodporn.se pornovore.fr voissa.com hardsextube.com apetube.com porn555.com tubecup.com pornpapa.com pornlandvideos.com wank.xxx cliti.com hdsexmovies.xxx " +
+        "rude.com pornl.com nesaporn.com tubehd.xxx hdpornmovies.xxx eurobabeindex.com pornstarclassics.co.uk pornalized.com tub8.com fapvid.com pornjk.com pornmegaload.com pornstarpics.com watchmyporn.com " +
+        "bestfreetube.xxx nubilefilms.com porn300.tv bustybuffy.xxx vidsvidsvids.com pornotube.tv nakedgirls.xxx hdpornsex.tv mature-tube.xxx milfzr.net matureclub.com maturesex.tv lesbiantubehd.com lezpoo.com " +
+        "allgirls.xxx tits.tube busty.tube bbwtube.porn assporn.tv hotwife.tube romanticporn.tube femalefriendly.tube forhertube.com pornfactors.com vidmax.xxx xvids.tube xhdporno.com xxxstar.tube " +
+        "babesporn.tv hdlove.xxx pornpics.tube porndead.org pornheal.com pornicom.tv pornojux.com pornhulk.com pornrox.tv pornsharing.com porntub.tv pornwild.com sextube.fm sleepytube.com " +
+        "stileproject.com sweetshow.com tubegals.com tubepornup.com tubestack.com wetwetporn.com xfree.com xxxbp.tv yourfreeporn.tv zegaporn.com ").trim().split(' ')
 }

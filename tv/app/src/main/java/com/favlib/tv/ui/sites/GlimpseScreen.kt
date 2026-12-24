@@ -159,7 +159,7 @@ fun GlimpseScreen(nav: AppNav) {
                 if (who.isNotEmpty()) Text(who.take(3).joinToString("، "), style = MaterialTheme.typography.titleMedium, color = Fav.gold, maxLines = 1)
                 Text(HitRules.display(h.title), style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 860.dp))
                 val q = SourceChoice.quality(h)
-                Text(listOf(h.site.name, Fmt.duration(h.durSec), if (q > 0) Browse.qualityLabel(q) else "", now.why).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
+                Text("\u200F" + listOf(h.site.name, Fmt.duration(h.durSec), if (q > 0) Browse.qualityLabel(q) else "", now.why).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     FavButton("شغّله كامل", { SitePlay.line(items.drop(at).map { it.hit }); nav.web(h.page, h.title) }, Modifier.focusRequester(focus), icon = Icons.Filled.PlayArrow, primary = true, dense = true)
                     val saved = marks.saved.any { it.page == h.page }
