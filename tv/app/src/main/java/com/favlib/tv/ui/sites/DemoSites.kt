@@ -19,6 +19,10 @@ internal object DemoSites {
             Sites.byId(id)?.let { SiteMarks.follow(it, SiteChannel("https://demo.invalid/channels/" + name.lowercase().replace(' ', '-'), name)) }
     }
 
+    /** What one site «answers» to a search. */
+    fun of(site: String, text: String): List<SiteHit> =
+        hits(text).flatMap { h -> (listOf(h) + h.others).map { it.copy(others = emptyList()) } }.filter { it.site.id == site }
+
     fun hits(name: String): List<SiteHit> = (0 until 12).mapNotNull { i ->
         val seed = name.hashCode().toLong() * 31 + i
         fun hit(s: Int, q: Int) = Sites.byId(sites[(i + s) % 4])?.let { d ->

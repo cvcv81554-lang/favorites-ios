@@ -104,6 +104,9 @@ public struct BrowseEntry: Identifiable, Hashable, Sendable {
     public var link: String?
     public var sure = true
     public var full = true
+    /// وش موضوعه (معرّفات [SiteTags])، ووش صار لفيديو محفوظ («انحذف من الموقع»…): يبقى على البطاقة.
+    public var siteTags: [String] = []
+    public var note = ""
     /// «ليش طلع لك».
     public var why = ""
     public init(id: String, title: String) { self.id = id; self.title = title }
@@ -124,16 +127,19 @@ public struct BrowseFilter: Codable, Hashable, Sendable {
     public var unseen = false
     public var cached = false
     public var sort: BrowseSort = .newest
+    /// «من المواقع»: وسوم لازم تكون كلها فيه، ووسوم ما تكون فيه.
+    public var siteTags: [String] = []
+    public var noTags: [String] = []
     public init() {}
     public init(sort: BrowseSort) { self.sort = sort }
 
     /// كم فلتر مفعّل (يطلع على زر «فلترة»). الترتيب ما ينحسب.
     public var activeCount: Int {
         [source != .all, quality > 0, dur != .any, date != .any, !performers.isEmpty, !studio.trimmingCharacters(in: .whitespaces).isEmpty,
-         !tags.isEmpty, unseen, cached].filter { $0 }.count
+         !tags.isEmpty, unseen, cached, !siteTags.isEmpty || !noTags.isEmpty].filter { $0 }.count
     }
 
-    private enum K: String, CodingKey { case source, quality, dur, date, performers, allPerformers, studio, tags, unseen, cached, sort }
+    private enum K: String, CodingKey { case source, quality, dur, date, performers, allPerformers, studio, tags, unseen, cached, sort, siteTags, noTags }
     /// قراءة متسامحة: الحقل الناقص أو القيمة الغريبة تاخذ الافتراضي (عروض قديمة تبقى تفتح).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -148,6 +154,8 @@ public struct BrowseFilter: Codable, Hashable, Sendable {
         unseen = (try? c.decodeIfPresent(Bool.self, forKey: .unseen)) ?? false
         cached = (try? c.decodeIfPresent(Bool.self, forKey: .cached)) ?? false
         sort = (try? c.decodeIfPresent(BrowseSort.self, forKey: .sort)) ?? .newest
+        siteTags = (try? c.decodeIfPresent([String].self, forKey: .siteTags)) ?? []
+        noTags = (try? c.decodeIfPresent([String].self, forKey: .noTags)) ?? []
     }
 }
 
@@ -177,6 +185,12 @@ public enum WatchBrowse {
     public static func qualityLabel(_ q: Int) -> String { q >= 2160 ? "4K" : q > 0 ? "\(q)p" : "أي جودة" }
 
     /// اسم مقترح للعرض: التبويب وش مفعّل، مثل «ممثلاتي · 4K · ما شفته».
+    /// زر الوسوم: «شقراء · تدليك · بدون جماعي»، ثلاثة وبعدها العدد.
+    public static func tagLine(_ f: BrowseFilter) -> String {
+        let l = f.siteTags.map { SiteTags.title($0) } + f.noTags.map { "بدون " + SiteTags.title($0) }
+        return l.prefix(3).joined(separator: " · ") + (l.count > 3 ? " +\(l.count - 3)" : "")
+    }
+
     public static func autoName(_ tab: BrowseTab, _ f: BrowseFilter) -> String {
         var p = [tab.title]
         if f.source != .all { p.append(f.source.title) }
@@ -187,6 +201,8 @@ public enum WatchBrowse {
         let st = f.studio.trimmingCharacters(in: .whitespaces)
         if !st.isEmpty { p.append(st) }
         if !f.tags.isEmpty { p.append(f.tags.prefix(2).joined(separator: "، ")) }
+        if !f.siteTags.isEmpty { p.append(f.siteTags.prefix(2).map { SiteTags.title($0) }.joined(separator: "، ")) }
+        if !f.noTags.isEmpty { p.append("بدون " + f.noTags.prefix(2).map { SiteTags.title($0) }.joined(separator: "، ")) }
         if f.unseen { p.append("ما شفته") }
         if f.cached { p.append("جاهز") }
         return String(p.joined(separator: " · ").prefix(60))
@@ -236,6 +252,8 @@ public enum WatchBrowse {
         if x.siteName.isEmpty { x.siteName = b.siteName }
         x.siteHit = a.siteHit ?? b.siteHit
         x.link = a.link ?? b.link
+        x.siteTags = SiteTags.union(a.siteTags, b.siteTags)
+        if x.note.isEmpty { x.note = b.note }
         if x.why.isEmpty { x.why = b.why }
         return x
     }
@@ -337,6 +355,7 @@ public enum WatchBrowse {
             }
             if !studio.isEmpty, normTitle(e.studio) != studio { return false }
             if !tags.isEmpty, !e.tags.contains(where: { tags.contains(normTitle($0)) }) { return false }
+            if !SiteTags.fits(e.siteTags, want: f.siteTags, without: f.noTags) { return false }
             if f.unseen, e.seen { return false }
             if f.cached, !e.cached { return false }
             return true

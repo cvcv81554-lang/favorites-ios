@@ -153,6 +153,7 @@ object UserSites {
     /** Reads the site's home page, finds its search, tries it, then reads one video page. At most ~16 requests. */
     internal suspend fun examine(host: String, names: List<String> = names()): UserSite {
         val out = UserSite(host)
+        if (com.favlib.tv.data.DemoLaunch.active) return out.copy(test = SiteTest.OFFLINE)
         if (SiteFinder.refused(host, "")) return out.copy(test = SiteTest.REFUSED)
         val home = try { page("https://$host/") } catch (e: SiteBlocked) { return out.copy(test = SiteTest.BLOCKED) } catch (e: java.io.IOException) {
             try { page("https://www.$host/") } catch (e: SiteBlocked) { return out.copy(test = SiteTest.BLOCKED) } catch (e: java.io.IOException) { return out.copy(test = SiteTest.OFFLINE) }
@@ -290,6 +291,7 @@ object UserSites {
      * ones that passed an older test (they get their performers' pages this way).
      */
     private fun catchUp() {
+        if (com.favlib.tv.data.DemoLaunch.active) return
         if (later?.isActive == true || job?.isActive == true) return
         val p = prefs ?: return
         val tried = p.getStringSet("readyTried", emptySet()).orEmpty()
@@ -327,5 +329,9 @@ object UserSites {
         "pornoflux.com", "pornlib.com", "onlyporn.tube", "pornbimbo.com", "rat.xxx", "pornheed.com",
         "fapcat.com", "xxxbule.com", "sexpester.com", "milfzr.com", "pornodoido.com", "pornoreino.com", "xbabe.com", "pornhex.com", "youcrazyx.com", "hdporno.tv",
         "hornybank.com", "jizzbunker.com", "megatube.xxx", "babesxworld.com", "hotsex.tv",
+        // tried live on 2026-12-24 with three performers
+        "justporn.com", "hoes.tube", "momzr.com", "hd21.com", "tubeon.com", "vivatube.com", "viptube.com", "ah-me.com",
+        "lesbify.com", "tukif.com", "pornoeggs.com", "playvids.com", "pornmonde.com", "serviporno.com", "xxxvogue.net", "theyarehuge.com",
+        "lesbianbliss.com", "hqbang.com", "fapnado.com", "maturetubehere.com", "bigbumfun.com",
     )
 }

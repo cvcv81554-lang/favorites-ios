@@ -734,7 +734,7 @@ private fun WebPage(nav: AppNav, page: String, title: String, note: String, onNa
                 TvWebView(ctx) { e -> onKey(e) }.also { w ->
                     setup(w, page, sniffed, onGone = { view = null; gone = true }) { loading = it }
                     presetAgeCookies(page)
-                    w.loadUrl(page)
+                    w.loadUrl(if (com.favlib.tv.data.DemoWall.allows(page)) page else "about:blank")
                     w.requestFocus()
                     view = w
                 }

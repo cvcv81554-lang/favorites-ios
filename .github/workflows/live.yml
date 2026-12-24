@@ -2,24 +2,24 @@ name: live
 on: { push: { branches: [work/live] } }
 jobs:
   live:
-    strategy: { fail-fast: false, matrix: { include: [ { os: ubuntu-latest, what: hosts, part: 0 }, { os: ubuntu-latest, what: hosts, part: 1 }, { os: ubuntu-latest, what: hosts, part: 2 }, { os: ubuntu-latest, what: builtin, part: 0 }, { os: ubuntu-latest, what: builtin, part: 1 }, { os: macos-latest, what: builtin, part: 2 } ] } }
-    runs-on: ${{ matrix.os }}
-    env: { LIVE_WHAT: "${{ matrix.what }}", LIVE_PART: "${{ matrix.part }}" }
-    timeout-minutes: 90
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
-      - shell: bash
-        run: (curl -s -m 10 http://ip-api.com/line/?fields=country,regionName,city | tr '\n' ' ' | sed 's/^/LIVE GEO /') || true
       - working-directory: tv
-        shell: bash
-        run: gradle --no-daemon testReleaseUnitTest --tests '*LiveSitesTest*' 2>&1 | tee ../live.log | grep -E 'LIVE|FAILED|error|^e:|Exception|BUILD' | cut -c1-900
-      - if: always()
-        shell: bash
-        run: grep -vE 'LIVE' live.log | tail -60 | cut -c1-300
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "live-${{ matrix.what }}-${{ matrix.part }}", path: live.log }
+        run: gradle --no-daemon testReleaseUnitTest --tests '*LiveSitesTest*' 2>&1 | grep -E '^ *LIVE |^e: |BUILD|^FAILURE' | cut -c1-200
+  swift:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd Packages/FavCore
+          perl -e 'alarm 780; exec @ARGV' swift build --build-tests -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=1500 2>&1 | grep -E 'error|took|Compiling|Build' | tail -60 || true
+      - run: |
+          cd Packages/FavCore
+          perl -e 'alarm 300; exec @ARGV' swift test 2>&1 | grep -vE "passed" | tail -40

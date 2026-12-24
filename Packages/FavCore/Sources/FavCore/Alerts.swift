@@ -229,7 +229,9 @@ public func tvAlertItems(_ alerts: [TVAlert], performer: (String) -> Performer?,
         if let g, g.who.contains(where: \.isMinor) || ignored.hides(g) { return nil }
         let p = a.pid.isEmpty ? nil : performer(a.pid)
         if !a.pid.isEmpty { guard let p, !p.isMinor, !ignored.hides(p) else { return nil } }
-        guard p != nil || !(g?.who.isEmpty ?? true) else { return nil }
+        // قناة يتابعها وفيديوها ما يسمي أحد من المكتبة: اللي أرسلها فحصها بقاعدة العمر، وهنا مرة ثانية من عنوانها
+        let channel = a.kind == "siteNew" && a.pid.isEmpty && a.page.hasPrefix("https://") && !SiteStranger.young(a.title)
+        guard p != nil || !(g?.who.isEmpty ?? true) || channel else { return nil }
         let target = a.kind == "found" && g != nil ? "w:" + a.workKey : a.page.hasPrefix("https://") ? "site:" + a.page : g != nil ? "w:" + a.workKey : "p:" + a.pid
         return AlertItem(id: "tv|" + a.id, kind: a.kind == "found" ? .found : .site, who: p?.name ?? g?.who.first?.name ?? "", text: a.title.isEmpty ? (g?.t ?? "") : a.title, target: target, at: a.at)
     }

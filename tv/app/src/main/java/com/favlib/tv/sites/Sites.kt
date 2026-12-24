@@ -722,6 +722,7 @@ object Sites {
      * count as the site failing. Blocks and network errors are thrown.
      */
     internal suspend fun performerPage(def: SiteDef, name: String): List<SiteHit> {
+        if (com.favlib.tv.data.DemoLaunch.active) return com.favlib.tv.ui.sites.DemoSites.of(def.id, name)
         val slug = Match.words(name).joinToString("-")
         if (def.performer.isEmpty() || slug.isEmpty()) return emptyList()
         val res = try { getFinal(def.performer.replace("{slug}", slug)) }
@@ -784,6 +785,7 @@ object Sites {
     /** Free search by text (used when the query box is edited). */
     suspend fun search(def: SiteDef, text: String, page: Int = 1): List<SiteHit> {
         if (def.id !in enabled.value && def.id !in probing) return emptyList()
+        if (com.favlib.tv.data.DemoLaunch.active) return if (page > 1) emptyList() else com.favlib.tv.ui.sites.DemoSites.of(def.id, text)
         if (def.kind == SiteKind.HTML) return searchHtml(def, text, page)
         val url = fill(def.search, text, page)
         val res = try { fetchRaw(url, accept = if (def.official) "application/json" else null) } catch (e: IOException) {
@@ -939,6 +941,7 @@ object Sites {
 
     /** The newest videos of a channel's page ([Channels.lists]); empty = none found there. Errors are thrown. */
     internal suspend fun channel(def: SiteDef, url: String): Pair<List<SiteHit>, String> {
+        if (com.favlib.tv.data.DemoLaunch.active) return com.favlib.tv.ui.sites.DemoSites.of(def.id, Channels.slug(url)) to Channels.slug(url)
         var error: IOException? = null
         for (u in Channels.lists(url)) {
             val res = try { getFinal(u) } catch (e: SiteBlocked) { throw e } catch (e: IOException) {
@@ -1204,7 +1207,7 @@ object Match {
     /** First duration in a result's markup: "12:34", "1:02:03", "12 min", "12m", "25m 12s", "1h 2m", "1 h 5 min", "38 sec". */
     fun durationIn(block: String): Int {
         Regex(""">\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*<""").find(block)?.let { return clock(it.groupValues[1]) }
-        Regex(""">\s*(?:(\d{1,2})\s*h(?:ours?)?\s*)?(?:(\d{1,3})\s*m(?:in(?:utes?)?)?\s*)?(?:(\d{1,2})\s*s(?:ec)?)?\s*<""").scan(block).forEach { m ->
+        Regex(""">\s*(?:(\d{1,2})\s*h(?:ours?)?\s*:?\s*)?(?:(\d{1,3})\s*m(?:in(?:utes?)?)?\s*:?\s*)?(?:(\d{1,2})\s*s(?:ec)?)?\s*<""").scan(block).forEach { m ->
             val h = m.groupValues[1].toIntOrNull() ?: 0
             val mi = m.groupValues[2].toIntOrNull() ?: 0
             val s = m.groupValues[3].toIntOrNull() ?: 0
