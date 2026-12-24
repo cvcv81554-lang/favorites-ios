@@ -24,10 +24,14 @@ struct BrowseInputs: Sendable {
     var sites: [String: [SiteHit]] = [:]
     /// للمواقع: المكتبة كلها (العمر والأسماء)، علاماته، إحصائيات المواقع، والمفعّلة منها.
     var performers: [Performer] = []
+    /// في المكتبة بدون عمر مؤكد: فيديو يسميهن ما ينعرض.
+    var unverified: [Performer] = []
     var marks = SiteMarks()
     var marksRev = 0
     var stats: [String: SiteStats] = [:]
     var sitesOn: Set<String> = []
+    /// وش صار لصفحات محفوظة ([SiteRescue]).
+    var notes: [String: String] = [:]
 }
 
 /// اللي ينبني مرة لكل تغيير في المكتبة أو العلامات: مطابقة الأسماء وذوقه.
@@ -78,6 +82,7 @@ struct BrowseMaker {
     private let queueKeys: Set<String>
     private let today = todayStr()
     private let ctx: SiteContext?
+    private let strangers: SiteStranger?
 
     init(_ i: BrowseInputs) {
         self.i = i
@@ -89,6 +94,8 @@ struct BrowseMaker {
         linked = l
         queueKeys = Set(i.queue.map(\.key))
         ctx = i.performers.isEmpty ? nil : SiteContext.of(i)
+        // ينبني بس لو فيه فيديو محفوظ أو من قناة بدون أحد من المكتبة.
+        strangers = i.marks.saved.contains(where: \.who.isEmpty) || !i.marks.follows.isEmpty ? SiteStranger(i.performers + i.unverified) : nil
     }
 
     private func seconds(_ du: Int) -> Int { workSeconds(du) }
@@ -113,6 +120,7 @@ struct BrowseMaker {
         e.poster = x.poster.isEmpty ? (g?.p ?? "") : x.poster
         e.workKey = x.workKey; e.itemKey = x.key
         e.progress = i.progress[x.key] ?? 0
+        if x.key.hasPrefix("site:") { e.note = i.notes[String(x.key.dropFirst(5))] ?? "" }
         return e
     }
 
@@ -127,13 +135,13 @@ struct BrowseMaker {
     }
 
     /// نتيجة موقع لقيناها لـ[pid]: تنشال لو فيها ممثلة مو مؤكد عمرها أو أخفاها. عمل كامل من مكتبته ياخذ عنوانه وغلافه وتاريخه وتقييمه.
-    func site(_ h: SiteHit, _ pid: String) -> BrowseEntry? {
-        guard let ctx, !i.marks.hidden.contains(h.page), !i.marks.notHer.contains(pid + "|" + h.page),
+    func site(_ h: SiteHit, _ pid: String?) -> BrowseEntry? {
+        guard let ctx, !i.marks.hidden.contains(h.page), !i.marks.notHer.contains((pid ?? "") + "|" + h.page),
               !ctx.all.matchSite(h.title, h.names + h.weak).contains(where: i.minors.contains) else { return nil }
         let w = h.work.flatMap { worksByKey[$0] }
         let whole = HitRules.full(h.durSec, seconds(w?.du ?? 0)) && (w != nil || !HitRules.mix(h.title))
         let g = whole ? w : nil
-        var who = [pid]
+        var who: [String] = pid.map { [$0] } ?? []
         for id in (g?.who.map(\.id) ?? []) + ctx.primary.matchSite(h.title, h.names) where !who.contains(id) { who.append(id) }
         let like = ctx.taste.of(h, who: who, tags: g?.tg ?? [])
         var e = BrowseEntry(id: "site:" + h.page, title: g?.t ?? HitRules.display(h.title))
@@ -146,14 +154,17 @@ struct BrowseMaker {
         e.poster = g.flatMap { $0.p.isEmpty ? nil : $0.p } ?? h.thumb
         e.page = h.page; e.siteName = h.siteName; e.siteHit = h
         e.link = w?.key; e.sure = h.sure; e.full = whole
+        e.siteTags = SiteTags.union(SiteTags.of(h), SiteTags.of("", tags: g?.tg ?? [])); e.note = i.notes[h.page] ?? ""
         if !like.why.isEmpty { e.why = "تحب «\(like.why)»" }
         return e
     }
 
     /// فيديو محفوظ أو لقاه البحث اليومي: تحت أول ممثلاته الباقيات في المكتبة.
     private func kept(_ k: KeptHit) -> BrowseEntry? {
-        guard i.sitesOn.contains(k.site), let h = k.hit, let pid = k.who.first(where: { id in !i.minors.contains(id) && i.performers.contains { $0.id == id } }) else { return nil }
-        return site(h, pid)
+        guard i.sitesOn.contains(k.site), let h = k.hit else { return nil }
+        if let pid = k.who.first(where: { id in !i.minors.contains(id) && i.performers.contains { $0.id == id } }) { return site(h, pid) }
+        // ما فيه أحد من المكتبة (من قناة يتابعها أو بحث حر): بقاعدة العمر حقتهم بس
+        return k.who.isEmpty && strangers?.who(h) != nil ? site(h, nil) : nil
     }
     func saved() -> [BrowseEntry] { i.marks.saved.compactMap(kept) }
 
@@ -172,8 +183,9 @@ struct BrowseMaker {
             found.append(e)
         }
         if !found.isEmpty { out.append(BrowseShelf(id: "found", title: "لقيت لك", sub: "أعمال من مكتبتك ما كان لها رابط، لقيتها كاملة في المواقع", entries: found)) }
-        let fresh = news.items.contains(where: \.fresh)
-        let new = news.items.prefix(40).compactMap { n -> BrowseEntry? in
+        let mine = news.items.filter { $0.from == nil }, titles = Dictionary(i.marks.follows.map { ($0.key, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let fresh = mine.contains(where: \.fresh)
+        let new = mine.prefix(40).compactMap { n -> BrowseEntry? in
             guard var e = kept(n.hit), !e.seen else { return nil }
             e.why = n.fresh ? "جديد" : ""
             return e
@@ -182,6 +194,12 @@ struct BrowseMaker {
             out.append(BrowseShelf(id: "sitenews", title: fresh ? "جديد مفضلاتك في المواقع" : "لمفضلاتك من المواقع",
                                    sub: fresh ? "يتحدث كل يوم" : "أول ما ينزل شي جديد لهن يطلع هنا", entries: Array(new.prefix(30))))
         }
+        let chan = news.items.compactMap { n -> BrowseEntry? in
+            guard let t = n.from.flatMap({ titles[$0] }), var e = kept(n.hit), !e.seen else { return nil }
+            e.why = t
+            return e
+        }
+        if !chan.isEmpty { out.append(BrowseShelf(id: "sitechannels", title: "جديد القنوات اللي تتابعها", sub: "تتابع \(titles.count) · تديرها من «القنوات»", entries: Array(chan.prefix(30)))) }
         return out.compactMap { s in
             let l = s.entries.filter { !i.ignored.hides($0) }
             return l.isEmpty ? nil : BrowseShelf(id: s.id, title: s.title, sub: s.sub, entries: l)
@@ -242,6 +260,8 @@ struct BrowseMaker {
     var sitePlay: SitePlayItem?
     /// «كل المصادر»: نسخ الفيديو في المواقع.
     var sources: BrowseEntry?
+    /// «مثل هذا».
+    var similar: BrowseEntry?
     /// القائمة اللي هو فيها: «التالي» منها.
     @ObservationIgnored var line: [BrowseEntry] = []
 
@@ -360,6 +380,14 @@ struct BrowseMaker {
         else if let g = work(e.workKey, m) { QuickEdit.toggleQueue(m, g) }
     }
 
+    /// بعد ما تنزل ورقة «كل المصادر»: ورقتين مع بعض ما تنفتح.
+    func similarSoon(_ e: BrowseEntry) { Task { try? await Task.sleep(nanoseconds: 600_000_000); similar = e } }
+    /// «دوّر له نسخة»: صفحته انحذفت من الموقع.
+    func rescue(_ h: SiteHit, _ m: AppModel) {
+        m.flash("أدوّر له نسخة ثانية…")
+        Task { let b = await SiteRescue.shared.search(h, m); m.flash(b.map { "لقيت له نسخة ثانية في \($0.siteName)" } ?? "ما لقيت نسخة أكيدة له") }
+    }
+
     func toggleSeen(_ e: BrowseEntry, _ m: AppModel) {
         if e.workKey == nil, let h = e.siteHit {
             SiteStore.shared.setSeen(h, !e.seen)
@@ -381,7 +409,8 @@ struct WatchSmartPlayHost: ViewModifier {
             .navigationDestination(item: $smart.pushSites) { q in SitesResultsView(query: q).themedScreen() }
             .navigationDestination(item: $smart.pushWork) { k in RouteView(r: .work(k)).themedScreen() }
             .fullScreenCover(item: $smart.sitePlay) { p in SitePlayerView(item: p) }
-            .sheet(item: $smart.sources) { e in SiteSourcesSheet(entry: e) { h in smart.sources = nil; smart.open(e, h) } }
+            .sheet(item: $smart.sources) { e in SiteSourcesSheet(entry: e, play: { h in smart.sources = nil; smart.open(e, h) }, similar: { smart.sources = nil; smart.similarSoon(e) }) }
+            .sheet(item: $smart.similar) { e in NavigationStack { SimilarView(entry: e) } }
             .confirmationDialog("من وين تبغى تشغّل؟", isPresented: Binding(get: { smart.ask != nil }, set: { if !$0 { smart.ask = nil } }), titleVisibility: .visible, presenting: smart.ask) { e in
                 Button("أفضل مصدر تلقائي") { Task { await smart.auto(e, model) } }
                 Button("ريل ديبريد والإضافات") { Task { await smart.links(e, model) } }
@@ -424,7 +453,7 @@ struct BrowseCard: View {
             .overlay { if busy { ZStack { Color.black.opacity(0.55); ProgressView().tint(.white) }.clipShape(RoundedRectangle(cornerRadius: Radius.m)) } }
             Text(e.title.isEmpty ? "بدون عنوان" : e.title).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text)
                 .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
-            Text(line.isEmpty ? " " : line).font(Theme.font(TextSize.small)).foregroundStyle(showWhy && !e.why.isEmpty ? Theme.gold : Theme.muted).lineLimit(1)
+            Text(line.isEmpty ? " " : line).font(Theme.font(TextSize.small)).foregroundStyle(!e.note.isEmpty || (showWhy && !e.why.isEmpty) ? Theme.gold : Theme.muted).lineLimit(1)
         }
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
@@ -441,6 +470,7 @@ struct BrowseCard: View {
     }
     /// «الموقع +٢ · الأسماء» لنتايج المواقع، و«الأسماء · التاريخ» لغيرها.
     private var line: String {
+        if !e.note.isEmpty { return e.note }
         if showWhy && !e.why.isEmpty { return e.why }
         if !e.siteName.isEmpty {
             let more = e.siteHit?.others.count ?? 0
@@ -469,6 +499,16 @@ struct BrowseCell: View {
         .contextMenu { menu } preview: { BrowsePreview(e: e, names: people(4)).environment(model) }   // المعاينة برا شجرة الشاشة: بدون النموذج يطيح التطبيق
     }
 
+    /// «مثل هذا»، و«دوّر له نسخة» لفيديو انحذف.
+    @ViewBuilder private var likeThis: some View {
+        if e.siteHit != nil || (e.workKey != nil && !e.performerIds.isEmpty) || e.itemKey?.hasPrefix("site:") == true {
+            Button { smart.similar = e } label: { Label("مثل هذا", systemImage: "sparkles") }
+        }
+        if let h = e.siteHit, SiteRescue.shared.lost(h.page) {
+            Button { smart.rescue(h, model) } label: { Label("دوّر له نسخة", systemImage: "arrow.triangle.2.circlepath") }
+        }
+    }
+
     private func people(_ n: Int) -> String {
         let l = e.performerIds.compactMap { names[$0] }
         return l.prefix(n).joined(separator: "، ") + (l.count > n ? " +\(l.count - n)" : "")
@@ -485,6 +525,7 @@ struct BrowseCell: View {
             } else {
                 Button { smart.line = line; smart.sites(e, model) } label: { Label("من المواقع", systemImage: "globe") }
             }
+            likeThis
         } header: { if !e.why.isEmpty { Text("ليش طلع لك: " + e.why) } }
         SwiftUI.Section {
             Button { smart.toggleQueue(e, model) } label: { Label(e.queued ? "شيله من «للمشاهدة»" : "أضفه لـ«للمشاهدة»", systemImage: e.queued ? "bookmark.slash" : "bookmark") }
@@ -494,8 +535,9 @@ struct BrowseCell: View {
             }
             DontSuggestButton(key: Ignored.card(e), title: e.title)
         }
-        if e.siteHit != nil {
+        if let h = e.siteHit {
             SwiftUI.Section {
+                Button { Task { await SiteFollows.shared.fromVideo(h, model) } } label: { Label("تابع القناة", systemImage: "play.rectangle.on.rectangle") }
                 if let n = e.performerIds.first.flatMap({ names[$0] }) { Button { smart.notHer(e, model) } label: { Label("مو \(n)", systemImage: "person.slash") } }
                 Button(role: .destructive) { smart.hide(e, model) } label: { Label("أخفه", systemImage: "eye.slash") }
             }

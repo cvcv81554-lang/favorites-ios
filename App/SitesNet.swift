@@ -243,17 +243,47 @@ enum SitesNet {
     }
 
     /// يقرا صفحة فيديو وحدة: أعلى دقة، المدة، الطاقم. nil = ما قدرنا الحين.
-    static func readFact(_ h: SiteHit) async -> SiteFact? {
-        guard await slots.enter() else { return nil }
+    static func readFact(_ h: SiteHit) async -> SiteFact? { await openPage(h).fact }
+
+    /// وش عطى فتح صفحة فيديو. [fact] nil = ما قدرنا الحين (شبكة أو حجب)، [gone] = الموقع يقول إنه انحذف.
+    struct Page: Sendable {
+        var fact: SiteFact?
+        var gone = false
+        var html = "", url = ""
+    }
+
+    /// الصفحة نفسها معها: لمشابهاتها ([SimilarFinder]) وعشان نعرف هل هي باقية ([SiteRescue]).
+    static func openPage(_ h: SiteHit) async -> Page {
+        guard await slots.enter() else { return Page() }
         defer { slots.leave() }
         let page = SiteExtract.watchURL(h.page)
-        guard let r = try? await withTimeout(12, { try await fetchRaw(page, referer: h.site.map { $0.base + "/" }) }), (try? checkCode(r)) != nil else { return nil }
-        if r.code == 404 || r.code == 410 { let f = SiteFact(d: -1, at: nowMs()); SiteFacts.shared.put(h.page, f); return f }
-        guard (200...299).contains(r.code) else { return nil }
-        let best = (try? await candidates(h.site, watch: r.url, html: r.body))?.cands.map(\.quality).max() ?? 0
-        let f = SiteFact(h: best, d: HitRules.pageSeconds(r.body), cast: HitRules.cast(r.body), at: nowMs())
+        guard let r = try? await withTimeout(12, { try await fetchRaw(page, referer: h.site.map { $0.base + "/" }) }), (try? checkCode(r)) != nil else { return Page() }
+        if r.code == 404 || r.code == 410 { let f = SiteFact(d: -1, at: nowMs()); SiteFacts.shared.put(h.page, f); return Page(fact: f, gone: true) }
+        guard (200...299).contains(r.code) else { return Page() }
+        let cands = (try? await candidates(h.site, watch: r.url, html: r.body))?.cands ?? []
+        if cands.isEmpty, RescueRules.removed(asked: page, final: r.url, html: r.body) { return Page(gone: true, url: r.url) }
+        let site = h.siteId
+        let f = SiteFact(h: cands.map(\.quality).max() ?? 0, d: HitRules.pageSeconds(r.body), cast: HitRules.cast(r.body), at: nowMs(),
+                         tags: SiteTags.of("", tags: SiteTags.read(r.body)), channel: SiteChannels.read(r.body, page: r.url) { SiteCatalog.byHost($0)?.id == site })
         SiteFacts.shared.put(h.page, f)
-        return f
+        return Page(fact: f, html: r.body, url: r.url)
+    }
+
+    struct Channel: Sendable { var hits: [SiteHit] = []; var title = "" }
+    /// أجدد فيديوهات قناة واسمها. nil = الموقع ما رد الحين.
+    static func channel(_ def: SiteDef, _ url: String) async -> Channel? {
+        guard await slots.enter() else { return nil }
+        defer { slots.leave() }
+        if await SitesPrefs.shared.recentlyFailed(def.id) { return nil }
+        var answered = false
+        for u in SiteChannels.lists(url) {
+            guard let r = try? await withTimeout(15, { try await fetchRaw(u) }), (try? checkCode(r)) != nil else { return answered ? Channel() : nil }
+            answered = true
+            guard (200...299).contains(r.code) else { continue }
+            let hits = SiteGate.clean(SiteParse.page(def, r.body, at: r.url).filter { !SiteMatch.isExcluded($0.title) })
+            if hits.count >= 3 { return Channel(hits: hits, title: SiteParse.heading(r.body)) }
+        }
+        return Channel()
     }
 
     // MARK: الرابط المباشر
@@ -355,6 +385,13 @@ enum SitesNet {
             }
         }
         if cands.isEmpty { cands = SiteExtract.generic(html) }
+        if cands.isEmpty { cands = SiteExtract.encodings(html) }
+        if cands.isEmpty, let u = SiteExtract.configURL(watch, html: html) { cands = SiteExtract.configFiles(try await get(u, referer: watch, json: true)) }
+        if cands.isEmpty, def.media == .generic, let src = SiteExtract.playerIframe(html, page: watch, own: true) {
+            let inner = try await get(src, referer: watch)
+            cands = SiteCatalog.byHost(SiteCapture.host(src))?.media == .phNetwork ? SiteExtract.phEntries(SiteExtract.mediaDefinitions(inner) ?? []).direct : SiteExtract.generic(inner)
+            if !cands.isEmpty { referer = src }
+        }
         return (cands, referer)
     }
 

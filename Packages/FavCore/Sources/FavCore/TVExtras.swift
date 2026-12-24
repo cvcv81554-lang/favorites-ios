@@ -5,7 +5,7 @@ import Foundation
 
 /// إعدادات التلفزيون المحفوظة عند الجوال. الأسماء من قائمة محددة: لا مفاتيح ولا VPN ولا رمز سري.
 public struct TVBackup: Equatable, Sendable {
-    public static let names: Set<String> = ["userSites", "siteOrder", "siteEnabled", "watchLocal", "siteNews", "rows"]
+    public static let names: Set<String> = ["userSites", "siteOrder", "siteEnabled", "watchLocal", "siteNews", "rows", "glimpse"]
     static let maxText = 1_000_000
     public var updated: Int64
     public var data: [String: String]

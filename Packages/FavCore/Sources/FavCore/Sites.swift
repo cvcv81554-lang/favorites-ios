@@ -96,8 +96,8 @@ public struct SiteDef: Hashable, Sendable, Identifiable {
         if let w = working, forms.contains(w) { return [w] + forms.filter { $0 != w } }
         return forms
     }
-    func with(performer p: String? = nil, media m: SiteMediaKind? = nil) -> SiteDef {
-        SiteDef(id, name, kind, search, link: link, base: base, official: official, browse: browse, performer: p ?? performer,
+    func with(performer p: String? = nil, media m: SiteMediaKind? = nil, link l: String? = nil) -> SiteDef {
+        SiteDef(id, name, kind, search, link: l ?? link, base: base, official: official, browse: browse, performer: p ?? performer,
                 media: m ?? media, domains: domains, alt: alt, notFoundEmpty: notFoundEmpty)
     }
 
@@ -145,11 +145,13 @@ public struct SiteHit: Hashable, Sendable, Identifiable {
     /// مقطع الموقع القصير الصامت، ولقطات تعطيها واجهته ([SitePeek]).
     public var clip: String
     public var stills: [String]
+    /// وش تقول وسوم الموقع عنه (معرّفات [SiteTags]).
+    public var tags: [String]
     public var id: String { page }
     public init(siteId: String, title: String, page: String, thumb: String = "", durSec: Int = 0, names: [String] = [], score: Double = 0,
                 others: [SiteHit] = [], q: Int = 0, weak: [String] = [], credited: Bool = false, sure: Bool = true, work: String? = nil,
-                clip: String = "", stills: [String] = []) {
-        self.siteId = siteId; self.title = title; self.page = page; self.thumb = thumb; self.durSec = durSec; self.names = names; self.score = score
+                clip: String = "", stills: [String] = [], tags: [String] = []) {
+        self.tags = tags; self.siteId = siteId; self.title = title; self.page = page; self.thumb = thumb; self.durSec = durSec; self.names = names; self.score = score
         self.others = others; self.q = q; self.weak = weak; self.credited = credited; self.sure = sure; self.work = work; self.clip = clip; self.stills = stills
     }
     public var site: SiteDef? { SiteCatalog.def(siteId) }
@@ -229,10 +231,10 @@ public enum SiteCatalog {
                 link: #"href="((?:https?://(?:www\.)?drtuber\.com)?/video/[0-9]+(?:/[^"?#]*)?)""#, base: "https://www.drtuber.com", performer: "https://www.drtuber.com/pornstar/{slug}", domains: ["drtuber.com"], alt: ["https://www.drtuber.com/search/videos?search={q}"]),
         SiteDef("sunporno", "SunPorno", .html, "https://www.sunporno.com/s/?q={q}",
                 link: #"href="((?:https?://(?:www\.)?sunporno\.com)?/(?:v|videos)/[0-9]+(?:/[^"?#]*)?)""#, base: "https://www.sunporno.com", performer: "https://www.sunporno.com/pornstars/{slug}/", domains: ["sunporno.com"], alt: ["https://www.sunporno.com/search/{qd}/", "https://www.sunporno.com/search?q={q}"]),
-        SiteDef("pornflip", "PornFlip", .html, "https://www.pornflip.com/search?q={q}",
-                link: #"href="((?:https?://(?:www\.)?pornflip\.com)?/(?:v|sv)/[^"?#]+)""#, base: "https://www.pornflip.com", domains: ["pornflip.com"], alt: ["https://www.pornflip.com/search/{qd}"]),
-        SiteDef("thumbzilla", "Thumbzilla", .html, "https://www.thumbzilla.com/search/{qd}",
-                link: #"href="((?:https?://(?:www\.)?thumbzilla\.com)?/video/[^"?#]+)""#, base: "https://www.thumbzilla.com", media: .phNetwork, domains: ["thumbzilla.com"], alt: ["https://www.thumbzilla.com/search?q={q}"]),
+        SiteDef("pornflip", "PornFlip", .html, "https://www.pornflip.com/videos?qry={q}",
+                link: #"href="((?:https?://(?:www\.)?pornflip\.com)?/[A-Za-z0-9_-]{11}/(?:[a-z]{2}/)?[^"?#/]{6,})""#, base: "https://www.pornflip.com", domains: ["pornflip.com"], alt: ["https://www.pornflip.com/sq?q={q}"]),
+        SiteDef("thumbzilla", "Thumbzilla", .html, "https://www.thumbzilla.com/search/?query={q}",
+                link: #"href="((?:https?://(?:www\.)?thumbzilla\.com)?/(?:video|watch)/[^"?#]+)""#, base: "https://www.thumbzilla.com", media: .phNetwork, domains: ["thumbzilla.com"], alt: ["https://www.thumbzilla.com/search/{qd}/"]),
         SiteDef("pornotube", "PornoTube", .html, "https://www.pornotube.com/search/{qd}",
                 link: #"href="((?:https?://(?:www\.)?pornotube\.com)?/(?:[^/"?#]+/){0,3}video/[0-9]+(?:/[^"?#]*)?)""#, base: "https://www.pornotube.com", domains: ["pornotube.com"], alt: ["https://www.pornotube.com/search?q={q}"]),
         SiteDef("goodporn", "GoodPorn", .html, "https://goodporn.to/search/{qd}/",
@@ -243,8 +245,8 @@ public enum SiteCatalog {
                 link: #"href="((?:https?://(?:www\.)?youjizz\.com)?/videos/[^"/?#]*-[0-9]+\.html)""#, base: "https://www.youjizz.com", domains: ["youjizz.com"]),
         SiteDef("nuvid", "Nuvid", .html, "https://www.nuvid.com/search/{qd}",
                 link: #"href="((?:https?://(?:www\.)?nuvid\.com)?/video/[0-9]+(?:/[^"?#]*)?)""#, base: "https://www.nuvid.com", performer: "https://www.nuvid.com/pornstar/{slug}", domains: ["nuvid.com"], alt: ["https://www.nuvid.com/search?keyword={q}", "https://www.nuvid.com/search/videos/{qd}", "https://www.nuvid.com/search?q={q}"]),
-        SiteDef("tube8", "Tube8", .html, "https://www.tube8.com/searches.html?q={q}",
-                link: #"href="((?:https://www\.tube8\.com)?/(?:porn-video/[0-9]{4,}|[a-z0-9-]+/[a-z0-9-]+/[0-9]{5,})/?)""#, base: "https://www.tube8.com", performer: "https://www.tube8.com/pornstar/{slug}/", media: .phNetwork, domains: ["tube8.com", "t8cdn.com"], alt: ["https://www.tube8.com/search/?q={q}"]),
+        SiteDef("tube8", "Tube8", .html, "https://www.tube8.com/search/?query={q}",
+                link: #"href="((?:https://www\.tube8\.com)?/(?:porn-video/[0-9]{4,}|[a-z0-9-]+/[a-z0-9-]+/[0-9]{5,})/?)""#, base: "https://www.tube8.com", performer: "https://www.tube8.com/pornstar/{slug}/", media: .phNetwork, domains: ["tube8.com", "t8cdn.com"], alt: ["https://www.tube8.com/searches.html?q={q}"]),
         SiteDef("pornerbros", "PornerBros", .html, "https://www.pornerbros.com/search?q={q}",
                 link: #"href="((?:https://www\.pornerbros\.com)?/videos/[^"?#/]+_[0-9]+)""#, base: "https://www.pornerbros.com", domains: ["pornerbros.com"]),
         SiteDef("fux", "Fux", .html, "https://www.fux.com/search?q={q}",
@@ -261,6 +263,8 @@ public enum SiteCatalog {
     public static let optional: Set<String> = ["porntube", "drtuber", "sunporno", "pornflip", "thumbzilla", "pornotube", "goodporn", "pornhits", "youjizz",
                                                "nuvid", "tube8", "pornerbros", "fux", "empflix", "analdin", "xozilla"]
     public static let builtinIds = Set(builtin.map(\.id))
+    /// سكّرت نهائيًا (٢٣ ديسمبر ٢٠٢٦): باقية في القائمة وما تنسأل.
+    public static let dead: Set<String> = ["goodporn", "pornhits", "pornotube"]
     /// «الأساسية» في إدارة المواقع.
     public static let basic = builtinIds.subtracting(optional)
     public static func isOptional(_ id: String) -> Bool { optional.contains(id) || id.hasPrefix("u.") }
@@ -368,10 +372,53 @@ public enum SiteParse {
         case .epornerAPI: return eporner(def, body)
         case .pornhubAPI: return pornhub(def, body)
         case .redtubeAPI: return redtube(def, body)
-        case .html:
-            if def.id == "xhamster" { let x = xhamster(def, body); if !x.isEmpty { return x } }
-            return html(def, body, at: at)
+        case .html: return page(def, body, at: at)
         }
+    }
+
+    /// صفحة من الموقع نفسه (بحث، ممثلة، قناة، مشابهة) لأي موقع، حتى اللي نبحث فيه بواجهته.
+    public static func page(_ def: SiteDef, _ body: String, at: String = "") -> [SiteHit] {
+        if def.id == "xhamster" { let x = xhamster(def, body); if !x.isEmpty { return x } }
+        guard let link = apiLinks[def.id] else { return html(def, body, at: at) }
+        var seen = Set<String>()
+        return html(def.with(link: link), body, at: at).map { var h = $0; h.page = embed(h.page); return h }.filter { seen.insert($0.page).inserted }
+    }
+
+    private static let apiLinks = [
+        "eporner": #"href="((?:https://www\.eporner\.com)?/(?:video-[A-Za-z0-9]+|hd-porn/[A-Za-z0-9]+)/[^"?#]*)""#,
+        "pornhub": #"href="((?:https://www\.pornhub\.(?:com|org))?/view_video\.php\?viewkey=[a-z0-9]+)""#,
+        "redtube": #"href="((?:https://www\.redtube\.com)?/[0-9]{4,})""#,
+    ]
+
+    /// رابط الفيديو مثل ما تعطيه واجهة موقعه: مفتاح واحد لنفس الفيديو وين ما لقيناه. عكس [SiteExtract.watchURL].
+    static func embed(_ url: String) -> String {
+        switch SiteCatalog.baseDomain(SiteCapture.host(url)) {
+        case "eporner.com": if let id = rx1("^(?:video-|hd-porn/)([A-Za-z0-9]+)", path(url)) { return "https://www.eporner.com/embed/\(id)/" }
+        case "pornhub.com", "pornhub.org": if let id = rx1("viewkey=([a-z0-9]+)", url) { return "https://www.pornhub.com/embed/\(id)" }
+        case "redtube.com": if let id = rx1("^([0-9]{4,})$", path(url)) { return "https://embed.redtube.com/?id=\(id)" }
+        default: break
+        }
+        return url
+    }
+
+    /// اسم القناة من صفحتها.
+    public static func heading(_ body: String) -> String {
+        let h = unescape(rxReplace("<[^>]+>", rx1(#"(?is)<h1[^>]*>(.*?)</h1>"#, String(body.prefix(400_000))) ?? "", " "))
+        return (2...60).contains(h.count) ? h : ""
+    }
+
+    /// ‎«/pornstar/a-name/»‎: مو فيديو أبدًا، مهما قال نمط واسع.
+    static let menu: Set<String> = ["pornstar", "pornstars", "model", "models", "channel", "channels", "category", "categories", "tag", "tags", "search", "user", "users", "member", "members", "profile", "profiles"]
+    static func isMenu(_ u: String) -> Bool {
+        let p = (u.contains("://") ? path(u) : u.components(separatedBy: "?")[0]).split(separator: "/")
+        return p.count <= 2 && menu.contains(p.first.map { $0.lowercased() } ?? "")
+    }
+
+    /// بعض البطاقات تكتب وسوم الفيديو أو أقسامه.
+    static func cardTags(_ block: String) -> [String] {
+        guard block.contains("/tag") || block.contains("/cat") else { return [] }
+        return SiteTags.of("", tags: rxAll(#"(?is)<a\b[^>]{0,300}?href=["'][^"']*/(?:tags?|categor(?:y|ies)|cats?)/[^"']{2,80}["'][^>]{0,200}>(.{0,120}?)</a>"#, block).prefix(30)
+            .map { unescape(rxReplace("<[^>]+>", $0.groups[1], " ")) })
     }
 
     static func videos(_ body: String) -> [JSONValue]? { (try? JSONValue.parse(body))?["videos"]?.array }
@@ -387,11 +434,11 @@ public enum SiteParse {
             var page = v["embed"]?.text ?? ""
             if page.isEmpty { page = id.isEmpty ? (v["url"]?.text ?? "") : "https://www.eporner.com/embed/\(id)/" }
             guard !page.isEmpty else { return nil }
-            let kw = (v["keywords"]?.text ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { $0.contains(" ") && (5...40).contains($0.count) }
+            let words = (v["keywords"]?.text ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            let kw = words.filter { $0.contains(" ") && (5...40).contains($0.count) }
             // الكلمات فيها الطاقم وفيها أسماء غيرهم بعد: تلميح بس
             return SiteHit(siteId: def.id, title: unescape(v["title"]?.text ?? ""), page: https(page), thumb: https(v["default_thumb"]?["src"]?.text ?? ""),
-                           durSec: Int(v["length_sec"]?.text ?? "") ?? 0, weak: Array(kw.prefix(20)))
+                           durSec: Int(v["length_sec"]?.text ?? "") ?? 0, weak: Array(kw.prefix(20)), tags: SiteTags.of("", tags: words))
         }
     }
 
@@ -403,8 +450,15 @@ public enum SiteParse {
             let names = (v["pornstars"]?.array ?? []).compactMap { $0["pornstar_name"]?.text }.filter { !$0.isEmpty }
             let thumb = v["default_thumb"]?.text ?? v["thumb"]?.text ?? ""
             return SiteHit(siteId: def.id, title: unescape(v["title"]?.text ?? ""), page: https(page), thumb: https(thumb),
-                           durSec: SiteMatch.clock(v["duration"]?.text ?? ""), names: names, stills: stills(v))
+                           durSec: SiteMatch.clock(v["duration"]?.text ?? ""), names: names, stills: stills(v), tags: apiTags(v))
         }
+    }
+
+    /// وسوم وأقسام واجهات شبكة Pornhub: كائنات أو نصوص.
+    static func apiTags(_ v: JSONValue) -> [String] {
+        SiteTags.of("", tags: ["tags", "categories"].flatMap { k in
+            (v[k]?.array ?? []).compactMap { $0.string ?? $0["tag_name"]?.text ?? $0["category"]?.text }
+        })
     }
 
     /// الواجهة تعطي ١٦ لقطة لكل فيديو: خمس منها متباعدة.
@@ -423,7 +477,7 @@ public enum SiteParse {
             let names = (v["pornstars"]?.array ?? []).map { $0.string ?? $0["pornstar_name"]?.text ?? "" }.filter { !$0.isEmpty }
             return SiteHit(siteId: def.id, title: unescape(v["title"]?.text ?? ""), page: https(page),
                            thumb: https(v["default_thumb"]?.text ?? v["thumb"]?.text ?? ""), durSec: SiteMatch.clock(v["duration"]?.text ?? ""), names: names,
-                           stills: stills(v))
+                           stills: stills(v), tags: apiTags(v))
         }
     }
 
@@ -484,7 +538,7 @@ public enum SiteParse {
         var starts: [RxMatch] = [], seen = Set<String>(), looked = 0
         for m in rxAll(#"\bhref\s*=\s*["']"# + path + #"["'?#]"#, source, .caseInsensitive) where m.groups.count > 1 {
             let u = m.groups[1]
-            if SiteCatalog.listing.contains(u.split(separator: "/").last.map(String.init) ?? "") { continue }
+            if SiteCatalog.listing.contains(u.split(separator: "/").last.map(String.init) ?? "") || isMenu(u) { continue }
             if u.lowercased().hasPrefix("http") {
                 // رابط كامل: نطاقات الموقع ومراياه بس (مو إعلان ولا موقع شريك)
                 let h = SiteCapture.host(u)
@@ -527,7 +581,7 @@ public enum SiteParse {
             if q == 0 && def.id == "hqporner" { q = 1080 }   // ما عنده أقل
             let clip = SitePeek.clip(wide + before)
             out.append(SiteHit(siteId: def.id, title: unescape(title), page: url, thumb: https(thumb), durSec: dur, q: q,
-                               clip: clip.hasPrefix("/") && !clip.hasPrefix("//") ? origin + clip : https(clip)))
+                               clip: clip.hasPrefix("/") && !clip.hasPrefix("//") ? origin + clip : https(clip), tags: cardTags(block)))
             if out.count >= 80 { break }
         }
         return out
@@ -565,7 +619,7 @@ public enum SiteParse {
         if body.utf8.count > 150_000 { return nil }
         let t = body.lowercased()
         if ["not available in your country", "not available in your region", "unavailable in your country", "unavailable in your region",
-            "blocked in your country", "access from your country", "is not available in your location"].contains(where: t.contains) { return "region" }
+            "blocked due to legislation", "blocked in your country", "access from your country", "is not available in your location"].contains(where: t.contains) { return "region" }
         if ["verify your age to continue", "age verification is required", "you must verify your age", "complete age verification",
             "verify your age with"].contains(where: t.contains) { return "age wall" }
         return nil
@@ -1042,14 +1096,53 @@ public enum SiteExtract {
     }
 
     /// iframe المشغّل (HQporner → mydaddy.cc …).
-    public static func playerIframe(_ html: String, page: String) -> String? {
+    private static let adFrame = #"(?i)syndication|exosrv|exoclick|magsrv|adserv|/ads?[/.-]|/spots?/|googletag|banner|chaturbate|/zone/"#
+    /// [own]: صفحة المشغّل يمكن تكون في الموقع نفسه («player.site.com/…»).
+    public static func playerIframe(_ html: String, page: String, own: Bool = false) -> String? {
         let home = SiteCatalog.baseDomain(URL(string: page)?.host ?? "")
-        return rxAll(#"<iframe[^>]+src=["']((?:https?:)?//[^"']+)["']"#, html).map { $0.groups[1].hasPrefix("//") ? "https:" + $0.groups[1] : $0.groups[1] }
-            .first { u in
-                SiteCatalog.baseDomain(URL(string: u)?.host ?? "") != home && !bad(u) && (u.contains("/video/") || u.contains("embed") || u.contains("player"))
-            }
+        func bare(_ u: String) -> String { u.components(separatedBy: "?")[0] }
+        func plays(_ u: String) -> Bool {
+            let away = SiteCatalog.baseDomain(URL(string: u)?.host ?? "") != home
+            if !away && (!own || bare(u) == bare(page)) { return false }
+            if bad(u) || rxHas(adFrame, u) { return false }
+            return u.contains("/video/") || u.contains("embed") || u.contains("player")
+        }
+        let frames = rxAll(#"<iframe[^>]+src=["']((?:https?:)?//[^"']+)["']"#, html).map { $0.groups[1].hasPrefix("//") ? "https:" + $0.groups[1] : $0.groups[1] }
+        return frames.first(where: plays)
             // HQporner يكتب المشغّل بسكربت: «…altplayer.php?i=//mydaddy.cc/video/<id>/»
             ?? rxFirst(#"(?:https?:)?//(?:www\.)?(?:mydaddy\.cc|[a-z0-9-]+\.bigcdn\.cc)/video/[A-Za-z0-9]+/?"#, html).map { $0.groups[0].hasPrefix("//") ? "https:" + $0.groups[0] : $0.groups[0] }
+    }
+
+    /// YouJizz: ‎dataEncodings = [{"quality":"720","filename":"…"}]‎، و«Auto» قائمة HLS الرئيسية.
+    public static func encodings(_ html: String) -> [SiteMediaCand] {
+        guard let m = rxFirst(#"\bdataEncodings\s*=\s*\["#, html) else { return [] }
+        let ns = html as NSString, open = m.end - 1
+        guard let end = matchBracket(ns, open), let l = (try? JSONValue.parse(ns.substring(with: NSRange(location: open, length: end - open + 1))))?.array else { return [] }
+        var seen = Set<String>()
+        return l.compactMap { o in
+            let u = clean(o["filename"]?.text ?? "")
+            guard !u.isEmpty, seen.insert(u).inserted else { return nil }
+            let q = [height(o["quality"]?.text ?? ""), height(o["name"]?.text ?? "")].first { (100...4400).contains($0) } ?? 0
+            return SiteMediaCand(u, q, u.contains(".m3u8"))
+        }
+    }
+
+    private static let configSites: Set<String> = ["drtuber.com", "nuvid.com", "viptube.com", "vivatube.com", "tubeon.com", "hd21.com", "iceporn.com", "winporn.com", "yeptube.com", "proporn.com"]
+    /// DrTuber وNuvid وأخواتها: مشغّل الصفحة يطلب ملفاته من هالرابط. nil = مو منهم.
+    public static func configURL(_ page: String, html: String) -> String? {
+        let host = SiteCapture.host(page)
+        guard html.contains("player_config") || html.contains("config_json") || configSites.contains(SiteCatalog.baseDomain(host)), let id = rx1(#"/videos?/(\d{3,})"#, page) else { return nil }
+        return "https://\(host)/player_config_json/?vid=\(id)&aid=0&domain_id=0&embed=0&ref=null&check_speed=0"
+    }
+    /// ‎{"files":{"lq":"…","hq":"…","4k":"…"}}‎؛ «hq» عندهم 720 وفوق، و«lq» 360 أو 480.
+    public static func configFiles(_ body: String) -> [SiteMediaCand] {
+        guard let f = (try? JSONValue.parse(body))?["files"]?.object else { return [] }
+        return f.keys.sorted().compactMap { k in
+            let u = clean(f[k]?.text ?? "")
+            guard u.hasPrefix("http") || u.hasPrefix("//") else { return nil }
+            let named = ["4k": 2160, "hq": 720, "lq": 360][k.lowercased()] ?? 0
+            return SiteMediaCand(u, height(u) > 0 ? height(u) : named, u.contains(".m3u8"))
+        }
     }
 
     /// عام: ‎<source src>، ‏"file"/video_url بإعدادات المشغّلات، وروابط HLS في الصفحة.
@@ -1073,6 +1166,11 @@ public enum SiteExtract {
         }
         for m in rxAll(#"["']?(?:file|src|videoUrl|video_url|contentUrl|hls|hlsUrl|mp4|url)["']?\s*:\s*["']((?:https?:)?\\?/\\?/[^"']+?\.(?:mp4|m3u8)[^"']*)["']"#, html) {
             let u = clean(m.groups[1]); out.append(SiteMediaCand(u, height(u), u.contains(".m3u8")))
+        }
+        // مشغّل يبني ‎<source>‎ بسكربت: «123.mp4» جنب «123_360p.mp4» هو الأوضح
+        for m in rxAll(#"setAttribute\(\s*["']src["']\s*,\s*["']((?:https?:)?//[^"']+?\.(?:mp4|m3u8)[^"']*)["']"#, html) {
+            let u = clean(m.groups[1]), h = height(u)
+            out.append(SiteMediaCand(u, h > 0 ? h : html.contains("p.mp4") ? 720 : 0, u.contains(".m3u8")))
         }
         if out.isEmpty, let m = rxFirst(#"https?:\\?/\\?/[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]*)?"#, html) { out.append(SiteMediaCand(clean(m.groups[0]), 0, true)) }
         var seen = Set<String>()

@@ -110,9 +110,9 @@ object Rescue {
     }
 
     /** «انحذف من الموقع» / «لقيت له نسخة ثانية» for a card, "" = nothing to say. */
-    fun note(page: String, was: String = "", now: Long = System.currentTimeMillis()): String = when {
+    fun note(page: String, now: Long = System.currentTimeMillis()): String = when {
         (_state.value.marks[page]?.lost ?: 0) > 0 -> GONE
-        was.isNotEmpty() || (_state.value.fresh[page]?.let { now - it < 30 * 24 * 3600_000L } == true) -> FOUND
+        (_state.value.fresh[page]?.let { now - it < 30 * 24 * 3600_000L } == true) -> FOUND
         else -> ""
     }
     fun lost(page: String): Boolean = (_state.value.marks[page]?.lost ?: 0) > 0
@@ -135,6 +135,9 @@ object Rescue {
     internal suspend fun step(): Boolean {
         val all = waiting()
         val now = System.currentTimeMillis()
+        // replaced on the phone and synced: said here too
+        val told = SiteMarks.state.value.saved.filter { it.was.isNotEmpty() && it.page !in _state.value.fresh }
+        if (told.isNotEmpty()) save(_state.value.let { s -> s.copy(fresh = s.fresh + told.associate { it.page to now }) })
         val page = RescueRules.next(all.filter { it.value.site.id in Sites.enabled.value && !Sites.recentlyFailed(it.value.site.id) }.keys.toList(), _state.value.marks, now) ?: return false
         val h = all.getValue(page)
         val p = Sites.openPage(h)
@@ -155,6 +158,8 @@ object Rescue {
         if (people.isEmpty() || people.size != ids.size || people.any { isMinorBirth(it.birth) }) return give(h, null)
         val hers = people.map { AliasGuard.of(it, lib.performers) }
         val hits = withTimeoutOrNull(70_000) { Sites.searchAll(SiteQuery(HitRules.display(h.title), people.take(2).map { it.name }, durSec = h.durSec)) } ?: return null
+        // no site answered: the network is down, that says nothing about the video
+        if (hits.isEmpty() && Sites.health.value.values.none { !it.failed && System.currentTimeMillis() - it.at < 120_000 }) return null
         val open = hits.filter { x -> abs(x.durSec - h.durSec) <= maxOf(3, h.durSec / 100) }
         PicHash.fill((listOf(h.thumb) + open.flatMap { o -> listOf(o.thumb) + o.others.map { it.thumb } }).filter { it.startsWith("https://") }.distinct().take(40))
         val marks = _state.value.marks
@@ -170,7 +175,7 @@ object Rescue {
         if (best == null) { mark(h.page, (_state.value.marks[h.page] ?: RescueMark()).copy(at = now, lost = now, dead = _state.value.marks[h.page]?.dead?.takeIf { it > 0 } ?: now)); return null }
         SiteMarks.replace(h.page, best)
         moveProgress(h.page, best)
-        save(_state.value.let { it.copy(marks = it.marks - h.page + (best.page to RescueMark(now)), fresh = (it.fresh + (best.page to now)).entries.sortedByDescending { e -> e.value }.take(100).associate { e -> e.key to e.value }) })
+        save(_state.value.let { it.copy(marks = it.marks - h.page + (best.page to RescueMark(now)), fresh = (it.fresh + (best.page to now)).entries.sortedByDescending { e -> e.value }.take(600).associate { e -> e.key to e.value }) })
         return best
     }
 

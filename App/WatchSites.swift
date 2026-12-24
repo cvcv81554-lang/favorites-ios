@@ -14,7 +14,20 @@ struct SiteKindBar: View {
     let counts: [WatchBrowse.SiteKindFilter: Int]
     let sites: [BrowseFacet]
     let hidden: Int
+    @Binding var filter: BrowseFilter
+    let base: [BrowseEntry]
     let manage: () -> Void
+    @State private var tagging = false
+    @State private var channels = false
+    @State private var store = SiteStore.shared
+
+    /// وسوم اللي ينعرض بهالاختيار، قبل ما تفلتره الوسوم.
+    private var tagCounts: [(id: String, n: Int)] {
+        var f = filter
+        f.siteTags = []; f.noTags = []
+        let l = WatchBrowse.siteKinds(WatchBrowse.apply(base, f, cap: 3000), hd: hd, site: site)[kind] ?? []
+        return SiteTags.counts(l.map(\.siteTags), chosen: filter.siteTags + filter.noTags)
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -23,6 +36,8 @@ struct SiteKindBar: View {
                     let n = counts[k] ?? 0
                     Chip(text: n > 0 ? "\(k.title) \(n)" : k.title, on: kind == k) { kind = k }
                 }
+                let tagged = !filter.siteTags.isEmpty || !filter.noTags.isEmpty
+                Chip(text: tagged ? WatchBrowse.tagLine(filter) : "الوسوم", on: tagged, icon: "tag") { tagging = true }
                 Chip(text: "جودة عالية", on: hd, icon: "sparkles.tv") { hd.toggle() }
                 Menu {
                     Picker("الموقع", selection: $site) {
@@ -30,10 +45,14 @@ struct SiteKindBar: View {
                         ForEach(sites, id: \.value) { Text("\($0.value) (\($0.count))").tag($0.value) }
                     }
                 } label: { MenuChip(text: site.isEmpty ? "كل المواقع" : site, icon: "globe", on: !site.isEmpty) }
+                GlimpseChip()
+                Chip(text: store.marks.follows.isEmpty ? "القنوات" : "القنوات (\(store.marks.follows.count))", icon: "play.rectangle.on.rectangle") { channels = true }
                 Chip(text: "إدارة المواقع", icon: "slider.horizontal.3", action: manage)
                 if hidden > 0 { Chip(text: "رجّع المخفي (\(hidden))", icon: "arrow.uturn.backward") { SiteStore.shared.showHidden(); SiteFetch.shared.again() } }
             }.padding(.horizontal, Space.l).padding(.vertical, Space.xs)
         }
+        .sheet(isPresented: $tagging) { SiteTagSheet(filter: $filter, counts: tagCounts) }
+        .sheet(isPresented: $channels) { NavigationStack { SiteFollowsView() } }
     }
 }
 
@@ -65,6 +84,7 @@ extension BrowseEntry {
         e.durSec = h.durSec; e.performerIds = who; e.sources = [.site]; e.quality = SiteChoice.quality(h); e.poster = h.thumb
         e.page = h.page; e.siteName = h.siteName; e.siteHit = h; e.sure = h.sure; e.why = why
         e.seen = marks.seen.contains(h.page); e.queued = marks.savedPages.contains(h.page)
+        e.siteTags = SiteTags.of(h)
         return e
     }
 }
@@ -162,9 +182,12 @@ private struct PeekClip: UIViewRepresentable {
 struct SiteSourcesSheet: View {
     let entry: BrowseEntry
     let play: (SiteHit) -> Void
+    /// «مثل هذا».
+    var similar: (() -> Void)?
     var body: some View {
         NavigationStack {
             ThemedList {
+                if let similar { Button(action: similar) { Label("مثل هذا", systemImage: "sparkles") }.tint(Theme.gold) }
                 ForEach((entry.siteHit?.copies ?? []).uniqued) { h in
                     Button { Haptic.tap(); play(h) } label: {
                         HStack(spacing: Space.m) {
@@ -357,7 +380,15 @@ struct SitesSettingsView: View {
             if !said.isEmpty { Text(said).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold) }
         } header: { Text("أضف موقع") } footer: { Text("الصق رابط أي موقع فيديو (أو كم رابط). أعرف كيف ينبحث فيه، وأجربه، ولو ضبط أشغّله لك.") }
     }
-    private func send() { guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }; said = user.add(text); text = ""; typing = false; Haptic.tap() }
+    private func send() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        text = ""; typing = false; Haptic.tap()
+        if SiteFollows.parse(t) != nil, let m = AppModel.shared {
+            said = "هذي قناة، أتابعها لك الحين"
+            Task { await SiteFollows.shared.add(t, m); said = SiteFollows.shared.said }
+        } else { said = user.add(t) }
+    }
 
     private var testing: some View {
         SwiftUI.Section {
@@ -392,11 +423,12 @@ struct SitesSettingsView: View {
                 HStack(spacing: Space.xs) {
                     Text(s.name).font(Theme.font(TextSize.body, .medium))
                     if s.official { Image(systemName: "checkmark.seal.fill").font(.system(size: 11)).foregroundStyle(Theme.gold).accessibilityLabel("واجهة رسمية") }
-                    if s.id.hasPrefix("u.") { TagBadge(text: "مضاف", tint: Theme.muted) } else if SiteCatalog.isOptional(s.id) { TagBadge(text: "تجريبي", tint: Theme.muted) }
+                    if SiteCatalog.dead.contains(s.id) { TagBadge(text: "سكّر", tint: Theme.muted) } else if s.id.hasPrefix("u.") { TagBadge(text: "مضاف", tint: Theme.muted) } else if SiteCatalog.isOptional(s.id) { TagBadge(text: "تجريبي", tint: Theme.muted) }
                 }
                 Text(detail(s)).font(Theme.font(TextSize.small)).foregroundStyle(prefs.health[s.id]?.failed == true ? Theme.rose : Theme.muted)
             }
         }
+        .disabled(SiteCatalog.dead.contains(s.id))
         .deleteDisabled(!s.id.hasPrefix("u."))
     }
     private func detail(_ s: SiteDef) -> String {

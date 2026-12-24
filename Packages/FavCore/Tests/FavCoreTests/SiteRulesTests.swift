@@ -424,7 +424,7 @@ final class SiteParserUpdateTests: XCTestCase {
         XCTAssertEqual(hits.first?.page, "https://www.pornhat.one/video/golden-hour-sunset/")
     }
     func testNewSourcesParseTheirOwnCards() {
-        let paths = ["porntube": "/videos/demo_123", "drtuber": "/video/555/demo", "sunporno": "/videos/456", "pornflip": "/v/test-33", "thumbzilla": "/video/abc/demo",
+        let paths = ["porntube": "/videos/demo_123", "drtuber": "/video/555/demo", "sunporno": "/videos/456", "pornflip": "/AbC123xYz_9/demo-scene", "thumbzilla": "/video/abc/demo",
                      "pornotube": "/en/video/321", "tube8": "/porn-video/123456/", "pornerbros": "/videos/demo-scene_12345", "fux": "/video/123/demo-scene",
                      "empflix": "/amateur/Demo-Scene/video12345", "analdin": "/videos/1234/demo-scene/", "xozilla": "/videos/1234/demo-scene/"]
         for (id, path) in paths {

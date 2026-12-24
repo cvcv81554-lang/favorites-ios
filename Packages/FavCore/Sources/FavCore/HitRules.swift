@@ -10,7 +10,14 @@ public struct SiteFact: Codable, Hashable, Sendable {
     public var cast: [String]
     /// ملي ثانية.
     public var at: Int64
-    public init(h: Int = 0, d: Int = 0, cast: [String] = [], at: Int64 = 0) { self.h = h; self.d = d; self.cast = cast; self.at = at }
+    /// الوسوم المعروفة ([SiteTags])، والقناة أو الاستديو ([SiteChannels]). nil = انقرت قبل ما نهتم فيها.
+    public var tags: [String]?
+    public var chan: String?
+    public var chanName: String?
+    public init(h: Int = 0, d: Int = 0, cast: [String] = [], at: Int64 = 0, tags: [String]? = nil, channel: SiteChannel? = nil) {
+        self.h = h; self.d = d; self.cast = cast; self.at = at; self.tags = tags; chan = channel?.url; chanName = channel?.title
+    }
+    public var channel: SiteChannel? { chan.map { SiteChannel($0, chanName ?? "") } }
 }
 
 public enum HitRules {
@@ -86,9 +93,28 @@ public enum HitRules {
     }
 
     private static let castLink = #"(?is)<a\b[^>]{0,400}?href=["'][^"']*/(?:models?|pornstars?|porn-stars?|pornostars?|actress(?:es)?|stars?|performers?|cast|babes?|girls?)/([a-z0-9%._+-]{3,60})/?["'][^>]{0,400}>(.{0,300}?)</a>"#
-    private static let related = #"(?i)(?:id|class)=["'][^"']*(?:related|recommended|suggested|suggestions|similar|more-videos|also-like)[^"']*["']|>\s*(?:related|recommended|similar) (?:videos|porn)|you may also like"#
+    private static let related = #"(?i)(?:id|class)=["'][^"']*(?:related|recommended|suggested|suggestions(?!row)|similar|more-videos|also-like)[^"']*["']|>\s*(?:related|recommended|similar) (?:videos|porn)|you may also like"#
     private static let notAName: Set<String> = ["all", "top", "new", "popular", "top-rated", "most-viewed", "most-popular", "list", "a-z", "female", "male",
                                                 "newest", "latest", "trending", "random"]
+
+    /// الجزء اللي عن الفيديو نفسه من صفحته: من عنوانه ([before] حرف قبله) لين الفيديوهات المشابهة.
+    static func about(_ html: String, before: Int = 0) -> String {
+        let ns = html as NSString
+        var h1 = ns.range(of: "<h1", options: .caseInsensitive).location
+        if h1 == NSNotFound { h1 = titlePlace(html, ns) }
+        let rest = ns.substring(with: NSRange(location: h1, length: min(60_000, ns.length - h1)))
+        let end = rxFirst(related, rest)?.range.location ?? (rest as NSString).length
+        let from = max(0, h1 - before)
+        return ns.substring(with: NSRange(location: from, length: h1 - from + end))
+    }
+    /// صفحات بلا ‎<h1>‎: المكان اللي ينكتب فيه أول عنوان الصفحة مرة ثانية داخلها.
+    private static func titlePlace(_ html: String, _ ns: NSString) -> Int {
+        guard let t = rx1(#"(?is)<title[^>]*>\s*([^<]{12,300})"#, html)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return 0 }
+        let body = ns.range(of: "<body", options: .caseInsensitive).location
+        let from = body == NSNotFound ? 0 : body
+        let at = ns.range(of: ">" + t.prefix(18), options: .caseInsensitive, range: NSRange(location: from, length: ns.length - from)).location
+        return at == NSNotFound ? 0 : at
+    }
 
     /// اللي تسميهم صفحة الفيديو: بياناتها المنظمة، وإلا روابط الممثلات حول عنوانها. فاضي = ما قالت.
     public static func cast(_ html: String) -> [String] {
@@ -100,11 +126,7 @@ public enum HitRules {
             }
             if !l.isEmpty && l.count <= 12 { return l }
         }
-        let ns = html as NSString
-        let h1 = ns.range(of: "<h1", options: .caseInsensitive).location
-        let from = h1 == NSNotFound ? 0 : h1
-        let rest = ns.substring(with: NSRange(location: from, length: min(60_000, ns.length - from)))
-        let region = rxFirst(related, rest).map { (rest as NSString).substring(to: $0.range.location) } ?? rest
+        let region = about(html)
         var out: [String] = []
         for m in rxAll(castLink, region) {
             let slug = m.groups[1].lowercased()
@@ -328,6 +350,7 @@ public struct SiteJudge: Sendable {
             x.q = max(x.q, f.h)
             if f.d > 0 { x.durSec = f.d }
             for n in f.cast where !x.names.contains(n) { x.names.append(n) }
+            if let t = f.tags { x.tags = SiteTags.union(x.tags, t) }
             if !x.sure {
                 switch HitRules.settle(her, f) {
                 case .yes: x.sure = true

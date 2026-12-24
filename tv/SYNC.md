@@ -275,13 +275,21 @@ All fields are optional; an older peer ignores them. The TV says what it underst
   "hidden": { "<page>": {"on": true, "ts": 0, "title":"…"} },
   "notHer": { "<pid>|<page>": {"on": true, "ts": 0, "title":"…"} },
   "ignored":{ "w:<workKey>" | "p:<performerId>" | "s:<suggestionId>": {"on": true, "ts": 0} },
-  "played": [ {"page":"…","title":"…","site":"…","watched":600,"dur":1800,"who":["pid"],"at":0} ] }
+  "played": [ {"page":"…","title":"…","site":"…","watched":600,"dur":1800,"who":["pid"],"at":0} ],
+  "follows":{ "<siteId>|<channel page>": {"on": true, "ts": 0, "title":"…","site":"…","thumb":"…"} } }
 ```
 - `ts` / `at` in ms, integers. Merge per key: larger `ts` wins, a tie keeps `on: true`. Nothing is deleted, only turned `"on": false` with a newer
   `ts` (always later than the entry it replaces, even when the clock is behind). `title` is left out when unknown.
 - `played`: one per `page` and **UTC day** of `at` (`at / 86400000`); the larger `watched` wins, then the later `at`.
 - Caps (newest by `ts` / `at`, turned-off entries included; equal stamps: smaller key first): saved 500, seen 6000, hidden 2000, notHer 2000,
-  ignored 2000, played 1000.
+  ignored 2000, played 1000, follows 200.
+- `follows` (v4): a channel, studio or uploader he follows. The key's page is `https://host/path` without a query, a trailing `/` or `/videos`; `site` is the
+  site's name for showing only. Each device looks at them itself (once a day); what is new comes as `alerts` `siteNew`, whose `pid` is `""` when the video
+  names nobody of the library. A side that doesn't know `follows` ignores it; it is left out while empty.
+- `saved` entries may carry `"was":"<old page>"` (v4): the video at `<old page>` was gone from its site (looked at on two different days) and this one is the
+  same video elsewhere. In one step the old entry is turned `on:false` (new `ts`) and the new one gets the **old entry's `ts`**, so it keeps its place in the
+  list; `seen` of the old page is set for the new one too. A side replaces only when no entry that is on already has that `was`. When both sides replaced the
+  same page before they met, both entries stay in the data and only the one with the smaller page is shown.
 - What the TV sends: everything until one of its replies is confirmed (per process), then only entries changed on the TV since, plus the TV's
   copy of any entry the phone sent an older version of. A reply is confirmed when the phone's next `/v1/wait` carries its `change`.
 - `"siteDataEmpty": true` in the response: the TV held nothing before this round → the phone sends everything next time. The same field in the
@@ -294,7 +302,7 @@ All fields are optional; an older peer ignores them. The TV says what it underst
 ### `tvBackup` — the TV's own settings kept on the phone
 - Request `tvBackupHave`: ms of the phone's copy, 0 = none (missing = a phone that keeps none: the TV sends nothing).
 - Response `tvBackup`: `{"updated": ms, "data": {"<name>": "<text>"}}` only when newer than `tvBackupHave`. Names: `userSites`, `siteOrder`, `siteEnabled`,
-  `watchLocal`, `siteNews`, `rows` (texts are the TV's own; the phone doesn't read them). Changes in `siteNews` alone count at most every 12 h.
+  `watchLocal`, `siteNews`, `rows`, `glimpse` (what «لمحات» already showed; v4) (texts are the TV's own; the phone doesn't read them). Changes in `siteNews` / `glimpse` alone count at most every 12 h.
 - A TV that never had a library (new install) answers `"tvBackupWant": true` and sends no copy while `tvBackupHave` > 0; the phone puts its copy, same
   shape, in the next request as `tvBackupRestore`. The TV applies it once and only in that state; otherwise it is ignored.
 - Never in it: keys, add-on addresses, the VPN, the PIN, cookies.
