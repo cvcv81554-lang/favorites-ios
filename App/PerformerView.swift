@@ -213,7 +213,7 @@ struct PerformerScreen: View {
         let note = [(n?.avgDuration ?? 0) > 0 ? "متوسط مدة أعمالها \(n!.avgDuration) دقيقة" : "", (n?.upcoming ?? 0) > 0 ? "\(n!.upcoming) قادم" : ""].facts()
         let tags = n?.topTags ?? []
         let rest = official.filter { $0.0 != "الطول" && $0.0 != "المسيرة" }
-        return Block("عنها") {
+        return Block {
             row("أسماء ثانية", p.aliases)
             row("البلد", p.country.isEmpty ? "" : countryNameAr(p.country))
             row("الطول", p.height.map { "\(Int($0)) سم" } ?? fact("الطول"))
@@ -415,7 +415,7 @@ struct PerformerScreen: View {
     func sectionBar(_ p: Performer) -> some View {
         ChipRow {
             ForEach([(1, "أعمالها"), (3, "صورها"), (2, "مسيرتها"), (0, "عنها"), (4, "حساباتها")], id: \.0) { t in
-                Chip(text: t.1, on: section == t.0) { withAnimation(.snappy) { section = t.0 } }.accessibilityIdentifier("performer.tab.\(t.0)")
+                Chip(text: t.1, on: section == t.0) { section = t.0 }.accessibilityIdentifier("performer.tab.\(t.0)")
             }
         }.padding(.horizontal, -Space.page)
     }

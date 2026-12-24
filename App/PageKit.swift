@@ -213,7 +213,7 @@ struct WordTabs<Value: Hashable>: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Space.s) {
                 ForEach(items, id: \.0) { item in
-                    Chip(text: item.1, on: selection == item.0) { withAnimation(.snappy(duration: 0.2)) { selection = item.0 } }
+                    Chip(text: item.1, on: selection == item.0) { selection = item.0 }
                 }
             }.padding(.vertical, 5)
         }
