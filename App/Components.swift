@@ -203,18 +203,17 @@ struct WorkRow: View {
     let g: FavCore.WorkGroup
     /// التاريخ كامل («26 نوفمبر 2026») بدل السنة (قائمة الأعمال).
     var fullDate = false
-    var meta: String {
-        var parts: [String] = [g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، "), g.s]
-        if !g.date.isEmpty { parts.append(fullDate ? workDateLabel(g) : String(g.date.prefix(4))) }
-        if g.du > 0 { parts.append("\(g.du) د") }
-        return parts.filter { !$0.isEmpty }.joined(separator: "  ")
+    private var names: String { g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، ") }
+    private var meta: String {
+        [g.s, g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : ""].facts("  ")
     }
     var body: some View {
         HStack(spacing: 14) {
             PhotoView(ref: g.p, whole: true).frame(width: 132, height: 74).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
-                Text(meta).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2)
+                Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                if !names.isEmpty { Text(names).font(Theme.font(TextSize.note)).foregroundStyle(Theme.text.opacity(0.8)).lineLimit(1) }
+                Text(meta).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
                 if let a = WatchAvail.shared.label(g.key) {
                     TagBadge(text: a == "متاح" ? a : "متاح \(a)", icon: "play.fill", tint: Theme.ok)
                 }

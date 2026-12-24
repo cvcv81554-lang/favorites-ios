@@ -668,7 +668,7 @@ struct CandRow: View {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 48, height: 72).clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(s.c.name).font(Theme.font(15, .semibold))
-                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country), s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country), s.c.careerStart.map { "منذ \($0)" } ?? ""].facts()).font(Theme.font(12)).foregroundStyle(Theme.muted)
                 if let w = s.why.first { Text(w).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(2) }
             }
             Spacer()
@@ -680,7 +680,7 @@ struct CandRow: View {
 /// بطاقة مرشحة: نفس شكل `PerformerTile`، ونسبة التطابق فوق الصورة والسبب تحتها.
 struct CandCard: View {
     let s: Scored
-    fileprivate var line: String { [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: "، ") }
+    fileprivate var line: String { [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].facts() }
     private var match: String? { s.match >= 0 ? "\(Int((s.match * 100).rounded()))٪" : nil }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -694,7 +694,7 @@ struct CandCard: View {
         }
         .frame(width: 132, alignment: .topLeading).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([s.c.name, line, match.map { "تطابق \($0)" } ?? "", s.why.first ?? ""].filter { !$0.isEmpty }.joined(separator: "، "))
+        .accessibilityLabel([s.c.name, line, match.map { "تطابق \($0)" } ?? "", s.why.first ?? ""].facts())
     }
 }
 
@@ -702,7 +702,7 @@ struct CandCard: View {
 struct BigCandidate: View {
     let s: Scored
     var body: some View {
-        let facts = [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].filter { !$0.isEmpty }.joined(separator: "، ")
+        let facts = [s.c.age.map { "\($0) سنة" } ?? "", s.c.country.isEmpty ? "" : countryNameAr(s.c.country)].facts()
         Color.clear.aspectRatio(0.82, contentMode: .fit)
             .overlay { PhotoView(ref: s.c.image, smart: true) }
             .overlay {
@@ -722,7 +722,7 @@ struct BigCandidate: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([s.c.name, facts, s.match >= 0 ? "تطابق \(Int((s.match * 100).rounded()))٪" : "", s.why.first ?? ""].filter { !$0.isEmpty }.joined(separator: "، "))
+            .accessibilityLabel([s.c.name, facts, s.match >= 0 ? "تطابق \(Int((s.match * 100).rounded()))٪" : "", s.why.first ?? ""].facts())
     }
 }
 
@@ -782,8 +782,8 @@ struct CandidateScreen: View {
             PhotoView(ref: c.image, smart: true)
             HeroFade(from: 0.5)
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(c.name).font(Theme.display(38)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
-                Text([c.age.map { "\($0) سنة" } ?? "", c.country.isEmpty ? "" : countryNameAr(c.country), c.careerStart.map { "من \($0)" } ?? "", c.scenes.map { "\($0) مشهد" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، "))
+                HeroName(text: c.name)
+                Text([c.age.map { "\($0) سنة" } ?? "", c.country.isEmpty ? "" : countryNameAr(c.country), c.careerStart.map { "من \($0)" } ?? "", c.scenes.map { "\($0) مشهد" } ?? ""].facts())
                     .font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.8))
                 if let s, s.match >= 0 { Text("\(Int((s.match * 100).rounded()))٪ تطابق مع ذوقك").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.gold) }
             }.padding(.horizontal, Space.page).padding(.bottom, Space.s)

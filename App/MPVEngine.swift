@@ -274,7 +274,7 @@ final class MPVCore: @unchecked Sendable {
     private func parseTracks(_ json: String) {
         guard let l = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]] else { return }
         func label(_ t: [String: Any], _ i: Int) -> String {
-            [t["title"] as? String, t["lang"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "، ").ifEmpty("مسار \(i)")
+            [t["title"] as? String, t["lang"] as? String].compactMap { $0 }.facts().ifEmpty("مسار \(i)")
         }
         let a = l.filter { $0["type"] as? String == "audio" }
         let s = l.filter { $0["type"] as? String == "sub" }

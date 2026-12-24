@@ -593,7 +593,7 @@ struct ReelsView: View {
             // الفلاتر مطوية: زر واحد يفتحها، وما اخترته يظهر ككبسولة صغيرة — حتى لا تغطي المقطع
             if focus == nil && (mix != .all || (social && socialShow != "all")) && !showFilters {
                 Button { withAnimation(.snappy) { showFilters = true } } label: {
-                    Label([mix != .all ? mix.rawValue : "", social && socialShow != "all" ? (SocialPlatform(rawValue: socialShow)?.name ?? "") : ""].filter { !$0.isEmpty }.joined(separator: "، "), systemImage: "line.3.horizontal.decrease")
+                    Label([mix != .all ? mix.rawValue : "", social && socialShow != "all" ? (SocialPlatform(rawValue: socialShow)?.name ?? "") : ""].facts(), systemImage: "line.3.horizontal.decrease")
                         .font(Theme.font(12.5, .semibold)).padding(.horizontal, 11).padding(.vertical, 5).background(.ultraThinMaterial, in: Capsule())
                 }.buttonStyle(.plain).environment(\.colorScheme, .dark)
             }
@@ -816,7 +816,7 @@ struct ReelPage: View {
                     Text(g.t).font(Theme.font(13.5)).lineLimit(2)
                     if !g.tg.isEmpty { HStack { ForEach(g.tg.prefix(4), id: \.self) { t in Button("#\(t)") { onFocus("tg", t, "#\(t)") }.font(Theme.font(12.5, .semibold)) } } }
                     Text(reel.why).font(Theme.font(12)).foregroundStyle(.white.opacity(0.8))
-                    Button { if !g.s.isEmpty { onFocus("st", g.s, g.s) } } label: { Label([g.s, g.y, reel.src].filter { !$0.isEmpty }.joined(separator: "، "), systemImage: "building.2").font(Theme.font(12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
+                    Button { if !g.s.isEmpty { onFocus("st", g.s, g.s) } } label: { Label([g.s, g.y, reel.src].facts(), systemImage: "building.2").font(Theme.font(12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
                 }.foregroundStyle(.white)
                 Spacer()
                 VStack(spacing: 12) {

@@ -231,7 +231,9 @@ final class FavoritesUITests: XCTestCase {
         app.buttons["ملفها"].firstMatch.tap()
         if app.scrollViews["performer.screen"].waitForExistence(timeout: 20) { sleep(3); shot("40-picture-performer") } else { XCTFail("performer did not open") }
         back(); sleep(1)
-        app.buttons["آخر عمل لها"].firstMatch.tap(); sleep(4); shot("40-picture-work")
+        let latest = app.buttons["آخر عمل لها"].firstMatch
+        _ = XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "exists == true AND isEnabled == true"), evaluatedWith: latest)], timeout: 40)
+        latest.tap(); sleep(4); shot("40-picture-work")
         back(); sleep(1)
         app.tabBars.buttons["اكتشف"].tap(); sleep(3)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.45)).tap(); sleep(3); shot("40-picture-candidate")
@@ -263,7 +265,7 @@ final class FavoritesUITests: XCTestCase {
                 let id = String(next.label.dropLast(5))
                 do {
                     sleep(id == "watch" || id == "taste" ? 4 : 2); shot("20-\(id)")
-                    if id == "watch" { watchSites() }
+                    if id == "watch" { _ = app.staticTexts["سهرة الليلة"].waitForExistence(timeout: 45); sleep(2); shot("21-watch-foryou"); watchSites() }
                     let stats = app.buttons["الإحصائيات والترتيبات"].firstMatch
                     if id == "rating", stats.exists { for _ in 0..<3 where !stats.isHittable { app.swipeUp() }; stats.tap(); sleep(4); shot("20-rating-stats") }
                 }

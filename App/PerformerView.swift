@@ -28,7 +28,7 @@ struct PerformerScreen: View {
         if let p = model.performer(id) {
             ScrollView {
                 cover(p)
-                    .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 200 } action: { pastCover = $0 }
+                    .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 250 } action: { pastCover = $0 }
                 VStack(alignment: .leading, spacing: Space.xl) {
                     numbersStrip(p)
                     VStack(alignment: .leading, spacing: Space.xs) {
@@ -158,25 +158,24 @@ struct PerformerScreen: View {
                 return content.scaleEffect(y > 0 ? 1 + y / 600 : 1, anchor: .bottom)
             }
             HeroFade(from: 0.5)
-            HStack(alignment: .bottom, spacing: Space.m) {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(p.name).font(Theme.display(40)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.6)
-                            .shadow(color: .black.opacity(0.35), radius: 8).accessibilityAddTraits(.isHeader)
-                        let state = [statusLine(p), p.tier.isEmpty ? "" : "المستوى \(p.tier)"].filter { !$0.isEmpty }.joined(separator: "، ")
-                        if !state.isEmpty { Text(state).font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.75)) }
-                    }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HeroName(text: p.name)
+                        let state = [statusLine(p), p.tier.isEmpty ? "" : "المستوى \(p.tier)"].facts()
+                    if !state.isEmpty { Text(state).font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.75)) }
+                }
+                HStack(spacing: Space.m) {
                     StarPicker(value: p.rating) { v in
                         Haptic.success()
                         model.applyRating(p, RatingChange(rating: v), source: .quick)
                     }
-                }
-                Spacer(minLength: 0)
+                    Spacer(minLength: 0)
                 Button { Haptic.tap(); model.save(p.with(["fav": .bool(!p.fav)])) } label: {
                     Image(systemName: p.fav ? "heart.fill" : "heart").font(.system(size: 27)).foregroundStyle(p.fav ? Theme.rose : .white)
                         .shadow(color: .black.opacity(0.4), radius: 4).frame(width: 48, height: 48).contentShape(Rectangle())
                         .contentTransition(.symbolEffect(.replace))
                 }.buttonStyle(PressScale()).accessibilityLabel(p.fav ? "إزالة من المفضلة" : "أضف للمفضلة")
+                }
             }.padding(.horizontal, Space.page).padding(.bottom, Space.s)
         }
         .containerRelativeFrame(.vertical) { h, _ in min(640, max(420, h * 0.62)) }
@@ -211,7 +210,7 @@ struct PerformerScreen: View {
         let official = officialData(p).map(officialFacts) ?? []
         func fact(_ k: String) -> String { official.first { $0.0 == k }?.1 ?? "" }
         let years = [p.raw["cs"]?.text ?? "", p.raw["ce"]?.text ?? ""].filter { !$0.isEmpty }.joined(separator: " إلى ")
-        let note = [(n?.avgDuration ?? 0) > 0 ? "متوسط مدة أعمالها \(n!.avgDuration) دقيقة" : "", (n?.upcoming ?? 0) > 0 ? "\(n!.upcoming) قادم" : ""].filter { !$0.isEmpty }.joined(separator: "، ")
+        let note = [(n?.avgDuration ?? 0) > 0 ? "متوسط مدة أعمالها \(n!.avgDuration) دقيقة" : "", (n?.upcoming ?? 0) > 0 ? "\(n!.upcoming) قادم" : ""].facts()
         let tags = n?.topTags ?? []
         let rest = official.filter { $0.0 != "الطول" && $0.0 != "المسيرة" }
         return Block("عنها") {
@@ -227,7 +226,7 @@ struct PerformerScreen: View {
             row("المسيرة", years.isEmpty ? fact("المسيرة") : years)
             ForEach(rest.indices, id: \.self) { i in row(rest[i].0, rest[i].1 + (known[rest[i].0] == rest[i].1 ? "" : from[rest[i].0].map { "، \($0)" } ?? "")) }
             row("المواجهات", p.raw["duels"] == nil ? "" : "\(Int(p.elo))، \(p.raw["duels"]?.int ?? 0) مواجهة")
-            row("المصادر", [p.stashIds.isEmpty ? "" : "StashDB ×\(p.stashIds.count)", p.pdbIds.isEmpty ? "" : "ThePornDB ×\(p.pdbIds.count)"].filter { !$0.isEmpty }.joined(separator: "، "))
+            row("المصادر", [p.stashIds.isEmpty ? "" : "StashDB ×\(p.stashIds.count)", p.pdbIds.isEmpty ? "" : "ThePornDB ×\(p.pdbIds.count)"].facts())
             row("المصدر", p.raw["source"]?.text ?? "")
             if hasExtra {
                 NavigationLink { EnrichedView(id: p.id).themedScreen() } label: {

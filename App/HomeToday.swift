@@ -242,7 +242,7 @@ struct SeriesListView: View {
         let ss = model.derived.today.series
         ThemedList {
             Section { Text("أعمال لها أجزاء (Part 2، Vol 3، II…) من نفس الاستوديو، مجمّعة. الناقص يظهر بالرقم.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
-            if ss.isEmpty { Text("لا سلاسل في مكتبتك بعد").foregroundStyle(Theme.muted) }
+            if ss.isEmpty { EmptyNote(icon: "square.stack", title: "ما فيه سلاسل بعد") }
             ForEach(ss) { s in
                 NavigationLink { SeriesView(series: s).themedScreen() } label: {
                     HStack(spacing: 12) {

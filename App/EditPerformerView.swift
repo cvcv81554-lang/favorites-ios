@@ -189,7 +189,7 @@ struct SourceSearchView: View {
     var body: some View {
         ThemedList {
             Section {
-                HStack { TextField("اسم الممثلة", text: $q).onSubmit { Task { await search() } }; Button("بحث") { Task { await search() } }.disabled(q.count < 2 || busy) }
+                HStack { TextField("اسم الممثلة", text: $q).onSubmit { Task { await search() } }.fieldFace(); Button("بحث") { Task { await search() } }.disabled(q.count < 2 || busy) }
                 if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             }
             ForEach(results) { c in
@@ -198,7 +198,7 @@ struct SourceSearchView: View {
                         Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(c.name).font(Theme.font(TextSize.body, .semibold))
-                            Text([c.source == "stash" ? "StashDB" : "ThePornDB", c.birth, c.country].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                            Text([c.source == "stash" ? "StashDB" : "ThePornDB", c.birth, c.country].facts()).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                             if !c.aliases.isEmpty { Text(c.aliases).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1) }
                         }
                     }

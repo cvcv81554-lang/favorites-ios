@@ -515,7 +515,7 @@ struct WorkSheetView: View {
     var body: some View {
         if let g {
             ScrollView {
-                hero(g).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 160 } action: { pastCover = $0 }
+                hero(g).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 220 } action: { pastCover = $0 }
                 VStack(alignment: .leading, spacing: Space.section) {
                     VStack(alignment: .leading, spacing: Space.l) {
                         playSection(g)
@@ -580,7 +580,7 @@ struct WorkSheetView: View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.display(28)).foregroundStyle(.white).lineLimit(3).minimumScaleFactor(0.7)
                     .shadow(color: .black.opacity(0.35), radius: 8).accessibilityAddTraits(.isHeader)
-                Text([g.s, workDateLabel(g), g.du > 0 ? "\(g.du) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+                Text([g.s, workDateLabel(g), g.du > 0 ? "\(g.du) دقيقة" : ""].facts())
                     .font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.8)).lineLimit(2)
                 if g.isUpcoming(), let d = daysUntilDate(g.d), d >= 0 { Text(countdownLabel(d)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.gold) }
             }.padding(.horizontal, Space.page).padding(.bottom, Space.s)

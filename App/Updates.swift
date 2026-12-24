@@ -191,7 +191,7 @@ struct YoungView: View {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }.frame(width: 60, height: 80).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(s.c.name).font(Theme.font(TextSize.body, .semibold))
-                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].facts()).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 if let w = s.why.first { Text(w).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1) }
                 Text(model.discover.youngVerify[s.id] == "2" ? "العمر مؤكد من مصدرين" : "العمر من مصدر واحد").font(Theme.font(TextSize.note)).foregroundStyle(model.discover.youngVerify[s.id] == "2" ? Theme.ok : Theme.muted)
             }

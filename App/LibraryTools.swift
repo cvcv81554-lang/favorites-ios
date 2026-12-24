@@ -248,7 +248,7 @@ struct SwipeDiscoverView: View {
             LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 5) {
                 HStack { Text(s.c.name).font(Theme.display(28)).lineLimit(2).minimumScaleFactor(0.7); Spacer(); Text("\(Int((s.match * 100).rounded()))٪").font(Theme.display(20)).foregroundStyle(Theme.muted) }
-                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
+                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].facts()).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
                 ForEach(s.why.prefix(3), id: \.self) { Text($0).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
             }.padding(18).foregroundStyle(.white)
         }

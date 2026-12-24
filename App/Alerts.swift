@@ -154,7 +154,7 @@ import FavCore
             let soon = works.filter { g in g.isUpcoming() && g.d.count == 10 && g.who.contains(where: \.fav) && !g.who.contains(where: \.isMinor) && !ignored.hides(g) }.sorted { $0.d < $1.d }.prefix(40)
             for (i, g) in soon.enumerated() {
                 guard let y = Int(g.d.prefix(4)), let m = Int(g.d.dropFirst(5).prefix(2)), let d = Int(g.d.suffix(2)) else { continue }
-                await add("rel\(i)", "إصدار بكرة", cfg.details ? [g.who.first(where: \.fav)?.name ?? "", g.t].filter { !$0.isEmpty }.joined(separator: "، ") : "عمل جديد لإحدى مفضلاتك ينزل بكرة", "w:" + g.key, DateComponents(year: y, month: m, day: d - 1, hour: 20))
+                await add("rel\(i)", "إصدار بكرة", cfg.details ? [g.who.first(where: \.fav)?.name ?? "", g.t].facts() : "عمل جديد لإحدى مفضلاتك ينزل بكرة", "w:" + g.key, DateComponents(year: y, month: m, day: d - 1, hour: 20))
             }
         }
         if cfg.wants(.birthday) {
@@ -239,7 +239,7 @@ struct NotificationsView: View {
                         NavigationLink(value: center.route(i.target, model)) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(i.who.isEmpty ? i.kind.title : i.who).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
-                                Text([i.kind.title, i.text].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2)
+                                Text([i.kind.title, i.text].facts()).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2)
                             }
                         }
                     }

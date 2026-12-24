@@ -61,7 +61,7 @@ struct RepeatPeopleSections: View {
             VStack(spacing: Space.xs) {
                 Avatar(p: p, size: 64)
                 Text(p.name).font(Theme.font(TextSize.note, .semibold)).lineLimit(2).multilineTextAlignment(.center)
-                Text([p.birth, "\(p.works.count) عمل"].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                Text([p.birth, "\(p.works.count) عمل"].facts()).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
             }.frame(maxWidth: .infinity)
         }.buttonStyle(.plain)
     }

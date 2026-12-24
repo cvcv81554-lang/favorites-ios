@@ -89,7 +89,8 @@ private struct PageTint: ViewModifier {
 private struct ThemedScreen: ViewModifier {
     @Environment(\.pageTint) private var tint
     func body(content: Content) -> some View {
-        content.scrollContentBackground(.hidden).background((tint?.bg ?? Theme.bg).ignoresSafeArea())
+        content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scrollContentBackground(.hidden).background((tint?.bg ?? Theme.bg).ignoresSafeArea())
     }
 }
 
@@ -116,6 +117,34 @@ struct HeroFade: View {
     }
 }
 
+extension Array where Element == String {
+    /// حقائق في سطر يقرأ من اليمين حتى لو أولها اسم لاتيني: كل حقيقة معزولة، فالأرقام والأسماء ما تتبدّل أماكنها.
+    func facts(_ separator: String = "، ") -> String {
+        let l = filter { !$0.isEmpty }
+        guard l.count > 1 else { return l.first ?? "" }
+        return "\u{200F}" + l.map { "\u{2068}\($0)\u{2069}" }.joined(separator: separator)
+    }
+}
+
+/// حالة فارغة داخل قائمة: أيقونة هادية وسطر أو سطرين، بدل سطر رمادي ضايع.
+struct EmptyNote: View {
+    let icon: String, title: String; var message = ""
+    var body: some View { EmptyStateText(icon: icon, title: title, message: message).frame(maxWidth: .infinity).padding(.vertical, 56) }
+}
+
+/// اسم كبير على ذوبان الصورة: سطر واحد إذا كفّى، وإلا أصغر شوي، وبعدها سطرين.
+struct HeroName: View {
+    let text: String
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            name(42).lineLimit(1); name(36).lineLimit(1); name(31).lineLimit(1)
+            name(36).lineLimit(2).minimumScaleFactor(0.6)
+        }
+        .foregroundStyle(.white).shadow(color: .black.opacity(0.35), radius: 8).accessibilityAddTraits(.isHeader)
+    }
+    private func name(_ size: CGFloat) -> Text { Text(text).font(Theme.display(size)) }
+}
+
 // MARK: - القوائم والأقسام
 
 /// قائمة محتوى: صفوفها على الصفحة مباشرة بدون صناديق ولا خطوط.
@@ -132,6 +161,7 @@ struct ThemedList<Content: View>: View {
         .navigationLinkIndicatorVisibility(.hidden)
         .listSectionSpacing(.custom(Space.xl))
         .scrollContentBackground(.hidden)
+        .contentMargins(.top, Space.s, for: .scrollContent)
         .environment(\.defaultMinListHeaderHeight, 0)
     }
 }
@@ -360,7 +390,7 @@ struct FeatureWork: View {
     let g: FavCore.WorkGroup
     var note = ""
     var body: some View {
-        CardImage(ratio: 16 / 10) { PhotoView(ref: g.p, whole: true) }
+        CardImage(ratio: 16 / 10) { PhotoView(ref: g.p, smart: true) }
             .overlay {
                 LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.55), location: 0.72), .init(color: .black.opacity(0.82), location: 1)], startPoint: .top, endPoint: .bottom)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)).allowsHitTesting(false)
@@ -368,7 +398,7 @@ struct FeatureWork: View {
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.display(22)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.leading)
-                    Text([note, g.who.prefix(2).map(\.name).joined(separator: "، ")].filter { !$0.isEmpty }.joined(separator: "  "))
+                    Text([note, g.who.prefix(2).map(\.name).joined(separator: "، ")].facts("  "))
                         .font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.85)).lineLimit(2).multilineTextAlignment(.leading)
                 }.padding(Space.l)
             }

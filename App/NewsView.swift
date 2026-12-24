@@ -150,7 +150,6 @@ struct NewsView: View {
             }
         }
         .accessibilityIdentifier("news.list")
-        .contentMargins(.top, 0, for: .scrollContent)
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("آخر الأخبار")
         .onAppear { read = model.newsRead }
@@ -232,7 +231,7 @@ struct NewsView: View {
                 Text(s.title).font(Theme.font(TextSize.body, isRead(s) ? .regular : .semibold)).foregroundStyle(isRead(s) ? Theme.muted : Theme.text).lineLimit(3)
                     .multilineTextAlignment(.leading).environment(\.layoutDirection, .leftToRight)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(([s.sources.prefix(2).joined(separator: "، ")] + (s.sources.count > 2 ? ["+\(s.sources.count - 2)"] : []) + [s.date]).filter { !$0.isEmpty }.joined(separator: "، "))
+                Text(([s.sources.prefix(2).joined(separator: "، ")] + (s.sources.count > 2 ? ["+\(s.sources.count - 2)"] : []) + [s.date]).facts())
                     .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
             }
         }.padding(.vertical, 2)

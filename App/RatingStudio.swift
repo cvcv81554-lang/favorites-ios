@@ -643,7 +643,7 @@ struct VideoPane: View {
                 .frame(height: 260).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)).background(Color.black, in: RoundedRectangle(cornerRadius: 16))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(v.item.title.isEmpty ? v.item.sourceLabel : v.item.title).font(Theme.font(13, .semibold)).lineLimit(2)
-                    Text([v.item.origin, v.item.duration > 0 ? durationText(v.item.duration) : "", v.item.date].filter { !$0.isEmpty }.joined(separator: "، "))
+                    Text([v.item.origin, v.item.duration > 0 ? durationText(v.item.duration) : "", v.item.date].facts())
                         .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 HStack {

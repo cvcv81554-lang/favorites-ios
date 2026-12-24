@@ -105,7 +105,7 @@ struct StudioMonthView: View {
         ThemedList {
             Section { Text("أنشط الاستوديوهات في آخر 30 يومًا بين ممثلات مكتبتك — مفضلاتك أولًا.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             if let items {
-                if items.isEmpty { Text("لا إصدارات في آخر 30 يومًا").foregroundStyle(Theme.muted) }
+                if items.isEmpty { EmptyNote(icon: "building.2", title: "ما نزل شي آخر 30 يوم") }
                 ForEach(Array(items.prefix(20).enumerated()), id: \.1.id) { i, s in
                     Section {
                         NavigationLink(value: Route.studio(s.name)) {
@@ -139,7 +139,7 @@ struct DebutsView: View {
                                 CardImage(ratio: 16 / 10) { PhotoView(ref: d.g.p, whole: true) }
                                     .overlay(alignment: .bottomLeading) { Avatar(p: d.p, size: 44).padding(Space.s) }
                                 Text(d.p.name).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
-                                Text([String(d.g.date.prefix(4)), d.age.map { "بعمر \($0)" } ?? "", d.g.s].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
+                                Text([String(d.g.date.prefix(4)), d.age.map { "بعمر \($0)" } ?? "", d.g.s].facts()).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
                             }
                         }.buttonStyle(.plain)
                     }

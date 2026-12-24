@@ -94,7 +94,7 @@ struct HomeView: View {
     @AppStorage("home_hidden") private var hiddenRaw = ""
     @State private var pastCover = false
     /// آخر عمل نزل لنجمة اليوم (زرها الأساسي).
-    @State private var starWork: (pid: String, key: String)?
+    @State private var starWork: (pid: String, key: String?)?
     @Environment(\.openRoute) private var openRoute
 
     var body: some View {
@@ -108,7 +108,7 @@ struct HomeView: View {
                     let filled = blocks.filter { hasContent($0, t, ps, shelves) }
                     // الغلاف، ثم «يومك»، ثم أول رف فيه شي: ظاهرة من البداية فتُبنى مباشرة. الباقي بترتيبك وكسول.
                     VStack(alignment: .leading, spacing: Space.section) {
-                        if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 110 } action: { pastCover = $0 } }
+                        if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 240 } action: { pastCover = $0 } }
                         else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320).padding(.top, 60) }
                         AlertsPrompt()
                         if blocks.contains(.continueWatch) && !filled.contains(.continueWatch) { TVNowPlayingBanner() }   // «كمّل على الجوال» حتى بدون عمل ناقص
@@ -445,8 +445,7 @@ struct HomeView: View {
             }.buttonStyle(.plain).accessibilityHidden(true)   // «افتح ملفها» تحته يؤدي الغرض
             HeroFade(from: 0.42)
             VStack(alignment: .leading, spacing: Space.s) {
-                Text(star.name).font(Theme.display(42)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.6)
-                    .shadow(color: .black.opacity(0.35), radius: 8).accessibilityAddTraits(.isHeader)
+                HeroName(text: star.name)
                 HStack(spacing: Space.m) {
                     if star.rating > 0 { Stars(value: star.rating, size: 15) }
                     Text([star.age.map { "\($0) سنة" } ?? "", star.country.isEmpty ? "" : countryNameAr(star.country)].filter { !$0.isEmpty }.joined(separator: "    ")).font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
@@ -460,25 +459,26 @@ struct HomeView: View {
         .zoomSource(star.id)
         .task(id: "\(star.id)#\(model.tasteRevision)") {
             let works = model.works, pid = star.id
-            let key = await Task.detached(priority: .utility) {
+            let key = await Task.detached(priority: .userInitiated) {
                 works.filter { g in !g.isUpcoming() && !g.date.isEmpty && g.who.contains { $0.id == pid } && !g.who.contains(where: \.isMinor) }.max { $0.date < $1.date }?.key
             }.value
             guard !Task.isCancelled else { return }
-            if let key { starWork = (pid: pid, key: key) } else { starWork = nil }
+            starWork = (pid: pid, key: key)
         }
     }
 
     /// آخر عمل لها، ملفها، القلب، ونجمة ثانية.
     func heroButtons(_ star: Performer) -> some View {
         HStack(spacing: Space.s) {
-            if let w = starWork, w.pid == star.id {
-                NavigationLink(value: Route.work(w.key)) {
+            let ready = starWork?.pid == star.id
+            if !ready || starWork?.key != nil {   // مكان الزر محجوز لين يجهز العمل
+                NavigationLink(value: Route.work(starWork?.key ?? "")) {
                     HStack(spacing: Space.s) { Image(systemName: "play.fill").accessibilityHidden(true); Text("آخر عمل لها").lineLimit(1).minimumScaleFactor(0.8) }
                         .font(Theme.font(16, .semibold)).foregroundStyle(Theme.onPrimary).frame(maxWidth: .infinity, minHeight: 50).background(Theme.primary, in: Capsule())
-                }.buttonStyle(PressScale())
+                }.buttonStyle(PressScale()).disabled(!ready)
             }
             NavigationLink(value: Route.performer(star.id)) { QuietLabel(text: "ملفها") }.buttonStyle(PressScale())
-            if starWork?.pid != star.id { Spacer(minLength: 0) }
+            if ready && starWork?.key == nil { Spacer(minLength: 0) }
             GlassButton(icon: star.fav ? "heart.fill" : "heart", tint: star.fav ? Theme.rose : .white, label: star.fav ? "إزالة من المفضلة" : "أضف للمفضلة") { model.save(star.with(["fav": .bool(!star.fav)])) }
             GlassButton(icon: "shuffle", label: "نجمة ثانية") { withAnimation(.snappy) { skip += 1 } }
         }

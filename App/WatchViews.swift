@@ -954,7 +954,7 @@ struct WatchCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                 .opacity(seen ? 0.7 : 1)
             Text(item.title).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text).lineLimit(2).frame(width: width, alignment: .leading)
-            Text([names.joined(separator: "، "), item.date].filter { !$0.isEmpty }.joined(separator: "، "))
+            Text([names.joined(separator: "، "), item.date].facts())
                 .font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1).frame(width: width, alignment: .leading)
             if let r = g?.r, r > 0 { Stars(value: Double(r), size: 8) }
         }
@@ -1012,7 +1012,7 @@ struct WatchPreview: View {
             }.frame(width: 340, height: 200).clipped()
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).font(Theme.font(15, .bold)).lineLimit(2)
-                Text([names, item.studio, item.date].filter { !$0.isEmpty }.joined(separator: "، "))
+                Text([names, item.studio, item.date].facts())
                     .font(Theme.font(11.5)).foregroundStyle(.secondary).lineLimit(2)
             }.padding(.horizontal, 12).padding(.bottom, 12)
         }.frame(width: 340).background(Theme.bg)
@@ -1391,7 +1391,7 @@ struct WatchItemView: View {
                 HeroFade(from: 0.45)
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(item.title).font(Theme.display(28)).foregroundStyle(.white).lineLimit(3).minimumScaleFactor(0.7).shadow(color: .black.opacity(0.35), radius: 8).accessibilityAddTraits(.isHeader)
-                    Text([item.studio, item.date, (g?.du ?? 0) > 0 ? "\(g?.du ?? 0) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+                    Text([item.studio, item.date, (g?.du ?? 0) > 0 ? "\(g?.du ?? 0) دقيقة" : ""].facts())
                         .font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.8)).lineLimit(2)
                     let extra = [item.workKey.flatMap { WatchAvail.shared.label($0) } ?? "", item.metas.count > 1 ? "\(item.metas.count) مصادر" : ""].filter { !$0.isEmpty && $0 != "متاح" }
                     if !extra.isEmpty { Text(extra.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)) }
@@ -1595,7 +1595,7 @@ struct WatchItemView: View {
     }
 
     func quality(_ s: AddonStream) -> String {
-        [s.resolution >= 2160 ? "4K" : s.resolution > 0 ? "\(s.resolution)p" : "", s.bytes > 0 ? ByteCountFormatter.string(fromByteCount: s.bytes, countStyle: .file) : "", s.cached ? "⚡" : ""].filter { !$0.isEmpty }.joined(separator: "، ")
+        [s.resolution >= 2160 ? "4K" : s.resolution > 0 ? "\(s.resolution)p" : "", s.bytes > 0 ? ByteCountFormatter.string(fromByteCount: s.bytes, countStyle: .file) : "", s.cached ? "⚡" : ""].facts()
     }
 
     func resume(_ pr: WatchProgress) {
@@ -1662,7 +1662,7 @@ struct StreamRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(s.name.replacingOccurrences(of: "\n", with: " ")).font(Theme.font(13, .semibold)).lineLimit(2)
                     if !s.title.isEmpty { Text(s.title).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(3) }
-                    Text([addon, s.bytes > 0 ? ByteCountFormatter.string(fromByteCount: s.bytes, countStyle: .file) : "", s.notCached ? "يحتاج تنزيل على الديبريد" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+                    Text([addon, s.bytes > 0 ? ByteCountFormatter.string(fromByteCount: s.bytes, countStyle: .file) : "", s.notCached ? "يحتاج تنزيل على الديبريد" : ""].facts())
                         .font(Theme.font(10.5)).foregroundStyle(Theme.muted.opacity(0.85))
                 }
                 Spacer(minLength: 0)

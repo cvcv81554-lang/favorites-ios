@@ -23,7 +23,7 @@ struct SimilarView: View {
             if let cf = candFeats[c.id] { cands.append((c, cf)) }
         }
         return mostSimilar(to: f, among: cands, limit: 40).map { x in
-            SimItem(id: x.0.id, name: x.0.name, image: x.0.image, sub: [x.0.age.map { "\($0) سنة" } ?? "", x.0.country].filter { !$0.isEmpty }.joined(separator: "، "), s: x.1, route: .candidate(x.0))
+            SimItem(id: x.0.id, name: x.0.name, image: x.0.image, sub: [x.0.age.map { "\($0) سنة" } ?? "", x.0.country].facts(), s: x.1, route: .candidate(x.0))
         }
     }
     nonisolated static func mineItems(_ id: String, _ f: Features, lib: [Performer], feats: [String: Features]) -> [SimItem] {
@@ -167,7 +167,8 @@ struct CompareView: View {
     var body: some View {
         let ps = ids.compactMap { model.performer($0) }
         ScrollView {
-            VStack(spacing: 14) {
+            VStack(spacing: Space.xl) {
+                if ps.isEmpty { EmptyStateView(icon: "rectangle.split.3x1", title: "قارن بين ممثلاتك", message: "اختر ثنتين أو ثلاث، وشف الفروق جنب بعض.", actionTitle: "اختر ممثلة") { picking = true }.padding(.top, 60) }
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(ps) { p in
                         VStack(spacing: 6) {
@@ -175,8 +176,8 @@ struct CompareView: View {
                             Button { ids.removeAll { $0 == p.id } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
                         }
                     }
-                    if ps.count < 3 {
-                        Button { picking = true } label: { VStack { Image(systemName: "plus").font(.system(size: 26)); Text("أضف").font(Theme.font(TextSize.note)) }.frame(maxWidth: .infinity).aspectRatio(2 / 3, contentMode: .fit).background(Theme.glass, in: RoundedRectangle(cornerRadius: Radius.m)) }.buttonStyle(.plain)
+                    if !ps.isEmpty && ps.count < 3 {
+                        Button { picking = true } label: { Color.clear.aspectRatio(2 / 3, contentMode: .fit).frame(maxWidth: .infinity).overlay { VStack { Image(systemName: "plus").font(.system(size: 26)); Text("أضف").font(Theme.font(TextSize.note)) } }.background(Theme.glass, in: RoundedRectangle(cornerRadius: Radius.m)) }.buttonStyle(.plain)
                     }
                 }
                 if ps.count >= 2 {
@@ -189,7 +190,7 @@ struct CompareView: View {
                         }
                     }
                 }
-                ForEach(rows(ps)) { r in
+                ForEach(ps.isEmpty ? [] : rows(ps)) { r in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(r.title).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         HStack(alignment: .top, spacing: 10) {

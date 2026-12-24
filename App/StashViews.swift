@@ -180,7 +180,7 @@ struct StashLibraryView: View {
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .bottomLeading) {
                 PhotoView(ref: g.p, whole: true).aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-                Text([g.du > 0 ? "\(g.du) د" : "", ex.height >= 2000 ? "4K" : ex.height >= 1000 ? "HD" : "", ex.direct ? "" : "HLS", ex.plays > 0 ? "\(ex.plays) مشاهدة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+                Text([g.du > 0 ? "\(g.du) د" : "", ex.height >= 2000 ? "4K" : ex.height >= 1000 ? "HD" : "", ex.direct ? "" : "HLS", ex.plays > 0 ? "\(ex.plays) مشاهدة" : ""].facts())
                     .font(Theme.font(TextSize.note)).padding(4).background(.black.opacity(0.6), in: Capsule()).padding(4)
             }
             Text(g.t).font(Theme.font(12.5, .semibold)).lineLimit(1)
@@ -241,7 +241,7 @@ struct MissingView: View {
                         ForEach(r.missing.indices, id: \.self) { i in
                             let w = r.missing[i]
                             HStack { PhotoView(ref: w["p"]?.text ?? "").frame(width: 80, height: 45).clipShape(RoundedRectangle(cornerRadius: 6))
-                                VStack(alignment: .leading) { Text(w["t"]?.text ?? "").lineLimit(1); Text([w["s"]?.text ?? "", w["d"]?.text ?? ""].filter { !$0.isEmpty }.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+                                VStack(alignment: .leading) { Text(w["t"]?.text ?? "").lineLimit(1); Text([w["s"]?.text ?? "", w["d"]?.text ?? ""].facts()).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
                         }
                     } label: {
                         HStack { Avatar(p: r.p, size: 48); VStack(alignment: .leading) { Text(r.p.name)

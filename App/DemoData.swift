@@ -37,7 +37,7 @@ enum DemoData {
                                      "d": .string(String(format: "%04d-%02d-%02d", 2018 + k % 9, 1 + k % 12, 1 + scene % 27)),
                                      "is": .string("demo-s-\(scene)"), "du": .int(Int64(20 + scene % 40))]
                 if !pics.wide.isEmpty && scene % 9 != 0 { w["p"] = .string(pics.wide[scene % pics.wide.count]) }   // واحد من كل تسعة بدون صورة
-                if k % 4 == 0 { w["w"] = .int(1); w["wd"] = .string("2026-0\(1 + k % 9)-15") }
+                if k % 4 == 0 { w["w"] = .int(1); w["wd"] = .string(String(format: "%04d-%02d-%02d", ymdNow().0, 1 + (i * 5 + k * k) % ymdNow().1, 1 + scene % 23)) }
                 if k % 6 == 0 { w["r"] = .int(Int64(1 + scene % 5)) }
                 works.append(.object(w))
             }

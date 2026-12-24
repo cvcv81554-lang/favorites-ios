@@ -123,7 +123,7 @@ struct PerformerTile: View {
     var unseen = 0
 
     private var line: String {
-        caption ?? [p.age.map { "\($0) سنة" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: "  ")
+        caption ?? [p.age.map { "\($0) سنة" } ?? "", p.country.isEmpty ? "" : countryNameAr(p.country)].facts("  ")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -151,7 +151,7 @@ struct PerformerTile: View {
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         .performerMenu(p)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([p.name, line, status?.label ?? "", p.rating > 0 ? "التقييم \(p.rating.formatted()) من 5" : "", unseen > 0 ? "\(unseen) ما شفتها" : "", p.fav ? "مفضلة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+        .accessibilityLabel([p.name, line, status?.label ?? "", p.rating > 0 ? "التقييم \(p.rating.formatted()) من 5" : "", unseen > 0 ? "\(unseen) ما شفتها" : "", p.fav ? "مفضلة" : ""].facts())
     }
 }
 
@@ -189,7 +189,7 @@ struct WorkCard: View {
     /// المدة تنزل للسطر إذا الصورة عليها تقييم وعلامة مشاهدة (شارتان كحد أقصى).
     private var durationOnImage: Bool { g.du > 0 && !(g.seen && g.stars > 0) }
     private var meta: String {
-        [g.who.prefix(2).map(\.name).joined(separator: "، "), String(g.date.prefix(10)), g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].filter { !$0.isEmpty }.joined(separator: "  ")
+        [g.who.prefix(2).map(\.name).joined(separator: "، "), String(g.date.prefix(10)), g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].facts("  ")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -207,7 +207,7 @@ struct WorkCard: View {
         .contentShape(Rectangle())
         .workMenu(g)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([g.t, meta, durationOnImage ? "\(g.du) دقيقة" : "", g.stars > 0 ? "التقييم \(g.stars.formatted()) من 5" : "", g.seen ? "شاهدته" : "", caption].filter { !$0.isEmpty }.joined(separator: "، "))
+        .accessibilityLabel([g.t, meta, durationOnImage ? "\(g.du) دقيقة" : "", g.stars > 0 ? "التقييم \(g.stars.formatted()) من 5" : "", g.seen ? "شاهدته" : "", caption].facts())
     }
 }
 

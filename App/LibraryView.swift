@@ -331,7 +331,7 @@ struct PerformerRow: View {
     var status: CareerStatus? = nil
     var unseen = 0
     private var line: String {
-        [p.age.map { "\($0) سنة" } ?? "", p.country, "\(p.works.count) عمل", unseen > 0 ? "\(unseen) ما شفتها" : ""].filter { !$0.isEmpty }.joined(separator: "، ")
+        [p.age.map { "\($0) سنة" } ?? "", p.country.isEmpty ? "" : countryNameAr(p.country), "\(p.works.count) عمل", unseen > 0 ? "\(unseen) ما شفتها" : ""].facts()
     }
     var body: some View {
         HStack(spacing: Space.m) {
@@ -354,7 +354,7 @@ struct PerformerRow: View {
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         .performerMenu(p)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([p.name, line, status?.label ?? "", p.rating > 0 ? "التقييم \(p.rating.formatted()) من 5" : "", p.fav ? "مفضلة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+        .accessibilityLabel([p.name, line, status?.label ?? "", p.rating > 0 ? "التقييم \(p.rating.formatted()) من 5" : "", p.fav ? "مفضلة" : ""].facts())
     }
 }
 

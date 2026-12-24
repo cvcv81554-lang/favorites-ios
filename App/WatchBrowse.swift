@@ -429,7 +429,7 @@ struct BrowseCard: View {
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([e.title, line, e.durSec > 0 ? "\(e.durSec / 60) دقيقة" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : "", e.seen ? "شفته" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+        .accessibilityLabel([e.title, line, e.durSec > 0 ? "\(e.durSec / 60) دقيقة" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : "", e.seen ? "شفته" : ""].facts())
         .accessibilityAddTraits(.isButton)
     }
 
@@ -444,9 +444,9 @@ struct BrowseCard: View {
         if showWhy && !e.why.isEmpty { return e.why }
         if !e.siteName.isEmpty {
             let more = e.siteHit?.others.count ?? 0
-            return [e.siteName + (more > 0 ? " +\(more)" : ""), names].filter { !$0.isEmpty }.joined(separator: "، ")
+            return [e.siteName + (more > 0 ? " +\(more)" : ""), names].facts()
         }
-        return [names, String(e.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: "، ")
+        return [names, String(e.date.prefix(10))].facts()
     }
 }
 
@@ -515,7 +515,7 @@ struct BrowsePreview: View {
             }.frame(width: 340, height: 191).clipped()
             VStack(alignment: .leading, spacing: 3) {
                 Text(e.title).font(Theme.font(TextSize.body, .bold)).lineLimit(3)
-                Text([e.siteName, names, e.durSec > 0 ? "\(e.durSec / 60) د" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+                Text([e.siteName, names, e.durSec > 0 ? "\(e.durSec / 60) د" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : ""].facts())
                     .font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2)
             }.padding(.horizontal, Space.m).padding(.bottom, Space.m)
         }.frame(width: 340).background(Theme.surface)
