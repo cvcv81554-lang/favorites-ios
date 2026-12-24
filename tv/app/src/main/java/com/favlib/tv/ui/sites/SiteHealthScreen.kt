@@ -164,7 +164,8 @@ private fun SiteActions(r: HealthRow, now: Long, close: () -> Unit) {
                 if (!r.log.keep) Sites.setEnabled(r.id, true)
                 SiteHealth.setKeep(r.id, !r.log.keep); close()
             }, w, icon = Icons.Filled.PushPin, sub = if (r.log.keep) null else "ما يوقفه التطبيق مهما صار")
-            FavButton(if (r.on) "طفّه" else "شغّله", { Sites.setEnabled(r.id, !r.on); close() }, w, icon = Icons.Filled.PowerSettingsNew)
+            if (r.id in Sites.dead) Text("هذا الموقع سكّر أو صار موقع ثاني، فما ينفع تشغيله", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+            else FavButton(if (r.on) "طفّه" else "شغّله", { Sites.setEnabled(r.id, !r.on); close() }, w, icon = Icons.Filled.PowerSettingsNew)
             FavButton("رجوع", close, w)
         }
         LaunchedEffect(Unit) { delay(60); first.tryFocus() }

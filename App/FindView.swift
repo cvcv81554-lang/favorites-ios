@@ -92,6 +92,9 @@ struct FindView: View {
                     }
                 }
             }
+            if q.isEmpty {
+                Section { Button { LinkInbox.shared.paste() } label: { Label("الصق رابط: ممثلة، عمل، أو فيديو من موقع", systemImage: "doc.on.clipboard") }.accessibilityIdentifier("find.paste") }
+            }
             if q.isEmpty && !history.isEmpty {
                 PageSection("عمليات البحث الأخيرة") {
                     FlowLayout { ForEach(history, id: \.self) { h in Button { q = h } label: { Label(h, systemImage: "clock.arrow.circlepath").font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }

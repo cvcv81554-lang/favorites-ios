@@ -241,7 +241,7 @@ internal class HeadlessCapture(ctx: Context, private val page: String) {
         val host = siteHost(page)
         Log.i(TAG, "capture start host=$host")
         presetAgeCookies(page)
-        view.loadUrl(page)
+        view.loadUrl(if (com.favlib.tv.data.DemoWall.allows(page)) page else "about:blank")
         val t0 = System.currentTimeMillis()
         var firstGood = 0L
         var htmlReads = 0

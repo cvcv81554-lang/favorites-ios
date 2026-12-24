@@ -221,6 +221,72 @@ final class FavoritesUITests: XCTestCase {
         sleep(1)
         let kind = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'غير مؤكدة'")).firstMatch
         if kind.exists && kind.isHittable { kind.tap(); sleep(2); shot("21-watch-maybe") }
+        sitesMore()
+    }
+
+    /// الوسوم، القنوات، «مثل هذا»، و«لمحات» (نتايج مخترعة بلا شبكة).
+    private func sitesMore() {
+        let full = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'كاملة'")).firstMatch
+        if full.exists && full.isHittable { full.tap(); sleep(1) }
+        let tags = app.buttons["الوسوم"].firstMatch
+        if tags.waitForExistence(timeout: 5) {
+            for _ in 0..<3 where !tags.isHittable { full.swipeLeft() }
+            if tags.isHittable {
+                tags.tap(); sleep(2)
+                let t = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'رومانسي'")).firstMatch
+                if t.exists { t.tap(); sleep(1) }
+                shot("21-watch-tags"); app.buttons["تم"].firstMatch.tap(); sleep(2); shot("21-watch-tagged")
+            }
+        }
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'لقطة'")).firstMatch
+        if card.waitForExistence(timeout: 5), card.isHittable {
+            card.press(forDuration: 1.2); sleep(1)
+            let like = app.buttons["مثل هذا"].firstMatch
+            if like.exists { like.tap(); sleep(3); shot("21-watch-similar"); app.swipeDown(velocity: .fast); sleep(1) }
+        }
+        let look = app.buttons["لمحات"].firstMatch
+        for _ in 0..<3 where look.exists && !look.isHittable { full.swipeLeft() }
+        if look.exists && look.isHittable {
+            look.tap(); sleep(6); shot("21-glimpse"); app.swipeUp(); sleep(4); shot("21-glimpse-next")
+            app.buttons["إغلاق"].firstMatch.tap(); sleep(2)
+        }
+        let channels = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'القنوات'")).firstMatch
+        for _ in 0..<3 where channels.exists && !channels.isHittable { look.swipeLeft() }
+        if channels.exists && channels.isHittable { channels.tap(); sleep(3); shot("21-watch-channels"); app.buttons["تم"].firstMatch.tap(); sleep(1) }
+    }
+
+    /// ما بعد الشاشة الأولى للأقسام الجديدة.
+    func additions(_ id: String) {
+        func at(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        switch id {
+        case "starmap":
+            at(0.5, 0.45).tap(); sleep(1); shot("40-starmap-tap")
+            app.pinch(withScale: 2, velocity: 2); sleep(2); shot("40-starmap-zoom")
+            let list = app.buttons["قائمة"].firstMatch
+            if list.exists { list.tap(); sleep(2); shot("40-starmap-list") } else { XCTFail("starmap list") }
+        case "covers":
+            app.buttons["افحص"].firstMatch.tap(); sleep(25); shot("40-covers-found")
+            let poor = app.buttons["ضعيفة"].firstMatch
+            if poor.exists { poor.tap(); sleep(3); shot("40-covers-weak") }
+            let stop = app.buttons["وقّف"].firstMatch; if stop.exists { stop.tap() }
+        case "looks":
+            app.collectionViews.cells.element(boundBy: 0).tap(); sleep(4); shot("40-looks-page")
+            app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.8); sleep(2); shot("40-looks-later")
+            back(); sleep(1)
+        case "yearstory":
+            let year = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'story.20'")).firstMatch
+            guard year.waitForExistence(timeout: 10) else { return XCTFail("story: no year") }
+            year.tap(); sleep(3); shot("40-story-1")
+            for i in 2...8 where app.buttons["story.next"].exists || app.otherElements["story.next"].exists {
+                at(0.2, 0.5).tap(); sleep(2); shot("40-story-\(i)")
+                if i == 3 {
+                    app.buttons["احفظ الصفحة كصورة"].firstMatch.tap(); sleep(3); shot("40-story-share")
+                    app.buttons["إغلاق"].firstMatch.tap(); sleep(1)
+                }
+            }
+            let x = app.buttons["إغلاق"].firstMatch; if x.exists { x.tap(); sleep(1) }
+        default: break
+        }
     }
 
     /// «يتغير مع الصورة»: الرئيسية وصفحة ممثلة وصفحة عمل بصبغة صورها.
@@ -266,6 +332,7 @@ final class FavoritesUITests: XCTestCase {
                 do {
                     sleep(id == "watch" || id == "taste" ? 4 : 2); shot("20-\(id)")
                     if id == "watch" { _ = app.staticTexts["سهرة الليلة"].waitForExistence(timeout: 45); sleep(2); shot("21-watch-foryou"); watchSites() }
+                    additions(id)
                     let stats = app.buttons["الإحصائيات والترتيبات"].firstMatch
                     if id == "rating", stats.exists { for _ in 0..<3 where !stats.isHittable { app.swipeUp() }; stats.tap(); sleep(4); shot("20-rating-stats") }
                 }

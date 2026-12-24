@@ -24,17 +24,17 @@ public struct SectionShelf: Sendable, Identifiable {
 
 public enum SectionMap {
     public static let shelves: [SectionShelf] = [
-        .init(home: .library, title: "تصفّح الممثلات", ids: ["young", "countries", "cohorts", "career", "worldmap"]),
+        .init(home: .library, title: "تصفّح الممثلات", ids: ["young", "countries", "cohorts", "career", "worldmap", "starmap"]),
         .init(home: .library, title: "التقييم والترتيب", ids: ["rating", "quickrate", "top", "compare", "duel", "bracket", "tiers", "pairs"]),
-        .init(home: .library, title: "الصور والقوائم", ids: ["gallery", "photosearch", "lists", "smartlists", "wishlist"]),
+        .init(home: .library, title: "الصور والقوائم", ids: ["gallery", "photosearch", "covers", "looks", "lists", "smartlists", "wishlist"]),
         .init(home: .works, title: "الجديد والناقص", ids: ["fresh", "calendar", "missed", "missing", "debuts", "onthisday"]),
         .init(home: .works, title: "تصفّح الأعمال", ids: ["series", "movies", "studios", "studioMonth", "directors", "tags"]),
-        .init(home: .works, title: "مشاهدتك", ids: ["journal", "worklists", "evening", "random"]),
+        .init(home: .works, title: "مشاهدتك", ids: ["journal", "moments", "mostplayed", "reminders", "worklists", "evening", "random"]),
         .init(home: .discover, title: "ذوقك والجديد عنهن", ids: ["taste", "intel", "journey", "news", "ignored"]),
         .init(home: .discover, title: "البحث في المصادر", ids: ["sources", "faces"]),
         .init(home: .discover, title: "ألعاب", ids: ["guess", "dreams", "race"]),
-        .init(home: .more, title: "المشاهدة والمقاطع", ids: ["watch", "tvremote", "reels", "social", "stash", "network", "srchealth"]),
-        .init(home: .more, title: "الإحصائيات والإنجازات", ids: ["stats", "liststats", "recap", "records", "achievements"]),
+        .init(home: .more, title: "المشاهدة والمقاطع", ids: ["watch", "addlink", "tvremote", "reels", "social", "stash", "network", "srchealth"]),
+        .init(home: .more, title: "الإحصائيات والإنجازات", ids: ["stats", "yearstory", "liststats", "recap", "records", "achievements"]),
         .init(home: .more, title: "بياناتك والنسخ الاحتياطي", ids: ["tvsync", "autobackup", "import", "export", "rollback"]),
         .init(home: .more, title: "الإعدادات والخصوصية", ids: ["privacy", "appearance", "tabbar", "notify", "keys"]),
         .init(home: .more, title: "أدوات وصيانة", ids: ["find", "tools", "review", "changes", "history", "health", "completeness", "duplicates", "care", "diag"]),

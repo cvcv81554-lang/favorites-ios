@@ -159,6 +159,9 @@ struct WatchHomeView: View {
     @State private var naming = false
     @State private var newName = ""
     @State private var smart = WatchSmartPlay()
+    @State private var moments = MomentStore.shared
+    @State private var momentSite: MomentsView.Start?
+    @State private var momentItem: MomentsView.Start?
 
     var tab: BrowseTab { BrowseTab.of(tabId) }
     var filter: BrowseFilter { filters[tab.rawValue] ?? WatchBrowse.defaultFilter(tab) }
@@ -191,7 +194,7 @@ struct WatchHomeView: View {
     var visibleShelves: [BrowseShelf] {
         guard plain else { return [] }
         if tab == .forYou { return browseShelves }
-        return tab == .sites && kind == .full ? browseShelves.filter { $0.id == "found" || $0.id == "sitenews" } : []
+        return tab == .sites && kind == .full ? browseShelves.filter { ["found", "sitenews", "sitechannels"].contains($0.id) } : []
     }
 
     /// أكثر الفلاتر استخدامًا بضغطة وحدة (الشيت فيه الكل)
@@ -209,9 +212,12 @@ struct WatchHomeView: View {
             ("آخر أسبوع", f.date == .week, { var x = f; x.date = f.date == .week ? .any : .week; return x }),
             ("آخر شهر", f.date == .month, { var x = f; x.date = f.date == .month ? .any : .month; return x }),
         ]
-        return ForEach(items.indices, id: \.self) { i in
-            let it = items[i]
-            pill(it.0, on: it.1) { setFilter(it.2()) }
+        return Group {
+            if tab == .forYou { GlimpseChip() }
+            ForEach(items.indices, id: \.self) { i in
+                let it = items[i]
+                pill(it.0, on: it.1) { setFilter(it.2()) }
+            }
         }
     }
 
@@ -264,7 +270,7 @@ struct WatchHomeView: View {
         n[.saved] = savedSites.count
         let m = marks.marks
         return SiteKindBar(kind: Binding(get: { kind }, set: { kindId = $0.rawValue }), hd: $siteHd, site: $oneSite, counts: n,
-                           sites: siteCounts, hidden: m.hidden.count + m.notHer.count) { sitesManager = true }
+                           sites: siteCounts, hidden: m.hidden.count + m.notHer.count, filter: filterBinding, base: base) { sitesManager = true }
     }
 
     private var content: some View {
@@ -312,6 +318,9 @@ struct WatchHomeView: View {
                 Button { Task { await scan.run(model, notify: false); await recompute() } } label: { Label("دوّر على جديد ممثلاتك الحين", systemImage: "sparkle.magnifyingglass") }
                 NavigationLink { WatchStatsView().themedScreen() } label: { Label("إحصائيات المشاهدة", systemImage: "chart.bar") }
                 NavigationLink { WatchDownloadsView().themedScreen() } label: { Label("التحميلات", systemImage: "arrow.down.circle") }
+                NavigationLink(value: Route.section("moments")) { Label("لحظاتي", systemImage: "mappin.and.ellipse") }
+                NavigationLink(value: Route.section("mostplayed")) { Label("أكثر شي تعيده", systemImage: "repeat") }
+                Button { LinkInbox.shared.paste() } label: { Label("الصق رابط", systemImage: "doc.on.clipboard") }
                 Button { manage = true } label: { Label("إدارة الإضافات", systemImage: "puzzlepiece.extension") }
                 Button { sitesManager = true } label: { Label("إدارة المواقع", systemImage: "globe") }
             } label: { Image(systemName: "ellipsis.circle") }
@@ -331,6 +340,8 @@ struct WatchHomeView: View {
         } message: { Text("يطلع لك فوق كزر — بنفس التبويب والفلاتر والترتيب.") }
         .watchSheets()
         .watchSmartPlay(smart)
+        .fullScreenCover(item: $momentSite) { s in MomentPlayer(item: s.item, at: s.at) }
+        .navigationDestination(item: $momentItem) { s in MomentPlayer(item: s.item, at: s.at).themedScreen() }
     }
 
     // MARK: المتصفح
@@ -530,7 +541,7 @@ struct WatchHomeView: View {
 
     func rebuildShelves() async {
         TouchClock.watch()
-        await marks.load(); await siteNews.load()
+        await marks.load(); await siteNews.load(); await SiteRescue.shared.load()
         try? await Task.sleep(nanoseconds: 300_000_000)
         guard !Task.isCancelled else { return }
         let i = inputs(), news = siteNews.news, studios = (model.store.kv("my_studios")?.array ?? []).compactMap(\.string)
@@ -571,10 +582,11 @@ struct WatchHomeView: View {
             + shelves.firsts.map(\.key) + shelves.pairs.map(\.key) + shelves.fourK.map(\.key) + shelves.short.map(\.key)
         i.forYou = fy; i.ignored = model.ignored
         i.sites = fetch.hits
-        i.performers = model.performers
+        i.performers = model.performers; i.unverified = model.unverified
         i.marks = marks.marks; i.marksRev = marks.rev
         i.stats = prefs.stats
         i.sitesOn = Set(prefs.enabled.map(\.id))
+        i.notes = SiteRescue.shared.notes
         return i
     }
 
@@ -713,15 +725,23 @@ struct WatchHomeView: View {
         }
     }
 
+    private func openMoment(_ it: WatchItem, _ at: Double) {
+        let s = MomentsView.Start(item: it, at: at)
+        if it.key.hasPrefix("site:") { momentSite = s } else { momentItem = s }
+    }
     @ViewBuilder var momentsRow: some View {
-        let ms = Array(WatchMoments.all(model).prefix(12))
+        let ms = Array(moments.rows(model).flatMap { r in r.seconds.map { (r.item, Double($0)) } }.prefix(12))
         if !ms.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                WatchHeader(title: "لحظاتك", sub: "اللحظات اللي حفظتها وأنت تتفرج")
+                HStack(alignment: .bottom) {
+                    WatchHeader(title: "لحظاتك", sub: "اللحظات اللي حفظتها وأنت تتفرج")
+                    Spacer()
+                    NavigationLink(value: Route.section("moments")) { MoreLabel() }.padding(.trailing, Space.page)
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: Space.m) {
                         ForEach(Array(ms.enumerated()), id: \.offset) { _, m in
-                            NavigationLink { WatchItemView(item: m.0, startAt: m.1).themedScreen() } label: {
+                            Button { openMoment(m.0, m.1) } label: {
                                 ZStack(alignment: .bottomLeading) {
                                     PhotoView(ref: m.0.poster, trusted: true).frame(width: 170, height: 96)
                                     LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
@@ -986,6 +1006,7 @@ struct WatchItemActions: View {
                 Task { let ok = await TVSync.shared.playItemOnTV(item, at: TVPlay.resumePos(item)); TVPlay.report(ok, model) }
             } label: { Label("شغّل على التلفزيون", systemImage: "tv") }
         }
+        if let g = WatchLink.work(item) { RemindMenu(work: g) }
         if item.workKey == nil {
             Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { Label("أضفه لمكتبتي (للمشاهدة)", systemImage: "tray.and.arrow.down") }
         }
@@ -1319,7 +1340,6 @@ struct WatchItemView: View {
     @State private var desc = ""
     @State private var cast: [String] = []
     @State private var didAuto = false
-    @State private var momentsTick = 0
     @State private var sitesChoice = false   // «من المواقع»: سؤال التشغيل (بس مع «اسألني كل مرة»)
     @AppStorage("watch_ask_source") private var askSource = false
     @State private var siteBusy = false
@@ -1467,6 +1487,7 @@ struct WatchItemView: View {
         let hits = await SitesQuery.search(q)
         if WatchBrowse.pick(hasPlayableStream: false, bestSiteScore: hits.first?.score) == .site, let h = SiteChoice.best(hits, stats: SitesPrefs.shared.stats) {
             SitePlayQueue.setWho(h.page, item.performerIds)
+            PlayStore.shared.link(h.page, item.workKey ?? WatchLink.work(item)?.key)
             sitePlay = SitePlayItem(page: h.page, title: item.title.isEmpty ? h.title : item.title, thumb: h.thumb)
         } else { sitesQ = q }
     }
@@ -1538,16 +1559,16 @@ struct WatchItemView: View {
     }
 
     @ViewBuilder var moments: some View {
-        let ms = momentsTick >= 0 ? WatchMoments.list(item.key, model) : []
+        let ms = MomentStore.shared.data.seconds(item.key).map(Double.init)
         if !ms.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: "لحظاتك")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(ms.distinct, id: \.self) { t in
-                            Button { start(from: t) } label: { LinkChip(text: fmtTime(t), icon: "mappin") }
+                            Button { start(from: t) } label: { LinkChip(text: [fmtTime(t), MomentStore.shared.data.label(item.key, safeInt(t))].facts("  "), icon: "mappin") }
                                 .buttonStyle(.plain)
-                                .contextMenu { Button(role: .destructive) { WatchMoments.remove(item.key, t, model); momentsTick += 1 } label: { Label("احذف اللحظة", systemImage: "trash") } }
+                                .contextMenu { Button(role: .destructive) { MomentStore.shared.remove(item.key, t) } label: { Label("احذف اللحظة", systemImage: "trash") } }
                         }
                     }
                 }

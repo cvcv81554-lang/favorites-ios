@@ -266,7 +266,7 @@ extra photos for a suggestion and knows whether a source is set up.
 ## v3 — site marks, the TV's settings, lists, alerts, remote (Dec 2026)
 
 All fields are optional; an older peer ignores them. The TV says what it understands in `/v1/hello`:
-`"feat": ["remote","siteData","alerts","tvBackup","smart"]`. A mistake inside one v3 field never fails the round: that part is skipped.
+`"feat": ["remote","siteData","alerts","tvBackup","smart"]` (v4 adds more, see below). A mistake inside one v3 field never fails the round: that part is skipped.
 
 ### `siteData` in `/v1/state`, request and response
 ```json
@@ -275,13 +275,21 @@ All fields are optional; an older peer ignores them. The TV says what it underst
   "hidden": { "<page>": {"on": true, "ts": 0, "title":"…"} },
   "notHer": { "<pid>|<page>": {"on": true, "ts": 0, "title":"…"} },
   "ignored":{ "w:<workKey>" | "p:<performerId>" | "s:<suggestionId>": {"on": true, "ts": 0} },
-  "played": [ {"page":"…","title":"…","site":"…","watched":600,"dur":1800,"who":["pid"],"at":0} ] }
+  "played": [ {"page":"…","title":"…","site":"…","watched":600,"dur":1800,"who":["pid"],"at":0} ],
+  "follows":{ "<siteId>|<channel page>": {"on": true, "ts": 0, "title":"…","site":"…","thumb":"…"} } }
 ```
 - `ts` / `at` in ms, integers. Merge per key: larger `ts` wins, a tie keeps `on: true`. Nothing is deleted, only turned `"on": false` with a newer
   `ts` (always later than the entry it replaces, even when the clock is behind). `title` is left out when unknown.
 - `played`: one per `page` and **UTC day** of `at` (`at / 86400000`); the larger `watched` wins, then the later `at`.
 - Caps (newest by `ts` / `at`, turned-off entries included; equal stamps: smaller key first): saved 500, seen 6000, hidden 2000, notHer 2000,
-  ignored 2000, played 1000.
+  ignored 2000, played 1000, follows 200.
+- `follows` (v4): a channel, studio or uploader he follows. The key's page is `https://host/path` without a query, a trailing `/` or `/videos`; `site` is the
+  site's name for showing only. Each device looks at them itself (once a day); what is new comes as `alerts` `siteNew`, whose `pid` is `""` when the video
+  names nobody of the library. A side that doesn't know `follows` ignores it; it is left out while empty.
+- `saved` entries may carry `"was":"<old page>"` (v4): the video at `<old page>` was gone from its site (looked at on two different days) and this one is the
+  same video elsewhere. In one step the old entry is turned `on:false` (new `ts`) and the new one gets the **old entry's `ts`**, so it keeps its place in the
+  list; `seen` of the old page is set for the new one too. A side replaces only when no entry that is on already has that `was`. When both sides replaced the
+  same page before they met, both entries stay in the data and only the one with the smaller page is shown.
 - What the TV sends: everything until one of its replies is confirmed (per process), then only entries changed on the TV since, plus the TV's
   copy of any entry the phone sent an older version of. A reply is confirmed when the phone's next `/v1/wait` carries its `change`.
 - `"siteDataEmpty": true` in the response: the TV held nothing before this round → the phone sends everything next time. The same field in the
@@ -294,7 +302,7 @@ All fields are optional; an older peer ignores them. The TV says what it underst
 ### `tvBackup` — the TV's own settings kept on the phone
 - Request `tvBackupHave`: ms of the phone's copy, 0 = none (missing = a phone that keeps none: the TV sends nothing).
 - Response `tvBackup`: `{"updated": ms, "data": {"<name>": "<text>"}}` only when newer than `tvBackupHave`. Names: `userSites`, `siteOrder`, `siteEnabled`,
-  `watchLocal`, `siteNews`, `rows` (texts are the TV's own; the phone doesn't read them). Changes in `siteNews` alone count at most every 12 h.
+  `watchLocal`, `siteNews`, `rows`, `glimpse` (what «لمحات» already showed; v4) (texts are the TV's own; the phone doesn't read them). Changes in `siteNews` / `glimpse` alone count at most every 12 h.
 - A TV that never had a library (new install) answers `"tvBackupWant": true` and sends no copy while `tvBackupHave` > 0; the phone puts its copy, same
   shape, in the next request as `tvBackupRestore`. The TV applies it once and only in that state; otherwise it is ignored.
 - Never in it: keys, add-on addresses, the VPN, the PIN, cookies.
@@ -316,3 +324,40 @@ Reply `{"ok":true,"reason":""}` or `{"ok":false,"reason":"locked"|"background"|"
 - `text`: replaces what is on the app's on-screen keyboard while one is shown, else is typed at the cursor of the focused text field; no field = `bad`.
 - `seek`: `bad` when no video is open.
 - `nowPlaying` gains `"blackout": bool` and `"canSeek": bool`. A site video is in it too, with `"page"` = its page and `item.key` = `site:<page>` (`page` is "" for everything else); `/v1/play` pauseCurrent / resumeCurrent and `seek` work on it. It is never written to the watch history.
+
+
+## v4 — moments, plays, lock, a site video on the TV (Dec 2026)
+
+Everything is optional; an older peer ignores it. New words in `feat` of `/v1/hello`: `"playSite"`, `"lock"`, `"moments"`, `"plays"`. A mistake inside `moments` or
+`plays` never fails the round: that part is skipped. (The additions to `siteData` are described with it.)
+
+### `POST /v1/play`, kind `"site"`
+`{"kind":"site","page":"https://…","title":"…","thumb":"https://…","site":"eporner","who":["pid"],"startAt":-1}`
+- `page`: https and a host with a dot. `who`: his performers in it; every id must be in the TV's library with a birth date that says adult, else `bad`. An empty `who` is allowed.
+- `site`: the TV's id of the site, may be "" (the page's host decides). `title`, `thumb` are shown when the TV doesn't know the video.
+- `startAt` seconds: -1 = where the TV stopped in it, 0 = from the start. Same reasons as for the other kinds. A site he turned off in the TV's search still opens: he asked for it.
+
+### `POST /v1/remote`, cmd `"lock"`
+`{"cmd":"lock"}`: the player stops (its place is saved), the screen goes black, and the PIN lock is behind the black (the first button only lifts the black).
+Without a PIN: the player closes, the app's first page, black screen, reply `{"ok":true,"reason":"noPin"}`. While already locked: `ok`. In the background: `ok`, the PIN is asked at the next opening.
+
+### `moments` in `/v1/state`, request and response
+`{"<item key | site:<page>>": {"i": WatchItem, "m": {"<whole second>": {"on": true, "ts": 0, "t": "label"}}}}`
+- `ts` in ms. Per second: larger `ts` wins, a tie keeps `on: true`. Nothing is deleted, only turned `"on": false` with a newer `ts`. Keys of `m` that are no whole number ≥ 0 are skipped.
+- Caps after a merge: 60 seconds per item (newest `ts`, then the smaller second), 400 items (newest `ts` inside, then the smaller key); turned-off ones count.
+- `i`: enough to show and play it. No stream address or header is in it. The side whose `i` has a title and a poster keeps its own.
+- The phone sends all it has (`{}` when it has none); a phone that leaves the field out gets nothing. The TV answers with the seconds the phone lacks or holds another copy of, and leaves the
+  field out when there are none. Both merge what they get, so a lost reply only means it comes again.
+- Shown on the TV only when every id in `i.performerIds` is a confirmed adult of the library.
+
+### `plays` in `/v1/state`, request and response
+`{"<workKey | item key | site:<page>>": [ms, …]}`: when something was really watched: 60 % of its length, or its end after at least two minutes (or 30 % of a shorter one) of watching.
+- One key per play: the library work when it is known, else the item, else `site:<page>`.
+- Merge: union in time order; a time less than 6 h after the last kept one is the same play. Newest 50 per key, 3000 keys (latest play first, then the smaller key). Sent and answered like `moments`.
+
+### `facts` of a performer in `/v1/library` (phone → TV, optional)
+`"facts": {"hair_color":"BLONDE","eye_color":"BLUE","ethnicity":"CAUCASIAN","breast_type":"NATURAL","tattoos":"yes"}`: the phone's own keys and values (FavCore `Features`), only those it is sure of. The TV's
+search by a sentence reads them; without them it goes by her tags and the tags of the works she is alone in.
+
+### `tvBackup`
+New name `games` (the two games' numbers). `watchLocal` holds more settings (same loudness, soft start, zoom by site, home by the hour, updates by themselves).

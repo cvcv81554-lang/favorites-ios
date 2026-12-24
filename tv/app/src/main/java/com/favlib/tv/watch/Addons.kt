@@ -422,6 +422,7 @@ object AddonClient {
         // the TV ran out of threads (pthread_create OOM) with many searches at once: cap parallel calls
         .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 16; maxRequestsPerHost = 4 })
         .retryOnConnectionFailure(true)
+        .addInterceptor(com.favlib.tv.data.DemoWall).addNetworkInterceptor(com.favlib.tv.data.DemoWall)   // redirects too
         .build()
 
     val jsonFmt = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }

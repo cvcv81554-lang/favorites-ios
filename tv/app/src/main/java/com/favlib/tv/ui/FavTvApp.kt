@@ -191,6 +191,9 @@ class FavNav(private val nc: NavHostController) : AppNav {
     override fun sites(q: com.favlib.tv.sites.SiteQuery) =
         nc.navigate("sites/${Uri.encode(navJson.encodeToString(com.favlib.tv.sites.SiteQuery.serializer(), q))}")
     override fun vpn() = nc.navigate("vpn")
+    override fun similar(key: String) = nc.navigate("similar/${enc(key)}")
+    override fun glimpses() = nc.navigate("glimpses") { launchSingleTop = true }
+    override fun follows() = nc.navigate("follows") { launchSingleTop = true }
     /** «الأداء والأعطال» (from Settings). */
     fun diagnostics() = nc.navigate("diag")
     /** «صحة المواقع». */
@@ -198,6 +201,18 @@ class FavNav(private val nc: NavHostController) : AppNav {
     /** «قوائمي», and one list. */
     fun lists() = nc.navigate("lists") { launchSingleTop = true }
     fun list(id: String) = nc.navigate("list/${enc(id)}")
+    fun channel(kind: String, ref: String) = nc.navigate("channel/$kind/${enc(ref)}") { launchSingleTop = true }
+    fun moments() = nc.navigate("moments") { launchSingleTop = true }
+    fun games(which: String) = nc.navigate("games/${enc(which)}") { launchSingleTop = true }
+    /** The channel's next video in place of the one that is open; from where he left it, without a question. */
+    internal fun channelPlay(v: com.favlib.tv.player.ChannelVideo) {
+        popPlayer()
+        if (v.hit != null) { nc.navigate("web/${enc(v.id)}/${enc(v.title)}"); return }
+        val h = Graph.watch.history.value[v.id]
+        play(PlayRequest(v.id, startAt = if (h != null && !h.done && h.len > 0 && h.pos > 60 && h.pos / h.len < 0.9) h.pos else 0.0))
+    }
+    /** A page sent from the phone: he asked for it, so a site that is off in the search here still opens. */
+    fun webAsked(url: String, title: String) = nc.navigate("web/${enc(url)}/${enc(title)}")
     /** A performer's photos full screen. */
     fun album(id: String, at: Int) = nc.navigate("album/${enc(id)}/$at")
     override fun web(url: String, title: String) {
@@ -242,6 +257,13 @@ fun AppNav.diagnostics() { if (this is FavNav) diagnostics() }
 fun AppNav.siteHealth() { if (this is FavNav) siteHealth() }
 fun AppNav.lists() { if (this is FavNav) lists() }
 fun AppNav.list(id: String) { if (this is FavNav) list(id) }
+/** «قناتك»: [kind] and [ref] of [com.favlib.tv.player.Channel]. */
+fun AppNav.channel(kind: String = com.favlib.tv.player.Channel.MINE, ref: String = "") { if (this is FavNav) channel(kind, ref) }
+fun AppNav.moments() { if (this is FavNav) moments() }
+fun AppNav.games(which: String = "") { if (this is FavNav) games(which) }
+internal fun AppNav.channelPlay(v: com.favlib.tv.player.ChannelVideo) { if (this is FavNav) channelPlay(v) }
+/** Leaves the open player, then goes elsewhere: never a screen on top of a running video. */
+fun AppNav.instead(go: AppNav.() -> Unit) { (this as? FavNav)?.popPlayer(); go() }
 fun AppNav.album(id: String, at: Int) { if (this is FavNav) album(id, at) }
 
 /**
@@ -276,6 +298,9 @@ internal object Session {
     const val LOCK_AFTER_MS = 60_000L
     var unlocked = false
     var leftAt = 0L
+    /** Bumped to bring the lock up now (the phone's «اقفل»); only with a PIN. */
+    val locks = MutableStateFlow(0)
+    fun lock() { unlocked = false; RemoteBus.locked.value = true; locks.value++ }
     fun mustLock(leftAt: Long, now: Long): Boolean = leftAt > 0L && now - leftAt >= LOCK_AFTER_MS
 }
 
@@ -306,6 +331,8 @@ fun FavTvApp() {
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o) }
     }
+
+    LaunchedEffect(Unit) { Session.locks.collect { if (it > 0 && !Session.unlocked && pin.isSet()) unlocked = false } }
 
     // While the PIN lock is up /v1/play answers "locked" (the phone asks to unlock first).
     SideEffect { RemoteBus.locked.value = !unlocked }
@@ -442,6 +469,11 @@ private fun MainShell() {
             }
             composable("vpn") { com.favlib.tv.ui.vpn.VpnScreen(nav) }
             composable("siteHealth") { com.favlib.tv.ui.sites.SiteHealthScreen(nav) }
+            composable("similar/{key}", arguments = listOf(navArgument("key") { type = NavType.StringType })) { e ->
+                com.favlib.tv.ui.sites.SimilarScreen(nav, e.arguments?.getString("key").orEmpty())
+            }
+            composable("glimpses") { com.favlib.tv.ui.sites.GlimpseScreen(nav) }
+            composable("follows") { com.favlib.tv.ui.sites.FollowsScreen(nav) }
             composable("lists") { com.favlib.tv.ui.screens.ListsScreen(nav) }
             composable("list/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                 com.favlib.tv.ui.screens.ListScreen(e.arguments?.getString("id").orEmpty(), nav)
@@ -450,6 +482,13 @@ private fun MainShell() {
                 "album/{id}/{at}",
                 arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("at") { type = NavType.IntType }),
             ) { e -> com.favlib.tv.ui.screens.AlbumScreen(e.arguments?.getString("id").orEmpty(), e.arguments?.getInt("at") ?: 0, nav) }
+            composable("moments") { com.favlib.tv.ui.screens.MomentsScreen(nav) }
+            composable("games/{which}", arguments = listOf(navArgument("which") { type = NavType.StringType })) { e ->
+                com.favlib.tv.ui.games.GamesScreen(e.arguments?.getString("which").orEmpty().trim(), nav)
+            }
+            composable("channel/{kind}/{ref}", arguments = listOf(navArgument("kind") { type = NavType.StringType }, navArgument("ref") { type = NavType.StringType })) { e ->
+                com.favlib.tv.ui.screens.ChannelScreen(e.arguments?.getString("kind").orEmpty(), e.arguments?.getString("ref").orEmpty().trim(), nav)
+            }
             composable("diag") { com.favlib.tv.ui.screens.DiagnosticsScreen(nav) }
             composable("sites/{q}", arguments = listOf(navArgument("q") { type = NavType.StringType })) { e ->
                 val raw = e.arguments?.getString("q").orEmpty()
@@ -550,6 +589,16 @@ private fun MainShell() {
                     nav.popPlayer()
                     nav.play(PlayRequest(itemKey = item.key, startAt = r.startAt))
                 }
+            }
+            "site" -> {
+                nav.popPlayer()
+                val def = com.favlib.tv.sites.Sites.byId(r.site) ?: com.favlib.tv.sites.Sites.byHost(Uri.parse(r.page).host.orEmpty())
+                // what the phone knows of it, unless the TV has met the video itself
+                if (def != null && com.favlib.tv.sites.SitePlay.hit(r.page) == null)
+                    com.favlib.tv.sites.SitePlay.note(listOf(com.favlib.tv.sites.SiteHit(def, r.title, r.page, r.thumb.takeIf { it.startsWith("https://") }.orEmpty())))
+                if (r.who.isNotEmpty()) com.favlib.tv.sites.SitePlay.setWho(r.page, r.who)
+                if (r.startAt >= 0) com.favlib.tv.player.StartAt.ask(r.page, r.startAt)
+                nav.webAsked(r.page, r.title)
             }
             "work" -> {
                 val w = r.workKey?.let { Graph.library.work(it) }

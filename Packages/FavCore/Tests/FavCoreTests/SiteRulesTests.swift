@@ -62,6 +62,8 @@ final class HitRulesTests: XCTestCase {
         XCTAssertEqual(HitRules.cardQuality("<b>Some title in hd here</b>"), 0)
         XCTAssertEqual(HitRules.pageSeconds(#"<meta property="video:duration" content="1805">"#), 1805)
         XCTAssertEqual(HitRules.pageSeconds(#"{"duration":"PT0H30M5S"}"#), 1805)
+        XCTAssertEqual(HitRules.pageSeconds("var flashvars = { x: 'true', duration: '2089', y: 1 }"), 2089)
+        XCTAssertEqual(SiteMatch.durationIn("<!-- <div class=\"duration\">28m:09s</div> -->"), 1689)
         XCTAssertEqual(SiteMatch.durationIn("<div>HD 23:10</div>"), 1390)
         XCTAssertTrue(HitRules.full(1200, 0)); XCTAssertFalse(HitRules.full(600, 0)); XCTAssertFalse(HitRules.full(0, 0))
         XCTAssertFalse(HitRules.full(1200, 2400)); XCTAssertTrue(HitRules.full(1900, 2400))
@@ -424,7 +426,7 @@ final class SiteParserUpdateTests: XCTestCase {
         XCTAssertEqual(hits.first?.page, "https://www.pornhat.one/video/golden-hour-sunset/")
     }
     func testNewSourcesParseTheirOwnCards() {
-        let paths = ["porntube": "/videos/demo_123", "drtuber": "/video/555/demo", "sunporno": "/videos/456", "pornflip": "/v/test-33", "thumbzilla": "/video/abc/demo",
+        let paths = ["porntube": "/videos/demo_123", "drtuber": "/video/555/demo", "sunporno": "/videos/456", "pornflip": "/AbC123xYz_9/demo-scene", "thumbzilla": "/video/abc/demo",
                      "pornotube": "/en/video/321", "tube8": "/porn-video/123456/", "pornerbros": "/videos/demo-scene_12345", "fux": "/video/123/demo-scene",
                      "empflix": "/amateur/Demo-Scene/video12345", "analdin": "/videos/1234/demo-scene/", "xozilla": "/videos/1234/demo-scene/"]
         for (id, path) in paths {

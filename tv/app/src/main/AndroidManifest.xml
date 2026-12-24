@@ -64,6 +64,10 @@
             android:name=".sites.PrepJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
+            android:name=".ui.settings.UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- «شاشة التوقف»: off until he turns it on in Settings, then listed with the TV's own screensavers -->
         <service
             android:name=".ui.saver.PhotoDream"

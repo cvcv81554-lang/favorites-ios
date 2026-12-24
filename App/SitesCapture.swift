@@ -95,7 +95,7 @@ struct SiteCaptureResult: @unchecked Sendable {
             webView.alpha = 0.011
             win.insertSubview(webView, at: 0)
         }
-        webView.load(URLRequest(url: url))
+        if DemoWall.allows(url, demo: DemoData.enabled) { webView.load(URLRequest(url: url)) }
         let t0 = Date()
         var firstGood: Date?
         var htmlReads = 0

@@ -136,6 +136,7 @@ struct PerformerQuickMenu: View {
             ForEach([5.0, 4.5, 4, 3.5, 3, 2], id: \.self) { v in Button(String(format: "%.1f ★", v)) { QuickEdit.rate(model, cur, v) } }
             if cur.rating > 0 { Button("بلا تقييم", role: .destructive) { QuickEdit.rate(model, cur, 0) } }
         } label: { Label(cur.rating > 0 ? "التقييم (\(cur.rating.formatted()) ★)" : "قيّمها", systemImage: "star") }
+        RemindMenu(performer: cur)
         Button { UIPasteboard.general.string = cur.name; model.flash("نُسخ الاسم") } label: { Label("انسخ الاسم", systemImage: "doc.on.doc") }
         DontSuggestButton(key: Ignored.performer(cur.id), title: cur.name)
     }
@@ -153,6 +154,7 @@ struct WorkQuickMenu: View {
             ForEach([5, 4.5, 4, 3.5, 3, 2.5, 2, 1], id: \.self) { (v: Double) in Button("\(v.formatted()) ★") { QuickEdit.rateWork(model, cur, v) } }
             if cur.r > 0 { Button("بلا تقييم", role: .destructive) { QuickEdit.rateWork(model, cur, nil) } }
         } label: { Label("قيّم العمل", systemImage: "star") }
+        RemindMenu(work: cur)
         Button { UIPasteboard.general.string = cur.t; model.flash("نُسخ العنوان") } label: { Label("انسخ العنوان", systemImage: "doc.on.doc") }
         DontSuggestButton(key: Ignored.work(cur.key), title: cur.t)
     }

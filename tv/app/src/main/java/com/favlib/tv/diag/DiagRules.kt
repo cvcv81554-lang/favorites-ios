@@ -203,6 +203,9 @@ object DiagRules {
         "siteHealth" -> "صحة المواقع"
         "lists", "list" -> "قوائمي"
         "album" -> "ألبوم الصور"
+        "channel" -> "قناتك"
+        "moments" -> "لحظاتي"
+        "games" -> "الألعاب"
         "" -> ""
         else -> base
     }

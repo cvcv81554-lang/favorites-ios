@@ -6,6 +6,9 @@ public struct SiteNews: Codable, Sendable {
     public struct Item: Codable, Hashable, Sendable {
         public var hit: KeptHit
         public var fresh: Bool
+        /// مفتاح القناة اللي جا منها ([Follow])؛ nil = لمفضلة.
+        public var from: String?
+        public init(hit: KeptHit, fresh: Bool, from: String? = nil) { self.hit = hit; self.fresh = fresh; self.from = from }
     }
     public var items: [Item] = []
     /// الممثلة ← آخر نظرة سريعة، وآخر تجهيز كامل (ملي ثانية).
@@ -20,8 +23,12 @@ public struct SiteNews: Codable, Sendable {
 
     /// الجديد كأخبار بنفس معرّفات التلفزيون (Alerts.kt)، فما يجي عن نفس الفيديو تنبيهين.
     public func alerts(marks: SiteMarks) -> [TVAlert] {
-        items.compactMap { i in
-            guard i.fresh, let pid = i.hit.who.first, !marks.hidden.contains(i.hit.page), !marks.seen.contains(i.hit.page), !marks.notHer.contains(pid + "|" + i.hit.page) else { return nil }
+        let follows = Set(marks.follows.map(\.key))
+        return items.compactMap { i in
+            // قناة يتابعها يمكن ما يكون في فيديوها أحد من المكتبة: ‎pid‎ فاضي
+            let pid = i.hit.who.first ?? ""
+            guard i.fresh, i.from.map(follows.contains) ?? !pid.isEmpty, !marks.hidden.contains(i.hit.page), !marks.seen.contains(i.hit.page),
+                  pid.isEmpty || !marks.notHer.contains(pid + "|" + i.hit.page) else { return nil }
             return TVAlert(json: .object(["id": .string("siteNew:" + i.hit.page), "kind": .string("siteNew"), "pid": .string(pid), "page": .string(i.hit.page), "title": .string(i.hit.title), "at": .int(i.hit.at)]))
         }
     }
@@ -43,14 +50,48 @@ public struct SiteNews: Codable, Sendable {
         let first = known[pid] == nil || (full && prep[pid] == nil)
         let add = (first ? good.prefix(2) : good.filter { h in !h.copies.contains { old.contains(Self.mark($0.page)) } }.prefix(4))
             .map { Item(hit: KeptHit($0, who: [pid], at: now), fresh: !first) }
+        join(Array(add), now)
+        remember(pid, hits, now)
+    }
+
+    private mutating func join(_ add: [Item], _ now: Int64) {
         let kept = items.filter { now - $0.hit.at < ($0.fresh ? 10 : 3) * Self.dayMs }
         var pages = Set<String>()
         let all = (add + kept).filter { pages.insert($0.hit.page).inserted }
-        items = Array((all.filter(\.fresh) + all.filter { !$0.fresh }).prefix(60))
-        var met = known[pid] ?? [], seen = old
+        let l = all.filter(\.fresh) + all.filter { !$0.fresh }
+        items = Array(l.filter { $0.from == nil }.prefix(60)) + Array(l.filter { $0.from != nil }.prefix(60))
+    }
+    private mutating func remember(_ key: String, _ hits: [SiteHit], _ now: Int64) {
+        var met = known[key] ?? [], seen = Set(met)
         for h in hits { for c in h.copies { let m = Self.mark(c.page); if seen.insert(m).inserted { met.append(m) } } }
-        known[pid] = Array(met.suffix(1500))
-        at[pid] = now
+        known[key] = Array(met.suffix(1500))
+        at[key] = now
+    }
+
+    /// نظرة على قناة يتابعها: اللي ما كان موجود جديد، وأول نظرة تعرض ثلاثة بس. [who]: ممثلات المكتبة في الفيديو، nil = ما ينعرض ([SiteStranger]).
+    public mutating func channelStep(_ key: String, _ hits: [SiteHit], now: Int64, who: (SiteHit) -> [String]?) {
+        let k = "c:" + key, old = Set(known[k] ?? []), first = known[k] == nil
+        var add: [Item] = []
+        for h in hits where add.count < (first ? 3 : 8) && (h.durSec == 0 || h.durSec >= 300) && !HitRules.mix(h.title) && (first || !old.contains(Self.mark(h.page))) {
+            guard let w = who(h) else { continue }
+            add.append(Item(hit: KeptHit(h, who: w, at: now), fresh: !first, from: key))
+        }
+        join(add, now)
+        remember(k, hits, now)
+    }
+    /// ما ردت القناة: بعد ثلاث ساعات.
+    public mutating func channelNothing(_ key: String, now: Int64) { at["c:" + key] = now - Self.day + 3 * 3_600_000 }
+    /// قنوات ما عاد يتابعها: فيديوهاتها تطلع من الصف.
+    public mutating func forget(except follows: Set<String>) {
+        func gone(_ k: String) -> Bool { k.hasPrefix("c:") && !follows.contains(String(k.dropFirst(2))) }
+        items = items.filter { $0.from.map(follows.contains) ?? true }
+        at = at.filter { !gone($0.key) }; known = known.filter { !gone($0.key) }
+    }
+    /// القنوات اللي جا دورها، الأقدم أول.
+    public func dueChannels(_ l: [Follow], now: Int64) -> [Follow] {
+        func last(_ f: Follow) -> Int64 { at["c:\(f.key)"] ?? 0 }
+        let due: [Follow] = l.filter { f in now - last(f) > Self.day }
+        return due.sorted { a, b in last(a) < last(b) }
     }
 
     /// ما طلع شي: الشبكة طاحت أو ما لها شي. ينعاد بعد ساعتين.

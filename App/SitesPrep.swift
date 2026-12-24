@@ -83,6 +83,8 @@ extension NetworkWatch {
     @discardableResult func step(_ m: AppModel) async -> Bool {
         stepDone = false
         defer { stepDone = true }
+        if await SiteFollows.shared.look(m, max: 1) { return true }
+        if await SiteRescue.shared.step(m) { return true }
         let store = SiteNewsStore.shared
         let favs = m.performers.filter { ($0.fav || $0.rating >= 4) && !$0.isMinor }
         let ready = Set(WatchAvail.shared.map.keys), works = m.works, news = store.news
@@ -122,6 +124,7 @@ extension NetworkWatch {
         guard allowed else { return }
         let store = SiteNewsStore.shared
         await SiteStore.shared.load(); await store.load()
+        await SiteFollows.shared.look(m, max: 6)
         for p in store.news.due(m.performers.filter { ($0.fav || $0.rating >= 4) && !$0.isMinor }, now: nowMs()) {
             if Task.isCancelled || PlayerActivity.shared.playing { return }
             guard let s = SiteFeed.Setup(p.name, depth: .row, model: m) else { continue }

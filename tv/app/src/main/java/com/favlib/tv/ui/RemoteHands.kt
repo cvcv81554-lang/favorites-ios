@@ -36,7 +36,8 @@ object RemoteHands {
     /** The shell's route: what plays decides how it is blacked out. */
     @Volatile var route = ""
     @Volatile private var activity: WeakReference<android.app.Activity>? = null
-    fun attach(a: android.app.Activity) { activity = WeakReference(a) }
+    @Volatile private var app: android.content.Context? = null
+    fun attach(a: android.app.Activity) { activity = WeakReference(a); app = a.applicationContext }
 
     /** Sync thread. "" = done. */
     fun run(c: RemoteCommand): String = when (c.cmd) {
@@ -48,7 +49,24 @@ object RemoteHands {
         }
         "blackout" -> { black(c.on); "" }
         "open" -> open(c.route)
+        "lock" -> lock()
         else -> "bad"
+    }
+
+    /**
+     * «اقفل التلفزيون»: the player goes, the screen is black, and behind the black is the PIN lock; without a PIN the home page.
+     * In the background there is nothing to hide: the app asks for the PIN when it is opened next.
+     */
+    private fun lock(): String {
+        val pin = com.favlib.tv.ui.lock.PinStore(app ?: return "background").isSet()
+        main.post {
+            com.favlib.tv.player.StillWatching.cancel()
+            com.favlib.tv.ui.saver.Saver.hide()
+            Blackout.hide(resume = false)
+            if (pin) Session.lock() else RemoteBus.open.tryEmit("home")
+            if (com.favlib.tv.diag.DiagMonitor.foreground) Blackout.show()
+        }
+        return if (pin) "" else RemoteRules.NO_PIN
     }
 
     private fun open(route: String): String {

@@ -52,6 +52,8 @@ data class WorkFilter(
     val grouping: WorkGrouping = WorkGrouping.NONE,
     /** «عمرها وقت التصوير». */
     val age: com.favlib.tv.watch.AgeThen = com.favlib.tv.watch.AgeThen.ANY,
+    /** Works a sentence was answered with ([com.favlib.tv.watch.Ask]); [query] is not read then. */
+    val only: Set<String>? = null,
 ) {
     val hasFacets: Boolean get() = age != com.favlib.tv.watch.AgeThen.ANY || studio.isNotEmpty() || performerId.isNotEmpty() || tag.isNotEmpty() || length != WorkLength.ANY
 
@@ -129,13 +131,14 @@ class WorkBrowser(val works: List<Work>, val today: String, private val byId: Ma
     fun cast(w: Work): String = w.who.asSequence().mapNotNull { byId[it]?.name }.take(2).joinToString("، ")
 
     fun run(f: WorkFilter): WorkBrowseResult {
-        val words = fold(f.query).split(' ').filter { it.isNotEmpty() }
+        val words = if (f.only != null) emptyList() else fold(f.query).split(' ').filter { it.isNotEmpty() }
         val st = fold(f.studio)
         val tg = fold(f.tag)
         val out = ArrayList<Work>()
         for (i in works.indices) {
             val w = works[i]
             if (!inShelf(w, f.shelf, up[i], mine[i])) continue
+            if (f.only != null && w.key !in f.only) continue
             if (st.isNotEmpty() && studioF[i] != st) continue
             if (tg.isNotEmpty() && tg !in tagsF[i]) continue
             if (f.performerId.isNotEmpty() && f.performerId !in w.who) continue

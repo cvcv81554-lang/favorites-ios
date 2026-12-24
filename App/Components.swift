@@ -205,7 +205,7 @@ struct WorkRow: View {
     var fullDate = false
     private var names: String { g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، ") }
     private var meta: String {
-        [g.s, g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : ""].facts("  ")
+        [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", g.s].facts("  ")
     }
     var body: some View {
         HStack(spacing: 14) {

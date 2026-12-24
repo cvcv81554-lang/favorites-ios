@@ -28,6 +28,8 @@ data class Performer(
     val careerSrc: String = "",
     /** Review flags from the phone (ReviewKind raw values, e.g. "foreignPhoto"). Display only — fixes happen on the phone. */
     val flags: List<String> = emptyList(),
+    /** v4, optional: what the phone knows of her looks, with its own keys and values (`hair_color`, `eye_color`, `ethnicity`, `breast_type`, `tattoos` yes/no). */
+    val facts: Map<String, String> = emptyMap(),
 ) {
     val cover: String get() = photos.firstOrNull() ?: ""
 }
@@ -262,11 +264,17 @@ data class ClipMark(
 /** "Play this on the TV" command from the phone (POST /v1/play). */
 @Serializable
 data class RemotePlay(
-    val kind: String,               // "item" (watch item) | "work" (library work) | "clip"; inside the TV also "seekCurrent" (to startAt)
+    val kind: String,               // "item" (watch item) | "work" (library work) | "clip" | "site" (v4: a site video); inside the TV also "seekCurrent" (to startAt)
     val item: WatchItem? = null,
     val workKey: String? = null,
     val clip: Clip? = null,
     val startAt: Double = -1.0,     // seconds, -1 = resume / start
+    // v4, kind "site"
+    val page: String = "",
+    val title: String = "",
+    val thumb: String = "",
+    val site: String = "",
+    val who: List<String> = emptyList(),
 )
 
 /** What the TV is playing now; sent back in /v1/state so the phone can offer «كمّل على الجوال». */

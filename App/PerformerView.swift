@@ -359,7 +359,8 @@ struct PerformerScreen: View {
     @ViewBuilder func coStarsCard(_ p: Performer) -> some View {
         let inLib = info?.coStars ?? []
         if !inLib.isEmpty || !p.pdbIds.isEmpty {
-            Block("عملت معهن") {
+            Block {
+                SectionHeader("عملت معهن") { if !inLib.isEmpty { NavigationLink { StarMapView(focus: p.id).themedScreen() } label: { MoreLabel(text: "الخريطة") } } }
                 if !inLib.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
@@ -428,7 +429,10 @@ struct PerformerScreen: View {
                     Button { viewer = i } label: { CardImage { PhotoView(ref: ref, smart: true) } }.buttonStyle(PressScale()).accessibilityLabel("صورة \(i + 1) من \(p.photos.count)")
                 }
             }
-            NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { LinkChip(text: "ترتيب الصور واختيار الغلاف", icon: "photo.stack") }.buttonStyle(PressScale())
+            FlowLayout(spacing: Space.s) {
+                NavigationLink { LookTimelineView(id: p.id).themedScreen() } label: { LinkChip(text: "شكلها عبر السنين", icon: "clock.arrow.circlepath") }.buttonStyle(PressScale())
+                NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { LinkChip(text: "ترتيب الصور واختيار الغلاف", icon: "photo.stack") }.buttonStyle(PressScale())
+            }
         }
     }
 
@@ -483,6 +487,9 @@ struct PerformerScreen: View {
             NavigationLink { HistoryView(performerId: p.id).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
             NavigationLink { ChangeWatchView(performerId: p.id).themedScreen() } label: { Label("فروقها عن المصادر", systemImage: "arrow.left.arrow.right.square") }
             NavigationLink { ListStatsView(title: p.name, source: .performers([p])) } label: { Label("إحصائياتها", systemImage: "chart.pie") }
+            RemindMenu(performer: p)
+            NavigationLink { LookTimelineView(id: p.id).themedScreen() } label: { Label("شكلها عبر السنين", systemImage: "clock.arrow.circlepath") }
+            NavigationLink { StarMapView(focus: p.id).themedScreen() } label: { Label("خريطة اللي اشتغلوا معها", systemImage: "point.3.connected.trianglepath.dotted") }
             DontSuggestButton(key: Ignored.performer(p.id), title: p.name)
             Menu("ثقة تقييمي") {
                 Button("متأكد") { model.save(p.with(["rconf": 3], touch: false)) }
@@ -597,7 +604,7 @@ struct PhotoViewer: View {
     func setMain(_ refs: [String]) {
         guard i < refs.count, let cur = model.performer(p.id) else { return }
         var l = refs; let x = l.remove(at: i); l.insert(x, at: 0)
-        model.save(cur.with(["photos": .array(l.map { .string($0) }), "thumb": .string(x)])); i = 0
+        model.save(cur.with(["photos": .array(l.map { .string($0) }), "thumb": .string(x), "coverBy": "me", "coverWas": .null])); i = 0
     }
     func remove(_ refs: [String]) {
         guard i < refs.count, let cur = model.performer(p.id) else { return }

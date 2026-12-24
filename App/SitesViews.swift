@@ -231,7 +231,8 @@ struct SitePerformerRow: View {
                     }
                 }
                 .fullScreenCover(item: $smart.sitePlay) { p in SitePlayerView(item: p) }
-                .sheet(item: $smart.sources) { e in SiteSourcesSheet(entry: e) { h in smart.sources = nil; smart.open(e, h) } }
+                .sheet(item: $smart.sources) { e in SiteSourcesSheet(entry: e, play: { h in smart.sources = nil; smart.open(e, h) }, similar: { smart.sources = nil; smart.similarSoon(e) }) }
+                .sheet(item: $smart.similar) { e in NavigationStack { SiteSimilarView(entry: e) } }
             } else { Color.clear.frame(height: 0) }
         }
         .task(id: name + aliases + prefs.signature) {

@@ -523,6 +523,7 @@ struct WorkSheetView: View {
                         infoSection(g)
                     }
                     if !g.who.isEmpty { performersSection(g) }
+                    PlaysSection(g: g)
                     ratingSection(g)
                     if let ft = model.derived.today.firstTime[g.key], !ft.isEmpty { firstTimeSection(ft) }
                     seriesSection(g)
@@ -543,6 +544,7 @@ struct WorkSheetView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         NavigationLink { HistoryView(workKey: g.key).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
+                        RemindMenu(work: g)
                         DontSuggestButton(key: Ignored.work(g.key), title: g.t)
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات")
                 }

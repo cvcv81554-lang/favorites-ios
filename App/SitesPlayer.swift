@@ -12,6 +12,8 @@ import FavCore
 /// 5. خلص ⇒ التالي لنفس الممثلة بعد عشر ثواني.
 struct SitePlayerView: View {
     let item: SitePlayItem
+    /// يبدأ من هاللحظة بدل آخر مكان («لحظاتي»).
+    var startAt: Double? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @State private var root: SitePlayItem?
@@ -34,6 +36,8 @@ struct SitePlayerView: View {
     @State private var tryStart = Date()
     @State private var recorded = false
     @State private var nextUp: SiteHit?
+    /// عدّاد «كم مرة» لفيديو واحد: آخر نداء من اللي قبل يجي بعد «التالي».
+    @State private var meter = (page: "", m: PlayMeter())
     enum Mode { case resolving, native, failed, web }
 
     /// الفيديو اللي اختاره (يتغيّر مع «التالي»)، و[current] النسخة اللي نجربها منه.
@@ -54,8 +58,8 @@ struct SitePlayerView: View {
                     // «التالي» يبدّل [main] قبل ما يختفي المشغّل: اللي انشغل ينكتب على فيديوه هو
                     let m = main, c = current
                     SiteNativePlayer(media: media, page: current.page, title: main.title, site: siteName, cookies: cookies,
-                                     from: max(SitesPrefs.shared.position(c.page), SitesPrefs.shared.position(m.page)), expected: SitePlayQueue.hit(current.page)?.durSec ?? 0, strict: idx + 1 < tries.count,
-                                     close: { dismiss() }, onStarted: { didStart(m, c, $0, $1) }, onFail: playerFailed, onPosition: { position(m, c, $0, $1) }, onWatched: { watched(m, c, $0, $1) }, onEnded: ended)
+                                     from: root == nil ? startAt ?? lastSpot(m, c) : lastSpot(m, c), expected: SitePlayQueue.hit(current.page)?.durSec ?? 0, strict: idx + 1 < tries.count,
+                                     close: { dismiss() }, onStarted: { didStart(m, c, $0, $1) }, onFail: playerFailed, onPosition: { position(m, c, $0, $1) }, onWatched: { watched(m, c, $0, $1) }, onEnded: ended, moment: watchItem(m), who: SitePlayQueue.who(m.page), exact: startAt != nil && root == nil)
                         .id(media.url)
                 }
             case .failed: failedView
@@ -247,6 +251,15 @@ struct SitePlayerView: View {
 
     // MARK: اللي انشغل
 
+    func lastSpot(_ main: SitePlayItem, _ current: SitePlayItem) -> Double { max(SitesPrefs.shared.position(current.page), SitesPrefs.shared.position(main.page)) }
+    /// الفيديو كعنصر مشاهدة: «كمّل المشاهدة»، اللحظات، والتلفزيون (المفتاح site:<الصفحة>).
+    func watchItem(_ main: SitePlayItem) -> WatchItem {
+        let old = WatchHistory.shared.entry("site:" + main.page)?.item, hit = SitePlayQueue.hit(main.page)
+        // الصورة: صورة العمل من نتائج الموقع، أو اللي انحفظت أول مرة (لو رجع من «كمّل المشاهدة»)
+        let img = [main.thumb, hit?.thumb ?? "", old?.poster ?? ""].first { !$0.isEmpty } ?? ""
+        return WatchItem(key: "site:" + main.page, title: main.title.isEmpty ? (old?.title ?? "") : main.title, date: "", poster: img, performerIds: [], metas: [], workKey: nil)
+    }
+
     func didStart(_ main: SitePlayItem, _ current: SitePlayItem, _ height: Int, _ length: Double) {
         poor = nil   // الأحسن اشتغل فعلًا: الضعيفة ما عاد لها داعي
         mark(true, height: height)
@@ -256,15 +269,14 @@ struct SitePlayerView: View {
         SiteFacts.shared.played(current.page, height: height, sec: safeInt(length))
     }
     func position(_ main: SitePlayItem, _ current: SitePlayItem, _ t: Double, _ d: Double) {
+        if meter.page != main.page { meter = (main.page, PlayMeter()) }
+        if meter.m.tick(pos: t, len: d) { PlayStore.shared.watched(PlayStore.shared.key(page: main.page)) }
         guard d > 60, t > 20 else { return }
         SitesPrefs.shared.savePosition(current.page, t, dur: d)
         if main.page != current.page { SitesPrefs.shared.savePosition(main.page, t, dur: d) }
         if t > d * 0.85 { SiteStore.shared.seen(page: main.page) }
         // يطلع في «كمّل المشاهدة» ويتزامن مع التلفزيون (المفتاح site:<الصفحة>)
-        let old = WatchHistory.shared.entry("site:" + main.page)?.item, hit = SitePlayQueue.hit(main.page)
-        // الصورة: صورة العمل من نتائج الموقع، أو اللي انحفظت أول مرة (لو رجع من «كمّل المشاهدة»)
-        let img = [main.thumb, hit?.thumb ?? "", old?.poster ?? ""].first { !$0.isEmpty } ?? ""
-        let it = WatchItem(key: "site:" + main.page, title: main.title.isEmpty ? (old?.title ?? "") : main.title, date: "", poster: img, performerIds: [], metas: [], workKey: nil)
+        let it = watchItem(main)
         if t > d - 45 { WatchHistory.shared.markDone(it) } else { WatchHistory.shared.progress(it, pos: t, len: d, stream: nil) }
     }
     func watched(_ main: SitePlayItem, _ current: SitePlayItem, _ sec: Int, _ d: Double) {
@@ -337,6 +349,8 @@ struct SiteNextUp: View {
     @ObservationIgnored private var expected = 0
     @ObservationIgnored private var strict = false
     @ObservationIgnored private var from = 0.0
+    /// أقل من كذا نبدأ من الأول.
+    @ObservationIgnored var resumeFrom = 30.0
     @ObservationIgnored private var watchers: [Any] = []
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var dead = false
@@ -384,6 +398,7 @@ struct SiteNextUp: View {
     }
     private func open(_ url: URL) {
         openedAt = beat
+        guard DemoWall.allows(url, demo: DemoData.enabled) else { return }
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: opts))
         item.preferredMaximumResolution = CGSize(width: 1920, height: 1080)
         player.replaceCurrentItem(with: item)
@@ -416,7 +431,7 @@ struct SiteNextUp: View {
             // مقطع ملتقط قصير = إعلان؛ وأقصر من نص المكتوب = مقصوص وباقي نسخة ثانية
             if media?.web == true, d > 0, d <= 45, !(1...45).contains(expected) { fail("preview"); return }
             if strict, d.isFinite, d > 0, expected >= 300, d < Double(expected) / 2 { fail("short"); return }
-            if from > 30, !d.isFinite || from < d - 60 { seek(from) }
+            if from > resumeFrom, !d.isFinite || from < d - (resumeFrom < 30 ? 5 : 60) { seek(from) }
         }
         if playing, ready, !counted, t > 0.2 { counted = true; onStarted(height, length) }
         guard n % 4 == 0 else { return }
@@ -482,6 +497,14 @@ struct SiteNativePlayer: View {
     let onPosition: (Double, Double) -> Void
     let onWatched: (Int, Double) -> Void
     let onEnded: () -> Void
+    /// لحفظ اللحظات وإرساله للتلفزيون.
+    var moment: WatchItem? = nil
+    var who: [String] = []
+    /// بدا من لحظة اختارها: حتى لو في أول الفيديو.
+    var exact = false
+    @Environment(AppModel.self) private var model
+    @State private var moments = MomentStore.shared
+    @State private var note = ""
     @State private var e = SiteEngine()
     @State private var pip = SiteLayer.PiPBox()
     @State private var controls = true
@@ -501,6 +524,7 @@ struct SiteNativePlayer: View {
                     .background(.ultraThinMaterial, in: Capsule()).allowsHitTesting(false)
             }
             if controls { overlay.transition(.opacity) }
+            if !note.isEmpty { noteView }
         }
         .foregroundStyle(.white)
         .statusBarHidden(!controls)
@@ -508,6 +532,7 @@ struct SiteNativePlayer: View {
         .onAppear {
             e.onStarted = onStarted; e.onFail = onFail; e.onPosition = onPosition; e.onWatched = onWatched
             e.onEnded = { withAnimation { controls = true }; onEnded() }
+            e.resumeFrom = exact ? 1 : 30
             e.start(media, cookies: cookies, at: from, expected: expected, strict: strict)
             autoHide()
         }
@@ -525,6 +550,40 @@ struct SiteNativePlayer: View {
         hide?.cancel()
         hide = Task { try? await Task.sleep(nanoseconds: 4_000_000_000); if !Task.isCancelled, e.playing, scrub == nil { withAnimation { controls = false } } }
     }
+    private var noteView: some View {
+        Text(note).font(Theme.font(TextSize.note, .semibold)).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, Space.s)
+            .background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark).padding(.top, 72).padding(.horizontal, Space.l)
+            .frame(maxHeight: .infinity, alignment: .top).allowsHitTesting(false)
+            .task(id: note) { try? await Task.sleep(nanoseconds: 3_000_000_000); if !Task.isCancelled { note = "" } }
+    }
+    private func pin(_ item: WatchItem) {
+        let t = e.time
+        var it = item; it.performerIds = who   // بوابة العمر والتلفزيون يعرفون لمن
+        if moments.add(it, t) { Haptic.success(); note = "حفظت لحظة عند \(fmtTime(t))" } else { Haptic.warn(); note = "فيه لحظة محفوظة هنا" }
+        autoHide()
+    }
+    private func toTV(_ item: WatchItem) {
+        let at = e.time, was = e.player.rate > 0
+        e.pause()
+        Task {
+            let ok = await TVSync.shared.playSiteOnTV(page: String(item.key.dropFirst(5)), title: item.title, thumb: item.poster, who: who, at: at)
+            if ok { onPosition(e.time, e.length); Haptic.success(); model.flash("اشتغل على التلفزيون"); close() }
+            else { Haptic.warn(); note = TVSync.shared.lastPlayError; if was { e.play() } }
+        }
+    }
+    @ViewBuilder private func momentMenu(_ item: WatchItem) -> some View {
+        if TVSync.shared.canPlayOnTV { Button { toTV(item) } label: { Label("كمّل على التلفزيون", systemImage: "tv") } }
+        let l = moments.data.seconds(item.key)
+        if !l.isEmpty {
+            Menu {
+                ForEach(l, id: \.self) { s in
+                    let label = moments.data.label(item.key, s)
+                    Button(label.isEmpty ? fmtTime(Double(s)) : "\(fmtTime(Double(s)))، \(label)") { e.seek(Double(s)); autoHide() }
+                }
+            } label: { Label("لحظاتي هنا (\(l.count))", systemImage: "mappin") }
+        }
+    }
+
     func dark() {
         let was = e.player.rate > 0
         Blackout.shared.show(pause: { e.pause() }, resume: { if was { e.play() }; autoHide() })
@@ -539,9 +598,11 @@ struct SiteNativePlayer: View {
                     Text(site + (e.height > 0 ? "، \(e.height)p" : media.label.isEmpty ? "" : "، \(media.label)")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold)
                 }
                 Spacer(minLength: Space.s)
+                if let moment { GlassButton(icon: "mappin.and.ellipse", label: "احفظ هاللحظة") { pin(moment) } }
                 GlassButton(icon: "moon.fill", label: "تعتيم", action: dark)
                 AirPlayButton().frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()).accessibilityLabel("AirPlay")
                 Menu {
+                    if let moment { momentMenu(moment) }
                     Picker("السرعة", selection: Binding(get: { e.rate }, set: { e.setRate($0) })) {
                         ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { Text($0 == 1 ? "عادي" : "\($0.formatted())×").tag($0) }
                     }
@@ -559,7 +620,7 @@ struct SiteNativePlayer: View {
                 Button { jump(10) } label: { Image(systemName: "goforward.10").font(.system(size: 26)).frame(width: 56, height: 56).contentShape(Rectangle()) }.accessibilityLabel("قدّم عشر ثواني")
             }.environment(\.layoutDirection, .leftToRight)
             Spacer()
-            SeekBar(time: e.time, length: e.length, story: media.story, headers: media.headers, scrub: $scrub) { e.seek($0); autoHide() }
+            SeekBar(time: e.time, length: e.length, story: media.story, headers: media.headers, marks: moment.map { moments.data.seconds($0.key) } ?? [], scrub: $scrub) { e.seek($0); autoHide() }
                 .padding(.horizontal, Space.page).padding(.bottom, Space.m)
         }
         .background(LinearGradient(colors: [.black.opacity(0.6), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false))
@@ -573,6 +634,8 @@ struct SeekBar: View {
     let length: Double
     var story: [StoryFrame] = []
     var headers: [String: String] = [:]
+    /// لحظاته المحفوظة: علامات فوق الشريط.
+    var marks: [Int] = []
     @Binding var scrub: Double?
     let seek: (Double) -> Void
     var body: some View {
@@ -587,7 +650,7 @@ struct SeekBar: View {
             }
             Slider(value: Binding(get: { min(scrub ?? time, max(1, length)) }, set: { scrub = $0 }), in: 0...max(1, length)) { on in
                 if !on, let s = scrub { seek(s); scrub = nil }
-            }.tint(Theme.gold).disabled(length <= 0).accessibilityLabel("مكان الفيديو").accessibilityValue(fmtTime(scrub ?? time))
+            }.tint(Theme.gold).disabled(length <= 0).overlay { MomentTicks(seconds: marks, length: length) }.accessibilityLabel("مكان الفيديو").accessibilityValue(fmtTime(scrub ?? time))
             HStack { Text(fmtTime(scrub ?? time)); Spacer(); Text(length > 0 ? "-" + fmtTime(length - (scrub ?? time)) : "") }
                 .font(Theme.font(TextSize.small)).monospacedDigit().foregroundStyle(.white.opacity(0.8))
         }.environment(\.layoutDirection, .leftToRight)
@@ -664,6 +727,7 @@ struct SiteWebView: UIViewRepresentable {
         let cookies = SitesNet.ageCookies(for: url.host ?? "")
         let group = DispatchGroup()
         for c in cookies { group.enter(); store.setCookie(c) { group.leave() } }
+        guard DemoWall.allows(url, demo: DemoData.enabled) else { return w }
         group.notify(queue: .main) { [weak w] in w?.load(URLRequest(url: url)) }
         return w
     }

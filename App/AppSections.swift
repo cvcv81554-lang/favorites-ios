@@ -42,6 +42,7 @@ struct AppSection: Identifiable {
         .init("countries", "البلدان", "globe", keys: "دول جنسية", route: .countries),
         .init("cohorts", "الدفعات (سنة البداية)", "clock.arrow.circlepath", keys: "سنة بداية جيل", route: .cohorts),
         .init("career", "حالة المسيرة (رجعوا / متوقفات)", "arrow.uturn.backward.circle", keys: "اعتزلت رجعت نشطة متوقفة عودة مسيرة", route: .careerStatus),
+        .init("starmap", "خريطة اللي اشتغلوا مع بعض", "point.3.connected.trianglepath.dotted", keys: "علاقات شبكة ثنائي مع بعض مشتركة عملت معها", view: { AnyView(StarMapView()) }),
         .init("worldmap", "خريطة مكتبتك", "map", keys: "خريطة دول عالم بلد", route: .worldMap),
         // التقييم والترتيب
         .init("rating", "التقييم", "star.leadinghalf.filled", keys: "تقييم جلسات قارن مقارنة مراجعة ثقة احصائيات ترتيب معايير", route: .ratingHub),
@@ -55,6 +56,8 @@ struct AppSection: Identifiable {
         // الصور والقوائم
         .init("gallery", "الاستديو (صورك)", "photo.on.rectangle.angled", keys: "استديو صور البوم معرض", route: .gallery),
         .init("photosearch", "ابحث في صورك بالوصف", "text.magnifyingglass", keys: "صور وصف بحث فستان شاطئ clip", view: { AnyView(PhotoSearchView()) }),
+        .init("covers", "أفضل غلاف وصور ضعيفة", "photo.badge.checkmark", keys: "غلاف صورة واضحة مغبشة مكررة تنظيف صور جودة", view: { AnyView(CoversView()) }),
+        .init("looks", "شكلها عبر السنين", "clock.arrow.circlepath", keys: "شكل عمر سنين قبل بعد تغير صور قديمة", view: { AnyView(LooksView()) }),
         .init("lists", "قوائمي", "folder", keys: "قوائم مجموعات ممثلات", view: { AnyView(ListsManager()) }),
         .init("smartlists", "قوائم ذكية وفلاتر محفوظة", "line.3.horizontal.decrease.circle", keys: "قائمة ذكية فلتر شرط", view: { AnyView(SmartListsView()) }),
         .init("wishlist", "قائمة الأمنيات", "wand.and.rays", keys: "امنية امنيات اسماء لاحقا", view: { AnyView(WishListView()) }),
@@ -74,6 +77,9 @@ struct AppSection: Identifiable {
         .init("tags", "تصفّح بالوسوم", "tag", keys: "تاغ وسم تصنيف", route: .tags),
         // مشاهدتك
         .init("journal", "يومياتي", "book", keys: "مذكرات مشاهدة سجل", route: .journal),
+        .init("moments", "لحظاتي", "mappin.and.ellipse", keys: "لحظة لقطة دبوس محفوظة وقت", view: { AnyView(MomentsView()) }),
+        .init("mostplayed", "أكثر شي تعيده", "repeat", keys: "كم مرة تكرار اعادة مرات مشاهدة", view: { AnyView(MostPlayedView()) }),
+        .init("reminders", "تذكيراتي", "bell.badge", keys: "ذكرني تذكير موعد الليلة بكرة", view: { AnyView(RemindersView()) }),
         .init("worklists", "قوائم الأعمال", "list.and.film", keys: "قائمة اعمال مجموعات", view: { AnyView(WorkListsManager()) }),
         .init("evening", "مزاج الليلة (سهرة)", "moon.stars", keys: "سهرة مزاج ليلة اقتراح", view: { AnyView(EveningView()) }),
         .init("random", "سحب عشوائي", "dice", keys: "عشوائي حظ قرعة", view: { AnyView(RandomPickView()) }),
@@ -92,6 +98,7 @@ struct AppSection: Identifiable {
         .init("race", "سباق السنة", "flag.checkered", keys: "سباق انتاج الاكثر اعمال هالسنة", route: .race),
         // المشاهدة والمقاطع
         .init("watch", "المشاهدة (إضافات Nuvio)", "play.tv", keys: "مشاهدة نوفيو nuvio stremio ستريميو ريل ديبريد real debrid افلام تشغيل", route: .watch),
+        .init("addlink", "الصق رابط", "doc.on.clipboard", keys: "رابط لصق سفاري مشاركة اضافة فيديو موقع stashdb", view: { AnyView(AddLinkPage()) }),
         .init("tvremote", "ريموت التلفزيون", "appletvremote.gen4", keys: "ريموت تحكم تلفزيون شاشة اسهم كيبورد", view: { AnyView(TVRemoteView()) }),
         .init("reels", "مقاطع", "play.rectangle.on.rectangle", keys: "ريلز فيديو مقاطع", route: .reels),
         .init("social", "حسابات X وانستقرام وRedGIFs وBluesky", "person.crop.square.badge.video", keys: "تويتر انستا حسابات سوشل تواصل", route: .social),
@@ -100,6 +107,7 @@ struct AppSection: Identifiable {
         .init("srchealth", "حالة مصادر المقاطع", "stethoscope", keys: "مصادر تويتر انستا جلب مشكلة جلسة", view: { AnyView(SourceHealthView()) }),
         // الإحصائيات والإنجازات
         .init("stats", "الإحصائيات وملخص السنة", "chart.bar", keys: "احصائيات ارقام سنة", route: .stats),
+        .init("yearstory", "سنتك قصة", "sparkles.rectangle.stack", keys: "قصة سنة ملخص اوسمة wrapped", view: { AnyView(YearStoriesView()) }),
         .init("recap", "ملخص الشهر", "calendar.badge.clock", keys: "شهر ملخص", route: .recap),
         .init("liststats", "إحصائيات أي قائمة", "chart.pie", keys: "احصائيات قائمة ذكية ارقام", view: { AnyView(ListStatsPicker()) }),
         .init("records", "الأرقام القياسية", "trophy", keys: "ارقام قياسية اطول اكثر اصغر", route: .records),

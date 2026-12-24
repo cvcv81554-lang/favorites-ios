@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -48,6 +49,16 @@ object Updater {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
+    /** Size and SHA-256 the release page gives for the file last seen there. */
+    private var wantSize = 0L
+    private var wantSha = ""
+    fun file(ctx: Context) = File(File(ctx.cacheDir, "updates"), "FavoritesTV.apk")
+    /** A checked file from an earlier run ([AutoUpdate]). */
+    internal fun found(version: Int, f: File) { if (_state.value is UpdateState.Idle) _state.value = UpdateState.Ready(version, f); opened() }
+    /** Ready before the app was opened (again): what the home page asks about ([UpdateReady]). */
+    val offer = MutableStateFlow<UpdateState.Ready?>(null)
+    fun opened() { offer.value = _state.value as? UpdateState.Ready }
+
     private val versionRe = Regex("""(\d+)\.(\d+)\.(\d+)""")
 
     private fun versionIn(s: String): Int? = versionRe.findAll(s).lastOrNull()?.groupValues?.get(3)?.toIntOrNull()
@@ -82,6 +93,8 @@ object Updater {
         val version = versionIn(title) ?: versionIn(apkName) ?: return UpdateState.Error("ما عرفت رقم الإصدار")
         val url = apk["browser_download_url"]?.jsonPrimitive?.contentOrNull ?: return UpdateState.Error("رابط التحميل ناقص")
         val size = apk["size"]?.jsonPrimitive?.longOrNull ?: 0L
+        wantSize = size
+        wantSha = UpdateRules.sha(apk["digest"]?.jsonPrimitive?.contentOrNull)
         return if (version > BuildConfig.VERSION_CODE) UpdateState.Available(version, url, size) else UpdateState.UpToDate
     }
 
@@ -89,7 +102,7 @@ object Updater {
         _state.value = UpdateState.Downloading(version, 0f)
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         val part = File(dir, "FavoritesTV.apk.part")
-        val target = File(dir, "FavoritesTV.apk")
+        val target = file(ctx)
         _state.value = try {
             val req = Request.Builder().url(url).header("User-Agent", "FavoritesTV").build()
             client.newCall(req).execute().use { resp ->
@@ -102,6 +115,7 @@ object Updater {
                         var done = 0L
                         var lastPct = -1
                         while (true) {
+                            ensureActive()
                             val r = input.read(buf)
                             if (r < 0) break
                             out.write(buf, 0, r)
@@ -116,7 +130,17 @@ object Updater {
             }
             target.delete()
             if (!part.renameTo(target)) throw IOException("rename failed")
-            UpdateState.Ready(version, target)
+            val why = AutoUpdate.check(ctx, target, version, wantSize, wantSha)
+            if (why.isEmpty()) { AutoUpdate.keep(ctx, version, wantSize, wantSha); UpdateState.Ready(version, target) }
+            else {
+                target.delete()
+                com.favlib.tv.data.FavLog.w("update refused: $why")
+                UpdateState.Error("الملف اللي وصل مو سليم. جرّب مرة ثانية.")
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            part.delete()
+            _state.value = UpdateState.Idle
+            throw e
         } catch (e: Exception) {
             part.delete()
             UpdateState.Error("انقطع التحميل. جرّب مرة ثانية.")

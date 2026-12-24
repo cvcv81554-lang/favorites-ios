@@ -17,6 +17,12 @@ object PlayPrefs {
     /** The information line over the video. */
     var info by mutableStateOf(false); private set
     var look by mutableStateOf(Look()); private set
+    /** The same loudness for every video. */
+    var even by mutableStateOf(true); private set
+    /** The sound rises gently when a video starts. */
+    var soft by mutableStateOf(true); private set
+    /** [Zoom] choices by site / studio. */
+    var zooms by mutableStateOf<Map<String, Int>>(emptyMap()); private set
 
     fun attach(ctx: Context) {
         if (sp != null) return
@@ -32,10 +38,19 @@ object PlayPrefs {
         smooth = p.getBoolean("play_smooth", true)
         info = p.getBoolean("play_info", false)
         look = Look.read(p.getString("play_look", null))
+        even = p.getBoolean("play_even", true)
+        soft = p.getBoolean("play_soft", true)
+        zooms = Zoom.read(p.getString("play_zoom", null))
     }
 
     fun chooseNight(on: Boolean) { night = on; sp?.edit()?.putBoolean("play_night", on)?.apply() }
     fun chooseSmooth(on: Boolean) { smooth = on; sp?.edit()?.putBoolean("play_smooth", on)?.apply() }
     fun chooseInfo(on: Boolean) { info = on; sp?.edit()?.putBoolean("play_info", on)?.apply() }
     fun chooseLook(l: Look) { look = l; sp?.edit()?.putString("play_look", l.text())?.apply() }
+    fun chooseEven(on: Boolean) { even = on; sp?.edit()?.putBoolean("play_even", on)?.apply() }
+    fun chooseSoft(on: Boolean) { soft = on; sp?.edit()?.putBoolean("play_soft", on)?.apply() }
+    /** [key] "" (a work without a studio) = for everything. */
+    fun chooseZoom(key: String, v: Int) = keep(Zoom.put(zooms, key.ifEmpty { Zoom.ALL }, v))
+    fun zoomForAll(v: Int) = keep(Zoom.put(emptyMap(), Zoom.ALL, v))
+    private fun keep(m: Map<String, Int>) { zooms = m; sp?.edit()?.putString("play_zoom", Zoom.text(m))?.apply() }
 }

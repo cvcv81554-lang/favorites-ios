@@ -241,9 +241,8 @@ enum Background {
 
 /// بيانات الويدجت في حاوية مجموعة التطبيق (إن توفرت): «نجمة اليوم» وأقرب إصدار. الوضع الخاص بلا صورة ولا اسم.
 enum WidgetBridge {
-    static let group = "group.com.favlib.favoritesnative"
     @MainActor static func publish(_ m: AppModel) {
-        guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return }
+        guard let dir = SharedFolder.url else { return }
         let priv = m.privacy.widgetPrivate || m.privacy.hasPin
         let ig = m.ignored
         let ps = m.performers.filter { !ig.hides($0) }, ws = m.works.filter { !ig.hides($0) }, store = m.store

@@ -282,5 +282,7 @@ public struct UserSite: Codable, Hashable, Sendable, Identifiable {
         fpo.xxx wowxxx.to lesbian8.com faptor.com punishbang.com bigtitslust.com sexu.tv letmejerk.app pornwex.tv pornoflux.com pornlib.com onlyporn.tube pornbimbo.com
         rat.xxx pornheed.com fapcat.com xxxbule.com sexpester.com milfzr.com pornodoido.com pornoreino.com xbabe.com pornhex.com youcrazyx.com hdporno.tv hornybank.com
         jizzbunker.com megatube.xxx babesxworld.com hotsex.tv
+        justporn.com hoes.tube momzr.com hd21.com tubeon.com vivatube.com viptube.com ah-me.com lesbify.com tukif.com pornoeggs.com
+        playvids.com pornmonde.com serviporno.com xxxvogue.net theyarehuge.com lesbianbliss.com hqbang.com fapnado.com maturetubehere.com bigbumfun.com
         """.split(whereSeparator: \.isWhitespace).map(String.init)
 }

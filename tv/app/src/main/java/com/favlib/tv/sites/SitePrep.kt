@@ -55,7 +55,7 @@ object SitePrep {
         }
     }
 
-    private fun free() = DiagMonitor.foreground && com.favlib.tv.diag.Perf.prepare && !Cloud.playback.value && !Blackout.on &&
+    private fun free() = !com.favlib.tv.data.DemoLaunch.active && DiagMonitor.foreground && com.favlib.tv.diag.Perf.prepare && !Cloud.playback.value && !Blackout.on &&
         SystemClock.elapsedRealtime() - Blackout.lastKey > QUIET && routeOk()
 
     internal fun routeOk() = !(AppVpn.auto && AppVpn.hasConfig.value) || AppVpn.state.value == AppVpn.State.On
@@ -63,6 +63,7 @@ object SitePrep {
     /** One thing to prepare, the one waiting longest first. false = everything is fresh. */
     internal suspend fun step(): Boolean {
         if (Sites.enabled.value.isEmpty()) return false
+        if (SiteNews.channels() || Rescue.step()) return true
         val now = System.currentTimeMillis()
         val lib = Graph.library.snapshot.value
         val s = SiteNews.state.value

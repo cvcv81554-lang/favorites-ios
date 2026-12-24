@@ -8,6 +8,8 @@ struct RootView: View {
     @State private var tab = "home"
     @State private var paths: [String: NavigationPath] = [:]
     @State private var quick = QuickLaunch.shared
+    @State private var links = LinkInbox.shared
+    @State private var reminders = ReminderCenter.shared
 
     var body: some View { if SectionWalker.enabled { SectionWalker() } else { tabs } }
 
@@ -30,6 +32,10 @@ struct RootView: View {
         .onChange(of: tabsRaw) { _, _ in if !TabsConfig.ids(tabsRaw).contains(tab) && tab != "more" { tab = TabsConfig.ids(tabsRaw).first ?? "home" } }
         .onChange(of: quick.pending) { _, _ in handleQuick() }
         .onChange(of: model.privacy.locked) { _, _ in handleQuick() }
+        .onOpenURL { LinkInbox.shared.take($0) }
+        // ورا القفل ما يطلع شي: الرابط ينتظر
+        .sheet(item: Binding(get: { model.privacy.locked ? nil : links.pending }, set: { links.pending = $0 })) { AddLinkView(item: $0) }
+        .sheet(item: Binding(get: { reminders.picking }, set: { reminders.picking = $0 })) { ReminderPicker(draft: $0) }
     }
 
     func path(_ id: String) -> Binding<NavigationPath> {
@@ -111,6 +117,7 @@ struct HomeView: View {
                         if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 240 } action: { pastCover = $0 } }
                         else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320).padding(.top, 60) }
                         AlertsPrompt()
+                        YearStoryEntry()
                         if blocks.contains(.continueWatch) && !filled.contains(.continueWatch) { TVNowPlayingBanner() }   // «كمّل على الجوال» حتى بدون عمل ناقص
                         // لين تجهز الحسابات مكان الرف محجوز، فما يتبدّل أول رف قدّامك
                         if ready { if let first = filled.first { block(first, t, ps, shelves) } } else { shelfSkeleton.shimmer() }

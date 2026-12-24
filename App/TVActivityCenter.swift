@@ -37,7 +37,7 @@ import FavCore
         if let mine { await mine.update(content); return }
         guard np.playing, UIApplication.shared.applicationState == .active, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let can = TVSync.shared.feats[tv.id]?.contains("remote") == true
-        _ = try? Activity.request(attributes: TVActivityAttributes(tvId: tv.id, tvName: tv.name, itemKey: np.item.key, canBlackout: can), content: content)
+        _ = try? Activity.request(attributes: TVActivityAttributes(tvId: tv.id, tvName: tv.name, itemKey: np.item.key, canBlackout: can, canLock: can && TVSync.shared.canLock(tv)), content: content)
     }
 
     /// خلص وقته والتطبيق كان مقفل: ينشال أول ما نشتغل (فتح أو مهمة خلفية).
@@ -52,6 +52,7 @@ import FavCore
         switch a {
         case .pause, .resume: ok = await TVSync.shared.control(tv, live.attributes.itemKey, play: a == .resume)
         case .blackout, .light: ok = await TVSync.shared.remote(.blackout(a == .blackout), to: tv) == nil
+        case .lock: ok = await TVSync.shared.remote(.lock, to: tv) == nil
         }
         var s = live.content.state
         let pos = livePosition(pos: s.pos, len: s.len, playing: s.playing, receivedAt: s.at)
@@ -64,7 +65,7 @@ import FavCore
         switch a {
         case .pause: s.playing = false
         case .resume: s.playing = true
-        case .blackout: s.blackout = true; s.playing = false   // التعتيم يوقف التشغيل
+        case .blackout, .lock: s.blackout = true; s.playing = false   // التعتيم يوقف التشغيل
         case .light: s.blackout = false
         }
         await live.update(ActivityContent(state: s, staleDate: Date().addingTimeInterval(Self.staleAfter)))

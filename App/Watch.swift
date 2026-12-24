@@ -69,6 +69,7 @@ enum AddonClient {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 20; c.timeoutIntervalForResource = 40
         c.httpAdditionalHeaders = ["Accept": "application/json", "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Favorites"]
+        DemoWallProtocol.guard(c)
         return URLSession(configuration: c)
     }()
     static func json(_ url: String) async throws -> JSONValue {

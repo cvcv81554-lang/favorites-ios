@@ -44,7 +44,7 @@ class SourceRankingTest {
     }
     @Test fun newSourcesParseTheirOwnCards() {
         val paths = mapOf("porntube" to "/videos/demo_123", "drtuber" to "/video/555/demo", "sunporno" to "/videos/456",
-            "pornflip" to "/v/test-33", "thumbzilla" to "/video/abc/demo", "pornotube" to "/en/video/321")
+            "pornflip" to "/AbC123xYz_9/demo-scene", "thumbzilla" to "/video/abc/demo", "pornotube" to "/en/video/321")
         for ((id,path) in paths) {
             assertTrue(id in Sites.optional)
             val site = Sites.all.single { it.id == id }

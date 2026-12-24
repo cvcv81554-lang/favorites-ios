@@ -76,7 +76,17 @@ private val filters = listOf(
 /** One grid cell: the performer and the line under her name (null = her stars). */
 private class LibRow(val p: Performer, val sub: String?)
 
-private fun filterPerformers(x: LibIndex, filter: Int, sort: Int, query: String): List<LibRow> {
+private class LibAnswer(val rows: List<LibRow>, val ask: com.favlib.tv.watch.Ask?)
+
+/** A name, a country or a tag as before; a sentence («شقراء طويلة تقييمها 4») when that finds nobody. */
+private fun answer(x: LibIndex, filter: Int, sort: Int, query: String, dropped: String): LibAnswer {
+    val ask = com.favlib.tv.ui.askOf(query, dropped, x.snap)
+    val plain = if (ask == null || ask.text.isNotEmpty()) filterPerformers(x, filter, sort, query) else emptyList()
+    if (ask == null || plain.isNotEmpty()) return LibAnswer(plain, null)
+    return LibAnswer(filterPerformers(x, filter, sort, "", com.favlib.tv.ui.askSearch(x.snap).performers(ask).mapTo(HashSet()) { it.id }), ask)
+}
+
+private fun filterPerformers(x: LibIndex, filter: Int, sort: Int, query: String, only: Set<String>? = null): List<LibRow> {
     val q = query.trim().lowercase()
     val unseen = HashMap<String, Int>()
     val latest = HashMap<String, String>()
@@ -97,6 +107,7 @@ private fun filterPerformers(x: LibIndex, filter: Int, sort: Int, query: String)
             p.country.lowercase() == q || Fmt.country(p.country).contains(q) ||
             p.tags.any { it.lowercase().contains(q) }
     }
+    if (only != null) s = s.filter { it.id in only }
     s = when (filter) {
         LibFilter.FAV -> s.filter { it.fav }
         LibFilter.TOP -> s.filter { it.rating >= 4.0 }
@@ -138,7 +149,9 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
-    val list by rememberDerived(snap, filter, sort, query) { filterPerformers(it, filter, sort, query) }
+    var dropped by rememberSaveable(query) { mutableStateOf("") }
+    val answer by rememberDerived(snap, filter, sort, query, dropped) { answer(it, filter, sort, query, dropped) }
+    val list = answer?.rows
     val lists = remember(snap) { com.favlib.tv.data.SmartLists.of(snap).size }
     val mem = rememberFocusMemory()
     val chipFocus = remember { FocusRequester() }
@@ -209,6 +222,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
             FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), icon = Icons.AutoMirrored.Filled.PlaylistPlay,
                 secondary = lists.takeIf { it > 0 }?.toString())
         }
+        answer?.ask?.let { a -> com.favlib.tv.ui.AskChips(a) { k -> dropped += k + "\n"; toTop() } }
         Row(Modifier.fillMaxSize().padding(top = 14.dp)) {
             if (searching) {
                 SearchPad(

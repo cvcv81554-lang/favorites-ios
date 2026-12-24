@@ -125,7 +125,7 @@ struct JournalView: View {
 struct StatsView: View {
     @Environment(AppModel.self) private var model
     @State private var year = Calendar.current.component(.year, from: Date())
-    struct Data { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double; let top: [(p: Performer, minutes: Int)] }
+    struct Data: Sendable { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double; let top: [(p: Performer, minutes: Int)] }
     nonisolated static func data(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ year: Int) -> Data {
         let seenYear = ws.filter { $0.seen && $0.wd.hasPrefix("\(year)") }
         var byMonth = [Int](repeating: 0, count: 12); for g in seenYear { if let m = Int(g.wd.dropFirst(5).prefix(2)), (1...12).contains(m) { byMonth[m - 1] += 1 } }
@@ -151,7 +151,10 @@ struct StatsView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 VStack(alignment: .leading, spacing: Space.l) {
-                    yearMenu
+                    HStack(spacing: Space.s) {
+                        yearMenu
+                        NavigationLink(value: Route.section("yearstory")) { LinkChip(text: "شفها كقصة", icon: "play.rectangle.on.rectangle") }.buttonStyle(PressScale())
+                    }
                     BigNumber(value: "\(d.minutes / 60)", text: Self.yearLine(d))
                     monthChart(byMonth)
                 }
