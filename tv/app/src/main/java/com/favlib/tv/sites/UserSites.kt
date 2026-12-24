@@ -153,6 +153,7 @@ object UserSites {
     /** Reads the site's home page, finds its search, tries it, then reads one video page. At most ~16 requests. */
     internal suspend fun examine(host: String, names: List<String> = names()): UserSite {
         val out = UserSite(host)
+        if (com.favlib.tv.data.DemoLaunch.active) return out.copy(test = SiteTest.OFFLINE)
         if (SiteFinder.refused(host, "")) return out.copy(test = SiteTest.REFUSED)
         val home = try { page("https://$host/") } catch (e: SiteBlocked) { return out.copy(test = SiteTest.BLOCKED) } catch (e: java.io.IOException) {
             try { page("https://www.$host/") } catch (e: SiteBlocked) { return out.copy(test = SiteTest.BLOCKED) } catch (e: java.io.IOException) { return out.copy(test = SiteTest.OFFLINE) }
@@ -290,6 +291,7 @@ object UserSites {
      * ones that passed an older test (they get their performers' pages this way).
      */
     private fun catchUp() {
+        if (com.favlib.tv.data.DemoLaunch.active) return
         if (later?.isActive == true || job?.isActive == true) return
         val p = prefs ?: return
         val tried = p.getStringSet("readyTried", emptySet()).orEmpty()

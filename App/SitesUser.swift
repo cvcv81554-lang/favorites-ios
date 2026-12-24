@@ -189,6 +189,7 @@ enum SiteExaminer {
 
     static func examine(_ host: String, names: [String]) async throws -> UserSite {
         var out = UserSite(host: host)
+        if DemoData.enabled { out.test = .offline; return out }
         func done(_ t: SiteTest) -> UserSite { out.test = t; return out }
         if SiteFinder.refused(host, "") { return done(.refused) }
         var home: (code: Int, body: String, url: String)?

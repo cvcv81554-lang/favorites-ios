@@ -67,11 +67,17 @@ public enum RescueRules {
         var seen = Set<String>()
         let all = hits.flatMap(\.copies).filter { seen.insert($0.page).inserted }
         let noise = HitRules.noise(all), key = HitRules.Key(lost, noise: noise, picture: false)
-        let ok = all.filter { h in
-            h.page != lost.page && !dead(h.page) && h.durSec > 0 && abs(h.durSec - lost.durSec) <= max(3, lost.durSec / 100) && !HitRules.mix(h.title) && hers(h)
-                && sameTitle(key, HitRules.Key(h, noise: noise, picture: false))
+        let slack = max(3, lost.durSec / 100)
+        var ok: [SiteHit] = []
+        for h in all {
+            if h.page == lost.page || dead(h.page) || h.durSec <= 0 || abs(h.durSec - lost.durSec) > slack { continue }
+            if HitRules.mix(h.title) || !hers(h) { continue }
+            if sameTitle(key, HitRules.Key(h, noise: noise, picture: false)) { ok.append(h) }
         }
-        var best = ok.max { (SiteChoice.quality($0), $0.score) < (SiteChoice.quality($1), $1.score) }
+        var best = ok.max { a, b in
+            let x = SiteChoice.quality(a), y = SiteChoice.quality(b)
+            return x != y ? x < y : a.score < b.score
+        }
         best?.others = []
         return best
     }

@@ -386,8 +386,7 @@ enum SiteFeed {
         rev &+= 1
     }
     static func demoHits(_ ps: [Performer]) -> [(hit: SiteHit, who: [String])] {
-        let sites = ["eporner", "redtube", "xvideos", "hqporner"]
-        let tags = [["blonde", "outdoor"], ["massage", "romantic"], ["office", "brunette"], ["romantic", "natural"], ["outdoor", "story"]]
+        let sites = SiteDemo.sites, tags = SiteDemo.tags
         var out: [(hit: SiteHit, who: [String])] = []
         for (n, p) in ps.enumerated() {
             for i in 0..<9 {

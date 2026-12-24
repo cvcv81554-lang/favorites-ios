@@ -213,6 +213,19 @@ final class SitesV3Tests: XCTestCase {
         XCTAssertEqual(GlimpseRules.met(Array(1...10), hit("x"), max: 3).count, 3)
     }
 
+    // MARK: الوضع التجريبي
+
+    func testDemoAsksNobody() {
+        let all = SiteCatalog.all.map(\.base) + UserSite.readyHosts.map { "https://\($0)/" } + ["https://cdn.example/a.mp4", "https://stashdb.org/graphql", "https://127.0.0.1.example/"]
+        for u in all { XCTAssertFalse(DemoWall.allows(URL(string: u), demo: true), u); XCTAssertTrue(DemoWall.allows(URL(string: u), demo: false), u) }
+        XCTAssertFalse(DemoWall.allows(nil, demo: true))
+        XCTAssertTrue(DemoWall.allows(URL(string: "http://127.0.0.1:8000/demo.mp4"), demo: true)); XCTAssertTrue(DemoWall.allows(URL(fileURLWithPath: "/tmp/a.jpg"), demo: true))
+        let l = SiteDemo.sites.flatMap { SiteDemo.hits("Alina Vale", site: $0) }
+        XCTAssertEqual(l.count, 36); XCTAssertEqual(Set(l.map(\.page)).count, 36)
+        XCTAssertTrue(l.allSatisfy { $0.page.hasPrefix("https://demo.invalid/") && $0.thumb.isEmpty && $0.clip.isEmpty && $0.title.contains("Alina Vale") })
+        XCTAssertTrue(SiteDemo.hits("Alina Vale", site: "xnxx").isEmpty)
+    }
+
     // MARK: مشغّلات تحتاج طلب ثاني
 
     func testFilesOfTwoMorePlayers() {

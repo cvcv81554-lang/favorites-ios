@@ -661,7 +661,7 @@ private struct GlimpseClip: UIViewRepresentable {
         let v = PlayerLayerView.V(), c = context.coordinator
         c.player.isMuted = true
         c.player.preventsDisplaySleepDuringVideoPlayback = false
-        c.looper = AVPlayerLooper(player: c.player, templateItem: AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])))
+        if DemoWall.allows(url, demo: DemoData.enabled) { c.looper = AVPlayerLooper(player: c.player, templateItem: AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))) }
         v.pl.player = c.player
         v.pl.videoGravity = .resizeAspect
         return v

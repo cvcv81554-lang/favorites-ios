@@ -89,7 +89,9 @@ public struct SiteNews: Codable, Sendable {
     }
     /// القنوات اللي جا دورها، الأقدم أول.
     public func dueChannels(_ l: [Follow], now: Int64) -> [Follow] {
-        l.filter { now - (at["c:" + $0.key] ?? 0) > Self.day }.sorted { (at["c:" + $0.key] ?? 0) < (at["c:" + $1.key] ?? 0) }
+        func last(_ f: Follow) -> Int64 { at["c:\(f.key)"] ?? 0 }
+        let due: [Follow] = l.filter { f in now - last(f) > Self.day }
+        return due.sorted { a, b in last(a) < last(b) }
     }
 
     /// ما طلع شي: الشبكة طاحت أو ما لها شي. ينعاد بعد ساعتين.

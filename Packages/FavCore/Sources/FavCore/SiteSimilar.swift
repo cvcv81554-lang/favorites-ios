@@ -66,11 +66,12 @@ public enum SimilarRules {
             if !same.isEmpty { p += 2.2 + 0.6 * Double(same.count - 1) }
             if place.contains(.channel) || sameStudio { p += 1.6 }
             if place.contains(.related) { p += 1 }
-            if !s.tags.isEmpty { p += 2.4 * Double(shared.count) / Double(Swift.max(2, Swift.min(4, s.tags.count))) }
-            p += Double(Swift.min(3, sameWords)) * 0.45
+            if !s.tags.isEmpty { let of = Swift.max(2, Swift.min(4, s.tags.count)), part = Double(shared.count) / Double(of); p += part * 2.4 }
+            let shown = Double(Swift.min(3, sameWords))
+            p += shown * 0.45
             p += taste(h, c.who) * 1.2
             if HitRules.full(h.durSec, 0) { p += 0.8 }
-            p += q >= 1080 ? 0.5 : q >= 720 ? 0.35 : q > 0 ? -0.4 : 0
+            if q >= 1080 { p += 0.5 } else if q >= 720 { p += 0.35 } else if q > 0 { p -= 0.4 }
             scored.append((p, SimilarHit(hit: h, who: c.who, why: why(s, shared, same, place, sameStudio)), !same.isEmpty))
         }
         let order = scored.enumerated().sorted { a, b in a.element.p != b.element.p ? a.element.p > b.element.p : a.offset < b.offset }.map(\.element)
@@ -123,19 +124,20 @@ public enum GlimpseRules {
     /// برا المعتاد عشان يبقى يتعلم.
     public static func order(_ items: [Item], shown: Set<UInt32>, last: [String] = [], taste: (Item) -> Double) -> [Item] {
         var pages = Set<String>()
-        var l = items.filter { fits($0.hit) && !shown.contains(key($0.hit.page)) && pages.insert($0.hit.page).inserted }.enumerated()
-            .map { n, i -> (n: Int, i: Item, p: Double) in
-                var p = taste(i)
-                if !i.hit.clip.isEmpty { p += 0.35 }
-                if SiteChoice.quality(i.hit) >= 1080 { p += 0.15 }
-                return (n: n, i: i, p: p)
-            }
-            .sorted { $0.p != $1.p ? $0.p > $1.p : $0.n < $1.n }.map(\.i)
+        var scored: [(n: Int, i: Item, p: Double)] = []
+        for i in items where fits(i.hit) && !shown.contains(key(i.hit.page)) && pages.insert(i.hit.page).inserted {
+            var p = taste(i)
+            if !i.hit.clip.isEmpty { p += 0.35 }
+            if SiteChoice.quality(i.hit) >= 1080 { p += 0.15 }
+            scored.append((scored.count, i, p))
+        }
+        scored.sort { a, b in a.p != b.p ? a.p > b.p : a.n < b.n }
+        var l: [Item] = scored.map { $0.i }
         var out: [Item] = [], before = Set(last)
         while !l.isEmpty {
             let from = out.count % 5 == 4 && l.count >= 6 ? l.count / 2 : 0
-            func other(_ i: Int) -> Bool { !l[i].who.contains(where: before.contains) }
-            let at = (from..<l.count).first(where: other) ?? (0..<from).first(where: other) ?? 0
+            var at = 0
+            for i in Array(from..<l.count) + Array(0..<from) where before.isDisjoint(with: l[i].who) { at = i; break }
             let x = l.remove(at: at)
             out.append(x); before = Set(x.who)
         }

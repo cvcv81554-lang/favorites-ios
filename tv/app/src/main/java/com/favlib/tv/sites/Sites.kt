@@ -722,6 +722,7 @@ object Sites {
      * count as the site failing. Blocks and network errors are thrown.
      */
     internal suspend fun performerPage(def: SiteDef, name: String): List<SiteHit> {
+        if (com.favlib.tv.data.DemoLaunch.active) return com.favlib.tv.ui.sites.DemoSites.of(def.id, name)
         val slug = Match.words(name).joinToString("-")
         if (def.performer.isEmpty() || slug.isEmpty()) return emptyList()
         val res = try { getFinal(def.performer.replace("{slug}", slug)) }
@@ -784,6 +785,7 @@ object Sites {
     /** Free search by text (used when the query box is edited). */
     suspend fun search(def: SiteDef, text: String, page: Int = 1): List<SiteHit> {
         if (def.id !in enabled.value && def.id !in probing) return emptyList()
+        if (com.favlib.tv.data.DemoLaunch.active) return if (page > 1) emptyList() else com.favlib.tv.ui.sites.DemoSites.of(def.id, text)
         if (def.kind == SiteKind.HTML) return searchHtml(def, text, page)
         val url = fill(def.search, text, page)
         val res = try { fetchRaw(url, accept = if (def.official) "application/json" else null) } catch (e: IOException) {
@@ -939,6 +941,7 @@ object Sites {
 
     /** The newest videos of a channel's page ([Channels.lists]); empty = none found there. Errors are thrown. */
     internal suspend fun channel(def: SiteDef, url: String): Pair<List<SiteHit>, String> {
+        if (com.favlib.tv.data.DemoLaunch.active) return com.favlib.tv.ui.sites.DemoSites.of(def.id, Channels.slug(url)) to Channels.slug(url)
         var error: IOException? = null
         for (u in Channels.lists(url)) {
             val res = try { getFinal(u) } catch (e: SiteBlocked) { throw e } catch (e: IOException) {

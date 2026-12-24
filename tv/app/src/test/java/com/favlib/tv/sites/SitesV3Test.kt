@@ -1,6 +1,8 @@
 package com.favlib.tv.sites
 
 import com.favlib.tv.data.DataJson
+import com.favlib.tv.data.DemoLaunch
+import com.favlib.tv.data.DemoWall
 import com.favlib.tv.data.LibrarySnapshot
 import com.favlib.tv.data.Performer
 import com.favlib.tv.sync.Alerts
@@ -19,6 +21,26 @@ class SitesV3Test {
                     thumb: String = "", q: Int = 0, tags: List<String> = emptyList(), clip: String = "", weak: List<String> = emptyList()) =
         SiteHit(def(site), title, page, thumb, dur, names, q = q, tags = tags, clip = clip, weak = weak)
     private val none: (String) -> Long? = { null }
+
+    // ── demo mode asks nobody ──
+    @Test fun demoAsksNobody() = kotlinx.coroutines.runBlocking {
+        val real = Sites.builtin.map { it.base + "/" } + UserSites.READY.map { "https://$it/" } + listOf("https://cdn.example/a.mp4", "https://stashdb.org/graphql", "https://127.0.0.1.example/")
+        for (u in real) { assertFalse(u, DemoWall.allows(u, true)); assertTrue(u, DemoWall.allows(u, false)) }
+        for (u in listOf("http://127.0.0.1:8000/demo.mp4", "https://picsum.photos/seed/a/1/1", "https://fastly.picsum.photos/id/1", "file:/a", "about:blank")) assertTrue(u, DemoWall.allows(u, true))
+        DemoLaunch.active = true
+        try {
+            // the clients themselves: the shared one, the sites' and the player's
+            for (c in listOf(com.favlib.tv.watch.AddonClient.http, Sites.http, SiteMedia("https://cdn.example/a.mp4", emptyMap()).client())) {
+                val e = runCatching { c.newCall(okhttp3.Request.Builder().url("https://cdn.example/a.mp4").build()).execute() }.exceptionOrNull()
+                assertEquals("demo: no network", e?.message)
+            }
+            assertEquals("demo: no network", runCatching { Sites.fetchRaw("https://tube.example/") }.exceptionOrNull()?.message)
+            for (d in Sites.builtin) for (h in Sites.searchForTest(d, "Blue Room") + Sites.performerPage(d, "Blue Room") + Sites.channel(d, "https://tube.example/channels/blue-room").first) {
+                assertTrue(h.page.startsWith("https://demo.invalid/")); assertTrue((h.stills + h.thumb + h.clip).all { it.isEmpty() || DemoWall.allows(it, true) })
+            }
+            assertTrue(Sites.searchForTest(def("redtube"), "Blue Room").isNotEmpty())
+        } finally { DemoLaunch.active = false }
+    }
 
     // ── tags ──
     @Test fun tagsFromTitleAndSite() {

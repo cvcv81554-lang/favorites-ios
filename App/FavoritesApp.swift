@@ -105,7 +105,7 @@ final class AppModel {
         var v = URLResourceValues(); v.isExcludedFromBackup = true   // بياناتك تبقى على جهازك: خارج نسخ iCloud
         try? dir.setResourceValues(v)
         do { store = try Store(directory: base) } catch { fatalError("تعذّر فتح قاعدة البيانات: \(error)") }
-        if demo { DemoData.seed(store) }   // اختبارات المحاكي فقط — مجلد مؤقت، لا مساس بمكتبتك
+        if demo { URLProtocol.registerClass(DemoWallProtocol.self); DemoData.seed(store) }   // اختبارات المحاكي فقط — مجلد مؤقت، لا مساس بمكتبتك
         Net.shared.keys = { demo ? "" : Keychain.get($0.rawValue) }
         reload()
         reelSig = decayReels(ReelSignals(json: store.kv("reels_sig")), today: reelDay())

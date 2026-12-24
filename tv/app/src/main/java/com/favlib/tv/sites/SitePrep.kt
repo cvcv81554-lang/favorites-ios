@@ -55,7 +55,7 @@ object SitePrep {
         }
     }
 
-    private fun free() = DiagMonitor.foreground && com.favlib.tv.diag.Perf.prepare && !Cloud.playback.value && !Blackout.on &&
+    private fun free() = !com.favlib.tv.data.DemoLaunch.active && DiagMonitor.foreground && com.favlib.tv.diag.Perf.prepare && !Cloud.playback.value && !Blackout.on &&
         SystemClock.elapsedRealtime() - Blackout.lastKey > QUIET && routeOk()
 
     internal fun routeOk() = !(AppVpn.auto && AppVpn.hasConfig.value) || AppVpn.state.value == AppVpn.State.On
