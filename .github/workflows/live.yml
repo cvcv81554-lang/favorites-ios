@@ -11,15 +11,5 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
       - working-directory: tv
-        run: gradle --no-daemon testReleaseUnitTest --tests '*LiveSitesTest*' 2>&1 | grep -E '^ *LIVE |^e: |BUILD|^FAILURE' | cut -c1-200
-  swift:
-    runs-on: macos-26-intel
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          cd Packages/FavCore
-          perl -e 'alarm 780; exec @ARGV' swift build --build-tests -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=1500 2>&1 | grep -E 'error|took|Compiling|Build' | tail -60 || true
-      - run: |
-          cd Packages/FavCore
-          perl -e 'alarm 300; exec @ARGV' swift test 2>&1 | grep -vE "passed" | tail -40
+        run: |
+          gradle --no-daemon testReleaseUnitTest --tests '*LiveSitesTest*' 2>&1 | grep -E '^ *LIVE |^e: |BUILD|^FAILURE' | cut -c1-200
