@@ -394,7 +394,10 @@ struct LibraryCareView: View {
 
     var body: some View {
         ThemedList {
-            Section("صور المكتبة") { Text(report) }
+            Section("صور المكتبة") {
+                Text(report)
+                NavigationLink(value: Route.section("covers")) { Label("أفضل غلاف، والصور الضعيفة", systemImage: "photo.badge.checkmark") }
+            }
             Section("المحذوفات على هالجهاز") {
                 Text("الاسترجاع يرجّع السجل بدون ما يستبدل سجل موجود. المحذوفات ما تدخل في النسخ الجديدة.")
                     .font(Theme.font(13)).foregroundStyle(Theme.muted)

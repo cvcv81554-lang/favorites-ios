@@ -237,16 +237,26 @@ struct SourceSearchView: View {
             model.toast = await model.refreshFromSources(model.performer(pid)!)
             dismiss(); return
         }
-        if model.performers.contains(where: { norm($0.name) == norm(c.name) }) { msg = "موجودة في مكتبتك مسبقًا"; return }
-        let id = "p-" + UUID().uuidString.lowercased()
+        let r = await model.addFromSource(c)
+        guard r.added else { msg = r.text; return }
+        model.toast = r.text
+        dismiss()
+    }
+}
+
+extension AppModel {
+    /// يضيف ممثلة من مصدر رسمي (بوابة +18 في الحفظ) ويجمع سجلاتها. من البحث في المصادر ومن الروابط المشاركة.
+    @MainActor func addFromSource(_ c: Candidate) async -> (added: Bool, text: String) {
+        guard c.adult else { return (false, "رُفضت (العمر أقل من 18 أو التاريخ غير صالح)") }
+        if performers.contains(where: { norm($0.name) == norm(c.name) }) { return (false, "موجودة في مكتبتك مسبقًا") }
+        let id = "p-" + UUID().uuidString.lowercased(), tag = (c.source == "stash" ? "s:" : "t:") + c.id
         var r: JSONObject = ["id": .string(id), "name": .string(c.name), "aliases": .string(c.aliases), "birth": .string(c.birth), "country": .string(c.country),
                              "source": .string(c.source == "stash" ? "StashDB" : "ThePornDB"), "added": .double(Date().timeIntervalSince1970 * 1000)]
-        if c.source == "stash" { r["stashId"] = .string(c.id) } else { r["pdbId"] = .string(c.id) }
+        r[c.source == "stash" ? "stashId" : "pdbId"] = .string(c.id)
         if let h = c.height { r["height"] = .int(Int64(h)) }
-        if !c.image.isEmpty { r["photos"] = [.string(c.image)]; r["thumb"] = .string(c.image); r["photoSrc"] = [c.image: .string((c.source == "stash" ? "s:" : "t:") + c.id)] }
-        r["herIds"] = [.string((c.source == "stash" ? "s:" : "t:") + c.id)]
-        guard model.save(Performer(r)) else { msg = "رُفضت (العمر أقل من 18 أو التاريخ غير صالح)"; return }
-        model.toast = await model.refreshFromSources(model.performer(id)!)
-        dismiss()
+        if !c.image.isEmpty { r["photos"] = [.string(c.image)]; r["thumb"] = .string(c.image); r["photoSrc"] = .object([c.image: .string(tag)]) }
+        r["herIds"] = [.string(tag)]
+        guard save(Performer(r)), let p = performer(id) else { return (false, "رُفضت (العمر أقل من 18 أو التاريخ غير صالح)") }
+        return (true, await refreshFromSources(p))
     }
 }

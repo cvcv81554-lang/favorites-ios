@@ -38,6 +38,8 @@ struct FavoritesApp: App {
                 // مهمة الخلفية قد تكتب في القاعدة بنسختها — مركز التحكم والإشعارات ما تحتاج إعادة قراءة كل شي
                 if wasInBackground { wasInBackground = false; model.store.clearCache() }
                 Task { await TVActivityCenter.shared.endStale() }
+                LinkInbox.shared.checkShared()
+                Task { await ReminderCenter.shared.reschedule() }
                 Task { await model.autoUpdate() }; TVSync.shared.startAuto()
             }
         }
@@ -145,6 +147,7 @@ final class AppModel {
             await DataCompleter.runIfDue(self)
             await DataReviewJob.runIfDue(self)   // مراجعة البيانات: صور ومسيرة من المصدر (كل أسبوع لكل ممثلة)
             await PhotoSearch.shared.idle(self)
+            await CoverEngine.shared.idle(self)
             await WatchScan.runIfDue(self)
             await RealDebrid.runIfDue(self)
             let now = Date().timeIntervalSince1970

@@ -159,6 +159,9 @@ struct WatchHomeView: View {
     @State private var naming = false
     @State private var newName = ""
     @State private var smart = WatchSmartPlay()
+    @State private var moments = MomentStore.shared
+    @State private var momentSite: MomentsView.Start?
+    @State private var momentItem: MomentsView.Start?
 
     var tab: BrowseTab { BrowseTab.of(tabId) }
     var filter: BrowseFilter { filters[tab.rawValue] ?? WatchBrowse.defaultFilter(tab) }
@@ -319,6 +322,9 @@ struct WatchHomeView: View {
                 Button { Task { await scan.run(model, notify: false); await recompute() } } label: { Label("دوّر على جديد ممثلاتك الحين", systemImage: "sparkle.magnifyingglass") }
                 NavigationLink { WatchStatsView().themedScreen() } label: { Label("إحصائيات المشاهدة", systemImage: "chart.bar") }
                 NavigationLink { WatchDownloadsView().themedScreen() } label: { Label("التحميلات", systemImage: "arrow.down.circle") }
+                NavigationLink(value: Route.section("moments")) { Label("لحظاتي", systemImage: "mappin.and.ellipse") }
+                NavigationLink(value: Route.section("mostplayed")) { Label("أكثر شي تعيده", systemImage: "repeat") }
+                Button { LinkInbox.shared.paste() } label: { Label("الصق رابط", systemImage: "doc.on.clipboard") }
                 Button { manage = true } label: { Label("إدارة الإضافات", systemImage: "puzzlepiece.extension") }
                 Button { sitesManager = true } label: { Label("إدارة المواقع", systemImage: "globe") }
             } label: { Image(systemName: "ellipsis.circle") }
@@ -338,6 +344,8 @@ struct WatchHomeView: View {
         } message: { Text("يطلع لك فوق كزر — بنفس التبويب والفلاتر والترتيب.") }
         .watchSheets()
         .watchSmartPlay(smart)
+        .fullScreenCover(item: $momentSite) { s in MomentPlayer(item: s.item, at: s.at) }
+        .navigationDestination(item: $momentItem) { s in MomentPlayer(item: s.item, at: s.at).themedScreen() }
     }
 
     // MARK: المتصفح
@@ -721,15 +729,23 @@ struct WatchHomeView: View {
         }
     }
 
+    private func openMoment(_ it: WatchItem, _ at: Double) {
+        let s = MomentsView.Start(item: it, at: at)
+        if it.key.hasPrefix("site:") { momentSite = s } else { momentItem = s }
+    }
     @ViewBuilder var momentsRow: some View {
-        let ms = Array(WatchMoments.all(model).prefix(12))
+        let ms = Array(moments.rows(model).flatMap { r in r.seconds.map { (r.item, Double($0)) } }.prefix(12))
         if !ms.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                WatchHeader(title: "لحظاتك", sub: "اللحظات اللي حفظتها وأنت تتفرج")
+                HStack(alignment: .bottom) {
+                    WatchHeader(title: "لحظاتك", sub: "اللحظات اللي حفظتها وأنت تتفرج")
+                    Spacer()
+                    NavigationLink(value: Route.section("moments")) { MoreLabel() }.padding(.trailing, Space.l)
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 12) {
                         ForEach(Array(ms.enumerated()), id: \.offset) { _, m in
-                            NavigationLink { WatchItemView(item: m.0, startAt: m.1).themedScreen() } label: {
+                            Button { openMoment(m.0, m.1) } label: {
                                 ZStack(alignment: .bottomLeading) {
                                     PhotoView(ref: m.0.poster, trusted: true).frame(width: 170, height: 96)
                                     LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
@@ -1000,6 +1016,7 @@ struct WatchItemActions: View {
                 Task { let ok = await TVSync.shared.playItemOnTV(item, at: TVPlay.resumePos(item)); TVPlay.report(ok, model) }
             } label: { Label("شغّل على التلفزيون", systemImage: "tv") }
         }
+        if let g = WatchLink.work(item) { RemindMenu(work: g) }
         if item.workKey == nil {
             Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { Label("أضفه لمكتبتي (للمشاهدة)", systemImage: "tray.and.arrow.down") }
         }
@@ -1337,7 +1354,6 @@ struct WatchItemView: View {
     @State private var desc = ""
     @State private var cast: [String] = []
     @State private var didAuto = false
-    @State private var momentsTick = 0
     @State private var sitesChoice = false   // «من المواقع»: سؤال التشغيل (بس مع «اسألني كل مرة»)
     @AppStorage("watch_ask_source") private var askSource = false
     @State private var siteBusy = false
@@ -1490,6 +1506,7 @@ struct WatchItemView: View {
         let hits = await SitesQuery.search(q)
         if WatchBrowse.pick(hasPlayableStream: false, bestSiteScore: hits.first?.score) == .site, let h = SiteChoice.best(hits, stats: SitesPrefs.shared.stats) {
             SitePlayQueue.setWho(h.page, item.performerIds)
+            PlayStore.shared.link(h.page, item.workKey ?? WatchLink.work(item)?.key)
             sitePlay = SitePlayItem(page: h.page, title: item.title.isEmpty ? h.title : item.title, thumb: h.thumb)
         } else { sitesQ = q }
     }
@@ -1565,16 +1582,16 @@ struct WatchItemView: View {
     }
 
     @ViewBuilder var moments: some View {
-        let ms = momentsTick >= 0 ? WatchMoments.list(item.key, model) : []
+        let ms = MomentStore.shared.data.seconds(item.key).map(Double.init)
         if !ms.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("لحظاتك").font(Theme.font(15, .bold))
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(ms.distinct, id: \.self) { t in
-                            Button { start(from: t) } label: { Label(fmtTime(t), systemImage: "mappin").font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule()) }
+                            Button { start(from: t) } label: { Label([fmtTime(t), MomentStore.shared.data.label(item.key, safeInt(t))].filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "mappin").font(Theme.font(12.5, .semibold)).padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule()) }
                                 .buttonStyle(.plain)
-                                .contextMenu { Button(role: .destructive) { WatchMoments.remove(item.key, t, model); momentsTick += 1 } label: { Label("احذف اللحظة", systemImage: "trash") } }
+                                .contextMenu { Button(role: .destructive) { MomentStore.shared.remove(item.key, t) } label: { Label("احذف اللحظة", systemImage: "trash") } }
                         }
                     }
                 }

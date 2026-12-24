@@ -248,6 +248,7 @@ struct BrowseMaker {
     /// يجهّز «التالي» والبدائل ويفتح المشغّل على هالنسخة.
     func open(_ e: BrowseEntry, _ hit: SiteHit? = nil) {
         guard let page = hit?.page ?? e.page else { return }
+        PlayStore.shared.link(page, e.full ? e.workKey ?? e.link : nil)
         if let h = e.siteHit {
             SitePlayQueue.note([h])
             SitePlayQueue.setWho(h.page, e.performerIds)
@@ -328,7 +329,7 @@ struct BrowseMaker {
         guard let q = siteQuery(e, m) else { openPage(e, it); return }
         let hits = await SitesQuery.search(q)
         switch WatchBrowse.pick(hasPlayableStream: false, bestSiteScore: hits.first?.score) {
-        case .site: if let h = SiteChoice.best(hits, stats: SitesPrefs.shared.stats) { SitePlayQueue.setWho(h.page, e.performerIds); sitePlay = SitePlayItem(page: h.page, title: e.title.isEmpty ? h.title : e.title, thumb: h.thumb) }
+        case .site: if let h = SiteChoice.best(hits, stats: SitesPrefs.shared.stats) { SitePlayQueue.setWho(h.page, e.performerIds); PlayStore.shared.link(h.page, e.workKey); sitePlay = SitePlayItem(page: h.page, title: e.title.isEmpty ? h.title : e.title, thumb: h.thumb) }
         default: m.flash("ما لقيت رابط أكيد — اختر من المواقع"); pushSites = q
         }
     }
@@ -494,6 +495,7 @@ struct BrowseCell: View {
             }
             DontSuggestButton(key: Ignored.card(e), title: e.title)
         }
+        CardExtras(e: e)   // التلفزيون، ذكّرني، كم مرة (App/SiteActions.swift)
         if e.siteHit != nil {
             SwiftUI.Section {
                 if let n = e.performerIds.first.flatMap({ names[$0] }) { Button { smart.notHer(e, model) } label: { Label("مو \(n)", systemImage: "person.slash") } }
