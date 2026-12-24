@@ -175,7 +175,7 @@ private fun SiteActions(r: HealthRow, now: Long, close: () -> Unit) {
                 if (!r.log.keep) Sites.setEnabled(r.id, true)
                 SiteHealth.setKeep(r.id, !r.log.keep); close()
             }, w, icon = Icons.Filled.PushPin, sub = if (r.log.keep) null else "ما يوقفه التطبيق مهما صار")
-            if (r.id in Sites.dead) Text("هذا الموقع سكّر أو صار موقع ثاني، فما ينفع تشغيله", style = FavType.meta, color = Fav.muted)
+            if (r.id in Sites.dead) Text("هذا الموقع سكّر أو صار موقع ثاني، فما ينفع تشغيله", style = FavType.meta, color = Fav.muted, modifier = text)
             else FavButton(if (r.on) "طفّه" else "شغّله", { Sites.setEnabled(r.id, !r.on); close() }, w, icon = Icons.Filled.PowerSettingsNew)
             FavButton("رجوع", close, w)
         }
