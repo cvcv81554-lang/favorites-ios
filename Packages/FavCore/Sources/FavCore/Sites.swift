@@ -245,8 +245,8 @@ public enum SiteCatalog {
                 link: #"href="((?:https?://(?:www\.)?youjizz\.com)?/videos/[^"/?#]*-[0-9]+\.html)""#, base: "https://www.youjizz.com", domains: ["youjizz.com"]),
         SiteDef("nuvid", "Nuvid", .html, "https://www.nuvid.com/search/{qd}",
                 link: #"href="((?:https?://(?:www\.)?nuvid\.com)?/video/[0-9]+(?:/[^"?#]*)?)""#, base: "https://www.nuvid.com", performer: "https://www.nuvid.com/pornstar/{slug}", domains: ["nuvid.com"], alt: ["https://www.nuvid.com/search?keyword={q}", "https://www.nuvid.com/search/videos/{qd}", "https://www.nuvid.com/search?q={q}"]),
-        SiteDef("tube8", "Tube8", .html, "https://www.tube8.com/search/?query={q}",
-                link: #"href="((?:https://www\.tube8\.com)?/(?:porn-video/[0-9]{4,}|[a-z0-9-]+/[a-z0-9-]+/[0-9]{5,})/?)""#, base: "https://www.tube8.com", performer: "https://www.tube8.com/pornstar/{slug}/", media: .phNetwork, domains: ["tube8.com", "t8cdn.com"], alt: ["https://www.tube8.com/searches.html?q={q}"]),
+        SiteDef("tube8", "Tube8", .html, "https://www.tube8.com/searches.html?q={q}",
+                link: #"href="((?:https://www\.tube8\.com)?/(?:porn-video/[0-9]{4,}|[a-z0-9-]+/[a-z0-9-]+/[0-9]{5,})/?)""#, base: "https://www.tube8.com", performer: "https://www.tube8.com/pornstar/{slug}/", media: .phNetwork, domains: ["tube8.com", "t8cdn.com"], alt: ["https://www.tube8.com/search/?query={q}"]),
         SiteDef("pornerbros", "PornerBros", .html, "https://www.pornerbros.com/search?q={q}",
                 link: #"href="((?:https://www\.pornerbros\.com)?/videos/[^"?#/]+_[0-9]+)""#, base: "https://www.pornerbros.com", domains: ["pornerbros.com"]),
         SiteDef("fux", "Fux", .html, "https://www.fux.com/search?q={q}",
@@ -1166,6 +1166,10 @@ public enum SiteExtract {
         }
         for m in rxAll(#"["']?(?:file|src|videoUrl|video_url|contentUrl|hls|hlsUrl|mp4|url)["']?\s*:\s*["']((?:https?:)?\\?/\\?/[^"']+?\.(?:mp4|m3u8)[^"']*)["']"#, html) {
             let u = clean(m.groups[1]); out.append(SiteMediaCand(u, height(u), u.contains(".m3u8")))
+        }
+        // بيانات الصفحة مكتوبة داخل خاصية: ‎&quot;mp4&quot;:[…&quot;https://cdn…mp4&quot;]‎
+        if html.contains("&quot;mp4&quot;") {
+            for m in rxAll(#"&quot;mp4&quot;.{0,60}?&quot;((?:https?:)?//[^&\s]{8,500}?\.mp4[^&\s]*)&quot;"#, html) { let u = clean(m.groups[1]); out.append(SiteMediaCand(u, height(u), false)) }
         }
         // مشغّل يبني ‎<source>‎ بسكربت: «123.mp4» جنب «123_360p.mp4» هو الأوضح
         for m in rxAll(#"setAttribute\(\s*["']src["']\s*,\s*["']((?:https?:)?//[^"']+?\.(?:mp4|m3u8)[^"']*)["']"#, html) {

@@ -210,6 +210,8 @@ class SitesV3Test {
     @Test fun filesOfTwoMorePlayers() {
         val y = Extract.encodings("""<script>var dataEncodings = [{"quality":"360","filename":"\/\/cdn.example\/a-360.mp4?t=1","name":"360p"},{"quality":"720","filename":"\/\/cdn.example\/a-720.mp4","name":"720p"},{"quality":"Auto","filename":"\/\/cdn.example\/a.m3u8","name":"Auto"}];</script>""")
         assertEquals(listOf(360, 720, 0), y.map { it.quality }); assertTrue(y.last().hls); assertEquals("//cdn.example/a-720.mp4", y[1].url)
+        assertEquals(listOf("https://cdn.example/k=1/a.mp4"), Extract.generic("""<x data="{&quot;hls&quot;:[0,&quot;https://cdn.example/media=hls/a.mp4&quot;],&quot;mp4&quot;:[1,[[0,&quot;https://cdn.example/k=1/a.mp4&quot;]]]}">""").map { it.url })
+        assertEquals(listOf(360, 720), Extract.generic("""o.setAttribute('src', "https:\/\/cdn.example\/a_360p.mp4"); o.setAttribute('src', "https:\/\/cdn.example\/a.mp4");""").map { it.quality })
         val f = Extract.configFiles("""{"files":{"lq":"https:\/\/cdn.example\/a.mp4","hq":"https:\/\/cdn.example\/b.mp4","4k":""}}""")
         assertEquals(listOf(360, 720), f.map { it.quality }); assertTrue(Extract.configFiles("{}").isEmpty())
     }

@@ -218,6 +218,8 @@ final class SitesV3Tests: XCTestCase {
     func testFilesOfTwoMorePlayers() {
         let y = SiteExtract.encodings(#"<script>var dataEncodings = [{"quality":"360","filename":"\/\/cdn.example\/a-360.mp4?t=1","name":"360p"},{"quality":"720","filename":"\/\/cdn.example\/a-720.mp4","name":"720p"},{"quality":"Auto","filename":"\/\/cdn.example\/a.m3u8","name":"Auto"}];</script>"#)
         XCTAssertEqual(y.map(\.quality), [360, 720, 0]); XCTAssertEqual(y.last?.hls, true); XCTAssertEqual(y[1].url, "//cdn.example/a-720.mp4")
+        XCTAssertEqual(SiteExtract.generic(#"<x data="{&quot;hls&quot;:[0,&quot;https://cdn.example/media=hls/a.mp4&quot;],&quot;mp4&quot;:[1,[[0,&quot;https://cdn.example/k=1/a.mp4&quot;]]]}">"#).map(\.url), ["https://cdn.example/k=1/a.mp4"])
+        XCTAssertEqual(SiteExtract.generic(#"o.setAttribute('src', "https:\/\/cdn.example\/a_360p.mp4"); o.setAttribute('src', "https:\/\/cdn.example\/a.mp4");"#).map(\.quality), [360, 720])
         let f = SiteExtract.configFiles(#"{"files":{"lq":"https:\/\/cdn.example\/a.mp4","hq":"https:\/\/cdn.example\/b.mp4","4k":""}}"#)
         XCTAssertEqual(Set(f.map(\.quality)), [360, 720]); XCTAssertTrue(SiteExtract.configFiles("{}").isEmpty)
         XCTAssertEqual(SiteExtract.configURL("https://www.drtuber.com/video/12345/x", html: ""), "https://www.drtuber.com/player_config_json/?vid=12345&aid=0&domain_id=0&embed=0&ref=null&check_speed=0")

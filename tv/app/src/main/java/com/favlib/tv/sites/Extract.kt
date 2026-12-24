@@ -588,6 +588,10 @@ object Extract {
             val u = clean(it.groupValues[1])
             out += MediaCand(u, height(u), u.contains(".m3u8"))
         }
+        // page data written into an attribute: «&quot;mp4&quot;:[1,[[0,&quot;https://cdn…mp4&quot;]]]»
+        if ("&quot;mp4&quot;" in html) Regex("""&quot;mp4&quot;.{0,60}?&quot;((?:https?:)?//[^&\s]{8,500}?\.mp4[^&\s]*)&quot;""").scan(html).forEach {
+            val u = clean(it.groupValues[1]); out += MediaCand(u, height(u), false)
+        }
         // players that build their <source> by script
         Regex("""setAttribute\(\s*["']src["']\s*,\s*["']((?:https?:)?//[^"']+?\.(?:mp4|m3u8)[^"']*)["']""").scan(html).forEach {
             val u = clean(it.groupValues[1])
