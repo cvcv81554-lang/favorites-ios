@@ -123,7 +123,7 @@ struct PerformerTile: View {
     var unseen = 0
 
     private var line: String {
-        caption ?? [p.age.map { "\($0) سنة" } ?? "", p.country].filter { !$0.isEmpty }.joined(separator: "  ")
+        caption ?? [p.age.map { "\($0) سنة" } ?? "", p.country.isEmpty ? "" : countryNameAr(p.country)].facts("  ")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -132,16 +132,13 @@ struct PerformerTile: View {
             }
             .overlay(alignment: .topTrailing) { if p.fav { ImageBadge(icon: "heart.fill", tint: Theme.rose) } }
             .overlay(alignment: .bottomLeading) { if p.rating > 0 { ImageBadge(text: p.rating.formatted(), icon: "star.fill", tint: Theme.gold) } }
+            .overlay(alignment: .bottomTrailing) { if unseen > 0 { ImageBadge(text: "\(unseen)", icon: "eye.slash") } }
             .zoomSource(p.id)
             VStack(alignment: .leading, spacing: 1) {
                 Text(p.name).font(Theme.font(compact ? 13 : TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 HStack(spacing: 5) {
                     if let status, let c = StatusDot.color(status) { Circle().fill(c).frame(width: 7, height: 7) }
                     Text(line.isEmpty ? " " : line).lineLimit(1)
-                    if unseen > 0 {
-                        Spacer(minLength: 2)
-                        HStack(spacing: 2) { Image(systemName: "eye.slash").font(.system(size: 10)); Text("\(unseen)") }.fixedSize()
-                    }
                 }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
             }
         }
@@ -151,7 +148,7 @@ struct PerformerTile: View {
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         .performerMenu(p)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([p.name, line, status?.label ?? "", p.rating > 0 ? "التقييم \(p.rating.formatted()) من 5" : "", unseen > 0 ? "\(unseen) ما شفتها" : "", p.fav ? "مفضلة" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+        .accessibilityLabel([p.name, line, status?.label ?? "", p.rating > 0 ? "التقييم \(p.rating.formatted()) من 5" : "", unseen > 0 ? "\(unseen) ما شفتها" : "", p.fav ? "مفضلة" : ""].facts())
     }
 }
 
@@ -189,7 +186,7 @@ struct WorkCard: View {
     /// المدة تنزل للسطر إذا الصورة عليها تقييم وعلامة مشاهدة (شارتان كحد أقصى).
     private var durationOnImage: Bool { g.du > 0 && !(g.seen && g.stars > 0) }
     private var meta: String {
-        [g.who.prefix(2).map(\.name).joined(separator: "، "), String(g.date.prefix(10)), g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].filter { !$0.isEmpty }.joined(separator: "  ")
+        [g.who.prefix(2).map(\.name).joined(separator: "، "), String(g.date.prefix(10)), g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].facts("  ")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -200,14 +197,14 @@ struct WorkCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(meta).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
-                if !caption.isEmpty { Text(caption).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold).lineLimit(1) }
+                if !caption.isEmpty { Text(caption).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1) }
             }
         }
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
         .workMenu(g)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([g.t, meta, durationOnImage ? "\(g.du) دقيقة" : "", g.stars > 0 ? "التقييم \(g.stars.formatted()) من 5" : "", g.seen ? "شاهدته" : "", caption].filter { !$0.isEmpty }.joined(separator: "، "))
+        .accessibilityLabel([g.t, meta, durationOnImage ? "\(g.du) دقيقة" : "", g.stars > 0 ? "التقييم \(g.stars.formatted()) من 5" : "", g.seen ? "شاهدته" : "", caption].facts())
     }
 }
 

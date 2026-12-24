@@ -50,7 +50,7 @@ public func socialScore(_ c: SocialCandidate, sig: ReelSignals, now: Double) -> 
     let why: String
     if seen { why = "شاهدته من قبل" }
     else if aff > 0.6 { why = "لأنك تكمل مقاطع @\(k.handle)" }
-    else if ageH < 6 { why = "جديد · قبل \(max(1, Int(ageH))) ساعة" }
+    else if ageH < 6 { why = "جديد، قبل \(max(1, Int(ageH))) ساعة" }
     else if c.fav { why = "من مفضلاتك" }
     else if k.following == true { why = "من حساب تتابعه" }
     else if c.inLibrary { why = "من مكتبتك" }

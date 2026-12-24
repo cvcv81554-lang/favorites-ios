@@ -14,11 +14,11 @@ struct MoreView: View {
         let all = AppSection.catalog(model)
         let nq = norm(q)
         let score = health.map { "\($0)٪" }   // تُقرأ هنا حتى يتحدث الصف لما تنحسب
-        List {
+        ThemedList {
             if !nq.isEmpty {
                 let hits = all.filter { $0.matches(nq) }
-                Section(hits.isEmpty ? "لا قسم بهذا الاسم" : "الأقسام (\(hits.count))") { ForEach(hits) { $0.link } }.listRowBackground(Theme.surface)
-                Section { NavigationLink(value: Route.find) { Label("ابحث عن «\(q)» في المكتبة والأعمال والمقاطع", systemImage: "magnifyingglass") } }.listRowBackground(Theme.surface)
+                PageSection(hits.isEmpty ? "لا قسم بهذا الاسم" : "الأقسام (\(hits.count))") { ForEach(hits) { $0.link } }
+                Section { NavigationLink(value: Route.find) { Label("ابحث عن «\(q)» في المكتبة والأعمال والمقاطع", systemImage: "magnifyingglass") } }
             } else {
                 let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 let pinIds = pinsRaw.split(separator: "|").map(String.init)
@@ -26,31 +26,34 @@ struct MoreView: View {
                 let recent = recentRaw.split(separator: "|").map(String.init).filter { !pinIds.contains($0) }.compactMap { byId[$0] }.prefix(4)
                 backupReminder
                 if !pins.isEmpty {
-                    Section { ForEach(pins) { row($0, score) } } header: { Label("المثبّتة", systemImage: "pin.fill") }.listRowBackground(Theme.surface)
+                    Section { ForEach(pins) { row($0, score) } } header: { ListHeader("المثبّتة") }
                 }
-                if !recent.isEmpty { Section("آخر ما فتحت") { recentChips(Array(recent)) } }
+                if !recent.isEmpty { PageSection("آخر ما فتحت") { recentChips(Array(recent)) } }
                 Section {
                     ForEach([SectionHome.library, .works, .discover]) { h in
                         NavigationLink { SectionShelves(home: h) } label: {
-                            Label("أقسام \(h.title)", systemImage: Self.icon(h)).badge(SectionMap.shelves(h).flatMap(\.ids).count)
+                            HStack {
+                                Label { Text("أقسام \(h.title)").foregroundStyle(Theme.text) } icon: { Image(systemName: Self.icon(h)).foregroundStyle(Theme.muted) }.frame(minHeight: 30)
+                                Spacer()
+                                Text("\(SectionMap.shelves(h).flatMap(\.ids).count)").foregroundStyle(Theme.muted)
+                            }
                         }.accessibilityIdentifier("more.sections.\(h.rawValue)")
                     }
                 } footer: {
-                    if pins.isEmpty { Text("اسحب أي قسم لليمين، أو اضغط عليه مطوّل، عشان تثبّته فوق.").font(Theme.font(12)) }
-                }.listRowBackground(Theme.surface)
+                    if pins.isEmpty { Text("اسحب أي قسم لليمين، أو اضغط عليه مطوّل، عشان تثبّته فوق.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                }
                 ForEach(SectionMap.shelves(.more)) { shelf in
                     let items = shelf.ids.filter { !pinIds.contains($0) }.compactMap { byId[$0] }
-                    if !items.isEmpty { Section(shelf.title) { ForEach(items) { row($0, score) } }.listRowBackground(Theme.surface) }
+                    if !items.isEmpty { PageSection(shelf.title) { ForEach(items) { row($0, score) } } }
                 }
-                Section("عن التطبيق") {
+                PageSection("عن التطبيق") {
                     row("بوابة +18", "أي سجل عمره أقل من 18 أو تاريخ ميلاده ناقص بالكامل أو غير صالح يُرفض في الحفظ والاستيراد والعرض والبحث.")
                     row("بياناتك على جهازك", "لا حسابات ولا خوادم. القاعدة والصور داخل التطبيق وخارج نسخ iCloud.")
                     row("الإصدار", version)
-                }.listRowBackground(Theme.surface)
+                }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle("المزيد")
         .task(id: model.revision) {   // مرة لكل تعديل، لا مع كل حرف في البحث
             guard healthRev != model.revision else { return }
@@ -80,7 +83,7 @@ struct MoreView: View {
                 ForEach(items) { s in NavigationLink(value: s.route) { LinkChip(text: s.shortTitle, icon: s.icon) }.buttonStyle(PressScale()) }
             }
         }
-        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+        .scrollClipDisabled()
     }
 
     var version: String {
@@ -93,18 +96,22 @@ struct MoreView: View {
         let days = last == 0 ? -1 : Int((Date().timeIntervalSince1970 - last) / 86400)
         let cfg = AutoBackup.Cfg(model.store.kv("autobk_cfg"))
         if days < 0 || days >= max(14, cfg.days * 2) {
-            reminder(days < 0 ? "لا توجد نسخة احتياطية بعد — بياناتك على هذا الجهاز فقط." : "آخر نسخة احتياطية قبل \(days) يومًا.", "exclamationmark.triangle", Theme.gold)
+            reminder(days < 0 ? "ما عندك نسخة احتياطية، وبياناتك على هذا الجهاز بس." : "آخر نسخة احتياطية قبل \(days) يومًا.", "exclamationmark.triangle", Theme.gold)
         } else if cfg.on && AutoBackup.folderName == nil {
             reminder("النسخ التلقائي يعمل داخل التطبيق — اختر مجلدًا في iCloud Drive حتى لا تضيع لو حذفت التطبيق.", "icloud", Theme.muted)
         }
     }
     func reminder(_ text: String, _ icon: String, _ color: Color) -> some View {
         Section {
-            NavigationLink(value: Route.section("autobackup")) { Label(text, systemImage: icon).font(Theme.font(13)).foregroundStyle(color) }
-        }.listRowBackground(Theme.surface)
+            NavigationLink(value: Route.section("autobackup")) {
+                Label { Text(text).foregroundStyle(Theme.text) } icon: { Image(systemName: icon).foregroundStyle(color) }
+                    .font(Theme.font(14)).padding(Space.l).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
     }
     func row(_ t: String, _ s: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) { Text(t).font(Theme.font(15, .semibold)); Text(s).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+        VStack(alignment: .leading, spacing: 3) { Text(t).font(Theme.font(TextSize.body, .semibold)); Text(s).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineSpacing(3) }
     }
 }
 
@@ -114,21 +121,21 @@ struct KeysView: View {
     @State private var stash = Keychain.get(APIKeyName.stash.rawValue)
     @State private var msg: [String: String] = [:]
     var body: some View {
-        ThemedList {
+        FormList {
             Section("ThePornDB") {
                 SecureField("API Token", text: $tpdb).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("حفظ واختبار") { Keychain.set(APIKeyName.tpdb.rawValue, tpdb.trimmingCharacters(in: .whitespacesAndNewlines)); Task { await test("t") } }
-                if let m = msg["t"] { Text(m).font(Theme.font(12.5)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
-                Text("من theporndb.net ← حسابك ← API Tokens.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                if let m = msg["t"] { Text(m).font(Theme.font(TextSize.note)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
+                Text("من theporndb.net ← حسابك ← API Tokens.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Section("StashDB") {
                 SecureField("API Key", text: $stash).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("حفظ واختبار") { Keychain.set(APIKeyName.stash.rawValue, stash.trimmingCharacters(in: .whitespacesAndNewlines)); Task { await test("s") } }
-                if let m = msg["s"] { Text(m).font(Theme.font(12.5)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
-                Text("من stashdb.org ← حسابك ← API Key.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                if let m = msg["s"] { Text(m).font(Theme.font(TextSize.note)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
+                Text("من stashdb.org ← حسابك ← API Key.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Section {
-                Text("المفتاحين يُستخدمون في «اكتشف»، ويُحفظون في سلسلة مفاتيح الجهاز فقط. لو عندك تلفزيون مربوط ينرسلون له مشفّرين مع المزامنة، وما ينحفظون في النسخ الاحتياطية.").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                Text("المفتاحين يُستخدمون في «اكتشف»، ويُحفظون في سلسلة مفاتيح الجهاز فقط. لو عندك تلفزيون مربوط ينرسلون له مشفّرين مع المزامنة، وما ينحفظون في النسخ الاحتياطية.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         }.navigationTitle("المفاتيح")
     }
@@ -147,7 +154,7 @@ struct PrivacySettingsView: View {
     @State private var setting = false
     var body: some View {
         @Bindable var pv = model.privacy
-        ThemedList {
+        FormList {
             Section("الرمز السري") {
                 if pv.hasPin {
                     Text("الرمز مفعّل (\(pv.pinLength) أرقام)").foregroundStyle(Theme.ok)
@@ -188,7 +195,7 @@ struct ImportView: View {
     @State private var error: String?
 
     var body: some View {
-        ThemedList {
+        FormList {
             if let report { reportSection(report) }
             else if let plan { previewSection(plan) }
             else if encryptedText != nil { passwordSection }
@@ -233,12 +240,12 @@ struct ImportView: View {
             let lib = model.performers.count, inFile = p.file.items.count
             if lib > 20 && inFile * 2 < lib {
                 Label("الملف فيه \(inFile) ممثلة ومكتبتك \(lib) — يبدو ملفًا قديمًا أو ناقصًا. الاستيراد لا يحذف شيئًا، لكن تأكد أنه الملف الصحيح.", systemImage: "exclamationmark.triangle")
-                    .font(Theme.font(12)).foregroundStyle(Theme.gold)
+                    .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             if p.file.invalid > 0 && p.file.invalid * 10 > max(1, inFile) {
-                Label("نسبة كبيرة من السجلات غير صالحة (\(p.file.invalid)) — قد يكون الملف تالفًا.", systemImage: "exclamationmark.octagon").font(Theme.font(12)).foregroundStyle(Theme.rose)
+                Label("نسبة كبيرة من السجلات غير صالحة (\(p.file.invalid)) — قد يكون الملف تالفًا.", systemImage: "exclamationmark.octagon").font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose)
             }
-            Text("لا يُحذف أي سجل موجود. تُحفظ نقطة استرجاع قبل الاستيراد للتراجع.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+            Text("لا يُحذف أي سجل موجود. تُحفظ نقطة استرجاع قبل الاستيراد للتراجع.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             Button("استيراد الآن") { apply(p) }.font(Theme.font(16, .semibold))
             Button("إلغاء", role: .cancel) { plan = nil }
         }
@@ -246,15 +253,15 @@ struct ImportView: View {
 
     func reportSection(_ r: MigrationReport) -> some View {
         Section(r.ok ? "✓ اكتمل الاستيراد وتحققنا منه" : "اكتمل الاستيراد مع ملاحظات") {
-            ForEach(r.summary.indices, id: \.self) { i in HStack { Text(r.summary[i].0); Spacer(); Text(r.summary[i].1).foregroundStyle(Theme.gold) } }
+            ForEach(r.summary.indices, id: \.self) { i in HStack { Text(r.summary[i].0); Spacer(); Text(r.summary[i].1).foregroundStyle(Theme.muted) } }
             Text("تحققنا من \(r.checked) سجل: الاسم، التقييم، المعايير، القوائم، الأعمال والمشاهدة، الصور، الملاحظات — ولم يختفِ أي سجل كان موجودًا.")
-                .font(Theme.font(12)).foregroundStyle(Theme.muted)
+                .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             ForEach(r.problems, id: \.self) { Text($0).foregroundStyle(Theme.rose) }
             NavigationLink("التراجع عن هذا الاستيراد") { RollbackView() }
         }
     }
 
-    func line(_ k: String, _ v: Int) -> some View { HStack { Text(k); Spacer(); Text("\(v)").foregroundStyle(Theme.gold) } }
+    func line(_ k: String, _ v: Int) -> some View { HStack { Text(k); Spacer(); Text("\(v)").foregroundStyle(Theme.muted) } }
 
     /// القراءة خارج خيط الواجهة (ملفات النسخ مع الصور قد تكون مئات الميغابايت).
     func load(_ url: URL) {
@@ -311,7 +318,7 @@ struct RollbackView: View {
     @State private var done = false
     @State private var confirm = false
     var body: some View {
-        ThemedList {
+        FormList {
             Text("يعيد مكتبتك كما كانت قبل آخر استيراد تمامًا. ما أضفته أو عدّلته بعد الاستيراد سيضيع.").foregroundStyle(Theme.muted)
             if done { Text("✓ أُعيدت المكتبة لما قبل الاستيراد").foregroundStyle(Theme.ok) }
             else { Button("التراجع عن آخر استيراد", role: .destructive) { confirm = true } }
@@ -333,12 +340,12 @@ struct ExportView: View {
     @State private var error: String?
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section("نسخة عادية (JSON)") { Button("إنشاء النسخة") { make(encrypted: false) } }
             Section("نسخة مشفّرة (.vkte)") {
                 SecureField("كلمة مرور (8 أحرف على الأقل)", text: $password)
                 Button("إنشاء نسخة مشفّرة") { make(encrypted: true) }.disabled(password.count < 8)
-                Text("احفظها في «الملفات» أو iCloud Drive. لا يمكن فتحها بدون كلمة المرور.").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text("احفظها في «الملفات» أو iCloud Drive. لا يمكن فتحها بدون كلمة المرور.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             if busy { ProgressView() }
             if let file { Section { ShareLink(item: file) { Label("حفظ / مشاركة \(file.lastPathComponent)", systemImage: "square.and.arrow.up") } } }
@@ -393,7 +400,7 @@ struct LibraryCareView: View {
     @State private var error = ""
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section("صور المكتبة") {
                 Text(report)
                 NavigationLink(value: Route.section("covers")) { Label("أفضل غلاف، والصور الضعيفة", systemImage: "photo.badge.checkmark") }
@@ -444,7 +451,7 @@ struct LibraryCareView: View {
                 return (names.count, missing, bytes)
             }.value
             if !Task.isCancelled {
-                report = "عدد الصور: \(result.0) · الناقصة: \(result.1) · الحجم: \(ByteCountFormatter.string(fromByteCount: result.2, countStyle: .file))"
+                report = "عدد الصور: \(result.0)، الناقصة: \(result.1)، الحجم: \(ByteCountFormatter.string(fromByteCount: result.2, countStyle: .file))"
             }
         }
     }

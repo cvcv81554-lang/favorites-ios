@@ -89,22 +89,22 @@ final class ShareViewController: UIViewController {
 
 private struct ShareSheet: View {
     @ObservedObject var state: ShareState
-    private let gold = Color(red: 0.83, green: 0.69, blue: 0.42)
+    private let light = Color(red: 0.96, green: 0.94, blue: 0.92)
     private var empty: Bool { state.text.isEmpty && state.image == nil }
     var body: some View {
         VStack(spacing: 16) {
-            Text("المفضلة").font(.headline)
+            Text("المفضلة").font(.title3.weight(.bold))
             if !state.ready { ProgressView() }
             else if empty { Text("ما فيه رابط ولا صورة هنا").foregroundStyle(.secondary) }
             else {
                 if let d = state.image, let i = UIImage(data: d) { Image(uiImage: i).resizable().scaledToFit().frame(maxHeight: 180).clipShape(RoundedRectangle(cornerRadius: 12)) }
                 else { Text(state.text).font(.footnote).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle).environment(\.layoutDirection, .leftToRight) }
-                if state.failed.isEmpty { Button { state.open() } label: { Text("افتحه في المفضلة").font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 48).background(gold, in: Capsule()).foregroundStyle(.black) } }
+                if state.failed.isEmpty { Button { state.open() } label: { Text("افتحه في المفضلة").font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 48).background(light, in: Capsule()).foregroundStyle(.black) } }
                 else { Text(state.failed).multilineTextAlignment(.center) }
             }
             Button(state.failed.isEmpty ? "إلغاء" : "تمام") { state.close() }.frame(minWidth: 88, minHeight: 44)
         }
-        .tint(gold).padding(24).frame(maxWidth: 420)
+        .tint(light).padding(24).frame(maxWidth: 420)
         .background(Color(red: 0.08, green: 0.04, blue: 0.06), in: RoundedRectangle(cornerRadius: 24))
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.4))
         .environment(\.layoutDirection, .rightToLeft).preferredColorScheme(.dark)

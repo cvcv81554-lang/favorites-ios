@@ -239,31 +239,31 @@ struct RealDebridSettings: View {
         Section {
             HStack {
                 Circle().fill(rd.enabled ? (rd.keyState == 2 ? Theme.rose : Theme.ok) : Theme.muted).frame(width: 8, height: 8)
-                Text(rd.enabled ? (rd.keyState == 2 ? "المفتاح ما يشتغل" : "متصل بالريل ديبريد") : "غير متصل").font(Theme.font(13.5, .semibold))
+                Text(rd.enabled ? (rd.keyState == 2 ? "المفتاح ما يشتغل" : "متصل بالريل ديبريد") : "غير متصل").font(Theme.font(TextSize.body, .semibold))
                 Spacer()
-                if rd.enabled { Button("افصل", role: .destructive) { rd.clearKey() }.font(Theme.font(12)) }
+                if rd.enabled { Button("افصل", role: .destructive) { rd.clearKey() }.font(Theme.font(TextSize.note)) }
             }
             if !rd.enabled {
                 Button { Task { await rd.discoverKey(AddonStore.shared); msg = rd.enabled ? "لقيت المفتاح في إضافاتك ✓" : "ما لقيت مفتاح في الإضافات — الصقه تحت" } } label: { Label("دوّر على المفتاح في إضافاتي", systemImage: "key.viewfinder") }
                 SecureField("أو الصق مفتاح API من real-debrid.com/apitoken", text: $manual)
                 Button("حفظ") { Task { msg = await rd.setKey(manual) ? "تم ✓" : "المفتاح غير صالح"; manual = "" } }.disabled(manual.count < 20)
             }
-            if !msg.isEmpty { Text(msg).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             if !rd.jobs.isEmpty {
                 ForEach(rd.jobs.values.sorted { $0.added > $1.added }.prefix(12)) { j in
                     HStack {
                         Image(systemName: j.done ? "checkmark.circle.fill" : "arrow.down.circle").foregroundStyle(j.done ? Theme.ok : Theme.gold)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(j.title.isEmpty ? j.hash.prefix(10) + "…" : j.title).font(Theme.font(12.5)).lineLimit(1)
+                            Text(j.title.isEmpty ? j.hash.prefix(10) + "…" : j.title).font(Theme.font(TextSize.note)).lineLimit(1)
                             if !j.done { ProgressView(value: j.progress).tint(Theme.gold).environment(\.layoutDirection, .leftToRight) }
                         }
-                        if j.auto { Text("تلقائي").font(Theme.font(10)).foregroundStyle(Theme.muted) }
+                        if j.auto { Text("تلقائي").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                     }
                     .swipeActions { Button("احذف", role: .destructive) { Task { await rd.delete(j.hash) } } }
                 }
             }
-        } header: { Text("الريل ديبريد (مجهّز الروابط)") } footer: {
-            Text("التطبيق يكلم الريل ديبريد مباشرة من جوالك: يشغّل الجاهز فورًا، واللي مو جاهز يخليه ينزل ويوريك النسبة. ويجهّز «قائمة الليلة» مسبقًا، ويحذف اللي أضافه وما شفته بعد 3 أيام. المفتاح يبقى في Keychain جوالك بس.").font(Theme.font(11))
+        } header: { ListHeader("الريل ديبريد (مجهّز الروابط)") } footer: {
+            Text("التطبيق يكلم الريل ديبريد مباشرة من جوالك: يشغّل الجاهز فورًا، واللي مو جاهز يخليه ينزل ويوريك النسبة. ويجهّز «قائمة الليلة» مسبقًا، ويحذف اللي أضافه وما شفته بعد 3 أيام. المفتاح يبقى في Keychain جوالك بس.").font(Theme.font(TextSize.note))
         }
     }
 }

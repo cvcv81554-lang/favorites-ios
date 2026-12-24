@@ -10,9 +10,9 @@ struct ToolsView: View {
         ("المكتبة", ["achievements", "completeness", "duplicates"]),
     ]
     var body: some View {
-        List {
+        ThemedList {
             ForEach(Self.groups, id: \.0) { g in
-                Section(g.0) { ForEach(g.1.compactMap { AppSection.byId[$0] }) { $0.link } }.listRowBackground(Theme.surface)
+                PageSection(g.0) { ForEach(g.1.compactMap { AppSection.byId[$0] }) { $0.link } }
             }
         }.navigationTitle("الأدوات")
     }
@@ -27,27 +27,31 @@ struct DuelView: View {
     var pool: [Performer] { model.performers.filter { !$0.cover.isEmpty && (!favOnly || $0.fav) } }
     var body: some View {
         VStack(spacing: 14) {
-            Picker("", selection: $board) { Text("العب").tag(false); Text("الترتيب").tag(true) }.pickerStyle(.segmented)
+            WordTabs(selection: $board, items: [(false, "العب"), (true, "الترتيب")])
             if board {
-                List(Array(pool.filter { duelsOf($0) > 0 }.sorted { $0.elo > $1.elo }.prefix(100).enumerated()), id: \.element.id) { e in
-                    HStack { Text("\(e.offset + 1)").frame(width: 30); Avatar(p: e.element, size: 32); Text(e.element.name); Spacer(); Text("\(Int(e.element.elo))").foregroundStyle(Theme.gold); Text("\(e.element.raw["dw"]?.int ?? 0)/\(duelsOf(e.element))").font(Theme.font(11)).foregroundStyle(Theme.muted) }
-                }.scrollContentBackground(.hidden)
+                ScrollView {
+                    LazyVStack(spacing: Space.xs) {
+                        ForEach(Array(pool.filter { duelsOf($0) > 0 }.sorted { $0.elo > $1.elo }.prefix(100).enumerated()), id: \.element.id) { e in
+                            NavigationLink(value: Route.performer(e.element.id)) { RankRow(rank: e.offset + 1, p: e.element, value: "\(Int(e.element.elo)) نقطة، فازت \(e.element.raw["dw"]?.int ?? 0) من \(duelsOf(e.element))") }.buttonStyle(PressScale())
+                        }
+                    }
+                }
             } else {
                 Toggle("المفضلات فقط", isOn: $favOnly)
-                Text("اختر المفضلة لديك").font(Theme.font(17, .bold))
+                Text("مين تفضّل؟").font(Theme.display(22))
                 if let pr = pair {
                     HStack(spacing: 12) { side(pr.0, pr.1); side(pr.1, pr.0) }
-                    Button("تخطَّ") { next() }
+                    Button("تخطَّ") { next() }.buttonStyle(.quiet)
                 } else { Text("تحتاج ممثلتين لهما صور").foregroundStyle(Theme.muted) }
                 Spacer()
             }
         }
-        .padding().background(Theme.bg).navigationTitle("المواجهة")
+        .padding(Space.page).background(Theme.bg).navigationTitle("المواجهة")
         .onAppear { if pair == nil { next() } }
     }
     func side(_ w: Performer, _ l: Performer) -> some View {
         Button { vote(w, l) } label: {
-            VStack { PhotoView(ref: w.cover).frame(height: 300).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16)); Text(w.name).font(Theme.font(14, .semibold)) }
+            VStack { PhotoView(ref: w.cover).frame(height: 300).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)); Text(w.name).font(Theme.font(TextSize.body, .semibold)) }
         }.buttonStyle(.plain)
     }
     func vote(_ w: Performer, _ l: Performer) {
@@ -70,10 +74,10 @@ struct TiersView: View {
             ForEach(["S", "A", "B", "C", "D", ""], id: \.self) { t in
                 let l = model.performers.filter { $0.tier == t }
                 if !l.isEmpty {
-                    Section(t.isEmpty ? "بلا مستوى (\(l.count))" : "المستوى \(t) (\(l.count))") {
+                    PageSection(t.isEmpty ? "بلا مستوى (\(l.count))" : "المستوى \(t) (\(l.count))") {
                         ForEach(l) { p in
-                            HStack { Avatar(p: p, size: 34); Text(p.name); Spacer()
-                                Menu(p.tier.isEmpty ? "—" : p.tier) { ForEach(["S", "A", "B", "C", "D"], id: \.self) { x in Button(x) { model.save(p.with(["tier": .string(x)])) } }; Button("بلا") { model.save(p.with(["tier": .null])) } }
+                            HStack { Avatar(p: p, size: 48); Text(p.name); Spacer()
+                                Menu { ForEach(["S", "A", "B", "C", "D"], id: \.self) { x in Button(x) { model.save(p.with(["tier": .string(x)])) } }; Button("بلا") { model.save(p.with(["tier": .null])) } } label: { MenuChip(text: p.tier.isEmpty ? "بلا" : p.tier) }
                             }
                         }
                     }
@@ -89,15 +93,15 @@ struct RatingSessionView: View {
     var body: some View {
         VStack(spacing: 14) {
             if let id = queue.first, let p = model.performer(id) {
-                Text("جلسة تقييم · \(queue.count)").foregroundStyle(Theme.muted)
-                PhotoView(ref: p.cover).frame(height: 420).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 20))
-                Text(p.name).font(Theme.font(22, .bold))
+                Text("جلسة تقييم، \(queue.count)").foregroundStyle(Theme.muted)
+                PhotoView(ref: p.cover).frame(height: 420).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                Text(p.name).font(Theme.display(22))
                 StarPicker(value: p.rating) { v in model.applyRating(p, RatingChange(rating: v), source: .session); queue.removeFirst() }
-                HStack { Button(p.fav ? "★ مفضلة" : "☆ مفضلة") { model.save(p.with(["fav": .bool(!p.fav)])) }; Spacer(); NavigationLink("افتح", value: Route.performer(p.id)); Spacer(); Button("تخطَّ") { queue.removeFirst() } }
+                HStack(spacing: Space.s) { Button(p.fav ? "من مفضلاتك" : "أضفها للمفضلة") { model.save(p.with(["fav": .bool(!p.fav)])) }; NavigationLink("ملفها", value: Route.performer(p.id)); Button("تخطَّ") { queue.removeFirst() } }.buttonStyle(.quiet)
             } else { EmptyStateView(icon: "checkmark.circle", title: "لا ممثلات بلا تقييم", message: "") }
             Spacer()
         }
-        .padding().background(Theme.bg).navigationTitle("جلسة تقييم")
+        .padding(Space.page).background(Theme.bg).navigationTitle("جلسة تقييم")
         .onAppear { if queue.isEmpty { queue = model.performers.filter { $0.rating == 0 && $0.criteriaValues.isEmpty }.map(\.id).shuffled() } }
     }
 }
@@ -110,17 +114,17 @@ struct AchievementsView: View {
             .navigationTitle("الإنجازات")
     }
     func list(_ l: [Achievement]) -> some View {
-        List(l, id: \.title) { a in
-            HStack {
-                Image(systemName: a.icon).foregroundStyle(a.reached > 0 ? Theme.gold : Theme.muted).frame(width: 30)
-                VStack(alignment: .leading) {
-                    Text(a.title).font(Theme.font(15, .semibold))
-                    Text(a.next.map { "\(a.value) / \($0)" } ?? "اكتمل (\(a.value))").font(Theme.font(12)).foregroundStyle(Theme.muted)
+        ThemedList { ForEach(l, id: \.title) { a in
+            HStack(spacing: Space.l) {
+                Image(systemName: a.icon).font(.system(size: 22)).foregroundStyle(a.reached > 0 ? Theme.text : Theme.muted.opacity(0.6)).frame(width: 34)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(a.title).font(Theme.font(TextSize.body, .semibold))
+                    Text(a.next.map { "\(a.value) من \($0)" } ?? "اكتمل (\(a.value))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     ProgressView(value: Double(a.value), total: Double(a.next ?? max(1, a.value))).tint(Theme.gold)
                 }
-                Text(String(repeating: "★", count: a.reached)).foregroundStyle(Theme.gold)
+                if a.reached > 0 { HStack(spacing: 1) { ForEach(0..<a.reached, id: \.self) { _ in Image(systemName: "star.fill").font(.system(size: 11)) } }.foregroundStyle(Theme.gold).accessibilityElement(children: .ignore).accessibilityLabel("\(a.reached) نجوم") }
             }
-        }
+        } }
     }
 }
 
@@ -135,10 +139,10 @@ struct CompletenessView: View {
     }
     func list(_ score: Int, _ least: [(Performer, [(String, Bool)])]) -> some View {
         ThemedList {
-            Section { HStack { Text("صحة المكتبة"); Spacer(); Text("\(score)/100").font(Theme.font(20, .bold)).foregroundStyle(Theme.gold) } }
-            Section("الأقل اكتمالًا") {
+            Section { HStack { Text("صحة المكتبة"); Spacer(); Text("\(score)/100").font(Theme.display(20)).foregroundStyle(Theme.text) } }
+            PageSection("الأقل اكتمالًا") {
                 ForEach(least, id: \.0.id) { x in
-                    NavigationLink(value: Route.performer(x.0.id)) { VStack(alignment: .leading) { Text(x.0.name); Text("ينقص: " + x.1.filter { !$0.1 }.map(\.0).joined(separator: "، ")).font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
+                    NavigationLink(value: Route.performer(x.0.id)) { VStack(alignment: .leading) { Text(x.0.name); Text("ينقص: " + x.1.filter { !$0.1 }.map(\.0).joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
                 }
             }
         }
@@ -151,9 +155,9 @@ struct OnThisDayView: View {
         let d = onThisDay(model.works)
         let b = upcomingBirthdays(model.performers, days: 0)
         ThemedList {
-            if !b.isEmpty { Section("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in Text("\(x.0.name) — تكمل \(x.2)") } } }
-            Section("شاهدته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("لا شيء").foregroundStyle(Theme.muted) } }
-            Section("صدر في مثل هذا اليوم") { ForEach(d.released.prefix(30)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
+            if !b.isEmpty { PageSection("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in NavigationLink(value: Route.performer(x.0.id)) { HStack(spacing: 14) { Avatar(p: x.0, size: 52); Text(x.0.name).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: Space.s); Text("تكمل \(x.2)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.accessibilityElement(children: .combine) } } } }
+            PageSection("شاهدته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("ما شفت شي في هاليوم من السنين اللي راحت").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+            PageSection("صدر في مثل هذا اليوم") { ForEach(d.released.prefix(30)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
         }.navigationTitle("في مثل هذا اليوم")
     }
 }
@@ -164,7 +168,8 @@ struct WishListView: View {
     @State private var name = ""
     var body: some View {
         ThemedList {
-            HStack { TextField("اسم تضيفه لاحقًا", text: $name); Button("إضافة") { add() }.disabled(name.isEmpty) }
+            HStack { TextField("اسم تضيفه لاحقًا", text: $name).fieldFace(); Button("إضافة") { add() }.disabled(name.isEmpty) }
+            if items.isEmpty { EmptyNote(icon: "sparkles", title: "القائمة فاضية", message: "اكتب اسم وحدة تبغى تضيفها بعدين.") }
             ForEach(items, id: \.self) { n in NavigationLink { SourceSearchView(initial: n, linkTo: nil).themedScreen() } label: { Text(n) } }.onDelete { items.remove(atOffsets: $0); persist() }
         }
         .navigationTitle("قائمة الأمنيات")
@@ -183,7 +188,8 @@ struct WorkListsManager: View {
     @State private var newName = ""
     var body: some View {
         ThemedList {
-            HStack { TextField("قائمة أعمال جديدة", text: $newName); Button("إضافة") { model.setWLists(model.wlists + [["id": .string("W" + UUID().uuidString.prefix(8)), "name": .string(newName)]]); newName = "" }.disabled(newName.isEmpty) }
+            HStack { TextField("قائمة أعمال جديدة", text: $newName).fieldFace(); Button("إضافة") { model.setWLists(model.wlists + [["id": .string("W" + UUID().uuidString.prefix(8)), "name": .string(newName)]]); newName = "" }.disabled(newName.isEmpty) }
+            if model.wlists.isEmpty { EmptyNote(icon: "film.stack", title: "ما عندك قوائم أعمال للحين", message: "سمّ قائمة فوق، وأضف لها من صفحة أي عمل.") }
             ForEach(model.wlists.indices, id: \.self) { i in
                 let id = model.wlists[i]["id"]?.string ?? ""
                 NavigationLink { FilteredWorksView(title: model.wlists[i]["name"]?.text ?? "", filter: { $0.ls.contains(id) }) } label: { HStack { Text(model.wlists[i]["name"]?.text ?? id); Spacer(); Text("\(model.works.filter { $0.ls.contains(id) }.count)").foregroundStyle(Theme.muted) } }
@@ -197,7 +203,7 @@ struct MemberList: View {
     let title: String
     let members: [Performer]
     var body: some View {
-        List(members) { p in NavigationLink(value: Route.performer(p.id)) { PerformerRow(p: p) }.listRowBackground(Color.clear) }
+        ThemedList { ForEach(members) { p in NavigationLink(value: Route.performer(p.id)) { PerformerRow(p: p) } } }
             .overlay { if members.isEmpty { EmptyStateText(icon: "person.2", title: "القائمة فاضية", message: "") } }
             .themedScreen().navigationTitle(title).statsButton(title) { .performers(members) }
     }
@@ -211,18 +217,19 @@ struct SmartListsView: View {
     @State private var rule = ""
     var body: some View {
         ThemedList {
-            Section("قائمة ذكية جديدة") {
-                TextField("الاسم", text: $name)
-                TextField("الشرط، مثل: شقراء تقييمها 4 فما فوق", text: $rule)
-                if !rule.isEmpty { Text("فهمت: " + parseQuery(rule).labels.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.gold) }
+            PageSection("قائمة ذكية جديدة") {
+                TextField("الاسم", text: $name).fieldFace()
+                TextField("الشرط، مثل: شقراء تقييمها 4 فما فوق", text: $rule).fieldFace()
+                if !rule.isEmpty { Text("فهمت: " + parseQuery(rule).labels.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 Button("حفظ") { lists.append((name, rule)); persist(); name = ""; rule = "" }.disabled(name.isEmpty || parseQuery(rule).isEmpty)
             }
-            Section("قوائمي الذكية") {
+            PageSection("قوائمي الذكية") {
+                if lists.isEmpty { EmptyNote(icon: "line.3.horizontal.decrease.circle", title: "ما عندك قوائم ذكية للحين", message: "اكتب شرط فوق، والقائمة تتحدث لحالها.") }
                 ForEach(lists.indices, id: \.self) { i in
                     let q = parseQuery(lists[i].1)
                     let members = nlSort(q, model.performers.filter { nlMatch(q, $0, model.feats[$0.id] ?? [:]) })
                     NavigationLink { MemberList(title: lists[i].0, members: members) } label: {
-                        HStack { VStack(alignment: .leading) { Text(lists[i].0); Text(q.labels.joined(separator: "، ")).font(Theme.font(11)).foregroundStyle(Theme.muted) }; Spacer(); Text("\(members.count)") }
+                        HStack { VStack(alignment: .leading, spacing: 2) { Text(lists[i].0).font(Theme.font(16, .semibold)); Text(q.labels.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }; Spacer(); Text("\(members.count)") }
                     }
                 }.onDelete { lists.remove(atOffsets: $0); persist() }
             }
@@ -240,10 +247,10 @@ struct RandomPickView: View {
     var body: some View {
         VStack(spacing: 16) {
             Toggle("من المفضلات فقط", isOn: $favOnly)
-            if let g = pick { NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) }
-            Button { draw() } label: { Label("اسحب عملًا لم تشاهده", systemImage: "dice.fill") }.buttonStyle(.borderedProminent)
+            if let g = pick { NavigationLink(value: Route.work(g.key)) { FeatureWork(g: g, note: g.s) }.buttonStyle(PressScale()) }
+            Button { draw() } label: { Text("اسحب لي عمل ما شفته") }.buttonStyle(.primary)
             Spacer()
-        }.padding().navigationTitle("سحب عشوائي")
+        }.padding(Space.page).navigationTitle("سحب عشوائي")
     }
     func draw() { pick = model.works.filter { !$0.seen && !$0.isUpcoming() && !model.ignored.hides($0) && (!favOnly || $0.who.contains(where: \.fav)) }.randomElement() }
 }

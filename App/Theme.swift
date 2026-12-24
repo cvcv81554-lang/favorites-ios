@@ -89,6 +89,8 @@ enum Theme {
 /// المسافات (docs/DESIGN.md).
 enum Space {
     static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 16, xl: CGFloat = 24, xxl: CGFloat = 32
+    /// حافة الصفحة، والمسافة بين الأقسام.
+    static let page: CGFloat = 20, section: CGFloat = 34
 }
 
 /// استدارة الزوايا.
@@ -103,12 +105,13 @@ enum TextSize {
 
 /// مجموعة تحتاج خلفية تفصلها (نموذج، إعداد، تنبيه). المحتوى العادي ينحط على الصفحة مباشرة بدون بطاقة.
 struct Card<Content: View>: View {
+    @Environment(\.pageTint) private var tint
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) { content }
             .padding(Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(tint?.surface ?? Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -177,7 +180,7 @@ struct PhotoView: View {
                         }.buttonStyle(.bordered).padding(6)
                     }
                 } else {
-                    ZStack { placeholder; if !failed && (ref.hasPrefix("https://") || ref.hasPrefix("file:")) { ProgressView() } }
+                    if !failed && (ref.hasPrefix("https://") || ref.hasPrefix("file:")) { Theme.surface } else { placeholder }
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -239,13 +242,19 @@ struct PhotoView: View {
             ZStack {
                 if showWhole || lowRes {
                     // صورة صغيرة: لا تُكبَّر حتى تتشوش — تُعرض كاملة فوق خلفية ممّوهة منها
-                    filled(image, size, .center).blur(radius: 24).opacity(0.7)
-                    Image(uiImage: image).resizable().scaledToFit().frame(width: size.width, height: size.height)
+                    filled(image, size, .center).blur(radius: 24, opaque: true).opacity(lowRes ? 1 : 0.7)
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .mask { if lowRes { Self.softEdges } else { Rectangle() } }   // الصورة الكبيرة تذوب في خلفيتها بدل حد قاطع
+                        .frame(width: size.width, height: size.height)
                 } else {
                     filled(image, size, focus ?? FaceFocus.defaultFocus(image, size))
                 }
             }
         }
+    }
+
+    private static var softEdges: some View {
+        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.22), .init(color: .black, location: 0.78), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
     }
 
     /// تعبئة الإطار مع إبقاء نقطة [f] (الوجه) في الوسط قدر الإمكان، بلا تشويه.
@@ -263,7 +272,7 @@ struct PhotoView: View {
     }
 
     private var placeholder: some View {
-        ZStack { Theme.surface; Image(systemName: "person.crop.rectangle").font(.system(size: 26)).foregroundStyle(Theme.muted) }
+        ZStack { Theme.surface; Image(systemName: "person.crop.rectangle").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.muted.opacity(0.45)) }
     }
 }
 

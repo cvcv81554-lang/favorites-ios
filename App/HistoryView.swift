@@ -59,9 +59,9 @@ struct HistoryView: View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             VStack(alignment: .leading, spacing: 3) {
                 if workKey == nil, !(performerId != nil && e.work.isEmpty) { Text(e.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(1) }
-                Text(History.label(e)).font(Theme.font(TextSize.note, .medium)).foregroundStyle(Theme.gold)
+                Text(History.label(e)).font(Theme.font(TextSize.note, .medium)).foregroundStyle(Theme.muted)
                 Text(detail(e)).font(Theme.font(TextSize.note)).lineLimit(3)
-                Text("\(e.source.label) · \(Date(timeIntervalSince1970: Double(e.at) / 1000).formatted(date: .omitted, time: .shortened))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                Text("\(e.source.label)، \(Date(timeIntervalSince1970: Double(e.at) / 1000).formatted(date: .omitted, time: .shortened))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
             }
             Spacer(minLength: 0)
             if canUndo(e) { Button("تراجع") { undo(e) }.buttonStyle(.borderless).font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44) }

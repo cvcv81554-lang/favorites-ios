@@ -23,7 +23,7 @@ struct SimilarView: View {
             if let cf = candFeats[c.id] { cands.append((c, cf)) }
         }
         return mostSimilar(to: f, among: cands, limit: 40).map { x in
-            SimItem(id: x.0.id, name: x.0.name, image: x.0.image, sub: [x.0.age.map { "\($0) سنة" } ?? "", x.0.country].filter { !$0.isEmpty }.joined(separator: " · "), s: x.1, route: .candidate(x.0))
+            SimItem(id: x.0.id, name: x.0.name, image: x.0.image, sub: [x.0.age.map { "\($0) سنة" } ?? "", x.0.country].facts(), s: x.1, route: .candidate(x.0))
         }
     }
     nonisolated static func mineItems(_ id: String, _ f: Features, lib: [Performer], feats: [String: Features]) -> [SimItem] {
@@ -46,18 +46,18 @@ struct SimilarView: View {
     func list(_ p: Performer, _ f: Features, _ newOnes: [SimItem], _ mine: [SimItem]) -> some View {
             ThemedList {
                 Section {
-                    HStack { Avatar(p: p, size: 54); VStack(alignment: .leading) { Text("يشبهن \(p.name)").font(Theme.font(17, .bold)); Text("من خصائصها الموثّقة (الشعر، العرق، العيون، الطول، العمر، القوام…) — تطابق 70٪ فأكثر").font(Theme.font(11.5)).foregroundStyle(Theme.muted) } }
-                    if f.isEmpty { Text("لا بيانات وصفية لها بعد — افتح ملفها ← ⋯ ← «تحديث من المصدرين».").foregroundStyle(Theme.gold) }
+                    HStack { Avatar(p: p, size: 54); VStack(alignment: .leading) { Text("يشبهن \(p.name)").font(Theme.display(17)); Text("من خصائصها الموثّقة (الشعر، العرق، العيون، الطول، العمر، القوام…) — تطابق 70٪ فأكثر").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+                    if f.isEmpty { Text("لا بيانات وصفية لها بعد — افتح ملفها ← ⋯ ← «تحديث من المصدرين».").foregroundStyle(Theme.muted) }
                     if !p.stashIds.isEmpty {
                         Button { Task { await search(p) } } label: { loading ? AnyView(HStack { ProgressView(); Text(msg) }) : AnyView(Label("ابحث عن المزيد انطلاقًا منها", systemImage: "sparkle.magnifyingglass")) }.disabled(loading || f.isEmpty)
-                        if !loading && !msg.isEmpty { Text(msg).font(Theme.font(12)).foregroundStyle(Theme.rose) }
+                        if !loading && !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose) }
                     }
                 }
-                Section("جديدات يشبهنها (\(newOnes.count))") {
+                PageSection("جديدات يشبهنها (\(newOnes.count))") {
                     ForEach(newOnes) { x in NavigationLink(value: x.route) { simRow(image: x.image, name: x.name, sub: x.sub, s: x.s) } }
                     if newOnes.isEmpty && !f.isEmpty { Text("لا أحد بعد — اضغط «ابحث عن المزيد».").foregroundStyle(Theme.muted) }
                 }
-                Section("في مكتبتك (\(mine.count))") {
+                PageSection("في مكتبتك (\(mine.count))") {
                     ForEach(mine) { x in NavigationLink(value: x.route) { simRow(image: x.image, name: x.name, sub: x.sub, s: x.s) } }
                 }
             }
@@ -65,11 +65,11 @@ struct SimilarView: View {
 
     func simRow(image: String, name: String, sub: String, s: PairSimilarity) -> some View {
         HStack(spacing: 12) {
-            Group { if image.isEmpty { Theme.surface } else { PhotoView(ref: image) } }.frame(width: 54, height: 70).clipShape(RoundedRectangle(cornerRadius: 10))
+            Group { if image.isEmpty { Theme.surface } else { PhotoView(ref: image) } }.frame(width: 60, height: 80).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(name).font(Theme.font(15, .semibold))
-                if !sub.isEmpty { Text(sub).font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-                Text(s.same.prefix(3).joined(separator: " · ")).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(2)
+                Text(name).font(Theme.font(TextSize.body, .semibold))
+                if !sub.isEmpty { Text(sub).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                Text(s.same.prefix(3).joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2)
             }
             Spacer()
             Text("\(Int((s.match * 100).rounded()))٪").font(Theme.font(16, .bold)).foregroundStyle(Theme.ok)
@@ -107,13 +107,13 @@ struct TopListView: View {
         let before = (model.store.kv("my_rank_snap")?["ids"]?.array ?? []).compactMap { $0.string }
         let moves = rankMovement(current: ids, before: before)
         ThemedList {
-            Section { Text("اسحب لإعادة الترتيب. يُحفظ تلقائيًا، وتظهر حركة كل واحدة منذ بداية الشهر.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section { Text("اسحب لإعادة الترتيب. يُحفظ تلقائيًا، وتظهر حركة كل واحدة منذ بداية الشهر.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(Array(ids.enumerated()), id: \.element) { e in
                 if let p = model.performer(e.element) {
                     HStack(spacing: 12) {
-                        Text("\(e.offset + 1)").font(Theme.font(e.offset < 3 ? 22 : 16, .heavy)).foregroundStyle(e.offset < 3 ? Theme.gold : Theme.muted).frame(width: 34)
-                        PhotoView(ref: p.cover).frame(width: 48, height: 62).clipShape(RoundedRectangle(cornerRadius: 8))
-                        VStack(alignment: .leading) { Text(p.name).font(Theme.font(15, .semibold)); if p.rating > 0 { Stars(value: p.rating, size: 9) } }
+                        Text("\(e.offset + 1)").font(Theme.display(24)).monospacedDigit().foregroundStyle(e.offset == 0 ? Theme.gold : Theme.muted.opacity(0.7)).frame(minWidth: 34, alignment: .leading)
+                        PhotoView(ref: p.cover).frame(width: 60, height: 76).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                        VStack(alignment: .leading) { Text(p.name).font(Theme.font(TextSize.body, .semibold)); if p.rating > 0 { Stars(value: p.rating, size: 9) } }
                         Spacer()
                         movement(moves[p.id], isNew: !before.isEmpty && moves[p.id] == nil)
                     }
@@ -129,14 +129,16 @@ struct TopListView: View {
         .onAppear { load() }
     }
     @ViewBuilder func movement(_ m: Int?, isNew: Bool) -> some View {
-        if isNew { Text("جديدة").font(Theme.font(11, .bold)).foregroundStyle(Theme.gold) }
+        if isNew { Text("جديدة").font(Theme.font(11, .bold)).foregroundStyle(Theme.muted) }
         else if let m, m != 0 { Label("\(abs(m))", systemImage: m > 0 ? "arrow.up" : "arrow.down").font(Theme.font(12, .bold)).foregroundStyle(m > 0 ? Theme.ok : Theme.rose) }
         else { Text("—").foregroundStyle(Theme.muted) }
     }
     var pickList: some View {
-        List(model.performers.filter { !ids.contains($0.id) && ($0.fav || $0.rating >= 3.5) }.sorted { $0.rating > $1.rating }) { p in
-            Button { ids.append(p.id); save() } label: { PerformerRow(p: p) }.buttonStyle(.plain)
-        }.navigationTitle("أضف لترتيبك").toolbar { Button("تم") { adding = false } }
+        ThemedList {
+            ForEach(model.performers.filter { !ids.contains($0.id) && ($0.fav || $0.rating >= 3.5) }.sorted { $0.rating > $1.rating }) { p in
+                Button { ids.append(p.id); save() } label: { PerformerRow(p: p) }.buttonStyle(.plain)
+            }
+        }.themedScreen().navigationTitle("أضف لترتيبك").toolbar { Button("تم") { adding = false } }
     }
     func load() {
         ids = (model.store.kv("my_rank")?.array ?? []).compactMap { $0.string }.filter { model.performer($0) != nil }
@@ -165,7 +167,8 @@ struct CompareView: View {
     var body: some View {
         let ps = ids.compactMap { model.performer($0) }
         ScrollView {
-            VStack(spacing: 14) {
+            VStack(spacing: Space.xl) {
+                if ps.isEmpty { EmptyStateView(icon: "rectangle.split.3x1", title: "قارن بين ممثلاتك", message: "اختر ثنتين أو ثلاث، وشف الفروق جنب بعض.", actionTitle: "اختر ممثلة") { picking = true }.padding(.top, 60) }
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(ps) { p in
                         VStack(spacing: 6) {
@@ -173,42 +176,41 @@ struct CompareView: View {
                             Button { ids.removeAll { $0 == p.id } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
                         }
                     }
-                    if ps.count < 3 {
-                        Button { picking = true } label: { VStack { Image(systemName: "plus").font(.system(size: 26)); Text("أضف").font(Theme.font(12)) }.frame(maxWidth: .infinity).frame(height: 180).background(Theme.surface, in: RoundedRectangle(cornerRadius: 16)) }.buttonStyle(.plain)
+                    if !ps.isEmpty && ps.count < 3 {
+                        Button { picking = true } label: { Color.clear.aspectRatio(2 / 3, contentMode: .fit).frame(maxWidth: .infinity).overlay { VStack { Image(systemName: "plus").font(.system(size: 26)); Text("أضف").font(Theme.font(TextSize.note)) } }.background(Theme.glass, in: RoundedRectangle(cornerRadius: Radius.m)) }.buttonStyle(.plain)
                     }
                 }
                 if ps.count >= 2 {
-                    Card {
-                        Text("التشابه").font(Theme.font(15, .bold))
+                    Block("التشابه") {
                         ForEach(0..<ps.count, id: \.self) { i in
                             ForEach((i + 1)..<ps.count, id: \.self) { j in
                                 let s = pairSimilarity(model.feats[ps[i].id] ?? [:], model.feats[ps[j].id] ?? [:])
-                                HStack { Text("\(ps[i].name) ↔ \(ps[j].name)").font(Theme.font(13)); Spacer(); Text(s.evidence == 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(14, .bold)).foregroundStyle(Theme.ok) }
+                                HStack { Text("\(ps[i].name) و\(ps[j].name)").font(Theme.font(TextSize.body)); Spacer(); Text(s.evidence == 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.ok) }
                             }
                         }
                     }
                 }
-                ForEach(rows(ps)) { r in
+                ForEach(ps.isEmpty ? [] : rows(ps)) { r in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(r.title).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        Text(r.title).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         HStack(alignment: .top, spacing: 10) {
                             ForEach(Array(r.values.enumerated()), id: \.offset) { v in
-                                Text(v.element.isEmpty ? "—" : v.element).font(Theme.font(14, .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(v.element.isEmpty ? "—" : v.element).font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity, alignment: .leading)
                                     .foregroundStyle(best(r, v.offset) ? Theme.gold : .primary)
                             }
                             if ps.count < 3 { Spacer().frame(maxWidth: .infinity) }
                         }
                     }
                     .padding(.vertical, 6)
-                    Divider().opacity(0.3)
+                    Color.clear.frame(height: 0)
                 }
-            }.padding(16)
+            }.padding(Space.page)
         }
         .background(Theme.bg).navigationTitle("مقارنة")
         .sheet(isPresented: $picking) {
             NavigationStack {
-                List(model.performers.filter { !ids.contains($0.id) }.sorted { $0.name < $1.name }) { p in Button { ids.append(p.id); picking = false } label: { PerformerRow(p: p) }.buttonStyle(.plain) }
-                    .navigationTitle("اختر ممثلة")
+                ThemedList { ForEach(model.performers.filter { !ids.contains($0.id) }.sorted { $0.name < $1.name }) { p in Button { ids.append(p.id); picking = false } label: { PerformerRow(p: p) }.buttonStyle(.plain) } }
+                    .themedScreen().navigationTitle("اختر ممثلة")
             }
         }
     }

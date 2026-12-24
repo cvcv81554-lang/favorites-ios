@@ -73,7 +73,7 @@ struct ChangeWatchView: View {
                     EmptyStateView(icon: "checkmark.circle", title: "بياناتك مثل المصادر", message: "كل ما حدّثنا أعمالك وبياناتها نقارن، واللي يختلف يطلع هنا.").listRowBackground(Color.clear)
                 } else {
                     Section {
-                        Text("\(diffs.count) فرق").font(Theme.font(TextSize.title, .bold))
+                        Text("\(diffs.count) فرق").font(Theme.display(TextSize.title))
                         if diffs.count > 1 { Button("تجاهلها كلها") { model.ignoreDiffs(diffs.map(\.id)); Haptic.tap() }.font(Theme.font(TextSize.note, .semibold)) }
                     } footer: { Text("اللي تتجاهله ما يرجع إلا إذا المصدر غيّر رأيه.").font(Theme.font(TextSize.small)) }
                 }
@@ -82,7 +82,7 @@ struct ChangeWatchView: View {
                     Section {
                         ForEach(g.items) { row($0) }
                     } header: {
-                        if let r = g.route { NavigationLink(value: r) { HStack { Text(g.title).lineLimit(1); Image(systemName: "chevron.forward").font(.system(size: 10)) } }.buttonStyle(.plain).foregroundStyle(Theme.gold) } else { Text(g.title) }
+                        if let r = g.route { NavigationLink(value: r) { HStack { Text(g.title).lineLimit(1); Image(systemName: "chevron.forward").font(.system(size: 10)) } }.buttonStyle(.plain).foregroundStyle(Theme.muted) } else { Text(g.title) }
                     }
                 }
                 if groups.count > limit { Button("اعرض أكثر (\(groups.count - limit))") { limit += 40 }.listRowBackground(Color.clear) }

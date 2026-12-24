@@ -150,14 +150,14 @@ struct AutoBackupView: View {
     @State private var restore: URL?
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section {
                 Toggle("نسخ احتياطي تلقائي", isOn: $cfg.on)
                 Picker("كل", selection: $cfg.days) { Text("يوم").tag(1); Text("3 أيام").tag(3); Text("أسبوع").tag(7); Text("أسبوعين").tag(14) }
                 Stepper("احتفظ بآخر \(cfg.keep) نسخ", value: $cfg.keep, in: 2...10)
                 Toggle("مع الصور (نسخة كاملة، حجم أكبر)", isOn: $cfg.photos)
             } footer: {
-                Text("تُكتب النسخة بنفس صيغة «التصدير» ويُتحقق منها بقراءتها من جديد. تعمل عند فتح التطبيق أو في الخلفية حين يسمح iOS.").font(Theme.font(11.5))
+                Text("تُكتب النسخة بنفس صيغة «التصدير» ويُتحقق منها بقراءتها من جديد. تعمل عند فتح التطبيق أو في الخلفية حين يسمح iOS.").font(Theme.font(TextSize.note))
             }
             Section {
                 if let folder {
@@ -168,21 +168,21 @@ struct AutoBackupView: View {
                     Button { picking = true } label: { Label("اختر مجلدًا (الملفات / iCloud Drive)", systemImage: "folder.badge.plus") }
                 }
             } header: { Text("نسخة خارج التطبيق") } footer: {
-                Text("النسخ داخل التطبيق تضيع لو حذفته. اختر مجلدًا في iCloud Drive أو «على الـ iPhone» لتبقى نسخة آمنة.").font(Theme.font(11.5))
+                Text("النسخ داخل التطبيق تضيع لو حذفته. اختر مجلدًا في iCloud Drive أو «على الـ iPhone» لتبقى نسخة آمنة.").font(Theme.font(TextSize.note))
             }
             Section("التشفير") {
                 Toggle("تشفير النسخ التلقائية", isOn: $cfg.encrypt)
                 if cfg.encrypt {
                     SecureField("كلمة مرور (8 أحرف على الأقل)", text: $pw).textContentType(.newPassword)
                     Text(pw.count >= 8 ? "تُحفظ في سلسلة المفاتيح على جهازك. بدونها لا تُفتح النسخة — احفظها في مكان آمن." : "بدون كلمة مرور صالحة تُكتب النسخة بلا تشفير.")
-                        .font(Theme.font(11.5)).foregroundStyle(pw.count >= 8 ? Theme.muted : Theme.gold)
+                        .font(Theme.font(TextSize.note)).foregroundStyle(pw.count >= 8 ? Theme.muted : Theme.gold)
                 }
             }
             Section {
                 Button { Task { busy = true; save(); msg = await AutoBackup.run(model); busy = false; reload() } } label: {
                     HStack { Label("انسخ الآن", systemImage: "arrow.clockwise.icloud"); if busy { Spacer(); ProgressView() } }
                 }.disabled(busy)
-                if let msg { Text(msg).font(Theme.font(12.5)).foregroundStyle(msg.hasPrefix("✓") ? Theme.ok : Theme.rose) }
+                if let msg { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(msg.hasPrefix("✓") ? Theme.ok : Theme.rose) }
                 lastLine
             }
             Section("النسخ على جهازك (\(files.count))") {
@@ -190,8 +190,8 @@ struct AutoBackupView: View {
                 ForEach(files) { f in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(f.date.formatted(date: .abbreviated, time: .shortened)).font(Theme.font(14, .semibold))
-                            Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file) + (f.url.pathExtension == "vkte" ? " · مشفّرة" : "")).font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                            Text(f.date.formatted(date: .abbreviated, time: .shortened)).font(Theme.font(TextSize.body, .semibold))
+                            Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file) + (f.url.pathExtension == "vkte" ? "، مشفّرة" : "")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         }
                         Spacer()
                         ShareLink(item: f.url) { Image(systemName: "square.and.arrow.up") }.buttonStyle(.borderless)
@@ -214,8 +214,8 @@ struct AutoBackupView: View {
     @ViewBuilder var lastLine: some View {
         if let l = model.store.kv("autobk_last")?.object {
             let t = l["t"]?.number ?? 0
-            if t > 0 { Text("آخر نسخة ناجحة: \(Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened))\(l["cp"]?.bool == true ? " · في مجلدك أيضًا" : "")").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-            if let f = l["fail"]?.number, f > t { Text("آخر محاولة فشلت: \(l["m"]?.string ?? "")").font(Theme.font(11.5)).foregroundStyle(Theme.rose) }
+            if t > 0 { Text("آخر نسخة ناجحة: \(Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened))\(l["cp"]?.bool == true ? "، في مجلدك أيضًا" : "")").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            if let f = l["fail"]?.number, f > t { Text("آخر محاولة فشلت: \(l["m"]?.string ?? "")").font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose) }
         }
     }
     func save() {

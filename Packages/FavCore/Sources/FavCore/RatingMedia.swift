@@ -417,7 +417,7 @@ public func galleryNote(_ g: Gallery, settings: RatingSettings) -> String {
     if let n = g.rejected[.setting], n > 0, !settings.workMedia { parts.append("صور ومعاينات الأعمال مطفية من الإعدادات") }
     if let n = g.rejected[.flagged], n > 0 { parts.append("\(n) مستبعدة لأن «مراجعة البيانات» تقول مو لها أو عند ممثلة ثانية") }
     if !g.review.isEmpty { parts.append("\(g.review.count) تحتاج مراجعة") }
-    return parts.joined(separator: " · ")
+    return parts.joined(separator: "، ")
 }
 
 // MARK: يوتيوب (مصدر إضافي — ما نعتمد عليه)
@@ -487,7 +487,7 @@ public func youtubeItems(_ hits: [YouTubeHit], names: [String]) -> [MediaItem] {
     hits.filter { youtubeAccept($0, names: names) }.prefix(8).map { h in
         var m = MediaItem(id: "yt:" + h.id, url: "https://www.youtube.com/watch?v=" + h.id, source: "youtube")
         m.kind = .youtube; m.thumb = "https://i.ytimg.com/vi/\(h.id)/hqdefault.jpg"; m.title = h.title; m.date = h.published; m.releaseDate = true
-        m.duration = h.seconds; m.origin = h.channel.isEmpty ? "يوتيوب" : "يوتيوب · \(h.channel)"
+        m.duration = h.seconds; m.origin = h.channel.isEmpty ? "يوتيوب" : "يوتيوب، \(h.channel)"
         return m
     }
 }
@@ -526,7 +526,7 @@ public enum RatingMediaCollector {
                 m.width = o["width"]?.int ?? 0; m.height = o["height"]?.int ?? 0
                 m.types = (o["types"]?.array ?? []).compactMap { $0.string?.lowercased() }
                 m.date = o["date"]?.text ?? ""
-                m.rec = id; m.origin = "StashDB · سجلها"
+                m.rec = id; m.origin = "StashDB، سجلها"
                 out.items.append(m)
             }
         }
@@ -544,7 +544,7 @@ public enum RatingMediaCollector {
             out.done.insert(id)
             for u in TPDB.images(d) {
                 var m = MediaItem(id: "t:" + stableKey(u), url: u, source: "tpdb")
-                m.rec = id; m.origin = "ThePornDB · سجلها"
+                m.rec = id; m.origin = "ThePornDB، سجلها"
                 out.items.append(m)
             }
         }

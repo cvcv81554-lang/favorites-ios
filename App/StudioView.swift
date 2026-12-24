@@ -126,19 +126,18 @@ struct StudioView: View {
         var rng = SeededRandom(seed: UInt64(shuffleSeed))
         let shown = shuffleSeed == 0 ? base : base.shuffled(using: &rng)
         VStack(spacing: 0) {
+            WordTabs(selection: $tab, items: [(0, "جديد (\(all.filter { !$0.seen }.count))"), (1, "الكل"), (2, "المفضلة"), (3, "الألبومات")]).padding(.horizontal, Space.page)
             ChipRow {
                 Menu {
                     Button("كل الممثلات") { onlyP = nil }
                     let pl = performersWithPhotos
                     ForEach(pl.indices, id: \.self) { i in Button("\(pl[i].0.name) (\(pl[i].1))") { onlyP = pl[i].0.id } }
                 } label: {
-                    Label(onlyP.flatMap { model.performer($0)?.name } ?? "كل الممثلات", systemImage: "person.crop.circle").font(Theme.font(13))
-                        .padding(.horizontal, 12).padding(.vertical, 6).background(onlyP == nil ? Theme.surface : Theme.gold.opacity(0.22), in: Capsule())
+                    MenuChip(text: onlyP.flatMap { model.performer($0)?.name } ?? "كل الممثلات", on: onlyP != nil)
                 }
-                Chip(text: shuffleSeed == 0 ? "ترتيب: الأحدث" : "ترتيب: عشوائي", on: shuffleSeed != 0) { shuffleSeed = shuffleSeed == 0 ? Int.random(in: 1...999_999) : 0 }
-                Text("\(shown.count) صورة").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Button { Haptic.select(); shuffleSeed = shuffleSeed == 0 ? Int.random(in: 1...999_999) : 0 } label: { MenuChip(text: shuffleSeed == 0 ? "الأحدث" : "عشوائي", icon: "shuffle", on: shuffleSeed != 0, chevron: false) }.buttonStyle(PressScale()).accessibilityLabel(shuffleSeed == 0 ? "الترتيب: الأحدث" : "الترتيب: عشوائي")
+                Text("\(shown.count) صورة").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
-            Picker("", selection: $tab) { Text("جديد (\(all.filter { !$0.seen }.count))").tag(0); Text("الكل").tag(1); Text("المفضلة").tag(2); Text("الألبومات").tag(3) }.pickerStyle(.segmented).padding(16)
             if tab == 3 { albums(all) } else { grid(shown) }
         }
         .background(Theme.bg)
@@ -150,7 +149,7 @@ struct StudioView: View {
             } label: { st.running ? AnyView(ProgressView()) : AnyView(Image(systemName: "ellipsis.circle")) }
             if !all.filter({ !$0.seen }).isEmpty { Button("فرز") { sorting = true } }
         }
-        .safeAreaInset(edge: .bottom) { if !st.msg.isEmpty { Text(st.msg).font(Theme.font(12.5)).padding(10).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 6) } }
+        .safeAreaInset(edge: .bottom) { if !st.msg.isEmpty { Text(st.msg).font(Theme.font(TextSize.note)).padding(10).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 6) } }
         .fullScreenCover(item: $viewing) { v in StudioViewer(st: st, items: v.items, start: v.start) { x in addToPerformer(x) } }
         .fullScreenCover(isPresented: $sorting) { SwipeSorter(st: st, items: all.filter { !$0.seen }) }
         .onAppear { if st.imgs.isEmpty { st.load(model.store) } }
@@ -160,7 +159,7 @@ struct StudioView: View {
     }
 
     @ViewBuilder func cell(_ x: StudioImg, in l: [StudioImg]) -> some View {
-        let photo = PhotoView(ref: x.url).frame(height: 160).frame(maxWidth: .infinity).clipped()
+        let photo = Color.clear.aspectRatio(3 / 4, contentMode: .fit).overlay { PhotoView(ref: x.url) }.clipped()
         photo
             .contentShape(Rectangle())
             .onTapGesture { open(x, in: l) }
@@ -189,11 +188,11 @@ struct StudioView: View {
 
     func grid(_ l: [StudioImg]) -> some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 3), GridItem(.flexible(), spacing: 3), GridItem(.flexible(), spacing: 3)], spacing: 3) {
                 ForEach(l.prefix(600)) { x in
                     cell(x, in: l)
                 }
-            }.padding(.horizontal, 4)
+            }
         }
     }
 
@@ -214,10 +213,10 @@ struct StudioView: View {
     func albums(_ all: [StudioImg]) -> some View {
         let groups = albumGroups(all)
         return ThemedList {
-            Section("ألبومات ذكية وحقب") {
+            PageSection("ألبومات ذكية وحقب") {
                 ForEach(groups.filter { !$0.1.isEmpty }, id: \.0) { g in NavigationLink { grid(g.1).navigationTitle(g.0) } label: { HStack { Text(g.0); Spacer(); Text("\(g.1.count)").foregroundStyle(Theme.muted) } } }
             }
-            Section("حسب الممثلة") {
+            PageSection("حسب الممثلة") {
                 ForEach(Dictionary(grouping: all, by: \.pid).sorted { $0.value.count > $1.value.count }, id: \.key) { e in
                     NavigationLink { grid(e.value).navigationTitle(model.performer(e.key)?.name ?? "") } label: { HStack { Text(model.performer(e.key)?.name ?? e.key); Spacer(); Text("\(e.value.count)").foregroundStyle(Theme.muted) } }
                 }
@@ -245,7 +244,7 @@ struct SwipeSorter: View {
             if i < items.count {
                 let x = items[i]
                 VStack(spacing: 10) {
-                    Text(model.performer(x.pid)?.name ?? "").font(Theme.font(17, .bold))
+                    Text(model.performer(x.pid)?.name ?? "").font(Theme.display(17))
                     PhotoView(ref: x.url).scaledToFit().frame(maxHeight: 560).clipShape(RoundedRectangle(cornerRadius: 18))
                         .offset(offset).rotationEffect(.degrees(Double(offset.width / 20)))
                         .gesture(DragGesture().onChanged { offset = $0.translation }.onEnded { v in
@@ -257,7 +256,7 @@ struct SwipeSorter: View {
                         Button { act(x, "hide") } label: { Image(systemName: "eye.slash.circle.fill").font(.system(size: 40)) }.tint(.gray)
                         Button { act(x, "like") } label: { Image(systemName: "heart.circle.fill").font(.system(size: 46)) }.tint(Theme.rose)
                     }
-                    Text("\(i + 1) / \(items.count)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text("\(i + 1) / \(items.count)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }.padding()
             } else { EmptyStateView(icon: "checkmark.circle", title: "انتهى الفرز", message: "") }
             VStack { HStack { Button("تم") { st.save(model.store); dismiss() }; Spacer(); Button("تراجع") { undo() }.disabled(history.isEmpty) }.padding(); Spacer() }
@@ -322,11 +321,11 @@ struct StudioViewer: View {
             Spacer()
             HStack(spacing: 28) {
                 Button { st.imgs[x.id]?.like.toggle(); st.save(model.store); UIImpactFeedbackGenerator(style: .light).impactOccurred() } label: {
-                    VStack { Image(systemName: liked ? "heart.fill" : "heart").font(.system(size: 24)).foregroundStyle(liked ? Theme.rose : .white); Text("إعجاب").font(Theme.font(11)) }
+                    VStack { Image(systemName: liked ? "heart.fill" : "heart").font(.system(size: 24)).foregroundStyle(liked ? Theme.rose : .white); Text("إعجاب").font(Theme.font(TextSize.note)) }
                 }
-                Button { onAdd(x) } label: { VStack { Image(systemName: "person.crop.square.badge.plus").font(.system(size: 24)); Text("لصورها").font(Theme.font(11)) } }
+                Button { onAdd(x) } label: { VStack { Image(systemName: "person.crop.square.badge.plus").font(.system(size: 24)); Text("لصورها").font(Theme.font(TextSize.note)) } }
                 Button { st.imgs[x.id]?.hide = true; st.save(model.store); if i + 1 < items.count { i += 1 } else { dismiss() } } label: {
-                    VStack { Image(systemName: "eye.slash").font(.system(size: 24)); Text("إخفاء").font(Theme.font(11)) }
+                    VStack { Image(systemName: "eye.slash").font(.system(size: 24)); Text("إخفاء").font(Theme.font(TextSize.note)) }
                 }
             }
             .foregroundStyle(.white).padding(.horizontal, 26).padding(.vertical, 12).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 30)

@@ -15,8 +15,8 @@ struct JournalView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $tab) { Text("ملخص الشهر").tag(0); Text("الأهداف").tag(1); Text("التقويم").tag(2) }.pickerStyle(.segmented).padding()
-            ScrollView { VStack(alignment: .leading, spacing: 14) { if tab == 0 { monthTab } else if tab == 1 { goalsTab } else { calendarTab } }.padding(16) }
+            WordTabs(selection: $tab, items: [(0, "ملخص الشهر"), (1, "الأهداف"), (2, "التقويم")]).padding(.horizontal, Space.page)
+            ScrollView { VStack(alignment: .leading, spacing: Space.xl) { if tab == 0 { monthTab } else if tab == 1 { goalsTab } else { calendarTab } }.padding(Space.page) }
         }
         .background(Theme.bg).navigationTitle("يومياتي")
         .onAppear { goal = model.store.kv("watch_goal")?.int ?? 0 }
@@ -33,33 +33,34 @@ struct JournalView: View {
     }
     func monthBody(_ r: MonthReview, _ y: Int, _ m: Int) -> some View {
         let now = Calendar.current.dateComponents([.year, .month], from: Date())
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: Space.xl) {
             HStack {
-                Button { shift(-1) } label: { Image(systemName: "chevron.right") }
-                Spacer(); Text("\(arMonths[m - 1]) \(y)").font(Theme.font(20, .bold)); Spacer()
-                Button { shift(1) } label: { Image(systemName: "chevron.left") }.disabled(y == now.year && m == now.month)
+                Button { shift(-1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("الشهر اللي قبل")
+                Spacer(); Text("\(arMonths[m - 1]) \(String(y))").font(Theme.display(TextSize.title)); Spacer()
+                Button { shift(1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.disabled(y == now.year && m == now.month).accessibilityLabel("الشهر اللي بعد")
             }
-            HStack(spacing: 8) {
-                StatTile(value: "\(r.watched)", label: "شاهدت", sub: r.prevWatched == 0 && r.watched == 0 ? nil : r.delta == 0 ? "مثل السابق" : r.delta > 0 ? "▲ \(r.delta)" : "▼ \(-r.delta)", subColor: r.delta >= 0 ? Theme.ok : Theme.rose)
-                StatTile(value: "\(r.activeDays)", label: "يوم مشاهدة")
-                StatTile(value: "\(r.added)", label: "أضفت")
-                StatTile(value: r.rated == 0 ? "—" : String(format: "%.1f", r.avgRating), label: "متوسطك")
-            }
+            BigNumber(value: "\(r.watched)", text: Self.monthLine(r))
+            StatStrip([("\(r.activeDays)", "يوم مشاهدة"), ("\(r.added)", "أضفت"), (r.rated == 0 ? "—" : String(format: "%.1f", r.avgRating), "متوسطك")])
             if goal > 0 && y == now.year && m == now.month { goalBar(r.watched) }
             if !r.topPerformers.isEmpty {
-                SectionHeader(title: "الأكثر مشاهدة")
-                ForEach(r.topPerformers, id: \.0.id) { x in NavigationLink(value: Route.performer(x.0.id)) { HStack { Avatar(p: x.0, size: 36); Text(x.0.name); Spacer(); Text("\(x.1)").foregroundStyle(Theme.gold) } }.buttonStyle(.plain) }
+                Block("أكثر من شفت") {
+                    ForEach(Array(r.topPerformers.enumerated()), id: \.element.0.id) { i, x in NavigationLink(value: Route.performer(x.0.id)) { RankRow(rank: i + 1, p: x.0, value: "\(x.1) عمل") }.buttonStyle(PressScale()) }
+                }
             }
-            if !r.firstTime.isEmpty { SectionHeader(title: "اكتشافات الشهر (أول مرة)"); FlowLayout { ForEach(r.firstTime) { p in NavigationLink(value: Route.performer(p.id)) { Text(p.name).font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) }.buttonStyle(.plain) } } }
+            if !r.firstTime.isEmpty { SectionHeader(title: "أول مرة تشوفهن"); FlowLayout { ForEach(r.firstTime) { p in NavigationLink(value: Route.performer(p.id)) { Text(p.name).font(Theme.font(13)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } } }
             if !r.topStudios.isEmpty { SectionHeader(title: "الاستوديوهات"); ForEach(r.topStudios, id: \.0) { s in BarRow(label: s.0, value: Double(s.1), max: Double(r.topStudios[0].1), text: "\(s.1)") } }
-            if !r.topTags.isEmpty { SectionHeader(title: "الطابع الغالب"); FlowLayout { ForEach(r.topTags, id: \.0) { t in Text("\(t.0) · \(t.1)").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()) } } }
-            if r.bestDayCount > 1 { Text("أنشط يوم: \(r.bestDay) — \(r.bestDayCount) أعمال").font(Theme.font(13)).foregroundStyle(Theme.muted) }
-            if r.watched == 0 { Text("لا مشاهدات مسجلة في هذا الشهر").foregroundStyle(Theme.muted) }
+            if !r.topTags.isEmpty { SectionHeader(title: "الطابع الغالب"); FlowLayout { ForEach(r.topTags, id: \.0) { t in Text("#\(t.0)  \(t.1)").font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) } } }
+            if r.bestDayCount > 1 { Text("أنشط يوم \(workDateLabel(r.bestDay))، \(r.bestDayCount) أعمال").font(Theme.font(13)).foregroundStyle(Theme.muted) }
         }
+    }
+    static func monthLine(_ r: MonthReview) -> String {
+        if r.watched == 0 { return "ما سجّلت مشاهدة هالشهر" }
+        if r.delta == 0 { return "عمل شفته، مثل الشهر اللي قبله" }
+        return "عمل شفته، " + (r.delta > 0 ? "أكثر" : "أقل") + " من الشهر اللي قبله بـ\(abs(r.delta))"
     }
     func shift(_ d: Int) { var m = month.month! + d, y = month.year!; if m < 1 { m = 12; y -= 1 }; if m > 12 { m = 1; y += 1 }; month = DateComponents(year: y, month: m) }
     func goalBar(_ cur: Int) -> some View {
-        VStack(alignment: .leading) { Text(cur >= goal ? "حققت هدف الشهر (\(cur)/\(goal))" : "هدف الشهر: \(cur) من \(goal)").font(Theme.font(14, .semibold)); ProgressView(value: min(1, Double(cur) / Double(goal))).tint(Theme.gold) }
+        VStack(alignment: .leading) { Text(cur >= goal ? "حققت هدف الشهر (\(cur)/\(goal))" : "هدف الشهر: \(cur) من \(goal)").font(Theme.font(TextSize.body, .semibold)); ProgressView(value: min(1, Double(cur) / Double(goal))).tint(Theme.gold) }
     }
 
     struct Goals { let total, cur: Int; let streak: (best: Int, current: Int); let rows: [(p: Performer, seen: Int, total: Int)] }
@@ -74,21 +75,20 @@ struct JournalView: View {
     func goalsBody(_ g: Goals) -> some View {
         let total = g.total, cur = g.cur, st = g.streak
         let ms = nextMilestone(total)
-        return VStack(alignment: .leading, spacing: 14) {
-            Card {
-                HStack { Text("هدف الشهر").font(Theme.font(16, .bold)); Spacer(); Button(goal > 0 ? "تغيير" : "حدّد هدفًا") { goalText = goal > 0 ? "\(goal)" : ""; editGoal = true } }
+        return VStack(alignment: .leading, spacing: Space.xl) {
+            Block {
+                SectionHeader("هدف الشهر") { Button { goalText = goal > 0 ? "\(goal)" : ""; editGoal = true } label: { MoreLabel(text: goal > 0 ? "غيّره" : "حدّد هدف", icon: "pencil") } }
                 if goal > 0 { goalBar(cur) } else { Text("حدّد عدد الأعمال التي تريد مشاهدتها كل شهر.").font(Theme.font(13)).foregroundStyle(Theme.muted) }
             }
-            Card {
-                Text("المرحلة التالية").font(Theme.font(16, .bold))
-                Text("شاهدت \(total) — باقي \(ms.next - total) على \(ms.next)").font(Theme.font(13)).foregroundStyle(Theme.muted)
+            Block("المرحلة التالية") {
+                Text("شفت \(total)، وباقي \(ms.next - total) على \(ms.next)").font(Theme.font(13)).foregroundStyle(Theme.muted)
                 ProgressView(value: Double(total - ms.prev) / Double(ms.next - ms.prev)).tint(Theme.gold)
-                Text("سلسلتك الحالية: \(st.current) يوم · الأطول: \(st.best) يوم").font(Theme.font(13)).foregroundStyle(Theme.gold)
+                Text("سلسلتك الحالية: \(st.current) يوم، الأطول: \(st.best) يوم").font(Theme.font(13)).foregroundStyle(Theme.muted)
             }
             SectionHeader(title: "إكمال أعمال مفضلاتك")
             ForEach(g.rows, id: \.p.id) { m in
                 NavigationLink(value: Route.performer(m.p.id)) {
-                    HStack { Avatar(p: m.p, size: 36); VStack(alignment: .leading) { Text(m.p.name); ProgressView(value: Double(m.seen) / Double(m.total)).tint(Theme.gold) }; Text(m.seen == m.total ? "✓ \(m.total)" : "\(m.seen)/\(m.total)").font(Theme.font(12)) }
+                    HStack(spacing: 14) { Avatar(p: m.p, size: 52); VStack(alignment: .leading, spacing: 6) { Text(m.p.name).font(Theme.font(TextSize.body, .semibold)); ProgressView(value: Double(m.seen) / Double(m.total)).tint(Theme.gold) }; Text(m.seen == m.total ? "كلها \(m.total)" : "\(m.seen) من \(m.total)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 }.buttonStyle(.plain)
             }
         }
@@ -103,7 +103,7 @@ struct JournalView: View {
         let end = cal.date(byAdding: .day, value: 6 - (cal.component(.weekday, from: today) % 7), to: today)!
         let start = cal.date(byAdding: .day, value: -(weeks * 7 - 1), to: end)!
         return VStack(alignment: .leading, spacing: 10) {
-            Text("\(hm.values.reduce(0, +)) عملًا في آخر ستة أشهر · \(hm.count) يوم مشاهدة").font(Theme.font(14, .semibold))
+            Text("\(hm.values.reduce(0, +)) عملًا في آخر ستة أشهر، \(hm.count) يوم مشاهدة").font(Theme.font(TextSize.body, .semibold))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
                     ForEach(0..<weeks, id: \.self) { w in
@@ -125,7 +125,7 @@ struct JournalView: View {
 struct StatsView: View {
     @Environment(AppModel.self) private var model
     @State private var year = Calendar.current.component(.year, from: Date())
-    struct Data: Sendable { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double }
+    struct Data: Sendable { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double; let top: [(p: Performer, minutes: Int)] }
     nonisolated static func data(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ year: Int) -> Data {
         let seenYear = ws.filter { $0.seen && $0.wd.hasPrefix("\(year)") }
         var byMonth = [Int](repeating: 0, count: 12); for g in seenYear { if let m = Int(g.wd.dropFirst(5).prefix(2)), (1...12).contains(m) { byMonth[m - 1] += 1 } }
@@ -135,34 +135,91 @@ struct StatsView: View {
         for p in ps { guard let a = p.age else { continue }; ages[a < 25 ? "18–24" : a < 30 ? "25–29" : a < 35 ? "30–34" : a < 40 ? "35–39" : "40+", default: 0] += 1 }
         let minutes = seenYear.reduce(0) { $0 + ($1.du > 0 ? $1.du : 30) }
         let rated = ps.map(\.rating).filter { $0 > 0 }
+        var mins: [String: Int] = [:]; for g in seenYear { for p in g.who where !p.isMinor { mins[p.id, default: 0] += g.du > 0 ? g.du : 30 } }
+        let byId = Dictionary(ps.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let top = mins.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(5).compactMap { m in byId[m.key].map { (p: $0, minutes: m.value) } }
         return Data(seen: seenYear.count, minutes: minutes, byMonth: byMonth, hof: hof, cc: cc, ages: ages, ratings: Dictionary(rated.map { ($0, 1) }, uniquingKeysWith: +),
-                    favs: ps.filter(\.fav).count, avg: rated.isEmpty ? 0 : rated.reduce(0, +) / Double(rated.count))
+                    favs: ps.filter(\.fav).count, avg: rated.isEmpty ? 0 : rated.reduce(0, +) / Double(rated.count), top: top)
     }
     var body: some View {
         let ps = model.performers, ws = model.works, y = year
         Computed(key: "\(model.tasteRevision)|\(y)") { Self.data(ps, ws, y) } content: { page($0) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle("الإحصائيات وملخص السنة")
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle("سنتك")
     }
     func page(_ d: Data) -> some View {
         let hof = d.hof, cc = d.cc, ages = d.ages, byMonth = d.byMonth
         return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                NavigationLink(value: Route.section("yearstory")) { Label("شفها كقصة", systemImage: "sparkles.rectangle.stack").font(Theme.font(TextSize.body, .semibold)) }
-                Picker("السنة", selection: $year) { ForEach((2015...Calendar.current.component(.year, from: Date())).reversed(), id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.menu)
-                HStack(spacing: 8) { StatTile(value: "\(d.seen)", label: "شاهدت"); StatTile(value: "\(d.minutes / 60) س", label: "وقت المشاهدة"); StatTile(value: "\(hof.performers.count)", label: "أضفت (مقيّمات)") }
-                Chart(0..<12, id: \.self) { m in BarMark(x: .value("الشهر", arMonths[m]), y: .value("العدد", byMonth[m])).foregroundStyle(Theme.gold) }.frame(height: 160)
-                if !hof.performers.isEmpty { SectionHeader(title: "قاعة المشاهير \(year)"); ForEach(hof.performers.prefix(5)) { p in HStack { Avatar(p: p, size: 34); Text(p.name); Spacer(); Stars(value: p.rating, size: 10) } } }
-                if !hof.works.isEmpty { SectionHeader(title: "أعمال العام"); ForEach(hof.works.prefix(5)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) } }
-                if !hof.studios.isEmpty { SectionHeader(title: "استوديوهات العام"); ForEach(hof.studios, id: \.0) { s in BarRow(label: s.0, value: s.1, max: 5, text: String(format: "%.1f (%d)", s.1, s.2)) } }
-                SectionHeader(title: "مكتبتك")
-                HStack(spacing: 8) { StatTile(value: "\(model.performers.count)", label: "ممثلة"); StatTile(value: "\(d.favs)", label: "مفضلة"); StatTile(value: String(format: "%.1f", d.avg), label: "متوسط التقييم") }
-                SectionHeader(title: "البلدان")
-                ForEach(cc.sorted { $0.value > $1.value }.prefix(8), id: \.key) { e in BarRow(label: e.key, value: Double(e.value), max: Double(cc.values.max() ?? 1), text: "\(e.value)") }
-                SectionHeader(title: "الأعمار")
-                ForEach(["18–24", "25–29", "30–34", "35–39", "40+"], id: \.self) { k in BarRow(label: k, value: Double(ages[k] ?? 0), max: Double(max(1, ages.values.max() ?? 1)), text: "\(ages[k] ?? 0)") }
-                SectionHeader(title: "توزيع تقييماتك")
-                Chart(Array(stride(from: 0.5, through: 5.0, by: 0.5)), id: \.self) { r in BarMark(x: .value("التقييم", String(r)), y: .value("العدد", d.ratings[r] ?? 0)).foregroundStyle(Theme.copper) }.frame(height: 140)
-            }.padding(16)
+            VStack(alignment: .leading, spacing: Space.section) {
+                VStack(alignment: .leading, spacing: Space.l) {
+                    HStack(spacing: Space.s) {
+                        yearMenu
+                        NavigationLink(value: Route.section("yearstory")) { LinkChip(text: "شفها كقصة", icon: "play.rectangle.on.rectangle") }.buttonStyle(PressScale())
+                    }
+                    BigNumber(value: "\(d.minutes / 60)", text: Self.yearLine(d))
+                    monthChart(byMonth)
+                }
+                if !d.top.isEmpty {
+                    Block("أكثر من شفت") {
+                        ForEach(Array(d.top.enumerated()), id: \.element.p.id) { i, x in
+                            NavigationLink(value: Route.performer(x.p.id)) { RankRow(rank: i + 1, p: x.p, value: x.minutes >= 60 ? "\(x.minutes / 60) ساعة" : "\(x.minutes) دقيقة") }.buttonStyle(PressScale())
+                        }
+                    }
+                }
+                if !hof.performers.isEmpty {
+                    Shelf(title: "الأعلى عندك من إضافات \(String(year))") { EmptyView() } items: {
+                        ForEach(hof.performers.prefix(10)) { p in NavigationLink(value: Route.performer(p.id)) { PerformerTile(p: p, width: 120) }.buttonStyle(PressScale()) }
+                    }.padding(.horizontal, -Space.page)
+                }
+                if !hof.works.isEmpty { Block("أعمال السنة") { ForEach(hof.works.prefix(5)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) } } }
+                if !hof.studios.isEmpty { Block("استوديوهات السنة") { ForEach(hof.studios, id: \.0) { s in BarRow(label: s.0, value: s.1, max: 5, text: String(format: "%.1f", s.1)) } } }
+                Block("مكتبتك") {
+                    StatStrip([("\(model.performers.count)", "ممثلة"), ("\(d.favs)", "مفضلة"), (String(format: "%.1f", d.avg), "متوسط التقييم")])
+                }
+                Block("البلدان") {
+                    ForEach(cc.sorted { $0.value > $1.value }.prefix(8), id: \.key) { e in BarRow(label: countryNameAr(e.key), value: Double(e.value), max: Double(cc.values.max() ?? 1), text: "\(e.value)") }
+                }
+                Block("الأعمار") {
+                    ForEach(["18–24", "25–29", "30–34", "35–39", "40+"], id: \.self) { k in BarRow(label: k, value: Double(ages[k] ?? 0), max: Double(max(1, ages.values.max() ?? 1)), text: "\(ages[k] ?? 0)") }
+                }
+                Block("توزيع تقييماتك") {
+                    Chart(Array(stride(from: 0.5, through: 5.0, by: 0.5)), id: \.self) { r in BarMark(x: .value("التقييم", r.formatted()), y: .value("العدد", d.ratings[r] ?? 0)).foregroundStyle(Theme.wine).cornerRadius(3) }.quietChart().frame(height: 150)
+                }
+            }.padding(Space.page)
         }
+    }
+
+    private var yearMenu: some View {
+        Menu {
+            Picker("السنة", selection: $year) { ForEach((2015...Calendar.current.component(.year, from: Date())).reversed(), id: \.self) { Text(String($0)).tag($0) } }
+        } label: { MenuChip(text: String(year)) }
+    }
+    static func yearLine(_ d: Data) -> String {
+        guard d.seen > 0, let best = d.byMonth.indices.max(by: { d.byMonth[$0] < d.byMonth[$1] }) else { return "ما سجّلت مشاهدة هالسنة" }
+        return "ساعة مشاهدة في \(d.seen) عمل، وأكثر شهر عندك \(arMonths[best])"
+    }
+    /// أعمدة الشهور من يناير لديسمبر، والأعلى بلون التمييز.
+    func monthChart(_ byMonth: [Int]) -> some View {
+        let top = max(1, byMonth.max() ?? 1), best = byMonth.firstIndex(of: top)
+        return VStack(spacing: Space.s) {
+            HStack(alignment: .bottom, spacing: 8) {
+                ForEach(0..<12, id: \.self) { m in
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(m == best ? Theme.gold : Theme.wine)
+                        .frame(height: max(4, 130 * Double(byMonth[m]) / Double(top))).frame(maxWidth: .infinity)
+                        .accessibilityLabel("\(arMonths[m]): \(byMonth[m])")
+                }
+            }.frame(height: 130, alignment: .bottom)
+            HStack { Text("يناير"); Spacer(); Text("ديسمبر") }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+        }
+    }
+}
+
+/// رقم واحد كبير للصفحة وتحته جملته.
+struct BigNumber: View {
+    let value: String, text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value).font(Theme.display(84)).foregroundStyle(Theme.gold).lineLimit(1).minimumScaleFactor(0.4)
+            Text(text).font(Theme.font(17)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+        }.accessibilityElement(children: .combine)
     }
 }

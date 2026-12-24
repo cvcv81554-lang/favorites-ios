@@ -17,18 +17,18 @@ struct LooksView: View {
                 ThemedList {
                     ForEach(l.prefix(200)) { r in
                         NavigationLink { LookTimelineView(id: r.p.id).themedScreen() } label: {
-                            HStack(spacing: Space.m) {
-                                Avatar(p: r.p)
+                            HStack(spacing: 14) {
+                                Avatar(p: r.p, size: 52)
                                 Text(r.p.name).font(Theme.font(TextSize.body, .semibold))
                                 Spacer()
-                                Text("\(String(r.from))–\(String(r.to))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                                Text("\(String(r.from))–\(String(r.to))").font(Theme.display(16)).foregroundStyle(Theme.muted)
                             }
                         }
                     }
                 }.searchable(text: $q, prompt: "اسم الممثلة")
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
+        .themedScreen()
         .navigationTitle("شكلها عبر السنين").navigationBarTitleDisplayMode(.inline)
     }
     nonisolated static func rows(_ ps: [Performer], _ ws: [FavCore.WorkGroup]) -> [Row] {
@@ -60,10 +60,11 @@ struct LookTimelineView: View {
         if let p = model.performer(id) {
             Group {
                 if years.count >= 2 { timeline(p) }
-                else if !ready { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else if !ready { RoundedRectangle(cornerRadius: Radius.m, style: .continuous).fill(Theme.surface).padding(Space.page).accessibilityLabel("أجهّز صورها") }
                 else { few(p) }
             }
-            .background(Theme.bg)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .pageTint(p.cover)
             .navigationTitle(p.name).navigationBarTitleDisplayMode(.inline)
             .task(id: "\(model.tasteRevision)|\(media.revision)") { await build(p) }
             .task { await media.prepare(p, model: model) }
@@ -100,26 +101,26 @@ struct LookTimelineView: View {
             PhotoView(ref: s.url, smart: s.work == nil, whole: s.work != nil)
                 .id(s.url).transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                 .contentShape(Rectangle())
                 .onTapGesture { viewing = s }
                 .accessibilityLabel("صورتها سنة \(y.year)، عمرها \(s.age)").accessibilityAddTraits(.isButton)
             VStack(spacing: Space.xs) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(String(y.year)).font(Theme.font(TextSize.display, .bold)).monospacedDigit().contentTransition(.numericText())
+                    Text(String(y.year)).font(Theme.display(44)).monospacedDigit().contentTransition(.numericText())
                     Spacer()
-                    Text("عمرها \(s.age)").font(Theme.font(TextSize.title, .semibold)).foregroundStyle(Theme.gold)
+                    Text("عمرها \(s.age)").font(Theme.display(TextSize.title)).foregroundStyle(Theme.text)
                 }
                 HStack {
                     Text(s.work == nil ? "صورة من \(s.title)" : "غلاف «\(s.title)»، تاريخ الصدور").lineLimit(1)
                     Spacer()
                     Text(workDateLabel(s.date))
-                }.font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                }.font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             if y.shots.count > 1 { strip(y) }
             slider(i)
         }
-        .padding(Space.l)
+        .padding(.horizontal, Space.page).padding(.vertical, Space.m)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: s.url)
     }
     private func strip(_ y: LookYear) -> some View {

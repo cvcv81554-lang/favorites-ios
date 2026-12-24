@@ -185,10 +185,10 @@ struct CoversView: View {
     var body: some View {
         let ps = model.performers, facts = engine.facts, no = CoverEngine.refused(model.store), st = RatingSettings(model.store.kv("rt_settings"))
         VStack(spacing: 0) {
-            Picker("", selection: $tab) { Text("اقتراحات").tag(0); Text("غيّرتها").tag(1); Text("ضعيفة").tag(2) }.pickerStyle(.segmented).padding(.horizontal, Space.l).padding(.vertical, Space.s)
+            WordTabs(selection: $tab, items: [(0, "اقتراحات"), (1, "غيّرتها"), (2, "ضعيفة")]).padding(.horizontal, Space.page).padding(.vertical, Space.xs)
             Computed(key: "\(model.revision)|\(engine.rev)") { Self.find(ps, facts, no, st) } content: { page($0) }
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle("أفضل غلاف").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -222,21 +222,21 @@ struct CoversView: View {
                 SwiftUI.Section {
                     Toggle("غيّر الغلاف لحاله لو ما اخترته أنا", isOn: $auto)
                 } footer: { Text("غلاف اخترته بنفسك ما نلمسه، نقترح بس. المقارنة على الوضوح وظهور الوجه، وكلها على جهازك.\n\(progress)").font(Theme.font(TextSize.small)) }
-                if f.better.isEmpty { Text(engine.running ? "للحين أفحص، والاقتراحات تطلع هنا أول بأول" : engine.facts.isEmpty ? "الاقتراحات تطلع هنا بعد الفحص" : "ما لقيت أوضح من أغلفتك في اللي انفحص").foregroundStyle(Theme.muted) }
+                if f.better.isEmpty { EmptyNote(icon: "photo.badge.checkmark", title: engine.running ? "للحين أفحص" : engine.facts.isEmpty ? "ما انفحصت الصور للحين" : "أغلفتك هي الأوضح", message: engine.running || engine.facts.isEmpty ? "الاقتراحات تطلع هنا أول بأول." : "ما لقيت أوضح منها في اللي انفحص.") }
                 ForEach(f.better.prefix(200)) { suggestion($0) }
             }
         case 1:
             if f.changed.isEmpty { EmptyStateView(icon: "photo.badge.checkmark", title: "ما تغيّر شي لحاله", message: "لو لقينا غلاف أوضح بكثير لممثلة ما اخترت غلافها، يتغيّر ويطلع هنا وتقدر ترجّعه.") }
             else {
                 ThemedList {
-                    SwiftUI.Section { Button("رجّعها كلها") { undoAll(f.changed) } }
+                    Button("رجّعها كلها") { undoAll(f.changed) }.buttonStyle(.quiet).controlSize(.small)
                     ForEach(f.changed) { p in
                         HStack(spacing: Space.m) {
                             picture(p.raw["coverWas"]?.string ?? "", "قبل"); picture(p.cover, "الحين")
                             VStack(alignment: .leading, spacing: Space.s) {
                                 Text(p.name).font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
-                                Button("رجّع اللي قبل") { if let u = CoverPick.undo(p) { model.save(u); Haptic.tap() } }.buttonStyle(.bordered)
-                                Button("زين") { model.save(p.with(["coverBy": "me", "coverWas": .null], touch: false)); Haptic.tap() }.buttonStyle(.borderless).font(Theme.font(TextSize.note))
+                                Button("رجّع اللي قبل") { if let u = CoverPick.undo(p) { model.save(u); Haptic.tap() } }.buttonStyle(.quiet).controlSize(.small)
+                                Button("زين") { model.save(p.with(["coverBy": "me", "coverWas": .null], touch: false)); Haptic.tap() }.buttonStyle(.borderless).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.muted).frame(minHeight: 36)
                             }
                         }
                     }
@@ -261,8 +261,8 @@ struct CoversView: View {
                     let old = r.p
                     model.save(CoverPick.set(model.performer(old.id) ?? old, r.ref, by: "me")); Haptic.success()
                     model.flash("تغيّر غلاف \(old.name)") { if let now = model.performer(old.id) { model.save(CoverPick.set(now, old.cover, by: "me"), by: .undo) } }
-                }.buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
-                Button("خل الحالي") { CoverEngine.refuse(model.store, r.p.id, r.ref); Haptic.tap() }.buttonStyle(.borderless).font(Theme.font(TextSize.note))
+                }.buttonStyle(.primary).controlSize(.small)
+                Button("خل الحالي") { CoverEngine.refuse(model.store, r.p.id, r.ref); Haptic.tap() }.buttonStyle(.borderless).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.muted).frame(minHeight: 36)
             }
         }
     }
@@ -284,9 +284,9 @@ struct CoversView: View {
                     Button { if !picked.insert(w.id).inserted { picked.remove(w.id) }; Haptic.select() } label: {
                         HStack(spacing: Space.m) {
                             PhotoView(ref: w.ref).frame(width: 60, height: 80).clipShape(RoundedRectangle(cornerRadius: Radius.s))
-                            VStack(alignment: .leading, spacing: Space.xs) { Text(w.name).foregroundStyle(Theme.text); TagBadge(text: w.why.title, tint: Theme.copper) }
+                            VStack(alignment: .leading, spacing: Space.xs) { Text(w.name).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text); Text(w.why.title).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                             Spacer()
-                            Image(systemName: picked.contains(w.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(picked.contains(w.id) ? Theme.gold : Theme.muted)
+                            Image(systemName: picked.contains(w.id) ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).foregroundStyle(picked.contains(w.id) ? Theme.gold : Theme.muted)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(picked.contains(w.id) ? .isSelected : [])
                 }

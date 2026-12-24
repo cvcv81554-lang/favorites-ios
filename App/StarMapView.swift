@@ -31,10 +31,10 @@ struct StarMapView: View {
                     if map.nodes.isEmpty { empty }
                     else if asList || voiceOver { list }
                     else { canvas(map).overlay(alignment: .bottom) { panel(map) } }
-                } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                } else { VStack(spacing: Space.m) { ProgressView(); Text("أرتّب الخريطة…").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.frame(maxWidth: .infinity, maxHeight: .infinity) }
             }
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle(focus.flatMap { model.performer($0)?.name } ?? "خريطة اللي اشتغلوا مع بعض").navigationBarTitleDisplayMode(.inline)
         .task(id: Key(rev: model.tasteRevision, min: minWorks)) { await build() }
         .task(id: map?.nodes.map(\.id)) { await loadFaces() }
@@ -128,7 +128,7 @@ struct StarMapView: View {
             g.fill(Path(ellipseIn: box), with: .color(Theme.surface2))
             if let img = faces[n.id] { g.draw(img, in: box) }
             else { g.draw(Text(String(n.name.prefix(1))).font(Theme.font(13, .bold)).foregroundStyle(Theme.text), at: c) }
-            g.stroke(Path(ellipseIn: box), with: .color(i == picked ? Theme.gold : n.fav ? Theme.rose : Theme.line), lineWidth: i == picked ? 3 : n.fav ? 2 : 1)
+            g.stroke(Path(ellipseIn: box), with: .color(i == picked ? Theme.gold : n.fav ? Theme.text.opacity(0.75) : .clear), lineWidth: i == picked ? 3 : n.fav ? 2 : 1)
             if names || near?.contains(i) == true {
                 g.draw(Text(n.name).font(Theme.font(12, .semibold)).foregroundStyle(Theme.text), at: CGPoint(x: c.x, y: c.y + r + 9))
             }
@@ -161,12 +161,12 @@ struct StarMapView: View {
     private func nodePanel(_ m: StarMap, _ i: Int) -> some View {
         Card {
             NavigationLink(value: Route.performer(m.nodes[i].id)) {
-                HStack { Text(m.nodes[i].name).font(Theme.font(TextSize.title, .bold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(); MoreLabel(text: "ملفها") }
+                HStack { Text(m.nodes[i].name).font(Theme.display(22)).foregroundStyle(Theme.text).lineLimit(1); Spacer(); MoreLabel(text: "ملفها") }
             }.buttonStyle(.plain)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Space.s) {
                     ForEach(m.neighbours(i), id: \.node) { x in
-                        Button { Haptic.select(); line = x.edge; picked = nil } label: { MenuChip(text: "\(m.nodes[x.node].name) · \(x.edge.count)", chevron: false) }.buttonStyle(PressScale())
+                        Button { Haptic.select(); line = x.edge; picked = nil } label: { MenuChip(text: [m.nodes[x.node].name, "\(x.edge.count)"].facts("  "), chevron: false) }.buttonStyle(PressScale())
                     }
                 }.padding(.vertical, 5)
             }
@@ -181,7 +181,7 @@ struct StarMapView: View {
                 NavigationLink(value: Route.performer(b.id)) { Text(b.name) }
                 Spacer()
                 Text("\(e.count)").foregroundStyle(Theme.gold)
-            }.font(Theme.font(TextSize.body, .bold)).lineLimit(1).tint(Theme.text)
+            }.font(Theme.display(18)).lineLimit(1).tint(Theme.text)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: Space.m) {
                     ForEach(ws) { g in NavigationLink(value: Route.work(g.key)) { WorkCard(g: g, width: 170) }.buttonStyle(PressScale()) }
@@ -199,10 +199,10 @@ struct StarMapView: View {
                     NavigationLink(value: Route.performer(p.b.id)) { Text("ملف \(p.b.name)") }
                 } label: {
                     HStack(spacing: Space.s) {
-                        Avatar(p: p.a, size: 32); Avatar(p: p.b, size: 32)
+                        HStack(spacing: -14) { Avatar(p: p.a, size: 48); Avatar(p: p.b, size: 48) }
                         Text("\(p.a.name) و\(p.b.name)").font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
                         Spacer()
-                        Text("\(p.count)").foregroundStyle(Theme.muted)
+                        Text("\(p.count)").font(Theme.display(20)).foregroundStyle(Theme.muted)
                     }.accessibilityElement(children: .ignore).accessibilityLabel("\(p.a.name) و\(p.b.name)، \(p.count) أعمال")
                 }
             }

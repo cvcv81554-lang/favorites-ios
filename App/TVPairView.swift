@@ -18,7 +18,7 @@ struct TVPairView: View {
     @State private var confirmUnpair: TVPair?
 
     var body: some View {
-        ThemedList {
+        FormList {
             if sync.remotePair != nil {
                 Section {
                     NavigationLink(value: Route.section("tvremote")) { Label("الريموت", systemImage: "appletvremote.gen4") }
@@ -32,25 +32,25 @@ struct TVPairView: View {
                         Spacer()
                         Button("إيقاف مؤقت") { control(now.item.key, false) }
                     }.buttonStyle(.borderless)
-                    if !remoteMessage.isEmpty { Text(remoteMessage).font(Theme.font(12)) }
+                    if !remoteMessage.isEmpty { Text(remoteMessage).font(Theme.font(TextSize.note)) }
                 }
             }
             Section {
                 step(1, "افتح «المفضلة TV» على التلفزيون، وروح لـ«ربط الجوال».")
                 step(2, "اضغط «صوّر رمز التلفزيون» تحت ووجّه الكاميرا على الرمز.")
-                step(3, "خلاص — كل ما فتحت التطبيق والتلفزيون شغال على نفس الواي فاي، يتزامنون لحالهم.")
+                step(3, "خلاص، كل ما فتحت التطبيق والتلفزيون شغال على نفس الواي فاي، يتزامنون لحالهم.")
             } header: { Text("كيف تربط") } footer: {
-                Text("الاتصال مباشر بين جوالك والتلفزيون داخل البيت ومشفّر، بدون سيرفر ولا حساب.").font(Theme.font(11.5))
+                Text("الاتصال مباشر بين جوالك والتلفزيون داخل البيت ومشفّر، بدون سيرفر ولا حساب.").font(Theme.font(TextSize.note))
             }
 
             Section {
                 Button { startScan() } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "qrcode.viewfinder").font(.system(size: 18, weight: .semibold)).foregroundStyle(.black)
-                            .frame(width: 38, height: 38).background(Theme.gold, in: RoundedRectangle(cornerRadius: 11))
+                        Image(systemName: "qrcode.viewfinder").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.onPrimary)
+                            .frame(width: 44, height: 44).background(Theme.primary, in: Circle())
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("صوّر رمز التلفزيون").font(Theme.font(15, .semibold))
-                            Text(sync.pairs.isEmpty ? "أول مرة بس" : "لربط تلفزيون ثاني أو تجديد الربط").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                            Text("صوّر رمز التلفزيون").font(Theme.font(TextSize.body, .semibold))
+                            Text(sync.pairs.isEmpty ? "أول مرة بس" : "لربط تلفزيون ثاني أو تجديد الربط").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         }
                         Spacer()
                         if pairing { ProgressView() }
@@ -60,13 +60,13 @@ struct TVPairView: View {
                 .disabled(pairing)
                 if camDenied {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("الكاميرا مقفلة على «المفضلة». افتحها من الإعدادات عشان تصوّر الرمز.").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                        Text("الكاميرا مقفلة على «المفضلة». افتحها من الإعدادات عشان تصوّر الرمز.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         Button {
                             if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
-                        } label: { Label("افتح الإعدادات", systemImage: "gearshape") }.font(Theme.font(13.5, .semibold))
+                        } label: { Label("افتح الإعدادات", systemImage: "gearshape") }.font(Theme.font(TextSize.body, .semibold))
                     }
                 }
-                if let pairMsg { Text(pairMsg).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                if let pairMsg { Text(pairMsg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             }
 
             if sync.pairs.isEmpty {
@@ -85,18 +85,18 @@ struct TVPairView: View {
                         Haptic.tap()
                         Task { await sync.syncNow() }
                     } label: { Label("زامن الحين", systemImage: "arrow.triangle.2.circlepath") }
-                        .font(Theme.font(15, .semibold))
+                        .font(Theme.font(TextSize.body, .semibold))
                         .disabled(sync.status.phase == .syncing)
                     let saved = model.store.tvBackups
                     if let at = saved.newest?.updated { Text("إعدادات التلفزيون محفوظة هنا من \(Date(timeIntervalSince1970: Double(at) / 1000).formatted(date: .abbreviated, time: .shortened))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
                 } footer: {
-                    Text("يتزامن تلقائيًا كل ما فتحت التطبيق، وكل دقيقة وهو مفتوح إذا تغيّر شي. الصور تنرسل على دفعات وتكمل المرة الجاية لو قفلت التطبيق.").font(Theme.font(11.5))
+                    Text("يتزامن تلقائيًا كل ما فتحت التطبيق، وكل دقيقة وهو مفتوح إذا تغيّر شي. الصور تنرسل على دفعات وتكمل المرة الجاية لو قفلت التطبيق.").font(Theme.font(TextSize.note))
                 }
                 Section {
                     Toggle("اعرض اللي يشتغل على شاشة القفل", isOn: $live).onChange(of: live) { _, v in TVActivityCenter.set(model.store, "on", v) }
                     if live { Toggle("مع عنوانه", isOn: $liveTitle).onChange(of: liveTitle) { _, v in TVActivityCenter.set(model.store, "title", v) } }
                 } footer: {
-                    Text("يبدأ لما تفتح التطبيق والتلفزيون شغّال. ما يتحدث والتطبيق مقفل، فلو وقفت من ريموت التلفزيون ما يدري لين تفتحه.").font(Theme.font(11.5))
+                    Text("يبدأ لما تفتح التطبيق والتلفزيون شغّال. ما يتحدث والتطبيق مقفل، فلو وقفت من ريموت التلفزيون ما يدري لين تفتحه.").font(Theme.font(TextSize.note))
                 }
             }
         }
@@ -129,23 +129,23 @@ struct TVPairView: View {
 
     private func step(_ n: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(n)").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
-                .frame(width: 24, height: 24).background(Theme.gold.opacity(0.15), in: Circle())
+            Text("\(n)").font(Theme.font(13, .bold)).foregroundStyle(Theme.muted)
+                .frame(width: 24, height: 24)
             Text(text).font(Theme.font(14)).lineSpacing(3)
         }
     }
 
     private func row(_ p: TVPair) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "tv").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.gold)
-                .frame(width: 38, height: 38).background(Theme.gold.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
+            Image(systemName: "tv").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.muted)
+                .frame(width: 38, height: 38)
             VStack(alignment: .leading, spacing: 3) {
-                Text(p.name).font(Theme.font(15, .semibold)).lineLimit(1)
+                Text(p.name).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
                 HStack(spacing: 6) {
                     Circle().fill(sync.reachable.contains(p.id) ? Theme.ok : Theme.muted).frame(width: 7, height: 7)
-                    Text(lastSyncText(p)).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(lastSyncText(p)).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
-                Text(sync.transferSummary(p.id)).font(Theme.font(11)).foregroundStyle(Theme.muted)
+                Text(sync.transferSummary(p.id)).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Spacer()
         }
@@ -231,7 +231,7 @@ private struct TVScanSheet: View {
                 RoundedRectangle(cornerRadius: 22).stroke(Theme.gold, lineWidth: 3)
                     .frame(width: 240, height: 240)
                 Spacer()
-                Text("وجّه الكاميرا على الرمز اللي في شاشة التلفزيون").font(Theme.font(14, .semibold)).foregroundStyle(.white)
+                Text("وجّه الكاميرا على الرمز اللي في شاشة التلفزيون").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 18).padding(.vertical, 10).background(.ultraThinMaterial, in: Capsule())
                     .padding(.bottom, 40)
             }

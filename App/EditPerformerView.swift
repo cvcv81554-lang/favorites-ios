@@ -45,14 +45,14 @@ struct EditPerformerView: View {
                     // تفاصيل الجسم تخص معيار «الجسم»: لو انعطت يصير متوسطها هو تقييم الجسم
                     Toggle("تفاصيل تقييم الجسم (اختياري)", isOn: $useBody)
                     if useBody { ForEach(Performer.bodyDetails.indices, id: \.self) { i in slider(Performer.bodyDetails[i].1, key: Performer.bodyDetails[i].0, map: $bodyMap) } }
-                    Text("التقييم العام = متوسط المعايير: \(String(format: "%.1f", applyRatings(criteria: crit, body: useBody ? bodyMap : [:]).rating))").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text("التقييم العام = متوسط المعايير: \(String(format: "%.1f", applyRatings(criteria: crit, body: useBody ? bodyMap : [:]).rating))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     if let p = existing, p.ratingIsManual, !criteriaTouched {
-                        Text("تقييمها العام الحالي \(p.rating.formatted())★ انحط يدويًا، وبيبقى زي ما هو لين تغيّر معيار.").font(Theme.font(11.5)).foregroundStyle(Theme.gold)
+                        Text("تقييمها العام الحالي \(p.rating.formatted())★ انحط يدويًا، وبيبقى زي ما هو لين تغيّر معيار.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                 } else {
                     HStack { Text("التقييم"); Spacer(); StarPicker(value: rating) { rating = $0 } }
                     if let p = existing, !p.criteriaValues.isEmpty {
-                        Text("إطفاء المعايير يمسح معاييرها وتفاصيل جسمها عند الحفظ، ويصير تقييمها بالنجوم بس. تقدر ترجعها من «سجل التقييم».").font(Theme.font(11.5)).foregroundStyle(Theme.rose)
+                        Text("إطفاء المعايير يمسح معاييرها وتفاصيل جسمها عند الحفظ، ويصير تقييمها بالنجوم بس. تقدر ترجعها من «سجل التقييم».").font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose)
                     }
                 }
             }
@@ -68,7 +68,7 @@ struct EditPerformerView: View {
                 }
             } header: { Text("المسيرة") } footer: {
                 let src = existing.map { careerSourceText($0.with(["careerManual": .null], touch: false)) } ?? ""
-                Text(src.isEmpty ? "اختيارك يغلب المصدر وتواريخ الأعمال، ويوصل للتلفزيون." : "المصدر: \(src). اختيارك يغلبه.").font(Theme.font(11))
+                Text(src.isEmpty ? "اختيارك يغلب المصدر وتواريخ الأعمال، ويوصل للتلفزيون." : "المصدر: \(src). اختيارك يغلبه.").font(Theme.font(TextSize.note))
             }
             Section("الحسابات") {
                 ForEach(accounts.indices, id: \.self) { i in
@@ -104,7 +104,7 @@ struct EditPerformerView: View {
         HStack {
             Text(label).font(Theme.font(13)).frame(width: 120, alignment: .leading)
             Slider(value: Binding(get: { map.wrappedValue[key] ?? 0 }, set: { map.wrappedValue[key] = ($0 * 2).rounded() / 2 }), in: 0...5, step: 0.5)
-            Text(String(format: "%.1f", map.wrappedValue[key] ?? 0)).font(Theme.font(12)).frame(width: 30)
+            Text(String(format: "%.1f", map.wrappedValue[key] ?? 0)).font(Theme.font(TextSize.note)).frame(width: 30)
         }
     }
 
@@ -189,17 +189,17 @@ struct SourceSearchView: View {
     var body: some View {
         ThemedList {
             Section {
-                HStack { TextField("اسم الممثلة", text: $q).onSubmit { Task { await search() } }; Button("بحث") { Task { await search() } }.disabled(q.count < 2 || busy) }
-                if !msg.isEmpty { Text(msg).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                HStack { TextField("اسم الممثلة", text: $q).onSubmit { Task { await search() } }.fieldFace(); Button("بحث") { Task { await search() } }.disabled(q.count < 2 || busy) }
+                if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             }
             ForEach(results) { c in
                 Button { Task { await pick(c) } } label: {
                     HStack(spacing: 12) {
-                        Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: 10))
+                        Group { if c.image.isEmpty { Theme.surface } else { PhotoView(ref: c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(c.name).font(Theme.font(15, .semibold))
-                            Text([c.source == "stash" ? "StashDB" : "ThePornDB", c.birth, c.country].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted)
-                            if !c.aliases.isEmpty { Text(c.aliases).font(Theme.font(11)).foregroundStyle(Theme.muted).lineLimit(1) }
+                            Text(c.name).font(Theme.font(TextSize.body, .semibold))
+                            Text([c.source == "stash" ? "StashDB" : "ThePornDB", c.birth, c.country].facts()).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                            if !c.aliases.isEmpty { Text(c.aliases).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1) }
                         }
                     }
                 }.buttonStyle(.plain)
@@ -218,7 +218,7 @@ struct SourceSearchView: View {
         let all = (await s) + (await t)
         results = all.filter(\.adult)   // بوابة +18 قبل عرض أي صورة
         let hidden = all.count - results.count
-        msg = results.isEmpty ? "لا نتائج (تأكد من مفاتيح المصادر في «المزيد»)" : "\(results.count) نتيجة" + (hidden > 0 ? " · \(hidden) مستبعدة (أقل من 18 أو تاريخ غير صالح)" : "")
+        msg = results.isEmpty ? "لا نتائج (تأكد من مفاتيح المصادر في «المزيد»)" : "\(results.count) نتيجة" + (hidden > 0 ? "، \(hidden) مستبعدة (أقل من 18 أو تاريخ غير صالح)" : "")
         busy = false
     }
 

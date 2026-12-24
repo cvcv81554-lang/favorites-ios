@@ -118,19 +118,20 @@ struct SiteSimilarView: View {
         let list = (answer?.hits ?? []).filter { !store.marks.hidden.contains($0.hit.page) }.map { BrowseEntry.site($0.hit, who: $0.who, marks: store.marks, why: $0.why) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.m) {
-                Text(HitRules.display(entry.title)).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2).padding(.horizontal, Space.l)
+                Text(HitRules.display(entry.title)).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2).padding(.horizontal, Space.page)
                 if busy || !list.isEmpty {
                     HStack(spacing: Space.s) {
-                        if busy { ProgressView().controlSize(.small) }
+                        if busy, !list.isEmpty { ProgressView().controlSize(.small) }
                         Text(list.isEmpty ? "أدوّر على اللي يشبهه…" : "\(list.count) فيديو").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-                    }.padding(.horizontal, Space.l)
+                    }.padding(.horizontal, Space.page)
+                    if list.isEmpty { LoadingRows().padding(.horizontal, Space.page) }
                     SiteCardsGrid(entries: list, smart: smart)
                 } else {
                     EmptyStateView(icon: "sparkles", title: "ما لقيت شي يشبهه", message: answer?.why ?? "كل اللي لقيته مخفي عندك", actionTitle: "جرّب مرة ثانية") { round += 1 }
                 }
             }.padding(.vertical, Space.m)
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle("مثل هذا").navigationBarTitleDisplayMode(.inline)
         .watchSmartPlay(smart)
         .task(id: round) {
@@ -153,9 +154,9 @@ struct SiteCardsGrid: View {
     let smart: WatchSmartPlay
     var body: some View {
         let names = Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: Space.m, alignment: .top)], spacing: Space.l) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: Space.m, alignment: .top)], spacing: Space.page) {
             ForEach(entries.uniqued) { e in BrowseCell(e: e, names: names, smart: smart, line: entries, showWhy: true) }
-        }.padding(.horizontal, Space.l)
+        }.padding(.horizontal, Space.page)
     }
 }
 
@@ -242,17 +243,15 @@ struct SiteFollowsView: View {
     @FocusState private var typing: Bool
 
     var body: some View {
-        List {
-            Group {
-                SwiftUI.Section {
-                    HStack(spacing: Space.s) {
-                        TextField("رابط القناة أو الاستديو", text: $text).focused($typing).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done).onSubmit(send)
-                        if follows.busy { ProgressView() } else { Button("تابع", action: send).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).tint(Theme.gold) }
-                    }
-                    if !follows.said.isEmpty { Text(follows.said).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold) }
-                } footer: { Text("أو اضغط مطوّل على أي فيديو من المواقع واختر «تابع القناة». جديدها يوصلك هنا وفي «المشاهدة» والتنبيهات.") }
-                if store.marks.follows.isEmpty { Text("ما تتابع قنوات للحين").foregroundStyle(Theme.muted) } else { list }
-            }.listRowBackground(Theme.surface)
+        ThemedList {
+            SwiftUI.Section {
+                HStack(spacing: Space.s) {
+                    TextField("رابط القناة أو الاستديو", text: $text).focused($typing).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done).onSubmit(send).fieldFace()
+                    if follows.busy { ProgressView().frame(width: 64) } else { Button("تابع", action: send).buttonStyle(.primary).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty) }
+                }
+                if !follows.said.isEmpty { Text(follows.said).font(Theme.font(TextSize.note)).foregroundStyle(Theme.text) }
+            } footer: { Text("أو اضغط مطوّل على أي فيديو من المواقع واختر «تابع القناة». جديدها يوصلك هنا وفي «المشاهدة» والتنبيهات.").font(Theme.font(TextSize.small)) }
+            if store.marks.follows.isEmpty { EmptyNote(icon: "play.rectangle.on.rectangle", title: "ما تتابع قنوات للحين", message: "الصق رابط قناة أو استديو فوق.") } else { list }
         }
         .navigationTitle("القنوات").navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -279,11 +278,11 @@ struct SiteFollowsView: View {
         SwiftUI.Section {
             ForEach(store.marks.follows) { f in
                 Button { opened = f } label: {
-                    HStack(spacing: Space.m) {
-                        CardImage(ratio: 16 / 9, width: 84) { PhotoView(ref: f.thumb, trusted: true) }
+                    HStack(spacing: 14) {
+                        CardImage(ratio: 16 / 9, width: 112) { PhotoView(ref: f.thumb, trusted: true) }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(f.title).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                            Text(SiteCatalog.def(f.site)?.name ?? f.site).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                            Text(SiteCatalog.def(f.site)?.name ?? f.site).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         }
                         Spacer(minLength: 0)
                         let n = news.news.items.filter { $0.from == f.key && $0.fresh && !store.marks.seen.contains($0.hit.page) }.count
@@ -292,7 +291,7 @@ struct SiteFollowsView: View {
                 }.buttonStyle(.plain)
             }
             .onDelete { idx in let l = store.marks.follows; for i in idx where l.indices.contains(i) { store.unfollow(l[i].key) } }
-        } header: { Text("تتابع \(store.marks.follows.count)") } footer: { Text("اسحب لليسار عشان توقف المتابعة.") }
+        } header: { ListHeader("تتابع \(store.marks.follows.count)") } footer: { Text("اسحب لليسار عشان توقف المتابعة.").font(Theme.font(TextSize.small)) }
     }
 }
 
@@ -310,9 +309,9 @@ struct SiteChannelView: View {
                 let list = got.filter { !store.marks.hidden.contains($0.hit.page) }.map { BrowseEntry.site($0.hit, who: $0.who, marks: store.marks) }
                 if list.isEmpty { EmptyStateView(icon: "play.rectangle.on.rectangle", title: "ما طلع لي شي منها", message: "الموقع ما رد أو ما فيها فيديوهات تنعرض. جرّب بعد شوي أو شغّل الـVPN.", actionTitle: "جرّب مرة ثانية") { round += 1 } }
                 else { SiteCardsGrid(entries: list, smart: smart).padding(.vertical, Space.m) }
-            } else { ProgressView().padding(.top, 60).frame(maxWidth: .infinity) }
+            } else { LoadingRows().padding(.horizontal, Space.page).padding(.top, Space.m) }
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle(follow.title).navigationBarTitleDisplayMode(.inline)
         .watchSmartPlay(smart)
         .task(id: round) {
@@ -532,7 +531,7 @@ struct GlimpseView: View {
                 Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }.accessibilityLabel("إغلاق")
                 Spacer()
                 BlackoutButton(pause: { active = false }, resume: { active = true })
-            }.foregroundStyle(.white).padding(.horizontal, Space.l)
+            }.foregroundStyle(.white).padding(.horizontal, Space.page)
         }
         .statusBarHidden()
         .task { await feed.fill(model) }
@@ -543,7 +542,7 @@ struct GlimpseView: View {
     }
 
     @ViewBuilder private var empty: some View {
-        VStack(spacing: Space.l) {
+        VStack(spacing: Space.page) {
             Spacer()
             if feed.dry {
                 EmptyStateView(icon: "rectangle.stack", title: "خلصت اللمحات", message: "شفت كل الجديد لمفضلاتك. تطلع لك غيرها أول ما ينزل شي.", actionTitle: "دوّر مرة ثانية") { feed.again(); Task { await feed.fill(model) } }
@@ -606,10 +605,10 @@ private struct GlimpseBar: View {
     var body: some View {
         let h = item.hit, q = SiteChoice.quality(h)
         VStack(alignment: .leading, spacing: Space.s) {
-            if !names.isEmpty { Text(names.prefix(3).joined(separator: "، ")).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold).lineLimit(1) }
-            Text(HitRules.display(h.title)).font(Theme.font(TextSize.body, .bold)).foregroundStyle(.white).lineLimit(2)
-            Text([h.siteName, h.durSec > 0 ? "\(h.durSec / 60) د" : "", q > 0 ? WatchBrowse.qualityLabel(q) : "", item.why].filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(Theme.font(TextSize.small)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+            if !names.isEmpty { Text(names.prefix(3).joined(separator: "، ")).font(Theme.display(24)).foregroundStyle(.white).lineLimit(1) }
+            Text(HitRules.display(h.title)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white).lineLimit(2)
+            Text([h.siteName, h.durSec > 0 ? "\(h.durSec / 60) د" : "", q > 0 ? WatchBrowse.qualityLabel(q) : "", item.why].facts("  "))
+                .font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
             ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: Space.s) {
                 Chip(text: "شغّله كامل", on: true, icon: "play.fill", action: play)
                 Chip(text: saved ? "محفوظ" : "احفظه", on: saved, icon: saved ? "bookmark.fill" : "bookmark", action: save)
@@ -618,7 +617,7 @@ private struct GlimpseBar: View {
             } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Space.l).padding(.bottom, 44).padding(.top, 60)
+        .padding(.horizontal, Space.page).padding(.bottom, 44).padding(.top, 60)
         .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
     }
 }
@@ -709,14 +708,14 @@ struct SiteTagSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.m) {
                     Text("اضغط الوسم مرة عشان يكون فيه، ومرة ثانية عشان ما يكون فيه.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-                    if order.isEmpty { Text("ما قريت وسوم للنتايج للحين").foregroundStyle(Theme.muted).padding(.top, Space.l) }
+                    if order.isEmpty { EmptyNote(icon: "tag", title: "ما قريت وسوم للنتايج للحين") }
                     FlowLayout(spacing: Space.s) {
                         ForEach(order, id: \.self) { t in
                             let on = filter.siteTags.contains(t), off = filter.noTags.contains(t)
                             Chip(text: (off ? "بدون " : "") + SiteTags.title(t) + " \(n[t] ?? 0)", on: on || off, icon: on ? "checkmark" : off ? "minus.circle" : nil) { turn(t, on, off) }
                         }
                     }
-                }.padding(Space.l).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(Space.page).frame(maxWidth: .infinity, alignment: .leading)
             }
             .navigationTitle("وش تبغى تشوف؟").navigationBarTitleDisplayMode(.inline)
             .toolbar {

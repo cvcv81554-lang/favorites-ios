@@ -96,7 +96,7 @@ struct LockGate<Content: View>: View {
         ZStack {
             content
             if pv.locked { lock(pv).transition(.opacity) }
-            else if pv.showCover { ZStack { Theme.bg.ignoresSafeArea(); Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Theme.gold) } }
+            else if pv.showCover { ZStack { Theme.bg.ignoresSafeArea(); Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Theme.muted) } }
             if let t = model.toast, !pv.locked, !inWindow {   // الرسائل فيها أسماء: ما تطلع فوق شاشة القفل
                 VStack { Spacer(); ToastBar(text: t).padding(.bottom, 90).padding(.horizontal, 20) }.id(t)
             }
@@ -116,11 +116,11 @@ struct LockGate<Content: View>: View {
     func lock(_ pv: Privacy) -> some View {
         VStack(spacing: 22) {
             Spacer()
-            Image(systemName: "lock.fill").font(.system(size: 40)).foregroundStyle(Theme.gold)
-            Text(pv.waitSeconds > 0 ? "انتظر \(pv.waitSeconds) ثانية" : "أدخل الرمز").font(Theme.font(18, .semibold))
-            HStack(spacing: 14) { ForEach(0..<pv.pinLength, id: \.self) { i in Circle().fill(i < entry.count ? Theme.gold : Theme.surface).frame(width: 14, height: 14) } }
+            Image(systemName: "lock").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.muted)
+            Text(pv.waitSeconds > 0 ? "انتظر \(pv.waitSeconds) ثانية" : "أدخل الرمز").font(Theme.display(22))
+            HStack(spacing: 14) { ForEach(0..<pv.pinLength, id: \.self) { i in Circle().fill(i < entry.count ? Theme.gold : Theme.glass).frame(width: 14, height: 14) } }
                 .modifier(Shake(on: wrong))
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(78)), count: 3), spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(84)), count: 3), spacing: 14) {
                 ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9", "bio", "0", "del"], id: \.self) { k in key(k, pv) }
             }
             .environment(\.layoutDirection, .leftToRight)
@@ -139,8 +139,8 @@ struct LockGate<Content: View>: View {
             Group {
                 if k == "del" { Image(systemName: "delete.left") } else if k == "bio" { Image(systemName: "faceid") } else { Text(k).font(Theme.font(28, .medium)) }
             }
-            .frame(width: 72, height: 72).background(Theme.surface, in: Circle())
-        }.buttonStyle(.plain)
+            .frame(width: 76, height: 76).background(k.count == 1 ? Theme.glass : .clear, in: Circle()).contentShape(Circle())
+        }.buttonStyle(PressScale()).accessibilityLabel(k == "del" ? "امسح" : k == "bio" ? "بصمة الوجه" : k)
     }
 }
 

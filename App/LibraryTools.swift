@@ -19,23 +19,23 @@ struct DuplicatesView: View {
     func list(_ d: RepeatsData) -> some View {
         let groups = d.sure
         return ThemedList {
-            Section { Picker("", selection: $works) { Text("ممثلات (\(groups.count + d.people.count))").tag(false); Text("أعمال (\(d.works.count))").tag(true) }.pickerStyle(.segmented) }.listRowBackground(Color.clear)
+            Section { WordTabs(selection: $works, items: [(false, "ممثلات (\(groups.count + d.people.count))"), (true, "أعمال (\(d.works.count))")]) }.listRowBackground(Color.clear)
             if works {
                 if d.works.isEmpty { Label("ما لقينا أعمال مكررة", systemImage: "checkmark.circle").foregroundStyle(Theme.ok) }
                 RepeatWorksSections(pairs: d.works)
             } else {
-            Section { Text("يبقى السجل الأغنى بالبيانات، وتُضاف إليه الأعمال والصور والمعرّفات والقوائم والملاحظات من البقية، ويؤخذ أعلى تقييم.").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section { Text("يبقى السجل الأغنى بالبيانات، وتُضاف إليه الأعمال والصور والمعرّفات والقوائم والملاحظات من البقية، ويؤخذ أعلى تقييم.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(groups, id: \.first!.id) { g in
                 Section {
                     ForEach(g) { p in
                         NavigationLink(value: Route.performer(p.id)) {
-                            HStack { Avatar(p: p, size: 44)
+                            HStack { Avatar(p: p, size: 48)
                                 VStack(alignment: .leading) {
-                                    Text(p.name).font(Theme.font(15, .semibold))
-                                    Text("\(p.works.count) عمل · \(p.photos.count) صورة\(p.rating > 0 ? String(format: " · %.1f★", p.rating) : "")\(p.stashIds.isEmpty && p.pdbIds.isEmpty ? "" : " · مرتبطة")")
-                                        .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                                    Text(p.name).font(Theme.font(TextSize.body, .semibold))
+                                    Text("\(p.works.count) عمل، \(p.photos.count) صورة\(p.rating > 0 ? String(format: "، %.1f★", p.rating) : "")\(p.stashIds.isEmpty && p.pdbIds.isEmpty ? "" : "، مرتبطة")")
+                                        .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                                 }
-                                if p.id == g[0].id { Spacer(); Text("الأساس").font(Theme.font(11, .bold)).foregroundStyle(Theme.gold) }
+                                if p.id == g[0].id { Spacer(); Text("الأساس").font(Theme.font(11, .bold)).foregroundStyle(Theme.muted) }
                             }
                         }
                     }
@@ -69,10 +69,10 @@ struct PhotoTidyView: View {
     @State private var changed = false
     var body: some View {
         ThemedList {
-            Section { Text("اسحب لإعادة الترتيب • الأولى هي الغلاف • اسحب يسارًا للحذف").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            Section { Text("اسحب لإعادة الترتيب • الأولى هي الغلاف • اسحب يسارًا للحذف").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(refs, id: \.self) { r in
                 HStack(spacing: 12) {
-                    PhotoView(ref: r).frame(width: 78, height: 104).clipShape(RoundedRectangle(cornerRadius: 10))
+                    PhotoView(ref: r).frame(width: 78, height: 104).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                     if r == refs.first { Label("الغلاف", systemImage: "star.fill").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold) }
                     else { Button("اجعلها الغلاف") { refs.removeAll { $0 == r }; refs.insert(r, at: 0); changed = true; Haptic.tap() }.font(Theme.font(13)) }
                     Spacer()
@@ -83,7 +83,7 @@ struct PhotoTidyView: View {
         }
         .environment(\.editMode, .constant(.active))
         .navigationTitle("صورها (\(refs.count))")
-        .toolbar { Button("حفظ") { save() }.disabled(!changed).font(Theme.font(15, .bold)) }
+        .toolbar { Button("حفظ") { save() }.disabled(!changed).font(Theme.font(TextSize.body, .semibold)) }
         .onAppear { if refs.isEmpty { refs = model.performer(id)?.photos ?? [] } }
     }
     func save() {
@@ -168,7 +168,7 @@ struct DiscoverFilterView: View {
         Form {
             Section("نسبة التطابق") {
                 Slider(value: $f.minMatch, in: 0...0.98, step: 0.01) { Text("التطابق") }
-                Text(f.minMatch == 0 ? "كل الترشيحات" : "\(Int((f.minMatch * 100).rounded()))٪ فأكثر").foregroundStyle(Theme.gold)
+                Text(f.minMatch == 0 ? "كل الترشيحات" : "\(Int((f.minMatch * 100).rounded()))٪ فأكثر").foregroundStyle(Theme.muted)
             }
             Section("العمر: \(Int(f.ageMin))–\(Int(f.ageMax))") {
                 Slider(value: $f.ageMin, in: 18...60, step: 1) { Text("من") }
@@ -194,7 +194,7 @@ struct DiscoverFilterView: View {
             Section { Button("إعادة الضبط") { f = DiscoverFilter() } }
         }
         .navigationTitle("فلاتر الاكتشاف")
-        .toolbar { Button("تطبيق") { if f.ageMin > f.ageMax { let t = f.ageMin; f.ageMin = f.ageMax; f.ageMax = t }; if f.heightMin > f.heightMax { let t = f.heightMin; f.heightMin = f.heightMax; f.heightMax = t }; try? model.store.setKV("disc_filter", f.json); dismiss() }.font(Theme.font(15, .bold)) }
+        .toolbar { Button("تطبيق") { if f.ageMin > f.ageMax { let t = f.ageMin; f.ageMin = f.ageMax; f.ageMax = t }; if f.heightMin > f.heightMax { let t = f.heightMin; f.heightMin = f.heightMax; f.heightMax = t }; try? model.store.setKV("disc_filter", f.json); dismiss() }.font(Theme.font(TextSize.body, .semibold)) }
         .onAppear { f = DiscoverFilter(model.store.kv("disc_filter")) }
     }
 }
@@ -215,7 +215,7 @@ struct SwipeDiscoverView: View {
             Theme.bg.ignoresSafeArea()
             if i < items.count {
                 VStack(spacing: 16) {
-                    HStack { Button { dismiss() } label: { Image(systemName: "xmark").padding(10).background(.ultraThinMaterial, in: Circle()) }; Spacer(); Text("\(i + 1) / \(items.count)").font(Theme.font(13)).foregroundStyle(Theme.muted); Spacer(); Text("أُضيفت \(added)").font(Theme.font(12)).foregroundStyle(Theme.gold) }
+                    HStack { Button { dismiss() } label: { Image(systemName: "xmark").padding(10).background(.ultraThinMaterial, in: Circle()) }; Spacer(); Text("\(i + 1) من \(items.count)").font(Theme.font(13)).foregroundStyle(Theme.muted); Spacer(); Text("أضفت \(added)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                     ZStack {
                         if i + 1 < items.count { card(items[i + 1]).scaleEffect(0.94).opacity(0.6) }
                         card(items[i])
@@ -228,13 +228,13 @@ struct SwipeDiscoverView: View {
                         circle("bookmark.fill", Theme.gold) { decide(CGSize(width: 0, height: -500)) }
                         circle("heart.fill", Theme.ok) { decide(CGSize(width: 500, height: 0)) }
                     }
-                }.padding(16)
+                }.padding(Space.page)
             } else {
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.seal.fill").font(.system(size: 54)).foregroundStyle(Theme.gold)
-                    Text("انتهت المرشحات").font(Theme.font(20, .bold))
-                    Text("أُضيفت \(added) — وتعلّم التحليل من كل اختيار").foregroundStyle(Theme.muted)
-                    Button("تم") { dismiss() }.buttonStyle(.borderedProminent)
+                    Text("انتهت المرشحات").font(Theme.display(20))
+                    Text("أضفت \(added)، وتعلّمت من كل اختيار").foregroundStyle(Theme.muted)
+                    Button("تم") { dismiss() }.buttonStyle(.primary)
                 }
             }
         }
@@ -249,17 +249,16 @@ struct SwipeDiscoverView: View {
             Group { if s.c.image.isEmpty { Theme.surface } else { PhotoView(ref: s.c.image) } }
             LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 5) {
-                HStack { Text(s.c.name).font(Theme.font(26, .bold)); Spacer(); Text("\(Int((s.match * 100).rounded()))٪").font(Theme.font(20, .bold)).foregroundStyle(Theme.ok) }
-                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
-                ForEach(s.why.prefix(3), id: \.self) { Text("• \($0)").font(Theme.font(12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
+                HStack { Text(s.c.name).font(Theme.display(28)).lineLimit(2).minimumScaleFactor(0.7); Spacer(); Text("\(Int((s.match * 100).rounded()))٪").font(Theme.display(20)).foregroundStyle(Theme.muted) }
+                Text([s.c.age.map { "\($0) سنة" } ?? "", s.c.country, s.c.careerStart.map { "منذ \($0)" } ?? ""].facts()).font(Theme.font(13)).foregroundStyle(.white.opacity(0.8))
+                ForEach(s.why.prefix(3), id: \.self) { Text($0).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.85)).lineLimit(1) }
             }.padding(18).foregroundStyle(.white)
         }
         .frame(maxWidth: .infinity).frame(height: 540)
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
     func circle(_ icon: String, _ c: Color, _ f: @escaping () -> Void) -> some View {
-        Button(action: f) { Image(systemName: icon).font(.system(size: 24, weight: .bold)).foregroundStyle(c).frame(width: 64, height: 64).background(Theme.surface, in: Circle()).overlay(Circle().stroke(c.opacity(0.4))) }
+        Button(action: f) { Image(systemName: icon).font(.system(size: 24, weight: .bold)).foregroundStyle(c).frame(width: 64, height: 64).background(Theme.surface, in: Circle()) }
     }
     func decide(_ t: CGSize) {
         guard i < items.count, !leaving else { return }   // ضغطة ثانية أثناء الحركة كانت تكرر القرار وتتخطى اللي بعدها
@@ -281,7 +280,7 @@ struct SwipeDiscoverView: View {
 
 private extension Text {
     func stampStyle(_ c: Color) -> some View {
-        self.font(Theme.font(22, .heavy)).foregroundStyle(c).padding(.horizontal, 14).padding(.vertical, 6)
+        self.font(Theme.display(22)).foregroundStyle(c).padding(.horizontal, 14).padding(.vertical, 6)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(c, lineWidth: 3)).rotationEffect(.degrees(-10)).padding(.top, 40)
     }
 }

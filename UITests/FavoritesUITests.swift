@@ -9,7 +9,7 @@ final class FavoritesUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         app = XCUIApplication()
-        app.launchArguments = ["-UITestDemo"] + (name.contains("testEverySectionOpens") ? ["-UITestSections"] : [])
+        app.launchArguments = ["-UITestDemo"] + (name.contains("testPictureLook") ? ["-palette", "picture"] : []) + (name.contains("testEverySectionOpens") ? ["-UITestSections"] : [])
             + (name.contains("testLargeText") ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] : [])
         app.launch()
     }
@@ -93,8 +93,8 @@ final class FavoritesUITests: XCTestCase {
                     // نوقف أول ما تبان التبويبات: السحب لتحت من أول الصفحة يغلقها (حركة iOS مع انتقال التكبير)
                     let firstTab = app.buttons["performer.tab.1"]
                     for _ in 0..<6 where page.exists && !(firstTab.exists && firstTab.frame.minY > 120 && firstTab.isHittable) { page.swipeDown(velocity: .slow) }
-                    sleep(1); shot("05a-performer-facts")
-                    for (i, n) in [(1, "works"), (3, "photos"), (2, "career"), (4, "accounts")] {
+                    sleep(1); shot("05a-performer-tabs")
+                    for (i, n) in [(3, "photos"), (2, "career"), (0, "about"), (4, "accounts")] {
                         let tab = app.buttons["performer.tab.\(i)"]
                         if tab.exists && tab.frame.minY > 120 && tab.isHittable { tab.tap(); sleep(1); shot("05-tab-\(n)") } else { note("performer tab \(i) not reachable") }
                     }
@@ -152,6 +152,9 @@ final class FavoritesUITests: XCTestCase {
         if app.buttons["works.stats"].exists { app.buttons["works.stats"].tap(); sleep(1); shot("09a-works-stats") }
         let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'الأحدث'")).firstMatch
         note("works_first_chip=\(chip.exists ? "\(chip.frame)" : "missing")")
+        // صفحة العمل: أول صف تحت الفلاتر
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(3); shot("09d-work-top")
+        if app.navigationBars.buttons.count > 0 { app.swipeUp(); sleep(1); shot("09e-work-middle"); app.swipeUp(); app.swipeUp(); sleep(1); shot("09f-work-end"); back(); sleep(1) }
         openTab("المزيد", "09c-more")
         probe("idle", "more"); probe("auto", "more")
         app.swipeUp(); sleep(1); shot("09d-more-middle")
@@ -286,6 +289,22 @@ final class FavoritesUITests: XCTestCase {
         }
     }
 
+    /// «يتغير مع الصورة»: الرئيسية وصفحة ممثلة وصفحة عمل بصبغة صورها.
+    func testPictureLook() {
+        guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
+        sleep(6); shot("40-picture-home")
+        app.buttons["نجمة ثانية"].firstMatch.tap(); sleep(3); shot("40-picture-home-2")
+        app.buttons["ملفها"].firstMatch.tap()
+        if app.scrollViews["performer.screen"].waitForExistence(timeout: 20) { sleep(3); shot("40-picture-performer") } else { XCTFail("performer did not open") }
+        back(); sleep(1)
+        let latest = app.buttons["آخر عمل لها"].firstMatch
+        _ = XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "exists == true AND isEnabled == true"), evaluatedWith: latest)], timeout: 40)
+        latest.tap(); sleep(4); shot("40-picture-work")
+        back(); sleep(1)
+        app.tabBars.buttons["اكتشف"].tap(); sleep(3)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.45)).tap(); sleep(3); shot("40-picture-candidate")
+    }
+
     /// أكبر خط: الشاشات الأساسية ما تنقص ولا تتداخل.
     func testLargeText() {
         guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
@@ -308,13 +327,11 @@ final class FavoritesUITests: XCTestCase {
             let shown = expectation(for: NSPredicate(format: "label ENDSWITH ':open'"), evaluatedWith: next)
             if XCTWaiter().wait(for: [shown], timeout: 25) == .completed {
                 opened += 1; note(next.label)
-                // لقطات لما كان رماديًا، وللمشاهدة (ألوان فقط)
+                // لقطة لكل قسم: التصميم ينحكم بالعين
                 let id = String(next.label.dropLast(5))
-                if ["taste", "records", "social", "diag", "tvsync", "watch", "missed", "directors", "studioMonth", "career", "rating", "evening",
-                    "notify", "photosearch", "ignored", "changes", "history", "liststats", "duplicates", "tvremote", "smartlists",
-                    "starmap", "covers", "looks", "moments", "mostplayed", "reminders", "yearstory", "addlink", "care"].contains(id) {
-                    sleep(3); shot("20-\(id)")
-                    if id == "watch" { watchSites() }
+                do {
+                    sleep(id == "watch" || id == "taste" ? 4 : 2); shot("20-\(id)")
+                    if id == "watch" { _ = app.staticTexts["سهرة الليلة"].waitForExistence(timeout: 45); sleep(2); shot("21-watch-foryou"); watchSites() }
                     additions(id)
                     let stats = app.buttons["الإحصائيات والترتيبات"].firstMatch
                     if id == "rating", stats.exists { for _ in 0..<3 where !stats.isHittable { app.swipeUp() }; stats.tap(); sleep(4); shot("20-rating-stats") }

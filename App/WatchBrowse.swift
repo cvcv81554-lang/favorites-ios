@@ -199,7 +199,7 @@ struct BrowseMaker {
             e.why = t
             return e
         }
-        if !chan.isEmpty { out.append(BrowseShelf(id: "sitechannels", title: "جديد القنوات اللي تتابعها", sub: "تتابع \(titles.count) · تديرها من «القنوات»", entries: Array(chan.prefix(30)))) }
+        if !chan.isEmpty { out.append(BrowseShelf(id: "sitechannels", title: "جديد القنوات اللي تتابعها", sub: "تتابع \(titles.count)، تديرها من «القنوات»", entries: Array(chan.prefix(30)))) }
         return out.compactMap { s in
             let l = s.entries.filter { !i.ignored.hides($0) }
             return l.isEmpty ? nil : BrowseShelf(id: s.id, title: s.title, sub: s.sub, entries: l)
@@ -454,12 +454,12 @@ struct BrowseCard: View {
             .overlay { if busy { ZStack { Color.black.opacity(0.55); ProgressView().tint(.white) }.clipShape(RoundedRectangle(cornerRadius: Radius.m)) } }
             Text(e.title.isEmpty ? "بدون عنوان" : e.title).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text)
                 .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
-            Text(line.isEmpty ? " " : line).font(Theme.font(TextSize.small)).foregroundStyle(!e.note.isEmpty || (showWhy && !e.why.isEmpty) ? Theme.gold : Theme.muted).lineLimit(1)
+            Text(line.isEmpty ? " " : line).font(Theme.font(TextSize.small)).foregroundStyle(e.note.isEmpty ? Theme.muted : Theme.text).lineLimit(1)
         }
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([e.title, line, e.durSec > 0 ? "\(e.durSec / 60) دقيقة" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : "", e.seen ? "شفته" : ""].filter { !$0.isEmpty }.joined(separator: "، "))
+        .accessibilityLabel([e.title, line, e.durSec > 0 ? "\(e.durSec / 60) دقيقة" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : "", e.seen ? "شفته" : ""].facts())
         .accessibilityAddTraits(.isButton)
     }
 
@@ -475,9 +475,9 @@ struct BrowseCard: View {
         if showWhy && !e.why.isEmpty { return e.why }
         if !e.siteName.isEmpty {
             let more = e.siteHit?.others.count ?? 0
-            return [e.siteName + (more > 0 ? " +\(more)" : ""), names].filter { !$0.isEmpty }.joined(separator: " · ")
+            return [e.siteName + (more > 0 ? " +\(more)" : ""), names].facts()
         }
-        return [names, String(e.date.prefix(10))].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [names, String(e.date.prefix(10))].facts()
     }
 }
 
@@ -559,7 +559,7 @@ struct BrowsePreview: View {
             }.frame(width: 340, height: 191).clipped()
             VStack(alignment: .leading, spacing: 3) {
                 Text(e.title).font(Theme.font(TextSize.body, .bold)).lineLimit(3)
-                Text([e.siteName, names, e.durSec > 0 ? "\(e.durSec / 60) د" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([e.siteName, names, e.durSec > 0 ? "\(e.durSec / 60) د" : "", e.quality > 0 ? WatchBrowse.qualityLabel(e.quality) : ""].facts())
                     .font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2)
             }.padding(.horizontal, Space.m).padding(.bottom, Space.m)
         }.frame(width: 340).background(Theme.surface)
@@ -582,7 +582,7 @@ struct BrowseGrid: View {
                     .background { if peek, let h = e.siteHit, SitePeek.has(h) { PeekProbe(id: e.id) } }
             }
         }
-        .padding(.horizontal, Space.l)
+        .padding(.horizontal, Space.page)
         .onPreferenceChange(PeekKey.self) { m in MainActor.assumeIsolated { spot.moved(m) { resting = $0 } } }
         .onDisappear { spot.stop(); resting = nil }
     }
@@ -680,16 +680,14 @@ struct WatchSearchAllView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("المصدر", selection: $src) {
-                Text("الإضافات").tag(0); Text("المكتبة").tag(1); Text("المواقع").tag(2)
-            }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
+            WordTabs(selection: $src, items: [(0, "الإضافات"), (1, "المكتبة"), (2, "المواقع")]).padding(.horizontal, Space.page).padding(.vertical, 8)
             switch src {
             case 0: WatchResultsView(query: query)
             case 1: library
             default: sites
             }
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle(query).navigationBarTitleDisplayMode(.inline)
         .watchSmartPlay(smart)
     }

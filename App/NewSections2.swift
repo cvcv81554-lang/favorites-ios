@@ -11,25 +11,25 @@ struct BracketView: View {
     var body: some View {
         VStack(spacing: 14) {
             if let br = b, let m = br.match, let x = model.performer(m.0), let y = model.performer(m.1) {
-                HStack { Text(br.roundName).font(Theme.font(17, .semibold)); Spacer(); Text("\(br.progress.done + 1) من \(br.progress.total)").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+                HStack { Text(br.roundName).font(Theme.display(17)); Spacer(); Text("\(br.progress.done + 1) من \(br.progress.total)").font(Theme.font(13)).foregroundStyle(Theme.muted) }
                 HStack(spacing: 10) { side(x, y); side(y, x) }
-                Text("اضغط على من تفضّلها").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text("اضغط على من تفضّلها").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 Spacer()
             } else if let br = b, let c = br.champion, let p = model.performer(c) {
                 Spacer()
                 Image(systemName: "crown.fill").font(.system(size: 40)).foregroundStyle(Theme.gold)
                 PosterCard(p: p, width: 220, height: 300)
-                Text("بطلة بطولة الـ\(br.size)").font(Theme.font(20, .semibold))
+                Text("بطلة بطولة الـ\(br.size)").font(Theme.display(20))
                 if br.history.count >= 2, let final = br.history.dropLast().last, final.count == 2 {
                     Text("النهائي: \(final.compactMap { model.performer($0)?.name }.joined(separator: " ضد "))").font(Theme.font(13)).foregroundStyle(Theme.muted)
                 }
-                Button("بطولة جديدة") { b = nil; try? model.store.setKV("bracket", .null) }.buttonStyle(.borderedProminent)
+                Button("بطولة جديدة") { b = nil; try? model.store.setKV("bracket", .null) }.buttonStyle(.primary)
                 Spacer()
             } else {
                 setup
             }
         }
-        .padding(16).background(Theme.bg).navigationTitle("البطولة")
+        .padding(Space.page).background(Theme.bg).navigationTitle("البطولة")
         .onAppear { if b == nil { b = Bracket(json: model.store.kv("bracket")) } }
     }
     var pool: [Performer] {
@@ -41,12 +41,12 @@ struct BracketView: View {
     var setup: some View {
         VStack(spacing: 16) {
             Spacer()
-            Image(systemName: "trophy").font(.system(size: 44)).foregroundStyle(Theme.gold)
-            Text("بطولة بين مفضلاتك").font(Theme.font(22, .semibold))
+            Image(systemName: "trophy").font(.system(size: 44, weight: .light)).foregroundStyle(Theme.muted)
+            Text("بطولة بين مفضلاتك").font(Theme.display(22))
             Text("المصنفات حسب «ترتيبي» ثم تقييمك: الأولى تواجه الأخيرة. اختر من كل مواجهة حتى تبقى واحدة.").font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-            Picker("الحجم", selection: $size) { Text("8").tag(8); Text("16").tag(16); Text("32").tag(32) }.pickerStyle(.segmented)
-            Button("ابدأ") { start() }.buttonStyle(.borderedProminent).disabled(pool.count < 4)
-            if pool.count < 4 { Text("تحتاج 4 مفضلات لها صور على الأقل").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            WordTabs(selection: $size, items: [(8, "8"), (16, "16"), (32, "32")]).fixedSize()
+            Button("ابدأ") { start() }.buttonStyle(.primary).disabled(pool.count < 4)
+            if pool.count < 4 { Text("تحتاج 4 مفضلات لها صور على الأقل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             Spacer()
         }
     }
@@ -54,7 +54,7 @@ struct BracketView: View {
     func side(_ w: Performer, _ l: Performer) -> some View {
         Button { pick(w, l) } label: {
             VStack(spacing: 6) {
-                PhotoView(ref: w.cover).frame(height: 330).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16))
+                PhotoView(ref: w.cover).frame(height: 330).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                 Text(w.name).font(Theme.font(15, .medium)).lineLimit(1)
                 if w.rating > 0 { Stars(value: w.rating, size: 10) }
             }
@@ -94,18 +94,19 @@ struct TagsBrowseView: View {
                 if !chosen.isEmpty {
                     FlowLayout { ForEach(chosen, id: \.self) { t in Button { chosen.removeAll { $0 == t } } label: { Label(t, systemImage: "xmark").font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.gold.opacity(0.2), in: Capsule()) }.buttonStyle(.plain) } }
                 }
-                Text(chosen.isEmpty ? "اختر وسمًا للبدء" : "\(total) عمل").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text(chosen.isEmpty ? "اختر وسمًا للبدء" : "\(total) عمل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
+            if next.isEmpty && chosen.isEmpty { EmptyNote(icon: "tag", title: "ما فيه وسوم للحين", message: "تطلع بعد ما تحدّث الأعمال من المصدرين.") }
             if !next.isEmpty {
-                Section(chosen.isEmpty ? "الوسوم" : "ضيّق أكثر") {
+                PageSection(chosen.isEmpty ? "الوسوم" : "ضيّق أكثر") {
                     FlowLayout {
                         ForEach(next.indices, id: \.self) { i in
-                            Button { chosen.append(next[i].tag) } label: { Text("\(next[i].tag)  \(next[i].count)").font(Theme.font(13)).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.line)) }.buttonStyle(.plain)
+                            Button { chosen.append(next[i].tag) } label: { Text("\(next[i].tag)  \(next[i].count)").font(Theme.font(13)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain)
                         }
                     }
                 }
             }
-            if !chosen.isEmpty { Section("الأعمال") { ForEach(works) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
+            if !chosen.isEmpty { PageSection("الأعمال") { ForEach(works) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
         }
     }
 }
@@ -129,7 +130,7 @@ struct MyStudiosView: View {
                     Spacer()
                     Button { Task { await refresh() } } label: { loading ? AnyView(ProgressView()) : AnyView(Label("تحديث", systemImage: "arrow.clockwise")) }.disabled(loading || followed.isEmpty)
                 }
-                if !msg.isEmpty { Text(msg).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             }
             ForEach(followed, id: \.self) { s in
                 Section {
@@ -137,14 +138,14 @@ struct MyStudiosView: View {
                     if l.isEmpty { Text(loading ? "…" : "لا إصدارات محمّلة — اضغط تحديث").foregroundStyle(Theme.muted) }
                     ForEach(l.indices, id: \.self) { i in releaseRow(l[i]) }
                 } header: {
-                    HStack { Text(s); Spacer(); Button("إلغاء المتابعة") { followed.removeAll { $0 == s }; save() }.font(Theme.font(12)) }
+                    HStack { Text(s); Spacer(); Button("إلغاء المتابعة") { followed.removeAll { $0 == s }; save() }.font(Theme.font(TextSize.note)) }
                 }
             }
             let sug = suggestions
             if !sug.isEmpty {
-                Section("مقترحة من أعمال مفضلاتك") {
+                PageSection("مقترحة من أعمال مفضلاتك") {
                     ForEach(0..<min(15, sug.count), id: \.self) { i in
-                        HStack { Text(sug[i].0); Spacer(); Text("\(sug[i].1)").foregroundStyle(Theme.muted); Button("تابع") { followed.append(sug[i].0); save(); Task { await refresh() } }.buttonStyle(.bordered) }
+                        HStack { Text(sug[i].0); Spacer(); Text("\(sug[i].1)").foregroundStyle(Theme.muted); Button("تابع") { followed.append(sug[i].0); save(); Task { await refresh() } }.buttonStyle(.quiet) }
                     }
                 }
             }
@@ -172,11 +173,11 @@ struct MyStudiosView: View {
         let names = (w["who"]?.array ?? []).compactMap { $0.string }
         let mine = names.filter { libNames.contains(norm($0)) }
         return HStack(spacing: 10) {
-            PhotoView(ref: w["p"]?.text ?? "").frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 8))
+            PhotoView(ref: w["p"]?.text ?? "").frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(w["t"]?.text ?? "").font(Theme.font(13.5, .medium)).lineLimit(1)
-                Text([w["d"]?.text ?? "", names.prefix(2).joined(separator: "، ")].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
-                if !mine.isEmpty { Text("من مكتبتك: \(mine.joined(separator: "، "))").font(Theme.font(12)).foregroundStyle(Theme.gold).lineLimit(1) }
+                Text([w["d"]?.text ?? "", names.prefix(2).joined(separator: "، ")].facts()).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
+                if !mine.isEmpty { Text("من مكتبتك: \(mine.joined(separator: "، "))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1) }
             }
         }
     }
@@ -203,19 +204,19 @@ struct AppearanceView: View {
     @State private var iconMsg = ""
     let icons: [(String?, String, String)] = [(nil, "AppIcon", "الأصلية"), ("AltNotes", "AltNotes", "ملاحظات (متخفية)"), ("AltFiles", "AltFiles", "ملفات (متخفية)")]
     var body: some View {
-        ThemedList {
+        FormList {
             Section("أيقونة التطبيق") {
                 ForEach(icons.indices, id: \.self) { i in
                     Button { setIcon(icons[i].0) } label: {
                         HStack(spacing: 12) {
-                            Image(uiImage: UIImage(named: icons[i].1) ?? UIImage()).resizable().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10))
+                            Image(uiImage: UIImage(named: icons[i].1) ?? UIImage()).resizable().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                             Text(icons[i].2); Spacer()
                             if icon == icons[i].0 { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
                         }
                     }.buttonStyle(.plain)
                 }
-                Text("أيقونة محايدة لا توحي بمحتوى التطبيق على شاشتك الرئيسية. اسم التطبيق تحتها يبقى «المفضلة» (iOS لا يسمح بتغييره).").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                if !iconMsg.isEmpty { Text(iconMsg).font(Theme.font(12)).foregroundStyle(Theme.rose) }
+                Text("أيقونة محايدة لا توحي بمحتوى التطبيق على شاشتك الرئيسية. اسم التطبيق تحتها يبقى «المفضلة» (iOS لا يسمح بتغييره).").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                if !iconMsg.isEmpty { Text(iconMsg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose) }
             }
             Section("شكل التطبيق") {
                 ForEach(Palette.all, id: \.id) { p in
@@ -260,7 +261,7 @@ struct PaletteSwatch: View {
             }.padding(8)
         }
         .frame(width: 64, height: 44).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line))
+        
     }
 }
 

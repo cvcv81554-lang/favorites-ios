@@ -213,8 +213,8 @@ struct DataReviewView: View {
         ThemedList {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(issues.isEmpty ? "ما فيه شي للمراجعة" : "\(issues.count) ملاحظة").font(Theme.font(18, .bold))
-                    Text(subtitle).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(issues.isEmpty ? "ما فيه شي للمراجعة" : "\(issues.count) ملاحظة").font(Theme.display(18))
+                    Text(subtitle).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }.padding(.vertical, 4)
                 let safe = issues.filter(\.safe)
                 if !safe.isEmpty {
@@ -225,7 +225,7 @@ struct DataReviewView: View {
                     Button { if ReviewUndo.undo(model) { Haptic.success(); model.toast = "رجّعنا آخر إصلاح" }; refresh() } label: { Label("تراجع عن آخر إصلاح", systemImage: "arrow.uturn.backward") }
                 }
                 if let busy {
-                    HStack { ProgressView(); Text(busy).font(Theme.font(12.5)).foregroundStyle(Theme.muted); Spacer(); Button("إيقاف") { job?.cancel() }.font(Theme.font(12.5)) }
+                    HStack { ProgressView(); Text(busy).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted); Spacer(); Button("إيقاف") { job?.cancel() }.font(Theme.font(TextSize.note)) }
                 } else {
                     Button { start { p in await DataReviewJob.run(model, ids: model.performers.filter { !$0.recordTags.isEmpty }.map(\.id), limit: .max, progress: p) } } label: {
                         Label("افحص صورهم ومسيرتهم الحين", systemImage: "arrow.triangle.2.circlepath")
@@ -235,12 +235,12 @@ struct DataReviewView: View {
                     }
                 }
             } footer: {
-                Text("الفحص يقارن كل صورة بسجلها هي في StashDB وThePornDB، ويحدّث «معتزلة/نشطة» من المصدر. يصير وحده كل أسبوع على الواي فاي. ما نحذف أي ممثلة بدون ما تختار.").font(Theme.font(11))
+                Text("الفحص يقارن كل صورة بسجلها هي في StashDB وThePornDB، ويحدّث «معتزلة/نشطة» من المصدر. يصير وحده كل أسبوع على الواي فاي. ما نحذف أي ممثلة بدون ما تختار.").font(Theme.font(TextSize.note))
             }
             ForEach(ReviewGroup.allCases, id: \.self) { g in
                 let gi = issues.filter { $0.kind.group == g }
                 if !gi.isEmpty {
-                    Section("\(g.title) (\(gi.count))") {
+                    PageSection("\(g.title) (\(gi.count))") {
                         ForEach(ReviewKind.allCases.filter { $0.group == g }, id: \.self) { k in
                             let ki = gi.filter { $0.kind == k }
                             if !ki.isEmpty {
@@ -249,8 +249,8 @@ struct DataReviewView: View {
                                         Text(k.title).font(Theme.font(14.5))
                                         Spacer()
                                         let s = ki.filter(\.safe).count
-                                        if s > 0 { Text("\(s) مؤكد").font(Theme.font(11)).foregroundStyle(Theme.ok) }
-                                        Text("\(ki.count)").font(Theme.font(13, .bold)).foregroundStyle(Theme.gold)
+                                        if s > 0 { Text("\(s) مؤكد").font(Theme.font(TextSize.note)).foregroundStyle(Theme.ok) }
+                                        Text("\(ki.count)").font(Theme.font(13, .bold)).foregroundStyle(Theme.muted)
                                     }
                                 }
                             }
@@ -259,12 +259,12 @@ struct DataReviewView: View {
                 }
             }
             Section {
-                NavigationLink(value: Route.section("changes")) { HStack { Text("تغيّرات المصادر"); Spacer(); if changes > 0 { Text("\(changes)").foregroundStyle(Theme.gold) } } }
-            } footer: { Text("وين بياناتك تختلف عن StashDB وThePornDB والمواقع.").font(Theme.font(11)) }
+                NavigationLink(value: Route.section("changes")) { HStack { Text("تغيّرات المصادر"); Spacer(); if changes > 0 { Text("\(changes)").foregroundStyle(Theme.muted) } } }
+            } footer: { Text("وين بياناتك تختلف عن StashDB وThePornDB والمواقع.").font(Theme.font(TextSize.note)) }
             let dups = duplicateGroups(model.performers).count
             if dups > 0 {
                 Section {
-                    NavigationLink { DuplicatesView().themedScreen() } label: { HStack { Text("سجلات مكررة لنفس الممثلة"); Spacer(); Text("\(dups)").foregroundStyle(Theme.gold) } }
+                    NavigationLink { DuplicatesView().themedScreen() } label: { HStack { Text("سجلات مكررة لنفس الممثلة"); Spacer(); Text("\(dups)").foregroundStyle(Theme.muted) } }
                 }
             }
         }
@@ -323,7 +323,7 @@ struct ReviewKindView: View {
             ForEach(issues.prefix(150)) { i in
                 if let p = model.performer(i.performerId) { row(i, p) }
             }
-            if issues.count > 150 { Text("و\(issues.count - 150) غيرها — صلّح هذول أول").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+            if issues.count > 150 { Text("و\(issues.count - 150) غيرها — صلّح هذول أول").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
         }
         .navigationTitle(kind.title)
         .toolbar {
@@ -347,10 +347,10 @@ struct ReviewKindView: View {
             HStack(spacing: 10) {
                 NavigationLink { PerformerReviewView(id: p.id).themedScreen() } label: {
                     HStack(spacing: 10) {
-                        Avatar(p: p, size: 40)
+                        Avatar(p: p, size: 48)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(p.name).font(Theme.font(14.5, .semibold))
-                            Text(i.detail).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(3)
+                            Text(p.name).font(Theme.font(TextSize.body, .semibold))
+                            Text(i.detail).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(3)
                         }
                     }
                 }
@@ -359,7 +359,7 @@ struct ReviewKindView: View {
                 HStack(spacing: 8) {
                     PhotoView(ref: i.photo).frame(width: 72, height: 96).clipShape(RoundedRectangle(cornerRadius: 9))
                     if !i.otherId.isEmpty, let o = model.performer(i.otherId) {
-                        VStack { Avatar(p: o, size: 34); Text(o.name).font(Theme.font(10.5)).lineLimit(1) }.frame(width: 70)
+                        VStack { Avatar(p: o, size: 48); Text(o.name).font(Theme.font(TextSize.note)).lineLimit(1) }.frame(width: 70)
                     }
                     Spacer()
                 }
@@ -379,7 +379,7 @@ struct ReviewKindView: View {
                     Button("صح، معتزلة") { setManual(p, "retired", i) }
                 }
                 Button("خلّها") { keep([i]) }
-                if i.safe { Spacer(); Text("مؤكد").font(Theme.font(11)).foregroundStyle(Theme.ok) }
+                if i.safe { Spacer(); Text("مؤكد").font(Theme.font(TextSize.note)).foregroundStyle(Theme.ok) }
             }
             .buttonStyle(.borderless).font(Theme.font(13))
         }.padding(.vertical, 4)
@@ -431,9 +431,9 @@ struct PerformerReviewView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(p.name).font(Theme.font(16, .bold))
                             Text(p.photoCheckedAt > 0 ? "آخر فحص: \(Date(timeIntervalSince1970: p.photoCheckedAt / 1000).formatted(date: .abbreviated, time: .omitted))" : "ما انفحصت للحين")
-                                .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                                .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                             let cs = careerSourceText(p)
-                            if !cs.isEmpty { Text(cs).font(Theme.font(11.5)).foregroundStyle(Theme.gold) }
+                            if !cs.isEmpty { Text(cs).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                         }
                     }
                     Button { Task { busy = true; _ = await DataReviewJob.run(model, ids: [id], limit: 1); busy = false; refresh() } } label: {
@@ -444,18 +444,18 @@ struct PerformerReviewView: View {
                     }
                     NavigationLink(value: Route.performer(p.id)) { Label("افتح صفحتها", systemImage: "person.crop.circle") }
                 } footer: {
-                    if p.recordTags.isEmpty { Text("ما هي مربوطة بمصدر — اربطها من صفحتها عشان نقدر نتأكد من صورها.").font(Theme.font(11)) }
+                    if p.recordTags.isEmpty { Text("ما هي مربوطة بمصدر — اربطها من صفحتها عشان نقدر نتأكد من صورها.").font(Theme.font(TextSize.note)) }
                 }
-                Section("صورها (\(p.photos.count))") {
+                PageSection("صورها (\(p.photos.count))") {
                     let verified = Set(verifiedPhotos(p))
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         ForEach(p.photos, id: \.self) { ref in
                             let issue = issues.first { $0.photo == ref }
                             VStack(spacing: 4) {
-                                PhotoView(ref: ref).frame(height: 132).clipShape(RoundedRectangle(cornerRadius: 10))
+                                PhotoView(ref: ref).frame(height: 132).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(issue != nil ? Theme.rose : verified.contains(ref) ? Theme.ok : Theme.line, lineWidth: 2))
                                 Text(ref == p.cover ? "الغلاف" : issue.map { $0.kind.short } ?? (verified.contains(ref) ? (ref.hasPrefix("https://") ? "مؤكدة" : "من معرضك") : "—"))
-                                    .font(Theme.font(10.5)).foregroundStyle(issue != nil ? Theme.rose : Theme.muted).lineLimit(1)
+                                    .font(Theme.font(TextSize.note)).foregroundStyle(issue != nil ? Theme.rose : Theme.muted).lineLimit(1)
                                 Menu {
                                     if ref != p.cover { Button("اجعلها الغلاف") { cover(p, ref) } }
                                     Button("احذفها", role: .destructive) { removePhoto(p, ref) }

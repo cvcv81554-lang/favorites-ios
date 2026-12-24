@@ -73,7 +73,7 @@ final class DiagLog: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
         for p in payloads {
             let at = p.timeStampEnd
             for c in p.crashDiagnostics ?? [] {
-                let why = [c.exceptionType.map { "استثناء \($0)" }, c.signal.map { "إشارة \($0)" }, c.terminationReason].compactMap { $0 }.joined(separator: " · ")
+                let why = [c.exceptionType.map { "استثناء \($0)" }, c.signal.map { "إشارة \($0)" }, c.terminationReason].compactMap { $0 }.joined(separator: "، ")
                 add(DiagEntry(at: at, kind: "crash", title: "انهيار", detail: why + "\n" + topFrames(c.callStackTree), screen: "—"))
             }
             for h in p.hangDiagnostics ?? [] {
@@ -161,21 +161,19 @@ struct DiagnosticsView: View {
     var week: [DiagEntry] { entries.filter { $0.at > Date().addingTimeInterval(-7 * 86400) } }
 
     var body: some View {
-        ThemedList {
+        FormList {
             Section {
                 HStack(spacing: 8) {
                     tile("\(week.filter { $0.kind == "crash" }.count)", "انهيار", week.contains { $0.kind == "crash" } ? Theme.rose : Theme.ok)
                     tile("\(week.filter { $0.kind == "freeze" || $0.kind == "hang" }.count)", "تجمّد", week.contains { $0.kind == "freeze" || $0.kind == "hang" } ? Theme.gold : Theme.ok)
-                    tile(launchText, "متوسط الفتح", Theme.gold)
+                    tile(launchText, "متوسط الفتح", Theme.text)
                 }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             } footer: { Text("آخر 7 أيام. على جهازك فقط — لا يُرسل شيء لأي جهة. تقارير Apple (MetricKit) تصل عادة بعد يوم.") }
             if let worst = week.filter({ $0.kind == "freeze" || $0.kind == "hang" }).max(by: { $0.ms < $1.ms }) {
                 Section("أطول تجمّد هذا الأسبوع") { row(worst) }
             }
             Section {
-                Picker("النوع", selection: $filter) {
-                    Text("الكل").tag("all"); Text("المشاكل").tag("problems"); Text("الانهيار").tag("crash"); Text("التجمّد").tag("freeze"); Text("الفتح").tag("launch")
-                }.pickerStyle(.segmented)
+                WordTabs(selection: $filter, items: [("all", "الكل"), ("problems", "المشاكل"), ("crash", "الانهيار"), ("freeze", "التجمّد"), ("launch", "الفتح")])
                 if shown.isEmpty { Text("لا شيء مسجّل").foregroundStyle(Theme.muted) }
                 ForEach(shown.prefix(150)) { row($0) }
             }
@@ -198,8 +196,8 @@ struct DiagnosticsView: View {
         return l.isEmpty ? "—" : String(format: "%.1f ث", Double(l.reduce(0, +)) / Double(l.count) / 1000)
     }
     func tile(_ v: String, _ l: String, _ c: Color) -> some View {
-        VStack(spacing: 2) { Text(v).font(Theme.font(22, .bold)).foregroundStyle(c); Text(l).font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-            .frame(maxWidth: .infinity).padding(.vertical, 12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        VStack(spacing: 2) { Text(v).font(Theme.display(26)).foregroundStyle(c); Text(l).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            .frame(maxWidth: .infinity).padding(.vertical, 12)
     }
     func row(_ e: DiagEntry) -> some View {
         let icon: (String, Color) = switch e.kind {
@@ -214,9 +212,9 @@ struct DiagnosticsView: View {
             HStack(spacing: 10) {
                 Image(systemName: icon.0).foregroundStyle(icon.1).frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(e.kind == "launch" ? "فتح التطبيق · \(String(format: "%.1f", Double(e.ms) / 1000)) ث" : e.title).font(Theme.font(14, .semibold))
-                    Text([e.at.formatted(date: .abbreviated, time: .shortened), e.screen].filter { !$0.isEmpty && $0 != "—" }.joined(separator: " · "))
-                        .font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    Text(e.kind == "launch" ? "فتح التطبيق، \(String(format: "%.1f", Double(e.ms) / 1000)) ث" : e.title).font(Theme.font(TextSize.body, .semibold))
+                    Text([e.at.formatted(date: .abbreviated, time: .shortened), e.screen].filter { !$0.isEmpty && $0 != "—" }.joined(separator: "، "))
+                        .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
             }
         }

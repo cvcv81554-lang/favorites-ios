@@ -78,9 +78,9 @@ private struct LinkBody: View {
             if let image { ImageTarget(data: image) }
             else {
                 SwiftUI.Section {
-                    HStack {
-                        TextField("https://…", text: $text).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).environment(\.layoutDirection, .leftToRight).onSubmit(read)
-                        PasteButton(payloadType: String.self) { l in Task { @MainActor in if let t = l.first { text = t; read() } } }.labelStyle(.iconOnly).tint(Theme.wine)
+                    HStack(spacing: Space.s) {
+                        TextField("https://…", text: $text).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).environment(\.layoutDirection, .leftToRight).onSubmit(read).fieldFace()
+                        PasteButton(payloadType: String.self) { l in Task { @MainActor in if let t = l.first { text = t; read() } } }.labelStyle(.iconOnly).tint(Theme.wine).buttonBorderShape(.capsule).controlSize(.large)
                     }
                 } footer: { if link == .none { Text(text.isEmpty ? "ممثلة أو عمل من StashDB وThePornDB، أو فيديو من أي موقع عندك، أو موقع جديد." : "هذا مو رابط صحيح").font(Theme.font(TextSize.small)) } }
                 result
@@ -116,7 +116,7 @@ private struct PersonResult: View {
     let source: String, id: String
     @State private var state = Loaded<Candidate>.waiting
     var body: some View {
-        SwiftUI.Section(source == "stash" ? "StashDB" : "ThePornDB") {
+        PageSection(source == "stash" ? "StashDB" : "ThePornDB") {
             if let p = model.performers.first(where: { source == "stash" ? $0.stashIds.contains(id) : $0.pdbIds.contains(id) }) { mine(p) }
             else {
                 switch state {
@@ -151,15 +151,15 @@ private struct PersonRow: View {
             Label("\(c.name): ما تنضاف (\(c.adult ? "ما نضيف محتوى ياباني" : "تاريخ ميلادها ما يثبت إنها فوق 18"))", systemImage: "hand.raised").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         } else {
             HStack(spacing: Space.m) {
-                Group { if c.image.isEmpty { Theme.surface2 } else { PhotoView(ref: c.image) } }.frame(width: 56, height: 72).clipShape(RoundedRectangle(cornerRadius: Radius.s))
+                Group { if c.image.isEmpty { Theme.surface2 } else { PhotoView(ref: c.image) } }.frame(width: 60, height: 80).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(c.name).font(Theme.font(TextSize.body, .semibold))
-                    Text(said.isEmpty ? [c.birth, c.country].filter { !$0.isEmpty }.joined(separator: " · ") : said).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                    Text(said.isEmpty ? [c.birth, c.country].facts("  ") : said).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 if busy { ProgressView() } else {
                     Button("أضفها") { busy = true; Task { let r = await model.addFromSource(c); busy = false; said = r.text; if r.added { Haptic.success() } else { Haptic.warn() } } }
-                        .buttonStyle(.borderedProminent).tint(Theme.gold).foregroundStyle(.black)
+                        .buttonStyle(.primary).controlSize(.small)
                 }
             }
         }
@@ -190,18 +190,18 @@ private struct SceneResult: View {
     }
     @ViewBuilder private func page(_ s: SourceScene) -> some View {
         let title = s.work["t"]?.text ?? "", keys = sceneIdsOf(s.work), mine = keys.lazy.compactMap { model.work($0) }.first
-        SwiftUI.Section(source == "stash" ? "StashDB" : "ThePornDB") {
-            if let p = s.work["p"]?.string { PhotoView(ref: p, whole: true).frame(height: 180).clipShape(RoundedRectangle(cornerRadius: Radius.m)) }
-            Text(title).font(Theme.font(TextSize.title, .bold))
-            Text([s.work["s"]?.text ?? "", workDateLabel(s.work["d"]?.text ?? "")].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
+        PageSection(source == "stash" ? "StashDB" : "ThePornDB") {
+            if let p = s.work["p"]?.string { PhotoView(ref: p, whole: true).frame(height: 200).clipShape(RoundedRectangle(cornerRadius: Radius.m)) }
+            Text(title).font(Theme.display(22))
+            Text([s.work["s"]?.text ?? "", workDateLabel(s.work["d"]?.text ?? "")].facts("  ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             if let mine { NavigationLink(value: Route.work(mine.key)) { Label("في مكتبتك، افتحه", systemImage: "checkmark.circle").foregroundStyle(Theme.ok) } }
             else {
                 let hers = people(s)
                 if hers.isEmpty { Text("أضف وحدة من ممثلاته أول، وينضاف معها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
-                else { Button { add(s, hers) } label: { Label("أضفه لأعمال \(hers.prefix(2).map(\.name).joined(separator: " و"))", systemImage: "plus.circle.fill") } }
+                else { Button { add(s, hers) } label: { Label("أضفه لأعمال \(hers.prefix(2).map(\.name).joined(separator: " و"))", systemImage: "plus") }.buttonStyle(.primary) }
             }
         }
-        if !s.people.isEmpty { SwiftUI.Section("ممثلاته") { ForEach(s.people) { PersonRow(c: $0) } } }
+        if !s.people.isEmpty { PageSection("ممثلاته") { ForEach(s.people) { PersonRow(c: $0) } } }
     }
     private func people(_ s: SourceScene) -> [Performer] {
         s.people.compactMap { c in model.performers.first { (c.source == "stash" ? $0.stashIds : $0.pdbIds).contains(c.id) || norm($0.name) == norm(c.name) } }
@@ -230,7 +230,7 @@ private struct VideoResult: View {
     private var title: String { card.map { HitRules.display($0.title) } ?? "" }
 
     var body: some View {
-        SwiftUI.Section(site?.name ?? host) {
+        PageSection(site?.name ?? host) {
             if refused { Label("ما أقدر أشغّله: فيه وحدة عمرها مو مؤكد فوق 18، أو محتوى ما نقبله", systemImage: "hand.raised").foregroundStyle(Theme.rose) }
             else if card == nil { Waiting(text: "أشوف وش فيه…") }
             else {
@@ -238,10 +238,10 @@ private struct VideoResult: View {
                     CardImage(ratio: 16 / 9, width: 128) { PhotoView(ref: card?.image ?? "", trusted: true) }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title.isEmpty ? "فيديو من \(site?.name ?? host)" : title).font(Theme.font(TextSize.body, .semibold)).lineLimit(3)
-                        if !who.isEmpty { Text(who.map(\.name).joined(separator: "، ")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold) }
+                        if !who.isEmpty { Text(who.map(\.name).joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                     }
                 }
-                Button { play() } label: { Label(known ? "شغّله" : "جرّب تشغّله", systemImage: "play.fill") }
+                Button { play() } label: { Label(known ? "شغّله" : "جرّب تشغّله", systemImage: "play.fill") }.buttonStyle(.primary)
                 if known { TVSiteButton(page: page, title: title, thumb: card?.image ?? "", who: who.map(\.id), said: { said = $0 }) }
                 if !said.isEmpty { Text(said).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
                 if let hit {
@@ -287,9 +287,9 @@ private struct UnknownSite: View {
                 if user.testing.contains(host) { Waiting(text: "أفحص الموقع…") }
                 else if s.def != nil { Label("انضاف، وصار مع مواقعك", systemImage: "checkmark.circle").foregroundStyle(Theme.ok) }
                 else { Text("ما قدرت أبحث فيه. تقدر تجرّب تشغّل الفيديو من تحت.").foregroundStyle(Theme.muted) }
-            } else { Button { said = user.add(host); Haptic.tap() } label: { Label("أضف الموقع", systemImage: "plus.circle.fill") } }
+            } else { Button { said = user.add(host); Haptic.tap() } label: { Label("أضف الموقع", systemImage: "plus") }.buttonStyle(.primary) }
             if !said.isEmpty { Text(said).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
-        } header: { Text("موقع ما نعرفه") }
+        } header: { ListHeader("موقع ما نعرفه") }
         if (URL(string: page)?.path.count ?? 0) > 1 { VideoResult(page: page, known: false) }
     }
 }
@@ -301,7 +301,7 @@ private struct KnownSite: View {
         SwiftUI.Section {
             Text(SiteCatalog.def(id)?.name ?? id).font(Theme.font(TextSize.body, .semibold))
             if prefs.isOn(id) { Label("شغّال في بحثك", systemImage: "checkmark.circle").foregroundStyle(Theme.ok) }
-            else { Button { prefs.set(id, on: true); Haptic.success() } label: { Label("شغّله في بحثي", systemImage: "plus.circle.fill") } }
+            else { Button { prefs.set(id, on: true); Haptic.success() } label: { Label("شغّله في بحثي", systemImage: "plus") }.buttonStyle(.primary) }
         } footer: { Text("هذا الموقع عندنا، بس الرابط مو لفيديو. افتح الفيديو نفسه وشاركه.").font(Theme.font(TextSize.small)) }
     }
 }
@@ -316,10 +316,10 @@ private struct ImageTarget: View {
     var body: some View {
         let nq = norm(q), l = model.performers.filter { nq.isEmpty ? $0.fav : norm($0.name).contains(nq) || norm($0.aliases).contains(nq) }.prefix(40)
         SwiftUI.Section {
-            if let i = UIImage(data: data) { Image(uiImage: i).resizable().scaledToFit().frame(maxHeight: 260).frame(maxWidth: .infinity) }
-            TextField("لمن هالصورة؟", text: $q)
+            if let i = UIImage(data: data) { Image(uiImage: i).resizable().scaledToFit().frame(maxHeight: 260).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)).frame(maxWidth: .infinity) }
+            TextField("لمن هالصورة؟", text: $q).fieldFace()
         }
-        SwiftUI.Section(nq.isEmpty ? "مفضلاتك" : "النتايج") {
+        PageSection(nq.isEmpty ? "مفضلاتك" : "النتايج") {
             ForEach(Array(l)) { p in Button { add(p) } label: { HStack(spacing: Space.m) { Avatar(p: p); Text(p.name).foregroundStyle(Theme.text) } } }
         }
     }

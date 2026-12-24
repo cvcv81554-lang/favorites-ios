@@ -177,20 +177,20 @@ struct SourceHealthView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             PlatformBadge(p: p, size: 26)
-                            Text(p.name).font(Theme.font(15, .semibold))
+                            Text(p.name).font(Theme.font(TextSize.body, .semibold))
                             Spacer()
                             Text(state(p, cfg: cfg, okAt: okAt, failAt: failAt, n: n).0).font(Theme.font(12, .semibold)).foregroundStyle(state(p, cfg: cfg, okAt: okAt, failAt: failAt, n: n).1)
                         }
-                        if okAt > 0 { Text("آخر جلب ناجح: \(agoText(okAt))").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
-                        if failAt > okAt, let e = o["err"]?.string, !e.isEmpty { Text(e).font(Theme.font(11.5)).foregroundStyle(Theme.rose) }
-                        if let line = diag.first(where: { $0.hasPrefix(p.name) }) { Text(line).font(Theme.font(11)).foregroundStyle(Theme.muted) }
-                        if SourceHealth.paused(model, p) { Button("استأنف الآن") { SourceHealth.reset(model, p) }.font(Theme.font(12)) }
+                        if okAt > 0 { Text("آخر جلب ناجح: \(agoText(okAt))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                        if failAt > okAt, let e = o["err"]?.string, !e.isEmpty { Text(e).font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose) }
+                        if let line = diag.first(where: { $0.hasPrefix(p.name) }) { Text(line).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                        if SourceHealth.paused(model, p) { Button("استأنف الآن") { SourceHealth.reset(model, p) }.font(Theme.font(TextSize.note)) }
                     }.padding(.vertical, 2)
                 }
-            } footer: { Text("بعد 3 إخفاقات متتالية تتوقف المنصة ساعة تلقائيًا بدل تكرار الفشل. تويتر وانستقرام يُجلبان والتطبيق مفتوح فقط (iOS يوقف صفحات الويب في الخلفية).").font(Theme.font(11)) }
+            } footer: { Text("بعد 3 إخفاقات متتالية تتوقف المنصة ساعة تلقائيًا بدل تكرار الفشل. تويتر وانستقرام يُجلبان والتطبيق مفتوح فقط (iOS يوقف صفحات الويب في الخلفية).").font(Theme.font(TextSize.note)) }
             Section {
                 Button { Task { running = true; msg = await model.refreshSocialFeed(force: true); running = false } } label: { HStack { Label("جلب الآن", systemImage: "arrow.clockwise"); if running { Spacer(); ProgressView() } } }.disabled(running)
-                if !msg.isEmpty { Text(msg).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 NavigationLink(value: Route.social) { Label("إعدادات الحسابات وتسجيل الدخول", systemImage: "gearshape") }
             }
             FrequentAccountsSection()
@@ -215,24 +215,24 @@ struct FrequentAccountsSection: View {
     @State private var rows: [(platform: SocialPlatform, handle: String, name: String, count: Int, face: Performer?)] = []
     var body: some View {
         Section {
-            if rows.isEmpty { Text("لا حسابات متكررة خارج مكتبتك").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+            if rows.isEmpty { Text("لا حسابات متكررة خارج مكتبتك").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(rows, id: \.handle) { r in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         PlatformBadge(p: r.platform, size: 22)
-                        Text(r.name.isEmpty ? "@\(r.handle)" : r.name).font(Theme.font(14, .semibold)).lineLimit(1)
+                        Text(r.name.isEmpty ? "@\(r.handle)" : r.name).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
                         Spacer()
-                        Text("\(r.count) مقطع").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        Text("\(r.count) مقطع").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                     HStack {
                         if let p = r.face {
-                            Button { link(r.platform, r.handle, to: p) } label: { Label("اربطه بـ\(p.name) (تطابق الوجه)", systemImage: "faceid") }.buttonStyle(.bordered).font(Theme.font(12))
+                            Button { link(r.platform, r.handle, to: p) } label: { Label("اربطه بـ\(p.name) (تطابق الوجه)", systemImage: "faceid") }.buttonStyle(.quiet).font(Theme.font(TextSize.note))
                         }
-                        NavigationLink(value: Route.sources(r.name.isEmpty ? r.handle : r.name)) { Label("ابحث عنها في المصادر", systemImage: "magnifyingglass") }.font(Theme.font(12))
+                        NavigationLink(value: Route.sources(r.name.isEmpty ? r.handle : r.name)) { Label("ابحث عنها في المصادر", systemImage: "magnifyingglass") }.font(Theme.font(TextSize.note))
                     }
                 }
             }
-        } header: { Text("حسابات تتكرر عليك") } footer: { Text("حسابات ليست لممثلة في مكتبتك وظهرت لك 4 مرات فأكثر. إن طابق وجهها ممثلة عندك تقدر تربط الحساب بها.").font(Theme.font(11)) }
+        } header: { ListHeader("حسابات تتكرر عليك") } footer: { Text("حسابات ليست لممثلة في مكتبتك وظهرت لك 4 مرات فأكثر. إن طابق وجهها ممثلة عندك تقدر تربط الحساب بها.").font(Theme.font(TextSize.note)) }
         .task { rows = compute() }
     }
     func compute() -> [(platform: SocialPlatform, handle: String, name: String, count: Int, face: Performer?)] {

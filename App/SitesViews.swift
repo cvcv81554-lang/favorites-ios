@@ -94,20 +94,20 @@ struct SitesResultsView: View {
     var body: some View {
         let active = prefs.enabled
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Space.xl) {
                 header(active)
                 if search.hits != nil {
                     let l = cards
                     if l.isEmpty && !active.isEmpty && !search.busy { empty }
-                    BrowseGrid(entries: l, names: Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }), smart: smart).padding(.horizontal, -Space.l)
+                    BrowseGrid(entries: l, names: Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }), smart: smart).padding(.horizontal, -Space.page)
                     browse(active)
                 } else if !active.isEmpty {
                     HStack(spacing: 10) { ProgressView(); Text("أدوّر في \(active.count) موقع…").foregroundStyle(Theme.muted) }
                         .font(Theme.font(13)).frame(maxWidth: .infinity).padding(.vertical, 30)
                 }
-            }.padding(16)
+            }.padding(Space.page)
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle("من المواقع").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button { settings = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("إعدادات المواقع") }
         .sheet(isPresented: $settings) { NavigationStack { SitesSettingsView() } }
@@ -127,9 +127,9 @@ struct SitesResultsView: View {
     func header(_ active: [SiteDef]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(query.performerOnly ? "\(query.performers.first ?? "") من المواقع" : query.title)
-                .font(Theme.font(18, .bold)).lineLimit(2)
+                .font(Theme.display(24)).lineLimit(2)
             if !query.performerOnly && !query.performers.isEmpty {
-                Text(query.performers.joined(separator: "، ")).font(Theme.font(12.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                Text(query.performers.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -143,16 +143,15 @@ struct SitesResultsView: View {
     func chip(_ s: SiteDef) -> some View {
         let on = prefs.isOn(s.id)
         let r = search.perSite[s.id]
-        let text = !on ? s.name : r.map { "\(s.name) · \($0.label)" } ?? (search.hits == nil ? "\(s.name) …" : s.name)
-        let tint: Color = !on ? Theme.muted : (r?.failed == true ? Theme.rose : (r?.state == .ok ? Theme.gold : Theme.muted))
+        let text = !on ? s.name : r.map { "\(s.name)، \($0.label)" } ?? (search.hits == nil ? "\(s.name) …" : s.name)
+        let tint: Color = !on ? Theme.muted : (r?.failed == true ? Theme.rose : (r?.state == .ok ? Theme.text : Theme.muted))
         return Button { prefs.set(s.id, on: !on) } label: {
             HStack(spacing: 4) {
                 if s.official { Image(systemName: "checkmark.seal.fill").font(.system(size: 10)) }
                 Text(text).font(Theme.font(12, .semibold))
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(on ? Theme.surface : Color.clear, in: Capsule())
-            .overlay(Capsule().stroke(tint.opacity(on ? 0.6 : 0.3), lineWidth: 1))
+            .padding(.horizontal, 14).frame(minHeight: 38)
+            .background(on ? Theme.glass : Color.clear, in: Capsule())
             .foregroundStyle(tint)
         }.buttonStyle(.plain)
     }
@@ -161,17 +160,17 @@ struct SitesResultsView: View {
         let failed = search.perSite.values.filter(\.failed).count
         let unreachable = search.perSite.values.filter { $0.state == .offline || $0.state == .blocked }.count
         if active.isEmpty {
-            Text("فعّل موقع واحد على الأقل").font(Theme.font(13)).foregroundStyle(Theme.gold)
+            Text("فعّل موقع واحد على الأقل").font(Theme.font(13)).foregroundStyle(Theme.muted)
         } else if let hits = search.hits {
             HStack {
                 if search.busy { ProgressView().controlSize(.small) }
-                Text("\(hits.count) نتيجة · " + (query.performerOnly ? "المؤكدة الكاملة أول" : "الأقرب للعمل أول")).font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                Text("\(hits.count) نتيجة، " + (query.performerOnly ? "المؤكدة الكاملة أول" : "الأقرب للعمل أول")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 Spacer()
-                if failed > 0 { Button { round += 1 } label: { Label("جرّب مرة ثانية", systemImage: "arrow.clockwise") }.font(Theme.font(12.5, .semibold)).tint(Theme.gold) }
+                if failed > 0 { Button { round += 1 } label: { Label("جرّب مرة ثانية", systemImage: "arrow.clockwise") }.font(Theme.font(TextSize.note, .semibold)) }
             }
             if unreachable >= 3 {
                 Label("\(unreachable) مواقع ما فتحت — غالبًا محجوبة عن الشبكة. شغّل الـVPN وجرّب مرة ثانية.", systemImage: "exclamationmark.shield")
-                    .font(Theme.font(12.5)).foregroundStyle(Theme.gold)
+                    .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -179,8 +178,8 @@ struct SitesResultsView: View {
     var empty: some View {
         let manyFailed = search.perSite.values.filter(\.failed).count >= 3
         return VStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 34)).foregroundStyle(Theme.gold)
-            Text("ما لقيت شي").font(Theme.font(16, .bold))
+            Image(systemName: "magnifyingglass").font(.system(size: 34)).foregroundStyle(Theme.muted)
+            Text("ما لقيت شي").font(Theme.display(19))
             Text(manyFailed ? "أغلب المواقع ما فتحت. تأكد من الـVPN، أو افتح بحث أي موقع وتصفّحه بنفسك."
                  : "ما لقيت هالعمل في المواقع المفعّلة. يمكن الاسم مكتوب بطريقة ثانية — جرّب تصفّح موقع بنفسك.")
                 .font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
@@ -189,14 +188,14 @@ struct SitesResultsView: View {
 
     func browse(_ active: [SiteDef]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("تصفّح بنفسك").font(Theme.font(15, .bold))
+            SectionHeader(title: "تصفّح بنفسك")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(active) { s in
                         if let u = s.browseURL(query.text) {
                             Button { playing = SitePlayItem(page: u.absoluteString, title: "بحث \(s.name)", browse: true) } label: {
                                 Label(s.name, systemImage: "safari").font(Theme.font(12.5, .semibold))
-                                    .padding(.horizontal, 12).padding(.vertical, 7).background(Theme.surface, in: Capsule())
+                                    .padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule())
                             }.buttonStyle(.plain)
                         }
                     }
@@ -279,8 +278,8 @@ struct SitesLinkButton: View {
     var title = "شغّل من المواقع"
     var body: some View {
         if let query {
-            NavigationLink(value: Route.sites(query)) { Label(title, systemImage: "globe").font(Theme.font(14, .semibold)) }
-                .buttonStyle(.borderless).tint(Theme.gold)
+            NavigationLink(value: Route.sites(query)) { QuietLabel(text: title, icon: "globe") }
+                .buttonStyle(PressScale())
         }
     }
 }

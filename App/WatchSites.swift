@@ -49,7 +49,7 @@ struct SiteKindBar: View {
                 Chip(text: store.marks.follows.isEmpty ? "القنوات" : "القنوات (\(store.marks.follows.count))", icon: "play.rectangle.on.rectangle") { channels = true }
                 Chip(text: "إدارة المواقع", icon: "slider.horizontal.3", action: manage)
                 if hidden > 0 { Chip(text: "رجّع المخفي (\(hidden))", icon: "arrow.uturn.backward") { SiteStore.shared.showHidden(); SiteFetch.shared.again() } }
-            }.padding(.horizontal, Space.l).padding(.vertical, Space.xs)
+            }.padding(.horizontal, Space.page).padding(.vertical, Space.xs)
         }
         .sheet(isPresented: $tagging) { SiteTagSheet(filter: $filter, counts: tagCounts) }
         .sheet(isPresented: $channels) { NavigationStack { SiteFollowsView() } }
@@ -64,14 +64,14 @@ struct BrowseShelfRow: View {
     let smart: WatchSmartPlay
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            SectionHeader(title: shelf.title).padding(.horizontal, Space.l)
-            Text(shelf.sub).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2).padding(.horizontal, Space.l).padding(.bottom, Space.s)
+            SectionHeader(title: shelf.title).padding(.horizontal, Space.page)
+            Text(shelf.sub).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2).padding(.horizontal, Space.page).padding(.bottom, Space.s)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: Space.m) {
                     ForEach(shelf.entries.uniqued) { e in
                         BrowseCell(e: e, names: names, smart: smart, line: shelf.entries, width: 220, showWhy: true)
                     }
-                }.padding(.horizontal, Space.l)
+                }.padding(.horizontal, Space.page)
             }
         }
     }
@@ -187,7 +187,7 @@ struct SiteSourcesSheet: View {
     var body: some View {
         NavigationStack {
             ThemedList {
-                if let similar { Button(action: similar) { Label("مثل هذا", systemImage: "sparkles") }.tint(Theme.gold) }
+                if let similar { Button(action: similar) { Label("مثل هذا", systemImage: "sparkles") }.tint(Theme.text) }
                 ForEach((entry.siteHit?.copies ?? []).uniqued) { h in
                     Button { Haptic.tap(); play(h) } label: {
                         HStack(spacing: Space.m) {
@@ -199,7 +199,7 @@ struct SiteSourcesSheet: View {
                             Spacer(minLength: 0)
                             VStack(alignment: .trailing, spacing: 3) {
                                 let q = SiteChoice.quality(h)
-                                if q > 0 { Text(WatchBrowse.qualityLabel(q)).foregroundStyle(q >= 720 ? Theme.gold : Theme.muted) }
+                                if q > 0 { Text(WatchBrowse.qualityLabel(q)).foregroundStyle(q >= 720 ? Theme.text : Theme.muted) }
                                 if h.durSec > 0 { Text(fmtTime(Double(h.durSec))).foregroundStyle(Theme.muted) }
                             }.font(Theme.font(TextSize.small, .semibold))
                         }.contentShape(Rectangle())
@@ -242,10 +242,10 @@ struct SiteSearchView: View {
                     HStack(spacing: Space.s) {
                         Chip(text: "كل المواقع", on: site.isEmpty) { site = "" }
                         ForEach(prefs.enabled) { s in
-                            Chip(text: state[s.id].map { "\(s.name) · \($0.label)" } ?? s.name, on: site == s.id) { site = s.id }
+                            Chip(text: state[s.id].map { "\(s.name)، \($0.label)" } ?? s.name, on: site == s.id) { site = s.id }
                         }
                         Chip(text: "إدارة المواقع", icon: "slider.horizontal.3") { managing = true }
-                    }.padding(.horizontal, Space.l).padding(.vertical, Space.xs)
+                    }.padding(.horizontal, Space.page).padding(.vertical, Space.xs)
                 }
                 if refused {
                     EmptyStateText(icon: "hand.raised", title: "ما أدوّر في المواقع لهالاسم", message: "الممثلة مو مؤكد إنها فوق 18.").padding(Space.xl)
@@ -254,11 +254,11 @@ struct SiteSearchView: View {
                         if busy { ProgressView().controlSize(.small) }
                         Text(entries.isEmpty ? (busy ? "أدوّر في المواقع…" : "ما لقيت شي. جرّب موقع ثاني أو اكتبه بشكل أقصر.") : "\(entries.count) نتيجة").foregroundStyle(Theme.muted)
                         Spacer()
-                        if !busy, state.values.contains(where: \.failed) { Button("أعد المحاولة") { round += 1 }.tint(Theme.gold).frame(minHeight: 44) }
-                    }.font(Theme.font(TextSize.note)).padding(.horizontal, Space.l)
+                        if !busy, state.values.contains(where: \.failed) { Button("أعد المحاولة") { round += 1 }.frame(minHeight: 44) }
+                    }.font(Theme.font(TextSize.note)).padding(.horizontal, Space.page)
                     BrowseGrid(entries: entries, names: names, smart: smart)
                     if more && !busy && !entries.isEmpty {
-                        Button { Task { await next() } } label: { Text("المزيد").font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity, minHeight: 44) }.tint(Theme.gold)
+                        Button { Task { await next() } } label: { Text("المزيد").font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity, minHeight: 44) }
                     }
                 }
             }.padding(.bottom, Space.xl)
@@ -377,7 +377,7 @@ struct SitesSettingsView: View {
                     .submitLabel(.done).onSubmit(send).environment(\.layoutDirection, .leftToRight)
                 Button("أضف", action: send).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty).tint(Theme.gold)
             }
-            if !said.isEmpty { Text(said).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold) }
+            if !said.isEmpty { Text(said).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
         } header: { Text("أضف موقع") } footer: { Text("الصق رابط أي موقع فيديو (أو كم رابط). أعرف كيف ينبحث فيه، وأجربه، ولو ضبط أشغّله لك.") }
     }
     private func send() {
@@ -396,7 +396,7 @@ struct SitesSettingsView: View {
             Button { if on { user.stopCheck() } else { user.checkAll() } } label: { Label(on ? "وقّف الفحص" : "افحص المواقع", systemImage: on ? "stop.circle" : "checkmark.circle") }.tint(Theme.gold)
             if let c = user.check {
                 if c.running { ProgressView(value: Double(c.done), total: Double(max(1, c.total))).tint(Theme.gold) }
-                Text((c.running ? "فحصت \(c.done) من \(c.total)" : "خلص الفحص: \(c.done) من \(c.total)") + " · اشتغل \(c.ok)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                Text((c.running ? "فحصت \(c.done) من \(c.total)" : "خلص الفحص: \(c.done) من \(c.total)") + "، اشتغل \(c.ok)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         } footer: { Text("يجرّب كل المواقع ومعها دفعة جاهزة، ويشغّل اللي يرد. ياخذ كم دقيقة.") }
     }
@@ -438,7 +438,7 @@ struct SitesSettingsView: View {
             l.append("نجح \(100 * m.starts / m.attempts)٪ من \(m.attempts)")
             if m.starts > 0 { l.append("يبدأ خلال \(String(format: "%.1f", Double(m.mean) / 1000)) ث") }
         } else { l.append("ما شغّلت منه للحين") }
-        return l.joined(separator: " · ")
+        return l.joined(separator: "، ")
     }
     /// مضاف ما يشتغل للحين: وضعه وإعادة فحصه.
     private func pending(_ u: UserSite) -> some View {

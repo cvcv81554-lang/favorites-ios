@@ -39,18 +39,19 @@ struct YearStoriesView: View {
                 ThemedList {
                     ForEach(years, id: \.self) { y in
                         Button { Haptic.tap(); open = Year(id: y) } label: {
-                            HStack {
-                                Label { Text("سنتك \(String(y))").foregroundStyle(Theme.text) } icon: { Image(systemName: "sparkles.rectangle.stack").foregroundStyle(Theme.gold) }
+                            HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                                Text(String(y)).font(Theme.display(38)).foregroundStyle(Theme.text)
+                                Text("سنتك قصة").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                                 Spacer()
-                                Image(systemName: "play.fill").foregroundStyle(Theme.gold).accessibilityHidden(true)
-                            }.contentShape(Rectangle())
-                        }.accessibilityIdentifier("story.\(y)")
+                                Image(systemName: "play.fill").foregroundStyle(Theme.text).accessibilityHidden(true)
+                            }.frame(minHeight: 56).contentShape(Rectangle()).accessibilityElement(children: .ignore).accessibilityLabel("قصة سنة \(String(y))")
+                        }.buttonStyle(.plain).accessibilityIdentifier("story.\(y)")
                     }
                     NavigationLink(value: Route.stats) { Label("الأرقام بالتفصيل", systemImage: "chart.bar") }
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
+        .themedScreen()
         .navigationTitle("سنتك قصة").navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $open) { YearStoryPlayer(year: $0.id) }
     }
@@ -68,21 +69,18 @@ struct YearStoryEntry: View {
                 HStack(spacing: Space.m) {
                     Button { Haptic.tap(); open = true } label: {
                         HStack(spacing: Space.m) {
-                            Image(systemName: "sparkles.rectangle.stack").font(.system(size: 20)).foregroundStyle(Theme.gold)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("سنتك \(String(year)) صارت قصة").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text)
-                                Text("ساعاتك، وأكثر من شفت لها، واللي كررته").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                                Text("سنتك \(String(year)) صارت قصة").font(Theme.display(TextSize.title)).foregroundStyle(Theme.text)
+                                Text("ساعاتك، وأكثر من شفت لها، واللي كررته").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                             }
                             Spacer(minLength: 0)
+                            Image(systemName: "play.fill").font(.system(size: 15)).foregroundStyle(Theme.text).accessibilityHidden(true)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityIdentifier("home.story")
                     Button { withAnimation { hidden = year } } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 44, height: 44) }
                         .buttonStyle(.plain).accessibilityLabel("إخفاء")
                 }
-                .padding(.leading, Space.l).padding(.vertical, Space.xs)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).stroke(Theme.line))
-                .padding(.horizontal, Space.l)
+                .padding(.leading, Space.page).padding(.trailing, Space.s)
             }
         }
         .fullScreenCover(isPresented: $open) { YearStoryPlayer(year: year) }
@@ -107,7 +105,7 @@ struct YearStoryPlayer: View {
                 StoryPage(data: data, page: page, still: reduceMotion).id(page).transition(move)
                 HStack(spacing: 0) { side(-1, pages.count); side(1, pages.count) }.padding(.vertical, 90)
                 chrome(pages.count)
-            } else { ProgressView().frame(maxHeight: .infinity) }
+            } else { Text(String(year)).font(Theme.display(96)).foregroundStyle(Theme.muted.opacity(0.4)).frame(maxHeight: .infinity) }
         }
         .foregroundStyle(Theme.text)
         .statusBarHidden()
@@ -136,14 +134,14 @@ struct YearStoryPlayer: View {
     }
     private func chrome(_ n: Int) -> some View {
         VStack(spacing: Space.m) {
-            HStack(spacing: Space.xs) { ForEach(0..<n, id: \.self) { i in Capsule().fill(i <= at ? Theme.gold : Theme.text.opacity(0.25)).frame(height: 3) } }
+            HStack(spacing: Space.xs) { ForEach(0..<n, id: \.self) { i in Capsule().fill(i <= at ? Theme.text : Theme.text.opacity(0.25)).frame(height: 3) } }
                 .accessibilityElement().accessibilityLabel("صفحة \(at + 1) من \(n)")
             HStack {
                 GlassButton(icon: "xmark", label: "إغلاق") { dismiss() }
                 Spacer()
                 GlassButton(icon: "square.and.arrow.up", label: "احفظ الصفحة كصورة") { sharing = true }
             }
-        }.padding(.horizontal, Space.l).padding(.top, Space.s)
+        }.padding(.horizontal, Space.page).padding(.top, Space.s)
     }
     /// صورة صاحبة الصفحة خلفها، خفيفة ومموّهة.
     @ViewBuilder private func backdrop(_ d: YearStoryData, _ page: YearStoryData.Page) -> some View {
@@ -183,8 +181,8 @@ struct StoryPage: View {
         let s = data.stats, x = data.extras
         switch page {
         case .open:
-            Text("سنتك").font(Theme.font(TextSize.title, .semibold)).foregroundStyle(Theme.gold)
-            Text(String(data.year)).font(Theme.font(96, .bold)).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
+            Text("سنتك").font(Theme.display(TextSize.title)).foregroundStyle(Theme.muted)
+            Text(String(data.year)).font(Theme.display(110)).foregroundStyle(Theme.gold).monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
             Text("\(count(s.seen, "عمل")) في \(count(x.activeDays, "يوم")). خلنا نشوفها.").font(Theme.font(TextSize.title)).foregroundStyle(Theme.muted)
         case .time:
             title("وقتك في المشاهدة")
@@ -195,7 +193,7 @@ struct StoryPage: View {
             title("أكثر من شفت لهن")
             ForEach(Array(x.performers.enumerated()), id: \.element.p.id) { i, r in
                 HStack(spacing: Space.m) {
-                    Text("\(i + 1)").font(Theme.font(i == 0 ? TextSize.display : TextSize.title, .bold)).foregroundStyle(i == 0 ? Theme.gold : Theme.muted).frame(width: 34)
+                    Text("\(i + 1)").font(Theme.display(i == 0 ? 34 : 22)).foregroundStyle(i == 0 ? Theme.gold : Theme.muted).frame(width: 34)
                     if names && pictures { Avatar(p: r.p, size: i == 0 ? 64 : 44) }
                     Text(names ? r.p.name : "ممثلة \(i + 1)").font(Theme.font(i == 0 ? TextSize.title : TextSize.body, .semibold)).lineLimit(1)
                     Spacer()
@@ -204,19 +202,19 @@ struct StoryPage: View {
             }
         case .studio:
             title("استوديو سنتك")
-            Text(names ? x.studio?.name ?? "" : "استوديو واحد").font(Theme.font(44, .bold)).minimumScaleFactor(0.5).lineLimit(2)
+            Text(names ? x.studio?.name ?? "" : "استوديو واحد").font(Theme.display(48)).minimumScaleFactor(0.5).lineLimit(2)
             Text("\(count(x.studio?.count ?? 0, "عمل")) منه").font(Theme.font(TextSize.title)).foregroundStyle(Theme.muted)
         case .repeated:
             title("اللي ما تمل منه")
             ForEach(Array(x.repeated.enumerated()), id: \.element.id) { i, r in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(repeatedTitle(r, i)).font(Theme.font(i == 0 ? TextSize.title : TextSize.body, .bold)).lineLimit(2)
-                    Text(r.history.label).font(Theme.font(TextSize.note)).foregroundStyle(Theme.gold)
+                    Text(repeatedTitle(r, i)).font(Theme.display(i == 0 ? 30 : 18)).lineLimit(2)
+                    Text(r.history.label).font(Theme.font(TextSize.note)).foregroundStyle(i == 0 ? Theme.gold : Theme.muted)
                 }
             }
         case .discovery:
             title("اكتشاف السنة")
-            Text(names ? x.discovery?.p.name ?? "" : "اسم جديد").font(Theme.font(44, .bold)).minimumScaleFactor(0.5).lineLimit(2)
+            Text(names ? x.discovery?.p.name ?? "" : "اسم جديد").font(Theme.display(48)).minimumScaleFactor(0.5).lineLimit(2)
             Text("أول مرة تشوف لها كانت هالسنة، ووصلت \(count(x.discovery?.count ?? 0, "عمل")).").font(Theme.font(TextSize.title)).foregroundStyle(Theme.muted)
         case .months:
             title("شهر بشهر")
@@ -233,11 +231,11 @@ struct StoryPage: View {
         if case .work(let g) = r.kind { return g.t }
         return "فيديو من المواقع"
     }
-    private func title(_ t: String) -> some View { Text(t).font(Theme.font(TextSize.title, .semibold)).foregroundStyle(Theme.gold) }
+    private func title(_ t: String) -> some View { Text(t).font(Theme.display(TextSize.title)).foregroundStyle(Theme.muted) }
     private func note(_ t: String) -> some View { Text(t).font(Theme.font(TextSize.body)).foregroundStyle(Theme.muted) }
     private func big(_ n: String, _ unit: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            Text(n).font(Theme.font(96, .bold)).monospacedDigit().contentTransition(.numericText()).minimumScaleFactor(0.5).lineLimit(1)
+            Text(n).font(Theme.display(110)).foregroundStyle(Theme.gold).monospacedDigit().contentTransition(.numericText()).minimumScaleFactor(0.5).lineLimit(1)
             Text(unit).font(Theme.font(TextSize.display, .semibold)).foregroundStyle(Theme.muted)
         }
     }
@@ -247,7 +245,7 @@ struct StoryPage: View {
             ForEach(0..<12, id: \.self) { i in
                 VStack(spacing: Space.xs) {
                     if m[i] > 0 { Text("\(m[i])").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                    RoundedRectangle(cornerRadius: 4).fill(m[i] == top ? Theme.gold : Theme.gold.opacity(0.35)).frame(height: on ? max(4, 200 * CGFloat(m[i]) / CGFloat(top)) : 4)
+                    RoundedRectangle(cornerRadius: 4).fill(m[i] == top ? Theme.gold : Theme.text.opacity(0.22)).frame(height: on ? max(4, 200 * CGFloat(m[i]) / CGFloat(top)) : 4)
                     Text("\(i + 1)").font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }.frame(maxWidth: .infinity)
             }
@@ -261,7 +259,7 @@ struct StoryPage: View {
 }
 
 private struct BadgeLine: LabelStyle {
-    func makeBody(configuration c: Configuration) -> some View { HStack(spacing: Space.m) { c.icon.foregroundStyle(Theme.gold).frame(width: 34); c.title } }
+    func makeBody(configuration c: Configuration) -> some View { HStack(spacing: Space.m) { c.icon.foregroundStyle(Theme.muted).frame(width: 34); c.title } }
 }
 
 /// الصفحة كصورة: الأسماء مخفية إلا لو طلبها، والصور ما تطلع أبدًا.
@@ -274,12 +272,12 @@ private struct StoryShare: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: Space.l) {
-                if let image { Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous)).accessibilityLabel("معاينة الصورة") } else { ProgressView().frame(maxHeight: .infinity) }
-                Toggle("أظهر الأسماء والعناوين", isOn: $names).tint(Theme.gold)
+                if let image { Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous)).accessibilityLabel("معاينة الصورة") } else { RoundedRectangle(cornerRadius: Radius.l, style: .continuous).fill(Theme.surface).aspectRatio(390 / 693, contentMode: .fit) }
+                Toggle("أظهر الأسماء والعناوين", isOn: $names).toggleStyle(AccentToggleStyle())
                 Text("صور الممثلات ما تطلع في الصورة.").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
                 if let image { ShareLink(item: Image(uiImage: image), preview: SharePreview("سنتي \(String(data.year))", image: Image(uiImage: image))) { PrimaryLabel(text: "احفظ أو شارك", icon: "square.and.arrow.up") } }
             }
-            .padding(Space.l).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
+            .padding(Space.page).themedScreen()
             .navigationTitle("صورة الصفحة").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إغلاق") { dismiss() } } }
             .task(id: names) { render() }

@@ -169,17 +169,18 @@ struct MomentsView: View {
                 EmptyStateView(icon: "mappin.and.ellipse", title: "ما حفظت لحظات للحين", message: "وأنت تتفرج، اضغط زر الدبوس فوق وتنحفظ اللحظة هنا. تشتغل في الإضافات والمواقع، وتوصل للتلفزيون.")
             } else {
                 ThemedList {
-                    SwiftUI.Section {
-                        Picker("النوع", selection: $kind) { Text("الكل").tag(0); Text("الإضافات").tag(1); Text("المواقع").tag(2) }.pickerStyle(.segmented)
-                    } footer: { Text("\(store.data.count) لحظة. اضغط الوقت يشتغل منه، وطوّل عليه تسمّيه أو تحذفه.").font(Theme.font(TextSize.small)) }
-                    if l.isEmpty { Text("ما فيه شي يطابق").foregroundStyle(Theme.muted) }
+                    VStack(alignment: .leading, spacing: Space.s) {
+                        WordTabs(selection: $kind, items: [(0, "الكل"), (1, "الإضافات"), (2, "المواقع")])
+                        Text("\(store.data.count) لحظة. اضغط الوقت يشتغل منه، وطوّل عليه تسمّيه أو تحذفه.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                    }
+                    if l.isEmpty { EmptyNote(icon: "magnifyingglass", title: "ما فيه شي يطابق") }
                     ForEach(l) { r in row(r) }
                 }
                 .searchable(text: $q, prompt: "عنوان، ممثلة، أو اسم اللحظة")
             }
         }
         .navigationTitle("لحظاتي").navigationBarTitleDisplayMode(.inline)
-        .background(Theme.bg)
+        .themedScreen()
         .fullScreenCover(item: $site) { s in MomentPlayer(item: s.item, at: s.at) }
         .navigationDestination(item: $addon) { s in MomentPlayer(item: s.item, at: s.at).themedScreen() }
         .alert("سمّ اللحظة", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { n in
@@ -192,12 +193,12 @@ struct MomentsView: View {
     private func row(_ r: MomentStore.Row) -> some View {
         let names = r.item.performerIds.compactMap { model.performer($0)?.name }.prefix(3).joined(separator: "، ")
         return VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.m) {
-                CardImage(ratio: 16 / 9, width: 112) { PhotoView(ref: r.item.poster, trusted: true) }
+            HStack(spacing: 14) {
+                CardImage(ratio: 16 / 9, width: 132) { PhotoView(ref: r.item.poster, trusted: true) }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(r.item.title.isEmpty ? "بدون عنوان" : r.item.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
                     let source = r.item.key.hasPrefix("site:") ? SiteCatalog.byHost(URL(string: String(r.item.key.dropFirst(5)))?.host ?? "")?.name ?? "موقع" : r.item.studio
-                    Text([names, source].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text([names, source].facts("  ")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
             }.accessibilityElement(children: .combine)
             FlowLayout(spacing: Space.s) { ForEach(r.seconds, id: \.self) { s in chip(r.item, s) } }
@@ -206,7 +207,7 @@ struct MomentsView: View {
 
     private func chip(_ item: WatchItem, _ s: Int) -> some View {
         let label = store.data.label(item.key, s), time = fmtTime(Double(s))
-        let text = label.isEmpty ? time : "\(time) · \(label)"
+        let text = label.isEmpty ? time : [time, label].facts("  ")
         return Button {
             let start = Start(item: item, at: Double(s))
             if item.key.hasPrefix("site:") { site = start } else { addon = start }
@@ -219,7 +220,7 @@ struct MomentsView: View {
             }
             Button(role: .destructive) { store.remove(item.key, Double(s)); model.flash("انحذفت اللحظة") { store.add(item, Double(s), label: label) } } label: { Label("احذفها", systemImage: "trash") }
         }
-        .accessibilityLabel("شغّل من \(text)")
+        .accessibilityLabel(label.isEmpty ? "شغّل من \(time)" : "شغّل من \(time)، \(label)")
     }
 }
 
@@ -234,17 +235,17 @@ struct PlaysSection: View {
     var body: some View {
         let h = store.history(g)
         if h.count > 0 {
-            SwiftUI.Section {
+            Block {
                 Button { withAnimation { open.toggle() } } label: {
-                    HStack {
-                        Label(h.label, systemImage: "repeat").foregroundStyle(Theme.text)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(h.label).font(Theme.display(TextSize.title)).foregroundStyle(Theme.text)
                         Spacer()
-                        if let d = h.times.first { Text("آخرها \(workDateLabel(d.day))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
+                        if let d = h.times.first { Text("آخرها \(workDateLabel(d.day))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                         if !h.times.isEmpty { Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true) }
-                    }.contentShape(Rectangle())
+                    }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(h.times.isEmpty)
                 if open { PlayTimes(history: h, keys: playKeys(g)) }
-                Button { if store.again(g.key) { Haptic.success(); model.flash("انكتبت مرة جديدة") } else { model.flash("مسجّلة من قبل شوي") } } label: { Label("شفته مرة ثانية الحين", systemImage: "plus.circle") }
+                Button { if store.again(g.key) { Haptic.success(); model.flash("انكتبت مرة جديدة") } else { model.flash("مسجّلة من قبل شوي") } } label: { Label("شفته مرة ثانية الحين", systemImage: "plus") }.buttonStyle(.quiet).controlSize(.small)
             }
         }
     }
@@ -262,7 +263,7 @@ struct PlayTimes: View {
                 Spacer()
                 if t.at > 0 {
                     Text(Date(timeIntervalSince1970: Double(t.at) / 1000).formatted(date: .omitted, time: .shortened)).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
-                    Button { PlayStore.shared.remove(keys, at: t.at, model) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted).frame(width: 44, height: 32) }
+                    Button { PlayStore.shared.remove(keys, at: t.at, model) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted).frame(width: 44, height: 44) }
                         .buttonStyle(.borderless).accessibilityLabel("احذف هذي المرة")
                 } else { Text("من «شاهدته»").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
             }
@@ -278,7 +279,7 @@ struct MostPlayedView: View {
     var body: some View {
         let ws = model.works, plays = store.data
         Computed(key: "\(model.revision)|\(store.rev)") { mostRepeated(ws, plays) } content: { list($0) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
+            .themedScreen()
             .navigationTitle("أكثر شي تعيده").navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(item: $site) { SitePlayerView(item: $0) }
     }
@@ -301,13 +302,13 @@ struct MostPlayedView: View {
     }
     private func times(_ h: PlayHistory) -> some View {
         HStack(spacing: Space.s) {
-            TagBadge(text: h.label, icon: "repeat")
-            if let d = h.times.first { Text("آخرها \(workDateLabel(d.day))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
-        }
+            Text(h.label).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text)
+            if let d = h.times.first { Text("آخرها \(workDateLabel(d.day))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+        }.lineLimit(1)
     }
     @ViewBuilder private func otherRow(_ it: WatchItem, _ h: PlayHistory) -> some View {
-        let face = HStack(spacing: Space.m) {
-            CardImage(ratio: 16 / 9, width: 112) { PhotoView(ref: it.poster, trusted: true) }
+        let face = HStack(spacing: 14) {
+            CardImage(ratio: 16 / 9, width: 132) { PhotoView(ref: it.poster, trusted: true) }
             VStack(alignment: .leading, spacing: 3) { Text(it.title).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(2); times(h) }
         }.contentShape(Rectangle())
         if it.key.hasPrefix("site:") { Button { site = SitePlayItem(page: String(it.key.dropFirst(5)), title: it.title, thumb: it.poster) } label: { face }.buttonStyle(.plain) }

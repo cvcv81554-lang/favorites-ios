@@ -21,7 +21,7 @@ struct ListStatsView: View {
 
     private func content(_ s: FavCore.ListStats, people: Bool) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: Space.section) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: Space.s)], spacing: Space.s) {
                     StatTile(value: "\(s.count)", label: people ? "ممثلة" : "عمل")
                     StatTile(value: s.average > 0 ? String(format: "%.1f", s.average) : "—", label: "متوسط تقييمك", sub: "\(s.rated) مقيّمة")
@@ -33,32 +33,29 @@ struct ListStatsView: View {
                 bars("التقييمات", s.ratings)
                 bars(people ? "الأعمار" : "أعمارهن وقت العمل", s.ages, note: people ? "" : "بالتواريخ الكاملة بس")
                 if s.years.count > 1 {
-                    Card {
-                        Text("السنوات").font(Theme.font(TextSize.body, .semibold))
-                        Chart(s.years.reversed()) { r in BarMark(x: .value("السنة", r.label), y: .value("الأعمال", r.n)).foregroundStyle(Theme.gold) }
-                            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) }.frame(height: 140)
+                    Block("السنوات") {
+                        Chart(s.years.reversed()) { r in BarMark(x: .value("السنة", r.label), y: .value("الأعمال", r.n)).foregroundStyle(Theme.wine).cornerRadius(3) }
+                            .quietChart().frame(height: 150)
                     }
                 }
                 bars("البلدان", s.countries); bars("الاستوديوهات", s.studios)
                 if !s.tags.isEmpty {
-                    Card {
-                        Text("أكثر الوسوم").font(Theme.font(TextSize.body, .semibold))
-                        FlowLayout { ForEach(s.tags) { t in NavigationLink(value: Route.tag(t.label)) { Text("#\(t.label) · \(t.n)").font(Theme.font(TextSize.small)).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.surface2, in: Capsule()) }.buttonStyle(.plain) } }
+                    Block("أكثر الوسوم") {
+                        FlowLayout { ForEach(s.tags) { t in NavigationLink(value: Route.tag(t.label)) { Text("#\(t.label)  \(t.n)").font(Theme.font(TextSize.small)).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }
                     }
                 }
-                if !s.bestPerformers.isEmpty { PerformerShelf(title: "الأعلى عندك", items: s.bestPerformers).padding(.horizontal, -Space.l) }
+                if !s.bestPerformers.isEmpty { PerformerShelf(title: "الأعلى عندك", items: s.bestPerformers).padding(.horizontal, -Space.page) }
                 if !s.bestWorks.isEmpty {
-                    Shelf(title: "أعلى الأعمال") { EmptyView() } items: { ForEach(s.bestWorks) { g in NavigationLink(value: Route.work(g.key)) { WorkCard(g: g) }.buttonStyle(PressScale()) } }.padding(.horizontal, -Space.l)
+                    Shelf(title: "أعلى الأعمال") { EmptyView() } items: { ForEach(s.bestWorks) { g in NavigationLink(value: Route.work(g.key)) { WorkCard(g: g) }.buttonStyle(PressScale()) } }.padding(.horizontal, -Space.page)
                 }
-            }.padding(Space.l)
+            }.padding(Space.page)
         }
     }
 
     @ViewBuilder private func bars(_ t: String, _ rows: [FavCore.ListStats.Row], note: String = "") -> some View {
         if !rows.isEmpty {
             let top = Double(rows.map(\.n).max() ?? 1)
-            Card {
-                Text(t).font(Theme.font(TextSize.body, .semibold))
+            Block(t) {
                 ForEach(rows) { r in BarRow(label: r.label, value: Double(r.n), max: top, text: "\(r.n)") }
                 if !note.isEmpty { Text(note).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
             }
@@ -80,20 +77,20 @@ struct ListStatsPicker: View {
         let ps = model.performers, ws = model.works
         let smart = (model.store.kv("smart_lists")?.array ?? []).compactMap { x in x["n"]?.string.map { ($0, x["r"]?.text ?? "") } }
         ThemedList {
-            Section("المكتبة") {
+            PageSection("المكتبة") {
                 row("كل الممثلات", ps.count) { .performers(ps) }
                 row("المفضلات", ps.filter(\.fav).count) { .performers(ps.filter(\.fav)) }
                 row("اللي شفتها", ws.filter(\.seen).count) { .works(ws.filter(\.seen)) }
                 row("للمشاهدة", ws.filter { $0.q && !$0.seen }.count) { .works(ws.filter { $0.q && !$0.seen }) }
             }
             if !model.lists.isEmpty {
-                Section("قوائمي") { ForEach(model.lists, id: \.self) { l in let id = l["id"]?.string ?? "", m = ps.filter { $0.lists.contains(id) }; row(l["name"]?.text ?? id, m.count) { .performers(m) } } }
+                PageSection("قوائمي") { ForEach(model.lists, id: \.self) { l in let id = l["id"]?.string ?? "", m = ps.filter { $0.lists.contains(id) }; row(l["name"]?.text ?? id, m.count) { .performers(m) } } }
             }
             if !smart.isEmpty {
-                Section("القوائم الذكية") { ForEach(smart.indices, id: \.self) { i in let m = smartMembers(smart[i].1); row(smart[i].0, m.count) { .performers(m) } } }
+                PageSection("القوائم الذكية") { ForEach(smart.indices, id: \.self) { i in let m = smartMembers(smart[i].1); row(smart[i].0, m.count) { .performers(m) } } }
             }
             if !model.wlists.isEmpty {
-                Section("قوائم الأعمال") { ForEach(model.wlists, id: \.self) { l in let id = l["id"]?.string ?? "", m = ws.filter { $0.ls.contains(id) }; row(l["name"]?.text ?? id, m.count) { .works(m) } } }
+                PageSection("قوائم الأعمال") { ForEach(model.wlists, id: \.self) { l in let id = l["id"]?.string ?? "", m = ws.filter { $0.ls.contains(id) }; row(l["name"]?.text ?? id, m.count) { .works(m) } } }
             }
         }
         .navigationTitle("إحصائيات أي قائمة")

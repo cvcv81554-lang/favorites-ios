@@ -124,7 +124,7 @@ public func performerTimeline(_ p: Performer, newsLog: [JSONObject] = [], now: D
     let past = ws.filter { $0.0 <= t }
     if let f = past.first {
         let st = f.1["s"]?.text ?? ""
-        out.append(TimelineEvent(day: f.0, kind: .first, title: "أول عمل", detail: title(f.1) + (st.isEmpty ? "" : " · \(st)")))
+        out.append(TimelineEvent(day: f.0, kind: .first, title: "أول عمل", detail: title(f.1) + (st.isEmpty ? "" : "، \(st)")))
     }
     // أول عمل مع أكثر 5 استوديوهات
     var studioCount: [String: Int] = [:], studioName: [String: String] = [:]
@@ -297,7 +297,7 @@ public func freshInLibrary(_ groups: [WorkGroup], followedStudios: Set<String> =
         if favs.count >= 2 { why.append("\(favs.count) من مفضلاتك") } else if let f = favs.first { why.append("\(f.name) من مفضلاتك") }
         if follow { why.append("استوديو تتابعه") }
         if why.isEmpty, let p = g.who.max(by: { $0.rating < $1.rating }) { why.append(p.name) }
-        out.append(FreshWork(g: g, score: score, why: why.joined(separator: " · ")))
+        out.append(FreshWork(g: g, score: score, why: why.joined(separator: "، ")))
     }
     return out.sorted { $0.score > $1.score }
 }

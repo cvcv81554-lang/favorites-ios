@@ -73,7 +73,7 @@ struct RemindMenu: View {
         Menu {
             ForEach(ReminderPreset.allCases, id: \.self) { p in
                 Button { Task { m.flash(await ReminderCenter.shared.add(d, at: p.date(), exact: false, m)); Haptic.success() } } label: {
-                    Text("\(p.title) · \(p.date().formatted(date: .omitted, time: .shortened))")
+                    Text("\(p.title)، \(p.date().formatted(date: .omitted, time: .shortened))")
                 }
             }
             Button { ReminderCenter.shared.picking = d } label: { Label("وقت ثاني…", systemImage: "calendar.badge.clock") }
@@ -90,7 +90,7 @@ struct ReminderPicker: View {
     @State private var error = ""
     var body: some View {
         NavigationStack {
-            ThemedList {
+            FormList {
                 Section { Text(draft.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(2) }
                 Section {
                     DatePicker("الموعد", selection: $date, in: Date().addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute]).datePickerStyle(.graphical).tint(Theme.gold)
@@ -126,15 +126,15 @@ struct RemindersView: View {
                     if alerts.permission == .denied {
                         Section {
                             Label("التنبيهات مقفلة، فما يوصلك شي", systemImage: "bell.slash").foregroundStyle(Theme.rose)
-                            Button("افتح الإعدادات") { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(u) } }
+                            Button("افتح الإعدادات") { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(u) } }.buttonStyle(.quiet).controlSize(.small)
                         }
                     }
-                    if !coming.isEmpty { Section("الجاية") { ForEach(coming) { row($0) } } }
-                    if !past.isEmpty { Section("راحت") { ForEach(past) { row($0) } } }
+                    if !coming.isEmpty { PageSection("الجاية") { ForEach(coming) { row($0) } } }
+                    if !past.isEmpty { PageSection("راحت") { ForEach(past) { row($0) } } }
                 }
             }
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle("تذكيراتي").navigationBarTitleDisplayMode(.inline)
         .task { await alerts.readPermission() }
     }
@@ -142,11 +142,11 @@ struct RemindersView: View {
         let fires = r.fires(AlertCenter.cfg(model.store)), quiet = fires != r.date
         let ok = ReminderCenter.allowed(r.target, title: r.title, model)   // نفس بوابة الإشعار: عمرها ما عاد مؤكد، أو انحذفت
         return NavigationLink(value: alerts.route(r.target, model)) {
-            HStack(spacing: Space.m) {
-                PhotoView(ref: ok ? r.thumb : "", trusted: r.target.hasPrefix("site:")).frame(width: 64, height: 44).clipShape(RoundedRectangle(cornerRadius: Radius.s))
+            HStack(spacing: 14) {
+                PhotoView(ref: ok ? r.thumb : "", trusted: r.target.hasPrefix("site:")).frame(width: 96, height: 62).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(!ok ? "ما عاد ينعرض" : r.title.isEmpty ? "بدون عنوان" : r.title).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
-                    Text(fires.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()) + (quiet ? " · بعد وقت الهدوء" : "")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted)
+                    Text(!ok ? "ما عاد ينعرض" : r.title.isEmpty ? "بدون عنوان" : r.title).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(fires.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()) + (quiet ? "، بعد وقت الهدوء" : "")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
             }
         }

@@ -170,7 +170,7 @@ import FavCore
             let soon = works.filter { g in g.isUpcoming() && g.d.count == 10 && g.who.contains(where: \.fav) && !g.who.contains(where: \.isMinor) && !ignored.hides(g) }.sorted { $0.d < $1.d }.prefix(40 - min(28, reminders))   // حد iOS 64 موعد للتطبيق كله
             for (i, g) in soon.enumerated() {
                 guard let y = Int(g.d.prefix(4)), let m = Int(g.d.dropFirst(5).prefix(2)), let d = Int(g.d.suffix(2)) else { continue }
-                await add("rel\(i)", "إصدار بكرة", cfg.details ? [g.who.first(where: \.fav)?.name ?? "", g.t].filter { !$0.isEmpty }.joined(separator: " · ") : "عمل جديد لإحدى مفضلاتك ينزل بكرة", "w:" + g.key, DateComponents(year: y, month: m, day: d - 1, hour: 20))
+                await add("rel\(i)", "إصدار بكرة", cfg.details ? [g.who.first(where: \.fav)?.name ?? "", g.t].facts() : "عمل جديد لإحدى مفضلاتك ينزل بكرة", "w:" + g.key, DateComponents(year: y, month: m, day: d - 1, hour: 20))
             }
         }
         if cfg.wants(.birthday) {
@@ -225,7 +225,7 @@ struct AlertsPrompt: View {
                         Button { Task { await AlertCenter.shared.ask(model.store); show = false; await AlertCenter.shared.check(model.store, live: model) } } label: { PrimaryLabel(text: "نبّهني", icon: "bell") }.buttonStyle(PressScale())
                         Button("مو الحين") { try? model.store.setKV("alerts_asked", .bool(true)); withAnimation { show = false } }.font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44)
                     }
-                }.padding(.horizontal, Space.l)
+                }.padding(.horizontal, Space.page)
             }
         }
         .task(id: model.performers.isEmpty) {
@@ -246,7 +246,7 @@ struct NotificationsView: View {
     @State private var checking = false
 
     var body: some View {
-        ThemedList {
+        FormList {
             permission
             versions
             if !center.log.isEmpty {
@@ -255,7 +255,7 @@ struct NotificationsView: View {
                         NavigationLink(value: center.route(i.target, model)) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(i.who.isEmpty ? i.kind.title : i.who).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
-                                Text([i.kind.title, i.text].filter { !$0.isEmpty }.joined(separator: " · ")).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2)
+                                Text([i.kind.title, i.text].facts()).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2)
                             }
                         }
                     }
@@ -322,7 +322,7 @@ struct NotificationsView: View {
         }
     }
     private func version(_ name: String, _ mine: String, _ new: String?) -> some View {
-        HStack { Text(name); Spacer(); Text(new.map { "\(mine) · فيه \($0)" } ?? "\(mine) · آخر نسخة").foregroundStyle(new == nil ? Theme.muted : Theme.gold) }.font(Theme.font(TextSize.note))
+        HStack { Text(name); Spacer(); Text(new.map { "\(mine)، فيه \($0)" } ?? "\(mine)، آخر نسخة").foregroundStyle(new == nil ? Theme.muted : Theme.gold) }.font(Theme.font(TextSize.note))
     }
     private func hour(_ t: String, _ v: Binding<Int>) -> some View {
         Picker(t, selection: v) { ForEach(0..<24, id: \.self) { h in Text(Calendar.current.date(from: DateComponents(hour: h))?.formatted(date: .omitted, time: .shortened) ?? "\(h)").tag(h) } }

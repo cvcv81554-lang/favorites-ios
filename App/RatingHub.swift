@@ -44,25 +44,25 @@ struct RatingHubView: View {
             if let cur, !cur.finished {
                 Section {
                     Button { running = cur } label: {
-                        HStack {
-                            Image(systemName: "play.circle.fill").font(.system(size: 26)).foregroundStyle(Theme.gold)
-                            VStack(alignment: .leading) {
-                                Text("كمّل آخر جلسة").font(Theme.font(15, .semibold))
-                                Text("\(cur.title) · \(cur.index) من \(cur.ids.count)").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                        HStack(spacing: 14) {
+                            Image(systemName: "play.fill").font(.system(size: 18)).foregroundStyle(Theme.onPrimary).frame(width: 48, height: 48).background(Theme.primary, in: Circle())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("كمّل آخر جلسة").font(Theme.font(TextSize.body, .semibold))
+                                Text("\(cur.title)، \(cur.index) من \(cur.ids.count)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                             }
                         }
                     }
                 }
             }
             Section {
-                Picker("عدد الممثلات", selection: $count) { Text("5").tag(5); Text("10").tag(10); Text("20").tag(20); Text("مخصص").tag(0) }.pickerStyle(.segmented)
-                if count == 0 { TextField("العدد", text: $custom).keyboardType(.numberPad) }
+                WordTabs(selection: $count, items: [(5, "5"), (10, "10"), (20, "20"), (0, "مخصص")])
+                if count == 0 { TextField("العدد", text: $custom).keyboardType(.numberPad).fieldFace() }
                 Picker("المعيار (لجلسة معيار واحد)", selection: $criterion) { ForEach(ratingCriteriaOrder, id: \.self) { Text(criterionLabel($0)).tag($0) } }
                 ForEach(SessionKind.allCases) { k in
-                    Button { start(k) } label: { Label(k.label, systemImage: k.icon) }
+                    Button { start(k) } label: { Label { Text(k.label).foregroundStyle(Theme.text) } icon: { Image(systemName: k.icon).foregroundStyle(Theme.muted) }.frame(minHeight: 34) }
                 }
-            } header: { Text("جلسات التقييم") } footer: { Text("الجلسة تنحفظ لو قفلت التطبيق، وترجع لنفس المكان.") }
-            Section("أدوات") {
+            } header: { ListHeader("جلسات التقييم") } footer: { Text("الجلسة تنحفظ لو قفلت التطبيق، وترجع لنفس المكان.") }
+            PageSection("أدوات") {
                 NavigationLink { CompareRatingView().themedScreen() } label: { Label("قارن", systemImage: "rectangle.split.2x1") }
                 NavigationLink { RatingReviewView().themedScreen() } label: { Label("مراجعة تقييماتك" + (review.isEmpty ? "" : " (\(review.count))"), systemImage: "exclamationmark.bubble") }
                 NavigationLink { RatingStatsView().themedScreen() } label: { Label("الإحصائيات والترتيبات", systemImage: "chart.bar.xaxis") }
@@ -134,17 +134,17 @@ struct RatingSessionRunner: View {
                         Text(session.title).font(Theme.font(13, .semibold))
                         Spacer()
                         Text("\(session.index + 1) من \(session.ids.count)").font(Theme.font(13)).environment(\.layoutDirection, .leftToRight)
-                        Button("تخطّي الممثلة") { advance(rated: false) }.font(Theme.font(12.5)).buttonStyle(.borderless)
-                    }.padding(.horizontal, 14).padding(.vertical, 8).background(Theme.surface)
+                        Button("تخطّي الممثلة") { advance(rated: false) }.font(Theme.font(TextSize.note)).buttonStyle(.borderless)
+                    }.padding(.horizontal, Space.page).padding(.vertical, Space.s)
                     RatingStudioView(pid: id, only: session.kind == .criterion ? session.criterion : nil, onFinish: { advance() })
                         .id(id)
                 }
             } else {
                 VStack(spacing: 14) {
                     Image(systemName: "checkmark.seal.fill").font(.system(size: 50)).foregroundStyle(Theme.ok)
-                    Text("خلصت الجلسة").font(Theme.font(20, .bold))
+                    Text("خلصت الجلسة").font(Theme.display(22))
                     Text("قيّمت \(session.done.count) من \(session.ids.count)").foregroundStyle(Theme.muted)
-                    Button("تم") { dismiss() }.buttonStyle(.borderedProminent).tint(Theme.gold)
+                    Button("تم") { dismiss() }.buttonStyle(.primary)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -176,12 +176,13 @@ struct CompareRatingView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
-                Picker("النوع", selection: $mode) { ForEach(CompareMode.allCases) { Text($0.label).tag($0) } }.pickerStyle(.menu)
+            VStack(spacing: Space.l) {
+                WordTabs(selection: $mode, items: CompareMode.allCases.map { ($0, $0.label) })
                 if mode == .criterion {
-                    Picker("المعيار", selection: $criterion) { ForEach(ratingCriteriaOrder, id: \.self) { Text(criterionLabel($0)).tag($0) } }.pickerStyle(.menu)
+                    Menu { Picker("المعيار", selection: $criterion) { ForEach(ratingCriteriaOrder, id: \.self) { Text(criterionLabel($0)).tag($0) } } } label: { MenuChip(text: criterionLabel(criterion), on: true) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(mode == .criterion ? "مين أفضل بالنسبة لك في «\(criterionLabel(criterion))»؟" : "مين أفضل بالنسبة لك؟").font(Theme.font(16, .semibold))
+                Text(mode == .criterion ? "مين أفضل بالنسبة لك في «\(criterionLabel(criterion))»؟" : "مين أفضل بالنسبة لك؟").font(Theme.display(TextSize.title)).multilineTextAlignment(.center)
                 if let pr = pair, let pa = model.performer(pr.0), let pb = model.performer(pr.1) {
                     HStack(alignment: .top, spacing: 10) {
                         side(pa, swap: $swapA)
@@ -189,22 +190,22 @@ struct CompareRatingView: View {
                     }
                     VStack(spacing: 8) {
                         HStack(spacing: 8) {
-                            Button { record(.a) } label: { Text("الأولى أفضل").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).tint(Theme.gold)
-                            Button { record(.b) } label: { Text("الثانية أفضل").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).tint(Theme.gold)
+                            Button { record(.a) } label: { Text("الأولى أفضل").frame(maxWidth: .infinity) }.buttonStyle(.primary)
+                            Button { record(.b) } label: { Text("الثانية أفضل").frame(maxWidth: .infinity) }.buttonStyle(.primary)
                         }
                         HStack(spacing: 8) {
-                            Button { record(.tie) } label: { Text("متساويتان").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
-                            Button { record(.unsure) } label: { Text("ما أقدر أحدد").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
-                            Button { next() } label: { Text("تخطّي").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                            Button { record(.tie) } label: { Text("متساويتان").frame(maxWidth: .infinity) }.buttonStyle(.quiet)
+                            Button { record(.unsure) } label: { Text("ما أقدر أحدد").frame(maxWidth: .infinity) }.buttonStyle(.quiet)
+                            Button { next() } label: { Text("تخطّي").frame(maxWidth: .infinity) }.buttonStyle(.quiet)
                         }
-                    }.font(Theme.font(14, .semibold))
-                    Text("التقييم السابق مخفي، والطرفين بترتيب عشوائي. المقارنات ما تغيّر نجومها.").font(Theme.font(11)).foregroundStyle(Theme.muted)
+                    }.font(Theme.font(TextSize.body, .semibold))
+                    Text("التقييم السابق مخفي، والطرفين بترتيب عشوائي. المقارنات ما تغيّر نجومها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 } else {
                     EmptyStateView(icon: "rectangle.split.2x1", title: "ما فيه زوج مناسب", message: "جرّب نوع ثاني، أو قيّم ممثلات أكثر.")
                 }
-                if done > 0 { Text("قارنت \(done) مرة في هذي الجلسة").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                NavigationLink { CompareRankingView(criterion: key).themedScreen() } label: { Label("ترتيبك من المقارنات", systemImage: "list.number").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
-            }.padding(14)
+                if done > 0 { Text("قارنت \(done) مرة في هذي الجلسة").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                NavigationLink { CompareRankingView(criterion: key).themedScreen() } label: { Text("ترتيبك من المقارنات").frame(maxWidth: .infinity) }.buttonStyle(.quiet)
+            }.padding(Space.page)
         }
         .navigationTitle("قارن")
         .onAppear { if pair == nil { next() } }
@@ -222,11 +223,11 @@ struct CompareRatingView: View {
         return VStack(spacing: 6) {
             Group {
                 if let box = pick?.focus { RegionPhoto(ref: ref, box: box) } else { PhotoView(ref: ref, smart: true, trusted: true) }
-            }.frame(height: 300).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16))
+            }.frame(height: 300).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                 .id(ref)
-            Text(p.name).font(Theme.font(14, .semibold)).lineLimit(1)
+            Text(p.name).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
             if photos.count > 1 {
-                Button { swap.wrappedValue += 1 } label: { Label("غيّر الصورة", systemImage: "arrow.triangle.2.circlepath") }.font(Theme.font(11.5)).buttonStyle(.borderless)
+                Button { swap.wrappedValue += 1 } label: { Label("غيّر الصورة", systemImage: "arrow.triangle.2.circlepath") }.font(Theme.font(TextSize.note)).buttonStyle(.borderless)
             }
         }
         .task(id: "\(p.id)|\(crit)|\(engine.netEpoch)") { if engine.flagged[p.id] == nil { await engine.refreshFlags(p, model: model) }; await engine.prepare(p, model: model); await engine.analyze(p, criterion: crit, model: model, limit: 10) }
@@ -283,11 +284,11 @@ struct CompareRankingView: View {
         let contra = criterion == "all" ? contradictions(cmp, ratings: ratings) : [:]
         ThemedList {
             if !contra.isEmpty {
-                Section("تناقضات تحتاج نظرة") {
+                PageSection("تناقضات تحتاج نظرة") {
                     ForEach(Array(contra.values).sorted { $0.count > $1.count }, id: \.id) { c in
                         if let p = model.performer(c.id) {
                             NavigationLink(value: Route.rate(p.id)) {
-                                VStack(alignment: .leading, spacing: 2) { Text(p.name).font(Theme.font(14, .semibold)); Text(c.text).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                                VStack(alignment: .leading, spacing: 2) { Text(p.name).font(Theme.font(TextSize.body, .semibold)); Text(c.text).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                             }
                         }
                     }
@@ -296,17 +297,11 @@ struct CompareRankingView: View {
             Section {
                 ForEach(Array(ranked.enumerated()), id: \.element.0.id) { i, x in
                     NavigationLink(value: Route.performer(x.0.id)) {
-                        HStack {
-                            Text("\(i + 1)").font(Theme.font(14, .bold)).frame(width: 30)
-                            Text(x.0.name).font(Theme.font(14))
-                            Spacer()
-                            Text(String(format: "%.0f", 50 + 20 * log(x.1))).font(Theme.font(12)).foregroundStyle(Theme.muted)
-                            if x.0.rating > 0 { Stars(value: x.0.rating, size: 10) }
-                        }
+                        RankRow(rank: i + 1, p: x.0, value: String(format: "%.0f", 50 + 20 * log(x.1)))
                     }
                 }
                 if ranked.isEmpty { Text("قارن ممثلات أكثر عشان يطلع ترتيب").foregroundStyle(Theme.muted) }
-            } header: { Text(criterion == "all" ? "الترتيب العام من مقارناتك" : "ترتيب «\(criterionLabel(criterion))»") } footer: {
+            } header: { ListHeader(criterion == "all" ? "الترتيب العام من مقارناتك" : "ترتيب «\(criterionLabel(criterion))»") } footer: {
                 Text("طريقة Bradley-Terry: نفس المقارنات تعطي نفس الترتيب دايم. مستقل عن نجومك.")
             }
         }.navigationTitle("ترتيبك من المقارنات")
@@ -323,7 +318,7 @@ struct RatingReviewView: View {
     var body: some View {
         let byP = Dictionary(grouping: items, by: \.pid)
         ThemedList {
-            if loading { ProgressView() } else if items.isEmpty { Text("ما فيه تقييمات تحتاج مراجعة").foregroundStyle(Theme.muted) }
+            if loading { LoadingRows(count: 4).listRowInsets(EdgeInsets()) } else if items.isEmpty { Text("ما فيه تقييمات تحتاج مراجعة").foregroundStyle(Theme.muted) }
             ForEach(byP.keys.sorted { (byP[$0]?.count ?? 0) > (byP[$1]?.count ?? 0) }, id: \.self) { pid in
                 if let p = model.performer(pid) {
                     Section {
@@ -334,9 +329,9 @@ struct RatingReviewView: View {
                                 Button { dismissItem(s) } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless).foregroundStyle(Theme.muted)
                             }
                         }
-                        NavigationLink(value: Route.rate(pid)) { Label("راجع التقييم", systemImage: "star.leadinghalf.filled").font(Theme.font(13.5, .semibold)) }
+                        NavigationLink(value: Route.rate(pid)) { LinkChip(text: "راجع التقييم", icon: "star.leadinghalf.filled") }
                     } header: {
-                        HStack { Text(p.name); Spacer(); Stars(value: p.rating, size: 10) }
+                        HStack { ListHeader(p.name); Stars(value: p.rating, size: 12) }.textCase(nil)
                     }
                 }
             }
@@ -372,7 +367,7 @@ struct RatingStatsView: View {
 
     func page(_ st: RatingStats, _ ranking: [(Performer, String)]) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Space.section) {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     StatTile(value: "\(st.rated)", label: "مقيّمات")
                     StatTile(value: "\(st.unrated)", label: "بدون تقييم")
@@ -381,31 +376,28 @@ struct RatingStatsView: View {
                     StatTile(value: "\(st.comparisons)", label: "مقارنات")
                     StatTile(value: "\(reviewCount)", label: "تحتاج مراجعة")
                 }
-                Card {
-                    Text("توزيع النجوم").font(Theme.font(15, .semibold))
+                Block("توزيع النجوم") {
                     Chart(st.distribution.sorted { $0.key < $1.key }, id: \.key) { x in
-                        BarMark(x: .value("النجوم", x.key.formatted()), y: .value("العدد", x.value)).foregroundStyle(Theme.gold)
-                    }.frame(height: 160)
+                        BarMark(x: .value("النجوم", x.key.formatted()), y: .value("العدد", x.value)).foregroundStyle(Theme.wine).cornerRadius(3)
+                    }.quietChart().frame(height: 160)
                 }
-                Card {
-                    Text("متوسط كل معيار").font(Theme.font(15, .semibold))
+                Block("متوسط كل معيار") {
                     ForEach(ratingCriteriaOrder.filter { st.criterionCount[$0] != nil }, id: \.self) { k in
                         BarRow(label: criterionLabel(k), value: st.criterionAverage[k] ?? 0, max: 5, text: String(format: "%.1f (%d)", st.criterionAverage[k] ?? 0, st.criterionCount[k] ?? 0))
                     }
-                    if let top = st.criterionAverage.max(by: { $0.value < $1.value }) { Text("أكثر معيار تعطيه تقييم عالي: \(criterionLabel(top.key))").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                    if let top = st.criterionAverage.max(by: { $0.value < $1.value }) { Text("أكثر معيار تعطيه تقييم عالي: \(criterionLabel(top.key))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 }
                 if st.monthly.count >= 2 {
-                    Card {
-                        Text("تطوّر تقييماتك شهريًا").font(Theme.font(15, .semibold))
+                    Block("تطوّر تقييماتك شهريًا") {
                         Chart(st.monthly, id: \.month) { m in
                             LineMark(x: .value("الشهر", m.month), y: .value("المتوسط", m.avg)).foregroundStyle(Theme.gold)
                             PointMark(x: .value("الشهر", m.month), y: .value("المتوسط", m.avg)).foregroundStyle(Theme.gold)
-                        }.chartYScale(domain: 0...5).frame(height: 170)
+                        }.chartYScale(domain: 0...5).quietChart().frame(height: 170)
                     }
                 }
-                Card {
+                Block {
                     HStack {
-                        Text("الترتيب").font(Theme.font(15, .semibold))
+                        Text("الترتيب").font(Theme.display(TextSize.title))
                         Spacer()
                         Picker("", selection: $rankBy) {
                             Text("التقييم العام").tag("rating"); Text("المقارنات").tag("bt"); Text("متوسط أعمالها").tag("works"); Text("الثقة").tag("conf")
@@ -414,25 +406,24 @@ struct RatingStatsView: View {
                     }
                     ForEach(Array(ranking.prefix(30).enumerated()), id: \.element.0.id) { i, x in
                         NavigationLink(value: Route.performer(x.0.id)) {
-                            HStack { Text("\(i + 1)").font(Theme.font(13, .bold)).frame(width: 26); Text(x.0.name).font(Theme.font(13.5)).lineLimit(1); Spacer(); Text(x.1).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                            RankRow(rank: i + 1, p: x.0, value: x.1)
                         }.buttonStyle(.plain)
                     }
                 }
                 if !st.improved.isEmpty || !st.declined.isEmpty {
-                    Card {
-                        Text("أكثر تحسّن ونزول في تقييماتك").font(Theme.font(15, .semibold))
+                    Block("أكثر تحسّن ونزول في تقييماتك") {
                         ForEach(st.improved.prefix(5), id: \.id) { x in deltaRow(x.id, x.delta) }
                         ForEach(st.declined.prefix(5), id: \.id) { x in deltaRow(x.id, x.delta) }
                     }
                 }
-            }.padding(14)
+            }.padding(Space.page)
         }
     }
 
     @ViewBuilder func deltaRow(_ id: String, _ d: Double) -> some View {
         if let p = model.performer(id) {
             NavigationLink(value: Route.performer(id)) {
-                HStack { Text(p.name).font(Theme.font(13.5)); Spacer(); Text((d > 0 ? "+" : "") + d.formatted()).font(Theme.font(13, .semibold)).foregroundStyle(d > 0 ? Theme.ok : Theme.rose).environment(\.layoutDirection, .leftToRight) }
+                HStack(spacing: 14) { Avatar(p: p, size: 44); Text(p.name).font(Theme.font(TextSize.body)); Spacer(); Text((d > 0 ? "+" : "") + d.formatted()).font(Theme.font(13, .semibold)).foregroundStyle(d > 0 ? Theme.ok : Theme.rose).environment(\.layoutDirection, .leftToRight) }
             }.buttonStyle(.plain)
         }
     }
@@ -474,10 +465,10 @@ struct RatingTasteView: View {
                 ForEach(inf, id: \.key) { x in
                     BarRow(label: criterionLabel(x.key), value: max(0, x.r), max: 1, text: String(format: "%.2f (%d)", x.r, x.n))
                 }
-            } header: { Text("أكثر المعايير ارتباطًا بتقييمك النهائي") } footer: { Text("وصف لاختياراتك، مو أوزان: طريقة حساب النجوم ما تتغير.") }
+            } header: { ListHeader("أكثر المعايير ارتباطًا بتقييمك النهائي") } footer: { Text("وصف لاختياراتك، مو أوزان: طريقة حساب النجوم ما تتغير.") }
             traits("المشترك بين أعلى 10 عندك", t10)
             traits("المشترك بين أعلى 20 عندك", t20)
-            Section("أكثر") {
+            PageSection("أكثر") {
                 NavigationLink(value: Route.taste) { Label("حمض الذوق حسب صفاتهن (الشعر، البلد، الطول…)", systemImage: "dna") }
                 NavigationLink(value: Route.intelligence) { Label("التحليل الذكي والتوقعات", systemImage: "brain") }
             }
@@ -490,7 +481,7 @@ struct RatingTasteView: View {
                     HStack {
                         Text(criterionLabel(x.key)).font(Theme.font(13.5))
                         Spacer()
-                        Text(String(format: "%.1f مقابل %.1f", x.topAvg, x.allAvg)).font(Theme.font(12.5)).foregroundStyle(x.topAvg > x.allAvg ? Theme.ok : Theme.muted)
+                        Text(String(format: "%.1f مقابل %.1f", x.topAvg, x.allAvg)).font(Theme.font(TextSize.note)).foregroundStyle(x.topAvg > x.allAvg ? Theme.ok : Theme.muted)
                     }
                 }
             }
@@ -568,12 +559,12 @@ struct MediaFeedbackManager: View {
                             thumb(p, id)
                             Text(MediaFeedbackKind(rawValue: why)?.label ?? why).font(Theme.font(13))
                             Spacer()
-                            Button("رجّعها") { engine.restore([id], p, model: model) }.buttonStyle(.bordered).controlSize(.small)
+                            Button("رجّعها") { engine.restore([id], p, model: model) }.buttonStyle(.quiet).controlSize(.small)
                         }
                     }
                     ForEach(f.excludedFrom.sorted { $0.key < $1.key }, id: \.key) { k, ids in
                         ForEach(ids, id: \.self) { id in
-                            HStack { thumb(p, id); Text("مو مناسبة لـ \(criterionLabel(k))").font(Theme.font(13)); Spacer(); Button("رجّعها") { engine.restore([id], p, model: model) }.buttonStyle(.bordered).controlSize(.small) }
+                            HStack { thumb(p, id); Text("مو مناسبة لـ \(criterionLabel(k))").font(Theme.font(13)); Spacer(); Button("رجّعها") { engine.restore([id], p, model: model) }.buttonStyle(.quiet).controlSize(.small) }
                         }
                     }
                 }
@@ -608,7 +599,7 @@ struct RatingHistoryView: View {
                 }
             }
             if pick.count == 2, let a = h[safe: pick[0]], let b = h[safe: pick[1]] {
-                Section("مقارنة تقييمين") { diff(a, b) }
+                PageSection("مقارنة تقييمين") { diff(a, b) }
             }
             Section {
                 if h.isEmpty { Text("السجل يبدأ من أول تعديل بعد التحديث").foregroundStyle(Theme.muted) }
@@ -616,18 +607,18 @@ struct RatingHistoryView: View {
                     HStack(alignment: .top) {
                         Button { toggle(i) } label: { Image(systemName: pick.contains(i) ? "checkmark.circle.fill" : "circle").foregroundStyle(Theme.gold) }.buttonStyle(.borderless)
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack { Stars(value: e.rating, size: 11); Text(e.rating > 0 ? e.rating.formatted() : "بدون").font(Theme.font(13, .semibold)); Spacer(); Text(e.source.label).font(Theme.font(11)).foregroundStyle(Theme.muted) }
-                            Text(Date(timeIntervalSince1970: Double(e.t) / 1000).formatted(date: .abbreviated, time: .shortened)).font(Theme.font(11)).foregroundStyle(Theme.muted)
+                            HStack { Stars(value: e.rating, size: 11); Text(e.rating > 0 ? e.rating.formatted() : "بدون").font(Theme.font(13, .semibold)); Spacer(); Text(e.source.label).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                            Text(Date(timeIntervalSince1970: Double(e.t) / 1000).formatted(date: .abbreviated, time: .shortened)).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                             if let prev = h[safe: i - 1] {
                                 let ch = changes(prev, e)
-                                if !ch.isEmpty { Text(ch).font(Theme.font(11.5)).foregroundStyle(Theme.muted).lineLimit(3) }
+                                if !ch.isEmpty { Text(ch).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(3) }
                             }
                         }
                         Spacer()
-                        if i != h.count - 1 { Button("استعد") { if model.restoreRatingEntry(pid, e) { Haptic.success() } }.buttonStyle(.bordered).controlSize(.small) }
+                        if i != h.count - 1 { Button("استعد") { if model.restoreRatingEntry(pid, e) { Haptic.success() } }.buttonStyle(.quiet).controlSize(.small) }
                     }
                 }
-            } header: { Text("السجل") } footer: { Text("التعديلات المتتالية في نفس الجلسة (15 دقيقة) تنجمع في سطر واحد. اختر سطرين للمقارنة.") }
+            } header: { ListHeader("السجل") } footer: { Text("التعديلات المتتالية في نفس الجلسة (15 دقيقة) تنجمع في سطر واحد. اختر سطرين للمقارنة.") }
         }.navigationTitle("سجل التقييم")
     }
     func toggle(_ i: Int) { if let k = pick.firstIndex(of: i) { pick.remove(at: k) } else { pick.append(i); if pick.count > 2 { pick.removeFirst() } } }
@@ -638,7 +629,7 @@ struct RatingHistoryView: View {
             if x != y { l.append("\(criterionLabel(k)) \(x > 0 ? x.formatted() : "—")←\(y > 0 ? y.formatted() : "—")") }
         }
         for k in Set(a.notes.keys).union(b.notes.keys) where a.notes[k] != b.notes[k] { l.append("ملاحظة \(criterionLabel(k))") }
-        return l.joined(separator: " · ")
+        return l.joined(separator: "، ")
     }
     @ViewBuilder func diff(_ a: RatingEntry, _ b: RatingEntry) -> some View {
         let (x, y) = a.t <= b.t ? (a, b) : (b, a)
@@ -672,31 +663,31 @@ struct RatingErasView: View {
                     Chart(eras) { e in
                         BarMark(x: .value("الفترة", e.label), y: .value("التقييم", e.rating)).foregroundStyle(e.id == p?.pinnedEra ? Theme.rose : Theme.gold)
                     }.chartYScale(domain: 0...5).frame(height: 160)
-                    if let b = bestEra(eras) { LabeledContent("أفضل فترة عندك", value: "\(b.label) · \(b.rating.formatted())★") }
+                    if let b = bestEra(eras) { LabeledContent("أفضل فترة عندك", value: "\(b.label)، \(b.rating.formatted())★") }
                 }
             }
-            Section("فتراتها") {
+            PageSection("فتراتها") {
                 ForEach(eras) { e in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text(e.label).font(Theme.font(15, .semibold))
+                            Text(e.label).font(Theme.font(TextSize.body, .semibold))
                             if e.id == p?.pinnedEra { Image(systemName: "pin.fill").foregroundStyle(Theme.rose) }
                             Spacer()
-                            Text("\(worksIn(e)) عمل").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                            Text("\(worksIn(e)) عمل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         }
                         StarPicker(value: e.rating) { v in save(EraRating(from: e.from, to: e.to, rating: v, note: e.note, t: nowMs())) }
                         eraPhotos(e)
                         HStack {
-                            Button(e.id == p?.pinnedEra ? "ألغِ التثبيت" : "ثبّتها كفترتي المفضلة") { pin(e) }.font(Theme.font(12)).buttonStyle(.borderless)
+                            Button(e.id == p?.pinnedEra ? "ألغِ التثبيت" : "ثبّتها كفترتي المفضلة") { pin(e) }.font(Theme.font(TextSize.note)).buttonStyle(.borderless)
                             Spacer()
-                            Button("احذف", role: .destructive) { save(EraRating(from: e.from, to: e.to, rating: 0, t: nowMs())) }.font(Theme.font(12)).buttonStyle(.borderless)
+                            Button("احذف", role: .destructive) { save(EraRating(from: e.from, to: e.to, rating: 0, t: nowMs())) }.font(Theme.font(TextSize.note)).buttonStyle(.borderless)
                         }
                     }
                 }
                 if eras.isEmpty { Text("ما قيّمت فترات للحين").foregroundStyle(Theme.muted) }
             }
             if let p, let first, first <= thisYear {
-                Section("أضف فترة") {
+                PageSection("أضف فترة") {
                     let sug: [(Int, Int)] = suggestedEras(p).filter { s in !eras.contains { $0.from == s.0 && $0.to == s.1 } }
                     ForEach(sug, id: \.0) { s in
                         Button(eraLabel(s.0, s.1) + " (من سنوات أعمالها)") { from = s.0; to = s.1 }
@@ -726,7 +717,7 @@ struct RatingErasView: View {
             }.prefix(8)
             if !l.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) { ForEach(Array(l)) { m in PhotoView(ref: m.url, smart: true, trusted: true).frame(width: 64, height: 80).clipShape(RoundedRectangle(cornerRadius: 8)) } }
+                    HStack(spacing: 6) { ForEach(Array(l)) { m in PhotoView(ref: m.url, smart: true, trusted: true).frame(width: 64, height: 80).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)) } }
                 }
             }
         }
@@ -752,26 +743,20 @@ struct RatingProfileCards: View {
     @State private var sim: [(id: String, distance: Double, shared: Int)] = []
     var body: some View {
         let st = RatingMediaEngine.shared.settings(model)
-        VStack(spacing: Space.l) {
-            Card {
-                HStack {
-                    Text("التقييم").font(Theme.font(15, .semibold))
-                    Spacer()
-                    if st.showConfidence { ConfidenceChip(conf: conf) }
+        VStack(spacing: Space.section) {
+            Block {
+                SectionHeader("التقييم") { if st.showConfidence { ConfidenceChip(conf: conf) } }
+                HStack(spacing: Space.s) {
+                    NavigationLink(value: Route.rate(p.id)) { LinkChip(text: p.ratedCriteriaCount > 0 ? "كمّل التقييم" : "قيّمها بالتفصيل", icon: "star.leadinghalf.filled") }.buttonStyle(PressScale())
+                    NavigationLink(value: Route.ratingHistory(p.id)) { LinkChip(text: "السجل", icon: "clock.arrow.circlepath") }.buttonStyle(PressScale())
+                    NavigationLink(value: Route.ratingEras(p.id)) { LinkChip(text: "الفترات", icon: "calendar") }.buttonStyle(PressScale())
                 }
-                HStack(spacing: 8) {
-                    NavigationLink(value: Route.rate(p.id)) { Label(p.ratedCriteriaCount > 0 ? "كمّل/عدّل التقييم" : "قيّمها بالتفصيل", systemImage: "star.leadinghalf.filled").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent).tint(Theme.gold)
-                    NavigationLink(value: Route.ratingHistory(p.id)) { Label("السجل", systemImage: "clock.arrow.circlepath") }.buttonStyle(.bordered)
-                    NavigationLink(value: Route.ratingEras(p.id)) { Label("الفترات", systemImage: "calendar") }.buttonStyle(.bordered)
-                }.font(Theme.font(12.5, .semibold))
                 if p.ratingIsManual, let m = p.criteriaMean {
-                    Text("تقييمها العام \(p.rating.formatted())★ انحط يدويًا، ومتوسط معاييرها \(m.formatted())★").font(Theme.font(11.5)).foregroundStyle(Theme.gold)
+                    Text("تقييمها العام \(p.rating.formatted())★ انحط يدويًا، ومتوسط معاييرها \(m.formatted())★").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
             }
             if a.rated > 0 || a.seen > 0 {
-                Card {
-                    Text("تقييمك لها مقابل أعمالها").font(Theme.font(15, .semibold))
+                Block("تقييمك لها مقابل أعمالها") {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                         StatTile(value: a.rated > 0 ? String(format: "%.1f", a.average) : "—", label: "متوسط أعمالها")
                         StatTile(value: "\(a.rated)", label: "قيّمت")
@@ -780,27 +765,26 @@ struct RatingProfileCards: View {
                         StatTile(value: a.bestYear.map(String.init) ?? "—", label: "أفضل سنة")
                         StatTile(value: a.consistency, label: "ثبات المستوى")
                     }
-                    if let b = a.best.first { NavigationLink(value: Route.work(b.key)) { Text("أفضل أعمالها: \(b.t) (\(b.stars.formatted())★)").font(Theme.font(12.5)).lineLimit(1) }.buttonStyle(.plain) }
-                    if let w = a.worst.first { NavigationLink(value: Route.work(w.key)) { Text("أقل أعمالها: \(w.t) (\(w.stars.formatted())★)").font(Theme.font(12.5)).lineLimit(1) }.buttonStyle(.plain) }
-                    if let s = a.studios.first { Text("أفضل استوديو لها عندك: \(s.name) (\(String(format: "%.1f", s.avg))★ من \(s.n))").font(Theme.font(12.5)) }
+                    if let b = a.best.first { NavigationLink(value: Route.work(b.key)) { Text("أفضل أعمالها: \(b.t) (\(b.stars.formatted())★)").font(Theme.font(TextSize.note)).lineLimit(1) }.buttonStyle(.plain) }
+                    if let w = a.worst.first { NavigationLink(value: Route.work(w.key)) { Text("أقل أعمالها: \(w.t) (\(w.stars.formatted())★)").font(Theme.font(TextSize.note)).lineLimit(1) }.buttonStyle(.plain) }
+                    if let s = a.studios.first { Text("أفضل استوديو لها عندك: \(s.name) (\(String(format: "%.1f", s.avg))★ من \(s.n))").font(Theme.font(TextSize.note)) }
                     if a.years.count >= 2 {
                         Chart(a.years, id: \.year) { y in
                             LineMark(x: .value("السنة", String(y.year)), y: .value("المتوسط", y.avg)).foregroundStyle(Theme.gold)
                             PointMark(x: .value("السنة", String(y.year)), y: .value("المتوسط", y.avg)).foregroundStyle(Theme.gold)
-                        }.chartYScale(domain: 0...5).frame(height: 120)
+                        }.chartYScale(domain: 0...5).quietChart().frame(height: 130)
                     }
                     if a.rated >= 3, p.rating > 0, abs(a.average - p.rating) >= 1 {
-                        Text("الفرق بين تقييمك لها ولأعمالها \(String(format: "%.1f", abs(a.average - p.rating))) نجمة").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                        Text("الفرق بين تقييمك لها ولأعمالها \(String(format: "%.1f", abs(a.average - p.rating))) نجمة").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }
                 }
             }
             if !sim.isEmpty {
-                Card {
-                    Text("الأقرب لها في تقييماتك").font(Theme.font(15, .semibold))
+                Block("الأقرب لها في تقييماتك") {
                     ForEach(sim, id: \.id) { s in
                         if let o = model.performer(s.id) {
                             NavigationLink(value: Route.performer(o.id)) {
-                                HStack { Text(o.name).font(Theme.font(13)); Spacer(); Text("فرق \(String(format: "%.1f", s.distance)) في \(s.shared) معايير").font(Theme.font(11.5)).foregroundStyle(Theme.muted) }
+                                HStack(spacing: 14) { Avatar(p: o, size: 44); Text(o.name).font(Theme.font(TextSize.body)); Spacer(); Text("فرق \(String(format: "%.1f", s.distance)) في \(s.shared) معايير").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                             }.buttonStyle(.plain)
                         }
                     }

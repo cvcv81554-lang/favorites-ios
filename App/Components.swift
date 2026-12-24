@@ -17,7 +17,7 @@ struct Computed<Key: Hashable, Value, Content: View>: View {
 
     var body: some View {
         Group {
-            if let value { content(value) } else { ProgressView().frame(maxWidth: .infinity).padding(40) }
+            if let value { content(value) } else { LoadingRows(count: 4) }
         }
         .task(id: key) {
             if done == key { return }
@@ -54,7 +54,7 @@ struct MoreLabel: View {
     var icon = "chevron.forward"
     var body: some View {
         HStack(spacing: 3) { Text(text); Image(systemName: icon).font(.system(size: 11, weight: .semibold)).accessibilityHidden(true) }
-            .font(Theme.font(TextSize.note, .medium)).foregroundStyle(Theme.gold)
+            .font(Theme.font(TextSize.note, .medium)).foregroundStyle(Theme.muted)
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing).contentShape(Rectangle())
             .padding(.vertical, -10)
     }
@@ -68,9 +68,9 @@ struct Shelf<Trailing: View, Items: View>: View {
     @ViewBuilder var items: Items
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            SectionHeader(title, note: note) { trailing }.padding(.horizontal, Space.l)
+            SectionHeader(title, note: note) { trailing }.padding(.horizontal, Space.page)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: Space.m) { items }.padding(.horizontal, Space.l)
+                LazyHStack(alignment: .top, spacing: Space.m) { items }.padding(.horizontal, Space.page)
             }
         }
     }
@@ -96,7 +96,7 @@ struct Chip: View {
                 .foregroundStyle(on ? Theme.text : Theme.muted)
                 .frame(minHeight: 36)
                 .overlay(alignment: .bottom) { Capsule().fill(Theme.gold).frame(height: 2.5).opacity(on ? 1 : 0) }
-                .padding(.horizontal, 6)
+                .padding(.trailing, 12)
                 .contentShape(Rectangle().inset(by: -4))
                 .animation(.snappy(duration: 0.2), value: on)
         }.buttonStyle(PressScale()).accessibilityAddTraits(on ? .isSelected : [])
@@ -129,16 +129,10 @@ struct LinkChip: View {
     }
 }
 
-/// قائمة بصفوف لون السطح (بدل رمادي النظام).
-struct ThemedList<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View { List { Group { content }.listRowBackground(Theme.surface) } }
-}
-
 /// صف رقائق أفقي.
 struct ChipRow<Content: View>: View {
     @ViewBuilder var content: Content
-    var body: some View { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { content }.padding(.horizontal, 16).padding(.vertical, 5) }.noTopEdgeEffect() }
+    var body: some View { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { content }.padding(.horizontal, Space.page).padding(.vertical, 5) }.noTopEdgeEffect() }
 }
 
 /// تخطيط ينساب أسطرًا (للوسوم).
@@ -175,7 +169,7 @@ struct PerformerGridPage: View {
                 ForEach(items.uniqued) { p in
                     NavigationLink(value: Route.performer(p.id)) { PerformerTile(p: p, caption: caption(p)) }.buttonStyle(PressScale())
                 }
-            }.padding(16)
+            }.padding(Space.page)
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }
@@ -183,7 +177,8 @@ struct PerformerGridPage: View {
 
 /// رف أفقي من الممثلات.
 struct PerformerShelf: View {
-    let title: String; let items: [Performer]; var caption: (Performer) -> String? = { _ in nil }
+    let title: String; let items: [Performer]; var width: CGFloat = 138; var caption: (Performer) -> String? = { _ in nil }
+    init(title: String, items: [Performer], width: CGFloat = 138, caption: @escaping (Performer) -> String? = { _ in nil }) { self.title = title; self.items = items; self.width = width; self.caption = caption }
     var body: some View {
         if !items.isEmpty {
             Shelf(title: title) {
@@ -192,7 +187,7 @@ struct PerformerShelf: View {
                 }
             } items: {
                 ForEach(items.prefix(20)) { p in
-                    NavigationLink(value: Route.performer(p.id)) { PerformerTile(p: p, width: 132, caption: caption(p)) }
+                    NavigationLink(value: Route.performer(p.id)) { PerformerTile(p: p, width: width, caption: caption(p), compact: width < 120) }
                         .buttonStyle(PressScale())
                         .simultaneousGesture(TapGesture().onEnded { PerfProbe.shared.start("open") })
                         .accessibilityIdentifier("shelf.performer")
@@ -208,30 +203,30 @@ struct WorkRow: View {
     let g: FavCore.WorkGroup
     /// التاريخ كامل («26 نوفمبر 2026») بدل السنة (قائمة الأعمال).
     var fullDate = false
-    var meta: String {
-        var parts: [String] = [g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، "), g.s]
-        if !g.date.isEmpty { parts.append(fullDate ? workDateLabel(g) : String(g.date.prefix(4))) }
-        if g.du > 0 { parts.append("\(g.du) د") }
-        return parts.filter { !$0.isEmpty }.joined(separator: "  ")
+    private var names: String { g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، ") }
+    /// [short]: بدون الاستوديو، لو ما كفّى السطر (التاريخ ما ينقص منه شي).
+    private func meta(short: Bool) -> String {
+        [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", short ? "" : g.s].facts("  ")
     }
     var body: some View {
         HStack(spacing: 14) {
             PhotoView(ref: g.p, whole: true).frame(width: 132, height: 74).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
-                Text(g.t).font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
-                Text(meta).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(2)
+                Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                if !names.isEmpty { Text(names).font(Theme.font(TextSize.note)).foregroundStyle(Theme.text.opacity(0.8)).lineLimit(1) }
+                ViewThatFits(in: .horizontal) { Text(meta(short: false)); Text(meta(short: true)) }.font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1)
                 if let a = WatchAvail.shared.label(g.key) {
                     TagBadge(text: a == "متاح" ? a : "متاح \(a)", icon: "play.fill", tint: Theme.ok)
                 }
                 if let ft = model.derived.today.firstTime[g.key]?.first {
-                    TagBadge(text: "جديد عليها · #\(ft.tag)")
+                    TagBadge(text: "جديد عليها، #\(ft.tag)")
                 }
             }
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 4) {
-                if g.stars > 0 { Stars(value: g.stars, size: 9) }
-                if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).accessibilityLabel("شاهدته") } else if g.q { Image(systemName: "bookmark.fill").foregroundStyle(Theme.gold).accessibilityLabel("للمشاهدة") }
-                if g.isUpcoming(), let d = daysUntil(g.d), d >= 0 { Text(countdownLabel(d)).font(Theme.font(11, .semibold)).foregroundStyle(Theme.copper).lineLimit(1) }
+            VStack(alignment: .trailing, spacing: 6) {
+                if g.stars > 0 { HStack(spacing: 3) { Image(systemName: "star.fill").font(.system(size: 10)); Text(g.stars.formatted()).font(Theme.font(12, .semibold)) }.foregroundStyle(Theme.gold).accessibilityElement(children: .ignore).accessibilityLabel("التقييم \(g.stars.formatted()) من 5") }
+                if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).accessibilityLabel("شاهدته") } else if g.q { Image(systemName: "bookmark.fill").foregroundStyle(Theme.muted).accessibilityLabel("للمشاهدة") }
+                if g.isUpcoming(), let d = daysUntil(g.d), d >= 0 { Text(countdownLabel(d)).font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).lineLimit(1) }
             }
         }
         .padding(.vertical, 3)
@@ -254,11 +249,16 @@ func daysUntil(_ d: String) -> Int? {
 struct BarRow: View {
     let label: String; let value: Double; var max: Double = 1; var text: String? = nil
     var body: some View {
-        HStack(spacing: 10) {
-            Text(label).font(Theme.font(13)).frame(width: 130, alignment: .leading).lineLimit(1)
-            ProgressView(value: Swift.min(Swift.max(value / (max == 0 ? 1 : max), 0), 1)).tint(Theme.gold)
-            Text(text ?? String(format: "%.1f", value)).font(Theme.font(12)).foregroundStyle(Theme.muted).frame(minWidth: 34, alignment: .trailing)
+        let part = Swift.min(Swift.max(value / (max == 0 ? 1 : max), 0), 1)
+        HStack(spacing: Space.m) {
+            Text(label).font(Theme.font(14)).frame(width: 118, alignment: .leading).lineLimit(1)
+            GeometryReader { g in
+                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Theme.wine).frame(width: Swift.max(3, g.size.width * part))
+                    .frame(maxHeight: .infinity)
+            }.frame(height: 14)
+            Text(text ?? String(format: "%.1f", value)).font(Theme.font(TextSize.note, .semibold)).monospacedDigit().foregroundStyle(Theme.text).frame(minWidth: 34, alignment: .trailing)
         }
+        .frame(minHeight: 28).accessibilityElement(children: .ignore).accessibilityLabel("\(label): \(text ?? String(format: "%.1f", value))")
     }
 }
 
@@ -383,25 +383,21 @@ struct RouteView: View {
     }
 }
 
-extension View {
-    /// خلفية موحّدة لكل الشاشات: القوائم بلا خلفية النظام الرمادية، ولون التطبيق خلفها — فلا تختلف شاشة عن أخرى.
-    func themedScreen() -> some View {
-        scrollContentBackground(.hidden)
-            .background(Theme.bg.ignoresSafeArea())
-    }
-}
-
-extension View {
-    /// للصفحات اللي غلافها تحت شريط الحالة: لما يعدي الغلاف ([on]) ينحط خلف العنوان والساعة لون الخلفية، فالنص المتحرك ما يتداخل معهم.
-    func solidTopBar(_ on: Bool) -> some View {
-        overlay(alignment: .top) {
+/// للصفحات اللي غلافها تحت شريط الحالة: لما يعدي الغلاف ([on]) ينحط خلف العنوان والساعة لون الخلفية، فالنص المتحرك ما يتداخل معهم.
+private struct SolidTopBar: ViewModifier {
+    @Environment(\.pageTint) private var tint
+    let on: Bool
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
             Color.clear.frame(maxWidth: .infinity).frame(height: 0)
-                .background(Theme.bg, ignoresSafeAreaEdges: .top)
-                .overlay(alignment: .bottom) { Theme.line.frame(height: 0.5) }
+                .background(tint?.bg ?? Theme.bg, ignoresSafeAreaEdges: .top)
                 .opacity(on ? 1 : 0).animation(.easeOut(duration: 0.15), value: on)
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
     }
+}
+extension View {
+    func solidTopBar(_ on: Bool) -> some View { modifier(SolidTopBar(on: on)) }
 }
 
 extension View {

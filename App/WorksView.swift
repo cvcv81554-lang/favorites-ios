@@ -77,11 +77,11 @@ struct WorksView: View {
             shelvesRow
             if showsList {
                 facetsRow
-                if !model.works.isEmpty { summary(result) }
+                if !model.works.isEmpty && hasSummary { summary(result) }
             }
             content
         }
-        .background(Theme.bg)
+        .themedScreen()
         .navigationTitle("الأعمال")
         .sectionsEntry(.works)
         .searchable(text: $query, prompt: "عنوان، استوديو، ممثلة، وسم، تاريخ…")
@@ -123,7 +123,7 @@ struct WorksView: View {
 
     func shelfLabel(_ s: WorkShelf) -> String {
         let n = browser?.counts[s] ?? 0
-        return n > 0 ? "\(s.title) \(n)" : s.title
+        return n > 0 ? "\(s.title) (\(n))" : s.title
     }
     @ViewBuilder func checked(_ t: String, _ on: Bool) -> some View {
         if on { Label(t, systemImage: "checkmark") } else { Text(t) }
@@ -131,7 +131,7 @@ struct WorksView: View {
 
     var shelvesRow: some View {
         ChipRow {
-            ForEach(Self.primary, id: \.self) { s in Chip(text: shelfLabel(s), on: extra == nil && shelf == s) { tabRaw = s.rawValue } }
+            ForEach(Self.primary, id: \.self) { s in Chip(text: s.title, on: extra == nil && shelf == s) { tabRaw = s.rawValue }.accessibilityValue("\(browser?.counts[s] ?? 0) عمل") }
             Menu {
                 Section { ForEach(Self.secondary, id: \.self) { s in Button { Haptic.select(); tabRaw = s.rawValue } label: { checked(shelfLabel(s), extra == nil && shelf == s) } } }
                 Section { ForEach(Extra.allCases) { x in Button { Haptic.select(); tabRaw = "x:" + x.rawValue } label: { checked(x.title, extra == x) } } }
@@ -147,22 +147,23 @@ struct WorksView: View {
     var facetsRow: some View {
         let f = filter
         return ChipRow {
-            Button { facetSheet = .performer } label: { MenuChip(text: performerName ?? "الممثلة", icon: "person", on: !performerId.isEmpty) }.buttonStyle(PressScale())
-            Button { facetSheet = .studio } label: { MenuChip(text: studio.isEmpty ? "الاستوديو" : studio, icon: "building.2", on: !studio.isEmpty) }.buttonStyle(PressScale())
-            Button { facetSheet = .tag } label: { MenuChip(text: tag.isEmpty ? "الوسم" : "#\(tag)", icon: "number", on: !tag.isEmpty) }.buttonStyle(PressScale())
+            if !model.works.isEmpty { countButton }
+            Button { facetSheet = .performer } label: { MenuChip(text: performerName ?? "الممثلة", on: !performerId.isEmpty) }.buttonStyle(PressScale())
+            Button { facetSheet = .studio } label: { MenuChip(text: studio.isEmpty ? "الاستوديو" : studio, on: !studio.isEmpty) }.buttonStyle(PressScale())
+            Button { facetSheet = .tag } label: { MenuChip(text: tag.isEmpty ? "الوسم" : "#\(tag)", on: !tag.isEmpty) }.buttonStyle(PressScale())
             Menu {
                 Picker("المدة", selection: $length) { ForEach(WorkLength.allCases, id: \.self) { Text($0.title).tag($0) } }
-            } label: { MenuChip(text: length == .any ? "المدة" : length.title, icon: "clock", on: length != .any) }
+            } label: { MenuChip(text: length == .any ? "المدة" : length.title, on: length != .any) }
             Menu {
                 Picker("عمرها وقت العمل", selection: $ageThen) { ForEach(AgeThen.allCases, id: \.self) { Text($0.title).tag($0) } }
-            } label: { MenuChip(text: ageThen == .any ? "عمرها وقتها" : "وقتها \(ageThen.title)", icon: "person.crop.circle.badge.clock", on: ageThen != .any) }
+            } label: { MenuChip(text: ageThen == .any ? "عمرها وقتها" : "وقتها \(ageThen.title)", on: ageThen != .any) }
             Menu {
                 Picker("الترتيب", selection: $sortRaw) { ForEach(WorkSort.allCases, id: \.self) { Text($0.title).tag($0.rawValue) } }
-            } label: { MenuChip(text: f.sort.title, icon: "arrow.up.arrow.down", on: f.sort != .smart) }
+            } label: { MenuChip(text: f.sort.title, on: f.sort != .smart) }
             if f.canGroup {
                 Menu {
                     Picker("التجميع", selection: $groupRaw) { ForEach(WorkGrouping.allCases, id: \.self) { Text($0.title).tag($0.rawValue) } }
-                } label: { MenuChip(text: f.grouping == .none ? "تجميع" : f.grouping.title, icon: "calendar", on: f.grouping != .none) }
+                } label: { MenuChip(text: f.grouping == .none ? "تجميع" : f.grouping.title, on: f.grouping != .none) }
             }
             if f.hasFacets {
                 Button { Haptic.select(); clearFacets() } label: { MenuChip(text: "مسح الفلاتر", icon: "xmark", chevron: false) }.buttonStyle(PressScale())
@@ -195,7 +196,7 @@ struct WorksView: View {
             case .studios: StudiosList()
             }
         } else if browser == nil && !model.works.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView { LoadingRows(count: 7) }.scrollDisabled(true)
         } else {
             worksList
         }
@@ -213,71 +214,86 @@ struct WorksView: View {
         }
     }
 
+    /// أحدث عمل لمفضلة وله صورة: يطلع كبير أول «الأحدث» بدون فلاتر.
+    var lead: FavCore.WorkGroup? {
+        guard extra == nil, shelf == .latest, query.isEmpty, !filter.hasFacets, !selecting, filter.sort == .smart, filter.grouping == .none else { return nil }
+        return result.items.prefix(30).first { g in !g.p.isEmpty && !g.isUpcoming() && g.who.contains(where: isMyPerformer) }
+    }
+
     var worksList: some View {
-        let r = result
+        let r = result, big = lead
         let secs = clipSections(r.sections, to: limit)
-        return List {
+        return ThemedList {
             if r.items.isEmpty && built > 0 && !model.works.isEmpty {
                 EmptyStateView(icon: "film", title: emptyText, message: "", actionTitle: filter.hasFacets || !query.isEmpty ? "امسح البحث والفلاتر" : nil) { query = ""; clearFacets() }
-                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+            if let big {
+                NavigationLink(value: Route.work(big.key)) { FeatureWork(g: big, note: Self.leadNote(big)) }
+                    .workSwipes(big, model)
             }
             ForEach(secs) { s in
                 if s.title.isEmpty {
-                    ForEach(s.items) { g in row(g) }
+                    ForEach(s.items) { g in if g.key != big?.key { row(g) } }
                 } else {
                     Section {
                         ForEach(s.items) { g in row(g) }
                     } header: {
-                        HStack {
-                            Text(s.title).font(Theme.font(14, .bold)).foregroundStyle(Theme.gold)
-                            Spacer()
-                            Text("\(s.total)").font(Theme.font(12)).foregroundStyle(Theme.muted)
-                        }
+                        HStack(alignment: .firstTextBaseline) {
+                            ListHeader(s.title)
+                            Text("\(s.total)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                        }.textCase(nil)
                     }
                 }
             }
             if r.items.count > limit {
                 Button { limit += Self.page } label: {
-                    Label("اعرض أكثر (\(r.items.count - limit) باقي)", systemImage: "arrow.down.circle").frame(maxWidth: .infinity)
+                    Text("اعرض أكثر (باقي \(r.items.count - limit))").font(Theme.font(TextSize.body)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .listRowBackground(Color.clear)
                 .onAppear { limit += Self.page }   // تحميل تلقائي عند آخر القائمة
             }
         }
-        .scrollContentBackground(.hidden)
         .contentMargins(.top, 0, for: .scrollContent)   // القائمة تبدأ بعد الفلاتر مباشرة
     }
+    static func leadNote(_ g: FavCore.WorkGroup) -> String {
+        guard let d = daysUntilDate(g.d) else { return "" }
+        switch -d {
+        case 0: return "نزل اليوم"
+        case 1: return "نزل أمس"
+        case 2...10: return "نزل قبل \(-d) أيام"
+        default: return workDateLabel(g)
+        }
+    }
 
-    /// سطر واحد تحت الفلاتر: العدد (وضغطته تفتح باقي الأرقام)، والبحث في الكل، وتحديد الكل.
+    /// العدد أول الفلاتر، وضغطته تفتح باقي الأرقام.
+    var countButton: some View {
+        Button { Haptic.select(); withAnimation(.snappy) { statsOpen.toggle() } } label: {
+            HStack(spacing: Space.xs) {
+                Text("\(result.items.count) عمل").font(Theme.font(TextSize.note, .semibold))
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(statsOpen ? 180 : 0)).accessibilityHidden(true)
+            }.foregroundStyle(Theme.text).padding(.trailing, Space.s).frame(minHeight: 36).contentShape(Rectangle().inset(by: -4))
+        }.buttonStyle(.plain).accessibilityHint(statsOpen ? "يخفي الأرقام" : "يعرض الساعات والمشاهدة والتقييم").accessibilityIdentifier("works.stats")
+    }
+    var hasSummary: Bool { statsOpen || selecting || (!query.isEmpty && (extra != nil || shelf != .latest || filter.hasFacets)) }
+
+    /// تحت الفلاتر وقت الحاجة بس: الأرقام، والبحث في الكل، وتحديد الكل.
     func summary(_ r: WorkBrowseResult) -> some View {
         VStack(spacing: Space.s) {
             HStack(spacing: Space.m) {
-                Button { Haptic.select(); withAnimation(.snappy) { statsOpen.toggle() } } label: {
-                    HStack(spacing: Space.xs) {
-                        Text("\(r.items.count) عمل").font(Theme.font(TextSize.note, .semibold))
-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(statsOpen ? 180 : 0)).accessibilityHidden(true)
-                    }.foregroundStyle(Theme.gold).frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityHint(statsOpen ? "يخفي الأرقام" : "يعرض الساعات والمشاهدة والتقييم").accessibilityIdentifier("works.stats")
-                Spacer(minLength: 0)
                 if !query.isEmpty && (extra != nil || shelf != .latest || filter.hasFacets) {
                     Button("ابحث في الكل") { tabRaw = WorkShelf.latest.rawValue; clearFacets() }.frame(minHeight: 44)
                 }
+                Spacer(minLength: 0)
                 if selecting && !r.items.isEmpty {
                     let all = r.items.allSatisfy { selected.contains($0.key) }
                     Button(all ? "إلغاء التحديد" : "تحديد الكل (\(r.items.count))") {
                         if all { selected = [] } else { selected = Set(r.items.map(\.key)) }
                     }.frame(minHeight: 44)
                 }
-            }.font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.gold)
+            }.font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text)
             if statsOpen {
-                HStack(spacing: Space.s) {
-                    StatTile(value: "\(r.minutes / 60)", label: "ساعة")
-                    StatTile(value: "\(stats.seen)", label: "شفتها")
-                    StatTile(value: "\(stats.rated)", label: "قيّمتها")
-                    StatTile(value: "\(stats.queued)", label: "للمشاهدة")
-                }.padding(.bottom, Space.s)
+                StatStrip([("\(r.minutes / 60)", "ساعة"), ("\(stats.seen)", "شفتها"), ("\(stats.rated)", "قيّمتها"), ("\(stats.queued)", "للمشاهدة")]).padding(.bottom, Space.s)
             }
-        }.padding(.horizontal, Space.l)
+        }.padding(.horizontal, Space.page)
     }
     func clearFacets() { studio = ""; performerId = ""; tag = ""; length = .any; ageThen = .any }
 
@@ -285,9 +301,9 @@ struct WorksView: View {
         if selecting {
             Button { if selected.contains(g.key) { selected.remove(g.key) } else { selected.insert(g.key) } } label: {
                 HStack { Image(systemName: selected.contains(g.key) ? "checkmark.circle.fill" : "circle").foregroundStyle(Theme.gold); WorkRow(g: g, fullDate: true) }
-            }.buttonStyle(.plain).listRowBackground(Theme.surface).accessibilityAddTraits(selected.contains(g.key) ? .isSelected : [])
+            }.buttonStyle(.plain).accessibilityAddTraits(selected.contains(g.key) ? .isSelected : [])
         } else {
-            NavigationLink(value: Route.work(g.key)) { WorkRow(g: g, fullDate: true) }.listRowBackground(Theme.surface).workSwipes(g, model)
+            NavigationLink(value: Route.work(g.key)) { WorkRow(g: g, fullDate: true) }.workSwipes(g, model)
         }
     }
 
@@ -303,7 +319,7 @@ struct WorksView: View {
                 Button("شيلها من للمشاهدة") { bulk("شلت \(selected.count) من للمشاهدة") { $0["q"] = nil } }
                 Button("إلغاء المشاهدة", role: .destructive) { bulk("ألغيت مشاهدة \(selected.count)") { $0["w"] = nil; $0["wd"] = nil } }
             } label: { Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("المزيد")
-        }.font(Theme.font(14)).padding(.horizontal, Space.l).padding(.vertical, Space.xs).background(.ultraThinMaterial)
+        }.font(Theme.font(14)).padding(.horizontal, Space.page).padding(.vertical, Space.xs).background(.ultraThinMaterial)
     }
 
     /// تعديل جماعي: كل نسخ العمل عند كل ممثلاته، بحفظ واحد.
@@ -334,7 +350,7 @@ struct WorkFacetPicker: View {
         ThemedList {
             Button { pick(nil); dismiss() } label: {
                 HStack { Text("الكل"); Spacer(); if !facets.contains(where: isOn) { Image(systemName: "checkmark").foregroundStyle(Theme.gold) } }
-            }.listRowBackground(Theme.surface)
+            }
             ForEach(l.prefix(500)) { f in
                 Button { Haptic.select(); pick(f); dismiss() } label: {
                     HStack(spacing: 10) {
@@ -344,10 +360,10 @@ struct WorkFacetPicker: View {
                         Text("\(f.count)").font(Theme.font(12)).foregroundStyle(Theme.muted)
                         if isOn(f) { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
                     }
-                }.foregroundStyle(.primary).listRowBackground(Theme.surface)
+                }.foregroundStyle(.primary)
             }
         }
-        .scrollContentBackground(.hidden).background(Theme.bg)
+        .themedScreen()
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "دوّر")
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("إغلاق") { dismiss() } }
@@ -368,7 +384,7 @@ struct ForYouList: View {
         ThemedList {
             if !t.sufficient { Text("قيّم أو شاهد 5 أعمال على الأقل ليبدأ «لك» بالتعلم.").foregroundStyle(Theme.muted) }
             if !t.top("st:").isEmpty {
-                Section("ذوقك في الأعمال") {
+                PageSection("ذوقك في الأعمال") {
                     Text("استوديوهات: " + t.top("st:").map(\.label).joined(separator: "، ")).font(Theme.font(13))
                     if !t.top("tg:").isEmpty { Text("وسوم: " + t.top("tg:").map(\.label).joined(separator: "، ")).font(Theme.font(13)) }
                 }
@@ -380,10 +396,10 @@ struct ForYouList: View {
         NavigationLink(value: Route.work(x.g.key)) {
             VStack(alignment: .leading, spacing: 4) {
                 WorkRow(g: x.g)
-                Text(x.why.joined(separator: " · ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold)
+                Text(x.why.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 if let pr = predictWork(x.g, t) { Text("تقييمك المتوقع \(String(format: "%.1f", pr.rating)) ★").font(Theme.font(11)).foregroundStyle(Theme.muted) }
             }
-        }.listRowBackground(Theme.surface)
+        }
     }
 }
 
@@ -401,15 +417,17 @@ struct ByPerformerList: View {
         Computed(key: model.tasteRevision) { Self.rows(ps, ws) } content: { list($0) }
     }
     func list(_ rows: [RowData]) -> some View {
-        List(rows) { r in
-            NavigationLink(value: Route.performer(r.p.id)) {
-                HStack {
-                    Avatar(p: r.p, size: 40)
-                    VStack(alignment: .leading) { Text(r.p.name).font(Theme.font(14, .semibold)); ProgressView(value: Double(r.seen) / Double(r.total)).tint(Theme.gold) }
-                    Text("\(r.seen)/\(r.total)").font(Theme.font(12))
+        ThemedList {
+            ForEach(rows) { r in
+                NavigationLink(value: Route.performer(r.p.id)) {
+                    HStack {
+                        Avatar(p: r.p, size: 52)
+                        VStack(alignment: .leading, spacing: 6) { Text(r.p.name).font(Theme.font(TextSize.body, .semibold)); ProgressView(value: Double(r.seen) / Double(r.total)).tint(Theme.gold) }
+                        Text("\(r.seen) من \(r.total)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                    }
                 }
-            }.listRowBackground(Theme.surface)
-        }.scrollContentBackground(.hidden)
+            }
+        }
     }
 }
 
@@ -429,15 +447,17 @@ struct StudiosList: View {
         Computed(key: model.tasteRevision) { Self.rows(ws) } content: { list($0) }
     }
     func list(_ rows: [RowData]) -> some View {
-        List(rows) { r in
-            NavigationLink(value: Route.studio(r.name)) {
-                HStack {
-                    VStack(alignment: .leading) { Text(r.name).font(Theme.font(14, .semibold)); Text("\(r.n) عمل · شاهدت \(r.seen)").font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                    Spacer()
-                    if r.avg > 0 { Text(String(format: "%.1f ★", r.avg)).font(Theme.font(12)) }
+        ThemedList {
+            ForEach(rows) { r in
+                NavigationLink(value: Route.studio(r.name)) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) { Text(r.name).font(Theme.font(16, .semibold)); Text("\(r.n) عمل، شاهدت \(r.seen)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                        Spacer()
+                        if r.avg > 0 { Text(String(format: "%.1f ★", r.avg)).font(Theme.font(12)) }
+                    }
                 }
-            }.listRowBackground(Theme.surface)
-        }.scrollContentBackground(.hidden)
+            }
+        }
     }
 }
 
@@ -447,7 +467,7 @@ struct DiaryList: View {
         let months = Dictionary(grouping: works.filter { $0.wd.count >= 7 }) { String($0.wd.prefix(7)) }
         ThemedList {
             ForEach(months.keys.sorted(by: >), id: \.self) { m in
-                Section("\(m) · \(months[m]!.count)") { ForEach(months[m]!) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface) } }
+                PageSection("\(m)، \(months[m]!.count)") { ForEach(months[m]!) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
             }
         }.scrollContentBackground(.hidden)
     }
@@ -460,11 +480,11 @@ struct FilteredWorksView: View {
     var body: some View {
         let ws = model.works, keep = filter
         Computed(key: model.tasteRevision) { ws.filter(keep).sorted { $0.date > $1.date } } content: { list($0) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle(title)
+            .frame(maxWidth: .infinity, maxHeight: .infinity).themedScreen().navigationTitle(title)
             .statsButton(title) { .works(model.works.filter(filter)) }
     }
     func list(_ l: [FavCore.WorkGroup]) -> some View {
-        ThemedList { Section("\(l.count) عمل · شاهدت \(l.filter(\.seen).count)") { ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.listRowBackground(Theme.surface).workSwipes(g, model) } } }
+        ThemedList { PageSection("\(l.count) عمل، شاهدت \(l.filter(\.seen).count)") { ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.workSwipes(g, model) } } }
             .scrollContentBackground(.hidden)
     }
 }
@@ -488,56 +508,39 @@ struct WorkSheetView: View {
     @State private var page = WorkPageData()
     @State private var pageRev = -1
     @State private var noteLoaded = false
+    @State private var pastCover = false
 
     var g: FavCore.WorkGroup? { model.work(key) }
 
     var body: some View {
         if let g {
-            ThemedList {
-                infoSection(g)
-                quickSection(g)
-                if !g.who.isEmpty { performersSection(g) }
-                stateSection(g)
-                PlaysSection(g: g)
-                ratingSection(g)
-                Section("ملاحظة") {
-                    TextField("ملاحظتك", text: $note, axis: .vertical)
-                    Button("حفظ الملاحظة") { apply { $0["n"] = .string(note) } }
-                }
-                if !model.wlists.isEmpty { listsSection(g) }
-                if let ft = model.derived.today.firstTime[g.key], !ft.isEmpty {
-                    Section("جديد عليها") { ForEach(ft.indices, id: \.self) { i in Label("أول مرة لـ\(ft[i].performer) في #\(ft[i].tag)", systemImage: "sparkle").font(Theme.font(13)) } }
-                }
-                if let sid = model.derived.today.seriesOf[g.key], let ser = model.derived.today.series.first(where: { $0.id == sid }) {
-                    Section("السلسلة: \(ser.title)") {
-                        ForEach(ser.parts, id: \.n) { p in
-                            if p.g.key == g.key { HStack { Text("\(p.n)").bold().foregroundStyle(Theme.gold); Text("هذا العمل").foregroundStyle(Theme.muted) } }
-                            else { NavigationLink(value: Route.work(p.g.key)) { HStack { Text("\(p.n)").bold().foregroundStyle(Theme.gold); Text(p.g.t).lineLimit(1); Spacer(); if p.g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok) } } } }
-                        }
-                        if !ser.missing.isEmpty { Text("ناقص: " + ser.missing.map(String.init).joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.gold) }
+            ScrollView {
+                hero(g).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 220 } action: { pastCover = $0 }
+                VStack(alignment: .leading, spacing: Space.section) {
+                    VStack(alignment: .leading, spacing: Space.l) {
+                        playSection(g)
+                        quickSection(g)
+                        infoSection(g)
                     }
-                }
-                if !page.similar.isEmpty { worksShelf("أعمال قريبة منه", page.similar) }
-                if !page.studio.isEmpty { worksShelf("المزيد من \(g.s)", page.studio) }
-                if !g.s.isEmpty || !g.tg.isEmpty {
-                    Section("استكشف") {
-                        if !g.s.isEmpty { NavigationLink(value: Route.studio(g.s)) { Label("صفحة \(g.s)", systemImage: "building.2") } }
-                        if !g.tg.isEmpty {
-                            FlowLayout(spacing: 6) {
-                                ForEach(g.tg.prefix(24), id: \.self) { t in
-                                    NavigationLink(value: Route.tag(t)) {
-                                        Text("#\(t)").font(Theme.font(12.5)).padding(.horizontal, 10).padding(.vertical, 5)
-                                            .background(Theme.bg, in: Capsule()).overlay(Capsule().stroke(Theme.line))
-                                    }.buttonStyle(.borderless).foregroundStyle(.primary)
-                                }
-                            }.padding(.vertical, 4)
-                        }
-                    }
-                }
+                    if !g.who.isEmpty { performersSection(g) }
+                    PlaysSection(g: g)
+                    ratingSection(g)
+                    if let ft = model.derived.today.firstTime[g.key], !ft.isEmpty { firstTimeSection(ft) }
+                    seriesSection(g)
+                    if !page.similar.isEmpty { worksShelf("أعمال قريبة منه", page.similar) }
+                    if !page.studio.isEmpty { worksShelf("المزيد من \(g.s)", page.studio) }
+                    if !g.s.isEmpty || !g.tg.isEmpty { exploreSection(g) }
+                    mineSection(g)
+                }.padding(.horizontal, Space.page).padding(.bottom, Space.section)
             }
-            .scrollContentBackground(.hidden).background(Theme.bg)
+            .noTopEdgeEffect()
+            .ignoresSafeArea(edges: .top)
+            .solidTopBar(pastCover)
+            .pageTint(g.p)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .navigationTitle("العمل").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) { Text(g.t).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(1).opacity(pastCover ? 1 : 0).accessibilityHidden(!pastCover) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         NavigationLink { HistoryView(workKey: g.key).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
@@ -564,131 +567,183 @@ struct WorkSheetView: View {
         } else { EmptyStateView(icon: "film", title: "العمل غير موجود", message: "") }
     }
 
-    /// أزرار كبيرة للحالات اللي تتغير كثير.
-    func quickSection(_ g: FavCore.WorkGroup) -> some View {
-        Section {
-            HStack(spacing: 10) {
-                if !g.isUpcoming() || g.seen {
-                    quick(g.seen ? "شاهدته" : "شاهدته؟", g.seen ? "checkmark.circle.fill" : "checkmark.circle", g.seen, Theme.ok) { QuickEdit.toggleSeen(model, g) }
+    /// صورته (أو إعلانه) تحت شريط الحالة، والعنوان على ذوبانها.
+    func hero(_ g: FavCore.WorkGroup) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            Group {
+                if !g.tr.isEmpty { InlineTrailer(url: g.tr, poster: g.p) { playing = true } }
+                else { PhotoView(ref: g.p, smart: true) }
+            }
+            .visualEffect { content, proxy in
+                let y = proxy.frame(in: .global).minY
+                return content.scaleEffect(y > 0 ? 1 + y / 500 : 1, anchor: .bottom)
+            }
+            HeroFade(from: 0.45)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.display(28)).foregroundStyle(.white).lineLimit(3).minimumScaleFactor(0.7)
+                    .shadow(color: .black.opacity(0.35), radius: 8).accessibilityAddTraits(.isHeader)
+                Text([g.s, workDateLabel(g), g.du > 0 ? "\(g.du) دقيقة" : ""].facts())
+                    .font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.8)).lineLimit(2)
+                if g.isUpcoming(), let d = daysUntilDate(g.d), d >= 0 { Text(countdownLabel(d)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.gold) }
+            }.padding(.horizontal, Space.page).padding(.bottom, Space.s)
+        }
+        .containerRelativeFrame(.vertical) { h, _ in min(480, max(320, h * 0.46)) }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// زر التشغيل الأساسي، وجنبه المواقع والتلفزيون.
+    func playSection(_ g: FavCore.WorkGroup) -> some View {
+        VStack(spacing: Space.s) {
+            if let av = WatchAvail.shared.map[g.key] {
+                NavigationLink(value: Route.watchItem(av.item)) { playLabel("شغّل الحين" + (WatchAvail.shared.label(g.key).map { $0 == "متاح" ? "" : " \($0)" } ?? "")) }.buttonStyle(PressScale())
+            } else {
+                NavigationLink(value: Route.watchWork(g.key)) { playLabel("شاهد عبر إضافاتك") }.buttonStyle(PressScale())
+            }
+            HStack(spacing: Space.s) {
+                SitesLinkButton(query: SitesQuery.forWork(g), title: "من المواقع")   // الخيار الثاني جنب الإضافات (App/SitesViews.swift)
+                if TVSync.shared.canPlayOnTV {   // التلفزيون يدوّر الرابط بنفسه
+                    TVPlayButton(title: "على التلفزيون", style: .row, send: { await TVSync.shared.playWorkOnTV(key: g.key) })
                 }
-                if !g.seen || g.q {
-                    quick(g.q ? "بالقائمة" : "للمشاهدة", g.q ? "bookmark.fill" : "bookmark", g.q, Theme.gold) { QuickEdit.toggleQueue(model, g) }
-                }
-                quick("مفضّل", g.fav ? "heart.fill" : "heart", g.fav, Theme.rose) { Haptic.tap(); apply { $0["fav"] = g.fav ? nil : 1 } }
             }
         }
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+    }
+    private func playLabel(_ t: String) -> some View {
+        HStack(spacing: Space.s) { Image(systemName: "play.fill").accessibilityHidden(true); Text(t).lineLimit(1).minimumScaleFactor(0.8) }
+            .font(Theme.font(16, .semibold)).foregroundStyle(Theme.onPrimary).frame(maxWidth: .infinity, minHeight: 50).background(Theme.primary, in: Capsule())
+    }
+
+    /// الحالات اللي تتغير كثير: أيقونة وكلمة تحتها.
+    func quickSection(_ g: FavCore.WorkGroup) -> some View {
+        HStack(spacing: Space.s) {
+            if !g.isUpcoming() || g.seen {
+                quick(g.seen ? "شاهدته" : "شاهدته؟", g.seen ? "checkmark.circle.fill" : "checkmark.circle", g.seen, Theme.ok) { QuickEdit.toggleSeen(model, g) }
+            }
+            if !g.seen || g.q {
+                quick(g.q ? "بالقائمة" : "للمشاهدة", g.q ? "bookmark.fill" : "bookmark", g.q, Theme.gold) { QuickEdit.toggleQueue(model, g) }
+            }
+            quick("مفضّل", g.fav ? "heart.fill" : "heart", g.fav, Theme.rose) { Haptic.tap(); apply { $0["fav"] = g.fav ? nil : 1 } }
+            if !g.tr.isEmpty { quick("الإعلان", "film", false, Theme.text) { playing = true } }
+        }
     }
     func quick(_ t: String, _ icon: String, _ on: Bool, _ tint: Color, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 18, weight: .semibold))
-                Text(t).font(Theme.font(12.5, .semibold)).lineLimit(1)
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 22)).foregroundStyle(on ? tint : Theme.text).frame(height: 26)
+                Text(t).font(Theme.font(TextSize.note)).foregroundStyle(on ? Theme.text : Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 10)
-            .foregroundStyle(on ? tint : Theme.text)
-            .background(on ? tint.opacity(0.16) : Theme.surface2, in: RoundedRectangle(cornerRadius: Radius.m))
-            .overlay(RoundedRectangle(cornerRadius: Radius.m).stroke(on ? tint.opacity(0.6) : Theme.line))
-        }.buttonStyle(.borderless)
+            .frame(maxWidth: .infinity, minHeight: 58).contentShape(Rectangle())
+        }.buttonStyle(PressScale()).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// الممثلات بصورهن: عمرها وقت العمل، وكم عمل لها ما شفته.
     func performersSection(_ g: FavCore.WorkGroup) -> some View {
-        Section("الممثلات") {
+        Block("الممثلات") {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .top, spacing: Space.m) {
                     ForEach(g.who) { p in
-                        NavigationLink(value: Route.performer(p.id)) {
-                            VStack(spacing: 4) {
-                                Avatar(p: p, size: 76)
-                                Text(p.name).font(Theme.font(12.5, .semibold)).lineLimit(1)
-                                if let a = ageAtWork(birth: p.birth, workDate: g.d) { Text("كان عمرها \(a)").font(Theme.font(11)).foregroundStyle(Theme.muted) }
-                                if let c = page.counts[p.id], c.unseen > 0 { Text("لها \(c.unseen) ما شفتها").font(Theme.font(10.5, .semibold)).foregroundStyle(Theme.gold).lineLimit(1) }
-                            }.frame(width: 100)
-                        }.buttonStyle(.plain)
+                        NavigationLink(value: Route.performer(p.id)) { PerformerTile(p: p, width: 124, caption: castCaption(p, g)) }.buttonStyle(PressScale())
                     }
-                }.padding(.vertical, 4)
-            }.listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                }
+            }.scrollClipDisabled()
         }
+    }
+    private func castCaption(_ p: Performer, _ g: FavCore.WorkGroup) -> String? {
+        let age = ageAtWork(birth: p.birth, workDate: g.d).map { "كان عمرها \($0)" }
+        let left = page.counts[p.id].flatMap { $0.unseen > 0 ? "ما شفت لها \($0.unseen)" : nil }
+        return left ?? age
     }
 
     func worksShelf(_ title: String, _ l: [FavCore.WorkGroup]) -> some View {
-        Section(title) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(l, id: \.key) { r in
-                        NavigationLink(value: Route.work(r.key)) { WorkCard(g: r, caption: r.stars > 0 ? "تقييمك \(r.stars.formatted()) ★" : "") }.buttonStyle(.plain)
-                    }
-                }
-            }.listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-        }
+        Shelf(title: title) { EmptyView() } items: {
+            ForEach(l, id: \.key) { r in
+                NavigationLink(value: Route.work(r.key)) { WorkCard(g: r) }.buttonStyle(PressScale())
+            }
+        }.padding(.horizontal, -Space.page)
     }
 
-    func infoSection(_ g: FavCore.WorkGroup) -> some View {
-        Section {
-            Group {
-                if !g.tr.isEmpty { InlineTrailer(url: g.tr, poster: g.p) { playing = true } }
-                else { PhotoView(ref: g.p, whole: true) }
-            }.frame(height: 200).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 14)).listRowInsets(EdgeInsets())
-            Text(g.t).font(Theme.font(19, .bold))
-            Text([g.s, workDateLabel(g), g.du > 0 ? "\(g.du) دقيقة" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(Theme.muted)
-            if g.isUpcoming(), let d = daysUntilDate(g.d), d >= 0 {
-                Label(countdownLabel(d), systemImage: "calendar.badge.clock").font(Theme.font(13, .semibold)).foregroundStyle(Theme.copper)
+    /// الوصف والمخرج وصفحته في المصدر.
+    @ViewBuilder func infoSection(_ g: FavCore.WorkGroup) -> some View {
+        let source = g.u.hasPrefix("https://") ? URL(string: g.u) : nil
+        if !g.ds.isEmpty { Text(g.ds).font(Theme.font(TextSize.body)).foregroundStyle(Theme.text.opacity(0.88)).lineSpacing(5) }
+        if !g.dr.isEmpty || source != nil {
+            FlowLayout(spacing: Space.s) {
+                ForEach(directorNames(g.dr), id: \.self) { n in NavigationLink(value: Route.director(n)) { LinkChip(text: "إخراج \(n)", icon: "megaphone") }.buttonStyle(PressScale()) }
+                if let source { Link(destination: source) { LinkChip(text: "صفحته في المصدر", icon: "safari") } }
             }
-            if let av = WatchAvail.shared.map[g.key] {
-                NavigationLink(value: Route.watchItem(av.item)) { Label("شغّل الحين" + (WatchAvail.shared.label(g.key).map { $0 == "متاح" ? "" : " · \($0)" } ?? ""), systemImage: "play.fill").font(Theme.font(14, .bold)) }.buttonStyle(.borderless).tint(Theme.ok)
-            } else {
-                NavigationLink(value: Route.watchWork(g.key)) { Label("شاهد عبر إضافاتك", systemImage: "play.tv").font(Theme.font(14, .semibold)) }.buttonStyle(.borderless)
-            }
-            SitesLinkButton(query: SitesQuery.forWork(g))   // «من المواقع» (App/SitesViews.swift) — الخيار الثاني جنب الإضافات
-            if TVSync.shared.canPlayOnTV {   // التلفزيون يدوّر الرابط بنفسه
-                TVPlayButton(style: .row, send: { await TVSync.shared.playWorkOnTV(key: g.key) })
-            }
-            if !g.dr.isEmpty {
-                HStack(spacing: 6) {
-                    Image(systemName: "megaphone").foregroundStyle(Theme.muted)
-                    ForEach(directorNames(g.dr), id: \.self) { n in NavigationLink(value: Route.director(n)) { Text(n).font(Theme.font(13)) }.buttonStyle(.borderless).fixedSize() }
-                }
-            }
-            if !g.ds.isEmpty { Text(g.ds).font(Theme.font(13)) }
-            if !g.tr.isEmpty { Button { playing = true } label: { Label("تشغيل الإعلان", systemImage: "play.circle.fill") } }
-            if g.u.hasPrefix("https://"), let u = URL(string: g.u) { Link(destination: u) { Label("صفحته في المصدر", systemImage: "safari") } }
-        }
-    }
-
-    func stateSection(_ g: FavCore.WorkGroup) -> some View {
-        // شاهدته / للمشاهدة / مفضّل صارت أزرار فوق (quickSection)
-        Section("حالتي") {
-            if g.seen, !g.wd.isEmpty { Text("شاهدته \(workDateLabel(g.wd).isEmpty ? g.wd : workDateLabel(g.wd))").font(Theme.font(13)).foregroundStyle(Theme.muted) }
-            Toggle("قادم", isOn: bind({ $0.upc }) { on, w in w["upc"] = on ? 1 : nil })
-            Toggle("أنصح به", isOn: bind({ $0.rec }) { on, w in w["rec"] = on ? 1 : nil })
         }
     }
 
     func ratingSection(_ g: FavCore.WorkGroup) -> some View {
-        Section("تقييمي") {
+        Block("تقييمي") {
             HStack { Text("التقييم"); Spacer(); StarPicker(value: g.stars) { v in apply { $0["r"] = workRatingJSON(v) } } }
             if g.r == 0, let pr = page.prediction {
-                Text("المتوقع \(String(format: "%.1f", pr.rating)) ★ — \(pr.reasons.first ?? "")").font(Theme.font(12)).foregroundStyle(Theme.muted)
+                Text("أتوقع تعطيه \(String(format: "%.1f", pr.rating)). \(pr.reasons.first ?? "")").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             criterion("perf", "الأداء", g); criterion("photo", "التصوير", g); criterion("story", "القصة", g)
         }
     }
     func criterion(_ k: String, _ l: String, _ g: FavCore.WorkGroup) -> some View {
-        HStack { Text(l); Spacer(); StarPicker(value: Double(g.rc[k] ?? 0)) { v in apply { w in var rc = w["rc"]?.object ?? [:]; rc[k] = .int(Int64(v.rounded(.up))); w["rc"] = .object(rc) } } }
+        HStack { Text(l).foregroundStyle(Theme.muted); Spacer(); StarPicker(value: Double(g.rc[k] ?? 0)) { v in apply { w in var rc = w["rc"]?.object ?? [:]; rc[k] = .int(Int64(v.rounded(.up))); w["rc"] = .object(rc) } } }
+    }
+
+    func firstTimeSection(_ ft: [(performer: String, tag: String)]) -> some View {
+        Block("جديد عليها") { ForEach(ft.indices, id: \.self) { i in Text("أول مرة لـ\(ft[i].performer) في #\(ft[i].tag)").font(Theme.font(TextSize.body)) } }
+    }
+
+    @ViewBuilder func seriesSection(_ g: FavCore.WorkGroup) -> some View {
+        if let sid = model.derived.today.seriesOf[g.key], let ser = model.derived.today.series.first(where: { $0.id == sid }) {
+            Block("السلسلة: \(ser.title)") {
+                ForEach(ser.parts, id: \.n) { p in
+                    NavigationLink(value: Route.work(p.g.key)) {
+                        HStack(spacing: 14) {
+                            Text("\(p.n)").font(Theme.display(20)).foregroundStyle(p.g.key == g.key ? Theme.gold : Theme.muted).frame(minWidth: 26, alignment: .leading)
+                            Text(p.g.key == g.key ? "هذا العمل" : p.g.t).lineLimit(1).foregroundStyle(p.g.key == g.key ? Theme.muted : Theme.text)
+                            Spacer()
+                            if p.g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).accessibilityLabel("شاهدته") }
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(p.g.key == g.key)
+                }
+                if !ser.missing.isEmpty { Text("ناقص: " + ser.missing.map(String.init).joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            }
+        }
+    }
+
+    func exploreSection(_ g: FavCore.WorkGroup) -> some View {
+        Block("استكشف") {
+            FlowLayout(spacing: Space.s) {
+                if !g.s.isEmpty { NavigationLink(value: Route.studio(g.s)) { LinkChip(text: "صفحة \(g.s)", icon: "building.2") }.buttonStyle(PressScale()) }
+                ForEach(g.tg.prefix(24), id: \.self) { t in
+                    NavigationLink(value: Route.tag(t)) { MenuChip(text: "#\(t)", chevron: false).frame(minHeight: 44) }.buttonStyle(PressScale())
+                }
+            }
+        }
+    }
+
+    /// نموذج: حالته، ملاحظتك، وقوائمه.
+    func mineSection(_ g: FavCore.WorkGroup) -> some View {
+        Block("حالتي") {
+            Card {
+                // شاهدته / للمشاهدة / مفضّل أزرار فوق (quickSection)
+                if g.seen, !g.wd.isEmpty { Text("شاهدته \(workDateLabel(g.wd).isEmpty ? g.wd : workDateLabel(g.wd))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                Toggle("قادم", isOn: bind({ $0.upc }) { on, w in w["upc"] = on ? 1 : nil }).frame(minHeight: 44)
+                Toggle("أنصح به", isOn: bind({ $0.rec }) { on, w in w["rec"] = on ? 1 : nil }).frame(minHeight: 44)
+                if !model.wlists.isEmpty { listsSection(g) }
+                HStack(spacing: Space.m) {
+                    TextField("ملاحظتك", text: $note, axis: .vertical).frame(minHeight: 44)
+                    if note != g.n { Button("حفظ") { apply { $0["n"] = .string(note) }; Haptic.success() }.buttonStyle(.quiet).controlSize(.small) }
+                }
+            }
+        }
     }
 
     func listsSection(_ g: FavCore.WorkGroup) -> some View {
-        Section("قوائم الأعمال") {
-            ForEach(model.wlists.indices, id: \.self) { i in
-                let id = model.wlists[i]["id"]?.string ?? ""
-                Toggle(model.wlists[i]["name"]?.text ?? id, isOn: Binding(get: { g.ls.contains(id) }, set: { on in apply { w in
-                    var l = (w["ls"]?.array ?? []).compactMap { $0.string }
-                    if on { if !l.contains(id) { l.append(id) } } else { l.removeAll { $0 == id } }
-                    w["ls"] = .array(l.map { .string($0) })
-                } }))
-            }
+        ForEach(model.wlists.indices, id: \.self) { i in
+            let id = model.wlists[i]["id"]?.string ?? ""
+            Toggle(model.wlists[i]["name"]?.text ?? id, isOn: Binding(get: { g.ls.contains(id) }, set: { on in apply { w in
+                var l = (w["ls"]?.array ?? []).compactMap { $0.string }
+                if on { if !l.contains(id) { l.append(id) } } else { l.removeAll { $0 == id } }
+                w["ls"] = .array(l.map { .string($0) })
+            } })).frame(minHeight: 44)
         }
     }
 
@@ -716,12 +771,12 @@ struct EveningView: View {
     }
     func list(_ picks: [WorkPick]) -> some View {
         ThemedList {
-            Section("المزاج") { Picker("المزاج", selection: $mood) { ForEach(EveningMood.allCases, id: \.self) { m in Label(m.rawValue, systemImage: m.icon).tag(m) } }.pickerStyle(.inline).labelsHidden() }
-            Section("الوقت") { Picker("", selection: $minutes) { Text("أي مدة").tag(0); Text("20 د").tag(20); Text("40 د").tag(40); Text("ساعة").tag(60) }.pickerStyle(.segmented) }
-            Section("أفضل 3 لليلة") {
+            PageSection("المزاج") { Picker("المزاج", selection: $mood) { ForEach(EveningMood.allCases, id: \.self) { m in Label(m.rawValue, systemImage: m.icon).tag(m) } }.pickerStyle(.inline).labelsHidden() }
+            PageSection("الوقت") { WordTabs(selection: $minutes, items: [(0, "أي مدة"), (20, "20 د"), (40, "40 د"), (60, "ساعة")]) }
+            PageSection("أفضل 3 لليلة") {
                 if picks.isEmpty { Text("لا أعمال مناسبة — جرّب مزاجًا أو مدة أخرى.").foregroundStyle(Theme.muted) }
                 ForEach(picks, id: \.g.key) { x in
-                    NavigationLink(value: Route.work(x.g.key)) { VStack(alignment: .leading) { WorkRow(g: x.g); Text(x.why.joined(separator: " · ")).font(Theme.font(11.5)).foregroundStyle(Theme.gold) } }
+                    NavigationLink(value: Route.work(x.g.key)) { VStack(alignment: .leading) { WorkRow(g: x.g); Text(x.why.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
                 }
                 Button { seed &+= 1 } label: { Label("غيّرها", systemImage: "shuffle") }
             }

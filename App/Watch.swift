@@ -107,13 +107,13 @@ struct AddonsManagerView: View {
     @AppStorage("watch_autonext") private var autoNext = true
     @AppStorage("watch_incog") private var incognito = false
     func healthLine(_ e: AddonEntry) -> String {
-        var parts = ["\(e.host) · \(store.manifests[e.id]?.catalogs.count ?? 0) كتالوج"]
+        var parts = ["\(e.host)، \(store.manifests[e.id]?.catalogs.count ?? 0) كتالوج"]
         if let h = AddonHealth.shared.h[e.id] {
             if h.ms > 0 { parts.append(String(format: "%.1f ث", h.ms / 1000)) }
             if h.playOK + h.playFail > 0 { parts.append("تشغيل \(h.playOK)/\(h.playOK + h.playFail)") }
             if h.streak >= 5 { parts.append("ما ترد") }
         }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: "، ")
     }
     var body: some View {
         List {
@@ -123,18 +123,18 @@ struct AddonsManagerView: View {
                     TextField("الصق رابط manifest.json", text: $paste).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("إضافة") { let n = store.add(parseAddonImport(paste).isEmpty ? [(paste, true)] : parseAddonImport(paste)); msg = n > 0 ? "أُضيفت \(n)" : "الرابط موجود أو غير صالح"; paste = ""; Task { await store.refresh() } }.disabled(paste.isEmpty)
                 }
-                if !msg.isEmpty { Text(msg).font(Theme.font(12)).foregroundStyle(Theme.ok) }
-            } footer: { Text("الروابط تحوي مفاتيحك (Real-Debrid وغيره) وتُحفظ في سلسلة المفاتيح على جهازك فقط.").font(Theme.font(11)) }
+                if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.ok) }
+            } footer: { Text("الروابط تحوي مفاتيحك (Real-Debrid وغيره) وتُحفظ في سلسلة المفاتيح على جهازك فقط.").font(Theme.font(TextSize.note)) }
             Section("إضافاتك (\(store.entries.count))") {
                 ForEach(store.entries) { e in
                     HStack(spacing: 10) {
                         let hs = AddonHealth.shared.state(e.id)
                         Circle().fill(hs == 2 ? Theme.rose : hs == 1 ? Theme.copper : Theme.ok).frame(width: 8, height: 8)
-                        if let l = store.manifests[e.id]?.logo, !l.isEmpty { PhotoView(ref: httpsRef(l), trusted: true).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: 7)) }
+                        if let l = store.manifests[e.id]?.logo, !l.isEmpty { PhotoView(ref: httpsRef(l), trusted: true).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)) }
                         else { Image(systemName: "puzzlepiece.extension").frame(width: 30, height: 30) }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(store.name(e)).font(Theme.font(14, .semibold)).lineLimit(1)
-                            Text(store.errors[e.id] ?? healthLine(e)).font(Theme.font(11)).foregroundStyle(store.errors[e.id] == nil ? Theme.muted : Theme.rose).lineLimit(1)
+                            Text(store.name(e)).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
+                            Text(store.errors[e.id] ?? healthLine(e)).font(Theme.font(TextSize.note)).foregroundStyle(store.errors[e.id] == nil ? Theme.muted : Theme.rose).lineLimit(1)
                         }
                         Spacer()
                         Toggle("", isOn: Binding(get: { e.on }, set: { _ in store.toggle(e) })).labelsHidden()
@@ -150,7 +150,7 @@ struct AddonsManagerView: View {
                 Toggle("الجاهز على الديبريد أولًا", isOn: $cachedFirst)
                 Toggle("شغّل التالي تلقائيًا", isOn: $autoNext)
                 Toggle("الوضع الخفي (ما يتسجل شي)", isOn: $incognito)
-            } header: { Text("التشغيل") } footer: { Text("الروابط تترتب حسب هذي الاختيارات، ولو رابط ما اشتغل يجرب اللي بعده لحاله. النقطة الخضراء/البرتقالية/الحمراء جنب الإضافة = صحتها.").font(Theme.font(11)) }
+            } header: { Text("التشغيل") } footer: { Text("الروابط تترتب حسب هذي الاختيارات، ولو رابط ما اشتغل يجرب اللي بعده لحاله. النقطة الخضراء/البرتقالية/الحمراء جنب الإضافة = صحتها.").font(Theme.font(TextSize.note)) }
         }
         .navigationTitle("الإضافات")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("تم") { dismiss() } }; ToolbarItem(placement: .primaryAction) { EditButton() } }
