@@ -1,24 +1,32 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.ButtonLook
+import com.favlib.tv.ui.components.LocalButtons
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageKind
+import com.favlib.tv.ui.components.StagePicture
+import com.favlib.tv.ui.components.StageFocus
+import com.favlib.tv.ui.components.Facts
+import com.favlib.tv.ui.components.HeroTitle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.offset
 import com.favlib.tv.ui.channel
 import com.favlib.tv.ui.games
 import com.favlib.tv.ui.minutes
 import com.favlib.tv.watch.DayRhythm
 import com.favlib.tv.ui.components.returning
 import androidx.compose.runtime.collectAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -37,13 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.Work
@@ -58,14 +61,12 @@ import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.PerformerCard
-import com.favlib.tv.ui.components.RotatingPortrait
 import com.favlib.tv.ui.components.Shelf
 import com.favlib.tv.ui.components.SkeletonShelf
 import com.favlib.tv.ui.components.Stars
 import com.favlib.tv.ui.components.WorkCard
 import com.favlib.tv.ui.components.bringIntoViewOnFocus
 import com.favlib.tv.ui.components.focusKey
-import com.favlib.tv.ui.components.initials
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.libraryFilter
 import com.favlib.tv.ui.list
@@ -173,9 +174,9 @@ private fun computeHome(x: LibIndex, available: Set<String>, off: Set<String>, r
         .map { (p, days) ->
             val turns = (Fmt.age(p.birth) ?: 0) + (if (days == 0L) 0 else 1)
             p to when (days) {
-                0L -> "اليوم · تكمل $turns"
-                1L -> "بكرة · $turns"
-                else -> "بعد $days أيام · $turns"
+                0L -> "اليوم، تكمل $turns"
+                1L -> "بكرة، تكمل $turns"
+                else -> "بعد $days أيام، تكمل $turns"
             }
         }
 
@@ -225,14 +226,17 @@ fun HomeScreen(nav: AppNav) {
     val d = data
     InitialFocus(mem, heroFocus, ready = d != null)
     val menu = com.favlib.tv.ui.components.rememberSuggestMenu()
+    val stage = remember { StageFocus() }
     val workSize = Dims.workW to Dims.workW * 0.5625f
     val perfSize = Dims.perfW to Dims.perfW * 1.5f
 
     com.favlib.tv.ui.settings.UpdateReady()
     if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    HomeStage(d?.hero?.cover.orEmpty(), stage, list)
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "hero") {
-            if (d == null) Box(Modifier.fillMaxWidth().height(HERO_H))
+            if (d == null) Box(Modifier.fillMaxWidth().height(300.dp))
             else Hero(d, nav, heroFocus, mem, quick = snap.works.isNotEmpty())
         }
         if (d == null) {
@@ -242,69 +246,73 @@ fun HomeScreen(nav: AppNav) {
             "continue" -> item(key = id) { ContinueWatchingRow(nav, mem) }
             "mine" -> for (r in d.mine) item(key = "my:" + r.row.id) {
                 if (r.people.isNotEmpty()) Shelf(r.title, r.people, { it.id }, subtitle = "من صفوفك", onAll = { nav.list(r.row.ref) }, allSize = perfSize) { p ->
-                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "my:${r.row.id}:${p.id}"))
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "my:${r.row.id}:${p.id}").follow(stage, p.cover))
                 } else Shelf(
                     r.title, r.works, { it.key }, subtitle = "من صفوفك", allSize = workSize,
                     onAll = when (r.row.kind) { "performer" -> ({ nav.performer(r.row.ref) }); "smart" -> ({ nav.list(r.row.ref) }); else -> null },
                 ) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "my:${r.row.id}:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "my:${r.row.id}:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
             "time" -> if (d.onTime.isNotEmpty()) item(key = id) {
                 Shelf(d.onTimeTitle.first, d.onTime, { it.key }, subtitle = d.onTimeTitle.second) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "time:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "time:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
             "fresh" -> if (d.fresh.isNotEmpty()) item(key = id) {
-                Shelf("جديد من ممثلاتك", d.fresh, { it.key }, subtitle = "آخر شهرين وما شفتها · المفضلات أول",
+                Shelf("جديد من ممثلاتك", d.fresh, { it.key }, subtitle = "آخر شهرين وما شفتها، والمفضلات أول",
                     onAll = { nav.worksTab(WorksTab.NEW) }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "fresh:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "fresh:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
             "upcoming" -> if (d.upcoming.isNotEmpty()) item(key = id) {
                 Shelf("القادمة", d.upcoming, { it.key }, onAll = { nav.worksTab(WorksTab.UPCOMING) }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "upc:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "upc:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
             "top" -> if (d.topUnseen.isNotEmpty()) item(key = id) {
                 Shelf("الأعلى تقييمًا وما شفتها", d.topUnseen, { it.key }, subtitle = "لممثلات قيّمتهن 4 وفوق",
                     onAll = { nav.discover() }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "top:${w.key}"), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "top:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
                 }
             }
             "clips" -> item(key = id) { ClipsHomeRow(nav, mem) }
             "moments" -> item(key = id) { MomentsRow(nav, mem) }
             "queued" -> if (d.queued.isNotEmpty()) item(key = id) {
                 Shelf("للمشاهدة", d.queued, { it.key }, onAll = { nav.worksTab(WorksTab.QUEUE) }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "q:${w.key}"), today = d.today)
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "q:${w.key}").follow(stage, w.p), today = d.today)
                 }
             }
             "birthdays" -> if (d.birthdays.isNotEmpty()) item(key = id) {
                 Shelf("أعياد ميلاد قريبة", d.birthdays, { it.first.id }, subtitle = "خلال أسبوعين") { (p, line) ->
-                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "bd:${p.id}"), subtitle = line)
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "bd:${p.id}").follow(stage, p.cover), subtitle = line)
                 }
             }
             "added" -> if (d.added.isNotEmpty()) item(key = id) {
                 Shelf("أُضيفت حديثًا", d.added, { it.id }, onAll = { nav.library() }, allSize = perfSize) { p ->
-                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "add:${p.id}"))
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "add:${p.id}").follow(stage, p.cover))
                 }
             }
             "favs" -> if (d.favs.isNotEmpty()) item(key = id) {
                 Shelf("مفضلاتك", d.favs, { it.id }, onAll = { nav.libraryFilter(LibFilter.FAV) }, allSize = perfSize) { p ->
-                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "fav:${p.id}"))
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "fav:${p.id}").follow(stage, p.cover))
                 }
             }
         }
     }
 }
 
-/** Hero height, quick actions included: low enough that the first shelf's cards show on landing. */
-private val HERO_H = 300.dp
+/** Her photo while the head of the page shows; further down only the colours of the card he is on. */
+@Composable
+private fun HomeStage(star: String, stage: StageFocus, list: androidx.compose.foundation.lazy.LazyListState) {
+    val atTop by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 200 } }
+    StagePicture(if (atTop) star else stage.ref.ifEmpty { star }, if (atTop) StageKind.PORTRAIT else StageKind.MOOD)
+}
 
-/** One row of clear actions at the bottom of the hero: same height (each has a short second line); «افتح ملفها» stays the one primary. */
+/** The shortcuts under the hero; «افتح ملفها» stays the one primary. */
 @Composable
 private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
-    com.favlib.tv.ui.components.ScrollRow(spacing = 10.dp, start = 4.dp, end = 4.dp) {
+    com.favlib.tv.ui.components.ScrollRow(spacing = 0.dp, start = 4.dp, end = 4.dp) {
         val pick = d.pick
         FavButton("قناتك", { nav.channel() }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, sub = "تشتغل لحالها")
         // Every button has a one-line sub, so all are the same height.
@@ -326,79 +334,48 @@ private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
     }
 }
 
-/** «نجمة اليوم»: her photo fills a column at the end side, top to bottom; facts, actions and the quick row beside it. */
+/** «نجمة اليوم»: her photo fills the free side ([StagePicture]); her name, why she is here, and what to do. */
 @Composable
 private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: FocusMemory, quick: Boolean) {
     val p = d.hero
     if (p == null) {
         // No photos synced yet: keep a real first focus target.
-        Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = Dims.padTop, bottom = 8.dp)) {
+        Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.start, end = Dims.padH, top = Dims.padTop, bottom = 8.dp)) {
             Text("الرئيسية", style = FavType.pageTitle, color = Fav.text)
             Spacer(Modifier.height(4.dp))
-            Text("الصور توصل مع المزامنة الجاية من جوالك.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+            Text("الصور توصل مع المزامنة الجاية من جوالك.", style = FavType.lead, color = Fav.muted)
             Spacer(Modifier.height(12.dp))
             FavButton("افتح المكتبة", { nav.library() }, Modifier.focusRequester(heroFocus), icon = Icons.Filled.RecentActors, primary = true)
             if (quick) { Spacer(Modifier.height(16.dp)); QuickActions(d, nav, mem) }
         }
         return
     }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    // 2:3 like the photos themselves (nothing cropped off), fewer decoded pixels than the old 320 × 240 strip.
-    val photoW = HERO_H * 2 / 3
-    val clear = Fav.bg.copy(alpha = 0f)
-    Box(Modifier.fillMaxWidth().height(HERO_H).bringIntoViewOnFocus()) {
-        Box(Modifier.align(Alignment.CenterEnd)) {
-            // Her photos change slowly (every 4 s) with a crossfade; one photo = just the cover.
-            RotatingPortrait(listOf(p.cover) + p.photos, photoW, HERO_H, initials(p.name), intervalMs = 4000L)
-            // Only the inner edge and the foot melt into the page; no text sits on the photo.
-            Box(
-                Modifier.align(Alignment.CenterStart).width(56.dp).height(HERO_H)
-                    .background(Brush.horizontalGradient(if (rtl) listOf(clear, Fav.bg) else listOf(Fav.bg, clear))),
-            )
-            Box(
-                Modifier.align(Alignment.BottomCenter).width(photoW).height(40.dp)
-                    .background(Brush.verticalGradient(listOf(clear, Fav.bg))),
-            )
+    Column(Modifier.fillMaxWidth().bringIntoViewOnFocus().padding(start = Dims.start, end = Dims.padH, top = 32.dp)) {
+        HeroTitle(p.name, Modifier.widthIn(max = 540.dp))
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            if (p.rating > 0) Stars(p.rating, 20.dp)
+            Facts(listOf(
+                Fmt.age(p.birth)?.let { "$it سنة" }, Fmt.country(p.country),
+                Fmt.works(d.heroWorks) + if (d.heroUnseen > 0) "، ${d.heroUnseen} ما شفتها" else if (d.heroWorks > 0) "، شفتها كلها" else "",
+            ))
         }
-        Column(
-            Modifier.fillMaxSize().padding(start = Dims.padH, end = photoW, top = Dims.padTop, bottom = 4.dp),
-        ) {
-            Text("نجمة اليوم", style = MaterialTheme.typography.labelLarge, color = Fav.rose)
-            Text(p.name, style = FavType.pageTitle, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (p.rating > 0) {
-                    Stars(p.rating, 18.dp)
-                    Spacer(Modifier.width(10.dp))
-                }
-                val facts = listOfNotNull(
-                    Fmt.age(p.birth)?.let { "$it سنة" }, Fmt.country(p.country).ifEmpty { null }, Fmt.works(d.heroWorks),
-                    if (d.heroUnseen > 0) "${d.heroUnseen} ما شفتها" else if (d.heroWorks > 0) "شفت الكل" else null,
-                )
-                Text(facts.joinToString(" · "), style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val fresh = d.heroFresh
+        Text(
+            "نجمة اليوم." + if (fresh != null) " آخر عمل لها نزل ${Fmt.shortDate(fresh)} وما شفته." else "", style = FavType.lead, color = Fav.text,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp),
+        )
+        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FavButton(
+                "افتح ملفها", { nav.performer(p.id) },
+                Modifier.focusRequester(heroFocus).focusKey(mem, "hero"),
+                icon = Icons.Filled.Person, primary = true,
+            )
+            val newest = d.heroNewest
+            if (newest != null) {
+                FavButton(if (d.heroFresh != null) "شوف الجديد" else "آخر عمل لها", { nav.work(newest.key) }, Modifier.focusKey(mem, "heroWork"), icon = Icons.Filled.Movie)
             }
-            val fresh = d.heroFresh
-            if (fresh != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "جديد لها: ${fresh.t.ifEmpty { "بدون عنوان" }} · ${Fmt.shortDate(fresh)}",
-                    style = FavType.meta, color = Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FavButton(
-                    "افتح ملفها", { nav.performer(p.id) },
-                    Modifier.focusRequester(heroFocus).focusKey(mem, "hero"),
-                    icon = Icons.Filled.Person, primary = true,
-                )
-                val newest = d.heroNewest
-                if (newest != null) {
-                    FavButton(if (d.heroFresh != null) "شوف الجديد" else "أحدث عمل لها", { nav.work(newest.key) }, Modifier.focusKey(mem, "heroWork"), icon = Icons.Filled.Movie)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            if (quick) QuickActions(d, nav, mem)
         }
+        // the shortcuts of the app, quiet under her: words, not a second row of pills
+        if (quick) CompositionLocalProvider(LocalButtons provides ButtonLook.WORDS) { Box(Modifier.padding(top = 6.dp).offset(x = (-11).dp)) { QuickActions(d, nav, mem) } }
     }
 }

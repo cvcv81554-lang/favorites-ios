@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.panel
+import com.favlib.tv.ui.components.LocalChoices
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -122,13 +124,13 @@ fun SettingsScreen(nav: AppNav) {
                     onDownload = { v, url -> scope.launch { Updater.download(app, v, url) } },
                     onInstall = { Updater.install(context, it) },
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 val auto by com.favlib.tv.watch.WatchLocalPrefs.autoUpdate.collectAsState()
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     com.favlib.tv.ui.components.FavChip("تحديث لحاله", auto, { com.favlib.tv.watch.WatchLocalPrefs.setAutoUpdate(!auto) }, Modifier.focusKey(mem, "autoUpdate"))
                     Text("يشيّك مرة باليوم ويحمّل بهدوء، ويسألك قبل ما يثبّت.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FavButton("VPN للتطبيق", { nav.vpn() }, Modifier.focusKey(mem, "vpn"), icon = Icons.Filled.VpnKey)
                     // Crashes, freezes, low-memory kills and slow starts, with a log to send from the phone.
@@ -146,6 +148,8 @@ fun SettingsScreen(nav: AppNav) {
             }
         }
 
+        item(key = "look") { Section("الشكل", note = "يتغيّر على طول") { com.favlib.tv.ui.settings.LookPicker(mem) } }
+
         item(key = "pair") {
             Section("الربط بالجوال") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,7 +165,7 @@ fun SettingsScreen(nav: AppNav) {
                         Text("آخر مزامنة: ${Fmt.ago(status.lastSync)}", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
                         if (i != null) {
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Text("${i.n} · ${i.h}:${i.p}", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                                Text("${i.n}   ${i.h}:${i.p}", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -208,7 +212,7 @@ fun SettingsScreen(nav: AppNav) {
             val chosen by com.favlib.tv.sites.Sites.chosen.collectAsState()
             Section("المواقع") {
                 val stopped = (chosen - on).size
-                Text("${on.size} موقع ينسأل في البحث" + if (stopped > 0) " · $stopped أوقفها التطبيق لأنها ما تنفع" else "", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                Text("${on.size} موقع ينسأل في البحث" + if (stopped > 0) "، و$stopped أوقفها التطبيق لأنها ما تنفع" else "", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
                 Spacer(Modifier.height(10.dp))
                 FavButton("صحة المواقع", { nav.siteHealth() }, Modifier.focusKey(mem, "siteHealth"), icon = Icons.Filled.MonitorHeart)
             }
@@ -265,7 +269,7 @@ fun SettingsScreen(nav: AppNav) {
             val fixed by com.favlib.tv.watch.WatchLocalPrefs.perfFixed.collectAsState()
             val level = com.favlib.tv.diag.Perf.level
             Section("الأداء") {
-                Text("المستوى الحين: ${level.title}" + if (fixed < 0) " · يتغيّر من نفسه حسب سرعة التلفزيون" else " · مثبّت", style = MaterialTheme.typography.titleMedium, color = Fav.text)
+                Text("المستوى الحين: ${level.title}" + if (fixed < 0) "، ويتغيّر من نفسه حسب سرعة التلفزيون" else "، ومثبّت", style = FavType.cardTitle, color = Fav.text)
                 Text(level.note, style = MaterialTheme.typography.bodySmall, color = Fav.muted)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -386,7 +390,7 @@ private fun UpdateRow(
         UpdateState.Idle -> "" to Fav.muted
         UpdateState.Checking -> "يتحقق…" to Fav.muted
         UpdateState.UpToDate -> "عندك آخر إصدار" to Fav.ok
-        is UpdateState.Available -> "فيه إصدار جديد 1.0.${state.version}" + (if (state.size > 0) " · ${state.size / (1024 * 1024)} MB" else "") to Fav.text
+        is UpdateState.Available -> "فيه إصدار جديد 1.0.${state.version}" + (if (state.size > 0) "، ${state.size / (1024 * 1024)} MB" else "") to Fav.text
         is UpdateState.Downloading -> "يحمّل… ${(state.progress * 100).toInt()}%" to Fav.text
         is UpdateState.Ready -> if (state.note.isEmpty()) "جاهز للتثبيت: 1.0.${state.version}" to Fav.text else state.note to Fav.rose
         is UpdateState.Error -> state.message to Fav.rose
@@ -428,17 +432,16 @@ private fun Section(
     note: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 18.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(title, style = FavType.section, color = Fav.text)
-            if (note != null) {
-                Spacer(Modifier.width(10.dp))
-                Text(note, style = MaterialTheme.typography.bodySmall, color = Fav.muted, modifier = Modifier.padding(bottom = 3.dp))
+    // one calm column: what it is about on the reading side, its controls beside it, a thin line between two of them
+    Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.start, end = Dims.padH)) {
+        Box(Modifier.padding(vertical = 18.dp).fillMaxWidth().height(1.dp).background(Fav.line))
+        Row {
+            Column(Modifier.width(196.dp).padding(end = 20.dp)) {
+                Text(title, style = FavType.section, color = Fav.text)
+                if (note != null) Text(note, style = FavType.meta, color = Fav.muted)
             }
+            CompositionLocalProvider(LocalChoices provides true) { Column(modifier.weight(1f).padding(top = 3.dp), content = content) }
         }
-        Spacer(Modifier.height(8.dp))
-        val shape = RoundedCornerShape(12.dp)
-        Column(modifier.fillMaxWidth().background(Fav.surface, shape).padding(16.dp), content = content)
     }
 }
 
@@ -454,8 +457,8 @@ private fun Fact(label: String, value: String) {
 private fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val back = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(440.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = Fav.text)
+        Column(Modifier.panel(460.dp)) {
+            Text(title, style = FavType.section, color = Fav.text)
             Spacer(Modifier.height(8.dp))
             Text(body, style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
             Spacer(Modifier.height(20.dp))

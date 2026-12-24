@@ -1,5 +1,15 @@
 package com.favlib.tv.ui.sites
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
+import com.favlib.tv.ui.components.PlainCard
+import com.favlib.tv.ui.components.MenuDialog
+import com.favlib.tv.ui.components.panel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,11 +18,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -32,8 +42,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.sites.HealthRules
 import com.favlib.tv.sites.SiteGrade
@@ -42,10 +50,8 @@ import com.favlib.tv.sites.SiteLog
 import com.favlib.tv.sites.Sites
 import com.favlib.tv.sites.UserSites
 import com.favlib.tv.ui.AppNav
-import com.favlib.tv.ui.components.Badge
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FavButton
-import com.favlib.tv.ui.components.FavCard
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
@@ -69,13 +75,13 @@ internal fun healthLine(l: SiteLog): String = listOfNotNull(
     HealthRules.wholeShare(l).takeIf { l.results >= 5 }?.let { "$it٪ منها كاملة" },
     HealthRules.height(l).takeIf { it > 0 }?.let { "غالبًا ${Browse.qualityLabel(it)}" },
     HealthRules.startMs(l).takeIf { it > 0 }?.let { "يبدأ خلال ${Fmt.one(it / 1000.0)} ث" },
-).joinToString(" · ").ifEmpty { "ما انسأل للحين" }
+).joinToString("، ").ifEmpty { "ما انسأل للحين" }
 
 internal fun troubleLine(l: SiteLog, now: Long): String = listOfNotNull(
     (l.fails + l.broken).takeIf { it > 0 }?.let { "تعثّر $it ${if (it in 3..10) "مرات" else "مرة"}" },
     l.why.ifBlank { null }?.let { "آخر سبب: $it" + if (l.whyAt > 0) " (${Fmt.ago(l.whyAt, now)})" else "" },
     l.lastAt.takeIf { it > 0 }?.let { "آخر سؤال ${Fmt.ago(it, now)}" },
-).joinToString(" · ")
+).joinToString("، ")
 
 /** «صحة المواقع»: every site, how it does on this TV, and what to do about it. */
 @Composable
@@ -108,27 +114,28 @@ fun SiteHealthScreen(nav: AppNav) {
     val shown = filters.first { it.first == filter }.third
     val stopped = rows.count { it.stopped && it.on }
 
-    Column(Modifier.fillMaxSize().background(Fav.bg)) {
-        ScreenTitle("صحة المواقع", subtitle = "${rows.count { it.on && !it.stopped }} شغّال" + if (stopped > 0) " · $stopped موقوف" else "")
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle("صحة المواقع", subtitle = "${rows.count { it.on && !it.stopped }} شغّال" + if (stopped > 0) "، $stopped موقوف" else "")
         Text("اللي ما ينفع أبد والباقي شغّال، التطبيق يوقفه من نفسه عشان البحث يصير أسرع، ويجرّبه مرة كل أسبوع.",
-            style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.padding(horizontal = Dims.padH, vertical = 4.dp))
-        Row(Modifier.padding(horizontal = Dims.padH, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Dims.start, end = Dims.padH, top = 4.dp).widthIn(max = 640.dp))
+        Row(Modifier.padding(start = Dims.words, top = 12.dp, bottom = 8.dp)) {
             for ((id, label, l) in filters) FavChip(label, filter == id, { filter = id },
                 (if (id == "all") Modifier.focusRequester(first) else Modifier).focusKey(mem, "f:$id"), secondary = "${l.size}", dense = true)
         }
-        LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 6.dp, bottom = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (shown.isEmpty()) item(key = "none") { Text("ما فيه مواقع هنا", style = MaterialTheme.typography.bodyLarge, color = Fav.muted) }
+        LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Dims.start - 14.dp, end = Dims.padH - 14.dp, top = 4.dp, bottom = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (shown.isEmpty()) item(key = "none") { Text("ما فيه مواقع هنا", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(14.dp)) }
             items(shown, key = { it.id }) { r ->
                 val busy = r.id in testing || r.id.removePrefix("u.") in alsoTesting
-                FavCard({ open = r.id }, Modifier.fillMaxWidth().focusKey(mem, "s:" + r.id), scale = 1f) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlainCard({ open = r.id }, Modifier.fillMaxWidth().focusKey(mem, "s:" + r.id)) {
+                    Column(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(9.dp).background(color(r), CircleShape))
                             Text(r.name, style = FavType.cardTitle, color = Fav.text, maxLines = 1)
-                            Badge(if (busy) "أجرّبه الحين…" else if (!r.on) "مطفي" else r.grade.title, bg = Fav.surface2, fg = color(r))
-                            if (r.log.keep) Badge("دايم شغّال", bg = Fav.surface2, fg = Fav.gold)
+                            Text(if (busy) "أجرّبه الحين…" else if (!r.on) "مطفي" else r.grade.title, style = FavType.meta, color = color(r))
+                            if (r.log.keep) Text("دايم شغّال", style = FavType.meta, color = Fav.muted)
                         }
-                        Text(healthLine(r.log), style = FavType.meta, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(healthLine(r.log), style = FavType.meta, color = Fav.text.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val second = said[r.id]?.let { "التجربة: $it" } ?: if (r.log.paused > 0) "وقّفته ${Fmt.ago(r.log.paused, now)}: ${r.log.pausedFor}" else troubleLine(r.log, now).ifEmpty { r.added.orEmpty() }
                         if (second.isNotEmpty()) Text(second, style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -150,21 +157,25 @@ private fun color(r: HealthRow) = when {
 @Composable
 private fun SiteActions(r: HealthRow, now: Long, close: () -> Unit) {
     val first = remember { FocusRequester() }
-    Dialog(onDismissRequest = close) {
-        Column(Modifier.width(520.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(r.name + " · " + if (r.on) r.grade.title else "مطفي", style = MaterialTheme.typography.titleLarge, color = Fav.text)
-            Text(healthLine(r.log), style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-            troubleLine(r.log, now).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Fav.muted) }
-            if (r.log.paused > 0) Text("موقوف: ${r.log.pausedFor}", style = MaterialTheme.typography.bodyMedium, color = Fav.rose)
-            val w = Modifier.width(420.dp)
+    MenuDialog(close) {
+        Column(Modifier.panel(480.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val text = Modifier.padding(horizontal = 16.dp)
+            Row(text, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(r.name, style = FavType.section, color = Fav.text)
+                Text(if (r.on) r.grade.title else "مطفي", style = FavType.meta, color = color(r))
+            }
+            Text(healthLine(r.log), style = FavType.meta, color = Fav.muted, modifier = text)
+            troubleLine(r.log, now).takeIf { it.isNotEmpty() }?.let { Text(it, style = FavType.meta, color = Fav.muted, modifier = text) }
+            if (r.log.paused > 0) Text("موقوف: ${r.log.pausedFor}", style = FavType.meta, color = Fav.rose, modifier = text)
+            Spacer(Modifier.height(8.dp))
+            val w = Modifier.fillMaxWidth()
             FavButton("جرّبه الحين", { SiteHealth.test(r.id); close() }, w.focusRequester(first), icon = Icons.Filled.Refresh, primary = true, sub = "بحث واحد وفيديو واحد، والنتيجة تطلع في سطره")
             if (r.stopped && r.log.paused > 0) FavButton("رجّعه للبحث", { Sites.setEnabled(r.id, true); close() }, w, icon = Icons.Filled.PlayArrow)
             FavButton(if (r.log.keep) "عادي يوقف لو ما نفع" else "خلّه شغّال دايم", {
                 if (!r.log.keep) Sites.setEnabled(r.id, true)
                 SiteHealth.setKeep(r.id, !r.log.keep); close()
             }, w, icon = Icons.Filled.PushPin, sub = if (r.log.keep) null else "ما يوقفه التطبيق مهما صار")
-            if (r.id in Sites.dead) Text("هذا الموقع سكّر أو صار موقع ثاني، فما ينفع تشغيله", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+            if (r.id in Sites.dead) Text("هذا الموقع سكّر أو صار موقع ثاني، فما ينفع تشغيله", style = FavType.meta, color = Fav.muted, modifier = text)
             else FavButton(if (r.on) "طفّه" else "شغّله", { Sites.setEnabled(r.id, !r.on); close() }, w, icon = Icons.Filled.PowerSettingsNew)
             FavButton("رجوع", close, w)
         }

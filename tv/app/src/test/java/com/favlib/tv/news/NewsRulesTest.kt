@@ -5,6 +5,7 @@ import com.favlib.tv.data.Performer
 import com.favlib.tv.ui.news.NewsItem
 import com.favlib.tv.ui.news.NewsRules
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -112,5 +113,16 @@ class NewsRulesTest {
         assertEquals(1, st.size)
         assertEquals("event", st[0].category)
         assertEquals(listOf("https://x.com/jane"), st[0].links)
+    }
+
+    @Test
+    fun picturesOfAStory() {
+        assertTrue(NewsRules.isPicture("https://x.test/a.jpg?w=1", null))
+        assertTrue(NewsRules.isPicture("https://x.test/a", "image/webp"))
+        assertFalse(NewsRules.isPicture("http://x.test/a.jpg", "image/jpeg"))
+        assertFalse(NewsRules.isPicture("https://x.test/a.mp4", "video/mp4"))
+        assertFalse(NewsRules.isPicture(null, null))
+        assertEquals("https://x.test/a.jpg?a=1&b=2", NewsRules.firstPicture("<p>Hi</p><img class=\"w\" src=\"https://x.test/a.jpg?a=1&amp;b=2\">"))
+        assertEquals("", NewsRules.firstPicture("plain words"))
     }
 }

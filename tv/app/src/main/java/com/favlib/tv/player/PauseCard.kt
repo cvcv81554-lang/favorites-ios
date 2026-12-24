@@ -1,5 +1,6 @@
 package com.favlib.tv.player
 
+import com.favlib.tv.ui.theme.FavType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -111,12 +112,12 @@ internal fun BoxScope.PauseCard(info: PauseInfo, clock: String, onPlay: () -> Un
                 Spacer(Modifier.width(18.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(info.title, style = MaterialTheme.typography.headlineSmall, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (info.line.isNotEmpty()) Text(info.line, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(clock, style = MaterialTheme.typography.bodyMedium, color = Fav.gold)
+                Text(info.title, style = FavType.pageTitle, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (info.line.isNotEmpty()) Text(info.line.replace(" · ", "   "), style = FavType.meta, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(clock, style = FavType.meta, color = Fav.muted)
             }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             item(key = "play") { FavButton("كمّل", onPlay, Modifier.focusRequester(first), icon = Icons.Filled.PlayArrow, primary = true) }
             items(info.people, key = { "p:" + it.id }) { p -> PerformerCard(p, { onPerson(p) }, width = 92.dp) }
             items(info.more, key = { "m:" + it.id }) { m -> MediaCard(m.image, m.title, m.meta, m.open, width = 196.dp) }

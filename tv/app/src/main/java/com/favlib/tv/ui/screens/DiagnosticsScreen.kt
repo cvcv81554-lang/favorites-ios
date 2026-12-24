@@ -2,8 +2,11 @@
 
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.PlainCard
+import com.favlib.tv.ui.components.Figure
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.components.panel
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -72,13 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.diag.Diag
@@ -153,59 +152,32 @@ fun DiagnosticsScreen(@Suppress("UNUSED_PARAMETER") nav: AppNav) {
     DisposableEffect(Unit) { onDispose { DiagWeb.close() } }
     BackHandler(enabled = panelFocused) { (backTo ?: chipFocus).let { if (!it.tryFocus()) chipFocus.tryFocus() } }
 
-    Column(Modifier.fillMaxSize().background(Fav.bg)) {
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(end = Dims.padH), verticalAlignment = Alignment.Bottom) {
-            ScreenTitle("الأداء والأعطال", Modifier.weight(1f), subtitle = "آخر 7 أيام · محفوظ في التلفزيون بس")
+            ScreenTitle("الأداء والأعطال", Modifier.weight(1f), subtitle = "آخر 7 أيام")
             FavButton("أرسل السجل للجوال", { showShare = true }, icon = Icons.Filled.Smartphone, primary = true)
             Spacer(Modifier.width(12.dp))
             FavButton("امسح", { confirmClear = true }, icon = Icons.Filled.Delete, enabled = all.isNotEmpty())
         }
         Spacer(Modifier.height(14.dp))
 
-        // Summary tiles + the longest freeze of the week.
-        Row(Modifier.fillMaxWidth().padding(horizontal = Dims.padH).height(78.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("${summary.crashes}", "انهيار وخروج", if (summary.crashes > 0) Fav.rose else Fav.ok, Modifier.weight(1f))
-            Tile("${summary.freezes}", "تجمّد", if (summary.freezes > 0) Fav.gold else Fav.ok, Modifier.weight(1f))
-            Tile("${summary.memory}", "ذاكرة قليلة", if (summary.memory > 0) Fav.gold else Fav.ok, Modifier.weight(1f))
-            Tile(summary.avgLaunchMs?.let { DiagRules.secs(it) } ?: "—", "متوسط الفتح", Fav.gold, Modifier.weight(1f))
+        // The week in numbers, and its longest freeze.
+        Row(Modifier.fillMaxWidth().padding(start = Dims.start, end = Dims.padH), horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.Bottom) {
+            Figure("${summary.crashes}", "انهيار وخروج", color = if (summary.crashes > 0) Fav.rose else Fav.text)
+            Figure("${summary.freezes}", "تجمّد")
+            Figure("${summary.memory}", "ذاكرة قليلة")
+            Figure(summary.avgLaunchMs?.let { DiagRules.secs(it) } ?: "ما انقاس", "متوسط الفتح")
             val worst = summary.worstFreeze
-            if (worst != null) {
-                Surface(
-                    onClick = { panel = worst; backTo = worstFocus; panelFocus.tryFocus() },
-                    modifier = Modifier.weight(1.7f).fillMaxHeight().focusRequester(worstFocus),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = Fav.surface, contentColor = Fav.text,
-                        focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text,
-                    ),
-                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Fav.gold), shape = RoundedCornerShape(12.dp))),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                ) {
-                    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
-                        Text("أطول تجمّد هذا الأسبوع", style = MaterialTheme.typography.labelMedium, color = Fav.muted)
-                        Text(
-                            "\u200F" + DiagRules.secs(worst.ms) + " \u200F·\u200F " + worst.screen.ifEmpty { "—" },
-                            style = MaterialTheme.typography.titleMedium, color = Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(DiagRules.whenLabel(worst.at, now), style = MaterialTheme.typography.labelMedium, color = Fav.muted, maxLines = 1)
-                    }
-                }
-            } else {
-                Column(
-                    Modifier.weight(1.7f).fillMaxHeight().background(Fav.surface, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text("أطول تجمّد هذا الأسبوع", style = MaterialTheme.typography.labelMedium, color = Fav.muted)
-                    Text("ما صار تجمّد", style = MaterialTheme.typography.titleMedium, color = Fav.ok)
+            if (worst != null) PlainCard({ panel = worst; backTo = worstFocus; panelFocus.tryFocus() }, Modifier.focusRequester(worstFocus)) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                    Text("أطول تجمّد: ${DiagRules.secs(worst.ms)}", style = FavType.cardTitle, color = Fav.text, maxLines = 1)
+                    Text("\u200F" + listOf(worst.screen, DiagRules.whenLabel(worst.at, now)).filter { it.isNotEmpty() }.joinToString("   "), style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        LazyRow(contentPadding = PaddingValues(start = Dims.words, end = Dims.padH, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             items(DiagRules.Filter.entries, key = { it.name }) { f ->
                 FavChip(
                     f.label, selected = f == filter,
@@ -217,18 +189,18 @@ fun DiagnosticsScreen(@Suppress("UNUSED_PARAMETER") nav: AppNav) {
         }
         Spacer(Modifier.height(8.dp))
 
-        Row(Modifier.fillMaxWidth().weight(1f).padding(start = Dims.padH, end = Dims.padH, bottom = 20.dp)) {
+        Row(Modifier.fillMaxWidth().weight(1f).padding(start = Dims.start - 14.dp, end = Dims.padH, bottom = 20.dp)) {
             Box(Modifier.width(470.dp).fillMaxHeight()) {
                 when {
-                    events == null -> Text("يقرأ السجل…", style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.padding(8.dp))
+                    events == null -> Text("يقرأ السجل…", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(14.dp))
                     shown.isEmpty() -> Text(
                         if (all.isEmpty()) "ما فيه شي مسجّل للحين." else "ما فيه شي من هالنوع.",
-                        style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.padding(8.dp),
+                        style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(14.dp),
                     )
                     else -> LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         items(shown, key = { it.key }) { r ->
                             EventRow(
@@ -268,26 +240,14 @@ fun DiagnosticsScreen(@Suppress("UNUSED_PARAMETER") nav: AppNav) {
     }
 }
 
-@Composable
-private fun Tile(value: String, label: String, color: Color, modifier: Modifier) {
-    Column(
-        modifier.fillMaxHeight().background(Fav.surface, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(value, style = MaterialTheme.typography.headlineSmall, color = color, maxLines = 1)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Fav.muted, maxLines = 1)
-    }
-}
-
 private fun kindIcon(kind: String): Pair<ImageVector, Color> = when (kind) {
     "crash" -> Icons.Filled.ErrorOutline to Fav.rose
     "native" -> Icons.Filled.BugReport to Fav.rose
     "exit" -> Icons.Filled.PowerSettingsNew to Fav.rose
     "anr" -> Icons.Filled.HourglassTop to Fav.rose
-    "freeze" -> Icons.Filled.HourglassTop to Fav.gold
-    "memory" -> Icons.Filled.Memory to Fav.gold
-    "site" -> Icons.Filled.Language to Fav.gold
+    "freeze" -> Icons.Filled.HourglassTop to Fav.text
+    "memory" -> Icons.Filled.Memory to Fav.text
+    "site" -> Icons.Filled.Language to Fav.text
     "search" -> Icons.Filled.Search to Fav.muted
     "launch" -> Icons.Filled.Bolt to Fav.ok
     else -> Icons.Filled.Info to Fav.muted
@@ -295,7 +255,7 @@ private fun kindIcon(kind: String): Pair<ImageVector, Color> = when (kind) {
 
 private fun metaLine(e: DiagEvent, now: Long): String {
     val parts = listOf(DiagRules.whenLabel(e.at, now), DiagRules.kindLabel(e.kind), e.screen.takeIf { it.isNotEmpty() && it != "—" }.orEmpty())
-    return "\u200F" + parts.filter { it.isNotEmpty() }.joinToString(" \u200F·\u200F ")
+    return "\u200F" + parts.filter { it.isNotEmpty() }.joinToString("\u200F   \u200F")
 }
 
 @Composable
@@ -303,43 +263,21 @@ private fun EventRow(e: DiagEvent, now: Long, modifier: Modifier, onClick: () ->
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val (icon, tint) = kindIcon(e.kind)
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Fav.surface, contentColor = Fav.text,
-            focusedContainerColor = Fav.surface2, focusedContentColor = Fav.text,
-            pressedContainerColor = Fav.surface2, pressedContentColor = Fav.text,
-        ),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Fav.gold), shape = RoundedCornerShape(10.dp))),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        interactionSource = interaction,
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(top = 2.dp).size(22.dp))
+    PlainCard(onClick, modifier.fillMaxWidth(), interactionSource = interaction) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.Top) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(top = 2.dp).size(20.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(metaLine(e, now), style = MaterialTheme.typography.labelMedium, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (e.ms > 0) e.title.substringBefore(" · ") else e.title.replace(" · ", "، "), style = FavType.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(metaLine(e, now), style = FavType.badge, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Focused line opens: the first lines of its details (OK shows everything on the side).
-                if (focused && e.detail.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        e.detail.lineSequence().filter { it.isNotBlank() }.take(3).joinToString("\n"),
-                        style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Content),
-                        color = LocalContentColor.current.copy(alpha = 0.75f), maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text("OK للتفاصيل كاملة", style = MaterialTheme.typography.labelSmall, color = Fav.gold)
-                }
-            }
-            if (e.ms > 0 && (e.kind == "freeze" || e.kind == "launch")) {
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    DiagRules.secs(e.ms), style = MaterialTheme.typography.labelMedium, color = tint,
-                    modifier = Modifier.background(Fav.bg, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                if (focused && e.detail.isNotBlank()) Text(
+                    e.detail.lineSequence().filter { it.isNotBlank() }.take(2).joinToString("\n"),
+                    style = FavType.badge.copy(textDirection = TextDirection.Content),
+                    color = Fav.text.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp),
                 )
             }
+            if (e.ms > 0 && (e.kind == "freeze" || e.kind == "launch")) Text(DiagRules.secs(e.ms), style = FavType.cardTitle, color = Fav.text, modifier = Modifier.padding(start = 10.dp))
         }
     }
 }
@@ -355,8 +293,8 @@ private fun DetailPanel(e: DiagEvent?, now: Long, focused: Boolean, modifier: Mo
     val shape = RoundedCornerShape(12.dp)
     Box(
         modifier
-            .background(Fav.surface, shape)
-            .border(2.dp, if (focused) Fav.gold else Color.Transparent, shape)
+            .background(if (focused) Fav.lit else Color.Transparent, shape)
+            .border(2.5.dp, if (focused) Fav.focus else Color.Transparent, shape)
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
@@ -370,10 +308,10 @@ private fun DetailPanel(e: DiagEvent?, now: Long, focused: Boolean, modifier: Mo
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             if (e == null) {
-                Text("وش ينسجل هنا؟", style = MaterialTheme.typography.titleMedium, color = Fav.text)
+                Text("وش ينسجل هنا؟", style = FavType.section, color = Fav.text)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "كل مرة يطيح التطبيق، أو يقفله النظام لأن الذاكرة خلصت، أو تعلّق الواجهة أكثر من ثانية، أو يفتح ببطء — ينسجل هنا لحاله مع الشاشة اللي كنت فيها.\n\n" +
+                    "كل مرة يطيح التطبيق، أو يقفله النظام لأن الذاكرة خلصت، أو تعلّق الواجهة أكثر من ثانية، أو يفتح ببطء، ينسجل هنا لحاله مع الشاشة اللي كنت فيها.\n\n" +
                         "وقّف على أي سطر تشوف ملخصه، واضغط OK تقرأ التفاصيل كاملة هنا.\n\n" +
                         "عشان ترسله: «أرسل السجل للجوال» وصوّر الرمز بجوالك (نفس الواي فاي). ما فيه مفاتيح ولا روابط إضافات في السجل.",
                     style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
@@ -383,14 +321,14 @@ private fun DetailPanel(e: DiagEvent?, now: Long, focused: Boolean, modifier: Mo
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(e.title, style = MaterialTheme.typography.titleMedium, color = Fav.text)
+                    Text(e.title, style = FavType.section, color = Fav.text)
                 }
                 Text(metaLine(e, now), style = MaterialTheme.typography.labelMedium, color = Fav.muted)
                 Spacer(Modifier.height(10.dp))
                 Text(e.detail.ifBlank { "ما فيه تفاصيل زيادة." }, style = monoStyle, color = Fav.text.copy(alpha = 0.88f))
                 if (focused) {
                     Spacer(Modifier.height(10.dp))
-                    Text("فوق/تحت يمرّر · رجوع يرجعك للقائمة", style = MaterialTheme.typography.labelSmall, color = Fav.gold)
+                    Text("فوق وتحت يمرّر، ورجوع يرجعك للقائمة", style = FavType.badge, color = Fav.muted)
                 }
             }
         }
@@ -403,22 +341,21 @@ private fun ShareDialog(onDismiss: () -> Unit) {
     val done = remember { FocusRequester() }
     val token = remember { DiagWeb.open() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Row(Modifier.width(720.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.panel(720.dp), verticalAlignment = Alignment.CenterVertically) {
             val pi = info
             if (pi != null && pi.p > 0) {
                 val url = "http://${pi.h}:${pi.p}/diag/$token"
                 QrCode(url, 240.dp)
                 Spacer(Modifier.width(26.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("أرسل السجل للجوال", style = MaterialTheme.typography.titleLarge, color = Fav.text)
+                    Text("أرسل السجل للجوال", style = FavType.section, color = Fav.text)
                     Text(
                         "صوّر الرمز بكاميرا جوالك وهو على نفس الواي فاي. تنفتح صفحة فيها السجل: «انسخ النص» أو «نزّله كملف» وأرسله.",
                         style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
                     )
                     Text(
                         url, style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr), color = Fav.text,
-                        modifier = Modifier.background(Fav.surface2, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                                            )
                     Text("الرابط يشتغل ما دامت هالصفحة مفتوحة (أقصى شي 10 دقايق).", style = MaterialTheme.typography.labelMedium, color = Fav.muted)
                     Spacer(Modifier.height(4.dp))
                     FavButton("تم", onDismiss, Modifier.focusRequester(done))
@@ -439,8 +376,8 @@ private fun ShareDialog(onDismiss: () -> Unit) {
 private fun ClearDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val back = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(440.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp)) {
-            Text("تمسح كل السجل؟", style = MaterialTheme.typography.titleLarge, color = Fav.text)
+        Column(Modifier.panel(440.dp)) {
+            Text("تمسح كل السجل؟", style = FavType.section, color = Fav.text)
             Spacer(Modifier.height(8.dp))
             Text("ينمسح كل اللي هنا ويبدأ من جديد. آخر خطأ في الإعدادات يبقى.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
             Spacer(Modifier.height(20.dp))

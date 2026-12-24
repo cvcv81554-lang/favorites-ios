@@ -1,5 +1,6 @@
 package com.favlib.tv.player
 
+import com.favlib.tv.ui.theme.FavType
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -126,7 +127,7 @@ internal fun BoxScope.PreparingCard(s: PlayerSession) {
         Spacer(Modifier.height(16.dp))
         Text(s.item?.title ?: "", style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 2, textAlign = TextAlign.Center)
         Spacer(Modifier.height(14.dp))
-        Text(s.status, style = MaterialTheme.typography.titleMedium, color = Fav.gold, textAlign = TextAlign.Center)
+        Text(s.status, style = FavType.lead, color = Fav.text, textAlign = TextAlign.Center)
         if (s.reasons.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text(reasonLine(s.reasons), style = MaterialTheme.typography.bodyMedium, color = Fav.muted, textAlign = TextAlign.Center)
@@ -135,17 +136,17 @@ internal fun BoxScope.PreparingCard(s: PlayerSession) {
 }
 
 private fun reasonLine(r: Map<String, Int>): String =
-    r.entries.sortedByDescending { it.value }.joinToString(" · ") { "${it.value} ${it.key}" }
+    r.entries.sortedByDescending { it.value }.joinToString("، ") { "${it.value} ${it.key}" }
 
 @Composable
 internal fun BoxScope.RdCard(s: PlayerSession, onBack: () -> Unit) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(40); fr.tryFocus() }
     CenterCard {
-        Icon(Icons.Filled.CloudDownload, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(48.dp))
+        Icon(Icons.Filled.CloudDownload, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(44.dp))
         Text("الديبريد ينزّل العمل الحين", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
         ProgressLine((s.rdProgress / 100.0).toFloat(), Modifier.width(360.dp), height = 8.dp)
-        val speed = if (s.rdSpeed > 0) " · " + fmtBytes(s.rdSpeed) + "/ث" else ""
+        val speed = if (s.rdSpeed > 0) "   " + fmtBytes(s.rdSpeed) + "/ث" else ""
         Text("${s.rdProgress.toInt()}%$speed", style = MaterialTheme.typography.titleMedium, color = Fav.text)
         Text(
             "ما لقيت رابط جاهز، فأرسلته للريل ديبريد. أول ما يخلص يشتغل هنا لحاله.",
@@ -164,7 +165,7 @@ internal fun BoxScope.FailCard(s: PlayerSession, onBack: () -> Unit) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(40); fr.tryFocus() }
     CenterCard {
-        Icon(if (s.caching) Icons.Filled.HourglassTop else Icons.Filled.ErrorOutline, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(48.dp))
+        Icon(if (s.caching) Icons.Filled.HourglassTop else Icons.Filled.ErrorOutline, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(44.dp))
         val title = when {
             s.caching -> "العمل يتجهز على الديبريد"
             s.blocked > 0 -> "الريل ديبريد حاجب الملف"
@@ -173,12 +174,12 @@ internal fun BoxScope.FailCard(s: PlayerSession, onBack: () -> Unit) {
         Text(title, style = MaterialTheme.typography.headlineSmall, color = Fav.text)
         val n = s.tried.coerceAtLeast(1)
         Text(
-            if (s.caching) "جرّبت $n رابط وكلها مو جاهزة. الديبريد ينزّلها الحين — عادة دقيقة لين كم دقيقة."
+            if (s.caching) "جرّبت $n رابط وكلها مو جاهزة. الديبريد ينزّلها الحين، عادة دقيقة لين كم دقيقة."
             else "جرّبت $n رابط وما اشتغل منها شي. جرّب الرابط التالي أو ارجع بعد شوي.",
             style = MaterialTheme.typography.bodyLarge, color = Fav.muted, textAlign = TextAlign.Center,
         )
-        if (s.reasons.isNotEmpty()) Text(reasonLine(s.reasons), style = MaterialTheme.typography.bodyMedium, color = Fav.gold, textAlign = TextAlign.Center)
-        if (s.retryIn > 0) Text("بعيد المحاولة لحالي بعد ${s.retryIn} ث", style = MaterialTheme.typography.titleSmall, color = Fav.gold)
+        if (s.reasons.isNotEmpty()) Text(reasonLine(s.reasons), style = MaterialTheme.typography.bodyMedium, color = Fav.text, textAlign = TextAlign.Center)
+        if (s.retryIn > 0) Text("بعيد المحاولة لحالي بعد ${s.retryIn} ث", style = FavType.meta, color = Fav.text)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             FavButton("جرّب الرابط التالي", { s.nextLink() }, modifier = Modifier.focusRequester(fr), icon = Icons.Filled.SkipNext, primary = true)
             FavButton("جرّب الحين", { s.refetch() }, icon = Icons.Filled.Refresh)
@@ -196,11 +197,10 @@ internal fun StarButton(on: Boolean, onClick: () -> Unit) {
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = Fav.gold,
-            focusedContainerColor = Fav.surface2,
-            focusedContentColor = Fav.gold,
+            focusedContainerColor = Fav.focus,
+            focusedContentColor = Fav.onFocus,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.2f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(border = BorderStroke(2.dp, Fav.gold), shape = RoundedCornerShape(50))),
     ) {
         Icon(if (on) Icons.Filled.Star else Icons.Filled.StarBorder, contentDescription = null, modifier = Modifier.padding(8.dp).size(40.dp))
     }
@@ -215,7 +215,7 @@ internal fun BoxScope.RateCard(s: PlayerSession, onClose: () -> Unit) {
     CenterCard {
         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Fav.ok, modifier = Modifier.size(52.dp))
         Text(
-            if (w?.workKey != null) "خلصته! انسجّل «شاهدته» في مكتبتك" else "خلصته!",
+            if (w?.workKey != null) "خلصته، وتسجّل في مكتبتك إنك شفته" else "خلصته!",
             style = MaterialTheme.typography.headlineSmall, color = Fav.text, textAlign = TextAlign.Center,
         )
         Text(w?.title ?: "", style = MaterialTheme.typography.bodyLarge, color = Fav.muted, maxLines = 2, textAlign = TextAlign.Center)
@@ -230,7 +230,7 @@ internal fun BoxScope.RateCard(s: PlayerSession, onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 FavImage(httpsRef(next.poster), 128.dp, 72.dp, Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(10.dp)))
                 Column(Modifier.width(380.dp)) {
-                    Text(if (s.countdown > 0) "التالي بعد ${s.countdown}" else "التالي", style = MaterialTheme.typography.labelLarge, color = Fav.gold)
+                    Text(if (s.countdown > 0) "التالي بعد ${s.countdown}" else "التالي", style = FavType.meta, color = Fav.muted)
                     Text(next.title, style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -251,7 +251,7 @@ internal fun BoxScope.MissingCard(onBack: () -> Unit) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(40); fr.tryFocus() }
     CenterCard {
-        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(48.dp))
+        Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(44.dp))
         Text("ما لقيت هذا العمل", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
         Text("ارجع وافتحه من صفحة المشاهدة مرة ثانية.", style = MaterialTheme.typography.bodyLarge, color = Fav.muted, textAlign = TextAlign.Center)
         FavButton("رجوع", onBack, modifier = Modifier.focusRequester(fr), primary = true)

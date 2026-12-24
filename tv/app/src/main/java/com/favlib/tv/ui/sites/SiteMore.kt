@@ -1,5 +1,12 @@
 package com.favlib.tv.ui.sites
 
+import com.favlib.tv.watch.httpsRef
+import com.favlib.tv.ui.components.panel
+import com.favlib.tv.ui.components.MenuDialog
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
+import com.favlib.tv.ui.components.PlainCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,15 +106,15 @@ internal fun siteEntry(h: SiteHit, who: List<String>, m: SiteMarks.State, why: S
 )
 
 /** The grid of such cards; OK plays, held OK opens the menu, «التالي» follows this list. */
-private fun LazyGridScope.siteCards(list: List<BrowseEntry>, sp: SmartPlay, mem: FocusMemory, first: FocusRequester?) {
+private fun LazyGridScope.siteCards(list: List<BrowseEntry>, sp: SmartPlay, mem: FocusMemory, first: FocusRequester?, stage: StageFocus) {
     fun line() = SitePlay.line(list.mapNotNull { it.siteHit })
     items(list, key = { it.id }) { e ->
         BrowseCard(e, onClick = { line(); sp.play(e) }, onMenu = { line(); sp.menu = e }, busy = sp.busy == e.id, showWhy = true,
-            modifier = (if (first != null && e == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "e:" + e.id))
+            modifier = (if (first != null && e == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)))
     }
 }
 
-private val PAD = PaddingValues(start = Dims.padH, end = Dims.padH, top = Space.s, bottom = Space.xxxl)
+private val PAD: PaddingValues @Composable get() = Dims.cards(12.dp, Space.xxxl)
 
 // ── «مثل هذا» ───────────────────────────────────────────────────────────────
 
@@ -142,16 +149,18 @@ fun SimilarScreen(nav: AppNav, key: String) {
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
     InitialFocus(mem, first, ready = list.isNotEmpty())
-    Column(Modifier.fillMaxSize().background(Fav.bg)) {
+    val stage = remember { StageFocus() }
+    StageFollower(stage, list.firstOrNull()?.poster?.let(::httpsRef).orEmpty())
+    Column(Modifier.fillMaxSize()) {
         ScreenTitle("مثل هذا", subtitle = seed?.title?.let { HitRules.display(it) })
         val a = answer
         when {
             list.isNotEmpty() -> LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().weight(1f), rememberLazyGridState(), PAD,
-                horizontalArrangement = Arrangement.spacedBy(Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
+                horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                 item(key = "count", span = { GridItemSpan(maxLineSpan) }) {
-                    Text("${list.size} فيديو" + if (a?.done == true) "" else " · أدوّر على المزيد…", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                    Text("${list.size} فيديو" + if (a?.done == true) "" else "، أدوّر على المزيد…", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Dims.ring))
                 }
-                siteCards(list, sp, mem, first)
+                siteCards(list, sp, mem, first, stage)
             }
             a == null || !a.done -> GridSkeleton(Modifier.fillMaxWidth().weight(1f).padding(PAD))
             else -> Nothing("ما لقيت شي يشبهه", a.why.ifEmpty { "كل اللي لقيته مخفي عندك" }) { round++ }
@@ -201,17 +210,19 @@ fun FollowsScreen(nav: AppNav) {
     val fresh = found.orEmpty()
     // the card he comes back to must be there first
     InitialFocus(mem, first, ready = found != null)
-    Column(Modifier.fillMaxSize().background(Fav.bg)) {
+    val stage = remember { StageFocus() }
+    StageFollower(stage)
+    Column(Modifier.fillMaxSize()) {
         ScreenTitle("القنوات اللي تتابعها", subtitle = if (marks.follows.isEmpty()) null else Fmt.count(marks.follows.size.toLong(), "قناة وحدة", "قناتين", "قنوات", "قناة"))
-        Row(Modifier.padding(horizontal = Dims.padH, vertical = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = Dims.padH, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
             FavButton("أضف برابطها", { adding = true }, Modifier.focusRequester(first).focusKey(mem, "add"), icon = Icons.Filled.Add, dense = true)
             if (marks.follows.isNotEmpty()) FavButton(if (busy) "أشوف الجديد…" else "شف الجديد الحين", {
                 if (!busy) scope.launch { busy = true; try { SiteNews.checkAll() } finally { busy = false } }
             }, Modifier.focusKey(mem, "check"), icon = Icons.Filled.Refresh, dense = true)
-            Text(said.ifEmpty { "أو اضغط مطوّل على أي فيديو من المواقع واختر «تابع القناة»" }, style = MaterialTheme.typography.bodyMedium, color = if (said.isEmpty()) Fav.muted else Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(said.ifEmpty { "أو اضغط مطوّل على أي فيديو من المواقع واختر «تابع القناة»" }, style = FavType.meta, color = if (said.isEmpty()) Fav.muted else Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().weight(1f), rememberLazyGridState(), PAD,
-            horizontalArrangement = Arrangement.spacedBy(Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) {
+            horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(Space.m)) {
             if (marks.follows.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     EmptyState(Icons.Filled.Subscriptions, "ما تتابع قنوات للحين", "تابع قناة أو استديو من أي موقع، وكل فيديو جديد ينزل فيها يطلع لك هنا وفي «المشاهدة».")
@@ -219,28 +230,28 @@ fun FollowsScreen(nav: AppNav) {
             }
             items(marks.follows, key = { "f:" + it.key }) { f ->
                 val n = news.items.count { it.from == f.key && it.fresh && it.hit.page !in marks.seen }
-                FavCard({ menu = f }, Modifier.fillMaxWidth().focusKey(mem, "f:" + f.key)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                PlainCard({ menu = f }, Modifier.fillMaxWidth().focusKey(mem, "f:" + f.key)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = Dims.ring, vertical = 12.dp)) {
                         Text(f.title, style = FavType.cardTitle, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(Sites.byId(f.site)?.name ?: f.site, style = FavType.meta, color = Fav.muted, maxLines = 1)
                         val at = news.at["c:" + f.key]
-                        Text(if (n > 0) "$n جديد" else if (at == null) "ما شفتها للحين" else "ما فيه جديد · ${Fmt.ago(at, System.currentTimeMillis())}",
+                        Text(if (n > 0) "$n جديد" else if (at == null) "ما شفتها للحين" else "ما فيه جديد، ${Fmt.ago(at, System.currentTimeMillis())}",
                             style = FavType.meta, color = if (n > 0) Fav.gold else Fav.muted, maxLines = 1)
                     }
                 }
             }
             if (fresh.isNotEmpty()) {
-                item(key = "title", span = { GridItemSpan(maxLineSpan) }) { SectionHeader("جديدها", pad = 0.dp) }
-                siteCards(fresh, sp, mem, null)
+                item(key = "title", span = { GridItemSpan(maxLineSpan) }) { SectionHeader("جديدها", Modifier.padding(top = Space.m), pad = Dims.ring) }
+                siteCards(fresh, sp, mem, null, stage)
             }
         }
     }
     menu?.let { f ->
         val go = remember { FocusRequester() }
-        Dialog(onDismissRequest = { menu = null }) {
-            Column(Modifier.freshPress().width(480.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(f.title, style = MaterialTheme.typography.titleLarge, color = Fav.text, maxLines = 2)
-                val w = Modifier.width(400.dp)
+        MenuDialog({ menu = null }) {
+            Column(Modifier.freshPress().panel(420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(f.title, style = FavType.section, color = Fav.text, maxLines = 2, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
+                val w = Modifier.fillMaxWidth()
                 FavButton("افتحها", { channel = f.key; menu = null }, w.focusRequester(go), icon = Icons.Filled.PlayArrow, primary = true)
                 FavButton("صفحتها في الموقع", { menu = null; nav.web(f.page, f.title) }, w, icon = Icons.Filled.Language)
                 FavButton("وقّف المتابعة", { first.tryFocus(); Follows.remove(f); menu = null }, w, icon = Icons.Filled.Delete)
@@ -271,13 +282,15 @@ private fun ChannelPage(nav: AppNav, f: Follow, back: () -> Unit) {
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
     InitialFocus(mem, first, ready = list.isNotEmpty())
-    Column(Modifier.fillMaxSize().background(Fav.bg)) {
+    val stage = remember { StageFocus() }
+    StageFollower(stage, list.firstOrNull()?.poster?.let(::httpsRef).orEmpty())
+    Column(Modifier.fillMaxSize()) {
         ScreenTitle(f.title, subtitle = Sites.byId(f.site)?.name ?: f.site)
         when {
             got == null -> GridSkeleton(Modifier.fillMaxWidth().weight(1f).padding(PAD))
             list.isEmpty() -> Nothing("ما طلع لي شي منها", "الموقع ما رد أو ما فيها فيديوهات تنعرض. جرّب بعد شوي أو شغّل الـVPN.") { round++ }
             else -> LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().weight(1f), rememberLazyGridState(), PAD,
-                horizontalArrangement = Arrangement.spacedBy(Space.l), verticalArrangement = Arrangement.spacedBy(Space.l)) { siteCards(list, sp, mem, first) }
+                horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(Space.m)) { siteCards(list, sp, mem, first, stage) }
         }
     }
 }
@@ -292,12 +305,11 @@ internal fun TagPick(counts: List<Pair<String, Int>>, want: List<String>, withou
     val order = remember(counts.isEmpty()) { (want + without + counts.map { it.first }).distinct() }
     val n = remember(counts) { counts.toMap() }
     Dialog(onDismissRequest = close) {
-        Column(Modifier.freshPress().width(720.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.freshPress().panel(760.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("وش تبغى تشوف؟", style = FavType.section, color = Fav.text)
-            Text("اضغط الوسم مرة عشان يكون فيه، ومرة ثانية عشان ما يكون فيه.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+            Text("اضغط الوسم مرة عشان يكون فيه، ومرة ثانية عشان ما يكون فيه.", style = FavType.meta, color = Fav.muted)
             if (order.isEmpty()) Text("ما قريت وسوم للنتايج للحين", style = MaterialTheme.typography.bodyLarge, color = Fav.muted)
-            LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f, fill = false), contentPadding = PaddingValues(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(order, key = { it }) { t ->
                     val on = t in want; val off = t in without
                     FavChip(if (off) "بدون " + SiteTags.title(t) else SiteTags.title(t), on || off, {

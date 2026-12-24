@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.settings
 
+import com.favlib.tv.ui.components.panel
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
@@ -217,8 +218,8 @@ fun UpdateReady() {
     fun close() { AutoUpdate.asked(ctx, ready.version); open = false }
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = ::close) {
-        Column(Modifier.width(480.dp).background(Fav.surface, Radius.panel).padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("نسخة جديدة جاهزة", style = MaterialTheme.typography.titleLarge, color = Fav.text)
+        Column(Modifier.panel(500.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("نسخة جديدة جاهزة", style = com.favlib.tv.ui.theme.FavType.section, color = Fav.text)
             Text("1.0.${ready.version} محمّلة ومتأكدين منها. التلفزيون يسألك مرة وتتركب، وكل شي عندك يبقى.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FavButton("ثبّتها الحين", { close(); Updater.install(ctx, ready) }, Modifier.focusRequester(first), icon = Icons.Filled.SystemUpdate, primary = true)

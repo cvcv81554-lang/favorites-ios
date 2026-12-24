@@ -1,17 +1,16 @@
 package com.favlib.tv.ui.screens
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.Alignment
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.components.panel
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -32,7 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.LibrarySnapshot
@@ -57,10 +55,10 @@ private fun options(kind: RowKind, lib: LibrarySnapshot, views: List<SavedView>)
         .sortedWith(compareByDescending<com.favlib.tv.data.Performer> { it.fav }.thenByDescending { it.rating }.thenBy { it.name }).take(300).map { Choice(it.id, it.name) }
     RowKind.STUDIO -> top(lib.works.map { it.s })
     RowKind.TAG -> top(lib.works.flatMap { it.tg })
-    RowKind.SMART -> SmartLists.of(lib).map { Choice(it.id, "${it.name}  ·  ${it.count.coerceAtLeast(it.ids.size)}") }
+    RowKind.SMART -> SmartLists.of(lib).map { Choice(it.id, "${it.name}   ${it.count.coerceAtLeast(it.ids.size)}") }
     RowKind.VIEW -> views.map { Choice(it.name, it.name) }
 }
-private fun top(l: List<String>) = l.map { it.trim() }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(200).map { Choice(it.key, "${it.key}  ·  ${it.value}") }
+private fun top(l: List<String>) = l.map { it.trim() }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(200).map { Choice(it.key, "${it.key}   ${it.value}") }
 
 private fun title(r: MyRow, lib: LibrarySnapshot): String = when (RowKind.of(r.kind)) {
     RowKind.PERFORMER -> lib.performers.firstOrNull { it.id == r.ref }?.name ?: r.title
@@ -95,27 +93,30 @@ fun RowsDialog(close: () -> Unit) {
             }
             else -> ChoiceDialog("اختر ${k.title}", l, "", null, onPick = { c ->
                 kind = null; choosing = false
-                if (c != null) MyRows.add(MyRow(k.id, c.id, c.label.substringBefore("  ·  ")))
+                if (c != null) MyRows.add(MyRow(k.id, c.id, c.label.substringBefore("   ")))
             }, onDismiss = { kind = null })
         }
         if (l == null || l.isNotEmpty()) return
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(760.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("صفوفي", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
-            Text("تطلع أول شي في الرئيسية وفي «لك». أي صف فاضي ينخفي من نفسه.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.panel(760.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("صفوفي", style = FavType.section, color = Fav.text)
+            Text("تطلع أول شي في الرئيسية وفي «لك». أي صف فاضي ينخفي من نفسه.", style = FavType.meta, color = Fav.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FavButton(if (choosing) "إلغاء" else "أضف صف", {
                     if (!choosing && rows.size >= MyRows.MAX) Toast.makeText(ctx.applicationContext, "وصلت الحد (${MyRows.MAX} صف)", Toast.LENGTH_SHORT).show() else choosing = !choosing
                 }, Modifier.focusRequester(add), icon = Icons.Filled.Add, primary = true, dense = true)
                 if (choosing) for (k in RowKind.entries) FavChip(k.title, false, { kind = k }, dense = true)
             }
-            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), contentPadding = PaddingValues(6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 items(rows, key = { it.id }) { r ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${RowKind.of(r.kind)?.title.orEmpty()} · ${title(r, lib)}", style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 1)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                            Text(title(r, lib), style = FavType.cardTitle, color = Fav.text, maxLines = 1)
+                            Text(RowKind.of(r.kind)?.title.orEmpty(), style = FavType.meta, color = Fav.muted, maxLines = 1)
+                        }
+                        Row(Modifier.offset(x = (-11).dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             FavChip("الرئيسية", r.home, { MyRows.update(r.copy(home = !r.home)) }, dense = true)
                             FavChip("المشاهدة", r.watch, { MyRows.update(r.copy(watch = !r.watch)) }, dense = true)
                             FavButton("", { MyRows.move(r.id, -1) }, icon = Icons.Filled.KeyboardArrowUp, dense = true)

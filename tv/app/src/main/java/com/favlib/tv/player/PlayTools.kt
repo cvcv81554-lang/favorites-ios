@@ -117,7 +117,7 @@ internal fun LazyListScope.toolSection(t: PlayTools, close: () -> Unit) {
     item(key = "moments") {
         val all by Moments.all.collectAsState()
         val list = remember(all, t) { Moments.of(t.item.key) }
-        if (list.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
+        if (list.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
             items(list, key = { it }) { s -> FavChip(fmtTime(s.toDouble()), false, { t.go(s); close() }, icon = Icons.Filled.PlayArrow) }
         }
     }
@@ -146,7 +146,7 @@ internal fun BarMarks(t: PlayTools, lenMs: Long, modifier: Modifier = Modifier) 
 /** What the tools say over the video: a moment kept, a part being marked or repeated. */
 @Composable
 internal fun BoxScope.ToolNote(t: PlayTools) {
-    val s = when { t.note.isNotEmpty() -> t.note; t.loop.waiting -> "بداية التكرار ${fmtTime(t.loop.from / 1000.0)} — اضغط OK عند النهاية، ورجوع يلغيه"; else -> return }
+    val s = when { t.note.isNotEmpty() -> t.note; t.loop.waiting -> "بداية التكرار ${fmtTime(t.loop.from / 1000.0)}، اضغط OK عند النهاية، ورجوع يلغيه"; else -> return }
     Text(s, style = MaterialTheme.typography.titleSmall, color = Color.White,
         modifier = Modifier.align(Alignment.TopCenter).padding(top = 36.dp).clip(RoundedCornerShape(50)).background(Fav.overlay).padding(horizontal = 22.dp, vertical = 8.dp))
 }

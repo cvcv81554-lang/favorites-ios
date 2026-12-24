@@ -146,7 +146,8 @@ class SaverView(ctx: Context) : View(ctx) {
     private var from = 0L
     private val m = Matrix()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 22f * resources.displayMetrics.density }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 26f * resources.displayMetrics.density
+        typeface = runCatching { resources.getFont(com.favlib.tv.R.font.alexandria_semibold) }.getOrNull() }
 
     init { setBackgroundColor(Color.BLACK) }
 

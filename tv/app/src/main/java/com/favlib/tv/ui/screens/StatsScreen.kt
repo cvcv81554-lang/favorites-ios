@@ -1,5 +1,15 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
+import com.favlib.tv.ui.components.SectionHeader
+import com.favlib.tv.ui.components.Figure
+import com.favlib.tv.ui.components.PlainCard
+import androidx.tv.material3.Icon
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
 import com.favlib.tv.ui.components.returning
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +36,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.Performer
@@ -37,7 +46,6 @@ import com.favlib.tv.ui.LibFilter
 import com.favlib.tv.ui.LibIndex
 import com.favlib.tv.ui.WorksTab
 import com.favlib.tv.ui.components.Dims
-import com.favlib.tv.ui.components.FavCard
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.PerformerCard
@@ -50,6 +58,7 @@ import com.favlib.tv.ui.libraryFilter
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.worksTab
 import java.util.Locale
 
@@ -121,101 +130,101 @@ fun StatsScreen(nav: AppNav) {
     }
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
+    val stage = remember { StageFocus() }
     val d = data
     InitialFocus(mem, first, ready = d != null)
 
     if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
+    StageFollower(stage, d?.watchers?.firstOrNull()?.p?.cover.orEmpty())
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item(key = "title") { ScreenTitle("الإحصائيات", subtitle = "من مكتبتك وسجل المشاهدة على التلفزيون") }
         if (d == null) return@LazyColumn
         item(key = "tiles") {
-            Row(
-                Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                StatTile(n(d.performers), if (d.performers in 3..10) "ممثلات" else "ممثلة", "${d.rated} مقيّمة", Modifier.weight(1f).focusRequester(first).focusKey(mem, "t1")) { nav.library() }
-                StatTile(n(d.favs), if (d.favs in 3..10) "مفضلات" else "مفضلة", Fmt.percent(d.favs, d.performers) + " من المكتبة", Modifier.weight(1f).focusKey(mem, "t2")) { nav.libraryFilter(LibFilter.FAV) }
-                StatTile(n(d.works), if (d.works in 3..10) "أعمال" else "عمل", "${d.upcoming} قادم · ${d.queued} للمشاهدة", Modifier.weight(1f).focusKey(mem, "t3")) { nav.works() }
-                StatTile(Fmt.percent(d.seen, d.released), "شفت", "${n(d.seen)} من ${n(d.released)} نازل", Modifier.weight(1f).focusKey(mem, "t4")) { nav.worksTab(WorksTab.SEEN) }
-                StatTile(Fmt.hours(watch.first), "مشاهدة هنا", "آخر 30 يوم: ${Fmt.hours(watch.second)}", Modifier.weight(1f).focusKey(mem, "t5")) { nav.watchHome() }
+            // numbers on the page itself; each opens what it counts
+            Row(Modifier.bringIntoViewOnFocus().padding(start = Dims.start - INSET, end = Dims.padH - INSET, top = 12.dp)) {
+                Number(n(d.performers), if (d.performers in 3..10) "ممثلات" else "ممثلة", "${d.rated} مقيّمة", Modifier.weight(1f).focusRequester(first).focusKey(mem, "t1")) { nav.library() }
+                Number(n(d.favs), if (d.favs in 3..10) "مفضلات" else "مفضلة", Fmt.percent(d.favs, d.performers) + " من المكتبة", Modifier.weight(1f).focusKey(mem, "t2")) { nav.libraryFilter(LibFilter.FAV) }
+                Number(n(d.works), if (d.works in 3..10) "أعمال" else "عمل", "${d.upcoming} قادم، ${d.queued} للمشاهدة", Modifier.weight(1.2f).focusKey(mem, "t3")) { nav.works() }
+                Number(Fmt.percent(d.seen, d.released), "شفتها", "${n(d.seen)} من ${n(d.released)}", Modifier.weight(1f).focusKey(mem, "t4"), color = Fav.gold) { nav.worksTab(WorksTab.SEEN) }
+                Number(Fmt.hours(watch.first).substringBefore(' '), Fmt.hours(watch.first).substringAfter(' ') + " هنا", "${Fmt.hours(watch.second)} هالشهر", Modifier.weight(1f).focusKey(mem, "t5")) { nav.watchHome() }
             }
         }
         item(key = "panels") {
             Row(
-                Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.bringIntoViewOnFocus().padding(start = Dims.start - INSET, end = Dims.padH - INSET, top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Panel("تقييماتك للممثلات", Modifier.weight(1f).focusKey(mem, "ratings"), onClick = { nav.libraryFilter(LibFilter.TOP) }) {
+                Chart("تقييماتك للممثلات", null, Modifier.weight(1f).focusKey(mem, "ratings"), onClick = { nav.libraryFilter(LibFilter.TOP) }) {
                     val max = d.ratingBuckets.maxOf { it.second }.coerceAtLeast(1)
-                    for ((label, count) in d.ratingBuckets) BarRow(label, count.toFloat() / max, n(count))
-                    if (d.rated == 0) Text("ما قيّمت أحد للحين", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                    for ((label, count) in d.ratingBuckets) BarRow(label, count.toFloat() / max, n(count), labelWidth = 36, valueWidth = 44, star = label != "أقل")
+                    if (d.rated == 0) Text("ما قيّمت أحد للحين", style = FavType.meta, color = Fav.muted)
                 }
-                Panel("أكثر الاستديوهات", Modifier.weight(1.3f).focusKey(mem, "studios"), onClick = { nav.works() }) {
+                Chart("أكثر الاستديوهات", "المليان اللي شفته منها", Modifier.weight(1.35f).focusKey(mem, "studios"), onClick = { nav.works() }) {
                     val max = d.studios.maxOfOrNull { it.total }?.coerceAtLeast(1) ?: 1
-                    for (st in d.studios) BarRow(st.name, st.total.toFloat() / max, "${st.total} · شفت ${st.seen}", labelWidth = 130)
-                    if (d.studios.isEmpty()) Text("ما فيه استديوهات مسجلة", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                    for (st in d.studios) BarRow(st.name, st.total.toFloat() / max, "${st.seen} من ${st.total}", labelWidth = 124, valueWidth = 84, part = st.seen.toFloat() / st.total)
+                    if (d.studios.isEmpty()) Text("ما فيه استديوهات مسجلة", style = FavType.meta, color = Fav.muted)
                 }
             }
         }
         if (d.watchers.isNotEmpty()) item(key = "watchers") {
             Shelf("الأكثر مشاهدة", d.watchers, { it.p.id }, subtitle = "حسب الأعمال اللي شفتها") { w ->
-                PerformerCard(w.p, { nav.performer(w.p.id) }, Modifier.focusKey(mem, "w:${w.p.id}"), subtitle = "شفت ${Fmt.works(w.seen)}")
+                PerformerCard(w.p, { nav.performer(w.p.id) }, Modifier.focusKey(mem, "w:${w.p.id}").follow(stage, w.p.cover), subtitle = "شفت ${Fmt.works(w.seen)}")
             }
         }
         // «مراجعة البيانات»: counts only — the fixes are made on the phone.
         if (d.review.total > 0) item(key = "review") {
-            Panel("مراجعة البيانات (من الجوال)", Modifier.bringIntoViewOnFocus().padding(start = Dims.padH, end = Dims.padH, top = 16.dp).fillMaxWidth().focusKey(mem, "review"), onClick = { }) {
+            Chart("مراجعة البيانات", "تصلّحها من الجوال: الأدوات، ثم مراجعة البيانات",
+                Modifier.bringIntoViewOnFocus().padding(start = Dims.start - INSET, end = Dims.padH - INSET, top = 14.dp).fillMaxWidth().focusKey(mem, "review"), onClick = { }) {
                 val max = maxOf(d.review.photos, d.review.identity, d.review.career, 1)
-                BarRow("الصور", d.review.photos.toFloat() / max, "${n(d.review.photos)} ممثلة", labelWidth = 80)
-                BarRow("الهوية", d.review.identity.toFloat() / max, "${n(d.review.identity)} ممثلة", labelWidth = 80)
-                BarRow("المسيرة", d.review.career.toFloat() / max, "${n(d.review.career)} ممثلة", labelWidth = 80)
-                Text("صلّحها من الجوال: الأدوات ← مراجعة البيانات", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                BarRow("الصور", d.review.photos.toFloat() / max, n(d.review.photos), labelWidth = 80, valueWidth = 44)
+                BarRow("الهوية", d.review.identity.toFloat() / max, n(d.review.identity), labelWidth = 80, valueWidth = 44)
+                BarRow("المسيرة", d.review.career.toFloat() / max, n(d.review.career), labelWidth = 80, valueWidth = 44)
             }
         }
         item(key = "watchDone") {
             Text(
                 "خلّصت ${watch.third} مشاهدة على التلفزيون",
-                style = MaterialTheme.typography.bodySmall, color = Fav.muted,
-                modifier = Modifier.padding(start = Dims.padH, top = 16.dp),
+                style = FavType.meta, color = Fav.muted,
+                modifier = Modifier.padding(start = Dims.start, top = 22.dp),
             )
         }
     }
 }
 
+/** Room for the focus around a number or a chart; their words still stand on the page's edges. */
+private val INSET = 14.dp
+
 @Composable
-private fun StatTile(value: String, label: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
-    // Tall enough for a two-line subtitle (e.g. «32 قادم · 35 للمشاهدة» at 16 sp).
-    FavCard(onClick, modifier.height(150.dp)) {
-        Column(Modifier.padding(14.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineLarge, color = Fav.text, maxLines = 1)
-            Text(label, style = MaterialTheme.typography.titleSmall, color = Fav.text, maxLines = 1)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
+private fun Number(value: String, label: String, note: String, modifier: Modifier, color: androidx.compose.ui.graphics.Color = Fav.text, onClick: () -> Unit) {
+    PlainCard(onClick, modifier) { Figure(value, label, Modifier.padding(horizontal = INSET, vertical = 10.dp), note = note, color = color, big = true) }
 }
 
 @Composable
-private fun Panel(title: String, modifier: Modifier, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    FavCard(onClick, modifier, scale = 1f) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Fav.text)
+private fun Chart(title: String, note: String?, modifier: Modifier, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    PlainCard(onClick, modifier) {
+        Column(Modifier.padding(horizontal = INSET, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            SectionHeader(title, subtitle = note, pad = 0.dp)
             content()
         }
     }
 }
 
-/** One horizontal bar; fills from the start side (right in RTL). */
+/** One horizontal bar; fills from the start side (right in RTL). [part]: how much of it is his already. */
 @Composable
-private fun BarRow(label: String, fraction: Float, value: String, labelWidth: Int = 44) {
+private fun BarRow(label: String, fraction: Float, value: String, labelWidth: Int, valueWidth: Int, part: Float = 1f, star: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(labelWidth.dp))
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f).height(10.dp).background(Fav.line, RoundedCornerShape(5.dp))) {
-            if (fraction > 0f) {
-                Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).height(10.dp).background(Fav.text.copy(alpha = 0.72f), RoundedCornerShape(5.dp)))
+        Row(Modifier.width(labelWidth.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = FavType.meta, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (star) Icon(Icons.Filled.Star, contentDescription = null, tint = Fav.gold, modifier = Modifier.padding(start = 2.dp).size(13.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.weight(1f).height(12.dp)) {
+            if (fraction > 0f) Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).height(12.dp).background(Fav.text.copy(alpha = if (part < 1f) 0.24f else 0.8f), BAR)) {
+                if (part > 0f && part < 1f) Box(Modifier.fillMaxWidth(part).height(12.dp).background(Fav.text.copy(alpha = 0.8f), BAR))
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Text(value, style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, modifier = Modifier.width(104.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(value, style = FavType.meta, color = Fav.muted, maxLines = 1, modifier = Modifier.width(valueWidth.dp))
     }
 }
+private val BAR = RoundedCornerShape(3.dp)

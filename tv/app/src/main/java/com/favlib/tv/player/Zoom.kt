@@ -119,7 +119,7 @@ internal fun LazyListScope.zoomSection(w: PlayWatch) {
     item(key = "h-zoom") { PanelHeader("حجم الصورة") }
     item(key = "zoom") {
         val now = Zoom.of(PlayPrefs.zooms, key)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
             if (w.trim > 0 && w.trim != now) item(key = "z-trim") { FavChip("شيل الحواف السوداء", false, { PlayPrefs.chooseZoom(key, w.trim) }, icon = Icons.Filled.Crop) }
             items(Zoom.STEPS, key = { "z" + it.first }) { (v, t) -> FavChip(t, now == v, { PlayPrefs.chooseZoom(key, v) }) }
             if (Zoom.STEPS.none { it.first == now }) item(key = "z-now") { FavChip("\u2066$now%\u2069", true, { }) }

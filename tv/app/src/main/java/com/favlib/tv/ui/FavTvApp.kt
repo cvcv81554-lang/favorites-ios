@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui
 
+import androidx.compose.ui.draw.drawBehind
+import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalWindowInfo
 import android.net.Uri
@@ -33,7 +35,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.RecentActors
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -44,7 +46,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.RecentActors
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -102,7 +104,7 @@ import com.favlib.tv.data.DemoLaunch
 import com.favlib.tv.data.Graph
 import com.favlib.tv.player.PlayRequest
 import com.favlib.tv.player.PlayerScreen
-import com.favlib.tv.ui.components.CalmScroll
+import com.favlib.tv.ui.components.PageScroll
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.LocalPhotoEpoch
 import com.favlib.tv.ui.components.tryFocus
@@ -343,7 +345,7 @@ fun FavTvApp() {
     com.favlib.tv.ui.vpn.VpnAutoConnect()
 
     Box(Modifier.fillMaxSize().background(Fav.bg)) {
-        CompositionLocalProvider(LocalPhotoEpoch provides photoRevision, LocalBringIntoViewSpec provides CalmScroll) {
+        CompositionLocalProvider(LocalPhotoEpoch provides photoRevision, LocalBringIntoViewSpec provides PageScroll) {
             if (!unlocked) {
                 SideEffect { com.favlib.tv.diag.Diag.screen = "القفل" }
                 LockScreen(pin) { Session.unlocked = true; unlocked = true }
@@ -376,7 +378,7 @@ private data class RailItem(val route: String, val label: String, val icon: Imag
 
 private val railItems = listOf(
     RailItem(Routes.HOME, "الرئيسية", Icons.Outlined.Home, Icons.Filled.Home),
-    RailItem(Routes.LIBRARY, "المكتبة", Icons.Outlined.RecentActors, Icons.Filled.RecentActors),
+    RailItem(Routes.LIBRARY, "المكتبة", Icons.Outlined.People, Icons.Filled.People),
     RailItem(Routes.WORKS, "الأعمال", Icons.Outlined.VideoLibrary, Icons.Filled.VideoLibrary),
     RailItem(Routes.DISCOVER, "اكتشف", Icons.Outlined.Explore, Icons.Filled.Explore),
     RailItem(Routes.WATCH, "المشاهدة", Icons.Outlined.PlayCircle, Icons.Filled.PlayCircle),
@@ -427,34 +429,34 @@ private fun MainShell() {
         NavHost(
             navController = nc,
             startDestination = Routes.HOME,
-            modifier = Modifier.fillMaxSize().focusRequester(contentFocus).padding(start = if (showRail) Dims.railW else 0.dp),
+            modifier = Modifier.fillMaxSize().focusRequester(contentFocus),
             enterTransition = { fadeIn(fast) },
             exitTransition = { fadeOut(fast) },
             popEnterTransition = { fadeIn(fast) },
             popExitTransition = { fadeOut(fast) },
         ) {
             composable(Routes.HOME) {
-                HomeScreen(nav)
+                BesideRail { HomeScreen(nav) }
                 // CI screenshots: jump to the requested screen once.
                 LaunchedEffect(Unit) { DemoLaunch.route?.let { r -> DemoLaunch.route = null; runCatching { nc.navigate(r) } } }
             }
             composable(
                 "${Routes.LIBRARY}?filter={filter}",
                 arguments = listOf(navArgument("filter") { type = NavType.IntType; defaultValue = -1 }),
-            ) { e -> LibraryScreen(nav, e.arguments?.getInt("filter") ?: -1) }
+            ) { e -> BesideRail { LibraryScreen(nav, e.arguments?.getInt("filter") ?: -1) } }
             composable(
                 "${Routes.WORKS}?tab={tab}",
                 arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = -1 }),
-            ) { e -> WorksScreen(nav, e.arguments?.getInt("tab") ?: -1) }
-            composable(Routes.WATCH) { com.favlib.tv.ui.watch.WatchBrowseScreen(nav) }
+            ) { e -> BesideRail { WorksScreen(nav, e.arguments?.getInt("tab") ?: -1) } }
+            composable(Routes.WATCH) { BesideRail { com.favlib.tv.ui.watch.WatchBrowseScreen(nav) } }
             composable(
                 "${Routes.CLIPS}?start={start}",
                 arguments = listOf(navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null }),
             ) { e -> ClipsScreen(e.arguments?.getString("start")?.ifEmpty { null }, nav) }
-            composable(Routes.DISCOVER) { DiscoverScreen(nav) }
-            composable(Routes.NEWS) { NewsScreen(nav) }
-            composable(Routes.STATS) { StatsScreen(nav) }
-            composable(Routes.SETTINGS) { SettingsScreen(nav) }
+            composable(Routes.DISCOVER) { BesideRail { DiscoverScreen(nav) } }
+            composable(Routes.NEWS) { BesideRail { NewsScreen(nav) } }
+            composable(Routes.STATS) { BesideRail { StatsScreen(nav) } }
+            composable(Routes.SETTINGS) { BesideRail { SettingsScreen(nav) } }
             composable("performer/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                 PerformerScreen(e.arguments?.getString("id").orEmpty(), nav)
             }
@@ -558,7 +560,7 @@ private fun MainShell() {
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 36.dp)
-                    .background(Color(0xCC1B1317), RoundedCornerShape(50))
+                    .background(Fav.badgeBg, RoundedCornerShape(50))
                     .padding(horizontal = 22.dp, vertical = 10.dp),
             )
         }
@@ -626,6 +628,14 @@ private fun MainShell() {
     BackHandler(enabled = showRail && base == Routes.HOME && !railHasFocus) { railFocus.tryFocus() }
 }
 
+/** A section's own place next to the rail. Per page, not on the host: a page that fades out keeps its place. */
+@Composable
+private fun BesideRail(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(start = Dims.railW)) {
+        CompositionLocalProvider(com.favlib.tv.ui.components.LocalEdge provides com.favlib.tv.ui.theme.Space.rail, content = content)
+    }
+}
+
 @Composable
 private fun SideRail(
     selected: String,
@@ -648,15 +658,16 @@ private fun SideRail(
             // Overscan: 34 dp start inset (+14 dp inside each button) keeps icons 48 dp from the edge.
             .padding(start = 34.dp, end = 8.dp, top = Dims.padTop, bottom = Dims.padTop),
     ) {
+        // the app's name only while the rail is open: closed, one gold thing stands here, the page he is on
         Row(Modifier.padding(horizontal = 13.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_mark), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(26.dp))
             if (expanded) {
+                Icon(painterResource(R.drawable.ic_mark), contentDescription = null, tint = Fav.gold, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(12.dp))
-                Text("المفضلة", style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 1)
+                Text("المفضلة", style = FavType.section, color = Fav.text, maxLines = 1)
             }
         }
         Spacer(Modifier.weight(1f))
-        // 9 × 44 + 8 × 6 = 444 dp in the 446 left under the mark: nothing is squeezed
+        // 9 × 44 + 8 × 6 = 444 dp in the 446 left under the name: nothing is squeezed
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (item in railItems) {
                 RailButton(item, item.route == selected, expanded, focusRequester, onSelect)
@@ -675,7 +686,7 @@ private fun RailButton(
 ) {
     Surface(
         onClick = { onSelect(item.route) },
-        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().requiredHeight(44.dp),
+        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().requiredHeight(44.dp).then(if (selected && !expanded) Modifier.edgeBar(Fav.gold) else Modifier),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         // The page he is on: the filled icon in the accent with a bar at the edge; the focus is light.
         colors = ClickableSurfaceDefaults.colors(
@@ -689,12 +700,23 @@ private fun RailButton(
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (selected) item.on else item.icon, contentDescription = item.label, modifier = Modifier.size(24.dp))
+            Icon(if (selected && expanded) item.on else item.icon, contentDescription = item.label, modifier = Modifier.size(24.dp))
             if (expanded) {
                 Spacer(Modifier.width(14.dp))
                 Text(item.label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
             }
         }
+    }
+}
+
+/** The bar at the screen's edge beside the page he is on. */
+@Composable
+private fun Modifier.edgeBar(c: Color): Modifier {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    return drawBehind {
+        val w = 4.dp.toPx(); val h = 22.dp.toPx(); val out = 34.dp.toPx()   // the rail's own inset
+        drawRoundRect(c, androidx.compose.ui.geometry.Offset(if (rtl) size.width + out - w else -out, (size.height - h) / 2), androidx.compose.ui.geometry.Size(w * 2, h),
+            androidx.compose.ui.geometry.CornerRadius(w))
     }
 }
 

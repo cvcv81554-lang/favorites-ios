@@ -2,6 +2,9 @@
 
 package com.favlib.tv.discover
 
+import androidx.compose.ui.draw.clip
+import com.favlib.tv.ui.theme.Radius
+import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,10 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ThumbDown
@@ -44,7 +43,6 @@ import com.favlib.tv.data.TasteSummary
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavImage
-import com.favlib.tv.ui.components.InfoChip
 import com.favlib.tv.ui.theme.Fav
 
 /** Sends «أضف» / «مو ذوقي» to the phone as a TV edit (hidden here at once). */
@@ -57,38 +55,24 @@ fun suggestionAction(s: Suggestion, act: String) {
 fun TasteCard(t: TasteSummary?, modifier: Modifier = Modifier) {
     // No taste data yet: no empty card. The screen subtitle already says what to do on the phone.
     if (t == null) return
-    if (!t.sufficient) {
-        // Not enough ratings: one instruction line instead of a ~200 px card for one sentence.
-        Column(modifier.padding(horizontal = Dims.padH).padding(top = 8.dp).fillMaxWidth()) {
-            Text("ذوقك: قيّم 3 ممثلات على الأقل (أو علّمهن مفضلة) عشان نفهمه.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
-            for (e in t.errors) Text(e, style = MaterialTheme.typography.bodySmall, color = Fav.rose, maxLines = 1)
+    Column(modifier.padding(start = Dims.start, end = Dims.padH, top = 16.dp).fillMaxWidth()) {
+        if (!t.sufficient) Text("قيّم 3 ممثلات على الأقل (أو علّمهن مفضلة) عشان نفهم ذوقك.", style = FavType.meta, color = Fav.muted, maxLines = 1)
+        else {
+            Text("ذوقك", style = FavType.section, color = Fav.text)
+            Text("من تقييمك لـ ${t.performers} ممثلة و${t.works} عمل", style = FavType.meta, color = Fav.muted)
+            Spacer(Modifier.height(8.dp))
+            if (t.likes.isNotEmpty()) TasteLine("تميل لـ", t.likes.joinToString("   ") { "${it.label} +${it.w}" }, Fav.text)
+            if (t.dislikes.isNotEmpty()) TasteLine("تقيّمها أقل", t.dislikes.joinToString("   ") { "${it.label} ${it.w}" }, Fav.muted)
+            if (t.likes.isEmpty() && t.dislikes.isEmpty()) Text("ذوقك متنوع، ما فيه نمط واضح للحين.", style = FavType.meta, color = Fav.muted)
         }
-        return
+        for (e in t.errors) Text(e, style = FavType.meta, color = Fav.rose, maxLines = 1)
     }
-    Column(
-        modifier.padding(horizontal = Dims.padH).padding(top = 14.dp).fillMaxWidth()
-            .background(Fav.surface, RoundedCornerShape(12.dp)).padding(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("ذوقك", style = MaterialTheme.typography.titleLarge, color = Fav.text)
-            Spacer(Modifier.width(10.dp))
-            if (t != null) Text("من ${t.performers} ممثلة و${t.works} عمل", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
-        }
-        Spacer(Modifier.height(8.dp))
-        when {
-            t == null -> Text("افتح «اكتشف» بالجوال وزامن، ويطلع ذوقك هنا.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-            !t.sufficient -> Text("قيّم 3 ممثلات على الأقل (أو علّمهن مفضلة) عشان نفهم ذوقك.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-            else -> {
-                if (t.likes.isNotEmpty()) Text("تحب: " + t.likes.joinToString("  ·  ") { "${it.label} +${it.w}" }, style = MaterialTheme.typography.bodyMedium, color = Fav.gold, maxLines = 2)
-                if (t.dislikes.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text("تقيّمها أقل: " + t.dislikes.joinToString("  ·  ") { "${it.label} ${it.w}" }, style = MaterialTheme.typography.bodyMedium, color = Fav.rose, maxLines = 2)
-                }
-                if (t.likes.isEmpty() && t.dislikes.isEmpty()) Text("ذوقك متنوع — ما فيه نمط واضح للحين.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-            }
-        }
-        for (e in t?.errors.orEmpty()) Text(e, style = MaterialTheme.typography.bodySmall, color = Fav.rose, maxLines = 1)
-    }
+}
+
+@Composable
+private fun TasteLine(label: String, words: String, color: androidx.compose.ui.graphics.Color) = Row(Modifier.padding(vertical = 2.dp)) {
+    Text(label, style = FavType.meta, color = Fav.muted, modifier = Modifier.width(96.dp))
+    Text(words, style = FavType.cardTitle, color = color, maxLines = 2)
 }
 
 /** Details of one suggestion: reasons, warnings, facts, photos, and add / dismiss. */
@@ -105,29 +89,29 @@ fun SuggestionDialog(s: Suggestion, onClose: (acted: Boolean) -> Unit) {
     LaunchedEffect(Unit) { delay(60); runCatching { primary.requestFocus() } }   // the dialog window composes first
     Dialog(onDismissRequest = { onClose(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
-            Modifier.widthIn(max = 820.dp).background(Fav.bg, RoundedCornerShape(16.dp)).padding(24.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            Modifier.background(Fav.surface, Radius.panel).padding(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            FavImage(photos.firstOrNull() ?: "", 200.dp, 300.dp, Modifier.size(200.dp, 300.dp), placeholder = s.name.take(1))
-            Column(Modifier.width(560.dp)) {
+            FavImage(photos.firstOrNull() ?: "", 200.dp, 300.dp, Modifier.size(200.dp, 300.dp).clip(Radius.card), placeholder = s.name.take(1))
+            Column(Modifier.width(540.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(s.name, style = MaterialTheme.typography.headlineSmall, color = Fav.text, maxLines = 1)
+                    Text(s.name, style = FavType.pageTitle, color = Fav.text, maxLines = 1)
                     Spacer(Modifier.width(12.dp))
-                    DiscoverLogic.matchLabel(s)?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Fav.gold) }
+                    DiscoverLogic.matchLabel(s)?.let { Text(it, style = FavType.section, color = Fav.gold) }
                 }
                 Spacer(Modifier.height(8.dp))
-                if (s.facts.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(s.facts) { InfoChip(it) } }
+                if (s.facts.isNotEmpty()) Text(s.facts.joinToString("   "), style = FavType.meta, color = Fav.muted, maxLines = 2)
                 Spacer(Modifier.height(10.dp))
                 val why = s.reasons.ifEmpty { listOf(s.why).filter { it.isNotBlank() } }
-                for (r in why.take(4)) Text("• $r", style = MaterialTheme.typography.bodyMedium, color = Fav.text, maxLines = 2)
-                for (w in s.warn.take(2)) Text("• $w", style = MaterialTheme.typography.bodyMedium, color = Fav.rose, maxLines = 2)
+                for (r in why.take(4)) Text(r, style = MaterialTheme.typography.bodyMedium, color = Fav.text, maxLines = 2)
+                for (w in s.warn.take(2)) Text(w, style = MaterialTheme.typography.bodyMedium, color = Fav.rose, maxLines = 2)
                 Spacer(Modifier.height(6.dp))
                 Text(if (s.src.isNotEmpty()) "المصدر: ${s.src}" else if (s.id.startsWith("tp:")) "المصدر: ThePornDB" else "المصدر: StashDB",
                     style = MaterialTheme.typography.bodySmall, color = Fav.muted)
                 if (photos.size > 1) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (p in photos.drop(1).take(4)) Box { FavImage(p, 60.dp, 90.dp, Modifier.size(60.dp, 90.dp)) }
+                        for (p in photos.drop(1).take(4)) Box { FavImage(p, 60.dp, 90.dp, Modifier.size(60.dp, 90.dp).clip(Radius.badge)) }
                     }
                 }
                 Spacer(Modifier.height(16.dp))

@@ -1,5 +1,7 @@
 package com.favlib.tv.player
 
+import com.favlib.tv.ui.theme.FavType
+import androidx.tv.material3.LocalContentColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -68,24 +70,23 @@ internal fun PanelRow(
         modifier = modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Fav.surface2 else Color.Transparent,
+            containerColor = Color.Transparent,
             contentColor = Fav.text,
-            focusedContainerColor = Fav.gold,
-            focusedContentColor = Color.Black,
-            pressedContainerColor = Fav.gold,
-            pressedContentColor = Color.Black,
+            focusedContainerColor = Fav.focus,
+            focusedContentColor = Fav.onFocus,
+            pressedContainerColor = Fav.focus,
+            pressedContentColor = Fav.onFocus,
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(border = BorderStroke(2.dp, Fav.gold), shape = shape)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(30.dp)) {
                 val ic = icon ?: if (selected) Icons.Filled.Check else null
-                if (ic != null) Icon(ic, contentDescription = null, modifier = Modifier.size(22.dp))
+                if (ic != null) Icon(ic, contentDescription = null, modifier = Modifier.size(20.dp), tint = if (selected && icon == null && LocalContentColor.current != Fav.onFocus) Fav.gold else LocalContentColor.current)
             }
             Column {
-                Text(text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!sub.isNullOrEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Text(text, style = FavType.cardTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!sub.isNullOrEmpty()) Text(sub, style = FavType.badge, color = LocalContentColor.current.copy(alpha = 0.72f), maxLines = 1)
             }
         }
     }
@@ -93,7 +94,7 @@ internal fun PanelRow(
 
 @Composable
 internal fun PanelHeader(t: String) {
-    Text(t, style = MaterialTheme.typography.titleLarge, color = Fav.gold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 8.dp))
+    Text(t, style = FavType.section, color = Fav.text, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp, start = 14.dp))
 }
 
 /** Info lines as one focusable block (so the remote can reach it at the end of the list). */
@@ -106,15 +107,15 @@ private fun InfoBlock(lines: List<Pair<String, String>>) {
         modifier = Modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Fav.surface,
+            containerColor = Color.Transparent,
             contentColor = Fav.text,
-            focusedContainerColor = Fav.surface2,
+            focusedContainerColor = Fav.lit,
             focusedContentColor = Fav.text,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(border = BorderStroke(2.dp, Fav.gold), shape = shape)),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(border = BorderStroke(2.5.dp, Fav.focus), shape = shape)),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (lines.isEmpty()) Text("ما وصلت معلومات الفيديو للحين", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
             for ((k, v) in lines) {
                 Row {
@@ -144,10 +145,10 @@ internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, tools: PlayToo
         modifier = Modifier
             .align(Alignment.CenterStart)
             .fillMaxHeight()
-            .width(520.dp)
-            .background(Color(0xF21B1317)),
+            .width(460.dp)
+            .background(Fav.surface.copy(alpha = 0.96f)),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         // the first focusable row gets [first]
         var firstTaken = false
@@ -185,11 +186,7 @@ internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, tools: PlayToo
             )
         }
         item(key = "h-info") {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 8.dp)) {
-                Icon(Icons.Filled.Info, contentDescription = null, tint = Fav.gold, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("معلومات", style = MaterialTheme.typography.titleLarge, color = Fav.gold)
-            }
+            PanelHeader("معلومات")
         }
         item(key = "info") { InfoBlock(info) }
     }

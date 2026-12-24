@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
@@ -40,7 +39,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import android.view.KeyEvent as AKey
 import com.favlib.tv.data.Graph
@@ -51,6 +49,8 @@ import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.theme.Radius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -118,10 +118,10 @@ fun AlbumScreen(id: String, at: Int, nav: AppNav) {
                 }, contentScale = ContentScale.Fit, alignment = Alignment.Center, bg = Color.Black)
             }
         }
-        Text("${now + 1} من ${photos.size}", style = MaterialTheme.typography.titleSmall, color = Fav.text,
-            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 48.dp, vertical = 27.dp).background(Fav.badgeBg, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
+        Text("${now + 1} من ${photos.size}", style = FavType.meta, color = Fav.text,
+            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 48.dp, vertical = 27.dp).background(Fav.badgeBg, Radius.chip).padding(horizontal = 14.dp, vertical = 5.dp))
         if (tools) Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 27.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(14.dp),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 27.dp).background(Fav.badgeBg, Radius.chip).padding(10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             FavButton(if (slides) "وقّف العرض" else "عرض تلقائي", { slides = !slides; tools = false; focus.tryFocus() }, Modifier.focusRequester(bar),

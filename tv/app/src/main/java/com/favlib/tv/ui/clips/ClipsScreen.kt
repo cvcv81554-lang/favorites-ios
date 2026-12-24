@@ -2,6 +2,9 @@
 
 package com.favlib.tv.ui.clips
 
+import com.favlib.tv.ui.components.ButtonLook
+import com.favlib.tv.ui.components.LocalButtons
+import com.favlib.tv.ui.theme.FavType
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.TextureView
@@ -507,7 +510,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                     .padding(top = 27.dp)
                     .onFocusChanged { tabsHas = it.hasFocus }
                     .enterAt(tabFocus),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 ClipTab.labels.forEachIndexed { i, label ->
                     FavChip(
@@ -518,7 +521,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                             if (i != tab || hasFeed) rootFocus.tryFocus()
                             if (i != tab) { tab = i; builtTab = -2 }
                         },
-                        modifier = if (i == tab) Modifier.focusRequester(tabFocus) else Modifier,
+                        modifier = if (i == tab) Modifier.focusRequester(tabFocus) else Modifier, tab = true,
                     )
                 }
             }
@@ -536,7 +539,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
 
         if (hintOn && hasFeed && !overlay && !controller.userPaused) {
             Text(
-                "▲▼ مقطع ثاني  ·  ◀▶ 5 ثواني  ·  OK إيقاف  ·  ضغطة طويلة = إعجاب",
+                "▲▼ مقطع ثاني    ◀▶ خمس ثواني    OK إيقاف، ومطوّل إعجاب",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.8f),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 27.dp)
@@ -554,7 +557,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                     .align(Alignment.TopCenter)
                     .padding(top = 110.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color(0xCC1B1317))
+                    .background(Fav.badgeBg)
                     .padding(horizontal = 22.dp, vertical = 10.dp),
             )
         }
@@ -631,17 +634,13 @@ private fun ClipInfo(c: Clip, controller: ClipsController, performers: List<Perf
                 c.handle.ifEmpty { "" }.let { if (it.isEmpty()) "" else "\u200E" + (if (it.startsWith("@")) it else "@$it") + "\u200E" },
                 "${controller.index + 1} من ${controller.feed.size}",
             )
-            Text(meta, style = MaterialTheme.typography.labelMedium, color = Fav.gold, maxLines = 1)
-            if (c.title.isNotEmpty()) {
-                Text(c.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (names.isNotEmpty()) {
-                Text(names, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Text(names.ifEmpty { c.title.ifEmpty { src } }, style = FavType.pageTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (names.isNotEmpty() && c.title.isNotEmpty()) Text(c.title, style = FavType.lead, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(meta, style = FavType.meta, color = Color.White.copy(alpha = 0.72f), maxLines = 1)
             Spacer(Modifier.height(8.dp))
             val len = controller.durationMs
             val frac = if (len > 0) (controller.positionMs.toFloat() / len.toFloat()).coerceIn(0f, 1f) else 0f
-            Box(Modifier.width(320.dp).height(3.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))) {
+            Box(Modifier.width(360.dp).height(4.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Fav.gold, RoundedCornerShape(2.dp)))
             }
         }
@@ -713,12 +712,12 @@ private fun MoreMenu(
 ) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; first.tryFocus() }
-    Column(
+    androidx.compose.runtime.CompositionLocalProvider(LocalButtons provides ButtonLook.MENU) { Column(
         Modifier
-            .width(280.dp)
-            .background(Color(0xF21B1317), RoundedCornerShape(16.dp))
+            .width(290.dp)
+            .background(Fav.surface.copy(alpha = 0.96f), RoundedCornerShape(20.dp))
             .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         val wide = Modifier.fillMaxWidth()
         FavButton(
@@ -729,7 +728,7 @@ private fun MoreMenu(
         FavButton(
             "تشغيل متواصل", { controller.toggleAutoplay() }, wide,
             icon = if (controller.autoplay) Icons.AutoMirrored.Filled.PlaylistPlay else Icons.Filled.RepeatOne,
-            sub = if (controller.autoplay) "شغّال" else "طافي — يعيد المقطع",
+            sub = if (controller.autoplay) "شغّال" else "طافي، يعيد المقطع",
         )
         if (work != null) {
             FavButton(
@@ -740,7 +739,7 @@ private fun MoreMenu(
         for (p in people) {
             FavButton(p.name.ifEmpty { "ملفها" }, { onPerformer(p.id) }, wide, icon = Icons.Filled.Person)
         }
-    }
+    } }
 }
 
 /** Round 56 dp button; its label shows toward the centre of the screen while the panel has focus. */
@@ -769,10 +768,10 @@ private fun PanelButton(
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = Color.Black.copy(alpha = 0.5f),
                 contentColor = Color.White,
-                focusedContainerColor = Fav.gold,
-                focusedContentColor = Color.Black,
-                pressedContainerColor = Fav.gold,
-                pressedContentColor = Color.Black,
+                focusedContainerColor = Fav.focus,
+                focusedContentColor = Fav.onFocus,
+                pressedContainerColor = Fav.focus,
+                pressedContentColor = Fav.onFocus,
             ),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
         ) {

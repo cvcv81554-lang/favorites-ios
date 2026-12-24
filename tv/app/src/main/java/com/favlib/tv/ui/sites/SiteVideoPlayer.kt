@@ -382,14 +382,12 @@ internal fun SiteVideoPlayer(
                     .padding(horizontal = 48.dp, vertical = 28.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (title.isNotBlank()) Text(title, style = com.favlib.tv.ui.theme.FavType.pageTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.PlayCircle, null, tint = Fav.gold, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(8.dp))
                         val q = player.videoSize.height.let { if (it > 0) "${it}p" else media.label }
-                        Text((if (channel != null) Channel.title + " · " else "") + siteHost(page) + " · مشغّل التطبيق" + (if (q.isNotEmpty()) " · $q" else ""),
-                            style = MaterialTheme.typography.labelLarge, color = Fav.gold)
+                        Text((if (channel != null) Channel.title + "   " else "") + siteHost(page) + (if (q.isNotEmpty()) "   $q" else ""),
+                            style = com.favlib.tv.ui.theme.FavType.meta, color = Color.White.copy(alpha = 0.7f))
                     }
-                    if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (dur > 0) {
                         val at = if (target >= 0) target / 1000.0 else t
                         // time runs left to right, as ◀ ▶ do and as in the main player
@@ -401,10 +399,10 @@ internal fun SiteVideoPlayer(
                             BarMarks(tools, (dur * 1000).toLong(), Modifier.height(5.dp))
                         }
                         } }
-                        Text("${clockText(t)} / ${clockText(dur)}" + if (paused) "  ·  موقوف" else "",
+                        Text("${clockText(t)} / ${clockText(dur)}" + if (paused) "   موقوف" else "",
                             style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
                     }
-                    Text("OK تشغيل/إيقاف  ·  ◀ ▶ عشر ثواني (اضغط مطوّل أسرع)  ·  ▲ المزيد  ·  ▼ تعتيم  ·  رجوع للخروج",
+                    Text("OK تشغيل وإيقاف     ◀ ▶ عشر ثواني، ومطوّل أسرع     ▲ المزيد     ▼ تعتيم",
                         style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
                 }
             }

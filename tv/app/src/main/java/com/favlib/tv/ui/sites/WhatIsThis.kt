@@ -1,12 +1,10 @@
 package com.favlib.tv.ui.sites
 
-import androidx.compose.foundation.background
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.components.panel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,10 +58,10 @@ internal fun WhatIsCard(page: String, title: String, who: List<String>, media: S
     LaunchedEffect(page) { answer = Recognize.ask(page, media, who) { done = it } }
     LaunchedEffect(Unit) { delay(80); focus.tryFocus() }
     Column(
-        modifier.width(640.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(28.dp),
+        modifier.panel(640.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("وش هذا الفيديو؟", style = MaterialTheme.typography.headlineSmall, color = Fav.gold)
+        Text("وش هذا الفيديو؟", style = FavType.section, color = Fav.text)
         when (val a = answer) {
             null -> {
                 if (title.isNotBlank()) Line(title, Fav.muted)
@@ -82,8 +80,8 @@ internal fun WhatIsCard(page: String, title: String, who: List<String>, media: S
 @Composable
 private fun Found(a: Recognize.Answer.Found, who: List<String>) {
     val s = a.match.scene
-    Text(s.title.ifBlank { "بدون عنوان" }, style = MaterialTheme.typography.titleLarge, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-    val sub = listOf(s.studio, s.date).filter { it.isNotBlank() }.joinToString(" · ")
+    Text(s.title.ifBlank { "بدون عنوان" }, style = FavType.pageTitle, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    val sub = listOf(s.studio, s.date).filter { it.isNotBlank() }.joinToString("   ")
     if (sub.isNotEmpty()) Line(sub, Fav.muted)
     val names = a.match.named.map { it.credited.ifBlank { it.name } }
     if (names.isNotEmpty()) Line(names.joinToString("، ") + if (a.match.unnamed > 0) " +${a.match.unnamed}" else "", Fav.text)

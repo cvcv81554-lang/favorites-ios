@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.theme.FavType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +48,7 @@ fun ChannelScreen(kind: String, ref: String, nav: AppNav) {
         settled()
         if (v == null) { empty = true; delay(60); back.tryFocus() } else { started = true; nav.channelPlay(v) }
     }
-    Box(Modifier.fillMaxSize().background(Fav.bg), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             empty -> EmptyState(
                 Icons.Filled.LiveTv, "ما عند قناتك شي جاهز للحين",
@@ -56,7 +57,7 @@ fun ChannelScreen(kind: String, ref: String, nav: AppNav) {
             )
             !started -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Spinner(48.dp)
-                Text("أختار لك أول فيديو…", style = MaterialTheme.typography.titleMedium, color = Fav.muted)
+                Text("أختار لك أول فيديو…", style = FavType.lead, color = Fav.muted)
             }
         }
     }

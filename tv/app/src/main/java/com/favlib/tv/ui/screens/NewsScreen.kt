@@ -1,10 +1,15 @@
-@file:OptIn(ExperimentalTvMaterial3Api::class)
-
 package com.favlib.tv.ui.screens
 
+import androidx.compose.ui.draw.clip
+import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.StageKind
+import com.favlib.tv.ui.components.StagePicture
+import com.favlib.tv.ui.components.panel
+import com.favlib.tv.ui.components.PlainCard
+import com.favlib.tv.ui.components.ScrollRow
+import com.favlib.tv.ui.components.FavChip
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,10 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DoneAll
@@ -56,11 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.clips.Clips
 import com.favlib.tv.data.Graph
@@ -79,6 +78,8 @@ import com.favlib.tv.ui.news.NewsRules
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.theme.FavType
+import com.favlib.tv.ui.theme.Radius
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -136,25 +137,24 @@ fun NewsScreen(nav: AppNav) {
     InitialFocus(mem, if (items.isEmpty()) refreshFocus else firstFocus, ready = state.cacheRead && stories != null)
 
     val shown = items.firstOrNull { it.id == shownId } ?: items.firstOrNull()
+    // whoever the story is about, very soft behind it
+    StagePicture(shown?.performers?.firstOrNull()?.let { p -> performers.firstOrNull { it.id == p.id }?.cover }.orEmpty(), StageKind.MOOD)
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = Dims.padH, end = Dims.padH, top = Dims.padTop),
+            Modifier.fillMaxWidth().padding(start = Dims.start, end = Dims.padH, top = Dims.padTop),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    if (unread > 0) "الأخبار · $unread جديد" else "الأخبار",
-                    style = com.favlib.tv.ui.theme.FavType.pageTitle, color = Fav.text, maxLines = 1,
-                )
-                // RLM أول السطر: يبدأ بلاتيني لكنه يُقرأ من اليمين.
-                val sub = when {
-                    state.loading -> "يحدّث…"
-                    state.fetchedAt > 0 -> "\u200FXBIZ و AVN و Google News وحساباتهن · آخر تحديث ${Fmt.ago(state.fetchedAt)}"
-                    else -> "\u200FXBIZ و AVN و Google News وحساباتهن"
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("الأخبار", style = FavType.pageTitle, color = Fav.text, maxLines = 1)
+                    if (unread > 0) Text("$unread جديد", style = FavType.meta, color = Fav.gold, modifier = Modifier.padding(start = 12.dp, bottom = 6.dp))
                 }
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                Text(
+                    if (state.loading) "يحدّث…" else if (state.fetchedAt > 0) "آخر تحديث ${Fmt.ago(state.fetchedAt)}" else "من XBIZ وAVN وGoogle News وحساباتهن",
+                    style = FavType.meta, color = Fav.muted, maxLines = 1,
+                )
             }
             // نفس الإجراء ما يتكرر: الحالة الفاضية تحت فيها زرها، وفي «fallback» إحنا أصلًا على أخبار المجال.
             if (!fallback && items.isNotEmpty()) {
@@ -171,32 +171,24 @@ fun NewsScreen(nav: AppNav) {
         if (state.error != null && items.isNotEmpty()) {
             Text(
                 state.error ?: "", style = MaterialTheme.typography.bodySmall, color = Fav.rose,
-                modifier = Modifier.padding(start = Dims.padH, top = 4.dp),
+                modifier = Modifier.padding(start = Dims.start, top = 4.dp),
             )
         }
         if (fallback) {
             Text(
-                "ما فيه أخبار عن ممثلاتك الحين — هذي أخبار المجال", style = MaterialTheme.typography.bodyMedium, color = Fav.gold,
-                modifier = Modifier.padding(start = Dims.padH, end = Dims.padH, top = 8.dp), maxLines = 1,
+                "ما فيه أخبار عن ممثلاتك الحين، فهذي أخبار المجال.", style = FavType.meta, color = Fav.muted,
+                modifier = Modifier.padding(start = Dims.start, end = Dims.padH, top = 8.dp), maxLines = 1,
             )
         }
-        if (mine && people.isNotEmpty()) {
-            LazyRow(
-                Modifier.fillMaxWidth().padding(top = 10.dp),
-                contentPadding = PaddingValues(horizontal = Dims.padH),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "all") { FavButton("الكل", { who = null }, primary = who == null) }
-                items(people, key = { it.first.id }) { (p, n) ->
-                    FavButton("${p.name} ($n)", { who = if (who == p.id) null else p.id }, primary = who == p.id)
-                }
-            }
+        if (mine && people.isNotEmpty()) ScrollRow(Modifier.padding(top = 10.dp), spacing = 2.dp, start = Dims.words) {
+            FavChip("الكل", who == null, { who = null }, dense = true)
+            for ((p, n) in people) FavChip(p.name, who == p.id, { who = if (who == p.id) null else p.id }, secondary = "$n", dense = true)
         }
         Spacer(Modifier.height(12.dp))
         when {
             items.isEmpty() && (state.loading || !state.cacheRead || stories == null) && all.isEmpty() ->
-                Column(Modifier.padding(horizontal = Dims.padH), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    repeat(5) { Box(Modifier.fillMaxWidth(0.6f).height(64.dp).background(Fav.surface, RoundedCornerShape(10.dp))) }
+                Column(Modifier.padding(start = Dims.start), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                    repeat(5) { Box(Modifier.fillMaxWidth(0.5f).height(46.dp).background(Fav.surface, Radius.badge)) }
                 }
             items.isEmpty() && all.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyState(
@@ -209,15 +201,15 @@ fun NewsScreen(nav: AppNav) {
                 EmptyState(
                     Icons.Filled.Newspaper,
                     if (who == null) "ما فيه أخبار عن ممثلاتك الحين" else "ما فيه أخبار عنها الحين",
-                    "نتابع XBIZ وAVN وأخبار Google بأسماء مفضلاتك، ومنشورات حساباتهن. إعلانات الأعمال الجديدة ما تنعرض هنا — مكانها «الأعمال».",
+                    "نتابع XBIZ وAVN وأخبار Google بأسماء مفضلاتك، ومنشورات حساباتهن. الأعمال الجديدة مكانها «الأعمال».",
                     actionLabel = "اعرض كل أخبار المجال", onAction = { refreshFocus.tryFocus(); mine = false; who = null },
                 )
             }
             else -> Row(Modifier.fillMaxSize()) {
                 LazyColumn(
                     Modifier.weight(1f).fillMaxHeight(),
-                    contentPadding = PaddingValues(start = Dims.padH, end = 16.dp, bottom = 40.dp, top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(start = Dims.start - ROW_PAD, end = 8.dp, bottom = 40.dp, top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(items.take(150), key = { it.id }) { story ->
                         NewsRow(
@@ -245,7 +237,7 @@ fun NewsScreen(nav: AppNav) {
 }
 
 private fun sourceLine(s: NewsRules.Story): String {
-    val src = s.sources.take(2).joinToString(" · ") + if (s.sources.size > 2) " +${s.sources.size - 2}" else ""
+    val src = s.sources.take(2).joinToString("، ") + if (s.sources.size > 2) " +${s.sources.size - 2}" else ""
     return Fmt.meta(src, if (s.date > 0) Fmt.ago(s.date) else "")
 }
 
@@ -253,52 +245,24 @@ private fun categoryName(s: NewsRules.Story) = NewsRules.categoryNames[s.categor
 
 @Composable
 private fun NewsRow(story: NewsRules.Story, unread: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val highlighted = story.performers.isNotEmpty()
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Fav.surface,   // wine means «selected» everywhere; her name on the row says whose news it is
-            contentColor = Fav.text,
-            focusedContainerColor = Fav.surface2,
-            focusedContentColor = Fav.text,
-            pressedContainerColor = Fav.surface2,
-            pressedContentColor = Fav.text,
-        ),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(3.dp, Fav.gold), shape = RoundedCornerShape(10.dp)),
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (unread) {
-                    Box(Modifier.size(10.dp).background(Fav.gold, CircleShape))
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    categoryName(story), style = MaterialTheme.typography.labelMedium, color = Fav.gold,
-                    modifier = Modifier.background(Fav.gold.copy(alpha = 0.16f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-                if (highlighted) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        story.performers.take(2).joinToString("، ") { it.name },
-                        style = MaterialTheme.typography.labelLarge, color = Fav.gold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
+    PlainCard(onClick, modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = ROW_PAD, vertical = 10.dp)) {
             Text(
-                story.title, style = newsStyle(MaterialTheme.typography.titleMedium),
-                color = if (unread) Fav.text else Fav.text.copy(alpha = 0.78f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                story.title, style = newsStyle(FavType.cardTitle),
+                color = if (unread) Fav.text else Fav.text.copy(alpha = 0.72f), maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(3.dp))
-            Text(sourceLine(story), style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (unread) Box(Modifier.padding(end = 8.dp).size(7.dp).background(Fav.gold, CircleShape))
+                val who = story.performers.take(2).joinToString("، ") { it.name }
+                Text(who.ifEmpty { categoryName(story) }, style = FavType.meta, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(sourceLine(story), style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp))
+            }
         }
     }
 }
+
+/** A line keeps this room beside its words for the focus. */
+private val ROW_PAD = 14.dp
 
 /**
  * News comes in English or Arabic. The paragraph direction follows the text itself (an English summary is laid
@@ -314,31 +278,27 @@ private fun newsStyle(base: TextStyle): TextStyle {
 /** اللوحة الجانبية: الخبر المحدد، سطر عربي يوضح نوعه، ورمز QR لفتحه في الجوال. */
 @Composable
 private fun NewsDetail(story: NewsRules.Story, nav: AppNav) {
-    Column(
-        Modifier.width(300.dp).fillMaxHeight().padding(end = Dims.padH, bottom = 24.dp)
-            .background(Fav.surface, RoundedCornerShape(14.dp)).padding(18.dp),
-    ) {
-        Text(categoryName(story), style = MaterialTheme.typography.labelLarge, color = Fav.gold)
-        Spacer(Modifier.height(2.dp))
-        Text(NewsRules.lineAr(story.category, story.performers.map { it.name }), style = MaterialTheme.typography.bodyMedium, color = Fav.text, maxLines = 2)
+    Column(Modifier.width(410.dp).fillMaxHeight().padding(start = 28.dp, end = Dims.padH, top = 10.dp, bottom = 24.dp)) {
+        // its own picture, else whoever it is about
+        val picture = story.image.ifEmpty { story.performers.firstOrNull()?.cover.orEmpty() }
+        if (picture.isNotEmpty()) {
+            FavImage(picture, 334.dp, 124.dp, Modifier.fillMaxWidth().height(124.dp).clip(Radius.card), alignment = androidx.compose.ui.BiasAlignment(0f, -0.5f))
+            Spacer(Modifier.height(10.dp))
+        }
+        Text(story.title, style = newsStyle(FavType.section), color = Fav.text, maxLines = if (picture.isEmpty()) 5 else 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(6.dp))
-        Text(story.title, style = newsStyle(MaterialTheme.typography.titleSmall), color = Fav.text.copy(alpha = 0.9f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        val line = NewsRules.lineAr(story.category, story.performers.map { it.name })
+        Text(story.summary.ifEmpty { line }, style = newsStyle(MaterialTheme.typography.bodyMedium), color = Fav.text.copy(alpha = 0.86f), maxLines = if (picture.isEmpty()) 6 else 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(4.dp))
-        Text(sourceLine(story), style = MaterialTheme.typography.labelMedium, color = Fav.muted, maxLines = 1)
-        Spacer(Modifier.height(12.dp))
-        val link = story.links.firstOrNull()
-        if (link != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                QrCode(link, 116.dp)
-                Spacer(Modifier.width(12.dp))
-                Text("صوّر الرمز وافتح الخبر في جوالك", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+        Text(Fmt.meta(categoryName(story), sourceLine(story)), style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            story.links.firstOrNull()?.let { QrCode(it, 88.dp); Spacer(Modifier.width(14.dp)) }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (p in story.performers.take(2)) FavButton("ملف ${p.name}", { nav.performer(p.id) }, icon = Icons.Filled.Person, dense = true)
+                if (story.performers.size < 2) Text("صوّر الرمز وتقرا الخبر في جوالك", style = FavType.badge, color = Fav.muted)
             }
         }
-        for (p in story.performers.take(2)) {
-            Spacer(Modifier.height(10.dp))
-            FavButton("ملف ${p.name}", { nav.performer(p.id) }, icon = Icons.Filled.Person)
-        }
-        Spacer(Modifier.size(1.dp))
     }
 }
 
@@ -350,17 +310,17 @@ private fun NewsReader(story: NewsRules.Story, onPerformer: (String) -> Unit, on
     val link = story.links.getOrNull(src) ?: story.links.firstOrNull() ?: ""
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
-            Modifier.width(860.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp),
+            Modifier.panel(880.dp),
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     Fmt.meta(categoryName(story), if (story.date > 0) Fmt.ago(story.date) else "", if (story.social) "منشور من حسابها" else ""),
-                    style = MaterialTheme.typography.bodyMedium, color = Fav.gold,
+                    style = FavType.meta, color = Fav.muted,
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(NewsRules.lineAr(story.category, story.performers.map { it.name }), style = MaterialTheme.typography.titleMedium, color = Fav.text)
-                Spacer(Modifier.height(8.dp))
-                Text(story.title, style = newsStyle(MaterialTheme.typography.headlineSmall), color = Fav.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(6.dp))
+                Text(story.title, style = newsStyle(FavType.pageTitle), color = Fav.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(10.dp))
+                Text(NewsRules.lineAr(story.category, story.performers.map { it.name }), style = FavType.meta, color = Fav.text)
                 if (story.summary.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(story.summary, style = newsStyle(MaterialTheme.typography.bodyMedium), color = Fav.text.copy(alpha = 0.88f), maxLines = 8, overflow = TextOverflow.Ellipsis)

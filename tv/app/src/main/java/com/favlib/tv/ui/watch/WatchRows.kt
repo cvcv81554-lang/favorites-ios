@@ -1,21 +1,21 @@
 package com.favlib.tv.ui.watch
 
+import com.favlib.tv.ui.components.CardText
+import com.favlib.tv.ui.components.PictureCard
+import androidx.compose.foundation.layout.Spacer
+import com.favlib.tv.ui.components.CardRow
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -30,19 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.WatchItem
 import com.favlib.tv.data.Work
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
-import com.favlib.tv.ui.components.FavCard
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.WorkCard
 import com.favlib.tv.ui.components.FavImage
@@ -50,7 +45,6 @@ import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.initials
-import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.watch.Duo
 import com.favlib.tv.watch.HomeCat
 import com.favlib.tv.watch.WatchApi
@@ -150,10 +144,7 @@ fun WorksRow(
     if (works.size < minItems) return
     Column {
         RowTitle(title, sub)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
+        CardRow {
             itemsIndexed(works, key = { _, it -> it.key }) { i, w ->
                 WideWorkCard(
                     w = w,
@@ -181,21 +172,18 @@ private fun PairCard(
 ) {
     val hero = LocalHero.current
     val count = works.size
-    FavCard(
-        onClick,
-        (if (hero != null) modifier.onFocusChanged { if (it.isFocused) hero.show(Hero.pair(a, b, works)) } else modifier).width(WIDE),
-        selected = selected,
-    ) {
-        Row(Modifier.fillMaxWidth().height(WIDE * 9 / 16)) {
-            FavImage(coverA, WIDE / 2, WIDE * 9 / 16, Modifier.weight(1f).fillMaxHeight(), placeholder = initials(a))
-            Box(Modifier.width(2.dp).fillMaxHeight().background(Brush.verticalGradient(listOf(Fav.gold, Fav.wine))))
-            FavImage(coverB, WIDE / 2, WIDE * 9 / 16, Modifier.weight(1f).fillMaxHeight(), placeholder = initials(b))
-        }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(Fmt.iso(a) + " و " + Fmt.iso(b), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(Fmt.works(count) + " مع بعض", style = MaterialTheme.typography.bodySmall, color = Fav.muted, maxLines = 1)
-        }
-    }
+    PictureCard(
+        onClick, (if (hero != null) modifier.onFocusChanged { if (it.isFocused) hero.show(Hero.pair(a, b, works)) } else modifier).width(WIDE + Dims.ring * 2),
+        selected = selected, frame = Modifier.fillMaxWidth().height(WIDE * 9 / 16),
+        picture = {
+            Row(Modifier.fillMaxWidth().fillMaxHeight()) {
+                FavImage(coverA, WIDE / 2, WIDE * 9 / 16, Modifier.weight(1f).fillMaxHeight(), placeholder = initials(a))
+                Spacer(Modifier.width(2.dp))
+                FavImage(coverB, WIDE / 2, WIDE * 9 / 16, Modifier.weight(1f).fillMaxHeight(), placeholder = initials(b))
+            }
+        },
+        text = { CardText(Fmt.iso(a) + " و " + Fmt.iso(b), listOf(Fmt.works(count) + " مع بعض")) },
+    )
 }
 
 /** «ثنائيات مفضلة»: OK on a pair shows that pair's works (2 or more) in the row under it. */
@@ -211,10 +199,7 @@ fun DuoSection(duos: List<Duo>, opener: WorkOpener, mem: FocusMemory?, first: Fo
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         RowTitle("ثنائيات مفضلة")
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = Dims.padH, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
+        CardRow {
             itemsIndexed(duos, key = { _, d -> d.a + "|" + d.b }) { i, d ->
                 val pp = names[d.a + "|" + d.b]
                 PairCard(

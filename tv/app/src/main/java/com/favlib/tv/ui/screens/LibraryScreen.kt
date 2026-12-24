@@ -1,5 +1,9 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
+import com.favlib.tv.ui.components.TopLine
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,14 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Collections
@@ -48,8 +50,6 @@ import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.LocalPortraitPaused
 import com.favlib.tv.ui.components.PerformerCard
-import com.favlib.tv.ui.components.ScreenTitle
-import com.favlib.tv.ui.components.ScrollRow
 import com.favlib.tv.ui.components.SearchPad
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
@@ -69,8 +69,8 @@ private object LibSort { const val ADDED = 0; const val RATING = 1; const val NA
 private val sortNames = listOf("الأحدث إضافة", "التقييم", "الاسم", "عدد الأعمال", "آخر إصدار", "ما شفته")
 
 private val filters = listOf(
-    LibFilter.ALL to "الكل", LibFilter.FAV to "المفضلة", LibFilter.TOP to "4 نجوم وفوق",
-    F_UNSEEN to "لها جديد ما شفته", F_ACTIVE to "نشطة",
+    LibFilter.ALL to "الكل", LibFilter.FAV to "المفضلة", LibFilter.TOP to "4 وفوق",
+    F_UNSEEN to "لها جديد", F_ACTIVE to "نشطة",
 )
 
 /** One grid cell: the performer and the line under her name (null = her stars). */
@@ -159,6 +159,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     val padFocus = remember { FocusRequester() }
     val emptyFocus = remember { FocusRequester() }
     val grid = rememberLazyGridState()
+    val stage = remember { StageFocus() }
     var rotating by remember { mutableStateOf(settings.getBoolean("library_photos", true)) }
     val scope = rememberCoroutineScope()
     InitialFocus(mem, chipFocus, ready = list != null)
@@ -170,64 +171,57 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
         scope.launch { withFrameNanos { }; searchChipFocus.tryFocus() }
     }
 
+    StageFollower(stage, list?.firstOrNull()?.p?.cover.orEmpty())
     Column(Modifier.fillMaxSize()) {
-        // Title row: title + count at the start, view tools (order, photos, search) as a compact group at the end.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            ScreenTitle("المكتبة", Modifier.weight(1f), subtitle = list?.let { Fmt.count(it.size.toLong(), "ممثلة وحدة", "ممثلتين", "ممثلات", "ممثلة") })
-            Row(
-                Modifier.padding(end = Dims.padH, top = Dims.padTop),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // OK cycles the order: easy with a remote, and the chip always says what is applied.
-                FavChip(
-                    sortNames[sort], selected = false,
-                    onClick = {
-                        sort = (sort + 1) % sortNames.size
-                        settings.edit().putInt("library_sort", sort).apply()
-                        toTop()
-                    },
-                    icon = Icons.AutoMirrored.Filled.Sort,
-                )
-                // A view setting, not a filter: never takes the wine «selected» colour.
-                FavChip(
-                    if (rotating) "صور متحركة" else "صور ثابتة", selected = false,
-                    onClick = {
-                        rotating = !rotating
-                        settings.edit().putBoolean("library_photos", rotating).apply()
-                    },
-                    icon = Icons.Filled.Collections,
-                )
-                FavChip(
-                    if (query.isEmpty()) "بحث" else "بحث: ${query.take(12)}",
-                    selected = searching || query.isNotEmpty(),
-                    onClick = {
-                        searching = !searching
-                        if (searching) scope.launch { withFrameNanos { }; padFocus.tryFocus() }
-                    },
-                    modifier = Modifier.focusRequester(searchChipFocus),
-                    icon = Icons.Filled.Search,
-                )
+        // One line: whose cards on the reading side (the chosen tab says how many), the view tools at the free side.
+        TopLine(tools = {
+            // OK cycles the order: easy with a remote, and the word always says what is applied.
+            FavChip(
+                sortNames[sort], selected = false,
+                onClick = {
+                    sort = (sort + 1) % sortNames.size
+                    settings.edit().putInt("library_sort", sort).apply()
+                    toTop()
+                },
+                icon = Icons.AutoMirrored.Filled.Sort, dense = true,
+            )
+            FavChip(
+                if (rotating) "متحركة" else "ثابتة", selected = false,
+                onClick = {
+                    rotating = !rotating
+                    settings.edit().putBoolean("library_photos", rotating).apply()
+                },
+                icon = Icons.Filled.Collections, dense = true,
+            )
+            FavChip(
+                if (query.isEmpty()) "بحث" else "بحث: ${query.take(12)}",
+                selected = searching || query.isNotEmpty(),
+                onClick = {
+                    searching = !searching
+                    if (searching) scope.launch { withFrameNanos { }; padFocus.tryFocus() }
+                },
+                modifier = Modifier.focusRequester(searchChipFocus),
+                icon = Icons.Filled.Search, dense = true,
+            )
+        }) {
+            Row(Modifier.enterAt(chipFocus)) {
+                for ((id, label) in filters) {
+                    FavChip(
+                        label, filter == id,
+                        onClick = { if (filter != id) { filter = id; toTop() } },
+                        modifier = if (filter == id) Modifier.focusRequester(chipFocus) else Modifier,
+                        secondary = if (filter == id) list?.size?.toString() else null, tab = true,
+                    )
+                }
+                FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), secondary = lists.takeIf { it > 0 }?.toString(), tab = true)
             }
-        }
-        // Filters only.
-        ScrollRow(Modifier.padding(top = 12.dp).enterAt(chipFocus)) {
-            for ((id, label) in filters) {
-                FavChip(
-                    label, filter == id,
-                    onClick = { if (filter != id) { filter = id; toTop() } },
-                    modifier = if (filter == id) Modifier.focusRequester(chipFocus) else Modifier,
-                )
-            }
-            FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                secondary = lists.takeIf { it > 0 }?.toString())
         }
         answer?.ask?.let { a -> com.favlib.tv.ui.AskChips(a) { k -> dropped += k + "\n"; toTop() } }
-        Row(Modifier.fillMaxSize().padding(top = 14.dp)) {
+        Row(Modifier.fillMaxSize().padding(top = 12.dp)) {
             if (searching) {
                 SearchPad(
                     query, { query = it; toTop() },
-                    Modifier.padding(start = Dims.padH, bottom = 24.dp),
+                    Modifier.padding(start = Dims.start, bottom = 24.dp),
                     firstKey = padFocus,
                 )
             }
@@ -242,17 +236,17 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                     // Portraits hold still while the grid scrolls, and cycle again once it settles.
                     else -> CompositionLocalProvider(LocalPortraitPaused provides grid.isScrollInProgress) {
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(Dims.perfW),   // the cards share the leftover width, no empty strip at the end
+                            columns = GridCells.Adaptive(Dims.perfW - 4.dp),   // the cards share the leftover width, no empty strip at the end
                             state = grid,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = if (searching) 20.dp else Dims.padH, end = Dims.padH, top = 6.dp, bottom = 40.dp),
+                            contentPadding = if (searching) PaddingValues(start = 20.dp, end = Dims.padH - Dims.ring, top = 6.dp, bottom = 40.dp) else Dims.cards(6.dp, 40.dp),
                             horizontalArrangement = Arrangement.spacedBy(Dims.gap),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(l, key = { it.p.id }) { row ->
                                 val p = row.p
                                 PerformerCard(
-                                    p, { nav.performer(p.id) }, Modifier.focusKey(mem, p.id),
+                                    p, { nav.performer(p.id) }, Modifier.focusKey(mem, p.id).follow(stage, p.cover),
                                     subtitle = row.sub,
                                     rotate = rotating && p.photos.size > 1,
                                     fill = true,

@@ -1,7 +1,19 @@
-@file:OptIn(ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class)
+@file:OptIn(ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.favlib.tv.ui.watch
 
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import com.favlib.tv.ui.components.CalmScroll
+import com.favlib.tv.ui.components.cutFade
+import com.favlib.tv.ui.components.ButtonLook
+import com.favlib.tv.ui.components.LocalButtons
+import com.favlib.tv.ui.components.field
+import com.favlib.tv.ui.components.panel
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.offset
 import com.favlib.tv.ui.moments
 import com.favlib.tv.ui.channel
 import androidx.compose.material.icons.filled.Bookmarks
@@ -342,6 +354,7 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
 
     val gridState = rememberLazyGridState()
+    val stage = remember { StageFocus() }
     val heldKeys = remember { HeldKeyThrottle() }
 
     val sp = rememberSmartPlay(nav)
@@ -439,16 +452,16 @@ fun WatchBrowseScreen(nav: AppNav) {
     ) {
         // 1: the seven tabs (right) · search, voice, refresh as icons (left), so no tab is clipped
         Row(
-            Modifier.fillMaxWidth().padding(start = Space.rail, end = Space.free, top = Space.top),
+            Modifier.fillMaxWidth().padding(start = Space.rail - 13.dp, end = Space.free, top = Space.top),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(Modifier.weight(1f)) {
                 items(BrowseTab.values().toList(), key = { it.id }) { t ->
                     FavChip(
                         t.title, selected = t == tab, onClick = { selectTab(t) },
                         modifier = (if (t == tab) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "tab:" + t.id),
-                        dense = true,
+                        tab = true,
                     )
                 }
             }
@@ -458,15 +471,15 @@ fun WatchBrowseScreen(nav: AppNav) {
         }
         // 2: filter (n) · sort (current value) · quick toggles · saved views · the short count
         Row(
-            Modifier.fillMaxWidth().padding(start = Space.rail, end = Space.free, top = Space.s),
+            Modifier.fillMaxWidth().padding(start = Space.rail, end = Space.free, top = Space.m),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             val n = f.activeCount
             FavButton(if (n > 0) "فلترة ($n)" else "فلترة", { panel = true }, Modifier.focusKey(mem, "filter"), icon = Icons.Filled.FilterList, dense = true)
             val sort = BrowseSort.of(f.sort)
             FavButton(
-                "الترتيب: " + sort.title, { setFilter(f.copy(sort = BrowseSort.values()[(sort.ordinal + 1) % BrowseSort.values().size].id)) },
+                sort.title, { setFilter(f.copy(sort = BrowseSort.values()[(sort.ordinal + 1) % BrowseSort.values().size].id)) },
                 Modifier.focusKey(mem, "sort"), icon = Icons.AutoMirrored.Filled.Sort, dense = true,
             )
             // the most used filters one press away (the side panel keeps the full set), then the saved views
@@ -487,7 +500,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             val picker = rememberTabPicker(tab, f, adults, base.list)
             val chips = rememberSaveable(tab, saver = LazyListState.Saver) { LazyListState() }   // each tab starts at its first chip
             Box(Modifier.weight(1f)) {
-                LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                LazyRow(Modifier.cutFade(chips), state = chips, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (tab == BrowseTab.ForYou) {
                         item(key = "myRows") { FavChip("صفوفي", false, { rowsOpen = true }, Modifier.focusKey(mem, "myRows"), icon = Icons.Filled.PushPin, dense = true) }
                         if (enabled.isNotEmpty()) item(key = "glimpses") { FavChip("لمحات", false, { nav.glimpses() }, Modifier.focusKey(mem, "glimpses"), icon = Icons.Filled.Slideshow, dense = true) }
@@ -507,17 +520,18 @@ fun WatchBrowseScreen(nav: AppNav) {
             val count = when {
                 shown.isEmpty() -> ""
                 else -> "${shown.size}${if (shown.size >= capN) "+" else ""} عمل"
-            } + if (loading && hasAddons) (if (shown.isEmpty()) "أحدّث…" else " · أحدّث…") else ""
-            if (count.isNotEmpty()) Text(count, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 1)
+            } + if (loading && hasAddons) (if (shown.isEmpty()) "أحدّث…" else "، أحدّث…") else ""
+            if (count.isNotEmpty()) Text(count, style = FavType.meta, color = Fav.muted, maxLines = 1)
         }
         // 3 («من المواقع» only): what to show of the results, by itself so the performers above stay one press away
-        if (tab == BrowseTab.Sites) LazyRow(
-            Modifier.fillMaxWidth().padding(top = Space.s), contentPadding = PaddingValues(start = Space.rail, end = Space.free),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        val kindRow = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+        if (tab == BrowseTab.Sites) Box(Modifier.fillMaxWidth().padding(top = Space.s, start = Dims.words, end = Space.free)) { LazyRow(
+            Modifier.fillMaxWidth().cutFade(kindRow), state = kindRow,
+            horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             for ((id, label) in SITE_KINDS) item(key = "kind:$id") {
                 val n = if (id == "saved") savedHits.size else kinds[id]?.size ?: 0
-                FavChip(if (n > 0) "$label ($n)" else label, siteKind == id, { WatchLocalPrefs.setSiteKind(id) }, Modifier.focusKey(mem, "kind:$id"), dense = true)
+                FavChip(label, siteKind == id, { WatchLocalPrefs.setSiteKind(id) }, Modifier.focusKey(mem, "kind:$id"), secondary = if (n > 0) "$n" else null, dense = true)
             }
             item(key = "tags") {
                 val n = f.siteTags.size + f.noTags.size
@@ -531,23 +545,26 @@ fun WatchBrowseScreen(nav: AppNav) {
                 FavButton("إدارة المواقع (${enabled.size})", { manager = true }, Modifier.focusKey(mem, "manageSites"), icon = Icons.Filled.Language, dense = true)
             }
             val stopped = (chosenSites - enabled).size
-            if (stopped > 0) item(key = "health") { FavChip("$stopped موقوف · صحة المواقع", false, { nav.siteHealth() }, Modifier.focusKey(mem, "health"), dense = true) }
+            if (stopped > 0) item(key = "health") { FavChip("$stopped موقوف", false, { nav.siteHealth() }, Modifier.focusKey(mem, "health"), dense = true) }
             item(key = "creator") { FavChip("منصات ممثلاتي", false, { creators = true }, dense = true) }
             item(key = "fullOnly") { FavChip("١٠ دقايق وفوق", full, { SourceChoice.save(sourceOrder, !full) }, dense = true) }
             if (marks.hidden.isNotEmpty() || marks.notHer.isNotEmpty()) item(key = "unhide") {
                 FavChip("رجّع المخفي (${marks.hidden.size + marks.notHer.size})", false, { com.favlib.tv.sites.SiteMarks.showHidden(); BrowseFetch.again() }, dense = true)
             }
         }
+            ScrollCues(kindRow)
+        }
         // until he closes it: how to add add-ons (Settings says it too)
         val noticeHidden by WatchLocalPrefs.noticeHidden.collectAsState()
         LaunchedEffect(hasAddons) { if (hasAddons) WatchLocalPrefs.setNoticeHidden(false) }
         if (!hasAddons && !noticeHidden && (tab == BrowseTab.ForYou || tab == BrowseTab.Continue)) {
-            NoAddons(nav, setupFocus, Modifier.padding(start = Space.rail, end = Space.free, top = Space.s)) {
+            NoAddons(nav, setupFocus, Modifier.padding(start = Space.rail, end = Space.free, top = Space.m)) {
                 tabFocus.tryFocus()   // the button goes away with the notice
                 WatchLocalPrefs.setNoticeHidden(true)
             }
         }
-        val gridPad = PaddingValues(start = Space.rail, end = Space.free, top = Space.m, bottom = Space.xxxl)
+        val gridPad = Dims.cards(Space.m, Space.xxxl)
+        StageFollower(stage, (shelves.firstOrNull()?.entries ?: shown).firstOrNull()?.let { httpsRef(it.poster) }.orEmpty())
         when {
             tab == BrowseTab.Sites && enabled.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 FavButton("المواقع مقفّلة — اختر مواقعك", { manager = true }, dense = true)
@@ -579,14 +596,14 @@ fun WatchBrowseScreen(nav: AppNav) {
                 state = gridState,
                 modifier = Modifier.fillMaxWidth().weight(1f).onFocusChanged { inGrid = it.hasFocus }.onPreviewKeyEvent { ev -> heldKeys.drop(ev.nativeKeyEvent) },
                 contentPadding = gridPad,
-                horizontalArrangement = Arrangement.spacedBy(Space.l),
-                verticalArrangement = Arrangement.spacedBy(Space.l),
+                horizontalArrangement = Arrangement.spacedBy(Dims.gap),
+                verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 for (s in shelves) item(key = "shelf:" + s.id, span = { GridItemSpan(maxLineSpan) }, contentType = "shelf") {
-                    ShelfRow(s, sp, mem)
+                    ShelfRow(s, sp, mem, stage)
                 }
                 if (shelves.isNotEmpty()) item(key = "shelf:rest", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
-                    SectionHeader("كل المقترح لك", pad = 0.dp)
+                    SectionHeader("كل المقترح لك", Modifier.padding(top = Space.s), pad = Dims.ring)
                 }
                 items(shown, key = { it.id }, contentType = { "card" }) { e ->
                     BrowseCard(
@@ -594,7 +611,7 @@ fun WatchBrowseScreen(nav: AppNav) {
                         onClick = { lineUp(e, shown); sp.play(e) },
                         onMenu = { lineUp(e, shown); sp.menu = e },
                         busy = sp.busy == e.id,
-                        modifier = Modifier.focusKey(mem, "e:" + e.id),
+                        modifier = Modifier.focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)),
                     )
                 }
             }
@@ -650,12 +667,12 @@ private fun SitePick(all: List<BrowseEntry>, now: String, pick: (String) -> Unit
     }
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = close) {
-        Column(Modifier.width(420.dp).background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("نتايج من موقع واحد", style = FavType.section, color = Fav.text)
-            LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item(key = "all") { FavChip("كل المواقع", now.isEmpty(), { pick("") }, Modifier.fillMaxWidth().focusRequester(first), dense = true) }
-                items(counts, key = { it.first }) { (n, c) -> FavChip("$n ($c)", n == now, { pick(n) }, Modifier.fillMaxWidth(), dense = true) }
-            }
+        Column(Modifier.panel(420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("نتايج من موقع واحد", style = FavType.section, color = Fav.text, modifier = Modifier.padding(start = 16.dp))
+            CompositionLocalProvider(LocalButtons provides ButtonLook.MENU) { LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                item(key = "all") { FavButton("كل المواقع", { pick("") }, Modifier.fillMaxWidth().focusRequester(first), primary = now.isEmpty()) }
+                items(counts, key = { it.first }) { (n, c) -> FavButton("$n   $c", { pick(n) }, Modifier.fillMaxWidth(), primary = n == now) }
+            } }
         }
         LaunchedEffect(Unit) { delay(60); first.tryFocus() }
     }
@@ -982,9 +999,9 @@ private fun LazyListScope.tabPicker(
                 for ((p, names) in s.aliases) {
                     if (names.size > 1) item(key = "alias:" + p.id) {
                         var expanded by remember { mutableStateOf(false) }
-                        FavChip("أسماء البحث · ${p.name} (${names.size})", expanded, { expanded = true }, dense = true)
+                        FavChip("أسماء ${p.name}", expanded, { expanded = true }, secondary = "${names.size}", dense = true)
                         if (expanded) Dialog(onDismissRequest = { expanded = false }) {
-                            Column(Modifier.background(Fav.surface, RoundedCornerShape(18.dp)).padding(20.dp)) {
+                            Column(Modifier.panel(420.dp)) {
                                 Text(p.name, style = FavType.section, color = Fav.text)
                                 Text("أدوّر بهالأسماء وأجمع النتايج بدون تكرار", color = Fav.muted)
                                 val back = remember { FocusRequester() }
@@ -1035,25 +1052,25 @@ internal class Shelf(val id: String, val title: String, val sub: String, val ent
 
 /** Title and a sideways row of cards as wide as the grid's; each card says why it is here. */
 @Composable
-private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.FocusMemory) {
+private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.FocusMemory, stage: StageFocus) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cell = (maxWidth - Space.l * 3) / 4
-        Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
-            SectionHeader(s.title, subtitle = s.sub, pad = 0.dp)
-            LazyRow(
+        val cell = (maxWidth - Dims.gap * 3) / 4 - Dims.ring * 2
+        Column(Modifier.padding(bottom = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            SectionHeader(s.title, subtitle = s.sub, pad = Dims.ring)
+            CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScroll) { LazyRow(
                 state = rememberSaveable(s.id, saver = LazyListState.Saver) { LazyListState() },
                 // 8 dp wider on both sides: the focused card's border and lift are not cut at the edge
                 modifier = Modifier.requiredWidth(this@BoxWithConstraints.maxWidth + 16.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(Space.l),
+                horizontalArrangement = Arrangement.spacedBy(Dims.gap),
             ) {
                 items(s.entries, key = { it.id }) { e ->
                     BrowseCard(
                         e, onClick = { lineUp(e, s.entries); sp.play(e) }, onMenu = { lineUp(e, s.entries); sp.menu = e }, busy = sp.busy == e.id,
-                        modifier = Modifier.focusKey(mem, "s:" + s.id + ":" + e.id), width = cell, showWhy = true,
+                        modifier = Modifier.focusKey(mem, "s:" + s.id + ":" + e.id).follow(stage, httpsRef(e.poster)), width = cell, showWhy = true,
                     )
                 }
-            }
+            } }
         }
     }
 }
@@ -1136,14 +1153,14 @@ private fun FilterPanel(
         Box(Modifier.fillMaxSize()) {
             Column(
                 Modifier.align(Alignment.CenterStart).width(470.dp).fillMaxHeight()
-                    .background(Fav.surface, RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)),
+                    .background(Fav.surface),
             ) {
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    item { Text("فلترة «${tab.title}»", style = FavType.section, color = Fav.text) }
+                    item { Text("فلترة ${tab.title}", style = FavType.section, color = Fav.text) }
                     item {
                         Section("المصدر", f.source != SourceFilter.ALL.id) {
                             for ((i, s) in SourceFilter.values().withIndex()) {
@@ -1208,7 +1225,7 @@ private fun FilterPanel(
                 }
                 // sticky footer: always reachable, whatever the list's scroll
                 Row(
-                    Modifier.fillMaxWidth().background(Fav.surface2, RoundedCornerShape(bottomEnd = 20.dp)).padding(horizontal = 24.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1226,13 +1243,13 @@ private fun FilterPanel(
 
 @Composable
 private fun Section(title: String, active: Boolean, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Fav.text)
+            Text(title, style = FavType.meta, color = Fav.muted)
             // a gold dot: this section has a filter on
             if (active) Box(Modifier.padding(start = 8.dp).size(8.dp).background(Fav.gold, CircleShape))
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        FlowRow(Modifier.offset(x = (-11).dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
     }
 }
 
@@ -1245,21 +1262,18 @@ private fun SaveViewDialog(suggested: String, onSave: (String) -> Unit, onDismis
     var focused by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(560.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
+            Modifier.panel(560.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("احفظ هالعرض", style = MaterialTheme.typography.headlineSmall, color = Fav.text)
-            Text("يطلع لك فوق كزر — بنفس التبويب والفلاتر والترتيب.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
-            val shape = RoundedCornerShape(12.dp)
+            Text("احفظ هالعرض", style = FavType.section, color = Fav.text)
+            Text("يطلع لك فوق بنفس القسم والفلاتر والترتيب.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
             BasicTextField(
                 value = name, onValueChange = { name = it.take(60) }, singleLine = true,
                 textStyle = TextStyle(color = Fav.text, fontSize = 20.sp, fontFamily = Fav.plex),
                 cursorBrush = SolidColor(Fav.gold),
                 modifier = Modifier.fillMaxWidth()
                     .onFocusChanged { focused = it.isFocused }
-                    .background(Fav.surface2, shape)
-                    .border(if (focused) 3.dp else 1.dp, if (focused) Fav.gold else Fav.line, shape)
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .field(focused),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FavButton("احفظ", { if (name.isNotBlank()) onSave(name) }, Modifier.focusRequester(saveFocus), icon = Icons.Filled.BookmarkAdd, primary = true)
@@ -1534,11 +1548,11 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, he
     var draft by remember(enabled) { mutableStateOf(enabled) }
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(650.dp).fillMaxHeight().background(Fav.surface, RoundedCornerShape(20.dp)).padding(20.dp),
+        Column(Modifier.fillMaxHeight().panel(690.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("إدارة المواقع · اختر موقع أو أكثر", style = FavType.section, color = Fav.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FavChip("كاملة فقط · ١٠ دقايق وفوق", full, { full = !full }, dense = true)
+            Text("إدارة المواقع", style = FavType.section, color = Fav.text)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                FavChip("١٠ دقايق وفوق بس", full, { full = !full }, dense = true)
                 FavButton("الكل", { draft = Sites.all.map { it.id }.toSet() - Sites.dead }, dense = true)
                 FavButton("الأساسية", { draft = Sites.basic }, dense = true)
                 FavButton("إلغاء التحديد", { draft = emptySet() }, dense = true)
@@ -1550,36 +1564,36 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, he
                 FavButton(if (running) "وقّف الفحص" else "افحص المواقع",
                     { if (running) com.favlib.tv.sites.UserSites.stopCheck() else com.favlib.tv.sites.UserSites.checkAll() }, icon = Icons.Filled.Refresh, dense = true)
                 Text(
-                    check?.let { c -> (if (c.running) "فحصت ${c.done} من ${c.total}" else "خلص الفحص: ${c.done} من ${c.total}") + " · اشتغل ${c.ok}" }
+                    check?.let { c -> (if (c.running) "فحصت ${c.done} من ${c.total}" else "خلص الفحص: ${c.done} من ${c.total}") + "، اشتغل ${c.ok}" }
                         ?: "يجرّب كل المواقع ومعها دفعة جديدة، ويشغّل اللي يرد",
                     color = Fav.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2,
                 )
             }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(ordered, key = { it.id }) { site ->
                     val on = site.id in draft
                     val index = ordered.indexOf(site)
-                    val hint = if (site.id in Sites.dead) " · سكّر" else if (site.id in Sites.optional) " · تجريبي" else if (site.id.startsWith("u.")) " · مضاف" else ""
+                    val hint = if (site.id in Sites.dead) "، سكّر" else if (site.id in Sites.optional) "، تجريبي" else if (site.id.startsWith("u.")) "، مضاف" else ""
                     val m = stats[site.id] ?: com.favlib.tv.sites.SiteStats()
                     val success = if (m.attempts == 0) "ما جرّبته" else "نجح ${100 * m.starts / m.attempts}٪ من ${m.attempts}"
-                    val speed = if (m.starts == 0) "" else " · يبدأ خلال ${m.mean / 100 / 10.0} ث"
+                    val speed = if (m.starts == 0) "" else "، يبدأ خلال ${m.mean / 100 / 10.0} ث"
                     fun move(delta: Int) {
                         val target = (index + delta).coerceIn(0, ordered.lastIndex)
                         if (target == index) return
                         ordered = ordered.toMutableList().apply { add(target, removeAt(index)) }
                         changed = true
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FavChip("${index + 1} · " + site.name + hint, on, { draft = if (on) draft - site.id else if (site.id in Sites.dead) draft else draft + site.id },
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FavChip("${index + 1}  " + site.name + hint, on, { draft = if (on) draft - site.id else if (site.id in Sites.dead) draft else draft + site.id },
                                 modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
-                                secondary = if (!on) "مقفّل" else if (logs[site.id]?.let { it.paused > 0 } == true) "موقوف" else "شغّال", dense = true)
+                                secondary = if (!on) "مقفّل" else if (logs[site.id]?.let { it.paused > 0 } == true) "موقوف" else "شغّال", dense = true, line = false)
                             FavButton("هذا بس", { draft = setOf(site.id) }, dense = true)
                             FavButton("قدّم", { move(-1) }, dense = true)
                             FavButton("أخّر", { move(1) }, dense = true)
                         }
-                        Text("${totals[site.id] ?: 0} عمل بهالجلسة · $success$speed", color = Fav.muted, style = MaterialTheme.typography.bodySmall)
+                        Text("${totals[site.id] ?: 0} عمل بهالجلسة، $success$speed", color = Fav.muted, style = FavType.meta, modifier = Modifier.padding(start = 11.dp))
                     }
                 }
             }

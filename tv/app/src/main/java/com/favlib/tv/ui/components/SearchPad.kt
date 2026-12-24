@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui.components
 
+import com.favlib.tv.ui.theme.Radius
+import com.favlib.tv.ui.theme.FavType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Search
@@ -38,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.favlib.tv.ui.theme.Fav
@@ -67,16 +67,16 @@ fun SearchPad(
         com.favlib.tv.ui.RemoteHands.pad = pad
         onDispose { if (com.favlib.tv.ui.RemoteHands.pad === pad) com.favlib.tv.ui.RemoteHands.pad = null }
     }
-    Column(modifier.width(300.dp).background(Fav.surface, RoundedCornerShape(14.dp)).padding(14.dp)) {
+    Column(modifier.width(272.dp)) {
         Row(
-            Modifier.fillMaxWidth().height(44.dp).background(Fav.surface2, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().height(44.dp).background(Fav.glass, Radius.card).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.Search, contentDescription = null, tint = Fav.muted, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 query.ifEmpty { "اكتب الاسم" },
-                style = MaterialTheme.typography.titleMedium,
+                style = FavType.lead,
                 color = if (query.isEmpty()) Fav.muted else Fav.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -121,20 +121,20 @@ private fun PadButton(
     Surface(
         onClick = onClick,
         modifier = modifier.size(width = width, height = 36.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        shape = ClickableSurfaceDefaults.shape(Radius.badge),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Fav.surface2,
+            containerColor = Color.Transparent,
             contentColor = Fav.text,
-            focusedContainerColor = Fav.gold,
-            focusedContentColor = Color.Black,
-            pressedContainerColor = Fav.gold,
-            pressedContentColor = Color.Black,
+            focusedContainerColor = Fav.focus,
+            focusedContentColor = Fav.onFocus,
+            pressedContainerColor = Fav.focus,
+            pressedContentColor = Fav.onFocus,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (icon != null) Icon(icon, contentDescription = "حذف", modifier = Modifier.size(18.dp))
-            else Text(label, style = MaterialTheme.typography.labelLarge)
+            else Text(label, style = if (label.length == 1) FavType.lead else FavType.meta)
         }
     }
 }

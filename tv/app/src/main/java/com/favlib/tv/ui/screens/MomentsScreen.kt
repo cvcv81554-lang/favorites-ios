@@ -1,5 +1,11 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.panel
+import com.favlib.tv.ui.components.MenuDialog
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
+import com.favlib.tv.ui.theme.FavType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,10 +112,12 @@ fun MomentsScreen(nav: AppNav) {
     val l = rememberMoments()
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
+    val stage = remember { StageFocus() }
     var menu by remember { mutableStateOf<MomentAt?>(null) }
     InitialFocus(mem, first, ready = l != null)
     menu?.let { MomentMenu(it, nav) { menu = null; first.tryFocus() } }
-    Column(Modifier.fillMaxSize().background(Fav.bg)) {
+    StageFollower(stage, l?.firstOrNull()?.item?.poster?.let(::httpsRef).orEmpty())
+    Column(Modifier.fillMaxSize()) {
         ScreenTitle("لحظاتي", subtitle = l?.size?.takeIf { it > 0 }?.let { Fmt.count(it.toLong(), "لحظة وحدة", "لحظتين", "لحظات", "لحظة") })
         when {
             l == null -> Unit
@@ -118,11 +126,11 @@ fun MomentsScreen(nav: AppNav) {
                     actionLabel = "رجوع", onAction = { nav.back() }, actionFocus = first)
             }
             else -> LazyVerticalGrid(
-                GridCells.Adaptive(Dims.workW), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Dims.padH, end = Dims.padH, top = 14.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(Dims.gap),
+                GridCells.Adaptive(Dims.workW), Modifier.fillMaxSize(), contentPadding = Dims.cards(18.dp, 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(l, key = ::id) { m ->
-                    MomentCard(m, nav, { menu = it }, (if (m === l.first()) Modifier.focusRequester(first) else Modifier).fillMaxWidth().focusKey(mem, "mo:" + id(m)), null)
+                    MomentCard(m, nav, { menu = it }, (if (m === l.first()) Modifier.focusRequester(first) else Modifier).fillMaxWidth().focusKey(mem, "mo:" + id(m)).follow(stage, httpsRef(m.item.poster)), null)
                 }
             }
         }
@@ -132,13 +140,12 @@ fun MomentsScreen(nav: AppNav) {
 @Composable
 private fun MomentMenu(m: MomentAt, nav: AppNav, close: () -> Unit) {
     val first = remember { FocusRequester() }
-    Dialog(onDismissRequest = close) {
+    MenuDialog(close) {
         Column(
-            Modifier.freshPress().width(460.dp).background(Fav.surface, RoundedCornerShape(20.dp)).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.freshPress().panel(420.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(m.item.title, style = MaterialTheme.typography.titleLarge, color = Fav.text, maxLines = 2)
-            val w = Modifier.width(380.dp)
+            Text(m.item.title, style = FavType.section, color = Fav.text, maxLines = 2, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
+            val w = Modifier.fillMaxWidth()
             FavButton("شغّل من ${fmtTime(m.sec.toDouble())}", { close(); playMoment(nav, m) }, w.focusRequester(first), icon = Icons.Filled.PlayArrow, primary = true)
             FavButton("شيل اللحظة", { Moments.set(m.item, m.sec, false); close() }, w, icon = Icons.Filled.BookmarkRemove)
         }

@@ -1,8 +1,15 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.ButtonLook
+import androidx.compose.runtime.CompositionLocalProvider
+import com.favlib.tv.ui.components.LocalButtons
+import com.favlib.tv.ui.components.panel
+import com.favlib.tv.ui.components.follow
+import com.favlib.tv.ui.components.StageFollower
+import com.favlib.tv.ui.components.StageFocus
+import com.favlib.tv.ui.components.TopLine
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,21 +29,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MovieFilter
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,7 +58,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.WorkBrowser
@@ -72,7 +73,6 @@ import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
-import com.favlib.tv.ui.components.ScreenTitle
 import com.favlib.tv.ui.components.ScrollRow
 import com.favlib.tv.ui.components.SearchPad
 import com.favlib.tv.ui.components.WorkCard
@@ -145,6 +145,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     val searchChip = remember { FocusRequester() }
     val padFocus = remember { FocusRequester() }
     val grid = rememberLazyGridState()
+    val stage = remember { StageFocus() }
     val scope = rememberCoroutineScope()
     InitialFocus(mem, tabFocus, ready = r != null)
 
@@ -162,44 +163,40 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
             .collect { last -> if (last >= grid.layoutInfo.totalItemsCount - 12 && limit < (r?.items?.size ?: 0)) limit += PAGE }
     }
 
+    StageFollower(stage, r?.items?.firstOrNull()?.p.orEmpty())
     Column(Modifier.fillMaxSize()) {
-        val sub = r?.let {
-            val h = it.minutes / 60
-            Fmt.works(it.items.size) + if (h > 0) " · $h ساعة" else ""
-        }
-        ScreenTitle("الأعمال", subtitle = sub)
-        // shelves (OK switches, like the Library chips: selected = wine, focused = gold); counts are muted.
-        ScrollRow(Modifier.padding(top = 4.dp).enterAt(tabFocus)) {
-            for (s in WorkShelf.entries) {
-                val n = b?.counts?.get(s) ?: 0
-                FavChip(
-                    s.title, shelf == s,
-                    onClick = { if (shelf != s) { shelfName = s.name; toTop() } },
-                    modifier = (if (shelf == s) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "shelf:${s.name}"),
-                    secondary = if (n > 0) n.toString() else null, dense = true,
-                )
-            }
-        }
-        // filters
-        ScrollRow(Modifier.padding(top = 6.dp)) {
+        // The shelves are the page's tabs, each with how many it holds.
+        TopLine(tools = {
             FavChip(
-                if (query.isEmpty()) "بحث" else "بحث: $query", searching || query.isNotEmpty(),
+                if (query.isEmpty()) "بحث" else "بحث: ${query.take(12)}", searching || query.isNotEmpty(),
                 onClick = {
                     searching = !searching
                     if (searching) scope.launch { withFrameNanos { }; padFocus.tryFocus() }
                 },
                 modifier = Modifier.focusRequester(searchChip), icon = Icons.Filled.Search, dense = true,
             )
-            FavChip(performerLabel.ifEmpty { "الممثلة" }, performerId.isNotEmpty(), onClick = { picking = "performer" }, icon = Icons.Filled.Person, dense = true)
-            FavChip(studioLabel.ifEmpty { "الاستوديو" }, studio.isNotEmpty(), onClick = { picking = "studio" }, icon = Icons.Filled.MovieFilter, dense = true)
-            FavChip(if (tag.isEmpty()) "الوسم" else "#$tagLabel", tag.isNotEmpty(), onClick = { picking = "tag" }, icon = Icons.Filled.Tag, dense = true)
+        }) {
+            Row(Modifier.enterAt(tabFocus)) {
+                for (s in WorkShelf.entries) FavChip(
+                    s.title, shelf == s,
+                    onClick = { if (shelf != s) { shelfName = s.name; toTop() } },
+                    modifier = (if (shelf == s) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "shelf:${s.name}"),
+                    secondary = b?.counts?.get(s)?.takeIf { it > 0 }?.toString(), tab = true,
+                )
+            }
+        }
+        // filters, and what they leave at the free side
+        Row(Modifier.padding(top = 10.dp, end = Dims.padH), verticalAlignment = Alignment.CenterVertically) { ScrollRow(Modifier.weight(1f), spacing = 2.dp, start = Dims.words, end = 16.dp) {
+            FavChip(performerLabel.ifEmpty { "الممثلة" }, performerId.isNotEmpty(), onClick = { picking = "performer" }, dense = true)
+            FavChip(studioLabel.ifEmpty { "الاستوديو" }, studio.isNotEmpty(), onClick = { picking = "studio" }, dense = true)
+            FavChip(if (tag.isEmpty()) "الوسم" else "#$tagLabel", tag.isNotEmpty(), onClick = { picking = "tag" }, dense = true)
             FavChip(
                 WorkLength.entries[lengthIx].let { if (it == WorkLength.ANY) "المدة" else it.title }, lengthIx != 0,
-                onClick = { lengthIx = (lengthIx + 1) % WorkLength.entries.size; toTop() }, icon = Icons.Filled.Schedule, dense = true,
+                onClick = { lengthIx = (lengthIx + 1) % WorkLength.entries.size; toTop() }, dense = true,
             )
             FavChip(
                 com.favlib.tv.watch.AgeThen.entries[ageIx].let { if (ageIx == 0) "عمرها وقتها" else "عمرها ${it.title}" }, ageIx != 0,
-                onClick = { picking = "age" }, icon = Icons.Filled.Cake, dense = true,
+                onClick = { picking = "age" }, dense = true,
             )
             FavChip(WorkSort.entries[sortIx].title, sortIx != 0, onClick = { picking = "sort" }, icon = Icons.AutoMirrored.Filled.Sort, dense = true)
             if (f.canGroup) {
@@ -210,17 +207,19 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                         prefs.edit().putInt("works_group", groupIx).apply()
                         toTop()
                     },
-                    icon = Icons.Filled.Event, dense = true,
+                    dense = true,
                 )
             }
             if (f.hasFacets || query.isNotEmpty()) {
                 FavChip("مسح", false, onClick = { searchChip.tryFocus(); clearFacets(); toTop() }, icon = Icons.Filled.Close, dense = true)
             }
         }
+            r?.let { Text(Fmt.works(it.items.size) + if (it.minutes >= 60) "، ${it.minutes / 60} ساعة" else "", style = FavType.meta, color = Fav.muted, maxLines = 1) }
+        }
         ask?.let { a -> com.favlib.tv.ui.AskChips(a) { k -> dropped += k + "\n"; toTop() } }
-        Row(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        Row(Modifier.fillMaxSize().padding(top = 10.dp)) {
             if (searching) {
-                SearchPad(query, { query = it; toTop() }, Modifier.padding(start = Dims.padH, bottom = 24.dp), firstKey = padFocus)
+                SearchPad(query, { query = it; toTop() }, Modifier.padding(start = Dims.start, bottom = 24.dp), firstKey = padFocus)
             }
             Box(Modifier.weight(1f).fillMaxSize()) {
                 if (r == null || b == null) {
@@ -232,16 +231,16 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(Dims.workW),   // the cards share the leftover width, no empty strip at the end
+                        columns = GridCells.Adaptive(Dims.gridW),   // the cards share the leftover width, no empty strip at the end
                         state = grid,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = if (searching) 20.dp else Dims.padH, end = Dims.padH, top = 6.dp, bottom = 40.dp),
+                        contentPadding = if (searching) PaddingValues(start = 20.dp, end = Dims.padH - Dims.ring, top = 6.dp, bottom = 40.dp) else Dims.cards(6.dp, 40.dp),
                         horizontalArrangement = Arrangement.spacedBy(Dims.gap),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         for (sec in clipSections(r.sections, limit)) {
                             if (sec.title.isNotEmpty()) item(key = "h:${sec.id}", span = { GridItemSpan(maxLineSpan) }) {
-                                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
+                                Row(Modifier.padding(top = 10.dp, start = Dims.ring), verticalAlignment = Alignment.Bottom) {
                                     Text(sec.title, style = FavType.section, color = Fav.text)
                                     Spacer(Modifier.width(10.dp))
                                     Text(Fmt.works(sec.total), style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(bottom = 4.dp))
@@ -249,7 +248,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                             }
                             items(sec.items, key = { it.key }) { w ->
                                 WorkCard(
-                                    w, { nav.work(w.key) }, Modifier.focusKey(mem, "${shelf.name}:${w.key}"),
+                                    w, { nav.work(w.key) }, Modifier.focusKey(mem, "${shelf.name}:${w.key}").follow(stage, w.p),
                                     width = null, today = b.today, cast = b.cast(w),
                                 )
                             }
@@ -281,7 +280,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
             val sel = when (k) { "studio" -> studio.trim().lowercase(); "tag" -> tag.trim().lowercase(); else -> performerId }
             ChoiceDialog(
                 when (k) { "studio" -> "الاستوديو"; "tag" -> "الوسم"; else -> "الممثلة" },
-                facets.take(400).map { Choice(it.id, "${it.label}  ·  ${it.count}") }, sel, allLabel = "الكل",
+                facets.take(400).map { Choice(it.id, "${it.label}   ${it.count}") }, sel, allLabel = "الكل",
                 onPick = { c ->
                     val fc = c?.let { x -> facets.firstOrNull { it.id == x.id } }
                     when (k) {
@@ -311,13 +310,13 @@ internal fun ChoiceDialog(
     val selIx = options.indexOfFirst { it.id == selected }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(520.dp).heightIn(max = 470.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(24.dp),
+            Modifier.heightIn(max = 470.dp).panel(460.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, color = Fav.text)
-            Spacer(Modifier.height(14.dp))
+            Text(title, style = FavType.section, color = Fav.text, modifier = Modifier.padding(start = 16.dp))
+            Spacer(Modifier.height(10.dp))
             // opens at the current choice: far down a long list it was not composed, and nothing got the focus
             val at = (selIx + (if (allLabel != null) 1 else 0) - 2).coerceAtLeast(0)
-            LazyColumn(state = rememberLazyListState(at), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CompositionLocalProvider(LocalButtons provides ButtonLook.MENU) { LazyColumn(state = rememberLazyListState(at), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (allLabel != null) item(key = "__all") {
                     FavButton(
                         allLabel, { onPick(null) },
@@ -333,7 +332,7 @@ internal fun ChoiceDialog(
                         primary = on, icon = if (on) Icons.Filled.Check else null,
                     )
                 }
-            }
+            } }
         }
     }
     LaunchedEffect(Unit) {

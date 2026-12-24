@@ -127,3 +127,14 @@ object CalmScroll : BringIntoViewSpec {
         }
     }
 }
+
+
+/**
+ * Up and down: what is whole on the screen stays where it is; anything else goes to the top, so the row before it is gone
+ * and no half line of it shows under the page's head.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+object PageScroll : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (offset >= 0f && offset + size <= containerSize + 1f) 0f else offset - containerSize * 0.025f   // room for the focused card's lift
+}

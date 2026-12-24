@@ -1,5 +1,6 @@
 package com.favlib.tv.ui
 
+import com.favlib.tv.ui.theme.FavType
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -53,10 +54,10 @@ fun AskChips(ask: Ask, modifier: Modifier = Modifier, drop: (String) -> Unit) {
     var removed by remember { mutableStateOf(0) }
     // the chip under the focus is gone: the first one that is left takes it
     LaunchedEffect(removed) { if (removed > 0) { delay(60); first.tryFocus() } }
-    ScrollRow(modifier.padding(top = 6.dp)) {
-        Text(if (chips.isEmpty()) "شلت كل الفلاتر" else "فهمت:", style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.align(Alignment.CenterVertically))
+    ScrollRow(modifier.padding(top = 8.dp), spacing = 2.dp) {
+        Text(if (chips.isEmpty()) "شلت كل الفلاتر" else "فهمت:", style = FavType.meta, color = Fav.muted, modifier = Modifier.align(Alignment.CenterVertically))
         chips.forEachIndexed { i, c ->
-            FavChip(c.label, true, { drop(c.key); removed++ }, if (i == 0) Modifier.focusRequester(first) else Modifier, icon = Icons.Filled.Close, dense = true)
+            FavChip(c.label, true, line = false, onClick = { drop(c.key); removed++ }, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier, icon = Icons.Filled.Close, dense = true)
         }
     }
 }

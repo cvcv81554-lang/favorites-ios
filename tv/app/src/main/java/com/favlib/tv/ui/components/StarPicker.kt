@@ -1,7 +1,7 @@
 package com.favlib.tv.ui.components
 
+import com.favlib.tv.ui.theme.FavType
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,7 +35,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.ui.theme.Fav
 
@@ -61,10 +59,10 @@ fun StarPickerDialog(
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.width(460.dp).background(Fav.surface, RoundedCornerShape(16.dp)).padding(28.dp),
+            Modifier.panel(460.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, color = Fav.text)
+            Text(title, style = FavType.section, color = Fav.text, maxLines = 2)
             Spacer(Modifier.height(18.dp))
             Row(
                 Modifier
@@ -87,7 +85,7 @@ fun StarPickerDialog(
                     }
                     .focusable()
                     .border(
-                        BorderStroke(3.dp, if (focused) Fav.gold else Color.Transparent),
+                        BorderStroke(2.5.dp, if (focused) Fav.focus else Color.Transparent),
                         RoundedCornerShape(12.dp),
                     )
                     .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -95,12 +93,12 @@ fun StarPickerDialog(
             ) { Stars(value, 40.dp) }
             Spacer(Modifier.height(10.dp))
             Text(
-                if (value <= 0.0) "بدون تقييم" else "${Fmt.one(value)} من 5",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (value > 0) Fav.gold else Fav.muted,
+                if (value <= 0.0) "بدون تقييم" else Fmt.one(value),
+                style = FavType.number,
+                color = if (value > 0) Fav.text else Fav.muted,
             )
             Spacer(Modifier.height(4.dp))
-            Text("يمين ويسار للتغيير · OK للحفظ", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+            Text("يمين ويسار تغيّر، وOK يحفظ", style = FavType.meta, color = Fav.muted)
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FavButton("احفظ", { onSave(value) }, primary = true)

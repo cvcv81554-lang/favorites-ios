@@ -266,3 +266,12 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - **18+ gate**: shared links use `SiteStranger` and the names in the address itself (a page that did not open had no title to check); moments, «أكثر شي تعيده» and reminders of site videos go through `SiteGate`.
 - Undo of a deleted moment keeps its name; a shared file waits while an earlier link is still open.
 - Open: «تمويه الصور» is a switch that no view reads (also before v3).
+## 2026-12-24 — Claude: the TV's look v3, every screen (branch work/v3-look-tv) — TV only
+- Built on docs/DESIGN-V3.md. New pieces in `ui/components/Cards.kt`: `HeroTitle`, `Facts`, `Figure` (number + label), `PlainCard` (something to press without a picture), `CardRow` (a sideways row whose first picture stands on the page's edge), `TopLine` (tabs + tools), `panel()` / `field()` (dialogs, inputs), `MenuDialog`. `LocalButtons` changes how the `FavButton`s inside look (pills, menu lines, quiet words), `LocalChoices` turns `FavChip` into the pills of Settings.
+- Edges: a page starts at `Dims.start` (24 beside the rail, 48 elsewhere; `LocalEdge`, set per page by the shell's `BesideRail`), cards use `Dims.cards()`, a row that begins with a chip uses `Dims.words`. Don't use `Dims.padH` on the reading side.
+- Page picture: `StagePicture`, or `StageFocus` + `Modifier.follow(stage, ref)` + `StageFollower` for "the focused card's colours" without recomposing the page. Portrait covers are never used as `HERO` (the crop would lose the face), `PORTRAIT` is.
+- Scrolling: up and down `PageScroll` (what is whole stays, the rest goes to the top, no half lines), sideways `CalmScroll`.
+- Her page has tabs («أعمالها», «من المواقع», «صورها», «اللي اشتغلت معهم», «عنها»); the first focus is on playing her newest. Partners without a confirmed adult age are left out.
+- «الشكل» in Settings (`ui/settings/LookPicker.kt`), kept in the preferences `look`, part of the TV backup as `look`. News read a story's own picture from the feed.
+- CI: `--es palette <id>` in demo mode (shown, not kept). **Never add a screenshot step that searches the live sites: the repo and its release files are public.** One such step ran once on 2026-12-23 and was removed.
+- `ui/watch/WatchHomeScreen` (the old watch home) is not reachable; only its shared rows were restyled. Not tested on the TCL.
