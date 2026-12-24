@@ -133,7 +133,8 @@ fun PerformerScreen(id: String, nav: AppNav) {
         )
     }
     val mem = rememberFocusMemory()
-    // First focus on «قيّمها» (an OK there opens a dialog), not on the favourite toggle.
+    // First focus on playing her newest (without works: on «قيّمها»), never on the favourite toggle.
+    val playFocus = remember { FocusRequester() }
     val rateFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
     var rating by remember { mutableStateOf(false) }
@@ -149,7 +150,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
         return
     }
     val listReady = works != null || !mem.returning
-    InitialFocus(mem, rateFocus, ready = listReady)
+    InitialFocus(mem, if (works?.let { it.unseen.isNotEmpty() || it.newest.isNotEmpty() } == true) playFocus else rateFocus, ready = listReady && works != null)
     var photoIndex by rememberSaveable(id) { mutableIntStateOf(0) }
     var tab by rememberSaveable(id) { mutableStateOf(PerfTab.WORKS) }
     val tabFocus = remember { FocusRequester() }
@@ -185,7 +186,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                         if (latest != null) FavButton(
                             if (smart.busy != null) "أدوّر على رابط…" else if (latest.seen) "شغّل آخر أعمالها" else "شغّل آخر جديد لها",
                             { if (smart.busy == null) smart.auto(entryOf(latest)) },
-                            Modifier.focusKey(mem, "play"), icon = Icons.Filled.PlayArrow, primary = true,
+                            Modifier.focusRequester(playFocus).focusKey(mem, "play"), icon = Icons.Filled.PlayArrow, primary = true,
                         )
                         FavButton(
                             if (p.rating > 0) "غيّر التقييم" else "قيّمها", { rating = true },
@@ -224,7 +225,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                 PerfTab.PARTNERS -> item(key = "partners") {
                     CardRow(Modifier.bringIntoViewOnFocus()) {
                         items(w?.partners.orEmpty(), key = { it.first.id }) { (o, n) ->
-                            PerformerCard(o, { nav.performer(o.id) }, Modifier.focusKey(mem, "with:${o.id}"), width = 92.dp, subtitle = Fmt.works(n))
+                            PerformerCard(o, { nav.performer(o.id) }, Modifier.focusKey(mem, "with:${o.id}"), width = 84.dp, subtitle = Fmt.works(n))
                         }
                     }
                 }
@@ -283,10 +284,10 @@ private fun About(p: Performer, w: PerfWorks?, onLink: (() -> Unit)?, mem: Focus
         w?.takeIf { it.total > 0 }?.let { "ما شفتها" to Fmt.works(it.unseen.size) },
         p.tags.take(8).joinToString("، ").ifEmpty { null }?.let { "وسومها" to it },
     )
-    Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.start, end = Dims.padH, top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (pair in facts.chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+    Column(Modifier.bringIntoViewOnFocus().padding(start = Dims.start, end = Dims.padH, top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (pair in facts.chunked(2)) Row(Modifier.width(500.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             for ((label, value) in pair) Row(Modifier.weight(1f)) {
-                Text(label, style = FavType.meta, color = Fav.muted, modifier = Modifier.width(96.dp))
+                Text(label, style = FavType.meta, color = Fav.muted, modifier = Modifier.width(74.dp))
                 Text(value, style = FavType.meta, color = Fav.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (pair.size == 1) Spacer(Modifier.weight(1f))

@@ -100,7 +100,7 @@ fun VpnScreen(@Suppress("UNUSED_PARAMETER") nav: AppNav) {
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "الإعدادات من مزوّد VPN يعطيك ملف WireGuard (مثلاً Proton VPN: من حسابك ← Downloads ← WireGuard configuration). " +
+                    "الإعدادات من مزوّد VPN يعطيك ملف WireGuard (مثلاً Proton VPN: من حسابك: Downloads، ثم WireGuard configuration). " +
                         "الملف فيه مفتاحك الخاص ويبقى محفوظ في التلفزيون بس.",
                     style = MaterialTheme.typography.bodyMedium, color = Fav.muted,
                 )

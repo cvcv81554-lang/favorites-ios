@@ -33,6 +33,8 @@ data class NewsItem(
     val date: Long,          // ms, 0 when unknown
     val source: String,
     val summary: String = "",
+    /** The story's own picture, https only. */
+    val image: String = "",
 )
 
 @Serializable
@@ -180,18 +182,21 @@ object NewsRepo {
         var link = ""
         var date = ""
         var desc = ""
+        var image = ""
         try {
             var ev = p.eventType
             while (ev != XmlPullParser.END_DOCUMENT) {
                 if (ev == XmlPullParser.START_TAG) {
                     when (p.name.lowercase(Locale.US)) {
-                        "item", "entry" -> { inItem = true; title = ""; link = ""; date = ""; desc = "" }
+                        "item", "entry" -> { inItem = true; title = ""; link = ""; date = ""; desc = ""; image = "" }
                         "title" -> if (inItem) title = p.nextText()
                         "link" -> if (inItem && link.isEmpty()) {
                             val href = p.getAttributeValue(null, "href")
                             link = if (!href.isNullOrEmpty()) href else p.nextText()
                         }
                         "pubdate", "published", "updated", "dc:date" -> if (inItem && date.isEmpty()) date = p.nextText()
+                        "media:content", "media:thumbnail", "enclosure" -> if (inItem && image.isEmpty() && NewsRules.isPicture(p.getAttributeValue(null, "url"), p.getAttributeValue(null, "type") ?: p.getAttributeValue(null, "medium")))
+                            image = p.getAttributeValue(null, "url")
                         "description", "summary" -> if (inItem && desc.isEmpty()) desc = p.nextText()
                     }
                 } else if (ev == XmlPullParser.END_TAG) {
@@ -199,7 +204,7 @@ object NewsRepo {
                     if (inItem && (n == "item" || n == "entry")) {
                         inItem = false
                         if (title.isNotBlank() && link.isNotBlank()) {
-                            out += NewsItem(clean(title), link.trim(), parseDate(date.trim()), source, clean(desc).take(500))
+                            out += NewsItem(clean(title), link.trim(), parseDate(date.trim()), source, clean(desc).take(500), image.ifEmpty { NewsRules.firstPicture(desc) })
                         }
                     }
                 }

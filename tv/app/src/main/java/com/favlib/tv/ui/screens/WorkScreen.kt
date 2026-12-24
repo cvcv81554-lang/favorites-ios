@@ -185,7 +185,9 @@ fun WorkScreen(key: String, nav: AppNav) {
     }
 
     val head by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 200 } }
-    StagePicture(w.p, if (head) StageKind.HERO else StageKind.MOOD)
+    // no picture of its own: hers
+    val picture = w.p.ifEmpty { cast.firstOrNull { it.cover.isNotEmpty() }?.cover.orEmpty() }
+    StagePicture(picture, if (!head) StageKind.MOOD else if (w.p.isEmpty()) StageKind.PORTRAIT else StageKind.HERO)
     Box(Modifier.fillMaxSize()) {
         if (heroOn && atTop) HeroFrame { TrailerHero(trailer, Modifier.fillMaxSize()) }
         CompositionLocalProvider(LocalBringIntoViewSpec provides PageScroll) { if (listReady) LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 48.dp)) {

@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui.components
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.border
 import androidx.compose.runtime.derivedStateOf
@@ -301,20 +303,24 @@ fun Badge(
 /** Letters only: «،» between two Latin names does not make the line Arabic. */
 private fun hasArabic(s: String) = s.any { (it in '\u0600'..'\u06FF' || it in '\u0750'..'\u077F' || it in '\uFB50'..'\uFEFF') && it.isLetter() }
 
+/** Names in Latin letters only are apart by a Latin comma. */
+private fun latinCommas(s: String) = if (hasArabic(s)) s else s.replace("، ", ", ")
+
 /** The meta text and whether it is right-to-left. */
 private fun metaLine(parts: List<String>): Pair<String, Boolean> {
     val p = parts.map { it.trim() }.filter { it.isNotEmpty() }
     val rtl = p.any { hasArabic(it) }
-    return (if (rtl) p.joinToString("   ") { if (hasArabic(it)) it else Fmt.iso(it) } else p.joinToString("   ")) to rtl
+    return (if (rtl) p.joinToString("   ") { if (hasArabic(it)) it else Fmt.iso(it) } else latinCommas(p.joinToString("   "))) to rtl
 }
 
 /**
- * A card's text: a title of up to two lines, one meta line and an optional gold line ([extra]; "" keeps its place
+ * A card's text: a title of up to two lines, one meta line and an optional second one ([extra]; "" keeps its place
  * empty, null = none). A Latin-only line is
  * laid out left-to-right but aligned right with the Arabic UI (the ellipsis then falls at its end).
  */
 @Composable
 fun CardText(title: String, meta: List<String>, modifier: Modifier = Modifier, extra: String? = null) {
+    @Suppress("NAME_SHADOWING") val extra = extra?.let(::latinCommas)
     val right = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
     val t = title.ifBlank { "بدون عنوان" }
     val line = remember(meta) { metaLine(meta) }
@@ -329,7 +335,7 @@ fun CardText(title: String, meta: List<String>, modifier: Modifier = Modifier, e
         )
         if (!extra.isNullOrEmpty()) Text(
             extra, style = FavType.meta.copy(textDirection = if (hasArabic(extra)) TextDirection.Rtl else TextDirection.Ltr),
-            color = Fav.gold, textAlign = right, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
+            color = Fav.text.copy(alpha = 0.84f), textAlign = right, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -440,8 +446,8 @@ fun PerformerCard(
 }
 
 /**
- * A library work: status (seen / countdown / queued, and «MEGA» when his file is there) and my rating on the image, or
- * the length when it has no rating; studio · date under the title. With both, the length moves to the meta line.
+ * A library work: status (seen / countdown / queued, and «MEGA» when his file is there), my rating and the length on the
+ * image; studio and date under the title.
  */
 @Composable
 fun WorkCard(
@@ -469,14 +475,13 @@ fun WorkCard(
     val status = if (!cloud) state else if (state.isEmpty()) "MEGA" else "$state  MEGA"
     val length = Fmt.duration(w.minutes * 60)
     val rated = w.r > 0
-    val full = rated && (w.seen || status.isNotEmpty())   // two badges already
     MediaCard(
-        w.p, w.t, listOf(if (full) length else "", w.s, Fmt.shortDate(w)), onClick, modifier, width = width,
+        w.p, w.t, listOf(w.s, Fmt.shortDate(w)), onClick, modifier, width = width,
         extra = cast, seen = w.seen, busy = busy, onLongClick = onLongClick,
     ) {
         StatusBadge(w.seen, status, if (upcoming) Icons.Filled.Event else if (w.q) Icons.Filled.Bookmark else Icons.Filled.Cloud)
         if (rated) PictureText("★ " + Fmt.one(w.r.toDouble()), Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 6.dp), color = Fav.gold)
-        if (!full) TimeBadge(length)
+        TimeBadge(length)
     }
 }
 
@@ -535,6 +540,8 @@ fun FavChip(
     dense: Boolean = false,
     /** A tab of the page: one size larger than a filter. */
     tab: Boolean = false,
+    /** false where many of a row are on at once: bright is enough, a line under each would be a fence. */
+    line: Boolean = true,
 ) {
     val choice = LocalChoices.current
     Surface(
@@ -548,13 +555,13 @@ fun FavChip(
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
-        val line = Fav.gold
+        val accent = Fav.gold
         val lit = LocalContentColor.current == Fav.onFocus
         Row(
             Modifier.padding(horizontal = if (dense) 11.dp else 13.dp, vertical = if (dense) 5.dp else 7.dp).then(
-                if (!selected || lit || choice) Modifier else Modifier.drawBehind {
+                if (!selected || !line || lit || choice) Modifier else Modifier.drawBehind {
                     val h = 2.5.dp.toPx()
-                    drawRoundRect(line, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height + 1.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, h),
+                    drawRoundRect(accent, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height + 1.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, h),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
                 }),
             verticalAlignment = Alignment.CenterVertically,
@@ -685,7 +692,7 @@ fun ScrollRow(modifier: Modifier = Modifier, spacing: Dp = 8.dp, start: Dp = Dp.
     // the row is cut at the overscan-safe edge, so the arrow is always visible; 4 dp keep the focused chip's lift whole
     Box(modifier.fillMaxWidth().padding(start = (from - 4.dp).coerceAtLeast(0.dp), end = (end - 4.dp).coerceAtLeast(0.dp))) {
         Row(
-            Modifier.horizontalScroll(state).padding(horizontal = 4.dp),
+            Modifier.cutFade(state).horizontalScroll(state).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically, content = content,
         )
         ScrollCues(state)
@@ -695,21 +702,44 @@ fun ScrollRow(modifier: Modifier = Modifier, spacing: Dp = 8.dp, start: Dp = Dp.
 /** The fade + arrow on each cut side of a horizontally scrolling [state]; put it over the row, in the same box. */
 @Composable
 fun BoxScope.ScrollCues(state: ScrollableState) {
-    // before the first measure a ScrollState claims an endless range: wait for the real one
-    val more by remember(state) { derivedStateOf { state.canScrollForward && (state as? ScrollState)?.maxValue != Int.MAX_VALUE } }
-    val less by remember(state) { derivedStateOf { state.canScrollBackward } }
+    val (less, more) = cutSides(state)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     if (more) ScrollCue(Alignment.CenterEnd, right = !rtl)
     if (less) ScrollCue(Alignment.CenterStart, right = rtl)
 }
 
+/** The chips of a cut side melt away before its arrow: put it on the scrolling row itself. */
+@Composable
+fun Modifier.cutFade(state: ScrollableState): Modifier {
+    val (less, more) = cutSides(state)
+    if (!less && !more) return this
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val left = if (rtl) more else less
+    val right = if (rtl) less else more
+    return graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen).drawWithContent {
+        drawContent()
+        val a = 26.dp.toPx() / size.width; val b = 62.dp.toPx() / size.width
+        if (left) drawRect(Brush.horizontalGradient(a to Color.Transparent, b to Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        if (right) drawRect(Brush.horizontalGradient(1f - b to Color.Black, 1f - a to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }
+}
+
+/** Whether something is cut before and after what shows. */
+@Composable
+private fun cutSides(state: ScrollableState): Pair<Boolean, Boolean> {
+    // before the first measure a ScrollState claims an endless range: wait for the real one
+    val more by remember(state) { derivedStateOf { state.canScrollForward && (state as? ScrollState)?.maxValue != Int.MAX_VALUE } }
+    val less by remember(state) { derivedStateOf { state.canScrollBackward } }
+    return less to more
+}
+
 @Composable
 private fun BoxScope.ScrollCue(side: Alignment, right: Boolean) {
     Box(Modifier.matchParentSize()) {
-        // an absolute direction: never mirrored. No fade behind it: the page's picture shows through.
+        // an absolute direction: never mirrored
         Icon(
-            if (right) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft, contentDescription = null, tint = Fav.text,
-            modifier = Modifier.align(side).size(28.dp).background(Fav.bg.copy(alpha = 0.82f), CircleShape).padding(2.dp),
+            if (right) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft, contentDescription = null, tint = Fav.muted,
+            modifier = Modifier.align(side).size(24.dp),
         )
     }
 }
@@ -735,7 +765,7 @@ fun <T> Shelf(
     allSize: Pair<Dp, Dp> = Dims.perfW to Dims.perfW * 1.5f,
     content: @Composable (T) -> Unit,
 ) {
-    Column(modifier.bringIntoViewOnFocus().padding(top = 22.dp)) {
+    Column(modifier.bringIntoViewOnFocus().padding(top = 18.dp)) {
         if (title.isNotEmpty()) SectionHeader(title, subtitle = subtitle)
         CardRow {
             items(items, key = { key(it) }) { content(it) }

@@ -124,7 +124,7 @@ fun SettingsScreen(nav: AppNav) {
                     onDownload = { v, url -> scope.launch { Updater.download(app, v, url) } },
                     onInstall = { Updater.install(context, it) },
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FavButton("VPN للتطبيق", { nav.vpn() }, Modifier.focusKey(mem, "vpn"), icon = Icons.Filled.VpnKey)
                     // Crashes, freezes, low-memory kills and slow starts, with a log to send from the phone.

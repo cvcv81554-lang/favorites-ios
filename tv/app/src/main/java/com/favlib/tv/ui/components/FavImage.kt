@@ -64,7 +64,9 @@ fun FavImage(
     // Synced files can be added or replaced by a sync, so re-resolve on every photo revision. Web posters never
     // change with it: they don't read the revision (a photo sync then doesn't recompose a whole grid of posters).
     val revision = if (ref.startsWith("file:")) LocalPhotoEpoch.current else 0
-    val model: Any? = remember(ref, revision) { if (ref.isEmpty()) null else Graph.photos.model(ref) }
+    // the CI's screenshots are public: nothing but the neutral sample pictures is ever drawn in demo mode
+    val barred = com.favlib.tv.data.DemoLaunch.active && ref.startsWith("http") && !ref.startsWith("https://picsum.photos/")
+    val model: Any? = remember(ref, revision) { if (ref.isEmpty() || barred) null else Graph.photos.model(ref) }
     val density = LocalDensity.current
     val scale = com.favlib.tv.diag.Perf.imageScale
     val wPx = (with(density) { width.roundToPx() } * scale).toInt().coerceAtLeast(1)

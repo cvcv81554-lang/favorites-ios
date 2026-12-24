@@ -350,7 +350,7 @@ object HomeRows {
         out.add(HomeRowSpec.Fixed("queue", setOf(HomeCat.Watchlist)))
         if (tonight.size >= MIN_ITEMS) {
             val min = tonight.sumOf { it.minutes }
-            val sub = if (min > 0 && tonight.all { it.minutes > 0 }) "${tonight.size} أعمال · " + hours(min) + " — تتغيّر كل يوم" else "${tonight.size} أعمال — تتغيّر كل يوم"
+            val sub = if (min > 0 && tonight.all { it.minutes > 0 }) "${tonight.size} أعمال، " + hours(min) + ". تتغيّر كل يوم" else "${tonight.size} أعمال، تتغيّر كل يوم"
             out.add(HomeRowSpec.Works("tonight", "سهرة الليلة", sub, tonight, setOf(HomeCat.ForYou), tonight.associate { it.key to tasteWhy(it) }))
         }
         if (newForFavs.size >= MIN_ITEMS) {

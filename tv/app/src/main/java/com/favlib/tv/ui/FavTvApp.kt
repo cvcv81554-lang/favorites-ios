@@ -2,6 +2,8 @@
 
 package com.favlib.tv.ui
 
+import androidx.compose.ui.draw.drawBehind
+import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalWindowInfo
 import android.net.Uri
@@ -33,7 +35,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.RecentActors
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -44,7 +46,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.RecentActors
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -102,7 +104,7 @@ import com.favlib.tv.data.DemoLaunch
 import com.favlib.tv.data.Graph
 import com.favlib.tv.player.PlayRequest
 import com.favlib.tv.player.PlayerScreen
-import com.favlib.tv.ui.components.CalmScroll
+import com.favlib.tv.ui.components.PageScroll
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.LocalPhotoEpoch
 import com.favlib.tv.ui.components.tryFocus
@@ -316,7 +318,7 @@ fun FavTvApp() {
     com.favlib.tv.ui.vpn.VpnAutoConnect()
 
     Box(Modifier.fillMaxSize().background(Fav.bg)) {
-        CompositionLocalProvider(LocalPhotoEpoch provides photoRevision, LocalBringIntoViewSpec provides CalmScroll) {
+        CompositionLocalProvider(LocalPhotoEpoch provides photoRevision, LocalBringIntoViewSpec provides PageScroll) {
             if (!unlocked) {
                 SideEffect { com.favlib.tv.diag.Diag.screen = "القفل" }
                 LockScreen(pin) { Session.unlocked = true; unlocked = true }
@@ -349,7 +351,7 @@ private data class RailItem(val route: String, val label: String, val icon: Imag
 
 private val railItems = listOf(
     RailItem(Routes.HOME, "الرئيسية", Icons.Outlined.Home, Icons.Filled.Home),
-    RailItem(Routes.LIBRARY, "المكتبة", Icons.Outlined.RecentActors, Icons.Filled.RecentActors),
+    RailItem(Routes.LIBRARY, "المكتبة", Icons.Outlined.People, Icons.Filled.People),
     RailItem(Routes.WORKS, "الأعمال", Icons.Outlined.VideoLibrary, Icons.Filled.VideoLibrary),
     RailItem(Routes.DISCOVER, "اكتشف", Icons.Outlined.Explore, Icons.Filled.Explore),
     RailItem(Routes.WATCH, "المشاهدة", Icons.Outlined.PlayCircle, Icons.Filled.PlayCircle),
@@ -607,15 +609,16 @@ private fun SideRail(
             // Overscan: 34 dp start inset (+14 dp inside each button) keeps icons 48 dp from the edge.
             .padding(start = 34.dp, end = 8.dp, top = Dims.padTop, bottom = Dims.padTop),
     ) {
+        // the app's name only while the rail is open: closed, one gold thing stands here, the page he is on
         Row(Modifier.padding(horizontal = 13.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_mark), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(26.dp))
             if (expanded) {
+                Icon(painterResource(R.drawable.ic_mark), contentDescription = null, tint = Fav.gold, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(12.dp))
-                Text("المفضلة", style = MaterialTheme.typography.titleMedium, color = Fav.text, maxLines = 1)
+                Text("المفضلة", style = FavType.section, color = Fav.text, maxLines = 1)
             }
         }
         Spacer(Modifier.weight(1f))
-        // 9 × 44 + 8 × 6 = 444 dp in the 446 left under the mark: nothing is squeezed
+        // 9 × 44 + 8 × 6 = 444 dp in the 446 left under the name: nothing is squeezed
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (item in railItems) {
                 RailButton(item, item.route == selected, expanded, focusRequester, onSelect)
@@ -634,7 +637,7 @@ private fun RailButton(
 ) {
     Surface(
         onClick = { onSelect(item.route) },
-        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().requiredHeight(44.dp),
+        modifier = (if (selected) Modifier.focusRequester(focusRequester) else Modifier).fillMaxWidth().requiredHeight(44.dp).then(if (selected && !expanded) Modifier.edgeBar(Fav.gold) else Modifier),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         // The page he is on: the filled icon in the accent with a bar at the edge; the focus is light.
         colors = ClickableSurfaceDefaults.colors(
@@ -648,12 +651,23 @@ private fun RailButton(
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (selected) item.on else item.icon, contentDescription = item.label, modifier = Modifier.size(24.dp))
+            Icon(if (selected && expanded) item.on else item.icon, contentDescription = item.label, modifier = Modifier.size(24.dp))
             if (expanded) {
                 Spacer(Modifier.width(14.dp))
                 Text(item.label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
             }
         }
+    }
+}
+
+/** The bar at the screen's edge beside the page he is on. */
+@Composable
+private fun Modifier.edgeBar(c: Color): Modifier {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    return drawBehind {
+        val w = 4.dp.toPx(); val h = 22.dp.toPx(); val out = 34.dp.toPx()   // the rail's own inset
+        drawRoundRect(c, androidx.compose.ui.geometry.Offset(if (rtl) size.width + out - w else -out, (size.height - h) / 2), androidx.compose.ui.geometry.Size(w * 2, h),
+            androidx.compose.ui.geometry.CornerRadius(w))
     }
 }
 

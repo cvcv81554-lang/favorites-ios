@@ -1,5 +1,7 @@
 package com.favlib.tv.ui.screens
 
+import androidx.compose.ui.draw.clip
+import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.StageKind
 import com.favlib.tv.ui.components.StagePicture
 import com.favlib.tv.ui.components.panel
@@ -276,13 +278,17 @@ private fun newsStyle(base: TextStyle): TextStyle {
 /** اللوحة الجانبية: الخبر المحدد، سطر عربي يوضح نوعه، ورمز QR لفتحه في الجوال. */
 @Composable
 private fun NewsDetail(story: NewsRules.Story, nav: AppNav) {
-    Column(Modifier.width(330.dp).fillMaxHeight().padding(start = 20.dp, end = Dims.padH, top = 14.dp, bottom = 24.dp)) {
+    Column(Modifier.width(410.dp).fillMaxHeight().padding(start = 28.dp, end = Dims.padH, top = 10.dp, bottom = 24.dp)) {
+        // its own picture, else whoever it is about
+        val picture = story.image.ifEmpty { story.performers.firstOrNull()?.cover.orEmpty() }
+        if (picture.isNotEmpty()) FavImage(picture, 334.dp, 150.dp, Modifier.fillMaxWidth().height(150.dp).clip(Radius.card), alignment = androidx.compose.ui.BiasAlignment(0f, -0.5f))
+        if (picture.isNotEmpty()) Spacer(Modifier.height(12.dp))
         Text(categoryName(story), style = FavType.meta, color = Fav.muted)
         Spacer(Modifier.height(4.dp))
-        Text(story.title, style = newsStyle(FavType.section), color = Fav.text, maxLines = 5, overflow = TextOverflow.Ellipsis)
+        Text(story.title, style = newsStyle(FavType.section), color = Fav.text, maxLines = if (picture.isEmpty()) 5 else 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))
         val line = NewsRules.lineAr(story.category, story.performers.map { it.name })
-        Text(story.summary.ifEmpty { line }, style = newsStyle(MaterialTheme.typography.bodyMedium), color = Fav.text.copy(alpha = 0.86f), maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Text(story.summary.ifEmpty { line }, style = newsStyle(MaterialTheme.typography.bodyMedium), color = Fav.text.copy(alpha = 0.86f), maxLines = if (picture.isEmpty()) 6 else 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(6.dp))
         Text(sourceLine(story), style = FavType.meta, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         for (p in story.performers.take(2)) {

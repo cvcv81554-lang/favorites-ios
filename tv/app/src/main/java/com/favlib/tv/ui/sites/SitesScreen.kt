@@ -133,7 +133,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                         FavChip(
                             if (s.id in Sites.optional) "${s.name} (تجريبي)" else s.name, selected = on, onClick = { Sites.setEnabled(s.id, !on) },
                             modifier = (if (s == Sites.all.first()) Modifier.focusRequester(chipsFocus) else Modifier).focusKey(mem, "site:${s.id}"),
-                            icon = if (s.official) Icons.Filled.Verified else null, secondary = label.ifEmpty { null }, dense = true,
+                            icon = if (s.official) Icons.Filled.Verified else null, secondary = label.replace(" · ", "، ").ifEmpty { null }, dense = true, line = false,
                         )
                     }
                 }
@@ -156,7 +156,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                     if (hits != null && unreachable >= 3) item(key = "vpn") { FavChip("إعدادات الـVPN", false, onClick = { nav.vpn() }, dense = true) }
                     item(key = "native") {
                         FavChip(if (native) "المشغّل: التطبيق أول" else "المشغّل: صفحة الموقع", native,
-                            onClick = { native = !native; Sites.preferNative = native }, icon = Icons.Filled.PlayCircle, dense = true)
+                            onClick = { native = !native; Sites.preferNative = native }, icon = Icons.Filled.PlayCircle, dense = true, line = false)
                     }
                 }
                 Spacer(Modifier.height(10.dp))

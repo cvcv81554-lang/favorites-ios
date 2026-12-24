@@ -2,6 +2,9 @@
 
 package com.favlib.tv.ui.watch
 
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import com.favlib.tv.ui.components.CalmScroll
+import com.favlib.tv.ui.components.cutFade
 import com.favlib.tv.ui.components.ButtonLook
 import com.favlib.tv.ui.components.LocalButtons
 import com.favlib.tv.ui.components.field
@@ -477,7 +480,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             val picker = rememberTabPicker(tab, f, adults, base.list)
             val chips = rememberSaveable(tab, saver = LazyListState.Saver) { LazyListState() }   // each tab starts at its first chip
             Box(Modifier.weight(1f)) {
-                LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                LazyRow(Modifier.cutFade(chips), state = chips, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (tab == BrowseTab.ForYou) {
                         item(key = "myRows") { FavChip("صفوفي", false, { rowsOpen = true }, Modifier.focusKey(mem, "myRows"), icon = Icons.Filled.PushPin, dense = true) }
                         item(key = "lists") { FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), icon = Icons.AutoMirrored.Filled.PlaylistPlay, dense = true) }
@@ -1009,7 +1012,7 @@ private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.F
         val cell = (maxWidth - Dims.gap * 3) / 4 - Dims.ring * 2
         Column(Modifier.padding(bottom = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             SectionHeader(s.title, subtitle = s.sub, pad = Dims.ring)
-            LazyRow(
+            CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScroll) { LazyRow(
                 state = rememberSaveable(s.id, saver = LazyListState.Saver) { LazyListState() },
                 // 8 dp wider on both sides: the focused card's border and lift are not cut at the edge
                 modifier = Modifier.requiredWidth(this@BoxWithConstraints.maxWidth + 16.dp),
@@ -1022,7 +1025,7 @@ private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.F
                         modifier = Modifier.focusKey(mem, "s:" + s.id + ":" + e.id).follow(stage, httpsRef(e.poster)), width = cell, showWhy = true,
                     )
                 }
-            }
+            } }
         }
     }
 }
@@ -1503,7 +1506,7 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, he
         Column(Modifier.fillMaxHeight().panel(690.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("إدارة المواقع", style = FavType.section, color = Fav.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 FavChip("١٠ دقايق وفوق بس", full, { full = !full }, dense = true)
                 FavButton("الكل", { draft = Sites.all.map { it.id }.toSet() }, dense = true)
                 FavButton("الأساسية", { draft = Sites.basic }, dense = true)
@@ -1540,7 +1543,7 @@ private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, he
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             FavChip("${index + 1}  " + site.name + hint, on, { draft = if (on) draft - site.id else draft + site.id },
                                 modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
-                                secondary = if (!on) "مقفّل" else if (logs[site.id]?.let { it.paused > 0 } == true) "موقوف" else "شغّال", dense = true)
+                                secondary = if (!on) "مقفّل" else if (logs[site.id]?.let { it.paused > 0 } == true) "موقوف" else "شغّال", dense = true, line = false)
                             FavButton("هذا بس", { draft = setOf(site.id) }, dense = true)
                             FavButton("قدّم", { move(-1) }, dense = true)
                             FavButton("أخّر", { move(1) }, dense = true)

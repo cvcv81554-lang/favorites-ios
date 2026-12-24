@@ -154,7 +154,11 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     val trailer = work?.tr?.takeIf { it.startsWith("https://") } ?: ""
     val listState = rememberLazyListState()
     val head by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 160 } }
-    StagePicture(httpsRef(backdrop), if (head) StageKind.HERO else StageKind.MOOD)
+    // without a picture of its own: the library work's, hers, or only the colours of his best rated
+    val own = httpsRef(backdrop).ifEmpty { work?.p.orEmpty() }
+    val hers = names.firstOrNull { it.cover.isNotEmpty() }?.cover.orEmpty()
+    val any = remember(lib) { lib.performers.filter { it.cover.isNotEmpty() }.maxByOrNull { it.rating }?.cover.orEmpty() }
+    StagePicture(own.ifEmpty { hers }.ifEmpty { any }, if (!head || (own + hers).isEmpty()) StageKind.MOOD else if (own.isEmpty()) StageKind.PORTRAIT else StageKind.HERO)
     val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex <= 2 } }
     var lastKey by remember { mutableLongStateOf(0L) }
     var heroOn by remember(itemKey) { mutableStateOf(false) }

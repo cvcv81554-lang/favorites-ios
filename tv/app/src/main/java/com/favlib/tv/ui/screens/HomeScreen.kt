@@ -326,7 +326,7 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
         }
         return
     }
-    Column(Modifier.fillMaxWidth().bringIntoViewOnFocus().padding(start = Dims.start, end = Dims.padH, top = 58.dp)) {
+    Column(Modifier.fillMaxWidth().bringIntoViewOnFocus().padding(start = Dims.start, end = Dims.padH, top = 38.dp)) {
         HeroTitle(p.name, Modifier.widthIn(max = 540.dp))
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             if (p.rating > 0) Stars(p.rating, 20.dp)
@@ -340,7 +340,7 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
             "نجمة اليوم." + if (fresh != null) " آخر عمل لها نزل ${Fmt.shortDate(fresh)} وما شفته." else "", style = FavType.lead, color = Fav.text,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp),
         )
-        Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FavButton(
                 "افتح ملفها", { nav.performer(p.id) },
                 Modifier.focusRequester(heroFocus).focusKey(mem, "hero"),
@@ -352,6 +352,6 @@ private fun Hero(d: HomeData, nav: AppNav, heroFocus: FocusRequester, mem: Focus
             }
         }
         // the shortcuts of the app, quiet under her: words, not a second row of pills
-        if (quick) CompositionLocalProvider(LocalButtons provides ButtonLook.WORDS) { Box(Modifier.padding(top = 12.dp).offset(x = (-11).dp)) { QuickActions(d, nav, mem) } }
+        if (quick) CompositionLocalProvider(LocalButtons provides ButtonLook.WORDS) { Box(Modifier.padding(top = 6.dp).offset(x = (-11).dp)) { QuickActions(d, nav, mem) } }
     }
 }

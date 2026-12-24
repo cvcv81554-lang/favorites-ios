@@ -103,7 +103,7 @@ fun RowsDialog(close: () -> Unit) {
         Column(Modifier.panel(760.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("صفوفي", style = FavType.section, color = Fav.text)
             Text("تطلع أول شي في الرئيسية وفي «لك». أي صف فاضي ينخفي من نفسه.", style = FavType.meta, color = Fav.muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FavButton(if (choosing) "إلغاء" else "أضف صف", {
                     if (!choosing && rows.size >= MyRows.MAX) Toast.makeText(ctx.applicationContext, "وصلت الحد (${MyRows.MAX} صف)", Toast.LENGTH_SHORT).show() else choosing = !choosing
                 }, Modifier.focusRequester(add), icon = Icons.Filled.Add, primary = true, dense = true)

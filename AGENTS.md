@@ -58,8 +58,8 @@ Read this first. It is the shared brief for every AI assistant working on this r
    invisible WebView that captures the media link its player loads (headless capture), then the native player plays it with the
    page's Referer/UA/cookies. The site's page opens only when the user picks «افتح صفحة الموقع». No torrent-indexer scraping.
 7. Don't use StremThru. Don't log into the owner's accounts; passwords are typed by him.
-8. UI: Gulf Arabic copy, RTL, the app's own components and theme (wine/gold dark theme on TV: `ui/theme/Theme.kt`,
-   `ui/components/*`; on iOS the existing DesignKit/Components). No emoji as icons. On TV: gold focus, readable at 3 m.
+8. UI: Gulf Arabic copy, RTL, the app's own components and theme (dark palettes on TV: `ui/theme/Theme.kt`,
+   `ui/components/*`; on iOS the existing DesignKit/Components). No emoji as icons. On TV: the focus is light (`Fav.focus`), the accent only marks what is chosen; five palettes (docs/DESIGN-V3.md); readable at 3 m.
 
 ## What exists today (Dec 2026)
 iPhone 3.0.13x: library, performers/works/studios, ratings, lists, news, stats, smart home, watch section (add-ons + Real-Debrid,

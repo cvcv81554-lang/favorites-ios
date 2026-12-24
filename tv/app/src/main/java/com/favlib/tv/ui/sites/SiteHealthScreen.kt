@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.sites
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -119,13 +122,13 @@ fun SiteHealthScreen(nav: AppNav) {
             for ((id, label, l) in filters) FavChip(label, filter == id, { filter = id },
                 (if (id == "all") Modifier.focusRequester(first) else Modifier).focusKey(mem, "f:$id"), secondary = "${l.size}", dense = true)
         }
-        LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(start = Dims.start - 14.dp, end = Dims.padH - 14.dp, top = 4.dp, bottom = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Dims.start - 14.dp, end = Dims.padH - 14.dp, top = 4.dp, bottom = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (shown.isEmpty()) item(key = "none") { Text("ما فيه مواقع هنا", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(14.dp)) }
             items(shown, key = { it.id }) { r ->
                 val busy = r.id in testing || r.id.removePrefix("u.") in alsoTesting
                 PlainCard({ open = r.id }, Modifier.fillMaxWidth().focusKey(mem, "s:" + r.id)) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
+                    Column(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 14.dp, vertical = 9.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.size(9.dp).background(color(r), CircleShape))
                             Text(r.name, style = FavType.cardTitle, color = Fav.text, maxLines = 1)

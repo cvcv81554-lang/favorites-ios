@@ -268,7 +268,7 @@ private fun EventRow(e: DiagEvent, now: Long, modifier: Modifier, onClick: () ->
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.padding(top = 2.dp).size(20.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(e.title, style = FavType.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (e.ms > 0) e.title.substringBefore(" · ") else e.title.replace(" · ", "، "), style = FavType.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(metaLine(e, now), style = FavType.badge, color = Fav.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Focused line opens: the first lines of its details (OK shows everything on the side).
                 if (focused && e.detail.isNotBlank()) Text(

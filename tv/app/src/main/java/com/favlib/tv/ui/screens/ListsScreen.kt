@@ -78,7 +78,7 @@ fun ListsScreen(nav: AppNav) {
                     actionLabel = "رجوع", onAction = { nav.back() }, actionFocus = first)
             }
             else -> LazyVerticalGrid(
-                GridCells.Adaptive(240.dp), Modifier.fillMaxSize(), contentPadding = Dims.cards(14.dp, 48.dp),
+                GridCells.Adaptive(240.dp), Modifier.fillMaxSize(), contentPadding = Dims.cards(18.dp, 48.dp),
                 horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(l, key = { it.list.id }) { c ->
@@ -137,7 +137,7 @@ fun ListScreen(id: String, nav: AppNav) {
             }
             else -> LazyVerticalGrid(
                 GridCells.Adaptive(if (d.people.isNotEmpty()) Dims.perfW - 4.dp else Dims.workW), Modifier.fillMaxSize(),
-                contentPadding = Dims.cards(14.dp, 48.dp),
+                contentPadding = Dims.cards(18.dp, 48.dp),
                 horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(d.people, key = { "p:" + it.id }) { p ->

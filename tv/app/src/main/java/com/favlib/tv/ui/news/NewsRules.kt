@@ -247,9 +247,18 @@ object NewsRules {
         val sources: List<String>,
         val performers: List<Performer>,
         val social: Boolean = false,
+        val image: String = "",
     ) {
         val id: String get() = links.firstOrNull() ?: title
     }
+
+    /** A feed's attachment that is a picture we can show. */
+    fun isPicture(url: String?, type: String?): Boolean =
+        url != null && url.startsWith("https://") && (type.orEmpty().startsWith("image") || type.isNullOrEmpty() && url.substringBefore('?').substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "webp"))
+
+    private val IMG = Regex("<img[^>]+src=[\"'](https://[^\"']+)", RegexOption.IGNORE_CASE)
+    /** The first picture inside a feed's text; "" = none (Google News sends none). */
+    fun firstPicture(html: String): String = IMG.find(html)?.groupValues?.get(1)?.replace("&amp;", "&").orEmpty()
 
     private val STOP = setOf(
         "the", "and", "for", "with", "from", "her", "his", "new", "into", "that", "this", "has", "have", "are", "was", "will",
@@ -296,7 +305,7 @@ object NewsRules {
         val who = match(items, performers)
         val raw = items.distinctBy { it.link }.mapNotNull { it ->
             val cat = classify(it.title, it.summary) ?: return@mapNotNull null
-            Story(it.title, it.summary, it.date, cat, listOf(it.link), listOf(it.source), who[it.link] ?: emptyList())
+            Story(it.title, it.summary, it.date, cat, listOf(it.link), listOf(it.source), who[it.link] ?: emptyList(), image = it.image)
         }
         return dedupe(raw)
     }
@@ -323,7 +332,7 @@ object NewsRules {
             val date = runCatching { LocalDate.parse(c.date).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrDefault(0L)
             if (date in 1 until sinceMs) return@mapNotNull null
             val cat = classify(c.title, strict = true) ?: return@mapNotNull null
-            Story(c.title, "", date, cat, listOf(url), listOf("${srcLabel(c.src)} @${c.handle}"), listOf(p), social = true)
+            Story(c.title, "", date, cat, listOf(url), listOf("${srcLabel(c.src)} @${c.handle}"), listOf(p), social = true, image = c.thumb)
         }.distinctBy { it.title }
     }
 }
