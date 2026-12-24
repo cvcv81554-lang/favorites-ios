@@ -60,6 +60,8 @@ class HitRulesTest {
         assertEquals(0, HitRules.cardQuality("<b>Some title in hd here</b>"))
         assertEquals(1805, HitRules.pageSeconds("""<meta property="video:duration" content="1805">"""))
         assertEquals(1805, HitRules.pageSeconds("""{"duration":"PT0H30M5S"}"""))
+        assertEquals(2089, HitRules.pageSeconds("""var flashvars = { x: 'true', duration: '2089', y: 1 }"""))
+        assertEquals(1689, Match.durationIn("<!-- <div class=\"duration\">28m:09s</div> -->"))
         assertEquals(1390, Match.durationIn("<div>HD 23:10</div>"))
         assertTrue(HitRules.full(1200, 0)); assertFalse(HitRules.full(600, 0)); assertFalse(HitRules.full(0, 0))
         assertFalse(HitRules.full(1200, 2400)); assertTrue(HitRules.full(1900, 2400))

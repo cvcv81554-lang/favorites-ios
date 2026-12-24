@@ -12,7 +12,7 @@ object Channels {
     private val LINK = Regex("""(?is)<a\b[^>]{0,400}?href\s*=\s*["']([^"'\s]{4,300})["'][^>]{0,400}>(.{0,400}?)</a>""")
     private val TAGS = Regex("(?s)<[^>]*>")
     private val NOT_ONE = setOf("all", "top", "new", "popular", "top-rated", "most-viewed", "most-popular", "most-subscribed", "newest", "latest", "trending", "login", "signup", "sign-up", "register",
-        "videos", "search", "upload", "a-z", "recent", "rating", "alphabetical", "categories", "country", "male", "female", "me", "home", "settings", "subscriptions", "favorites", "playlists")
+        "videos", "search", "upload", "a-z", "recent", "rating", "alphabetical", "categories", "country", "male", "female", "me", "home", "settings", "subscriptions", "favorites", "playlists", "history", "watch-history")
     /** Single-segment addresses: SpankBang «/ab1/channel/name/», XVideos «/channels/…» are covered by [PATH]; XVideos also has «/name» for its big channels. */
     private val SPANK = Regex("""^/[a-z0-9]{2,6}/(channel|creator)/([A-Za-z0-9%._~+-]{2,80})/?$""", RegexOption.IGNORE_CASE)
 
@@ -44,7 +44,7 @@ object Channels {
             val k = kind(path(u)) ?: continue
             if (k >= rank) continue
             val text = Sites.unescape(TAGS.replace(m.groupValues[2], " ")).trim()
-            val name = text.takeIf { t -> t.length in 2..50 && t.any { it.isLetter() } && !Regex("(?i)^(?:subscribe|follow|join|more|view all|visit|videos?|channel|studio)\\b").containsMatchIn(t) }
+            val name = text.takeIf { t -> t.length in 2..50 && t.any { it.isLetter() } && !Regex("(?i)^(?:subscribe|follow|join|more|view all|visit|videos?|channel|studio|download|watch|full video|history)\\b").containsMatchIn(t) }
                 ?: slug(u)
             best = SiteChannel(u, name); rank = k
         }

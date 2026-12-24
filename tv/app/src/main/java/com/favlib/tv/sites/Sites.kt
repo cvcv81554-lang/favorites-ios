@@ -1204,7 +1204,7 @@ object Match {
     /** First duration in a result's markup: "12:34", "1:02:03", "12 min", "12m", "25m 12s", "1h 2m", "1 h 5 min", "38 sec". */
     fun durationIn(block: String): Int {
         Regex(""">\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*<""").find(block)?.let { return clock(it.groupValues[1]) }
-        Regex(""">\s*(?:(\d{1,2})\s*h(?:ours?)?\s*)?(?:(\d{1,3})\s*m(?:in(?:utes?)?)?\s*)?(?:(\d{1,2})\s*s(?:ec)?)?\s*<""").scan(block).forEach { m ->
+        Regex(""">\s*(?:(\d{1,2})\s*h(?:ours?)?\s*:?\s*)?(?:(\d{1,3})\s*m(?:in(?:utes?)?)?\s*:?\s*)?(?:(\d{1,2})\s*s(?:ec)?)?\s*<""").scan(block).forEach { m ->
             val h = m.groupValues[1].toIntOrNull() ?: 0
             val mi = m.groupValues[2].toIntOrNull() ?: 0
             val s = m.groupValues[3].toIntOrNull() ?: 0

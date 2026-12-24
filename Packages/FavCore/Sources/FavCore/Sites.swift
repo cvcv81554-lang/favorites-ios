@@ -711,7 +711,7 @@ public enum SiteMatch {
     /// أول مدة في كود النتيجة: 12:34، 12 min، 12m، 25m 12s، 1h 2m، 38 sec.
     public static func durationIn(_ block: String) -> Int {
         if let c = rx1(#">\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*<"#, block) { return clock(c) }
-        for m in rxAll(#">\s*(?:(\d{1,2})\s*h(?:ours?)?\s*)?(?:(\d{1,3})\s*m(?:in(?:utes?)?)?\s*)?(?:(\d{1,2})\s*s(?:ec)?)?\s*<"#, block) {
+        for m in rxAll(#">\s*(?:(\d{1,2})\s*h(?:ours?)?\s*:?\s*)?(?:(\d{1,3})\s*m(?:in(?:utes?)?)?\s*:?\s*)?(?:(\d{1,2})\s*s(?:ec)?)?\s*<"#, block) {
             let total = (Int(m.groups[1]) ?? 0) * 3600 + (Int(m.groups[2]) ?? 0) * 60 + (Int(m.groups[3]) ?? 0)
             if total > 0 { return total }
         }

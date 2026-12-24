@@ -125,9 +125,12 @@ object HitRules {
     private val ISO = Regex("""(?i)"duration"\s*:\s*"P(?:\d+D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?"|(?:duration)["'][^>]{0,60}content=["']PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?""")
     private val META = Regex("""(?i)(?:video:duration|og:duration|og:video:duration)["'][^>]{0,40}content=["'](\d{2,5})""")
 
+    /** KVS players: «duration: '2089'» in their settings. */
+    private val PLAYER_SEC = Regex("""(?i)[\s,{]duration\s*:\s*["'](\d{2,5})["']""")
+
     fun pageSeconds(html: String): Int {
         META.find(html)?.let { return it.groupValues[1].toInt() }
-        val g = ISO.find(html)?.groupValues ?: return 0
+        val g = ISO.find(html)?.groupValues ?: return PLAYER_SEC.find(html)?.groupValues?.get(1)?.toInt() ?: 0
         val p = if (g.subList(1, 4).any { it.isNotEmpty() }) g.subList(1, 4) else g.subList(4, 7)
         return (p[0].toIntOrNull() ?: 0) * 3600 + (p[1].toIntOrNull() ?: 0) * 60 + (p[2].toIntOrNull() ?: 0)
     }

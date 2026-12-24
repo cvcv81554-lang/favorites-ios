@@ -16,7 +16,7 @@ public enum SiteChannels {
     private static let link = #"(?is)<a\b[^>]{0,400}?href\s*=\s*["']([^"'\s]{4,300})["'][^>]{0,400}>(.{0,400}?)</a>"#
     private static let spank = #"(?i)^/[a-z0-9]{2,6}/(channel|creator)/([A-Za-z0-9%._~+-]{2,80})/?$"#
     private static let notOne: Set<String> = ["all", "top", "new", "popular", "top-rated", "most-viewed", "most-popular", "most-subscribed", "newest", "latest", "trending", "login", "signup", "sign-up", "register",
-                                              "videos", "search", "upload", "a-z", "recent", "rating", "alphabetical", "categories", "country", "male", "female", "me", "home", "settings", "subscriptions", "favorites", "playlists"]
+                                              "videos", "search", "upload", "a-z", "recent", "rating", "alphabetical", "categories", "country", "male", "female", "me", "home", "settings", "subscriptions", "favorites", "playlists", "history", "watch-history"]
 
     private static func kind(_ path: String) -> Int? {
         if let m = rxFirst(spank, path) { return m.groups[1].lowercased() == "channel" ? 0 : kinds.firstIndex(of: "creator") }
@@ -50,7 +50,7 @@ public enum SiteChannels {
             guard let a = SiteFinder.absolute(m.groups[1], base: base), let u = clean(a, own: own), let k = kind(path(u)), k < rank else { continue }
             let text = SiteParse.unescape(rxReplace("(?s)<[^>]*>", m.groups[2], " "))
             let fine = (2...50).contains(text.count) && text.contains(where: \.isLetter)
-                && !rxHas(#"(?i)^(?:subscribe|follow|join|more|view all|visit|videos?|channel|studio)\b"#, text)
+                && !rxHas(#"(?i)^(?:subscribe|follow|join|more|view all|visit|videos?|channel|studio|download|watch|full video|history)\b"#, text)
             best = SiteChannel(u, fine ? text : slug(u)); rank = k
         }
         return best

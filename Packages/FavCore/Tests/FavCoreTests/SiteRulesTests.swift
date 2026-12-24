@@ -62,6 +62,8 @@ final class HitRulesTests: XCTestCase {
         XCTAssertEqual(HitRules.cardQuality("<b>Some title in hd here</b>"), 0)
         XCTAssertEqual(HitRules.pageSeconds(#"<meta property="video:duration" content="1805">"#), 1805)
         XCTAssertEqual(HitRules.pageSeconds(#"{"duration":"PT0H30M5S"}"#), 1805)
+        XCTAssertEqual(HitRules.pageSeconds("var flashvars = { x: 'true', duration: '2089', y: 1 }"), 2089)
+        XCTAssertEqual(SiteMatch.durationIn("<!-- <div class=\"duration\">28m:09s</div> -->"), 1689)
         XCTAssertEqual(SiteMatch.durationIn("<div>HD 23:10</div>"), 1390)
         XCTAssertTrue(HitRules.full(1200, 0)); XCTAssertFalse(HitRules.full(600, 0)); XCTAssertFalse(HitRules.full(0, 0))
         XCTAssertFalse(HitRules.full(1200, 2400)); XCTAssertTrue(HitRules.full(1900, 2400))

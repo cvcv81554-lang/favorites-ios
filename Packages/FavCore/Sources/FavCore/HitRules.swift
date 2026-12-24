@@ -142,7 +142,8 @@ public enum HitRules {
     public static func pageSeconds(_ html: String) -> Int {
         if let s = rx1(#"(?i)(?:video:duration|og:duration|og:video:duration)["'][^>]{0,40}content=["'](\d{2,5})"#, html) { return Int(s) ?? 0 }
         let iso = #"(?i)"duration"\s*:\s*"P(?:\d+D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?"|(?:duration)["'][^>]{0,60}content=["']PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?"#
-        guard let g = rxFirst(iso, html)?.groups else { return 0 }
+        // مشغّلات KVS: ‎duration: '2089'‎ في إعداداتها
+        guard let g = rxFirst(iso, html)?.groups else { return Int(rx1(#"(?i)[\s,{]duration\s*:\s*["'](\d{2,5})["']"#, html) ?? "") ?? 0 }
         let p = g[1...3].contains { !$0.isEmpty } ? Array(g[1...3]) : Array(g[4...6])
         return (Int(p[0]) ?? 0) * 3600 + (Int(p[1]) ?? 0) * 60 + (Int(p[2]) ?? 0)
     }

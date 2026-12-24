@@ -327,5 +327,9 @@ object UserSites {
         "pornoflux.com", "pornlib.com", "onlyporn.tube", "pornbimbo.com", "rat.xxx", "pornheed.com",
         "fapcat.com", "xxxbule.com", "sexpester.com", "milfzr.com", "pornodoido.com", "pornoreino.com", "xbabe.com", "pornhex.com", "youcrazyx.com", "hdporno.tv",
         "hornybank.com", "jizzbunker.com", "megatube.xxx", "babesxworld.com", "hotsex.tv",
+        // tried live on 2026-12-24 with three performers
+        "justporn.com", "hoes.tube", "momzr.com", "hd21.com", "tubeon.com", "vivatube.com", "viptube.com", "ah-me.com",
+        "lesbify.com", "tukif.com", "pornoeggs.com", "playvids.com", "pornmonde.com", "serviporno.com", "xxxvogue.net", "theyarehuge.com",
+        "lesbianbliss.com", "hqbang.com", "fapnado.com", "maturetubehere.com", "bigbumfun.com",
     )
 }
