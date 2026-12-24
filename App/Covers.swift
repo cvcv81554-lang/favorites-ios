@@ -55,6 +55,7 @@ import FavCore
         let subject = MediaSubject(p), fb = p.mediaFeedback, notHer = Set((p.raw["notHer"]?.array ?? []).compactMap(\.string))
         var seen = Set<String>(), out: [String] = []
         for u in p.photos where (u.hasPrefix("file:") || u.hasPrefix("https://")) && seen.insert(u).inserted { out.append(u) }
+        if p.photos.count >= 30 { return out }   // ممتلئة: صورة جديدة من المصدر تطيّح وحدة من صوره
         let src = RatingMediaEngine.readSources(p.id)
         for m in ["stash", "tpdb"].flatMap({ src[$0]?.items ?? [] }) where m.kind == .photo {
             guard !(m.rec.map { notHer.contains((m.source == "stash" ? "s:" : "t:") + $0) } ?? false),
@@ -111,7 +112,8 @@ import FavCore
             if Task.isCancelled { break }
             left -= 1
             if all { done[pid] = sig } else { later[pid] = Date().addingTimeInterval(3600) }
-            if let p = m.performer(pid) { change(p, m) }
+            if let p = m.performer(pid) { await change(p, refs, st, m) }
+            if Task.isCancelled { done[pid] = nil; break }   // لمس الشاشة وحنا نتأكد: يرجع لها المرة الجاية
             if n % 5 == 0 { rev += 1; save() }
         }
         // صور ما عادت عند أحد تنشال، فالملف ما يكبر بلا حد
@@ -143,19 +145,27 @@ import FavCore
     // MARK: التغيير لحاله
 
     @ObservationIgnored private var mine: (rev: Int, ids: Set<String>)?
-    private func editedByMe(_ m: AppModel) -> Set<String> {
-        if let c = mine, c.rev == m.revision { return c.ids }
-        let ids = m.store.photosEditedByMe(); mine = (m.revision, ids)
+    private func editedByMe(_ m: AppModel) async -> Set<String> {
+        let rev = m.revision, store = m.store
+        if let c = mine, c.rev == rev { return c.ids }
+        await m.historyReady()   // السجل ينكتب ورا الحفظ: تعديله قبل لحظات لازم يكون فيه
+        let ids = await Task.detached(priority: .utility) { store.photosEditedByMe() }.value
+        mine = (rev, ids)
         return ids
     }
     /// ما اختار غلافها، والفرق كبير، وما قال «خل الحالي»: يتغيّر، ويطلع في «اللي غيّرته» مع تراجع. 20 في اليوم بالكثير.
-    private func change(_ p: Performer, _ m: AppModel) {
-        guard Self.auto(m.store), p.raw["coverBy"] == nil, !CoverPick.chosen(p, history: editedByMe(m)) else { return }
-        guard let pick = CoverPick.better(current: p.cover, facts, candidates: Self.candidates(p, RatingSettings(m.store.kv("rt_settings"))), min: CoverPick.sure), Self.refused(m.store)[p.id] != pick.ref else { return }
+    private func change(_ p: Performer, _ refs: [String], _ st: RatingSettings, _ m: AppModel) async {
+        guard Self.auto(m.store), p.raw["coverBy"] == nil, !CoverPick.chosen(p),
+              let pick = CoverPick.better(current: p.cover, facts, candidates: refs, min: CoverPick.sure), Self.refused(m.store)[p.id] != pick.ref else { return }
+        let edited = await editedByMe(m)
+        // [refs] من أول الفحص: ممكن قال بعدها «مو لها» أو شالها
+        guard let seen = m.performer(p.id) else { return }
+        let still = await Task.detached(priority: .utility) { Self.candidates(seen, st).contains(pick.ref) }.value
+        guard still, !Task.isCancelled, let now = m.performer(p.id), now.photos == p.photos, now.raw["coverBy"] == nil, !CoverPick.chosen(now, history: edited) else { return }
         let day = todayStr(), used = m.store.kv("covers_day")
         let n = used?["d"]?.string == day ? used?["n"]?.int ?? 0 : 0
         guard n < 20 else { return }
-        if m.save(CoverPick.set(p, pick.ref, by: "auto"), by: .source) { try? m.store.setKV("covers_day", ["d": .string(day), "n": .int(Int64(n + 1))]) }
+        if m.save(CoverPick.set(now, pick.ref, by: "auto"), by: .source) { try? m.store.setKV("covers_day", ["d": .string(day), "n": .int(Int64(n + 1))]) }
     }
 }
 

@@ -259,3 +259,10 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 ## 2026-12-25 — Claude: independent review of the TV part of v3 (branch work/v3-fix-tv) — TV only
 - Fixed: «وقّف القناة» in the site player; a moment's / the phone's start place no longer comes back after a change of copy or link; `Rescue` no longer asks one page over and over when a site gives no answer after «gone» (**FavCore `SiteRescue.swift` `.unknown` has the same rule and still needs it**), leaves entries taken off «كمّل» alone and never overwrites a newer place; self-update stops when the app is opened, doesn't fetch the same file twice and replaces a waiting file by a newer version; «لمحات» has one writer per clip file, pauses in the background and saves off the main thread; followed channels' and «لمحات» kept videos pass the age rule again when shown; demo mode only on an emulator.
 - Not tested on the TCL.
+## 2026-12-25 — Claude (independent review of the iPhone app v3, branch work/v3-fix-ios)
+- **Lock and cover** now also sit in a window above everything (`LockWindow` in App/Privacy.swift): sheets and full-screen players are presented above `LockGate`, so they stayed visible while locked and in the app switcher. Face ID is asked from that window only.
+- **Covers**: a full record (30 photos) never loses one to an automatic cover, the last check is off the main thread and re-reads his choices just before saving; a cover picked in the data review counts as his.
+- **Reminders**: a reminder deleted while the list was being scheduled could come back; a row or notification whose performer is no longer confirmed adult shows and sends nothing.
+- **18+ gate**: shared links use `SiteStranger` and the names in the address itself (a page that did not open had no title to check); moments, «أكثر شي تعيده» and reminders of site videos go through `SiteGate`.
+- Undo of a deleted moment keeps its name; a shared file waits while an earlier link is still open.
+- Open: «تمويه الصور» is a switch that no view reads (also before v3).

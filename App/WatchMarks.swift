@@ -31,9 +31,9 @@ import FavCore
         if !remote { TVLiveNote.post() }
         return true
     }
-    @discardableResult func add(_ item: WatchItem, _ t: Double) -> Bool {
+    @discardableResult func add(_ item: WatchItem, _ t: Double, label: String = "") -> Bool {
         guard let i = toJSON(item) else { return false }
-        return edit { $0.add(item.key, item: i, at: t, now: nowMs()) }
+        return edit { $0.add(item.key, item: i, at: t, label: label, now: nowMs()) }
     }
     func remove(_ key: String, _ t: Double) { _ = edit { $0.remove(key, at: t, now: nowMs()) } }
     func rename(_ key: String, _ s: Int, _ label: String) { _ = edit { $0.rename(key, at: s, label, now: nowMs()); return true } }
@@ -45,7 +45,8 @@ import FavCore
         if let c = made, c.rev == rev, c.lib == m.revision { return c.rows }
         let blocked = Set(m.unverified.map(\.id))
         let l = data.shown.compactMap { e -> Row? in
-            guard var it = fromJSON(e.entry.item, WatchItem.self), !it.performerIds.contains(where: blocked.contains) else { return nil }
+            guard var it = fromJSON(e.entry.item, WatchItem.self), !it.performerIds.contains(where: blocked.contains),
+                  !e.key.hasPrefix("site:") || SiteGate.allows(it.title) else { return nil }
             it.key = e.key
             return Row(item: it, seconds: e.entry.seconds)
         }
@@ -216,7 +217,7 @@ struct MomentsView: View {
             if TVSync.shared.canPlayOnTV {
                 Button { Task { TVPlay.report(await TVSync.shared.playItemOnTV(item, at: Double(s)), model) } } label: { Label("شغّلها على التلفزيون", systemImage: "tv") }
             }
-            Button(role: .destructive) { store.remove(item.key, Double(s)); model.flash("انحذفت اللحظة") { store.add(item, Double(s)) } } label: { Label("احذفها", systemImage: "trash") }
+            Button(role: .destructive) { store.remove(item.key, Double(s)); model.flash("انحذفت اللحظة") { store.add(item, Double(s), label: label) } } label: { Label("احذفها", systemImage: "trash") }
         }
         .accessibilityLabel("شغّل من \(text)")
     }
@@ -314,7 +315,7 @@ struct MostPlayedView: View {
     }
     /// الفيديو اللي مو من المكتبة: من سجل المشاهدة أو علامات المواقع. ما عرفناه (انمسح من السجل) ما ينعرض.
     private func card(_ key: String) -> WatchItem? {
-        if let it = WatchHistory.shared.entry(key)?.item ?? store.itemOf(key) { return it.title.isEmpty ? nil : it }
+        if let it = WatchHistory.shared.entry(key)?.item ?? store.itemOf(key) { return it.title.isEmpty || (key.hasPrefix("site:") && !SiteGate.allows(it.title)) ? nil : it }
         return nil
     }
 }

@@ -473,6 +473,8 @@ enum SiteGate {
         guard let m = lock.withLock({ matcher }) else { return l }
         return l.filter { m.matchSite($0.title, $0.names + $0.weak).isEmpty }
     }
+    /// فيديو موقع محفوظ عندنا بعنوانه بس (لحظة، مرة مشاهدة، تذكير).
+    static func allows(_ title: String) -> Bool { !clean([SiteHit(siteId: "", title: title, page: "")]).isEmpty }
 }
 
 @MainActor enum SitePlayQueue {

@@ -24,10 +24,11 @@ import FavCore
     }
     /// اللي حفظته الإضافة وما قدرت تفتح التطبيق: الأحدث بس.
     func checkShared() {
+        guard pending == nil else { return }   // للحين ما شاف اللي قبله: الملف يبقى للمرة الجاية
         guard let dir = SharedFolder.inbox, let l = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil), let f = l.max(by: { $0.lastPathComponent < $1.lastPathComponent }) else { return }
         let d = try? Data(contentsOf: f)
         clearShared()
-        guard let d, !d.isEmpty, pending == nil else { return }
+        guard let d, !d.isEmpty else { return }
         if f.pathExtension == "jpg" { pending = Item(image: d) }
         else {
             let t = String(decoding: d.prefix(4000), as: UTF8.self)
@@ -258,9 +259,12 @@ private struct VideoResult: View {
     private func look() async {
         await store.load()
         let c = (try? await SitesNet.getFinal(page)).map { PageCard(html: $0.body) } ?? PageCard(html: "")
-        let probe = SiteHit(siteId: site?.id ?? "", title: c.title, page: page)
-        guard !SiteFinder.refused(SiteFinder.host(page) ?? host, c.title), !SiteGate.clean([probe]).isEmpty else { refused = true; return }
-        let lib = model.performers
+        // الموقع ما فتح أو حط صفحة تحقق: الأسماء اللي في الرابط نفسه تنفحص بعد
+        let slug = (URL(string: page)?.path ?? "").split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        let probe = SiteHit(siteId: site?.id ?? "", title: c.title.isEmpty ? slug : c.title, page: page)
+        let lib = model.performers, all = lib + model.unverified
+        guard !SiteFinder.refused(SiteFinder.host(page) ?? host, probe.title), SiteGate.allows(probe.title), SiteGate.allows(slug), !SiteStranger.minor(slug),
+              await Task.detached(priority: .userInitiated, operation: { SiteStranger(all).who(probe) != nil }).value else { refused = true; return }
         let ids = c.title.isEmpty ? [] : await Task.detached(priority: .userInitiated) { PerformerMatcher(lib).matchSite(c.title, []) }.value
         who = ids.compactMap { model.performer($0) }
         card = c

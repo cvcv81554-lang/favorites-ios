@@ -86,6 +86,8 @@ final class Privacy {
 /// بوابة القفل والغطاء حول التطبيق كله.
 struct LockGate<Content: View>: View {
     @Environment(AppModel.self) private var model
+    /// النسخة اللي في [LockWindow]: القفل والغطاء بس، بدون رسائل.
+    var inWindow = false
     @ViewBuilder var content: Content
     @State private var entry = ""
     @State private var wrong = false
@@ -95,15 +97,20 @@ struct LockGate<Content: View>: View {
             content
             if pv.locked { lock(pv).transition(.opacity) }
             else if pv.showCover { ZStack { Theme.bg.ignoresSafeArea(); Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Theme.gold) } }
-            if let t = model.toast, !pv.locked {   // الرسائل فيها أسماء: ما تطلع فوق شاشة القفل
+            if let t = model.toast, !pv.locked, !inWindow {   // الرسائل فيها أسماء: ما تطلع فوق شاشة القفل
                 VStack { Spacer(); ToastBar(text: t).padding(.bottom, 90).padding(.horizontal, 20) }.id(t)
             }
-            if let b = model.busy, !pv.locked {
+            if let b = model.busy, !pv.locked, !inWindow {
                 VStack { HStack(spacing: 10) { ProgressView(); Text(b).font(Theme.font(13)).lineLimit(1) }.padding(10).background(.ultraThinMaterial, in: Capsule()); Spacer() }.padding(.top, 8)
             }
         }
         // الرمز يُقرأ بعد ظهور الواجهة، والقفل يرجع بعد الخلفية: نطلب Face ID في الحالتين بدل انتظار ضغطة
-        .onChange(of: pv.locked && pv.hasPin, initial: true) { _, ask in if ask { pv.biometric() } }
+        .onChange(of: pv.locked && pv.hasPin, initial: true) { _, ask in
+            guard ask, inWindow else { return }
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            pv.biometric()
+        }
+        .task { if !inWindow { LockWindow.shared.start(model) } }
     }
 
     func lock(_ pv: Privacy) -> some View {
@@ -134,6 +141,37 @@ struct LockGate<Content: View>: View {
             }
             .frame(width: 72, height: 72).background(Theme.surface, in: Circle())
         }.buttonStyle(.plain)
+    }
+}
+
+/// القفل والغطاء في نافذة فوق كل شي: الشيتات والمشغّلات تنفتح فوق [LockGate]، فكانت تبقى ظاهرة وهو مقفل وفي مبدّل التطبيقات.
+@MainActor final class LockWindow {
+    static let shared = LockWindow()
+    private var window: UIWindow?
+    private weak var model: AppModel?
+
+    func start(_ m: AppModel) { guard model == nil else { return }; model = m; follow() }
+    /// ما نعتمد على رسم الجذر: ممكن يكون وراه مشغّل مغطيه كامل.
+    private func follow() {
+        guard let m = model else { return }
+        let pv = m.privacy
+        let on = withObservationTracking { (pv.locked && pv.hasPin) || pv.showCover } onChange: { Task { @MainActor in LockWindow.shared.follow() } }
+        show(on, m)
+    }
+    private func show(_ on: Bool, _ m: AppModel) {
+        guard on else { window?.isHidden = true; window = nil; return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard window == nil, let scene = scenes.first(where: { $0.activationState != .unattached }) else { return }
+        let face = LockGate(inWindow: true) { Color.clear }
+            .environment(m).environment(\.layoutDirection, .rightToLeft).environment(\.locale, Locale(identifier: "ar"))
+            .font(Theme.font(16)).tint(Theme.gold).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        let c = UIHostingController(rootView: face), w = UIWindow(windowScene: scene)
+        c.view.backgroundColor = .clear
+        w.overrideUserInterfaceStyle = .dark
+        w.rootViewController = c
+        w.windowLevel = .alert + 2   // فوق «تعتيم»
+        w.isHidden = false
+        window = w
     }
 }
 
