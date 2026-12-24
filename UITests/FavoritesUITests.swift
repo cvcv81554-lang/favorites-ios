@@ -218,6 +218,38 @@ final class FavoritesUITests: XCTestCase {
         sleep(1)
         let kind = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'غير مؤكدة'")).firstMatch
         if kind.exists && kind.isHittable { kind.tap(); sleep(2); shot("21-watch-maybe") }
+        sitesMore()
+    }
+
+    /// الوسوم، القنوات، «مثل هذا»، و«لمحات» (نتايج مخترعة بلا شبكة).
+    private func sitesMore() {
+        let full = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'كاملة'")).firstMatch
+        if full.exists && full.isHittable { full.tap(); sleep(1) }
+        let tags = app.buttons["الوسوم"].firstMatch
+        if tags.waitForExistence(timeout: 5) {
+            for _ in 0..<3 where !tags.isHittable { full.swipeLeft() }
+            if tags.isHittable {
+                tags.tap(); sleep(2)
+                let t = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'رومانسي'")).firstMatch
+                if t.exists { t.tap(); sleep(1) }
+                shot("21-watch-tags"); app.buttons["تم"].firstMatch.tap(); sleep(2); shot("21-watch-tagged")
+            }
+        }
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'لقطة'")).firstMatch
+        if card.waitForExistence(timeout: 5), card.isHittable {
+            card.press(forDuration: 1.2); sleep(1)
+            let like = app.buttons["مثل هذا"].firstMatch
+            if like.exists { like.tap(); sleep(3); shot("21-watch-similar"); app.swipeDown(velocity: .fast); sleep(1) }
+        }
+        let look = app.buttons["لمحات"].firstMatch
+        for _ in 0..<3 where look.exists && !look.isHittable { full.swipeLeft() }
+        if look.exists && look.isHittable {
+            look.tap(); sleep(6); shot("21-glimpse"); app.swipeUp(); sleep(4); shot("21-glimpse-next")
+            app.buttons["إغلاق"].firstMatch.tap(); sleep(2)
+        }
+        let channels = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'القنوات'")).firstMatch
+        for _ in 0..<3 where channels.exists && !channels.isHittable { look.swipeLeft() }
+        if channels.exists && channels.isHittable { channels.tap(); sleep(3); shot("21-watch-channels"); app.buttons["تم"].firstMatch.tap(); sleep(1) }
     }
 
     /// ما بعد الشاشة الأولى للأقسام الجديدة.

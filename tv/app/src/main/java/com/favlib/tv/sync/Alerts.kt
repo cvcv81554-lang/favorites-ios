@@ -17,8 +17,12 @@ object Alerts {
         val adults = lib.performers.filter { !isMinorBirth(it.birth, today) }.mapTo(HashSet()) { it.id }
         val works = lib.works.associateBy { it.key }
         fun fine(who: List<String>, page: String) = who.isNotEmpty() && who.all { it in adults } && who.none { "p:$it" in marks.ignored } && page !in marks.hidden && page !in marks.seen
-        val fresh = news.items.filter { it.fresh && fine(it.hit.who, it.hit.page) && "${it.hit.who.first()}|${it.hit.page}" !in marks.notHer }.map { i ->
-            Alert("siteNew:" + i.hit.page, "siteNew", i.hit.who.first(), null, i.hit.page, i.hit.title, https(i.hit.thumb), i.hit.at)
+        val follows = marks.follows.associateBy { it.key }
+        // a followed channel's video may name nobody of the library ([SiteGate] let it in): `pid` is "" then
+        fun mine(i: SiteNews.Item) = if (i.from.isEmpty() || i.hit.who.isNotEmpty()) fine(i.hit.who, i.hit.page) && "${i.hit.who.first()}|${i.hit.page}" !in marks.notHer
+            else i.hit.page !in marks.hidden && i.hit.page !in marks.seen
+        val fresh = news.items.filter { it.fresh && (it.from.isEmpty() || it.from in follows) && mine(it) }.map { i ->
+            Alert("siteNew:" + i.hit.page, "siteNew", i.hit.who.firstOrNull().orEmpty(), null, i.hit.page, i.hit.title, https(i.hit.thumb), i.hit.at)
         }
         val found = news.found.mapNotNull { (key, h) ->
             val w = works[key]?.takeIf { !it.seen && fine(it.who, h.page) && "w:$key" !in marks.ignored } ?: return@mapNotNull null

@@ -11,8 +11,8 @@ class SiteSelectionTest {
         assertFalse("xvideos" in old)
         assertTrue("eporner" in old)
         assertTrue(old.intersect(Sites.optional).isEmpty())
-        val selected = setOf("nuvid", "goodporn")
-        assertEquals(selected, Sites.selection(selected + setOf("archive", "dailymotion"), setOf("goodporn")))
+        val selected = setOf("nuvid", "youjizz")
+        assertEquals(selected, Sites.selection(selected + setOf("archive", "dailymotion", "goodporn"), setOf("youjizz")))
         assertTrue(Sites.selection(emptySet(), emptySet()).isEmpty())
         assertEquals(Sites.all.size, Sites.all.distinctBy { it.id }.size)
     }

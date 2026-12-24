@@ -24,6 +24,11 @@ interface AppNav {
     fun web(url: String, title: String = "")
     /** [web] in place of the site player that is open. */
     fun webNext(url: String, title: String) { back(); web(url, title) }
+    /** «مثل هذا»: [key] = a site video's page, or `w:` + a library work's key. */
+    fun similar(key: String) {}
+    /** «لمحات» and «القنوات اللي تتابعها». */
+    fun glimpses() {}
+    fun follows() {}
     /** In-app VPN settings. */
     fun vpn()
 }

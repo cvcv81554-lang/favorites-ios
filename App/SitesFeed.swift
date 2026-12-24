@@ -83,13 +83,16 @@ private struct Kept: Codable, Sendable {
     /// 1 = يمكن تكون لها.
     var ck: Int?
     var pv: String?, st: [String]?, w: [String]?
+    /// وسوم الموقع.
+    var g: [String]?
 
     init(_ h: SiteHit, check: Bool) {
         s = h.siteId; t = h.title; p = h.page; th = h.thumb.isEmpty ? nil : h.thumb; d = h.durSec > 0 ? h.durSec : nil; n = h.names.isEmpty ? nil : h.names
         sc = h.score; q = h.q > 0 ? h.q : nil; ck = check ? 1 : nil; pv = h.clip.isEmpty ? nil : h.clip; st = h.stills.isEmpty ? nil : h.stills; w = h.weak.isEmpty ? nil : h.weak
+        g = h.tags.isEmpty ? nil : h.tags
     }
     var hit: SiteHit {
-        SiteHit(siteId: s, title: t, page: p, thumb: th ?? "", durSec: d ?? 0, names: n ?? [], score: sc ?? 0, q: q ?? 0, weak: w ?? [], sure: ck != 1, clip: pv ?? "", stills: st ?? [])
+        SiteHit(siteId: s, title: t, page: p, thumb: th ?? "", durSec: d ?? 0, names: n ?? [], score: sc ?? 0, q: q ?? 0, weak: w ?? [], sure: ck != 1, clip: pv ?? "", stills: st ?? [], tags: g ?? [])
     }
 }
 
@@ -379,9 +382,14 @@ enum SiteFeed {
     /// اختبار المحاكي فقط (بلا شبكة): نتايج مخترعة من كل نوع.
     func demo(_ ps: [Performer]) {
         guard hits.isEmpty, !ps.isEmpty else { return }
-        let sites = ["eporner", "redtube", "xvideos", "hqporner"]
+        for x in Self.demoHits(ps) { hits[x.who[0], default: []].append(x.hit) }
+        rev &+= 1
+    }
+    static func demoHits(_ ps: [Performer]) -> [(hit: SiteHit, who: [String])] {
+        let sites = SiteDemo.sites, tags = SiteDemo.tags
+        var out: [(hit: SiteHit, who: [String])] = []
         for (n, p) in ps.enumerated() {
-            hits[p.id] = (0..<9).map { i in
+            for i in 0..<9 {
                 func hit(_ s: Int, _ q: Int) -> SiteHit {
                     SiteHit(siteId: sites[(i + s) % 4], title: "\(p.name) لقطة \(n * 9 + i + 1) من عمل تجريبي طويل", page: "https://demo.invalid/\(p.id)/\(i)/\(s)", thumb: p.photos.isEmpty ? "" : p.photos[i % p.photos.count],
                             durSec: i % 3 == 2 ? 480 : 1500 + i * 130, names: [p.name], q: q)
@@ -389,10 +397,12 @@ enum SiteFeed {
                 var h = hit(0, [1080, 720, 2160, 0, 480][i % 5])
                 h.others = i % 2 == 0 ? [hit(1, 720), hit(2, 480)] : []
                 h.sure = i % 4 != 3
-                return h
+                h.tags = tags[i % 5]
+                h.stills = (0..<5).map { p.photos.isEmpty ? "" : p.photos[($0 + i) % p.photos.count] }
+                out.append((h, [p.id]))
             }
         }
-        rev &+= 1
+        return out
     }
 
     private func fetch(_ p: Performer, _ depth: SiteFeed.Depth, _ model: AppModel) async {

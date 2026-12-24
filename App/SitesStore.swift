@@ -78,6 +78,12 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
         guard let m = AppModel.shared, !data.ignored.isEmpty else { return }
         m.adoptIgnored(m.ignored.merged(Ignored(marks: data.ignored)))
     }
+    /// «تابع»: قناة أو استديو في موقع.
+    func follow(_ site: SiteDef, _ c: SiteChannel, thumb: String = "") { edit { $0.setFollow(site, c, thumb: thumb, true, now: nowMs()) } }
+    func unfollow(_ key: String) { edit { $0.setFollow(key: key, false, now: nowMs()) } }
+    func follows(_ site: String, _ url: String) -> Bool { marks.follows.contains { $0.key == site + "|" + url } }
+    /// صفحة محفوظة انحذفت ولقينا نفس الفيديو في مكان ثاني ([SiteRescue]).
+    func replace(_ old: String, with h: SiteHit) { edit { $0.replace(old, with: h, now: nowMs()) } }
     func showHidden() { edit { $0.showHidden(now: nowMs()) } }
     func played(_ h: SiteHit, watched: Int, dur: Int, who: [String]) {
         guard !WatchPrefs.incognito else { return }
@@ -222,7 +228,7 @@ final class SiteFacts: @unchecked Sendable {
     var enabled: [SiteDef] { _ = UserSites.shared.sites; return ordered.filter { isOn($0.id) } }
     /// يتغيّر لمن تتغيّر المواقع اللي ندوّر فيها.
     var signature: String { enabled.map(\.id).sorted().joined(separator: ",") + (fullOnly ? "|f" : "") }
-    func isOn(_ id: String) -> Bool { !off.contains(id) && (!SiteCatalog.isOptional(id) || on.contains(id)) }
+    func isOn(_ id: String) -> Bool { !SiteCatalog.dead.contains(id) && !off.contains(id) && (!SiteCatalog.isOptional(id) || on.contains(id)) }
     func set(_ id: String, on v: Bool) { select([id: v]) }
     func select(_ m: [String: Bool]) {
         for (id, v) in m {

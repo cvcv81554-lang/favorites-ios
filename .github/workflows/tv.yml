@@ -148,6 +148,12 @@ jobs:
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 14 ; for k in 21 21 21 23 22 22 22 22 22 20 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/watch-sites.png ; for k in 20 21 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/watch-manage.png
             # the site player: its bar, its panel, night sound + information line + a warm picture, then «وش هذا الفيديو؟»
             adb reverse tcp:8000 tcp:8000
+            # «لمحات»، القنوات، «مثل هذا» and its card menu, the sites tab and its tags (invented results, no network)
+            for r in glimpses follows similar/w%3Ademo-w10 ; do n=$(echo $r | tr '/%' '--'); adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route $r ; sleep 16 ; adb exec-out screencap -p > shots/sites-$n.png ; done
+            adb shell input keyevent --longpress 23 ; sleep 2 ; adb exec-out screencap -p > shots/sites-menu.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route glimpses ; sleep 14 ; adb shell input keyevent 20 ; sleep 6 ; adb exec-out screencap -p > shots/sites-glimpses-next.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route watch ; sleep 18 ; adb exec-out screencap -p > shots/sites-tab.png
+            for k in 20 20 22 22 22 22 22 22 21 21 21 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/sites-tags.png ; adb shell input keyevent 23 ; sleep 1 ; adb shell input keyevent 21 ; sleep 1 ; adb shell input keyevent 23 ; sleep 1 ; adb shell input keyevent 23 ; sleep 2 ; adb exec-out screencap -p > shots/sites-tags-on.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "web/http%3A%2F%2F127.0.0.1%3A8000%2Fdemo.mp4/Demo" ; sleep 14 ; adb shell input keyevent 20 ; sleep 1 ; adb exec-out screencap -p > shots/player-site.png
             adb shell input keyevent 19 ; sleep 2 ; adb exec-out screencap -p > shots/player-panel.png
             for k in 20 20 20 20 20 23 20 20 20 23 20 20 20 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/player-panel-picture.png

@@ -97,6 +97,7 @@ internal object PlayerFactory {
         val ds = OkHttpDataSource.Factory(http).setUserAgent(ua).setDefaultRequestProperties(props)
         val b = MediaItem.Builder().setUri(url)
         (mime ?: streamMime(url))?.let { b.setMimeType(it) }
+        if (url.startsWith("file:")) return DefaultMediaSourceFactory(androidx.media3.datasource.FileDataSource.Factory()).createMediaSource(b.build())   // «لمحات»: brought to the disk before its turn
         return DefaultMediaSourceFactory(ds).createMediaSource(b.build())
     }
 }

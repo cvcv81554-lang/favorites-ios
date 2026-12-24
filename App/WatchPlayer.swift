@@ -60,6 +60,7 @@ enum StreamProbe {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 30; c.timeoutIntervalForResource = 40
         c.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"]
+        DemoWallProtocol.guard(c)
         return URLSession(configuration: c)
     }()
     /// [unknown] = ما قدرنا نتأكد (مهلة/شبكة) — نخلي VLC يجربه بنفسه بدل ما نرفضه.

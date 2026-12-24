@@ -20,6 +20,15 @@ struct SiteMedia: Hashable, Sendable {
 struct SiteBlockedError: Error { var why = "" }
 struct SiteHTTPError: Error { let code: Int }
 
+/// الوضع التجريبي: كل طلب لمكان حقيقي ينرفض قبل ما يطلع من الجهاز ([DemoWall]).
+final class DemoWallProtocol: URLProtocol {
+    static func `guard`(_ c: URLSessionConfiguration) { if DemoData.enabled { c.protocolClasses = [DemoWallProtocol.self] + (c.protocolClasses ?? []) } }
+    override class func canInit(with request: URLRequest) -> Bool { !DemoWall.allows(request.url, demo: DemoData.enabled) }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
 /// الشبكة: جلسة خاصة بالمواقع (كوكيز بالذاكرة فقط، ما تلمس مفاتيحك ولا حساباتك)، البحث، وقراءة الرابط المباشر.
 enum SitesNet {
     static let desktopUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"
@@ -30,6 +39,7 @@ enum SitesNet {
         c.httpShouldSetCookies = true
         c.timeoutIntervalForRequest = 12
         c.timeoutIntervalForResource = 25
+        DemoWallProtocol.guard(c)
         c.httpAdditionalHeaders = ["User-Agent": desktopUA, "Accept-Language": "en-US,en;q=0.8"]
         // كوكيز العمر تنكتب مرة وحدة هنا قبل ما تبدأ الجلسة: كتابتها مع كل طلب من عدة خيوط كانت تطيّح التطبيق داخل CFNetwork (setCookie).
         for h in ageHosts { for k in ageCookies(for: h) { c.httpCookieStorage?.setCookie(k) } }
@@ -54,6 +64,7 @@ enum SitesNet {
     /// الرد كما رجع (أي رمز)؛ أخطاء الشبكة بس تنرمى.
     static func fetchRaw(_ urlString: String, referer: String? = nil, json: Bool = false, post: Data? = nil) async throws -> (code: Int, body: String, url: String) {
         guard let url = URL(string: urlString), let host = url.host else { throw URLError(.badURL) }
+        guard DemoWall.allows(url, demo: DemoData.enabled) else { throw URLError(.notConnectedToInternet) }
         var req = URLRequest(url: url, timeoutInterval: 12)
         if let referer { req.setValue(referer, forHTTPHeaderField: "Referer") }
         if json { req.setValue("application/json", forHTTPHeaderField: "Accept") }
@@ -128,6 +139,7 @@ enum SitesNet {
     private static let forms = Forms()
 
     static func search(_ def: SiteDef, _ text: String, page: Int = 1) async throws -> [SiteHit] {
+        if DemoData.enabled { return page > 1 ? [] : SiteDemo.hits(text, site: def.id) }
         if def.kind == .html { return try await searchHTML(def, text, page) }
         guard let url = def.searchURL(text, page: page) else { return [] }
         let body = try await get(url.absoluteString, json: true)
@@ -163,6 +175,7 @@ enum SitesNet {
 
     /// صفحتها في الموقع. مو موجودة = ما فيه شي، والحجب وانقطاع الشبكة ينرمى.
     static func performerPage(_ def: SiteDef, _ name: String) async throws -> [SiteHit] {
+        if DemoData.enabled { return SiteDemo.hits(name, site: def.id) }
         guard let u = def.performerURL(name) else { return [] }
         let r = try await fetchRaw(u.absoluteString)
         try checkCode(r)
@@ -243,17 +256,48 @@ enum SitesNet {
     }
 
     /// يقرا صفحة فيديو وحدة: أعلى دقة، المدة، الطاقم. nil = ما قدرنا الحين.
-    static func readFact(_ h: SiteHit) async -> SiteFact? {
-        guard await slots.enter() else { return nil }
+    static func readFact(_ h: SiteHit) async -> SiteFact? { await openPage(h).fact }
+
+    /// وش عطى فتح صفحة فيديو. [fact] nil = ما قدرنا الحين (شبكة أو حجب)، [gone] = الموقع يقول إنه انحذف.
+    struct Page: Sendable {
+        var fact: SiteFact?
+        var gone = false
+        var html = "", url = ""
+    }
+
+    /// الصفحة نفسها معها: لمشابهاتها ([SimilarFinder]) وعشان نعرف هل هي باقية ([SiteRescue]).
+    static func openPage(_ h: SiteHit) async -> Page {
+        guard await slots.enter() else { return Page() }
         defer { slots.leave() }
         let page = SiteExtract.watchURL(h.page)
-        guard let r = try? await withTimeout(12, { try await fetchRaw(page, referer: h.site.map { $0.base + "/" }) }), (try? checkCode(r)) != nil else { return nil }
-        if r.code == 404 || r.code == 410 { let f = SiteFact(d: -1, at: nowMs()); SiteFacts.shared.put(h.page, f); return f }
-        guard (200...299).contains(r.code) else { return nil }
-        let best = (try? await candidates(h.site, watch: r.url, html: r.body))?.cands.map(\.quality).max() ?? 0
-        let f = SiteFact(h: best, d: HitRules.pageSeconds(r.body), cast: HitRules.cast(r.body), at: nowMs())
+        guard let r = try? await withTimeout(12, { try await fetchRaw(page, referer: h.site.map { $0.base + "/" }) }), (try? checkCode(r)) != nil else { return Page() }
+        if r.code == 404 || r.code == 410 { let f = SiteFact(d: -1, at: nowMs()); SiteFacts.shared.put(h.page, f); return Page(fact: f, gone: true) }
+        guard (200...299).contains(r.code) else { return Page() }
+        let cands = (try? await candidates(h.site, watch: r.url, html: r.body))?.cands ?? []
+        if cands.isEmpty, RescueRules.removed(asked: page, final: r.url, html: r.body) { return Page(gone: true, url: r.url) }
+        let site = h.siteId
+        let f = SiteFact(h: cands.map(\.quality).max() ?? 0, d: HitRules.pageSeconds(r.body), cast: HitRules.cast(r.body), at: nowMs(),
+                         tags: SiteTags.of("", tags: SiteTags.read(r.body)), channel: SiteChannels.read(r.body, page: r.url) { SiteCatalog.byHost($0)?.id == site })
         SiteFacts.shared.put(h.page, f)
-        return f
+        return Page(fact: f, html: r.body, url: r.url)
+    }
+
+    struct Channel: Sendable { var hits: [SiteHit] = []; var title = "" }
+    /// أجدد فيديوهات قناة واسمها. nil = الموقع ما رد الحين.
+    static func channel(_ def: SiteDef, _ url: String) async -> Channel? {
+        if DemoData.enabled { let t = SiteChannels.slug(url); return Channel(hits: SiteDemo.hits(t, site: def.id), title: t) }
+        guard await slots.enter() else { return nil }
+        defer { slots.leave() }
+        if await SitesPrefs.shared.recentlyFailed(def.id) { return nil }
+        var answered = false
+        for u in SiteChannels.lists(url) {
+            guard let r = try? await withTimeout(15, { try await fetchRaw(u) }), (try? checkCode(r)) != nil else { return answered ? Channel() : nil }
+            answered = true
+            guard (200...299).contains(r.code) else { continue }
+            let hits = SiteGate.clean(SiteParse.page(def, r.body, at: r.url).filter { !SiteMatch.isExcluded($0.title) })
+            if hits.count >= 3 { return Channel(hits: hits, title: SiteParse.heading(r.body)) }
+        }
+        return Channel()
     }
 
     // MARK: الرابط المباشر
@@ -355,6 +399,13 @@ enum SitesNet {
             }
         }
         if cands.isEmpty { cands = SiteExtract.generic(html) }
+        if cands.isEmpty { cands = SiteExtract.encodings(html) }
+        if cands.isEmpty, let u = SiteExtract.configURL(watch, html: html) { cands = SiteExtract.configFiles(try await get(u, referer: watch, json: true)) }
+        if cands.isEmpty, def.media == .generic, let src = SiteExtract.playerIframe(html, page: watch, own: true) {
+            let inner = try await get(src, referer: watch)
+            cands = SiteCatalog.byHost(SiteCapture.host(src))?.media == .phNetwork ? SiteExtract.phEntries(SiteExtract.mediaDefinitions(inner) ?? []).direct : SiteExtract.generic(inner)
+            if !cands.isEmpty { referer = src }
+        }
         return (cands, referer)
     }
 

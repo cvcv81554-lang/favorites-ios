@@ -30,9 +30,9 @@ class MainActivity : ComponentActivity() {
         com.favlib.tv.ui.RemoteHands.attach(this)
         // CI screenshots only: fill an empty TV with a neutral demo library and open a given screen.
         if (intent?.getBooleanExtra("demo", false) == true) {
+            DemoLaunch.active = true   // first: nothing after this may reach a real site (DemoWall)
             val lib = Graph.library
             if (lib.snapshot.value.performers.isEmpty() && lib is LibraryStore) lib.replaceSnapshot(DemoData.snapshot())
-            DemoLaunch.active = true
             val demo = WatchItem(key = "local:demo", title = "Demo", poster = "https://picsum.photos/seed/favtvw1/800/450", performerIds = listOf("demo-p1", "demo-p8"), workKey = "demo-w1", studio = "Velvet Films", date = "2026-11-26")
             for (s in listOf(12, 47, 71)) com.favlib.tv.data.Moments.set(demo, s, true)
             Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = demo, pos = 40.0, len = 100.0,

@@ -398,6 +398,7 @@ struct SiteNextUp: View {
     }
     private func open(_ url: URL) {
         openedAt = beat
+        guard DemoWall.allows(url, demo: DemoData.enabled) else { return }
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: opts))
         item.preferredMaximumResolution = CGSize(width: 1920, height: 1080)
         player.replaceCurrentItem(with: item)
@@ -726,6 +727,7 @@ struct SiteWebView: UIViewRepresentable {
         let cookies = SitesNet.ageCookies(for: url.host ?? "")
         let group = DispatchGroup()
         for c in cookies { group.enter(); store.setCookie(c) { group.leave() } }
+        guard DemoWall.allows(url, demo: DemoData.enabled) else { return w }
         group.notify(queue: .main) { [weak w] in w?.load(URLRequest(url: url)) }
         return w
     }

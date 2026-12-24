@@ -194,7 +194,7 @@ struct WatchHomeView: View {
     var visibleShelves: [BrowseShelf] {
         guard plain else { return [] }
         if tab == .forYou { return browseShelves }
-        return tab == .sites && kind == .full ? browseShelves.filter { $0.id == "found" || $0.id == "sitenews" } : []
+        return tab == .sites && kind == .full ? browseShelves.filter { ["found", "sitenews", "sitechannels"].contains($0.id) } : []
     }
 
     /// أكثر الفلاتر استخدامًا بضغطة وحدة (الشيت فيه الكل)
@@ -214,6 +214,7 @@ struct WatchHomeView: View {
         ]
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                if tab == .forYou { GlimpseChip() }
                 ForEach(items.indices, id: \.self) { i in
                     let it = items[i]
                     Chip(text: it.0, on: it.1) { setFilter(it.2()) }
@@ -271,7 +272,7 @@ struct WatchHomeView: View {
         n[.saved] = savedSites.count
         let m = marks.marks
         return SiteKindBar(kind: Binding(get: { kind }, set: { kindId = $0.rawValue }), hd: $siteHd, site: $oneSite, counts: n,
-                           sites: siteCounts, hidden: m.hidden.count + m.notHer.count) { sitesManager = true }
+                           sites: siteCounts, hidden: m.hidden.count + m.notHer.count, filter: filterBinding, base: base) { sitesManager = true }
     }
 
     private var content: some View {
@@ -545,7 +546,7 @@ struct WatchHomeView: View {
 
     func rebuildShelves() async {
         TouchClock.watch()
-        await marks.load(); await siteNews.load()
+        await marks.load(); await siteNews.load(); await SiteRescue.shared.load()
         try? await Task.sleep(nanoseconds: 300_000_000)
         guard !Task.isCancelled else { return }
         let i = inputs(), news = siteNews.news, studios = (model.store.kv("my_studios")?.array ?? []).compactMap(\.string)
@@ -586,10 +587,11 @@ struct WatchHomeView: View {
             + shelves.firsts.map(\.key) + shelves.pairs.map(\.key) + shelves.fourK.map(\.key) + shelves.short.map(\.key)
         i.forYou = fy; i.ignored = model.ignored
         i.sites = fetch.hits
-        i.performers = model.performers
+        i.performers = model.performers; i.unverified = model.unverified
         i.marks = marks.marks; i.marksRev = marks.rev
         i.stats = prefs.stats
         i.sitesOn = Set(prefs.enabled.map(\.id))
+        i.notes = SiteRescue.shared.notes
         return i
     }
 
