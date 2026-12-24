@@ -385,6 +385,8 @@ object Capture {
 
     /** A site's search page («تصفّح بنفسك») — it opens as a page, never captured. */
     fun isBrowsePage(url: String): Boolean {
+        // a followed channel is a list of videos: its page is opened, not searched for one link
+        if (SiteMarks.state.value.follows.any { it.page == url }) return true
         val u = url.lowercase().replace("://www.", "://")
         for (d in Sites.all) {
             for (t in listOf(d.browse, d.search)) {

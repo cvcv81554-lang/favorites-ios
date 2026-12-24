@@ -44,7 +44,7 @@ object RescueRules {
         val o = m ?: RescueMark()
         return when (look) {
             Look.ALIVE -> RescueMark(now) to false
-            Look.UNKNOWN -> o.copy(at = if (o.dead > 0) o.at else now - 11 * DAY) to false   // asked again tomorrow
+            Look.UNKNOWN -> o.copy(at = if (o.dead > 0) now else now - 11 * DAY) to false   // asked again tomorrow
             Look.GONE -> if (o.dead > 0 && o.dead / DAY != now / DAY) o.copy(at = now) to true else o.copy(at = now, dead = if (o.dead > 0) o.dead else now) to false
         }
     }
@@ -124,22 +124,32 @@ object Rescue {
         for (k in SiteMarks.state.value.saved) k.hit()?.let { out[k.page] = it }
         for (p in runCatching { Graph.watch.history.value.values.toList() }.getOrDefault(emptyList())) {
             val page = SitePlay.pageOf(p.item.key) ?: continue
-            if (p.done || page in out) continue
+            // under 20 s = taken off «كمّل» (also the old entry of a video already replaced): not his to rescue
+            if (p.done || p.pos < 20 || page in out) continue
             val def = Sites.byHost(Capture.host(page)) ?: continue
             out[page] = SiteHit(def, p.item.title, page, p.item.poster, p.len.toInt(), names = emptyList())
         }
         return out
     }
 
+    /** Looks without an answer aren't counted by [RescueRules.next]: a dead network must not turn into hundreds of requests. */
+    private const val TRIES = 15
+    private var triedDay = 0L
+    private var tries = 0
+
     /** One look. false = nothing is due. */
     internal suspend fun step(): Boolean {
-        val all = waiting()
         val now = System.currentTimeMillis()
+        val today = now / (24 * 3600_000L)
+        if (triedDay != today) { triedDay = today; tries = 0 }
+        if (tries >= TRIES) return false
+        val all = waiting()
         // replaced on the phone and synced: said here too
         val told = SiteMarks.state.value.saved.filter { it.was.isNotEmpty() && it.page !in _state.value.fresh }
         if (told.isNotEmpty()) save(_state.value.let { s -> s.copy(fresh = s.fresh + told.associate { it.page to now }) })
         val page = RescueRules.next(all.filter { it.value.site.id in Sites.enabled.value && !Sites.recentlyFailed(it.value.site.id) }.keys.toList(), _state.value.marks, now) ?: return false
         val h = all.getValue(page)
+        tries++
         val p = Sites.openPage(h)
         val look = if (p?.gone == true) RescueRules.Look.GONE else if (p?.fact != null) RescueRules.Look.ALIVE else RescueRules.Look.UNKNOWN
         val (m, search) = RescueRules.seen(_state.value.marks[page], look, now)
@@ -164,7 +174,8 @@ object Rescue {
         PicHash.fill((listOf(h.thumb) + open.flatMap { o -> listOf(o.thumb) + o.others.map { it.thumb } }).filter { it.startsWith("https://") }.distinct().take(40))
         val marks = _state.value.marks
         val hidden = SiteMarks.state.value.hidden
-        var best = RescueRules.replacement(h, hits, { x -> hers.any { it.firm(x.title, x.names) } }, dead = { it in hidden || (marks[it]?.dead ?: 0) > 0 })
+        val gate = withContext(Dispatchers.Default) { SiteGate(lib.performers) }
+        var best = RescueRules.replacement(h, hits, { x -> hers.any { it.firm(x.title, x.names) } && gate.who(x) != null }, dead = { it in hidden || (marks[it]?.dead ?: 0) > 0 })
         // the copy must open today
         if (best != null) { val f = Sites.openPage(best); if (f == null || f.gone || f.fact == null) best = null }
         return give(h, best)
@@ -181,7 +192,7 @@ object Rescue {
 
     /** «كمّل»: the new copy goes on from the same second, in the same place. */
     private fun moveProgress(old: String, new: SiteHit) {
-        Sites.position(old).takeIf { it > 0 }?.let { Sites.savePosition(new.page, it) }
+        Sites.position(old).takeIf { it > 0 && Sites.position(new.page) <= 0 }?.let { Sites.savePosition(new.page, it) }
         runCatching {
             val p = Graph.watch.history.value[SitePlay.historyKey(old)] ?: return
             Graph.watch.moveProgress(SitePlay.historyKey(old), p.copy(item = p.item.copy(key = SitePlay.historyKey(new.page), poster = new.thumb.ifBlank { p.item.poster }, studio = new.site.name),

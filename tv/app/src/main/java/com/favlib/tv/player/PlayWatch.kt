@@ -71,7 +71,7 @@ internal class PlayWatch(private val player: ExoPlayer, private val activity: Ac
 
     /** Before a video is given to the player. */
     fun tune(item: String, group: String) {
-        if (item == this.item) return
+        if (item == this.item) { this.group = group; return }   // its studio is known a moment later
         learn()
         this.item = item; this.group = group
         trim = 0; edges.clear(); looks = 0

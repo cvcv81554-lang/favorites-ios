@@ -64,7 +64,9 @@ internal data class PartLoop(val from: Long = -1, val to: Long = -1) {
 }
 
 /** What both players can do with a place in the video: a repeated part and his moments. One per open video. */
-internal class PlayTools(val item: WatchItem, private val pos: () -> Long, private val len: () -> Long, private val seek: (Long) -> Unit) {
+internal class PlayTools(item: WatchItem, private val pos: () -> Long, private val len: () -> Long, private val seek: (Long) -> Unit) {
+    /** The same video, but its title and performers can come a moment after the player. */
+    var item = item; internal set
     var loop by mutableStateOf(PartLoop()); private set
     var note by mutableStateOf(""); private set
 
@@ -97,6 +99,7 @@ internal class PlayTools(val item: WatchItem, private val pos: () -> Long, priva
 @Composable
 internal fun rememberPlayTools(item: WatchItem, pos: () -> Long, len: () -> Long, seek: (Long) -> Unit): PlayTools {
     val t = remember(item.key) { PlayTools(item, pos, len, seek) }
+    androidx.compose.runtime.SideEffect { t.item = item }
     LaunchedEffect(t, t.loop.on) { while (t.loop.on) { delay(200); t.tick() } }
     LaunchedEffect(t, t.note) { if (t.note.isNotEmpty()) { delay(2_600); t.said() } }
     return t

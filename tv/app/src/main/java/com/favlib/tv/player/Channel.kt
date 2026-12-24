@@ -138,6 +138,7 @@ object Channel {
 
     /** The next one, prepared or chosen now. null = nothing is left. */
     internal suspend fun next(): ChannelVideo? {
+        if (title.isEmpty()) return null   // stopped meanwhile
         job?.cancel()
         val n = upNext ?: withContext(Dispatchers.Default) { choose() } ?: return null
         return take(n)

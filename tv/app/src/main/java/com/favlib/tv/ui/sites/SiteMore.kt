@@ -189,11 +189,18 @@ fun FollowsScreen(nav: AppNav) {
     SmartPlayDialogs(sp) { it.queued }
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
-    InitialFocus(mem, first)
-    val fresh = remember(news.items, marks) {
-        news.items.filter { it.from.isNotEmpty() && marks.follows.any { f -> f.key == it.from } && it.hit.page !in marks.hidden }
-            .mapNotNull { i -> i.hit.hit()?.let { siteEntry(it, i.hit.who, marks, marks.follows.first { f -> f.key == i.from }.title) } }.take(24)
+    val people = remember { Graph.library.snapshot }.collectAsState().value.performers
+    val found by produceState<List<BrowseEntry>?>(null, news.items, marks, people) {
+        value = withContext(Dispatchers.Default) {
+            // the age rule again: her date may have changed, or she may have joined the library, since the video was found
+            val gate = SiteGate(people)
+            news.items.filter { it.from.isNotEmpty() && marks.follows.any { f -> f.key == it.from } && it.hit.page !in marks.hidden && it.hit.who.all(gate::adult) }
+                .mapNotNull { i -> i.hit.hit()?.takeIf { DemoSites.on || gate.who(it) != null }?.let { siteEntry(it, i.hit.who, marks, marks.follows.first { f -> f.key == i.from }.title) } }.take(24)
+        }
     }
+    val fresh = found.orEmpty()
+    // the card he comes back to must be there first
+    InitialFocus(mem, first, ready = found != null)
     Column(Modifier.fillMaxSize().background(Fav.bg)) {
         ScreenTitle("القنوات اللي تتابعها", subtitle = if (marks.follows.isEmpty()) null else Fmt.count(marks.follows.size.toLong(), "قناة وحدة", "قناتين", "قنوات", "قناة"))
         Row(Modifier.padding(horizontal = Dims.padH, vertical = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {

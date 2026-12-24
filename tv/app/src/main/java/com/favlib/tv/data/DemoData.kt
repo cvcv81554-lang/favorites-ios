@@ -79,6 +79,8 @@ object DemoData {
 
 /** Launch options passed by the CI screenshot script (ignored in normal use). */
 object DemoLaunch {
+    /** Any app may send the demo intent: on a real TV it would put demo data into his library and moments. */
+    val emulator: Boolean get() = android.os.Build.HARDWARE in setOf("ranchu", "goldfish")
     @Volatile var active = false
     @Volatile var route: String? = null
 }

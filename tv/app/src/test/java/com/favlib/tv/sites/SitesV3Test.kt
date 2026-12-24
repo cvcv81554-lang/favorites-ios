@@ -128,6 +128,9 @@ class SitesV3Test {
         assertTrue(RescueRules.seen(a, RescueRules.Look.GONE, t + day).second)
         assertEquals("open again: forgotten", RescueMark(t + day), RescueRules.seen(a, RescueRules.Look.ALIVE, t + day).first)
         assertFalse("a dead network proves nothing", RescueRules.seen(a, RescueRules.Look.UNKNOWN, t + day).second)
+        val (u, _) = RescueRules.seen(a, RescueRules.Look.UNKNOWN, t + day)
+        assertFalse("no answer: not asked again the same day", RescueRules.due(u, t + day + 60_000)); assertTrue(RescueRules.due(u, t + 2 * day))
+        assertTrue("still gone the next time", RescueRules.seen(u, RescueRules.Look.GONE, t + 2 * day).second)
         assertFalse(RescueRules.due(RescueMark(t), t + 5 * day)); assertTrue(RescueRules.due(RescueMark(t), t + 13 * day))
     }
     @Test fun aFewADayAndTheDoubtfulFirst() {

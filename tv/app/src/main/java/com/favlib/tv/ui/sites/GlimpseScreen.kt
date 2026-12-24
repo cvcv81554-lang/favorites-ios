@@ -74,7 +74,9 @@ import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.Space
 import com.favlib.tv.watch.Browse
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Kept while he watches one of them whole: Back continues at the same place. Main thread. */
 private object GlimpseVisit {
@@ -120,7 +122,7 @@ fun GlimpseScreen(nav: AppNav) {
         val h = now?.hit ?: return@LaunchedEffect
         SitePlay.note(listOf(h)); SitePlay.setWho(h.page, now.who)
         delay(1_200)
-        Glimpse.shown(h)
+        withContext(Dispatchers.IO) { Glimpse.shown(h) }
         items.getOrNull(at + 1)?.hit?.let { next ->
             for (u in listOf(next.thumb) + if (next.clip.isEmpty()) Peek.stills(next).take(4) else emptyList()) if (u.isNotEmpty()) ctx.imageLoader.enqueue(ImageRequest.Builder(ctx).data(u).size(1280, 720).build())
             Glimpse.preload(next, ctx.cacheDir)
@@ -223,6 +225,14 @@ private fun Clip(h: SiteHit, failed: () -> Unit) {
         }
         p.addListener(l)
         onDispose { p.removeListener(l); HeroPlayback.release(p) }
+    }
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(p, life) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) p.pause() else if (e == androidx.lifecycle.Lifecycle.Event.ON_START) p.play()
+        }
+        life.addObserver(o)
+        onDispose { life.removeObserver(o) }
     }
     LaunchedEffect(p) { delay(6_000); if (!ready) failed() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

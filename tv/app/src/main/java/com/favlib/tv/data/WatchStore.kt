@@ -146,7 +146,12 @@ class WatchStore(
     // Reset to position 0 with a fresh timestamp instead — it leaves «أكمل المشاهدة» on both devices.
     override fun moveProgress(from: String, to: WatchProgress) {
         if (to.item.key.isEmpty()) return
-        synchronized(lock) { _history.value = cap(_history.value + (to.item.key to to)) }
+        synchronized(lock) {
+            // he may have started the other copy himself: the newer place stays
+            val had = _history.value[to.item.key]
+            if (had == null || had.updated < to.updated) _history.value = cap(_history.value + (to.item.key to to))
+        }
+        historySaver.schedule()
         removeProgress(from)
     }
 

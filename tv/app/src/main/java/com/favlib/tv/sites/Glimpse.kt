@@ -6,6 +6,9 @@ import com.favlib.tv.ui.sites.SiteFeed
 import com.favlib.tv.watch.isMinorBirth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -90,7 +93,7 @@ object Glimpse {
             if (all.any { "$it|${h.page}" in marks.notHer } || (all.isNotEmpty() && all.all { "p:$it" in marks.ignored })) return
             out += GlimpseRules.Item(h, all, taste.of(h, all, h.tags.map { SiteTags.query(it) }).second.let { if (it.isEmpty()) "" else "تحب «$it»" })
         }
-        if (asked.isEmpty()) for (i in SiteNews.state.value.items) i.hit.hit()?.let { add(it, i.hit.who.firstOrNull()?.takeIf(gate::adult)) }
+        if (asked.isEmpty()) for (i in SiteNews.state.value.items) if (i.hit.who.all(gate::adult)) i.hit.hit()?.let { add(it, i.hit.who.firstOrNull()) }
         val turn = people(lib.performers, marks.ignored).filter { it.id !in asked }.take(3)
         for (p in turn) {
             val hits = withTimeoutOrNull(25_000) {
@@ -103,8 +106,13 @@ object Glimpse {
     }
 
     /** The next look's clip on the disk before he gets there: one file, at most 6 MB. null = too big or it didn't come (then it is streamed). */
-    suspend fun preload(h: SiteHit, dir: File): File? = withContext(Dispatchers.IO) {
-        if (h.clip.isEmpty() || h.clip.substringBefore('?').endsWith(".m3u8")) return@withContext null
+    suspend fun preload(h: SiteHit, dir: File): File? =
+        if (h.clip.isEmpty() || h.clip.substringBefore('?').endsWith(".m3u8")) null else loading.withLock { load(h, dir) }
+
+    /** He can reach a clip while it is still being brought: two writers of one file would spoil it. */
+    private val loading = Mutex()
+
+    private suspend fun load(h: SiteHit, dir: File): File? = withContext(Dispatchers.IO) {
         val f = File(dir, "glimpse-" + Integer.toHexString(h.clip.hashCode()))
         if (f.isFile && f.length() > 0) return@withContext f
         dir.listFiles()?.filter { it.name.startsWith("glimpse-") }?.sortedByDescending { it.lastModified() }?.drop(1)?.forEach { it.delete() }   // the one on screen stays
@@ -116,7 +124,7 @@ object Glimpse {
                 if (!r.isSuccessful || body.contentLength() > MAX) return@withContext null
                 body.byteStream().use { i -> tmp.outputStream().use { o ->
                     val buf = ByteArray(32 * 1024); var n = 0L
-                    while (true) { val k = i.read(buf); if (k < 0) break; n += k; if (n > MAX) { tmp.delete(); return@withContext null }; o.write(buf, 0, k) }
+                    while (true) { ensureActive(); val k = i.read(buf); if (k < 0) break; n += k; if (n > MAX) { tmp.delete(); return@withContext null }; o.write(buf, 0, k) }
                 } }
             }
             if (tmp.renameTo(f)) f else null

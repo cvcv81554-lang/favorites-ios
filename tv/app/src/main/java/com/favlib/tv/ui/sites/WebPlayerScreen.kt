@@ -146,7 +146,8 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     var poor by remember(page) { mutableStateOf<Pair<Int, List<SiteMedia>>?>(null) }
     val onChannel = com.favlib.tv.player.Channel.playing(page)
     val nextUp = remember(page, onChannel) { if (onChannel) null else SitePlay.next(page) }
-    val startAt = remember(page) { com.favlib.tv.player.StartAt.take(page) }
+    // only until the video runs: another link or copy goes on from where he is
+    var startAt by remember(page) { mutableStateOf(com.favlib.tv.player.StartAt.take(page)) }
     // the channel's next video: this player goes first (one decoder at a time), then the next one opens in its place
     var byItself by remember(page) { mutableStateOf(false) }
     fun channelGo(auto: Boolean) { byItself = auto; mode = SiteMode.Leaving }
@@ -250,7 +251,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             if (m != null) Box(Modifier.fillMaxSize()) {
                 key(m.url) {
                     SiteVideoPlayer(m, cur.first, cur.second,
-                        onStarted = { mark(true, it); com.favlib.tv.player.Channel.started(page) },
+                        onStarted = { startAt = null; mark(true, it); com.favlib.tv.player.Channel.started(page) },
                         asked = page, startAt = startAt, channel = channelKeys, leave = { go -> nav.instead(go) },
                         onFail = { why ->
                             playerError = why
@@ -266,7 +267,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                         strict = idx + 1 < tries.size,
                         copies = copies, onCopy = { c, at -> switchTo(c, at) }, who = SitePlay.who(page),
                         onWatched = { sec, d -> SitePlay.hit(page)?.let { com.favlib.tv.sites.SiteMarks.played(it, sec, d, SitePlay.who(page)) } },
-                        onEnded = { com.favlib.tv.sites.SiteMarks.seen(page); if (onChannel) channelGo(true) else if (nextUp != null && autonext()) ended = true },
+                        onEnded = { com.favlib.tv.sites.SiteMarks.seen(page); if (com.favlib.tv.player.Channel.playing(page)) channelGo(true) else if (nextUp != null && autonext()) ended = true },
                         onSlept = { ended = false })
                 }
                 if (ended && nextUp != null) NextUp(nextUp, { nav.webNext(nextUp.page, nextUp.title) }, { ended = false; nav.back() })

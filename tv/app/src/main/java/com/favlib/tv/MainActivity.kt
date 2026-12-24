@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
         com.favlib.tv.diag.Perf.attach(this)
         com.favlib.tv.ui.RemoteHands.attach(this)
         // CI screenshots only: fill an empty TV with a neutral demo library and open a given screen.
-        if (intent?.getBooleanExtra("demo", false) == true) {
+        if (intent?.getBooleanExtra("demo", false) == true && DemoLaunch.emulator) {
             DemoLaunch.active = true   // first: nothing after this may reach a real site (DemoWall)
             val lib = Graph.library
             if (lib.snapshot.value.performers.isEmpty() && lib is LibraryStore) lib.replaceSnapshot(DemoData.snapshot())

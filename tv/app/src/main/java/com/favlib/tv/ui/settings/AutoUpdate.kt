@@ -48,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -123,18 +124,21 @@ object AutoUpdate {
         val p = prefs(ctx)
         val now = System.currentTimeMillis()
         if (!WatchLocalPrefs.autoUpdate.value || !UpdateRules.due(now, p.getLong("last", 0), p.getBoolean("ok", true)) || !unmetered(ctx)) return
-        when (Updater.state.value) { is UpdateState.Checking, is UpdateState.Downloading, is UpdateState.Ready -> return; else -> Unit }
+        when (Updater.state.value) { is UpdateState.Checking, is UpdateState.Downloading -> return; else -> Unit }
+        // a file that waits (from this run or an earlier one) isn't fetched again, but a newer version takes its place
+        if (Updater.state.value is UpdateState.Idle) recall(ctx)
+        val had = (Updater.state.value as? UpdateState.Ready)?.version ?: 0
         p.edit().putLong("last", now).putBoolean("ok", false).apply()
         try {
             Updater.check()
             val s = Updater.state.value
-            if (s is UpdateState.Available) Updater.download(ctx, s.version, s.url)
+            if (s is UpdateState.Available && s.version > had) Updater.download(ctx, s.version, s.url)
             val end = Updater.state.value
-            p.edit().putBoolean("ok", end is UpdateState.UpToDate || end is UpdateState.Ready).apply()
+            p.edit().putBoolean("ok", end is UpdateState.UpToDate || end is UpdateState.Ready || (end is UpdateState.Available && end.version <= had)).apply()
             FavLog.i("auto update: ${end.javaClass.simpleName}")
         } finally {
             // a look nobody asked for leaves no error on the settings page
-            if (Updater.state.value !is UpdateState.Ready) Updater.reset()
+            if (Updater.state.value !is UpdateState.Ready) { Updater.reset(); if (had > 0) withContext(NonCancellable) { recall(ctx) } }
         }
     }
 
@@ -186,7 +190,14 @@ class UpdateJob : JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
         if (DiagMonitor.foreground) return false   // the open app does it itself
         job = scope.launch {
-            try { withTimeoutOrNull(8 * 60_000L) { AutoUpdate.step(applicationContext) } }
+            try {
+                withTimeoutOrNull(8 * 60_000L) {
+                    val work = launch { AutoUpdate.step(applicationContext) }
+                    // he opened the app: nothing is fetched beside what he watches
+                    while (work.isActive && !DiagMonitor.foreground) delay(500)
+                    work.cancel()
+                }
+            }
             catch (e: CancellationException) { throw e } catch (e: Exception) { } finally { jobFinished(p, false) }
         }
         return true
