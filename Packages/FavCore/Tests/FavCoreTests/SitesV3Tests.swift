@@ -99,6 +99,9 @@ final class SitesV3Tests: XCTestCase {
         XCTAssertTrue(RescueRules.seen(a, .gone, now: t + day).search)
         XCTAssertEqual(RescueRules.seen(a, .alive, now: t + day).mark, RescueMark(at: t + day))
         XCTAssertFalse(RescueRules.seen(a, .unknown, now: t + day).search)
+        let late = RescueRules.seen(a, .unknown, now: t + day).mark
+        XCTAssertFalse(RescueRules.due(late, now: t + day), "no answer: not asked again the same day")
+        XCTAssertTrue(RescueRules.due(late, now: t + 2 * day))
         XCTAssertFalse(RescueRules.due(RescueMark(at: t), now: t + 5 * day)); XCTAssertTrue(RescueRules.due(RescueMark(at: t), now: t + 13 * day))
     }
     func testAFewADayAndTheDoubtfulFirst() {

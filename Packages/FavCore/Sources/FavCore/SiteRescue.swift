@@ -38,7 +38,7 @@ public enum RescueRules {
         var o = m ?? RescueMark()
         switch look {
         case .alive: return (RescueMark(at: now), false)
-        case .unknown: if o.dead == 0 { o.at = now - 11 * day }; return (o, false)
+        case .unknown: o.at = o.dead == 0 ? now - 11 * day : now; return (o, false)   // بكرا مرة ثانية، وما يوقف اللي بعده
         case .gone:
             let again = o.dead > 0 && o.dead / day != now / day
             o.at = now
