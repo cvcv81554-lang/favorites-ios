@@ -173,9 +173,7 @@ struct DiagnosticsView: View {
                 Section("أطول تجمّد هذا الأسبوع") { row(worst) }
             }
             Section {
-                Picker("النوع", selection: $filter) {
-                    Text("الكل").tag("all"); Text("المشاكل").tag("problems"); Text("الانهيار").tag("crash"); Text("التجمّد").tag("freeze"); Text("الفتح").tag("launch")
-                }.pickerStyle(.segmented)
+                WordTabs(selection: $filter, items: [("all", "الكل"), ("problems", "المشاكل"), ("crash", "الانهيار"), ("freeze", "التجمّد"), ("launch", "الفتح")])
                 if shown.isEmpty { Text("لا شيء مسجّل").foregroundStyle(Theme.muted) }
                 ForEach(shown.prefix(150)) { row($0) }
             }

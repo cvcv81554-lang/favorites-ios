@@ -41,10 +41,10 @@ struct BracketView: View {
     var setup: some View {
         VStack(spacing: 16) {
             Spacer()
-            Image(systemName: "trophy").font(.system(size: 44)).foregroundStyle(Theme.gold)
+            Image(systemName: "trophy").font(.system(size: 44, weight: .light)).foregroundStyle(Theme.muted)
             Text("بطولة بين مفضلاتك").font(Theme.display(22))
             Text("المصنفات حسب «ترتيبي» ثم تقييمك: الأولى تواجه الأخيرة. اختر من كل مواجهة حتى تبقى واحدة.").font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-            WordTabs(selection: $size, items: [(8, "8"), (16, "16"), (32, "32")])
+            WordTabs(selection: $size, items: [(8, "8"), (16, "16"), (32, "32")]).fixedSize()
             Button("ابدأ") { start() }.buttonStyle(.primary).disabled(pool.count < 4)
             if pool.count < 4 { Text("تحتاج 4 مفضلات لها صور على الأقل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             Spacer()
@@ -96,6 +96,7 @@ struct TagsBrowseView: View {
                 }
                 Text(chosen.isEmpty ? "اختر وسمًا للبدء" : "\(total) عمل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
+            if next.isEmpty && chosen.isEmpty { EmptyNote(icon: "tag", title: "ما فيه وسوم للحين", message: "تطلع بعد ما تحدّث الأعمال من المصدرين.") }
             if !next.isEmpty {
                 PageSection(chosen.isEmpty ? "الوسوم" : "ضيّق أكثر") {
                     FlowLayout {

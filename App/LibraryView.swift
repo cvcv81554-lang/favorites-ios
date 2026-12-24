@@ -405,6 +405,7 @@ struct ListsManager: View {
                 }.disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty) }
             }
             PageSection("قوائمي") {
+                if model.lists.isEmpty { EmptyNote(icon: "folder", title: "ما عندك قوائم للحين", message: "سمّ قائمة فوق، وأضف لها من ملف أي ممثلة.") }
                 ForEach(model.lists, id: \.self) { l in
                     let id = l["id"]?.string ?? ""
                     let members = model.performers.filter { $0.lists.contains(id) }

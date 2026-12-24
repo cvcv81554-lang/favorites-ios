@@ -125,6 +125,7 @@ struct DreamPairsView: View {
             Section {
                 Text("اثنتان من مفضلاتك لم تجتمعا في أي عمل، لكن بينهما استوديوهات مشتركة وفترة نشاط متداخلة. إذا صدر عمل يجمعهما يظهر لك في «يومك».").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
+            if t.dreams.isEmpty { EmptyNote(icon: "person.2", title: "ما لقيت ثنائيات للحين", message: "كل ما كبرت مفضلاتك زادت الاقتراحات.") }
             ForEach(t.dreams) { d in
                 HStack(spacing: 12) {
                     NavigationLink(value: Route.performer(d.a.id)) { Avatar(p: d.a, size: 48) }.buttonStyle(.plain)
@@ -149,15 +150,15 @@ struct RaceView: View {
         let cy = Calendar.current.component(.year, from: Date())
         ThemedList {
             Section {
-                Picker("السنة", selection: $year) { ForEach((cy - 5...cy).reversed(), id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.segmented)
+                WordTabs(selection: $year, items: (cy - 5...cy).reversed().map { ($0, String($0)) })
                 Text("مفضلاتك ومن تقيّمها 4★ فأكثر، بعدد أعمال السنة، والسهم مقارنة بالسنة التي قبلها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             ForEach(Array(rows.enumerated()), id: \.1.id) { i, r in
                 NavigationLink(value: Route.performer(r.p.id)) {
-                    HStack(spacing: 12) {
-                        Text("\(i + 1)").font(Theme.font(16, .bold)).foregroundStyle(i < 3 ? Theme.gold : Theme.muted).frame(width: 26)
-                        Avatar(p: r.p, size: 48)
-                        Text(r.p.name).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
+                    HStack(spacing: 14) {
+                        Text("\(i + 1)").font(Theme.display(24)).monospacedDigit().foregroundStyle(i == 0 ? Theme.gold : Theme.muted.opacity(0.7)).frame(minWidth: 30, alignment: .leading).fixedSize()
+                        Avatar(p: r.p, size: 52)
+                        Text(r.p.name).font(Theme.font(16, .semibold)).lineLimit(1)
                         Spacer()
                         VStack(alignment: .trailing, spacing: 1) {
                             Text("\(r.now)").font(Theme.display(17))
@@ -166,7 +167,7 @@ struct RaceView: View {
                     }
                 }
             }
-            if rows.isEmpty { Text("لا أعمال في هذه السنة").foregroundStyle(Theme.muted) }
+            if rows.isEmpty { EmptyNote(icon: "flag.checkered", title: "ما فيه أعمال لهالسنة") }
         }
         .navigationTitle("سباق السنة")
         .task(id: year) { let lib = model.performers, y = year; rows = await Task.detached { yearRace(lib, year: y) }.value }

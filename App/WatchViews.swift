@@ -459,14 +459,22 @@ struct WatchHomeView: View {
     }
 
     @ViewBuilder var statusLine: some View {
-        HStack {
-            if (building && shown.isEmpty) || (tab == .sites && kind != .saved && fetch.busy) { ProgressView().controlSize(.small) }
-            Text(statusText).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-            Spacer()
-            if shown.isEmpty && filter.activeCount > 0 && !building {
-                Button("امسح الفلاتر") { var f = WatchBrowse.defaultFilter(tab); f.sort = filter.sort; setFilter(f) }.font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44)
-            }
-        }.padding(.horizontal, Space.page)
+        if tab != .sites, shown.isEmpty, !building {
+            VStack(spacing: 0) {
+                EmptyNote(icon: tab == .watchlist ? "bookmark" : tab == .resume ? "play.circle" : tab == .duos ? "person.2" : "film.stack", title: statusText)
+                if filter.activeCount > 0 { clearFilters.buttonStyle(.quiet) }
+            }.padding(.horizontal, Space.page)
+        } else {
+            HStack {
+                if (building && shown.isEmpty) || (tab == .sites && kind != .saved && fetch.busy) { ProgressView().controlSize(.small) }
+                Text(statusText).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                Spacer()
+                if shown.isEmpty && filter.activeCount > 0 && !building { clearFilters.font(Theme.font(TextSize.note, .semibold)).frame(minHeight: 44) }
+            }.padding(.horizontal, Space.page)
+        }
+    }
+    private var clearFilters: some View {
+        Button("امسح الفلاتر") { var f = WatchBrowse.defaultFilter(tab); f.sort = filter.sort; setFilter(f) }
     }
 
     var statusText: String {
@@ -480,7 +488,7 @@ struct WatchHomeView: View {
             if filter.activeCount > 0 { return "ما فيه شي يطابق الفلاتر" }
             switch tab {
             case .resume: return "ما فيه شي وقفت في نصه"
-            case .watchlist: return "قائمة «للمشاهدة» فاضية — اضغط مطوّل على أي عمل وأضفه"
+            case .watchlist: return "«للمشاهدة» فاضية. اضغط مطوّل على أي عمل وأضفه"
             case .sites: return "أدوّر في المواقع… اختر ممثلة من فوق لو طال"
             case .duos: return "ما لقيت ثنائيات"
             default: return "ما فيه شي هنا للحين"

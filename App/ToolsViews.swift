@@ -155,8 +155,8 @@ struct OnThisDayView: View {
         let d = onThisDay(model.works)
         let b = upcomingBirthdays(model.performers, days: 0)
         ThemedList {
-            if !b.isEmpty { PageSection("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in Text("\(x.0.name) — تكمل \(x.2)") } } }
-            PageSection("شاهدته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("لا شيء").foregroundStyle(Theme.muted) } }
+            if !b.isEmpty { PageSection("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in NavigationLink(value: Route.performer(x.0.id)) { HStack(spacing: 14) { Avatar(p: x.0, size: 52); Text(x.0.name).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: Space.s); Text("تكمل \(x.2)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.accessibilityElement(children: .combine) } } } }
+            PageSection("شاهدته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("ما شفت شي في هاليوم من السنين اللي راحت").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
             PageSection("صدر في مثل هذا اليوم") { ForEach(d.released.prefix(30)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
         }.navigationTitle("في مثل هذا اليوم")
     }
@@ -169,6 +169,7 @@ struct WishListView: View {
     var body: some View {
         ThemedList {
             HStack { TextField("اسم تضيفه لاحقًا", text: $name).fieldFace(); Button("إضافة") { add() }.disabled(name.isEmpty) }
+            if items.isEmpty { EmptyNote(icon: "sparkles", title: "القائمة فاضية", message: "اكتب اسم وحدة تبغى تضيفها بعدين.") }
             ForEach(items, id: \.self) { n in NavigationLink { SourceSearchView(initial: n, linkTo: nil).themedScreen() } label: { Text(n) } }.onDelete { items.remove(atOffsets: $0); persist() }
         }
         .navigationTitle("قائمة الأمنيات")
@@ -188,6 +189,7 @@ struct WorkListsManager: View {
     var body: some View {
         ThemedList {
             HStack { TextField("قائمة أعمال جديدة", text: $newName).fieldFace(); Button("إضافة") { model.setWLists(model.wlists + [["id": .string("W" + UUID().uuidString.prefix(8)), "name": .string(newName)]]); newName = "" }.disabled(newName.isEmpty) }
+            if model.wlists.isEmpty { EmptyNote(icon: "film.stack", title: "ما عندك قوائم أعمال للحين", message: "سمّ قائمة فوق، وأضف لها من صفحة أي عمل.") }
             ForEach(model.wlists.indices, id: \.self) { i in
                 let id = model.wlists[i]["id"]?.string ?? ""
                 NavigationLink { FilteredWorksView(title: model.wlists[i]["name"]?.text ?? "", filter: { $0.ls.contains(id) }) } label: { HStack { Text(model.wlists[i]["name"]?.text ?? id); Spacer(); Text("\(model.works.filter { $0.ls.contains(id) }.count)").foregroundStyle(Theme.muted) } }
@@ -222,6 +224,7 @@ struct SmartListsView: View {
                 Button("حفظ") { lists.append((name, rule)); persist(); name = ""; rule = "" }.disabled(name.isEmpty || parseQuery(rule).isEmpty)
             }
             PageSection("قوائمي الذكية") {
+                if lists.isEmpty { EmptyNote(icon: "line.3.horizontal.decrease.circle", title: "ما عندك قوائم ذكية للحين", message: "اكتب شرط فوق، والقائمة تتحدث لحالها.") }
                 ForEach(lists.indices, id: \.self) { i in
                     let q = parseQuery(lists[i].1)
                     let members = nlSort(q, model.performers.filter { nlMatch(q, $0, model.feats[$0.id] ?? [:]) })
