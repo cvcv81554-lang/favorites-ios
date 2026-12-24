@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkRemove
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.RemoveDone
+import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -212,6 +215,25 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         }
     }
 
+    fun similar(e: BrowseEntry) {
+        e.siteHit?.let { com.favlib.tv.sites.SitePlay.setWho(it.page, e.performerIds) }
+        val page = e.page ?: e.itemKey?.let { com.favlib.tv.sites.SitePlay.pageOf(it) }
+        val key = page?.takeIf { e.workKey == null } ?: (e.workKey ?: e.link)?.let { "w:$it" } ?: page
+        if (key != null) nav.similar(key)
+    }
+    fun follow(h: com.favlib.tv.sites.SiteHit) {
+        toast("أشوف مين صاحب الفيديو…")
+        com.favlib.tv.sites.Follows.fromVideo(h) { t -> scope.launch { toast(t) } }
+    }
+    /** «دوّر له نسخة»: its page is gone from the site. */
+    fun rescue(h: com.favlib.tv.sites.SiteHit) {
+        toast("أدوّر له نسخة ثانية…")
+        scope.launch {
+            val new = quietly { com.favlib.tv.sites.Rescue.search(h) }
+            toast(if (new != null) "لقيت له نسخة ثانية في ${new.site.name}" else "ما لقيت نسخة أكيدة له")
+        }
+    }
+
     fun toggleSeen(e: BrowseEntry) {
         val wk = e.workKey
         val item = e.itemKey?.let { WatchCache.get(it) }
@@ -260,7 +282,7 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested:
     }
     var choosing by remember { mutableStateOf(false) }
     if (choosing && options.isNotEmpty()) {
-        com.favlib.tv.ui.sites.SourcePicker(options.first(), { choosing = false }) {
+        com.favlib.tv.ui.sites.SourcePicker(options.first(), { choosing = false }, similar = { close(); sp.similar(e) }) {
             close(); sp.choose(options.first(), it)
         }
         return
@@ -281,6 +303,12 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested:
             }
             FavButton(if (options.size > 1) "كل المصادر (${options.size})" else "من المواقع", { if (options.size > 1) choosing = true else { close(); sp.sites(e) } }, w, icon = Icons.Filled.Language,
                 sub = if (options.size > 1) options.joinToString("، ") { it.site.name } else if (e.page != null) "افتح الصفحة" else com.favlib.tv.ui.sites.enabledSitesLine())
+            // a site video, or a work (or a «كمّل» entry of a site) to find others like it from
+            if (e.siteHit != null || (e.workKey != null && e.performerIds.isNotEmpty()) || e.itemKey?.startsWith("site:") == true)
+                FavButton("مثل هذا", { close(); sp.similar(e) }, w, icon = Icons.Filled.AutoAwesome, sub = "فيديوهات تشبهه من المواقع")
+            e.siteHit?.takeIf { com.favlib.tv.sites.Rescue.lost(it.page) }?.let { h ->
+                FavButton("دوّر له نسخة", { close(); sp.rescue(h) }, w, icon = Icons.Filled.TravelExplore, sub = com.favlib.tv.sites.Rescue.GONE)
+            }
             // … then the list actions
             MenuDivider()
             if (e.page == null || e.siteHit != null) {
@@ -290,6 +318,7 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested:
                     icon = if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, dense = true)
             }
             e.siteHit?.let { h ->
+                FavButton("تابع القناة", { close(); sp.follow(h) }, w, icon = Icons.Filled.Subscriptions, dense = true)
                 FavButton("وش هذا الفيديو؟", { close(); com.favlib.tv.ui.sites.WhatIsThis.open(h.page, h.title, e.performerIds) }, w, icon = Icons.Filled.ImageSearch, dense = true)
                 FavButton("أخفه", { close(); com.favlib.tv.sites.SiteMarks.hide(h) }, w, icon = Icons.Filled.VisibilityOff, dense = true)
                 e.performerIds.firstOrNull()?.let { pid ->

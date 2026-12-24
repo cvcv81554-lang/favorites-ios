@@ -228,7 +228,7 @@ final class RatingMediaEngine {
     }
 
     /// المحفوظ من آخر مرة. الملف القديم (قبل فصل المصادر) تبقى نتائجه وتنعاد الطلبات.
-    private nonisolated static func readSources(_ pid: String) -> [String: MediaSourceState] {
+    nonisolated static func readSources(_ pid: String) -> [String: MediaSourceState] {
         if let d = try? Data(contentsOf: sourcesFile(pid)), let s = try? JSONDecoder().decode([String: MediaSourceState].self, from: d) { return s }
         let old = dir.appendingPathComponent("items-\(stableKey(pid)).json")
         guard let d = try? Data(contentsOf: old), let l = try? JSONDecoder().decode([MediaItem].self, from: d) else { return [:] }

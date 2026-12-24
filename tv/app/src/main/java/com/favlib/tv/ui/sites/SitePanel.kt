@@ -25,7 +25,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.favlib.tv.player.PanelHeader
 import com.favlib.tv.player.PanelRow
+import com.favlib.tv.player.PlayTools
 import com.favlib.tv.player.PlayWatch
+import com.favlib.tv.player.channelSection
+import com.favlib.tv.player.toolSection
 import com.favlib.tv.player.comfortSections
 import com.favlib.tv.player.sleepSection
 import com.favlib.tv.player.speedSection
@@ -38,7 +41,7 @@ data class SiteCopy(val page: String, val title: String, val site: String, val d
 /** ▲ in the site player: copies, speed, sound and picture, sleep timer, black screen, «وش هذا الفيديو؟». */
 @Composable
 internal fun BoxScope.SitePanel(
-    w: PlayWatch, page: String, copies: List<SiteCopy>, speed: Float,
+    w: PlayWatch, tools: PlayTools, channel: ChannelKeys?, close: () -> Unit, page: String, copies: List<SiteCopy>, speed: Float,
     onCopy: (SiteCopy) -> Unit, onSpeed: (Float) -> Unit, onSleep: (Int) -> Unit, onDark: () -> Unit, onWhatIs: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
@@ -49,6 +52,7 @@ internal fun BoxScope.SitePanel(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        if (channel != null) channelSection(Modifier, channel.next, channel.turnDown) { channel.stop(); close() }
         item(key = "h-quick") { PanelHeader("الفيديو") }
         item(key = "dark") { PanelRow("تعتيم", false, onDark, Modifier.focusRequester(first), "يوقف الفيديو والشاشة سودا، وأي زر يرجّعه", Icons.Filled.Bedtime) }
         item(key = "what") { PanelRow("وش هذا الفيديو؟", false, onWhatIs, sub = "يعرفه من صوره (تجريبي)", icon = Icons.Filled.ImageSearch) }
@@ -58,6 +62,7 @@ internal fun BoxScope.SitePanel(
                 PanelRow(c.site, c.page == page, { onCopy(c) }, sub = c.detail)
             }
         }
+        toolSection(tools, close)
         speedSection(speed, onSpeed)
         comfortSections(w)
         sleepSection(onSleep)

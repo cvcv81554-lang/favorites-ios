@@ -144,6 +144,12 @@ class WatchStore(
 
     // Not deleted: history merges as a union, so a deletion would come back from the phone.
     // Reset to position 0 with a fresh timestamp instead — it leaves «أكمل المشاهدة» on both devices.
+    override fun moveProgress(from: String, to: WatchProgress) {
+        if (to.item.key.isEmpty()) return
+        synchronized(lock) { _history.value = cap(_history.value + (to.item.key to to)) }
+        removeProgress(from)
+    }
+
     override fun removeProgress(key: String) {
         synchronized(lock) {
             val cur = _history.value[key] ?: return

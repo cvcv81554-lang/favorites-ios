@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
@@ -177,7 +179,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
         }
         if (list != null) {
             items(list, key = { it.page }) { h ->
-                HitCard(h, { if (q.performerOnly) com.favlib.tv.sites.SitePlay.line(list); nav.web(h.page, h.title) }, (if (h == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "hit:${h.page}").follow(stage, h.thumb)) { nav.web(it.page, it.title) }
+                HitCard(h, { if (q.performerOnly) com.favlib.tv.sites.SitePlay.line(list); nav.web(h.page, h.title) }, (if (h == list.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "hit:${h.page}").follow(stage, h.thumb), similar = { nav.similar(h.page) }) { nav.web(it.page, it.title) }
             }
             // Manual fallback: open each site's own search page in the browser mode.
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -201,9 +203,9 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
 internal fun stateLabel(r: SiteResult): String = com.favlib.tv.sites.Sites.stateLabel(r)
 
 @Composable
-internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, onChoice: ((SiteHit) -> Unit)? = null) {
+internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, similar: (() -> Unit)? = null, onChoice: ((SiteHit) -> Unit)? = null) {
     var showChoices by remember(h.page) { mutableStateOf(false) }
-    if (showChoices) SourcePicker(h, { showChoices = false }) { chosen ->
+    if (showChoices) SourcePicker(h, { showChoices = false }, similar = similar?.let { go -> { showChoices = false; com.favlib.tv.sites.SitePlay.note(listOf(h)); go() } }) { chosen ->
         showChoices = false
         com.favlib.tv.sites.SitePlay.select(h, chosen)
         if (chosen.page == h.page) onClick() else onChoice?.invoke(chosen)
@@ -211,7 +213,7 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, onChoi
     MediaCard(
         h.thumb, h.title, emptyList(), { com.favlib.tv.sites.SitePlay.note(listOf(h)); onClick() }, modifier, width = Dims.card16x9,
         alignment = Alignment.TopCenter,
-        onLongClick = if (h.others.isNotEmpty() && onChoice != null) ({ showChoices = true }) else null,
+        onLongClick = if ((h.others.isNotEmpty() || similar != null) && onChoice != null) ({ showChoices = true }) else null,
         extra = listOf(com.favlib.tv.sites.SourceChoice.quality(h).let { if (it > 0) com.favlib.tv.watch.Browse.qualityLabel(it) else "" }, Match.label(h.score)).filter { it.isNotEmpty() }.joinToString("   "),
     ) {
         StatusBadge(false, h.site.name + if (h.others.isEmpty()) "" else " +${h.others.size}")
@@ -220,7 +222,7 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, onChoi
 }
 
 @Composable
-internal fun SourcePicker(h: SiteHit, dismiss: () -> Unit, choose: (SiteHit) -> Unit) {
+internal fun SourcePicker(h: SiteHit, dismiss: () -> Unit, /** «مثل هذا» */ similar: (() -> Unit)? = null, choose: (SiteHit) -> Unit) {
     val first = remember { FocusRequester() }
     val options = (listOf(h) + h.others).filter { it.site.id in Sites.enabled.value }
     androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
@@ -236,7 +238,10 @@ internal fun SourcePicker(h: SiteHit, dismiss: () -> Unit, choose: (SiteHit) -> 
                     FavButton(label, { choose(option) }, if (option == h) Modifier.focusRequester(first) else Modifier, dense = true)
                 }
             } }
-            FavButton("رجوع", dismiss, dense = true)
+            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (similar != null) FavButton("مثل هذا", similar, icon = Icons.Filled.AutoAwesome, dense = true)
+                FavButton("رجوع", dismiss, dense = true)
+            }
         }
         LaunchedEffect(Unit) { delay(60); first.tryFocus() }
     }

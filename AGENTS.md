@@ -18,7 +18,7 @@ Read this first. It is the shared brief for every AI assistant working on this r
   TV pairing/sync `App/TVSync.swift`, `App/TVLive.swift`, `App/TVPairView.swift`.
 - `Packages/FavCore/` — iOS logic package with XCTest (`Tests/FavCoreTests`). Add-on stream ranking `Addons.swift`, strict
   performer matching `WatchMatch.swift`, age gate `AgeGate.swift`, reels ranking `Reels.swift`, backups `Backup.swift`.
-- `Widget/`, `UITests/`, `Support/` (Info.plist), `project.yml` (XcodeGen).
+- `Share/` (share extension), `Widget/`, `UITests/`, `Support/` (Info.plist), `project.yml` (XcodeGen).
 - `tv/` — Android TV app «المفضلة TV»: Kotlin 2.1, Compose for TV (tv-material 1.0.0), Media3 1.5.1, OkHttp, NanoHTTPD,
   WireGuard tunnel. Package `com.favlib.tv`, applicationId `com.favlib.favoritestv`, minSdk 26. Target device: **TCL Android TV 11,
   ~2 GB RAM, remote only (D-pad/OK/Back, mic)** — keep memory low, everything reachable with the D-pad.
@@ -77,6 +77,11 @@ token page), PIN lock, Android TV home "Play Next", in-app updater.
 - Media for rating galleries: FavCore/RatingMedia.swift (selection, age-at-capture, feedback) + App/RatingMediaEngine.swift (collect, Vision analysis, cache). Work stills/trailers are off by default; no face recognition, no beauty scores.
 - Insights (confidence, Bradley-Terry compare, eras, works analytics, review, sessions, stats): FavCore/RatingInsights.swift. Screens: App/RatingStudio.swift, App/RatingHub.swift.
 - The TV only shows the overall rating; nothing new is synced to it.
+
+### v3 additions on the phone (Dec 2026)
+- New owner data in kv (all in backups): `plays`, `reminders`, `covers_cfg`; `watch_moments` gained `x` (stamps, names). Edit them only through `PlayStore`, `ReminderCenter`, `CoverEngine`, `MomentStore`.
+- Whoever changes a performer's cover by the owner's hand sets `coverBy: "me"`, or «أفضل غلاف» may change it again.
+- Links from outside go through `LinkInbox` (App/AddLink.swift) and `SharedLink` (FavCore); nothing opens behind the PIN.
 
 ## Known gaps / good places to help
 - TV site parsers and the web player are **unverified against the live sites** (our sandbox can't reach them): selectors may

@@ -60,6 +60,7 @@ enum StreamProbe {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 30; c.timeoutIntervalForResource = 40
         c.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"]
+        DemoWallProtocol.guard(c)
         return URLSession(configuration: c)
     }()
     /// [unknown] = ما قدرنا نتأكد (مهلة/شبكة) — نخلي VLC يجربه بنفسه بدل ما نرفضه.
@@ -142,6 +143,8 @@ struct PlayerView: View {
     @State private var tryLabel = ""
     @State private var zoom: CGFloat = 1
     @State private var zoomBase: CGFloat = 1
+    @State private var meter = PlayMeter()
+    @State private var moments = MomentStore.shared
     let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var item: PlayItem { cur ?? play }
@@ -192,6 +195,7 @@ struct PlayerView: View {
         // mpv ما يمنع قفل الشاشة لحاله مثل مشغّل النظام
         if !Blackout.shared.on, UIApplication.shared.isIdleTimerDisabled != c.playing { UIApplication.shared.isIdleTimerDisabled = c.playing }
         if c.playing && !rating { secsSince += 1; if secsSince >= 10 { if let w { WatchStats.shared.tick(w, secs: secsSince, model) }; secsSince = 0; save() } }
+        if playedOK, c.playing, let w, !c.looksLikePlaceholder, meter.tick(pos: c.time, len: c.length) { PlayStore.shared.watched(PlayStore.shared.key(w)) }
         if c.time > 3, !playedOK {
             playedOK = true; caching = false; rdWait = nil
             AddonHealth.shared.play(item.addon, ok: true)
@@ -405,7 +409,7 @@ struct PlayerView: View {
         let s = await WatchFeed.shared.streams(n, AddonStore.shared)
         guard let p = playItem(n, s, from: WatchHistory.shared.entry(n.key).map { $0.done ? 0 : $0.pos } ?? 0) else { show("ما لقيت رابط للتالي"); return }
         withAnimation { rating = false }
-        finished = false; playedOK = false; caching = false; allFailed = false; tags = []; stars = 0; next = nil
+        finished = false; playedOK = false; meter = PlayMeter(); caching = false; allFailed = false; tags = []; stars = 0; next = nil
         tried = 0; retries = 0; lastResort = false; rdWait = nil; blocked = 0; playingHash = ""
         await begin(p)
     }
@@ -468,7 +472,9 @@ struct PlayerView: View {
                     if tried > 0 { Text("رابط بديل \(tried)").font(Theme.font(10.5)).foregroundStyle(.white.opacity(0.6)) }
                 }
                 Spacer()
-                if let w { circleBtn("mappin.and.ellipse") { WatchMoments.add(w, c.time, model); Haptic.success(); show("حفظت لحظة عند \(fmtTime(c.time))") } }
+                if let w { circleBtn("mappin.and.ellipse") {
+                    if moments.add(w, c.time) { Haptic.success(); show("حفظت لحظة عند \(fmtTime(c.time))") } else { Haptic.warn(); show("فيه لحظة محفوظة هنا") }
+                }.accessibilityLabel("احفظ هاللحظة") }
                 circleBtn(c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { c.setFill(!c.fill); autoHide() }
                 if let w {   // «كمّل على التلفزيون»: يرسل المكان الحالي ويوقف الجوال (يظهر بس لمن فيه تلفزيون موصول)
                     TVPlayButton(title: "كمّل على التلفزيون", style: .glass, send: { await TVSync.shared.playItemOnTV(w, at: c.time) },
@@ -481,6 +487,9 @@ struct PlayerView: View {
                 }.accessibilityLabel("تعتيم")
                 circleBtn("lock") { withAnimation { locked = true; controls = false } }
                 Menu {
+                    if let w, !moments.data.seconds(w.key).isEmpty {
+                        Section("لحظاتي") { ForEach(moments.data.seconds(w.key), id: \.self) { s in Button([fmtTime(Double(s)), moments.data.label(w.key, s)].filter { !$0.isEmpty }.joined(separator: " · ")) { c.seek(Double(s)); autoHide() } } }
+                    }
                     Section("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }
                     Section("مؤقت النوم") {
                         ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { stopAtEnd = false; sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
@@ -513,7 +522,7 @@ struct PlayerView: View {
             }.padding(.horizontal, 18).foregroundStyle(.white)
             VStack(spacing: 4) {
                 Slider(value: Binding(get: { scrub ?? c.time }, set: { scrub = $0 }), in: 0...max(1, c.length)) { on in if !on, let s = scrub { c.seek(s); scrub = nil; autoHide() } }
-                    .tint(Theme.gold)
+                    .tint(Theme.gold).overlay { MomentTicks(seconds: w.map { moments.data.seconds($0.key) } ?? [], length: c.length) }
                 HStack { Text(fmtTime(scrub ?? c.time)); Spacer(); Text(c.length > 0 ? "-" + fmtTime(c.length - (scrub ?? c.time)) : "") }.font(Theme.font(11.5)).foregroundStyle(.white.opacity(0.8))
             }.environment(\.layoutDirection, .leftToRight).padding(.horizontal, 18).padding(.bottom, 14)
         }

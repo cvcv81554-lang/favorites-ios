@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.favlib.tv.ui.channel
+import androidx.compose.material.icons.filled.LiveTv
 import com.favlib.tv.ui.components.returning
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -193,6 +195,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                             Modifier.focusRequester(rateFocus).focusKey(mem, "rate"), icon = Icons.Filled.Star, primary = latest == null,
                         )
                         if (p.photos.isNotEmpty()) FavButton("ألبومها", { nav.album(p.id, photoIndex) }, Modifier.focusKey(mem, "album"), icon = Icons.Filled.PhotoLibrary)
+                        FavButton("قناتها", { nav.channel(com.favlib.tv.player.Channel.PERSON, p.id) }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, brief = true)
                         // The label flips on OK, so the change is visible right away.
                         FavButton(
                             if (p.fav) "في المفضلة" else "أضفها للمفضلة", { Graph.library.setFav(p.id, !p.fav) }, Modifier.focusKey(mem, "fav"),

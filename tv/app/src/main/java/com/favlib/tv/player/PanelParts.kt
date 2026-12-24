@@ -10,7 +10,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.runtime.Composable
@@ -58,7 +60,15 @@ internal fun LazyListScope.comfortSections(w: PlayWatch) {
     item(key = "h-comfort") { PanelHeader("الصوت والصورة") }
     item(key = "night") {
         PanelRow("صوت الليل", PlayPrefs.night, onClick = { PlayPrefs.chooseNight(!PlayPrefs.night) }, icon = if (PlayPrefs.night) null else Icons.Filled.Bedtime,
-            sub = if (PlayPrefs.night && !w.nightWorks) "تلفزيونك ما يدعمه" else "يرفع الهمس ويخفّف الأصوات العالية")
+            sub = if (PlayPrefs.night && !w.nightWorks) "الصوت رايح للسماعات مثل ما هو" else "يرفع الهمس ويخفّف الأصوات العالية")
+    }
+    item(key = "even") {
+        PanelRow("نفس علو الصوت لكل الفيديوهات", PlayPrefs.even, onClick = { PlayPrefs.chooseEven(!PlayPrefs.even) }, icon = if (PlayPrefs.even) null else Icons.Filled.GraphicEq,
+            sub = if (PlayPrefs.even && !w.nightWorks) "الصوت رايح للسماعات مثل ما هو" else "ما تحتاج ترفع وتنزّل مع كل فيديو")
+    }
+    item(key = "soft") {
+        PanelRow("بداية هادية للصوت", PlayPrefs.soft, onClick = { PlayPrefs.chooseSoft(!PlayPrefs.soft) }, icon = if (PlayPrefs.soft) null else Icons.AutoMirrored.Filled.VolumeUp,
+            sub = "يرتفع شوي شوي أول ما يشتغل")
     }
     if (w.rates) item(key = "smooth") {
         PanelRow("حركة ناعمة: " + if (PlayPrefs.smooth) "تلقائي" else "مقفّل", PlayPrefs.smooth, onClick = { PlayPrefs.chooseSmooth(!PlayPrefs.smooth) },
@@ -68,6 +78,7 @@ internal fun LazyListScope.comfortSections(w: PlayWatch) {
         PanelRow("معلومات التشغيل فوق الفيديو", PlayPrefs.info, onClick = { PlayPrefs.chooseInfo(!PlayPrefs.info) },
             icon = if (PlayPrefs.info) null else Icons.Filled.BarChart)
     }
+    zoomSection(w)
     item(key = "h-look") { PanelHeader("إعدادات الصورة") }
     if (w.hdr) { item(key = "look-hdr") { Note("هذا الفيديو HDR — صورته تبقى مثل ما هي") }; return }
     item(key = "look") {

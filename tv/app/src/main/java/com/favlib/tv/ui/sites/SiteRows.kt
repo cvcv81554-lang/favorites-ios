@@ -96,7 +96,8 @@ object SiteFeed {
                              val n: List<String> = emptyList(), val sc: Double = 0.0, val q: Int = 0,
                              /** 1 = only maybe hers ([HitRules.Claim.CHECK]) */ val ck: Int = 0,
                              /** [SiteHit.clip], [SiteHit.stills] */ val pv: String = "", val st: List<String> = emptyList(),
-                             /** uploader tags ([SiteHit.weak]): the age rule reads them too */ val w: List<String> = emptyList())
+                             /** uploader tags ([SiteHit.weak]): the age rule reads them too */ val w: List<String> = emptyList(),
+                             /** [SiteHit.tags] */ val g: List<String> = emptyList())
 
     /** One slice: when it was fetched, how many results the site gave (before filtering), and the ones that are hers. */
     @Serializable
@@ -144,6 +145,7 @@ object SiteFeed {
         first: Boolean = false,
         onUpdate: ((List<SiteHit>) -> Unit)? = null,
     ): List<SiteHit> {
+        if (DemoSites.on) return DemoSites.hits(name).let { l -> if (wide) l else l.filter { it.sure } }.also { onUpdate?.invoke(it) }
         val library = com.favlib.tv.data.Graph.library.snapshot.value.performers
         // the age rule first: a name in the library more than once is searched only when every one of them is a confirmed adult
         if (safeSiteNames(name, "", library).isEmpty()) return emptyList()
@@ -372,7 +374,7 @@ object SiteFeed {
 
     private fun ttl(main: String, name: String) = if (name == main) TTL else TTL_ALIAS
 
-    private fun chit(h: SiteHit, score: Double, check: Int) = CHit(h.site.id, h.title, h.page, h.thumb, h.durSec, h.names, score, h.q, check, h.clip, h.stills, h.weak)
+    private fun chit(h: SiteHit, score: Double, check: Int) = CHit(h.site.id, h.title, h.page, h.thumb, h.durSec, h.names, score, h.q, check, h.clip, h.stills, h.weak, h.tags)
 
     /** [h] with what its page said (when it was read) and the library work it is; null = not hers after all, or gone. */
     private fun known(h: SiteHit, her: HitRules.Her, works: HitRules.Works): SiteHit? {
@@ -382,7 +384,7 @@ object SiteFeed {
         var x = if (claim == HitRules.Claim.YES) h else h.copy(sure = false)
         SiteFacts.get(h.page)?.let { f ->
             if (f.d < 0) return null
-            x = x.copy(q = maxOf(x.q, f.h), durSec = if (f.d > 0) f.d else x.durSec, names = (x.names + f.cast).distinct())
+            x = x.copy(q = maxOf(x.q, f.h), durSec = if (f.d > 0) f.d else x.durSec, names = (x.names + f.cast).distinct(), tags = if (f.tags.isEmpty()) x.tags else (x.tags + f.tags).distinct())
             if (!x.sure) when (HitRules.settle(her, x, f)) {
                 HitRules.Claim.YES -> x = x.copy(sure = true)
                 HitRules.Claim.NO -> return null
@@ -398,7 +400,7 @@ object SiteFeed {
         // the disk cache outlives rule updates: the house rule is checked again on the way out
         if (Match.isExcluded(c.t) || HitRules.offTopic(c.t)) return null
         val def = Sites.all.firstOrNull { it.id == c.s } ?: return null
-        return SiteHit(def, Sites.unescape(c.t), c.p, c.th, c.d, c.n, c.sc, q = c.q, sure = c.ck == 0, weak = c.w, clip = c.pv, stills = c.st)
+        return SiteHit(def, Sites.unescape(c.t), c.p, c.th, c.d, c.n, c.sc, q = c.q, sure = c.ck == 0, weak = c.w, clip = c.pv, stills = c.st, tags = c.g)
     }
 
     // ── memory + disk ──────────────────────────────────────────────────────────────────────────────
@@ -520,7 +522,7 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
         if (!alone) SectionHeader("$name من المواقع", Modifier.padding(top = 22.dp))
         CardRow {
             items(list, key = { it.page }) { h ->
-                HitCard(h, { SitePlay.line(hits.orEmpty()); nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}")) { nav.web(it.page, it.title) }
+                HitCard(h, { SitePlay.line(hits.orEmpty()); nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}"), similar = { nav.similar(h.page) }) { nav.web(it.page, it.title) }
             }
             item(key = "all") {
                 FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name), aliases = aliases)) },

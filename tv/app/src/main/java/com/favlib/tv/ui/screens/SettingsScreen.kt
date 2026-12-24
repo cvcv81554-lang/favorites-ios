@@ -125,6 +125,12 @@ fun SettingsScreen(nav: AppNav) {
                     onInstall = { Updater.install(context, it) },
                 )
                 Spacer(Modifier.height(12.dp))
+                val auto by com.favlib.tv.watch.WatchLocalPrefs.autoUpdate.collectAsState()
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.favlib.tv.ui.components.FavChip("تحديث لحاله", auto, { com.favlib.tv.watch.WatchLocalPrefs.setAutoUpdate(!auto) }, Modifier.focusKey(mem, "autoUpdate"))
+                    Text("يشيّك مرة باليوم ويحمّل بهدوء، ويسألك قبل ما يثبّت.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
+                }
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FavButton("VPN للتطبيق", { nav.vpn() }, Modifier.focusKey(mem, "vpn"), icon = Icons.Filled.VpnKey)
                     // Crashes, freezes, low-memory kills and slow starts, with a log to send from the phone.
@@ -221,6 +227,12 @@ fun SettingsScreen(nav: AppNav) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FavButton("صفوفي", { rowsOpen = true }, Modifier.focusKey(mem, "rows"), icon = Icons.Filled.PushPin)
                     FavButton("ما تبغاه يُقترح (${off.size})", { ignoredOpen = true }, Modifier.focusKey(mem, "ignored"), icon = Icons.Filled.NotInterested)
+                }
+                Spacer(Modifier.height(10.dp))
+                val byTime by com.favlib.tv.watch.WatchLocalPrefs.homeTime.collectAsState()
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.favlib.tv.ui.components.FavChip("الرئيسية تتبع الوقت", byTime, { com.favlib.tv.watch.WatchLocalPrefs.setHomeTime(!byTime) }, Modifier.focusKey(mem, "homeTime"))
+                    Text("القصيرة آخر الليل والطويلة أيام راحتك، على حسب متى تتفرج.", style = MaterialTheme.typography.bodySmall, color = Fav.muted)
                 }
             }
         }

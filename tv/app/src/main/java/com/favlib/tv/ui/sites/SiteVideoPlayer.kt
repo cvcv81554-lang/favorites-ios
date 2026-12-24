@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +39,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -51,13 +54,25 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.favlib.tv.player.BarMarks
+import com.favlib.tv.player.Blackout
+import com.favlib.tv.player.Channel
 import com.favlib.tv.player.HeroPlayback
+import com.favlib.tv.player.PauseCard
+import com.favlib.tv.player.PauseInfo
+import com.favlib.tv.player.PauseMore
+import com.favlib.tv.player.PauseRules
+import com.favlib.tv.player.SoundChain
+import com.favlib.tv.player.ToolNote
+import com.favlib.tv.player.Zoom
+import com.favlib.tv.player.rememberPauseUp
+import com.favlib.tv.player.rememberPlayTools
+import com.favlib.tv.ui.AppNav
 import com.favlib.tv.player.InfoLine
 import com.favlib.tv.player.PauseClock
 import com.favlib.tv.player.SleepTimer
@@ -70,7 +85,9 @@ import com.favlib.tv.sites.SiteMedia
 import com.favlib.tv.sites.Sites
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * The app's own player for a direct link read from a site page (Media3, the site's headers on every request).
@@ -99,6 +116,14 @@ internal fun SiteVideoPlayer(
     onCopy: (SiteCopy, atSec: Double) -> Unit = { _, _ -> },
     /** His performers in it (library ids). */
     who: List<String> = emptyList(),
+    /** The page he opened: [page] may be another site's copy of it. His moments and the count of plays belong to this one. */
+    asked: String = page,
+    /** Start here instead of the saved place (seconds). */
+    startAt: Double? = null,
+    /** The channel plays this: skip it ([auto] = false) or turn it down; null = no channel. */
+    channel: ChannelKeys? = null,
+    /** Leave the player, then do this. */
+    leave: (AppNav.() -> Unit) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val player = remember(media.url) { buildPlayer(ctx, media) }
@@ -118,6 +143,10 @@ internal fun SiteVideoPlayer(
     var slept by remember(player) { mutableStateOf("") }           // why it stopped by itself, "" = it didn't
     var speed by remember(player) { androidx.compose.runtime.mutableFloatStateOf(1f) }
     val pause = remember(player) { PauseClock() }
+    val tools = rememberPlayTools(
+        com.favlib.tv.data.WatchItem("site:$asked", title, poster = com.favlib.tv.sites.SitePlay.hit(asked)?.thumb.orEmpty(), performerIds = who,
+            studio = com.favlib.tv.sites.SitePlay.hit(asked)?.site?.name ?: siteHost(asked)),
+        { player.currentPosition }, { player.duration.coerceAtLeast(0) }) { player.seekTo(it.coerceAtLeast(0)); overlayAt = System.currentTimeMillis() }
     fun fail(why: String) {
         if (failed) return
         failed = true
@@ -156,7 +185,8 @@ internal fun SiteVideoPlayer(
                     }
                     if (strict && d != C.TIME_UNSET && d > 0 && expected >= 300 && d < expected * 500L) { fail("short"); return }
                     val at = Sites.position(page)
-                    if (at > 30 && (d == C.TIME_UNSET || at * 1000 < d - 60_000)) player.seekTo((resumeAt(at) * 1000).toLong())
+                    if (startAt != null) { if (startAt > 0 && (d == C.TIME_UNSET || startAt * 1000 < d - 5_000)) player.seekTo((startAt * 1000).toLong()) }
+                    else if (at > 30 && (d == C.TIME_UNSET || at * 1000 < d - 60_000)) player.seekTo((resumeAt(at) * 1000).toLong())
                 }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -184,6 +214,7 @@ internal fun SiteVideoPlayer(
     }
 
     val watch = rememberPlayWatch(player)
+    remember(watch) { watch.tune("site:$asked", Zoom.site(siteHost(page))); true }
     fun play(on: Boolean) {
         if (on) {
             val back = pause.playing(android.os.SystemClock.elapsedRealtime())
@@ -205,11 +236,17 @@ internal fun SiteVideoPlayer(
         delay(80)
         focus.tryFocus()
         var ticks = 0
+        var told = false
         while (true) {
             if (!ready && ticks >= 25) fail("stall")       // never got ready (a link that hangs)
             t = player.currentPosition / 1000.0
             dur = if (player.duration > 0) player.duration / 1000.0 else 0.0
             if (player.isPlaying) watched.intValue++
+            if (!told && com.favlib.tv.data.PlayRules.counts(watched.intValue, dur.toInt(), player.playbackState == Player.STATE_ENDED)) {
+                told = true
+                val h = com.favlib.tv.sites.SitePlay.hit(asked)
+                com.favlib.tv.data.Moments.played(h?.work?.takeIf { h.sure && h.durSec >= com.favlib.tv.sites.HitRules.FULL_SEC } ?: "site:$asked")
+            }
             if (SleepTimer.tick()) { SleepTimer.set(0); stop("مؤقت النوم") }
             if (player.isPlaying && StillWatching.due()) { play(false); StillWatching.ask(onYes = { play(true) }, onNo = { stop("ما رد أحد") }) }
             // sound without a picture: a kind of video this TV can't show. Another link or copy is looked for
@@ -262,9 +299,15 @@ internal fun SiteVideoPlayer(
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
-    val show = !panel && !asking && slept.isEmpty() && (now - overlayAt < 4_000 || paused || buffering || target >= 0)
-    BackHandler(enabled = panel || asking) { if (asking) asking = false else panel = false }
-    LaunchedEffect(panel, asking) { if (!panel && !asking) { delay(40); focus.tryFocus() } }
+    val (pauseUp, closePause) = rememberPauseUp(watch.paused && ready && !failed, panel || asking || slept.isNotEmpty() || target >= 0, overlayAt)
+    val about by androidx.compose.runtime.produceState<PauseInfo?>(null, pauseUp, asked) {
+        value = if (!pauseUp) null else withContext(Dispatchers.Default) { siteAbout(asked, title, who, leave) }
+    }
+    val show = !panel && !asking && about == null && slept.isEmpty() && (now - overlayAt < 4_000 || paused || buffering || target >= 0)
+    fun closeOne() { if (asking) asking = false else if (panel) panel = false else if (tools.loop.waiting) tools.clearLoop() else closePause() }
+    val layer = panel || asking || tools.loop.waiting || about != null
+    BackHandler(enabled = layer) { closeOne() }
+    LaunchedEffect(panel, asking, about != null) { if (!panel && !asking && about == null) { delay(40); focus.tryFocus() } }
     // its pictures are read without a second video open: the player lets go of its decoder meanwhile, and goes on after
     LaunchedEffect(asking) { if (asking) player.stop() else if (ready && player.playbackState == Player.STATE_IDLE) player.prepare() }
 
@@ -276,9 +319,21 @@ internal fun SiteVideoPlayer(
                 if (panel || asking) {
                     // taken here: Compose spends a Back pressed inside the panel on moving the focus out of it
                     if (k.keyCode != AKeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
-                    if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) { if (asking) asking = false else panel = false }
+                    if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) closeOne()
                     return@onPreviewKeyEvent true
                 }
+                if (k.keyCode == AKeyEvent.KEYCODE_BACK && layer) {
+                    if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) closeOne()
+                    return@onPreviewKeyEvent true
+                }
+                if (channel != null && (k.keyCode == AKeyEvent.KEYCODE_MEDIA_NEXT || k.keyCode == AKeyEvent.KEYCODE_CHANNEL_UP)) {
+                    if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) channel.next()
+                    return@onPreviewKeyEvent true
+                }
+                val okKey = k.keyCode == AKeyEvent.KEYCODE_DPAD_CENTER || k.keyCode == AKeyEvent.KEYCODE_ENTER
+                // the pause screen has the arrows and OK; ▲, ▼ and OK held do what they always do
+                if (about != null && (k.keyCode == AKeyEvent.KEYCODE_DPAD_LEFT || k.keyCode == AKeyEvent.KEYCODE_DPAD_RIGHT ||
+                        (okKey && k.repeatCount == 0 && !(e.type == KeyEventType.KeyUp && Blackout.on)))) return@onPreviewKeyEvent false
                 if (slept.isNotEmpty() && k.keyCode != AKeyEvent.KEYCODE_BACK) {
                     if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) { slept = ""; overlayAt = System.currentTimeMillis() }
                     return@onPreviewKeyEvent true
@@ -294,9 +349,10 @@ internal fun SiteVideoPlayer(
                 when (k.keyCode) {
                     AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER, AKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                         when {
-                            k.repeatCount == 1 && k.keyCode != AKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> dark(was = !player.playWhenReady)
+                            k.repeatCount == 1 && k.keyCode != AKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> dark(was = !player.playWhenReady && about == null)
                             k.repeatCount > 0 -> Unit
                             target >= 0 -> land()
+                            tools.loop.waiting && okKey -> tools.pressLoop()
                             else -> play(!player.playWhenReady)
                         }
                     }
@@ -305,16 +361,19 @@ internal fun SiteVideoPlayer(
                     AKeyEvent.KEYCODE_DPAD_UP -> if (k.repeatCount == 0) panel = true
                     AKeyEvent.KEYCODE_DPAD_RIGHT, AKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seek(step)
                     AKeyEvent.KEYCODE_DPAD_LEFT, AKeyEvent.KEYCODE_MEDIA_REWIND -> seek(-step)
-                    AKeyEvent.KEYCODE_DPAD_DOWN -> if (seen && k.repeatCount == 0) dark(was = player.playWhenReady)
+                    AKeyEvent.KEYCODE_DPAD_DOWN -> if ((seen || about != null) && k.repeatCount == 0) dark(was = player.playWhenReady)
                     else -> Unit
                 }
                 true
             },
     ) {
-        VideoSurface(player, keepOn = slept.isEmpty(), hdr = watch.hdr)
+        VideoSurface(player, keepOn = slept.isEmpty(), watch = watch)
         InfoLine(watch, Modifier.align(Alignment.TopEnd))
         if (buffering && t < 1) {
             Text("يجهّز الفيديو…", style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.align(Alignment.Center))
+        }
+        about?.let { a ->
+            if (!panel) PauseCard(a, "متوقف عند ${clockText(t)}" + if (dur > 0) " من ${clockText(dur)}" else "", onPlay = { play(true) }, onPerson = { p -> leave { performer(p.id) } })
         }
         if (show) {
             Box(
@@ -326,16 +385,20 @@ internal fun SiteVideoPlayer(
                     if (title.isNotBlank()) Text(title, style = com.favlib.tv.ui.theme.FavType.pageTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val q = player.videoSize.height.let { if (it > 0) "${it}p" else media.label }
-                        Text(siteHost(page) + (if (q.isNotEmpty()) "   $q" else ""),
+                        Text((if (channel != null) Channel.title + "   " else "") + siteHost(page) + (if (q.isNotEmpty()) "   $q" else ""),
                             style = com.favlib.tv.ui.theme.FavType.meta, color = Color.White.copy(alpha = 0.7f))
                     }
                     if (dur > 0) {
                         val at = if (target >= 0) target / 1000.0 else t
+                        // time runs left to right, as ◀ ▶ do and as in the main player
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (target >= 0) StoryBox(com.favlib.tv.sites.Story.at(media.story, at), clockText(at), media.headers,
                             Modifier.align(androidx.compose.ui.BiasAlignment.Horizontal((at / dur * 2 - 1).toFloat().coerceIn(-0.98f, 0.98f))))
                         Box(Modifier.fillMaxWidth().height(5.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp))) {
                             Box(Modifier.fillMaxWidth((at / dur).toFloat().coerceIn(0f, 1f)).height(5.dp).background(Fav.gold, RoundedCornerShape(3.dp)))
+                            BarMarks(tools, (dur * 1000).toLong(), Modifier.height(5.dp))
                         }
+                        } }
                         Text("${clockText(t)} / ${clockText(dur)}" + if (paused) "   موقوف" else "",
                             style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f))
                     }
@@ -344,7 +407,8 @@ internal fun SiteVideoPlayer(
                 }
             }
         }
-        if (panel) SitePanel(watch, page, copies, speed,
+        if (!panel) ToolNote(tools)
+        if (panel) SitePanel(watch, tools, channel, { panel = false }, page, copies, speed,
             onCopy = { c -> panel = false; if (c.page != page) onCopy(c, player.currentPosition / 1000.0) },
             onSpeed = { speed = it; player.setPlaybackSpeed(it) },
             onSleep = { SleepTimer.set(it) },
@@ -359,8 +423,7 @@ internal fun SiteVideoPlayer(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 private fun buildPlayer(ctx: Context, media: SiteMedia): ExoPlayer {
-    val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+    val renderers = SoundChain.renderers(ctx)
     val load = DefaultLoadControl.Builder()
         .setBufferDurationsMs(10_000, 25_000, 2_000, 4_000)
         .setTargetBufferBytes(24 * 1024 * 1024)
@@ -375,10 +438,32 @@ private fun buildPlayer(ctx: Context, media: SiteMedia): ExoPlayer {
     if (media.hls || path.endsWith(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8)
     else if (path.endsWith(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD)
     runCatching { HeroPlayback.releaseAll() }   // 2 GB TV: free the home preview decoder first
-    return ExoPlayer.Builder(ctx, renderers).setLoadControl(load).build().also {
+    return SoundChain.attach(ExoPlayer.Builder(ctx, renderers).setLoadControl(load).build(), renderers).also {
         it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setMaxVideoSize(1920, 1080).setForceHighestSupportedBitrate(true).build()
         it.setMediaSource(DefaultMediaSourceFactory(ds).createMediaSource(item.build()))
     }
+}
+
+/** What the player asks of «قناتك». */
+internal class ChannelKeys(val next: () -> Unit, val turnDown: () -> Unit, val stop: () -> Unit)
+
+/** The pause screen of a site video: its performers, the next ones of the list it came from, then other finds of theirs. */
+private fun siteAbout(page: String, title: String, who: List<String>, leave: (AppNav.() -> Unit) -> Unit): PauseInfo {
+    val lib = com.favlib.tv.data.Graph.library.snapshot.value
+    val today = java.time.LocalDate.now()
+    val hit = com.favlib.tv.sites.SitePlay.hit(page)
+    val work = hit?.work?.let { k -> lib.works.firstOrNull { it.key == k } }
+    val people = PauseRules.people(who.ifEmpty { work?.who.orEmpty() }, lib, today)
+    val marks = com.favlib.tv.sites.SiteMarks.state.value
+    val ids = people.map { it.id }
+    val line = generateSequence(com.favlib.tv.sites.SitePlay.next(page)) { com.favlib.tv.sites.SitePlay.next(it.page) }.take(PauseRules.MORE).toList()
+    val news = com.favlib.tv.sites.SiteNews.state.value.items.map { it.hit }.filter { k -> k.who.any { it in ids } && com.favlib.tv.data.Moments.adult(k.who) }.mapNotNull { it.hit() }
+    val videos = (line + news).distinctBy { it.page }.filter { it.page != page && it.page !in marks.hidden && it.site.id in Sites.enabled.value }.take(PauseRules.MORE)
+        .map { h -> PauseMore(h.page, h.thumb, com.favlib.tv.sites.HitRules.display(h.title), listOf(h.site.name, if (h.durSec > 0) clockText(h.durSec.toDouble()) else "").filter { it.isNotEmpty() }) { leave { web(h.page, h.title) } } }
+    val works = if (videos.size >= 3) emptyList() else PauseRules.works(ids, work?.key, lib, today, PauseRules.MORE - videos.size)
+        .map { w -> PauseMore("w:" + w.key, w.p, w.t, listOf(w.s, com.favlib.tv.ui.components.Fmt.shortDate(w)).filter { it.isNotBlank() }) { leave { this.work(w.key) } } }
+    return PauseInfo(work?.t?.ifBlank { null } ?: title, listOf(work?.let { com.favlib.tv.ui.components.Fmt.workDate(it) }.orEmpty(), work?.s.orEmpty(), hit?.site?.name ?: siteHost(page)).filter { it.isNotBlank() }.joinToString(" · "),
+        work?.p?.ifBlank { null } ?: hit?.thumb.orEmpty(), people, videos + works)
 }
 
 internal fun siteHost(u: String) = (android.net.Uri.parse(u).host ?: u).removePrefix("www.")

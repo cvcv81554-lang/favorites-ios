@@ -94,6 +94,12 @@ struct TVPlayOut: Encodable {
     var workKey: String?
     var clip: TVClip?
     var startAt: Double = -1
+    // v4: فيديو موقع (kind "site"). nil ⇒ ما ينرسل.
+    var page: String?
+    var title: String?
+    var thumb: String?
+    var site: String?
+    var who: [String]?
 }
 
 struct TVPlayIn: Decodable {

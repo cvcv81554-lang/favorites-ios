@@ -125,6 +125,10 @@ data class BrowseEntry(
     val link: String? = null,
     val sure: Boolean = true,
     val full: Boolean = true,
+    /** Site video: what it is about ([com.favlib.tv.sites.SiteTags] ids). */
+    val siteTags: List<String> = emptyList(),
+    /** What happened to a kept site video («انحذف من الموقع»، «لقيت له نسخة ثانية»), always on the card. */
+    val note: String = "",
     /** «ليش طلع لي هذا؟» («لك» only): on the shelf cards and at the top of the card menu. */
     val why: String = "",
 )
@@ -147,11 +151,14 @@ data class BrowseFilter(
     val sort: String = BrowseSort.NEWEST.id,
     /** [AgeThen] */
     val age: String = AgeThen.ANY.id,
+    /** «من المواقع»: known tags the video must all have, and ones it must not have. */
+    val siteTags: List<String> = emptyList(),
+    val noTags: List<String> = emptyList(),
 ) {
     /** How many filters are set (the «فلترة» button shows it). Sort is not counted. */
     val activeCount: Int get() =
         listOf(source != SourceFilter.ALL.id, quality > 0, dur != DurRange.ANY.id, date != DateRange.ANY.id,
-            performers.isNotEmpty(), studio.isNotBlank(), tags.isNotEmpty(), unseen, cached, AgeThen.of(age) != AgeThen.ANY).count { it }
+            performers.isNotEmpty(), studio.isNotBlank(), tags.isNotEmpty(), unseen, cached, AgeThen.of(age) != AgeThen.ANY, siteTags.isNotEmpty() || noTags.isNotEmpty()).count { it }
 }
 
 /** A saved view: tab + filters under a name (chips at the top of the browser). */
@@ -192,6 +199,12 @@ object Browse {
         return listOf(site.trim().ifEmpty { "موقع" }, who).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
+    /** The tags chip: «شقراء · تدليك · بدون جماعي», cut after three. */
+    fun tagLine(f: BrowseFilter): String {
+        val l = f.siteTags.map { com.favlib.tv.sites.SiteTags.title(it) } + f.noTags.map { "بدون " + com.favlib.tv.sites.SiteTags.title(it) }
+        return l.take(3).joinToString(" · ") + if (l.size > 3) " +${l.size - 3}" else ""
+    }
+
     fun qualityLabel(q: Int): String = when {
         q >= 2160 -> "4K"
         q > 0 -> "${q}p"
@@ -210,6 +223,8 @@ object Browse {
         if (f.studio.isNotBlank()) parts += f.studio.trim()
         if (f.tags.isNotEmpty()) parts += f.tags.take(2).joinToString("، ")
         AgeThen.of(f.age).takeIf { it != AgeThen.ANY }?.let { parts += "عمرها " + it.title }
+        if (f.siteTags.isNotEmpty()) parts += f.siteTags.take(2).joinToString("، ") { com.favlib.tv.sites.SiteTags.title(it) }
+        if (f.noTags.isNotEmpty()) parts += "بدون " + f.noTags.take(2).joinToString("، ") { com.favlib.tv.sites.SiteTags.title(it) }
         if (f.unseen) parts += "ما شفته"
         if (f.cached) parts += "جاهز"
         return parts.joinToString(" · ").take(60)
@@ -254,6 +269,7 @@ object Browse {
         progress = maxOf(a.progress, b.progress),
         siteName = a.siteName.ifEmpty { b.siteName },
         siteHit = a.siteHit ?: b.siteHit,
+        siteTags = (a.siteTags + b.siteTags).distinct(),
         link = a.link ?: b.link,
     )
 
@@ -284,6 +300,7 @@ object Browse {
                 (perf.isEmpty() || if (f.allPerformers) e.performerIds.containsAll(perf) else e.performerIds.any { it in perf }) &&
                 (studio.isEmpty() || normTitle(e.studio) == studio) &&
                 (tags.isEmpty() || e.tags.any { normTitle(it) in tags }) &&
+                com.favlib.tv.sites.SiteTags.fits(e.siteTags, f.siteTags, f.noTags) &&
                 (age == AgeThen.ANY || age.fits(e.performerIds, f.performers, e.exactDate) { births[it] }) &&
                 (!f.unseen || !e.seen) &&
                 (!f.cached || e.cached)

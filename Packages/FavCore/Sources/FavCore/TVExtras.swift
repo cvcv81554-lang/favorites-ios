@@ -5,7 +5,7 @@ import Foundation
 
 /// إعدادات التلفزيون المحفوظة عند الجوال. الأسماء من قائمة محددة: لا مفاتيح ولا VPN ولا رمز سري.
 public struct TVBackup: Equatable, Sendable {
-    public static let names: Set<String> = ["userSites", "siteOrder", "siteEnabled", "watchLocal", "siteNews", "rows"]
+    public static let names: Set<String> = ["userSites", "siteOrder", "siteEnabled", "watchLocal", "siteNews", "rows", "glimpse"]
     static let maxText = 1_000_000
     public var updated: Int64
     public var data: [String: String]
@@ -106,6 +106,8 @@ public enum TVRemoteRoute: String, Sendable, CaseIterable {
 /// أمر لـ`POST /v1/remote`.
 public enum TVRemoteCommand: Equatable, Sendable {
     case key(TVRemoteKey), text(String), seek(Double), blackout(Bool), open(TVRemoteRoute)
+    /// يوقف الفيديو، الشاشة سودا، والقفل يطلع (`feat: lock`).
+    case lock
     public var json: JSONValue {
         switch self {
         case .key(let k): ["cmd": "key", "key": .string(k.rawValue)]
@@ -113,6 +115,7 @@ public enum TVRemoteCommand: Equatable, Sendable {
         case .seek(let s): ["cmd": "seek", "to": .int(Int64(max(0, s.isFinite ? min(s, 360_000) : 0).rounded()))]
         case .blackout(let on): ["cmd": "blackout", "on": .bool(on)]
         case .open(let r): ["cmd": "open", "route": .string(r.rawValue)]
+        case .lock: ["cmd": "lock"]
         }
     }
 }

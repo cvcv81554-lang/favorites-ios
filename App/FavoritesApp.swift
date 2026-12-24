@@ -38,6 +38,8 @@ struct FavoritesApp: App {
                 // مهمة الخلفية قد تكتب في القاعدة بنسختها — مركز التحكم والإشعارات ما تحتاج إعادة قراءة كل شي
                 if wasInBackground { wasInBackground = false; model.store.clearCache() }
                 Task { await TVActivityCenter.shared.endStale() }
+                LinkInbox.shared.checkShared()
+                Task { await ReminderCenter.shared.reschedule() }
                 Task { await model.autoUpdate() }; TVSync.shared.startAuto()
             }
         }
@@ -109,7 +111,7 @@ final class AppModel {
         var v = URLResourceValues(); v.isExcludedFromBackup = true   // بياناتك تبقى على جهازك: خارج نسخ iCloud
         try? dir.setResourceValues(v)
         do { store = try Store(directory: base) } catch { fatalError("تعذّر فتح قاعدة البيانات: \(error)") }
-        if demo { DemoData.seed(store) }   // اختبارات المحاكي فقط — مجلد مؤقت، لا مساس بمكتبتك
+        if demo { URLProtocol.registerClass(DemoWallProtocol.self); DemoData.seed(store) }   // اختبارات المحاكي فقط — مجلد مؤقت، لا مساس بمكتبتك
         Net.shared.keys = { demo ? "" : Keychain.get($0.rawValue) }
         reload()
         reelSig = decayReels(ReelSignals(json: store.kv("reels_sig")), today: reelDay())
@@ -145,6 +147,7 @@ final class AppModel {
             await DataCompleter.runIfDue(self)
             await DataReviewJob.runIfDue(self)   // مراجعة البيانات: صور ومسيرة من المصدر (كل أسبوع لكل ممثلة)
             await PhotoSearch.shared.idle(self)
+            await CoverEngine.shared.idle(self)
             await WatchScan.runIfDue(self)
             await RealDebrid.runIfDue(self)
             let now = Date().timeIntervalSince1970

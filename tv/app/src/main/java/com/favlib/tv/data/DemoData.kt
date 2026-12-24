@@ -63,6 +63,16 @@ object DemoData {
             ))
     }
 
+    /** Invented stories (no feed is asked in demo mode). */
+    fun news(now: Long = System.currentTimeMillis()): List<com.favlib.tv.ui.news.NewsItem> = listOf(
+        "Alina Vale Wins Performer of the Year at the Annual Awards" to "She thanked her team on stage and said a new series with Studio North starts in spring.",
+        "Mira Storm Signs Exclusive Contract With Velvet Films" to "The two-year contract begins in January. Her first title is planned for March.",
+        "Nora Lane Returns After Two Years Away" to "In a long interview she talks about the break and what comes next.",
+        "Lexa Rowe Interview: Ten Years in Front of the Camera" to "Favourite sets, long days, and the advice she gives newcomers.",
+        "Alina Vale to Appear at the Winter Expo" to "Meet her at the main hall on Friday and Saturday.",
+        "Atelier X Opens a New Studio by the Sea" to "The studio plans a dozen productions there next year.",
+    ).mapIndexed { i, (t, s) -> com.favlib.tv.ui.news.NewsItem(t, "https://demo.invalid/news/$i", now - (i * 9L + 1) * 3_600_000, listOf("Daily Set", "Studio News")[i % 2], s, "https://picsum.photos/seed/favnews$i/800/450") }
+
     /** A few neutral «accounts» clips (as the phone would send) for the clips screen in CI. */
     fun clips(): List<Clip> = (0 until 6).map { i ->
         Clip(

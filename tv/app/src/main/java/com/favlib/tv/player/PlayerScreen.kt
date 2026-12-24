@@ -37,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -78,7 +80,12 @@ import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.watch.Spinner
 import com.favlib.tv.ui.watch.fmtTime
 import com.favlib.tv.watch.httpsRef
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.favlib.tv.ui.channelPlay
+import com.favlib.tv.ui.instead
 
 // The TV player: Media3 ExoPlayer under a remote-first overlay.
 // OK = pause/play + info · Left/Right = −10/+10 s on a scrub bar (hold = 30 s, then 60 s steps) ·
@@ -116,6 +123,31 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         onDispose { session.close() }
     }
     val watch = rememberPlayWatch(session.player)
+    val item = session.item ?: com.favlib.tv.data.WatchItem(request.itemKey)
+    val tools = rememberPlayTools(item, { session.player.currentPosition }, { session.durationMs }) { session.seekTo(it) }
+    LaunchedEffect(watch, item.key, item.studio) { watch.tune(item.key, Zoom.studio(item.studio)) }
+    val onChannel = Channel.playing(item.key)
+    session.hold = onChannel || tools.loop != PartLoop()
+    // the next video of the channel: this player is let go first (one decoder at a time)
+    var leaving by remember { mutableStateOf(false) }
+    fun channelGo(auto: Boolean) {
+        if (leaving) return
+        leaving = true
+        scope.launch {
+            session.close()
+            val n = Channel.next()
+            if (auto) { StillWatching.next(); SoftStart.next() }
+            if (n != null) nav.channelPlay(n) else {
+                android.widget.Toast.makeText(ctx.applicationContext, "خلص اللي عند قناتك الحين", android.widget.Toast.LENGTH_SHORT).show()
+                nav.back()
+            }
+        }
+    }
+    session.goOn = { if (onChannel) { channelGo(auto = true); true } else false }
+    LaunchedEffect(session.isPlaying, onChannel) { if (session.isPlaying && onChannel) Channel.started(item.key) }
+    LaunchedEffect(session.phase, onChannel) {
+        if (onChannel && session.phase in setOf(Phase.Failed, Phase.RdWaiting, Phase.Missing) && Channel.failed()) channelGo(auto = true)
+    }
 
     // The screen stays on through the video view's own keepScreenOn (see the PlayerView below), so it never
     // fights the clips screen over a shared window flag; off once the sleep timer stopped playback.
@@ -145,6 +177,19 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     val rootFocus = remember { FocusRequester() }
     val phase = session.phase
     val upNext = session.upNext && phase == Phase.Playing
+    val (pauseUp, closePause) = rememberPauseUp(watch.paused && phase == Phase.Playing, panel || upNext || session.slept || session.finished || leaving || scrubTarget >= 0, lastInput)
+    val lib by com.favlib.tv.data.Graph.library.snapshot.collectAsState()
+    val about by produceState<PauseInfo?>(null, pauseUp, item.key, lib) {
+        value = if (!pauseUp) null else withContext(Dispatchers.Default) {
+            val today = java.time.LocalDate.now()
+            val w = item.workKey?.let { k -> lib.works.firstOrNull { it.key == k } }
+            PauseInfo(item.title, listOf(w?.let { com.favlib.tv.ui.components.Fmt.workDate(it) } ?: com.favlib.tv.ui.components.Fmt.date(item.date), item.studio).filter { it.isNotBlank() }.joinToString(" · "),
+                item.poster, PauseRules.people(item.performerIds, lib, today),
+                PauseRules.works(item.performerIds, item.workKey, lib, today).map { o ->
+                    PauseMore(o.key, o.p, o.t, listOf(o.s, com.favlib.tv.ui.components.Fmt.shortDate(o)).filter { it.isNotBlank() }) { session.save(); nav.instead { work(o.key) } }
+                })
+        }
+    }
 
     fun exit() {
         session.save()
@@ -185,8 +230,8 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         if (upNext) { controls = false; panel = false }
     }
     // the root holds focus whenever no button should (so the remote keys reach it)
-    LaunchedEffect(controls, panel, phase, upNext, session.askResume) {
-        if (!panel && !upNext && session.askResume <= 0.0 && (phase == Phase.Playing || phase == Phase.Preparing)) {
+    LaunchedEffect(controls, panel, phase, upNext, session.askResume, about != null) {
+        if (!panel && !upNext && about == null && session.askResume <= 0.0 && (phase == Phase.Playing || phase == Phase.Preparing)) {
             delay(40)
             rootFocus.tryFocus()
         }
@@ -197,8 +242,10 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             // the sleep card says «رجوع للخروج»: Back leaves right away (any other key wakes)
             session.slept -> exit()
             upNext -> session.dismissUpNext()
-            scrubTarget >= 0 -> { scrubTarget = -1L; controls = false }
             panel -> panel = false
+            tools.loop.waiting -> tools.clearLoop()
+            about != null -> closePause()
+            scrubTarget >= 0 -> { scrubTarget = -1L; controls = false }
             controls && phase == Phase.Playing -> controls = false
             phase == Phase.Playing && session.finished -> session.openRate()
             else -> exit()
@@ -245,9 +292,13 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             }
             AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> {
                 if (upNext) { session.upNextNow(); return true }
+                if (onChannel) { channelGo(auto = false); return true }
             }
+            AndroidKeyEvent.KEYCODE_CHANNEL_UP -> if (onChannel) { channelGo(auto = false); return true }
         }
         if (phase != Phase.Playing || panel || upNext) return false
+        // the pause screen has the arrows and OK; ▲, ▼ and OK held do what they always do
+        if (about != null && (code == AndroidKeyEvent.KEYCODE_DPAD_LEFT || code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT || (code in OK_KEYS && ev.nativeKeyEvent.repeatCount == 0))) return false
         return when (code) {
             AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
                 val sign = if (code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
@@ -262,12 +313,13 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
                 when {
                     // held: black screen. The press itself has just turned play around, so «was playing» is the opposite of now
                     ev.nativeKeyEvent.repeatCount == 1 && session.finished.not() -> {
-                        val was = !session.player.playWhenReady
+                        val was = !session.player.playWhenReady && about == null && !tools.loop.waiting
                         session.applyPlaybackCommand(false)
                         Blackout.show { if (was) session.applyPlaybackCommand(true) }
                     }
                     ev.nativeKeyEvent.repeatCount > 0 -> Unit
                     scrubTarget >= 0 -> commitScrub()
+                    tools.loop.waiting -> tools.pressLoop()
                     else -> session.togglePlay()
                 }
                 controls = true
@@ -277,7 +329,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             AndroidKeyEvent.KEYCODE_DPAD_UP -> { panel = true; swallowUp = code; true }
             AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (ev.nativeKeyEvent.repeatCount == 0) {
-                    if (!controls) controls = true else {
+                    if (!controls && about == null) controls = true else {
                         val was = session.player.playWhenReady
                         session.applyPlaybackCommand(false)
                         Blackout.show { if (was) session.applyPlaybackCommand(true) }
@@ -306,7 +358,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             .focusRequester(rootFocus)
             .focusable(),
     ) {
-        VideoSurface(session.player, keepOn = !slept, hdr = watch.hdr)
+        if (!leaving) VideoSurface(session.player, keepOn = !slept, watch = watch)
         InfoLine(watch, Modifier.align(Alignment.TopEnd).padding(top = 96.dp))
 
         // spinner ONLY while ExoPlayer is really buffering
@@ -317,8 +369,12 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         when (phase) {
             Phase.Preparing -> if (session.askResume > 0.0) ResumeCard(session, onBack = { exit() }) else PreparingCard(session)
             Phase.Playing -> {
-                if ((controls || scrubTarget >= 0) && !panel && !upNext) Controls(session, scrubTarget)
-                if (panel) PlayerPanel(session, watch, onClose = { panel = false })
+                val a = about
+                if (a != null && !panel) PauseCard(a, "متوقف عند ${fmtTime(session.positionMs / 1000.0)}" + if (session.durationMs > 0) " من ${fmtTime(session.durationMs / 1000.0)}" else "",
+                    onPlay = { session.applyPlaybackCommand(true) }, onPerson = { p -> session.save(); nav.instead { performer(p.id) } })
+                else if ((controls || scrubTarget >= 0) && !panel && !upNext) Controls(session, tools, scrubTarget)
+                if (panel) PlayerPanel(session, watch, tools, onChannel, onNext = { panel = false; channelGo(auto = false) }, onClose = { panel = false })
+                else if (!upNext) ToolNote(tools)
                 if (upNext) UpNextCard(session)
             }
             Phase.RdWaiting -> RdCard(session, onBack = { exit() })
@@ -345,6 +401,8 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     }
 }
 
+private val OK_KEYS = setOf(AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER)
+
 private fun clampScrub(t: Long, len: Long): Long {
     var x = maxOf(0L, t)
     if (len > 0) x = minOf(x, maxOf(0L, len - 1_000))
@@ -355,7 +413,7 @@ private fun clampScrub(t: Long, len: Long): Long {
 
 /** Big LTR scrub bar: played part in gold, a pending target as a white marker with a time bubble above it. */
 @Composable
-private fun ScrubBar(pos: Long, len: Long, target: Long) {
+private fun ScrubBar(pos: Long, len: Long, target: Long, tools: PlayTools) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(Modifier.fillMaxWidth()) {
             BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp)) {
@@ -395,6 +453,7 @@ private fun ScrubBar(pos: Long, len: Long, target: Long) {
                         Box(Modifier.fillMaxWidth(maxOf(tf, frac)).fillMaxHeight().background(Color(0x66FFFFFF)))
                     }
                     Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Fav.gold))
+                    BarMarks(tools, len, Modifier.fillMaxHeight())
                 }
                 if (target >= 0 && len > 0) {
                     val tf = (target.toFloat() / len).coerceIn(0f, 1f)
@@ -431,7 +490,7 @@ private fun Hint(icon: ImageVector?, text: String) {
 
 /** Info overlay (no buttons: the remote keys act directly). */
 @Composable
-private fun BoxScope.Controls(s: PlayerSession, scrubTarget: Long) {
+private fun BoxScope.Controls(s: PlayerSession, tools: PlayTools, scrubTarget: Long) {
     Column(
         Modifier
             .align(Alignment.TopCenter)
@@ -459,7 +518,7 @@ private fun BoxScope.Controls(s: PlayerSession, scrubTarget: Long) {
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
             .padding(horizontal = 48.dp, vertical = 28.dp),
     ) {
-        ScrubBar(s.positionMs.coerceAtMost(if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE), s.durationMs, scrubTarget)
+        ScrubBar(s.positionMs.coerceAtMost(if (s.durationMs > 0) s.durationMs else Long.MAX_VALUE), s.durationMs, scrubTarget, tools)
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
             // short: «OK إيقاف · ◀▶ 10ث · ▲ المزيد» (holding ◀▶ still goes faster)

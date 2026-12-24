@@ -13,13 +13,25 @@ public struct KeptHit: Codable, Hashable, Sendable {
     public var q: Int
     public var who: [String]
     public var at: Int64
+    /// الصفحة المحذوفة اللي حل محلها، والمقطع القصير والوسوم لو نعرفها (اختيارية: ملفات قديمة بدونها).
+    public var was: String?
+    public var clip: String?
+    public var tags: [String]?
     public init(site: String, title: String, page: String, thumb: String = "", dur: Int = 0, q: Int = 0, who: [String] = [], at: Int64 = 0) {
         self.site = site; self.title = title; self.page = page; self.thumb = thumb; self.dur = dur; self.q = q; self.who = who; self.at = at
     }
     public init(_ h: SiteHit, who: [String], at: Int64) {
         self.init(site: h.siteId, title: h.title, page: h.page, thumb: h.thumb, dur: h.durSec, q: h.q, who: who, at: at)
+        clip = h.clip.isEmpty ? nil : h.clip; tags = h.tags.isEmpty ? nil : h.tags
     }
-    public var hit: SiteHit? { SiteCatalog.def(site) == nil ? nil : SiteHit(siteId: site, title: title, page: page, thumb: thumb, durSec: dur, q: q) }
+    public var hit: SiteHit? { SiteCatalog.def(site) == nil ? nil : SiteHit(siteId: site, title: title, page: page, thumb: thumb, durSec: dur, q: q, clip: clip ?? "", tags: tags ?? []) }
+}
+
+/// قناة أو استديو في موقع يتابعها. [key] = ‎`<site id>|<channel page>`‎.
+public struct Follow: Hashable, Sendable, Identifiable {
+    public let key: String, site: String, page: String, title: String, thumb: String
+    public let at: Int64
+    public var id: String { key }
 }
 
 /// اللي تحتاجه القوائم من المخزن، محسوب مرة لكل تغيير.
@@ -35,6 +47,7 @@ public struct SiteMarks: Sendable {
     public var hiddenTitles: [String] = []
     public var ignored: Set<String> = []
     public var played: [SiteData.Played] = []
+    public var follows: [Follow] = []
     public init() {}
 }
 
@@ -48,9 +61,11 @@ public struct SiteData: Codable, Equatable, Sendable {
         public var dur: Int?
         public var q: Int?
         public var who: [String]?
+        /// الصفحة المحذوفة اللي حل محلها.
+        public var was: String?
         public init(on: Bool, ts: Int64, title: String? = nil) { self.on = on; self.ts = ts; self.title = title }
 
-        private enum K: String, CodingKey { case on, ts, title, site, thumb, dur, q, who }
+        private enum K: String, CodingKey { case on, ts, title, site, thumb, dur, q, who, was }
         /// متسامحة: حقل غريب أو ناقص من نسخة ثانية ما يضيّع الباقي.
         public init(from d: Decoder) throws {
             let c = try d.container(keyedBy: K.self)
@@ -63,6 +78,7 @@ public struct SiteData: Codable, Equatable, Sendable {
             dur = n(.dur).flatMap { Int(exactly: $0.rounded()) }
             q = n(.q).flatMap { Int(exactly: $0.rounded()) }
             who = try? c.decodeIfPresent([String].self, forKey: .who)
+            was = (try? c.decodeIfPresent(String.self, forKey: .was)).flatMap { $0.isEmpty ? nil : $0 }
         }
         /// الأحدث يفوز، والتعادل يبقى مفتوح.
         func beats(_ o: Mark) -> Bool { ts != o.ts ? ts > o.ts : on && !o.on }
@@ -99,9 +115,11 @@ public struct SiteData: Codable, Equatable, Sendable {
     public var notHer: [String: Mark] = [:]
     public var ignored: [String: Mark] = [:]
     public var played: [Played] = []
+    /// ‎`<site id>|<channel page>`‎
+    public var follows: [String: Mark] = [:]
     public init() {}
 
-    private enum K: String, CodingKey { case saved, seen, hidden, notHer, ignored, played }
+    private enum K: String, CodingKey { case saved, seen, hidden, notHer, ignored, played, follows }
     private struct Lossy<T: Decodable>: Decodable {
         let v: T?
         init(from d: Decoder) throws { v = try? d.singleValueContainer().decode(T.self) }
@@ -109,7 +127,7 @@ public struct SiteData: Codable, Equatable, Sendable {
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         func m(_ k: K) -> [String: Mark] { ((try? c.decodeIfPresent([String: Lossy<Mark>].self, forKey: k)) ?? nil)?.compactMapValues(\.v) ?? [:] }
-        saved = m(.saved); seen = m(.seen); hidden = m(.hidden); notHer = m(.notHer); ignored = m(.ignored)
+        saved = m(.saved); seen = m(.seen); hidden = m(.hidden); notHer = m(.notHer); ignored = m(.ignored); follows = m(.follows)
         played = ((try? c.decodeIfPresent([Lossy<Played>].self, forKey: .played)) ?? nil)?.compactMap(\.v) ?? []
     }
 
@@ -117,7 +135,7 @@ public struct SiteData: Codable, Equatable, Sendable {
 
     /// الخرائط وحد كل وحدة، ورمزها في قائمة اللي ينتظر المزامنة.
     static let maps: [(id: String, path: WritableKeyPath<SiteData, [String: Mark]>, cap: Int)] = [
-        ("v", \.saved, 500), ("s", \.seen, 6000), ("h", \.hidden, 2000), ("n", \.notHer, 2000), ("i", \.ignored, 2000)]
+        ("v", \.saved, 500), ("s", \.seen, 6000), ("h", \.hidden, 2000), ("n", \.notHer, 2000), ("i", \.ignored, 2000), ("f", \.follows, 200)]
     public static let playedCap = 1000
 
     // MARK: التعديل (يرجّع مفاتيح اللي تغيّر)
@@ -158,6 +176,42 @@ public struct SiteData: Codable, Equatable, Sendable {
         return out
     }
     public mutating func setIgnored(_ key: String, _ on: Bool, now: Int64) -> Set<String> { [put("i", key, on, now)] }
+    /// «تابع» و«وقّف المتابعة».
+    public mutating func setFollow(_ site: SiteDef, _ c: SiteChannel, thumb: String = "", _ on: Bool, now: Int64) -> Set<String> {
+        setFollow(key: site.id + "|" + c.url, on, now: now) {
+            if !c.title.isEmpty { $0.title = c.title }
+            $0.site = site.name
+            if !thumb.isEmpty || $0.thumb == nil { $0.thumb = thumb }
+        }
+    }
+    public mutating func setFollow(key: String, _ on: Bool, now: Int64, _ fill: (inout Mark) -> Void = { _ in }) -> Set<String> { let k = put("f", key, on, now, fill); cap(); return [k] }
+
+    /// صفحة [old] انحذفت و[h] نفس الفيديو: القديم ينطفي، والجديد ياخذ مكانه في القائمة (وقته) ومعه «شفته».
+    public mutating func replace(_ old: String, with h: SiteHit, now: Int64) -> Set<String> {
+        var out = Set<String>()
+        if let o = saved[old], o.on {
+            let already = saved.values.contains { $0.on && $0.was == old }
+            out.insert(put("v", old, false, now))
+            if !already {
+                var m = Mark(on: true, ts: o.ts, title: h.title)
+                if let had = saved[h.page], had.ts >= o.ts { m.ts = had.ts + 1 }
+                m.site = h.siteId; m.thumb = h.thumb; m.dur = h.durSec; m.q = SiteChoice.quality(h); m.who = o.who; m.was = old
+                saved[h.page] = m
+                out.insert("v:" + h.page)
+            }
+        }
+        if seen[old]?.on == true { out.insert(put("s", h.page, true, now)) }
+        cap()
+        return out
+    }
+    /// المحفوظة كما تنعرض: لو الجهازين بدّلوا نفس الصفحة المحذوفة بنسختين، تبقى وحدة (الرابط الأصغر، فيتفق الجهازين).
+    var kept: [(page: String, mark: Mark)] {
+        let on = saved.filter { $0.value.on }
+        var one: [String: String] = [:]
+        for (p, m) in on { if let w = m.was { one[w] = min(one[w] ?? p, p) } }
+        return on.filter { p, m in m.was.map { one[$0] == p } ?? true }.sorted { ($0.value.ts, $1.key) > ($1.value.ts, $0.key) }.map { ($0.key, $0.value) }
+    }
+
     /// «رجّع المخفي».
     public mutating func showHidden(now: Int64) -> Set<String> {
         var out = Set<String>()
@@ -225,8 +279,14 @@ public struct SiteData: Codable, Equatable, Sendable {
 
     public var marks: SiteMarks {
         var m = SiteMarks()
-        m.saved = saved.filter { $0.value.on }.sorted { ($0.value.ts, $1.key) > ($1.value.ts, $0.key) }.map { p, v in
-            KeptHit(site: v.site ?? "", title: v.title ?? "", page: p, thumb: v.thumb ?? "", dur: v.dur ?? 0, q: v.q ?? 0, who: v.who ?? [], at: v.ts)
+        m.saved = kept.map { p, v in
+            var k = KeptHit(site: v.site ?? "", title: v.title ?? "", page: p, thumb: v.thumb ?? "", dur: v.dur ?? 0, q: v.q ?? 0, who: v.who ?? [], at: v.ts)
+            k.was = v.was
+            return k
+        }
+        m.follows = follows.filter { $0.value.on }.sorted { ($0.value.ts, $1.key) > ($1.value.ts, $0.key) }.map { k, v in
+            let bar = k.firstIndex(of: "|") ?? k.endIndex
+            return Follow(key: k, site: String(k[..<bar]), page: bar == k.endIndex ? "" : String(k[k.index(after: bar)...]), title: v.title ?? "", thumb: v.thumb ?? "", at: v.ts)
         }
         m.savedPages = Set(m.saved.map(\.page))
         m.seen = Set(seen.filter { $0.value.on }.keys)

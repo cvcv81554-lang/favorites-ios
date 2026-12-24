@@ -83,6 +83,11 @@ private struct Controls: View {
         HStack(spacing: 12) {
             Button(intent: TVActivityIntent(s.playing ? .pause : .resume)) { face(s.playing ? "إيقاف" : "تشغيل", s.playing ? "pause.fill" : "play.fill") }
             if a.canBlackout { Button(intent: TVActivityIntent(s.blackout ? .light : .blackout)) { face(s.blackout ? "رجّع الصورة" : "تعتيم", s.blackout ? "sun.max.fill" : "moon.fill") } }
+            if a.canLock == true {
+                Button(intent: TVActivityIntent(.lock)) {
+                    Image(systemName: "lock.fill").font(.subheadline.weight(.semibold)).foregroundStyle(gold).frame(width: 52).frame(minHeight: 40).background(.white.opacity(0.1), in: Capsule())
+                }.accessibilityLabel("اقفل التلفزيون")
+            }
         }
         .buttonStyle(.plain)
     }

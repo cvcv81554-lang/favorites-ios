@@ -112,6 +112,7 @@ object NewsRepo {
 
     suspend fun load(ctx: Context, performers: List<Performer> = emptyList(), force: Boolean = false) = withContext(Dispatchers.IO) {
         ensureRead(ctx)
+        if (com.favlib.tv.data.DemoLaunch.active) { _state.value = NewsState(com.favlib.tv.data.DemoData.news(), System.currentTimeMillis(), cacheRead = true); return@withContext }
         mutex.withLock {
             if (!_state.value.cacheRead) {
                 val cached = runCatching { json.decodeFromString(NewsCache.serializer(), cacheFile(ctx).readText()) }.getOrNull()

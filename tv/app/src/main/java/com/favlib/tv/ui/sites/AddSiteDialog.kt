@@ -55,7 +55,8 @@ import kotlinx.coroutines.delay
 
 /** «أضف أي موقع»: a QR for the phone or the remote's keyboard on one side, the added sites and their test on the other. */
 @Composable
-internal fun AddSiteDialog(open: ((String, String) -> Unit)?, close: () -> Unit) {
+internal fun AddSiteDialog(open: ((String, String) -> Unit)?, /** Opened to follow a channel by its address. */ channels: Boolean = false, close: () -> Unit) {
+    val said by com.favlib.tv.sites.Follows.said.collectAsState()
     val sites by UserSites.sites.collectAsState()
     val testing by UserSites.testing.collectAsState()
     val info by Graph.pairing.pairInfo.collectAsState()
@@ -66,14 +67,14 @@ internal fun AddSiteDialog(open: ((String, String) -> Unit)?, close: () -> Unit)
     val first = remember { FocusRequester() }
     // the field takes focus only once the button had it: else the dialog opens with the keyboard over it
     var armed by remember { mutableStateOf(false) }
-    fun add() { if (text.isNotBlank()) { note = UserSites.add(text); text = "" } }
+    fun add() { if (text.isNotBlank()) { if (channels) { note = ""; com.favlib.tv.sites.Follows.add(text) } else note = UserSites.add(text); text = "" } }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
             Modifier.fillMaxHeight().panel(820.dp),
             horizontalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             Column(Modifier.width(290.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("أضف أي موقع", style = FavType.section, color = Fav.text)
+                Text(if (channels) "تابع قناة أو استديو" else "أضف أي موقع", style = FavType.section, color = Fav.text)
                 info?.let { pi ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         QrCode("http://${pi.h}:${pi.p}/sites?t=$token", 170.dp)
@@ -94,13 +95,15 @@ internal fun AddSiteDialog(open: ((String, String) -> Unit)?, close: () -> Unit)
                     FavButton("أضف", { add() }, Modifier.focusRequester(first), icon = Icons.Filled.Add, primary = true, dense = true)
                     FavButton("رجوع", close, dense = true)
                 }
-                if (note.isNotEmpty()) Text(note, style = FavType.meta, color = Fav.text)
+                (if (channels || note.startsWith("هذي قناة")) said.ifEmpty { note } else note).let { t -> if (t.isNotEmpty()) Text(t, style = FavType.meta, color = Fav.text) }
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                if (sites.isEmpty()) item {
+                if (channels) item {
+                    Text("افتح صفحة القناة أو الاستديو في موقعها وانسخ رابطها. مثل: صفحة قناة، استديو، أو صاحب فيديوهات.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+                } else if (sites.isEmpty()) item {
                     Text("ما أضفت مواقع للحين. أول ما تضيف واحد أدوّر على بحثه وأجرّبه وأشغّله لحالي.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
                 }
-                items(sites.sortedWith(compareBy({ it.ready }, { -it.at })), key = { it.host }) { s ->
+                if (!channels) items(sites.sortedWith(compareBy({ it.ready }, { -it.at })), key = { it.host }) { s ->
                     val busy = s.host in testing
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

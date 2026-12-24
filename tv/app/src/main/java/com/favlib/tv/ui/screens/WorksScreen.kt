@@ -126,8 +126,18 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     )
     val browser by rememberDerived(snap) { x -> WorkBrowser.of(x) }
     val b = browser
-    val result by rememberDerived(snap, b, f) { b?.run(f) }
-    val r = result
+    var dropped by rememberSaveable(query) { mutableStateOf("") }
+    val answer by rememberDerived(snap, b, f, dropped) { x ->
+        b?.let {
+            val ask = com.favlib.tv.ui.askOf(query, dropped, x.snap)
+            // plain words that are in a title stay plain words
+            val plain = if (ask == null || ask.text.isNotEmpty()) it.run(f) else null
+            if (ask == null || !plain?.items.isNullOrEmpty()) null to plain!!
+            else ask to it.run(f.copy(only = com.favlib.tv.ui.askSearch(x.snap).works(ask, Int.MAX_VALUE).mapTo(HashSet()) { w -> w.key }))
+        }
+    }
+    val r = answer?.second
+    val ask = answer?.first
 
     var limit by rememberSaveable(f) { mutableIntStateOf(PAGE) }
     val mem = rememberFocusMemory()
@@ -206,6 +216,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
         }
             r?.let { Text(Fmt.works(it.items.size) + if (it.minutes >= 60) "، ${it.minutes / 60} ساعة" else "", style = FavType.meta, color = Fav.muted, maxLines = 1) }
         }
+        ask?.let { a -> com.favlib.tv.ui.AskChips(a) { k -> dropped += k + "\n"; toTop() } }
         Row(Modifier.fillMaxSize().padding(top = 10.dp)) {
             if (searching) {
                 SearchPad(query, { query = it; toTop() }, Modifier.padding(start = Dims.start, bottom = 24.dp), firstKey = padFocus)

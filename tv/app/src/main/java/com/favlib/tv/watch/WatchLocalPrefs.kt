@@ -63,7 +63,19 @@ object WatchLocalPrefs {
         _auto.value = p.getInt("perf_fixed", -1).coerceIn(-1, 3)
         _saver.value = p.getInt("saver_minutes", 0).coerceIn(0, 60)
         _saverNames.value = p.getBoolean("saver_names", false)
+        _homeTime.value = p.getBoolean("home_time", true)
+        _autoUpdate.value = p.getBoolean("auto_update", true)
     }
+
+    private val _homeTime = MutableStateFlow(true)
+    private val _autoUpdate = MutableStateFlow(true)
+
+    /** The home page's rows follow the hour and the day ([DayRhythm]). */
+    val homeTime: StateFlow<Boolean> = _homeTime.asStateFlow()
+    /** New versions are looked for and downloaded by themselves. */
+    val autoUpdate: StateFlow<Boolean> = _autoUpdate.asStateFlow()
+    fun setHomeTime(on: Boolean) { _homeTime.value = on; sp?.edit()?.putBoolean("home_time", on)?.apply() }
+    fun setAutoUpdate(on: Boolean) { _autoUpdate.value = on; sp?.edit()?.putBoolean("auto_update", on)?.apply() }
 
     fun setAskSource(on: Boolean) {
         _askSource.value = on
@@ -110,9 +122,10 @@ object WatchLocalPrefs {
     fun setSaverNames(on: Boolean) { _saverNames.value = on; sp?.edit()?.putBoolean("saver_names", on)?.apply() }
 
     /** For [com.favlib.tv.sync.TvBackup]: these settings and nothing else in the file. */
-    private val BOOLS = setOf(K_TRAILER, K_ASK, "site_hd", "tv_home_row", "card_peek", "saver_names", "play_night", "play_smooth", "play_info")
+    private val BOOLS = setOf(K_TRAILER, K_ASK, "site_hd", "tv_home_row", "card_peek", "saver_names", "play_night", "play_smooth", "play_info",
+        "play_even", "play_soft", "home_time", "auto_update")
     private val INTS = setOf("perf_fixed", "saver_minutes")
-    private val TEXTS = setOf(K_VIEWS, "site_kind", "play_look")
+    private val TEXTS = setOf(K_VIEWS, "site_kind", "play_look", "play_zoom")
     private val KEPT = BOOLS + INTS + TEXTS
     internal fun export(): String = encode(sp?.all.orEmpty().filterKeys { it in KEPT })
     internal fun encode(m: Map<String, Any?>): String = kotlinx.serialization.json.JsonObject(m.toSortedMap().mapNotNull { (k, v) ->

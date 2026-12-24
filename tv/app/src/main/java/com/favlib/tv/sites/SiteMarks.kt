@@ -15,10 +15,13 @@ import java.io.File
 /** A site video kept by the owner or by the daily row: enough to show and play it later. */
 @Serializable
 data class KeptHit(val site: String, val title: String, val page: String, val thumb: String = "", val dur: Int = 0, val q: Int = 0,
-                   val who: List<String> = emptyList(), val at: Long = 0) {
-    fun hit(): SiteHit? = Sites.byId(site)?.let { SiteHit(it, title, page, thumb, dur, q = q) }
+                   val who: List<String> = emptyList(), val at: Long = 0, /** The dead page it replaced. */ val was: String = "",
+                   val clip: String = "", val tags: List<String> = emptyList()) {
+    fun hit(): SiteHit? = Sites.byId(site)?.let { SiteHit(it, title, page, thumb, dur, q = q, clip = clip, tags = tags) }
 }
-fun SiteHit.keep(who: List<String>) = KeptHit(site.id, title, page, thumb, durSec, q, who, System.currentTimeMillis())
+fun SiteHit.keep(who: List<String>) = KeptHit(site.id, title, page, thumb, durSec, q, who, System.currentTimeMillis(), clip = clip, tags = tags)
+/** A followed channel or studio ([FollowMark]). */
+data class Follow(val key: String, val site: String, val page: String, val title: String, val thumb: String, val at: Long)
 
 /** One play of a site video: how long it was really watched ([Taste] learns from it). */
 @Serializable
@@ -35,7 +38,8 @@ object SiteMarks {
                      /** "performer id|page" */ val notHer: Set<String> = emptySet(),
                      /** performer → titles he said are not her ([Taste.rejected] learns from them) */ val wrong: Map<String, List<String>> = emptyMap(),
                      val hiddenTitles: List<String> = emptyList(), val played: List<SitePlayed> = emptyList(),
-                     /** `w:` / `p:` / `s:` keys: not in suggestions */ val ignored: Set<String> = emptySet())
+                     /** `w:` / `p:` / `s:` keys: not in suggestions */ val ignored: Set<String> = emptySet(),
+                     @kotlinx.serialization.Transient val follows: List<Follow> = emptyList())
 
     /** site_data.json. [oldWrong] / [oldTitles]: titles learned before the entries carried their own. */
     @Serializable
@@ -85,16 +89,17 @@ object SiteMarks {
 
     internal fun view(s: Store): State {
         val d = s.data
-        fun on(m: Map<String, SiteMark>) = m.entries.asSequence().filter { it.value.on }
+        fun <T : Stamped> on(m: Map<String, T>) = m.entries.asSequence().filter { it.value.on }
         val wrong = HashMap<String, MutableList<String>>()
         for ((p, l) in s.oldWrong) wrong[p] = l.toMutableList()
         for ((k, v) in on(d.notHer).sortedBy { it.value.ts }) if (v.title.isNotBlank()) wrong.getOrPut(k.substringBefore('|')) { ArrayList() }.add(v.title)
         return State(
-            d.saved.entries.filter { it.value.on }.sortedByDescending { it.value.ts }.map { (p, v) -> KeptHit(v.site, v.title, p, v.thumb, v.dur, v.q, v.who, v.ts) },
+            SiteMerge.kept(d.saved).map { (p, v) -> KeptHit(v.site, v.title, p, v.thumb, v.dur, v.q, v.who, v.ts, v.was) },
             on(d.seen).mapTo(LinkedHashSet()) { it.key }, on(d.hidden).mapTo(LinkedHashSet()) { it.key }, on(d.notHer).mapTo(LinkedHashSet()) { it.key },
             wrong.mapValues { it.value.distinct().takeLast(80) },
             (s.oldTitles + on(d.hidden).sortedBy { it.value.ts }.map { it.value.title }.filter { it.isNotBlank() }).distinct().takeLast(300),
             d.played, on(d.ignored).mapTo(LinkedHashSet()) { it.key },
+            on(d.follows).sortedByDescending { it.value.ts }.map { (k, v) -> Follow(k, k.substringBefore('|'), k.substringAfter('|'), v.title, v.thumb, v.ts) }.toList(),
         )
     }
 
@@ -135,6 +140,19 @@ object SiteMarks {
     /** «لا تقترح لي هذا»: [key] = `w:` / `p:` / `s:` + id. [title] is only for the list in Settings. */
     fun ignore(key: String, on: Boolean = true, title: String = "") = edit { it.copy(ignored = it.ignored.mark(listOf(key), on, title)) }
     fun ignoredTitle(key: String): String = synchronized(this) { store.data.ignored[key]?.title.orEmpty() }
+
+    /** «تابع»: a channel or studio of a site. */
+    fun follow(site: SiteDef, c: SiteChannel, thumb: String = "", on: Boolean = true) = edit { d ->
+        val key = site.id + "|" + c.url
+        val old = d.follows[key]
+        d.copy(follows = d.follows + (key to FollowMark(on, after(old), c.title.ifEmpty { old?.title.orEmpty() }, site.name, thumb.ifEmpty { old?.thumb.orEmpty() })))
+    }
+    /** Of a site this TV doesn't have. */
+    fun unfollow(key: String) = edit { d -> val old = d.follows[key] ?: return@edit d; d.copy(follows = d.follows + (key to old.copy(on = false, ts = after(old)))) }
+    fun follows(site: String, url: String) = synchronized(this) { store.data.follows["$site|$url"]?.on == true }
+
+    /** [Rescue]: [h] is the same video as the dead page [old]. */
+    internal fun replace(old: String, h: SiteHit) = edit { SiteMerge.replace(it, old, h.page, SavedMark(true, 0, h.site.id, h.title, h.thumb, h.durSec, SourceChoice.quality(h)), System.currentTimeMillis()) }
 
     /** Added up over one day's visits to the same video. */
     fun played(h: SiteHit, watched: Int, dur: Int, who: List<String>) {

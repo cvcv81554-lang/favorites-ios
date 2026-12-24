@@ -44,6 +44,7 @@ import androidx.tv.material3.Text
 import com.favlib.tv.ui.theme.Fav
 
 private const val LATIN = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+private const val DIGITS = "1234567890.-"
 private const val ARABIC = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي"
 
 /**
@@ -58,6 +59,7 @@ fun SearchPad(
     firstKey: FocusRequester? = null,
 ) {
     var arabic by rememberSaveable { mutableStateOf(false) }
+    var digits by rememberSaveable { mutableStateOf(false) }
     // text written on the phone («ريموت الجوال») lands here whole
     val typed by androidx.compose.runtime.rememberUpdatedState(onChange)
     androidx.compose.runtime.DisposableEffect(Unit) {
@@ -80,7 +82,7 @@ fun SearchPad(
             )
         }
         Spacer(Modifier.height(12.dp))
-        val letters = if (arabic) ARABIC else LATIN
+        val letters = if (digits) DIGITS else if (arabic) ARABIC else LATIN
         CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 letters.chunked(7).forEachIndexed { r, row ->
@@ -99,10 +101,11 @@ fun SearchPad(
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PadButton("مسافة", 84.dp) { if (query.isNotEmpty() && !query.endsWith(" ")) onChange("$query ") }
-            PadButton("", 56.dp, icon = Icons.AutoMirrored.Filled.Backspace) { onChange(query.dropLast(1)) }
-            PadButton("مسح", 56.dp) { onChange("") }
-            PadButton(if (arabic) "EN" else "ع", 56.dp) { arabic = !arabic }
+            PadButton("مسافة", 62.dp) { if (query.isNotEmpty() && !query.endsWith(" ")) onChange("$query ") }
+            PadButton("", 46.dp, icon = Icons.AutoMirrored.Filled.Backspace) { onChange(query.dropLast(1)) }
+            PadButton("مسح", 46.dp) { onChange("") }
+            PadButton(if (arabic) "EN" else "ع", 46.dp) { arabic = !arabic; digits = false }
+            PadButton(if (digits) (if (arabic) "ا ب" else "AB") else "123", 46.dp) { digits = !digits }
         }
     }
 }

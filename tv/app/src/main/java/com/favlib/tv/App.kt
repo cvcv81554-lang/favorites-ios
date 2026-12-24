@@ -55,10 +55,15 @@ class App : Application(), ImageLoaderFactory {
         com.favlib.tv.cloud.Cloud.init(this)
         com.favlib.tv.sites.Sites.init(this)
         com.favlib.tv.watch.WatchLocalPrefs.attach(this)
+        com.favlib.tv.data.Moments.init(filesDir)
+        com.favlib.tv.player.Levels.init(filesDir)
+        com.favlib.tv.player.Channel.init(filesDir)
+        com.favlib.tv.ui.games.Games.init(filesDir)
         com.favlib.tv.watch.MyRows.attach(this)
         com.favlib.tv.sync.TvBackup.init(this)
         com.favlib.tv.vpn.AppVpn.init(this)
         com.favlib.tv.sites.SitePrep.start(this)
+        com.favlib.tv.ui.settings.AutoUpdate.start(this)
         // «Play Next» row on the Android TV home (safe to call more than once; no-op on TVs without the provider).
         runCatching { com.favlib.tv.tvhome.WatchNextPublisher.start(this) }
     }

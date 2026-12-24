@@ -93,7 +93,7 @@ import FavCore
     /// يفحص اللي مع التطبيق والمضافة والدفعة الجاهزة، ويشغّل كل اللي يرد. الباقي يبقى كما هو.
     func checkAll() {
         guard job == nil else { return }
-        let builtin = SiteCatalog.builtin, names = searchNames()
+        let builtin = SiteCatalog.builtin.filter { !SiteCatalog.dead.contains($0.id) }, names = searchNames()
         var hosts: [String] = []
         for h in sites.map(\.host) + UserSite.readyHosts where !hosts.contains(h) && SiteCatalog.byHost(h)?.id.hasPrefix("u.") != false { hosts.append(h) }
         check = Check(done: 0, total: builtin.count + hosts.count, ok: 0, running: true)
@@ -189,6 +189,7 @@ enum SiteExaminer {
 
     static func examine(_ host: String, names: [String]) async throws -> UserSite {
         var out = UserSite(host: host)
+        if DemoData.enabled { out.test = .offline; return out }
         func done(_ t: SiteTest) -> UserSite { out.test = t; return out }
         if SiteFinder.refused(host, "") { return done(.refused) }
         var home: (code: Int, body: String, url: String)?
