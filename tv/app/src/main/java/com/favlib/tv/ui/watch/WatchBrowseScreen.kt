@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class)
+@file:OptIn(ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.favlib.tv.ui.watch
 
