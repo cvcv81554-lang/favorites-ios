@@ -102,7 +102,7 @@ struct PairingsView: View {
                     HStack(spacing: 10) {
                         HStack(spacing: -12) { Avatar(p: p.a, size: 60); Avatar(p: p.b, size: 60) }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(p.a.name) و\(p.b.name)").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                            Text("\(p.a.name)\n\(p.b.name)").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(2)
                             Text("\(p.count) عمل معًا، شاهدت \(p.seen)" + (p.avgRating.map { String(format: "، تقييمك %.1f", $0) } ?? "")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         }
                     }

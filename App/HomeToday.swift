@@ -119,7 +119,7 @@ struct DreamPairsView: View {
         ThemedList {
             if !t.dreamHits.isEmpty {
                 PageSection("تحقّقت مؤخرًا") {
-                    ForEach(t.dreamHits, id: \.1.key) { h in NavigationLink(value: Route.work(h.1.key)) { VStack(alignment: .leading) { Text("\(h.0.a.name) و\(h.0.b.name)").font(Theme.font(TextSize.body, .semibold)); WorkRow(g: h.1) } } }
+                    ForEach(t.dreamHits, id: \.1.key) { h in NavigationLink(value: Route.work(h.1.key)) { VStack(alignment: .leading) { Text("\(h.0.a.name)، \(h.0.b.name)").font(Theme.font(TextSize.body, .semibold)); WorkRow(g: h.1) } } }
                 }
             }
             Section {
@@ -131,7 +131,7 @@ struct DreamPairsView: View {
                     NavigationLink(value: Route.performer(d.a.id)) { Avatar(p: d.a, size: 48) }.buttonStyle(.plain)
                     NavigationLink(value: Route.performer(d.b.id)) { Avatar(p: d.b, size: 48) }.buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(d.a.name) و\(d.b.name)").font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
+                        Text("\(d.a.name)\n\(d.b.name)").font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
                         Text(d.why.joined(separator: "، ")).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2)
                     }
                 }

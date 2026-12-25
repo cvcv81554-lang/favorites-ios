@@ -185,7 +185,7 @@ struct CompareView: View {
                         ForEach(0..<ps.count, id: \.self) { i in
                             ForEach((i + 1)..<ps.count, id: \.self) { j in
                                 let s = pairSimilarity(model.feats[ps[i].id] ?? [:], model.feats[ps[j].id] ?? [:])
-                                HStack { Text("\(ps[i].name) و\(ps[j].name)").font(Theme.font(TextSize.body)); Spacer(); Text(s.evidence == 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.ok) }
+                                HStack { Text("\(ps[i].name)، \(ps[j].name)").font(Theme.font(TextSize.body)); Spacer(); Text(s.evidence == 0 ? "—" : "\(Int((s.match * 100).rounded()))٪").font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.ok) }
                             }
                         }
                     }

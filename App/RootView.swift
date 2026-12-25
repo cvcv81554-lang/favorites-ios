@@ -393,7 +393,7 @@ struct HomeView: View {
                     HStack(spacing: 14) {
                         HStack(spacing: -16) { Avatar(p: d.a, size: 72); Avatar(p: d.b, size: 72) }
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("\(d.a.name) و\(d.b.name)").font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                            Text("\(d.a.name)\n\(d.b.name)").font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                             Text(d.why.first ?? "").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
                         }
                     }.contentShape(Rectangle())
