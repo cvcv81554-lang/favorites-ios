@@ -270,7 +270,10 @@ final class FavoritesUITests: XCTestCase {
             if poor.exists { poor.tap(); sleep(3); shot("40-covers-weak") }
             let stop = app.buttons["وقّف"].firstMatch; if stop.exists { stop.tap() }
         case "looks":
-            app.collectionViews.cells.element(boundBy: 0).tap(); sleep(4); shot("40-looks-page")
+            // تنحسب من كل الأعمال: على جهاز الفحص البطيء تاخذ وقت
+            let look = app.collectionViews.cells.element(boundBy: 0)
+            guard look.waitForExistence(timeout: 90) else { return XCTFail("looks: no list") }
+            look.tap(); sleep(4); shot("40-looks-page")
             app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0.8); sleep(2); shot("40-looks-later")
             back(); sleep(1)
         case "yearstory":

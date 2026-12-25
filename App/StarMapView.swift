@@ -200,7 +200,7 @@ struct StarMapView: View {
                 } label: {
                     HStack(spacing: Space.s) {
                         HStack(spacing: -14) { Avatar(p: p.a, size: 48); Avatar(p: p.b, size: 48) }
-                        Text("\(p.a.name) و\(p.b.name)").font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
+                        Text("\(p.a.name)\n\(p.b.name)").font(Theme.font(TextSize.body, .semibold)).lineLimit(2)
                         Spacer()
                         Text("\(p.count)").font(Theme.display(20)).foregroundStyle(Theme.muted)
                     }.accessibilityElement(children: .ignore).accessibilityLabel("\(p.a.name) و\(p.b.name)، \(p.count) أعمال")
