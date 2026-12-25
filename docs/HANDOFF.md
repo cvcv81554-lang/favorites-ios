@@ -281,3 +281,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Rules in code: root `tint` is the text colour, only the tab bar, toggles, stars, progress and the line under a tab carry the accent. Never put `PageSection` inside a `Menu` (use `Section`).
 - Reworked by hand: home, performer (tab «عنها» holds all facts, opens on «أعمالها»), works + work page (now a ScrollView with a hero), library, discover + candidate page, watch + item page, more, statistics, recap, journal, news, rating pages, remote, lock, players' bars. The other sections use the shared pieces.
 - Demo data draws landscapes and invented names; the UI tour now captures every section, the work page and the picture palette (`testPictureLook`).
+
+## 2026-12-26 — Claude (lead): v3 joined and released
+- `work/v3` = features (T, P, S), two independent reviews (`v3-fix-tv`, `v3-fix-ios`) and the new look (`docs/DESIGN-V3.md`, both apps). Two views were called `SimilarView`: the one for site videos is `SiteSimilarView`.
+- The UI tour no longer runs `sample`: it left the app suspended on slow Macs, which looked like a hang of the app.
+- **Public pictures**: CI screenshots must never show a real site. `DemoWall` guards both apps; keep it that way for every new client. Three old run artifacts (51434831714, 51438078265, 51475698756) hold real thumbnails or titles until March 2027 unless the owner deletes them.
+- Open: the switch «تمويه الصور» (iPhone, privacy) has had no effect since before v3; owner to decide. `Similar.next` is not used by a player yet.
