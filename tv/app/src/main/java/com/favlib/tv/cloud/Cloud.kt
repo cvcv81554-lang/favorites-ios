@@ -279,7 +279,7 @@ internal object Cloud {
                 w to url else null
         }
         if (pages.isNotEmpty()) {
-            progress.value="أراجع صور الاستوديو · باقي "+pages.size
+            progress.value="أراجع صور الاستديو · باقي "+pages.size
             val (w,url)=pages.first()
             val info=References.publicInfo(url,w)
             val old=v.refs[w.key] ?: Reference()

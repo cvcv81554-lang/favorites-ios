@@ -13,8 +13,8 @@ val Work.minutes: Int get() = if (du > 600) (du + 30) / 60 else du
 
 /** Shelves of the works list. Order = order of the tabs; the [more] ones stand behind «المزيد» at their end. */
 enum class WorkShelf(val title: String, val more: Boolean = false) {
-    LATEST("الأحدث"), UNSEEN("ما شفتها"), FROM_FAVS("جديد مفضلاتي"), QUEUE("للمشاهدة"), UPCOMING("القادمة"),
-    SEEN("شفتها"), TOP("الأعلى تقييمًا"), TO_RATE("بانتظار تقييمي", more = true), FAVORITES("المفضّلة", more = true);
+    LATEST("الأحدث"), UNSEEN("ما شفتها"), SEEN("شفتها"), QUEUE("للمشاهدة"), FROM_FAVS("مفضلاتي"), UPCOMING("القادمة"),
+    TOP("الأعلى تقييمًا"), FAVORITES("أعمال مفضّلة", more = true), TO_RATE("بانتظار تقييمي", more = true);
 
     companion object {
         /** Old tab numbers (WorksTab + 5/6/7) still used by other screens' shortcuts. */

@@ -87,8 +87,8 @@ import java.time.LocalDate
                         pass=""; code=""; screen="main"
                     },enabled=!busy && email.isNotBlank() && pass.isNotEmpty())
                 } else if (screen=="setup") {
-                    Entry("استوديو الحسابات الأربعة مثل ما هو بالمكتبة",studio,modifier=start) { studio=it }
-                    Entry("اسم الممثلة عند هالاستوديو",alias) { alias=it }
+                    Entry("استديو الحسابات الأربعة مثل ما هو بالمكتبة",studio,modifier=start) { studio=it }
+                    Entry("اسم الممثلة عند هالاستديو",alias) { alias=it }
                     Entry("أقدم تاريخ تصوير مؤكّد لصور الحساب الخامس (YYYY-MM-DD) أو اتركه فاضي عشان تخفيها",date) { date=it }
                     Text("اربط حساباتك الخاصة بهالممثلة بس. تأكّد إن الصور لها وحدها وعمرها وقتها ١٨ أو أكثر.",color=Fav.muted)
                     FavButton("تأكيد وحفظ",{ Cloud.setup(id,studio,alias,date.trim()); screen="main" },
@@ -151,9 +151,9 @@ import java.time.LocalDate
                     if (name==null) Text("افتح صفحة الممثلة من المكتبة واختر ربط التخزين السحابي",color=Fav.text)
                     if (cfg.person.isNotBlank() && index.slots.isEmpty())
                         FavButton("فك ربط الممثلة",{ Cloud.reset(); close() },enabled=!busy,dense=true)
-                    if (name!=null) FavButton("اضبط الاستوديو والاسم والصور",{ screen="setup" },start,enabled=!busy,dense=true)
+                    if (name!=null) FavButton("اضبط الاستديو والاسم والصور",{ screen="setup" },start,enabled=!busy,dense=true)
                     if ((index.person==id && id.isNotBlank()) || index.slots.isNotEmpty()) {
-                        Text("١–٤ للاستوديو المحدد، و٥ للفيديوهات والصور من أي استوديو",color=Fav.text)
+                        Text("١–٤ للاستديو المحدد، و٥ للفيديوهات والصور من أي استديو",color=Fav.text)
                         LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             items(5) { pos ->
                                 val n = pos+1

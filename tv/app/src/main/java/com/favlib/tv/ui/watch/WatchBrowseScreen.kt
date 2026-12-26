@@ -514,13 +514,13 @@ fun WatchBrowseScreen(nav: AppNav) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val n = f.activeCount + (if (tab == BrowseTab.Sites && oneSite.isNotEmpty()) 1 else 0)
+            val n = f.activeCount + (if (tab == BrowseTab.Sites) (if (oneSite.isNotEmpty()) 1 else 0) + (if (siteHd) 1 else 0) else 0)
             FavButton(activeView ?: if (n > 0) "فلترة ($n)" else "فلترة", { panel = true }, Modifier.rowStart(filterStart).focusKey(mem, "filter"), icon = Icons.Filled.FilterList, dense = true)
+            FavButton(BrowseSort.of(f.sort).title, { sortPick = true }, Modifier.focusKey(mem, "sort"), icon = Icons.AutoMirrored.Filled.Sort, dense = true)
             if (tab == BrowseTab.Sites) {
-                val shownKind = SITE_KINDS.firstOrNull { it.first == siteKind }?.second ?: "كاملة"
+                val shownKind = if (siteKind == "all") "كل الأنواع" else SITE_KINDS.firstOrNull { it.first == siteKind }?.second ?: "كاملة"
                 FavButton(shownKind, { kindPick = true }, Modifier.focusKey(mem, "kind"), icon = Icons.Filled.Movie, dense = true)
             }
-            FavButton(BrowseSort.of(f.sort).title, { sortPick = true }, Modifier.focusKey(mem, "sort"), icon = Icons.AutoMirrored.Filled.Sort, dense = true)
             FavChip("ما شفته", f.unseen, { setFilter(f.copy(unseen = !f.unseen)) }, Modifier.focusKey(mem, "q:unseen"), dense = true)
             if (tab != BrowseTab.Sites && hasAddons) FavChip("جاهز", f.cached, { setFilter(f.copy(cached = !f.cached)) }, Modifier.focusKey(mem, "q:cached"), dense = true)
             Spacer(Modifier.weight(1f))
@@ -608,7 +608,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             site = if (tab == BrowseTab.Sites) SiteFilter(rawShown, oneSite, { oneSite = it }, siteHd) { tagPick = true } else null,
             count = shown.size, capped = shown.size >= (if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP), activeView = activeView,
             onChange = ::setFilter, onView = ::applyView,
-            onClear = { oneSite = ""; setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
+            onClear = { oneSite = ""; if (tab == BrowseTab.Sites) WatchLocalPrefs.setSiteHd(false); setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
             onSave = { panel = false; saving = true },
             onDeleteView = { name -> WatchLocalPrefs.setViews(views.filterNot { it.name == name }); activeView = null },
             onClose = { panel = false },

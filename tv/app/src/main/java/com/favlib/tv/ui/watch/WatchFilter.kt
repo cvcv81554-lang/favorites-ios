@@ -268,13 +268,13 @@ internal fun FilterPanel(
                 SourceFilter.entries.forEachIndexed { i, s -> FavChip(s.title, f.source == s.id, { onChange(f.copy(source = s.id)) }, if (i == 0) start else Modifier, dense = true) }
             }
         }
-        item(key = "dur") { SheetSection("المدة", f.dur != DurRange.ANY.id) { for (d in DurRange.entries) FavChip(d.title, f.dur == d.id, { onChange(f.copy(dur = d.id)) }, dense = true) } }
         item(key = "quality") {
             SheetSection("الجودة", f.quality > 0) {
                 for (q in listOf(0, 720, 1080, 2160)) FavChip(Browse.qualityLabel(q), f.quality == q, { onChange(f.copy(quality = q)) }, dense = true)
                 if (site != null) FavChip("جودة عالية بس", site.hd, { WatchLocalPrefs.setSiteHd(!site.hd) }, dense = true)
             }
         }
+        item(key = "dur") { SheetSection("المدة", f.dur != DurRange.ANY.id) { for (d in DurRange.entries) FavChip(d.title, f.dur == d.id, { onChange(f.copy(dur = d.id)) }, dense = true) } }
         item(key = "date") { SheetSection("التاريخ", f.date != DateRange.ANY.id) { for (d in DateRange.entries) FavChip(d.title, f.date == d.id, { onChange(f.copy(date = d.id)) }, dense = true) } }
         item(key = "age") {
             SheetSection("عمرها وقت التصوير", f.age != AgeThen.ANY.id) { for (a in AgeThen.entries) FavChip(a.title, f.age == a.id, { onChange(f.copy(age = a.id)) }, dense = true) }

@@ -276,7 +276,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             manual.hits.isEmpty() -> "ما لقيت شي في ${siteDef.name}"
             else -> "${manual.hits.size} من ${siteDef.name}" + if (manual.busy) "، أجيب المزيد…" else ""
         }
-        src == "sites" && enabled.isEmpty() -> "كل المواقع مقفّلة. تفتحها من المشاهدة، «من المواقع»، «إدارة المواقع»"
+        src == "sites" && enabled.isEmpty() -> "كل المواقع مقفّلة. تفتحها من الإعدادات، «المواقع»"
         src == "sites" -> when (val sh = siteHits) { null -> "أدوّر في المواقع…"; else -> if (sh.isEmpty()) "ما لقيت شي. لازم اسم ممثلة من مكتبتك، أو اختر موقع وابحث فيه بحرية" else "${sh.size} من المواقع" }
         !hasAddons -> "أضف إضافاتك من جوالك وزامن"
         searching -> "أدوّر في كل إضافاتك…"
