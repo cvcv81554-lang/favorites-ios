@@ -6,10 +6,10 @@ Phone part: worker MP. TV part: worker MT (below, section «التلفزيون»
 ## الترتيب الثابت (التطبيقين)
 
 **Tabs of المشاهدة**: لك، كمّل، من المواقع، للمشاهدة، ممثلاتي، استديوهات، ثنائيات. Then one row: فلترة، الترتيب، (من المواقع: النوع)، ما شفته، (غيرها: جاهز).
-**Places** (never among filters): قناتك (TV)، لمحات، لحظاتي، القنوات، قوائمي، صفوفي.
+**Places** (never among filters): التالي، قناتك (TV)، لمحات، لحظاتي، القنوات، قوائمي، صفوفي.
 
 **Card menu** (works, add-on items, site videos). Code: `CardAction` in `FavCore/SectionMap.swift` (order, tested) + `App/CardMenu.swift` (the one component). A row that has nothing to do is left out, the order never changes.
-1. شغّل، كل المصادر، شغّله على التلفزيون
+1. شغّل، شغّله بعده، كل المصادر، شغّله على التلفزيون، [خلّه لموعد الليلة] (phone, with a paired TV)
 2. أضفه للمشاهدة، علّمه شفته، قيّمه، [شفته ٣ مرات]
 3. [صفحة العمل]، مثل هذا، ممثلاته، الاستديو / تابع القناة، ذكّرني
 4. [ربطه بمكتبتك] (add-on items only)
@@ -18,8 +18,8 @@ Phone part: worker MP. TV part: worker MT (below, section «التلفزيون»
 Rows in [ ] are not in the plan's list; they existed before and had to stay reachable, so they sit at the end or the start of the group they belong to and only show when there is something behind them.
 
 **Performer menu**: شغّل أعمالها ‖ أضفها للمفضلة، قيّمها ‖ أشبهها، ذكّرني ‖ لا تقترح لي هذا.
-**Main player, phone**: what he presses often sits above the seek bar, one tap away: السرعة، الصوت (more than one track)، الترجمة، ملء الشاشة، كمّل على التلفزيون; its panel keeps مؤقت النوم and لحظاتي هنا.
-**Player panel** (all players): التشغيل (السرعة، مؤقت النوم)، الصوت، الترجمة، الصورة (ملء الشاشة، نافذة صغيرة) ‖ لحظاتي هنا، كمّل على التلفزيون. Every choice is a submenu with the chosen value beside its name. On the bar itself: إغلاق، احفظ اللحظة، AirPlay، تعتيم، قفل.
+**Main player, phone**: what he presses often sits above the seek bar, one tap away: السرعة، الصوت (more than one track)، الترجمة، ملء الشاشة، كمّل على التلفزيون; its panel keeps مؤقت النوم, التالي and لحظاتي هنا.
+**Player panel** (all players): التشغيل (السرعة، مؤقت النوم، التالي)، الصوت، الترجمة، الصورة (ملء الشاشة، نافذة صغيرة) ‖ لحظاتي هنا، كمّل على التلفزيون. Every choice is a submenu with the chosen value beside its name. On the bar itself: إغلاق، احفظ اللحظة، AirPlay، تعتيم، قفل.
 **«⋯» of a page**: do ‖ switches ‖ manage. **Filter sheet**: source and quality ‖ length, date, studio ‖ site and its tags ‖ performers ‖ tags ‖ save; «امسح» and «تم» in the bar.
 **Settings**: what is chosen most often first, looks and sources after, actions that delete last and red.
 
@@ -196,11 +196,11 @@ The order lives in one file: `tv/app/src/main/java/com/favlib/tv/ui/menus/Menus.
 - **Line 2**, at most four: فلترة، الترتيب، [من المواقع: النوع]، ما شفته، [غيرها: جاهز, with add-ons only]; the count at the free side.
 - **Line 3**, only on من المواقع، ممثلاتي، استديوهات، ثنائيات: «الكل», then faces / studios / pairs.
 - **فلترة**: عروضي المحفوظة ‖ المصدر (من المواقع: الموقع والوسوم) ‖ الجودة ‖ المدة ‖ التاريخ ‖ عمرها وقت التصوير ‖ الممثلات ‖ الاستديو ‖ الوسوم; under it always: اعرض، امسح، احفظ العرض.
-- **Places**: قناتك، لمحات، لحظاتي، القنوات، قوائمي، صفوفي; behind «المزيد» also منصات ممثلاتي، إعدادات المواقع.
-- **Card menu**: شغّل، كل المصادر ‖ أضفه للمشاهدة، علّمه شفته، قيّمه ‖ صفحة العمل، مثل هذا، ممثلاته، الاستديو، تابع القناة، وش هذا الفيديو؟ ‖ لا تقترح لي هذا، مو هي، أخفه. What does not apply is left out. The TV has no reminders, so ذكّرني is the phone's only.
+- **Places**: التالي، قناتك، لمحات، لحظاتي، القنوات، قوائمي، صفوفي; behind «المزيد» also منصات ممثلاتي، إعدادات المواقع.
+- **Card menu**: شغّل، شغّله بعده، كل المصادر ‖ أضفه للمشاهدة، علّمه شفته، قيّمه ‖ صفحة العمل، مثل هذا، ممثلاته، الاستديو، تابع القناة، وش هذا الفيديو؟ ‖ لا تقترح لي هذا، مو هي، أخفه. What does not apply is left out. The TV has no reminders, so ذكّرني is the phone's only.
 - **كل المصادر**: من ملفاتي في MEGA، ريل ديبريد والإضافات ‖ every copy on the sites ‖ دوّر له نسخة.
 - **Performer menu**: افتح ملفها، شغّل قناتها ‖ أضفها للمفضلة، قيّمها ‖ ألبومها، ثبّته في صفوفي ‖ لا تقترح لي هذا.
-- **Panel of both players**: التشغيل (القناة، السرعة، مؤقت النوم، الرابط التالي، تعتيم)، الصوت والترجمة، الصورة (الحجم، الألوان، الحركة والمعلومات)، لحظاتي، هذا العمل (وش هذا الفيديو؟، المصادر، معلومات). ▲ opens the section he used last.
+- **Panel of both players**: التشغيل (القناة، السرعة، مؤقت النوم، التالي، الرابط التالي، تعتيم)، الصوت والترجمة، الصورة (الحجم، الألوان، الحركة والمعلومات)، لحظاتي، هذا العمل (وش هذا الفيديو؟، المصادر، معلومات). ▲ opens the section he used last.
 - **Buttons of a page**: play ‖ keep ‖ rate ‖ about.
 
 ### Old place → new place

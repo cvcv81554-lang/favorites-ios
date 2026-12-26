@@ -5,6 +5,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.favlib.tv.player.PanelHeader
 import com.favlib.tv.player.PanelRow
@@ -18,6 +22,7 @@ import com.favlib.tv.player.pictureRows
 import com.favlib.tv.player.playRows
 import com.favlib.tv.player.soundRows
 import com.favlib.tv.ui.menus.PanelPart
+import com.favlib.tv.ui.screens.queueRows
 
 /** Another copy of the same video, for the panel's list. */
 data class SiteCopy(val page: String, val title: String, val site: String, val detail: String)
@@ -26,12 +31,16 @@ data class SiteCopy(val page: String, val title: String, val site: String, val d
 @Composable
 internal fun BoxScope.SitePanel(
     w: PlayWatch, tools: PlayTools, channel: ChannelKeys?, close: () -> Unit, page: String, copies: List<SiteCopy>, speed: Float,
-    onCopy: (SiteCopy) -> Unit, onSpeed: (Float) -> Unit, onSleep: (Int) -> Unit, onDark: () -> Unit, onWhatIs: () -> Unit,
-) = PanelShell { part, first ->
+    queue: List<com.favlib.tv.data.WatchItem>, onPick: (com.favlib.tv.data.WatchItem) -> Unit, onCopy: (SiteCopy) -> Unit, onSpeed: (Float) -> Unit, onSleep: (Int) -> Unit, onDark: () -> Unit, onWhatIs: () -> Unit,
+) {
+    var pick by remember { mutableStateOf<com.favlib.tv.data.WatchItem?>(null) }
+    pick?.let { x -> com.favlib.tv.ui.screens.QueueItemMenu(x, queue, com.favlib.tv.data.PlayQueue, onPick) { pick = null } }
+    PanelShell { part, first ->
     when (part) {
         PanelPart.PLAY -> {
             if (channel != null) channelSection(first, channel.next, channel.turnDown) { channel.stop(); close() }
             playRows(if (channel != null) Modifier else first, speed, onSpeed, onSleep)
+            queueRows(queue) { pick = it }
             item(key = "h-more") { PanelHeader("أدوات") }
             darkRow(onDark)
         }
@@ -45,5 +54,6 @@ internal fun BoxScope.SitePanel(
                 itemsIndexed(copies, key = { i, c -> "c$i:" + c.page }) { _, c -> PanelRow(c.site, c.page == page, { onCopy(c) }, sub = c.detail) }
             }
         }
+    }
     }
 }

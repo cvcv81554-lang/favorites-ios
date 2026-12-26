@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.Subscriptions
@@ -100,6 +101,7 @@ import kotlinx.coroutines.withContext
 // ── places ──────────────────────────────────────────────────────────────────────────────────────────
 
 private fun icon(p: Place): ImageVector = when (p) {
+    Place.NEXT -> Icons.Filled.QueuePlayNext
     Place.CHANNEL -> Icons.Filled.LiveTv
     Place.GLIMPSES -> Icons.Filled.Slideshow
     Place.MOMENTS -> Icons.Filled.Bookmarks

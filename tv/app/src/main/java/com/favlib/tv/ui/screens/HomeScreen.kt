@@ -12,6 +12,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import com.favlib.tv.ui.channel
+import com.favlib.tv.ui.upNext
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.LaunchedEffect
 import com.favlib.tv.ui.games
 import com.favlib.tv.ui.minutes
 import com.favlib.tv.watch.DayRhythm
@@ -224,7 +227,11 @@ fun HomeScreen(nav: AppNav) {
     val mem = rememberFocusMemory()
     val heroFocus = remember { FocusRequester() }
     val d = data
-    InitialFocus(mem, heroFocus, ready = d != null)
+    val tonight = rememberLine(com.favlib.tv.data.Tonight)
+    val nightFocus = remember { FocusRequester() }
+    InitialFocus(mem, if (tonight.isEmpty()) heroFocus else nightFocus, ready = d != null)
+    // the link of the first one is looked for while he is still here
+    LaunchedEffect(tonight.firstOrNull()?.key) { tonight.firstOrNull()?.let { warmTonight(it) } }
     val menu = com.favlib.tv.ui.menus.rememberCardMenu(nav)
     val stage = remember { StageFocus() }
     val workSize = Dims.workW to Dims.workW * 0.5625f
@@ -235,6 +242,8 @@ fun HomeScreen(nav: AppNav) {
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HomeStage(d?.hero?.cover.orEmpty(), stage, list)
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 48.dp)) {
+        // first of all, whatever the hour
+        if (tonight.isNotEmpty()) item(key = "tonight") { TonightRow(tonight, nav, mem, menu, nightFocus) }
         item(key = "hero") {
             if (d == null) Box(Modifier.fillMaxWidth().height(300.dp))
             else Hero(d, nav, heroFocus, mem, quick = snap.works.isNotEmpty())
@@ -300,6 +309,30 @@ fun HomeScreen(nav: AppNav) {
             }
         }
     }
+}
+
+/** «موعد الليلة»: what he chose on the phone for tonight. OK plays it. */
+@Composable
+private fun TonightRow(items: List<com.favlib.tv.data.WatchItem>, nav: AppNav, mem: FocusMemory, menu: com.favlib.tv.ui.menus.CardMenu, first: FocusRequester) {
+    val history by com.favlib.tv.data.Graph.watch.history.collectAsState()
+    Column(Modifier.padding(top = 14.dp).bringIntoViewOnFocus()) {
+        com.favlib.tv.ui.watch.RowTitle("موعد الليلة", "اخترته من جوالك، اضغط ويشتغل")
+        com.favlib.tv.ui.components.CardRow {
+            itemsIndexed(items, key = { _, x -> x.key }) { i, x ->
+                com.favlib.tv.ui.watch.WatchCard(x, { nav.upNext(x, "") }, Modifier.focusKey(mem, "tonight:" + x.key), onLongClick = { x.workKey?.takeIf { x.metas.isEmpty() }?.let { com.favlib.tv.data.Graph.library.work(it) }?.let { menu.work(it) } ?: menu.item(x) }, progress = history[x.key], focusRequester = if (i == 0) first else null)
+            }
+        }
+    }
+}
+
+/** Finds the link early, one item only: the site's page is read, or the add-on's best link resolved. */
+private suspend fun warmTonight(x: com.favlib.tv.data.WatchItem) {
+    if (com.favlib.tv.data.DemoLaunch.active) return
+    val page = com.favlib.tv.data.LineStore.sitePage(x)
+    if (page != null) { com.favlib.tv.sites.Ahead.warm(page); return }
+    val item = if (x.metas.isNotEmpty()) x else com.favlib.tv.ui.watch.quietly { x.workKey?.let { com.favlib.tv.data.Graph.library.work(it) }?.let { com.favlib.tv.watch.WatchApi.findForWork(it) } } ?: return
+    com.favlib.tv.watch.WatchCache.put(item)
+    com.favlib.tv.watch.Prefetch.focus(item)
 }
 
 /** Her photo while the head of the page shows; further down only the colours of the card he is on. */

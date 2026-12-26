@@ -284,6 +284,8 @@ data class RemotePlay(
     val thumb: String = "",
     val site: String = "",
     val who: List<String> = emptyList(),
+    /** v6, kind "clip": the clips after it, in his order (≤ 30). */
+    val line: List<Clip> = emptyList(),
 )
 
 /** What the TV is playing now; sent back in /v1/state so the phone can offer «كمّل على الجوال». */

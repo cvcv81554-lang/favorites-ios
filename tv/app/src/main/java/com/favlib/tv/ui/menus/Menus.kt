@@ -8,7 +8,7 @@ val RAIL = listOf("home", "watch", "library", "works", "discover", "clips", "new
 
 /** Places to go from the watch section: a shelf at the top of «لك», behind «المزيد» on the other tabs. Never among the filters. */
 enum class Place(val id: String, val title: String) {
-    CHANNEL("channel", "قناتك"), GLIMPSES("glimpses", "لمحات"), MOMENTS("moments", "لحظاتي"),
+    NEXT("queue", "التالي"), CHANNEL("channel", "قناتك"), GLIMPSES("glimpses", "لمحات"), MOMENTS("moments", "لحظاتي"),
     FOLLOWS("follows", "القنوات"), LISTS("lists", "قوائمي"), ROWS("myRows", "صفوفي"),
 }
 
@@ -24,7 +24,7 @@ object Say {
 
 /** A line of the card menu, in the one order it always has; [group] = between two dividers. */
 enum class CardAct(val group: Int) {
-    PLAY(0), SOURCES(0),
+    PLAY(0), NEXT(0), SOURCES(0),
     QUEUE(1), SEEN(1), RATE(1),
     PAGE(2), SIMILAR(2), WHO(2), STUDIO(2), CHANNEL(2), WHAT(2),
     NOT_SUGGEST(3), NOT_HER(3), HIDE(3),
@@ -52,7 +52,7 @@ data class CardFacts(
 
 fun cardMenu(f: CardFacts): List<List<CardAct>> = CardAct.entries.filter {
     when (it) {
-        CardAct.PLAY, CardAct.SOURCES -> !f.upcoming
+        CardAct.PLAY, CardAct.NEXT, CardAct.SOURCES -> !f.upcoming
         CardAct.QUEUE -> f.work || f.site
         CardAct.SEEN -> (f.work || f.site) && (!f.upcoming || f.seen)
         CardAct.RATE -> f.rateable

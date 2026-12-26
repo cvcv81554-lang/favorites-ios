@@ -83,6 +83,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.favlib.tv.ui.channelPlay
 import com.favlib.tv.ui.instead
+import com.favlib.tv.ui.upNext
 
 // The TV player: Media3 ExoPlayer under a remote-first overlay.
 // OK = pause/play + info · Left/Right = −10/+10 s on a scrub bar (hold = 30 s, then 60 s steps) ·
@@ -123,8 +124,11 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     val item = session.item ?: com.favlib.tv.data.WatchItem(request.itemKey)
     val tools = rememberPlayTools(item, { session.player.currentPosition }, { session.durationMs }) { session.seekTo(it) }
     LaunchedEffect(watch, item.key, item.studio) { watch.tune(item.key, Zoom.studio(item.studio)) }
-    val onChannel = Channel.playing(item.key)
-    session.hold = onChannel || tools.loop != PartLoop()
+    val queue = com.favlib.tv.ui.screens.rememberLine(com.favlib.tv.data.PlayQueue)
+    // his list goes before the channel, and the channel goes on after it
+    val queued = remember(queue, item.key) { QueueRun.next(item.key, item.workKey) }
+    val onChannel = QueueRun.onChannel(item.key)
+    session.hold = (onChannel && queued == null) || tools.loop != PartLoop()
     // the next video of the channel: this player is let go first (one decoder at a time)
     var leaving by remember { mutableStateOf(false) }
     fun channelGo(auto: Boolean) {
@@ -140,10 +144,27 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             }
         }
     }
-    session.goOn = { if (onChannel) { channelGo(auto = true); true } else false }
+    fun hop(n: com.favlib.tv.data.WatchItem, fromList: Boolean) {
+        if (leaving) return
+        leaving = true
+        val was = item.key
+        scope.launch { session.save(); session.close(); nav.upNext(n, was, fromList) }
+    }
+    session.hop = ::hop
+    session.goOn = { if (onChannel) { val n = QueueRun.next(item.key, item.workKey); if (n != null) hop(n, true) else channelGo(auto = true); true } else false }
     LaunchedEffect(session.isPlaying, onChannel) { if (session.isPlaying && onChannel) Channel.started(item.key) }
     LaunchedEffect(session.phase, onChannel) {
-        if (onChannel && session.phase in setOf(Phase.Failed, Phase.RdWaiting, Phase.Missing) && Channel.failed()) channelGo(auto = true)
+        if (session.phase !in setOf(Phase.Failed, Phase.RdWaiting, Phase.Missing)) return@LaunchedEffect
+        if (QueueRun.playing(item.key)) {
+            // from «التالي»: he is told, and the next one goes on
+            QueueRun.bad(item.key)
+            val later = session.phase == Phase.RdWaiting
+            val n = QueueRun.next(item.key, item.workKey)
+            if (!later) com.favlib.tv.data.PlayQueue.started(item.key, item.workKey) else if (n != null) com.favlib.tv.data.PlayQueue.add(item)
+            if (n != null || onChannel) android.widget.Toast.makeText(ctx.applicationContext,
+                "«${item.title}» " + if (later) "ينزّل على الديبريد، خليته آخر القائمة" else "ما اشتغل، شلته من التالي", android.widget.Toast.LENGTH_LONG).show()
+            if (n != null) hop(n, true) else if (onChannel) channelGo(auto = true)
+        } else if (onChannel && Channel.failed()) channelGo(auto = true)
     }
 
     // The screen stays on through the video view's own keepScreenOn (see the PlayerView below), so it never
@@ -275,6 +296,8 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
                     }
                     controls = true
                 }
+                // held: twice as fast. The press itself has just turned play around, holding plays again
+                if (phase == Phase.Playing && ev.nativeKeyEvent.repeatCount == 1 && code != AndroidKeyEvent.KEYCODE_MEDIA_PAUSE) { session.hurry(true); controls = false }
                 return true
             }
             AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> {
@@ -289,6 +312,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             }
             AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> {
                 if (upNext) { session.upNextNow(); return true }
+                if (queued != null && phase == Phase.Playing) { hop(queued, true); return true }
                 if (onChannel) { channelGo(auto = false); return true }
             }
             AndroidKeyEvent.KEYCODE_CHANNEL_UP -> if (onChannel) { channelGo(auto = false); return true }
@@ -296,6 +320,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         if (phase != Phase.Playing || panel || upNext) return false
         // the pause screen has the arrows and OK; ▲, ▼ and OK held do what they always do
         if (about != null && (code == AndroidKeyEvent.KEYCODE_DPAD_LEFT || code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT || (code in OK_KEYS && ev.nativeKeyEvent.repeatCount == 0))) return false
+        if (session.usualAt > 0 && code == AndroidKeyEvent.KEYCODE_DPAD_LEFT && ev.nativeKeyEvent.repeatCount == 0) { session.fromTop(); swallowUp = code; return true }
         return when (code) {
             AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
                 val sign = if (code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
@@ -341,7 +366,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     val onKey: (KeyEvent) -> Boolean = { ev ->
         val code = ev.nativeKeyEvent.keyCode
         when (ev.type) {
-            KeyEventType.KeyUp -> if (swallowUp == code) { swallowUp = -1; true } else false
+            KeyEventType.KeyUp -> if (session.hurrying && code in PLAY_KEYS) { session.hurry(false); true } else if (swallowUp == code) { swallowUp = -1; true } else false
             KeyEventType.KeyDown -> handleDown(ev)
             else -> false
         }
@@ -357,6 +382,8 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     ) {
         if (!leaving) VideoSurface(session.player, keepOn = !slept, watch = watch)
         InfoLine(watch, Modifier.align(Alignment.TopEnd).padding(top = 96.dp))
+        if (session.hurrying) FastMark(session.speed)
+        if (session.usualAt > 0 && !panel) FromStartLine()
 
         // spinner ONLY while ExoPlayer is really buffering
         if (phase == Phase.Playing && session.buffering && scrubTarget < 0) {
@@ -370,7 +397,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
                 if (a != null && !panel) PauseCard(a, "متوقف عند ${fmtTime(session.positionMs / 1000.0)}" + if (session.durationMs > 0) " من ${fmtTime(session.durationMs / 1000.0)}" else "",
                     onPlay = { session.applyPlaybackCommand(true) }, onPerson = { p -> session.save(); nav.instead { performer(p.id) } })
                 else if ((controls || scrubTarget >= 0) && !panel && !upNext) Controls(session, tools, scrubTarget)
-                if (panel) PlayerPanel(session, watch, tools, onChannel, onNext = { panel = false; channelGo(auto = false) }, onDark = {
+                if (panel) PlayerPanel(session, watch, tools, onChannel, queue.filter { it.key != item.key }, { hop(it, true) }, onNext = { panel = false; channelGo(auto = false) }, onDark = {
                     panel = false
                     val was = session.player.playWhenReady
                     session.applyPlaybackCommand(false)
@@ -403,6 +430,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     }
 }
 
+private val PLAY_KEYS = setOf(AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY)
 private val OK_KEYS = setOf(AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER)
 
 private fun clampScrub(t: Long, len: Long): Long {

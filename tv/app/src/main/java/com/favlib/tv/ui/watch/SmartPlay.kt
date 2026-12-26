@@ -115,19 +115,61 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
                 if (page != null) { nav.web(page, e.title); return@launch }
                 val q = siteQuery(e)
                 if (q == null) { openPage(e, found); return@launch }
-                // what the sites gave so far is kept when the 22 s run out (before, a timeout threw every result away)
-                val partial = java.util.concurrent.atomic.AtomicReference<List<com.favlib.tv.sites.SiteHit>>(emptyList())
-                val hits = quietly { withTimeoutOrNull(22_000) { Sites.searchAll(q, onPartial = { partial.set(it) }) } } ?: partial.get()
-                com.favlib.tv.sites.SitePlay.offer(q, hits)
-                // among results that fit equally well: the whole one with the better picture
-                val top = hits.firstOrNull()?.score ?: 0.0
-                val best = hits.filter { it.score >= top - 0.06 }.maxByOrNull { com.favlib.tv.ui.sites.SiteFeed.grade(it) }
-                if (best != null && Browse.pick(false, best.score) == Browse.Pick.SITE) nav.web(best.page, best.title)
+                val best = bestSite(q)
+                if (best != null) nav.web(best.page, best.title)
                 else { toast("ما لقيت رابط أكيد، اختر من المواقع"); nav.sites(q) }
             } finally {
                 busy = null
             }
         }
+    }
+
+    /** The strongest match on the sites, null when none is sure enough to play by itself. */
+    private suspend fun bestSite(q: SiteQuery): com.favlib.tv.sites.SiteHit? {
+        // what the sites gave so far is kept when the 22 s run out (before, a timeout threw every result away)
+        val partial = java.util.concurrent.atomic.AtomicReference<List<com.favlib.tv.sites.SiteHit>>(emptyList())
+        val hits = quietly { withTimeoutOrNull(22_000) { Sites.searchAll(q, onPartial = { partial.set(it) }) } } ?: partial.get()
+        com.favlib.tv.sites.SitePlay.offer(q, hits)
+        // among results that fit equally well: the whole one with the better picture
+        val top = hits.firstOrNull()?.score ?: 0.0
+        return hits.filter { it.score >= top - 0.06 }.maxByOrNull { com.favlib.tv.ui.sites.SiteFeed.grade(it) }?.takeIf { Browse.pick(false, it.score) == Browse.Pick.SITE }
+    }
+
+    /** Where one of «التالي» plays: a site's page, or [req] for the main player. [key]: what it is called there. */
+    internal class Found(val key: String, val title: String, val page: String? = null, val req: PlayRequest? = null)
+
+    /** The best source for one of «التالي», the same order as [auto], without leaving the page; null = none now. */
+    internal suspend fun find(x: WatchItem): Found? {
+        if (!com.favlib.tv.data.Moments.adult(x.performerIds)) return null
+        val play = com.favlib.tv.sites.SitePlay
+        play.pageOf(x.key)?.let { page ->
+            val def = Sites.byHost(android.net.Uri.parse(page).host.orEmpty())
+            if (def != null && play.hit(page) == null) play.note(listOf(com.favlib.tv.sites.SiteHit(def, x.title, page, x.poster.takeIf { it.startsWith("https://") }.orEmpty())))
+            if (x.performerIds.isNotEmpty()) play.setWho(page, x.performerIds)
+            return Found(x.key, x.title, page = page)
+        }
+        fun main(i: WatchItem): Found {
+            WatchCache.put(i)
+            val h = Graph.watch.history.value[i.key]
+            return Found(i.key, i.title, req = PlayRequest(i.key, startAt = if (h != null && !h.done && h.len > 0 && h.pos > 60 && h.pos / h.len < 0.95) h.pos else 0.0))
+        }
+        val w = x.workKey?.let { Graph.library.work(it) }
+        if (x.key.startsWith("local:")) return main(x)
+        if (w != null && w.key in com.favlib.tv.cloud.Cloud.state.value.works) return main(WatchItem("local:" + w.key, w.t, w.date, w.p, w.who, workKey = w.key, studio = w.s))
+        if (x.metas.isNotEmpty()) WatchCache.put(x)
+        val e = BrowseEntry(id = x.key, title = x.title, date = x.date, performerIds = x.performerIds, studio = x.studio, workKey = x.workKey)
+        val found = if (x.metas.isNotEmpty()) x else item(e)
+        if (found != null && hasStream(found)) return main(found)
+        val best = siteQuery(e)?.let { bestSite(it) } ?: return null
+        play.setWho(best.page, x.performerIds)
+        return Found(play.historyKey(best.page), x.title.ifBlank { best.title }, page = best.page)
+    }
+
+    /** «شغّله بعده». false = the list is full. */
+    fun playNext(x: WatchItem, first: Boolean): Boolean {
+        val ok = if (first) com.favlib.tv.data.PlayQueue.addNext(x) else com.favlib.tv.data.PlayQueue.add(x)
+        toast(if (ok) "انحط في «التالي»" else "«التالي» مليانة، شيل منها أول")
+        return ok
     }
 
     /** «من ريل ديبريد والإضافات»: the item page with every link. */

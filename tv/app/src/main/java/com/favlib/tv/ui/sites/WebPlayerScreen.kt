@@ -54,6 +54,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import com.favlib.tv.ui.channelPlay
 import com.favlib.tv.ui.instead
+import com.favlib.tv.ui.upNext
+import com.favlib.tv.player.started
 import com.favlib.tv.ui.watch.Spinner
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -144,8 +146,16 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     val cur = tries[idx.coerceIn(0, tries.size - 1)]
     // a poor copy found first is kept while a better one is looked for (once)
     var poor by remember(page) { mutableStateOf<Pair<Int, List<SiteMedia>>?>(null) }
-    val onChannel = com.favlib.tv.player.Channel.playing(page)
-    val nextUp = remember(page, onChannel) { if (onChannel) null else SitePlay.next(page) }
+    val me = SitePlay.historyKey(page)
+    val order = com.favlib.tv.player.QueueRun
+    val list = com.favlib.tv.ui.screens.rememberLine(com.favlib.tv.data.PlayQueue)
+    // his list, then the channel or the list this one came from
+    val queued = remember(list, page) { order.next(me) }
+    val onChannel = order.onChannel(me)
+    val nextUp = remember(page, onChannel) { if (onChannel) null else order.line(me)?.let { order.item(it) } }
+    var hopTo by remember(page) { mutableStateOf<com.favlib.tv.data.WatchItem?>(null) }
+    var hopQueued by remember(page) { mutableStateOf(true) }
+    fun hop(n: com.favlib.tv.data.WatchItem, fromList: Boolean = true) { hopTo = n; hopQueued = fromList; mode = SiteMode.Leaving }
     // only until the video runs: another link or copy goes on from where he is
     var startAt by remember(page) { mutableStateOf(com.favlib.tv.player.StartAt.take(page)) }
     // the channel's next video: this player goes first (one decoder at a time), then the next one opens in its place
@@ -153,6 +163,15 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
     fun channelGo(auto: Boolean) { byItself = auto; mode = SiteMode.Leaving }
     val channelKeys = if (!onChannel) null else ChannelKeys({ channelGo(false) }, { com.favlib.tv.player.Channel.turnDown(); channelGo(false) }, { com.favlib.tv.player.Channel.stop() })
     var ended by remember(page) { mutableStateOf(false) }
+    /** It ran to its end: the channel goes on without a question, everything else asks for stars first. */
+    fun over() {
+        val n = order.next(me)
+        when {
+            !onChannel -> ended = true
+            n != null -> { byItself = true; hop(n) }
+            else -> channelGo(true)
+        }
+    }
     var lastHist by remember(page) { mutableLongStateOf(0L) }
     var attemptStart by remember(cur.first, idx) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     var recorded by remember(cur.first, idx) { mutableStateOf(false) }
@@ -205,7 +224,16 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             note = Capture.message(f, AppVpn.state.value == AppVpn.State.On) + " — أجرّب نتيجة ثانية (${idx + 1} من ${tries.size})"
             skipQuick = false; queue = emptyList(); round++; mode = SiteMode.Resolving
         } else poor?.let { (i, l) -> poor = null; idx = i; queue = l; fromQuick = true; note = ""; mode = SiteMode.Native }
-            ?: run { fail = f; if (onChannel && com.favlib.tv.player.Channel.failed()) channelGo(true) else mode = SiteMode.Failed }
+            ?: run {
+                fail = f
+                if (order.playing(me)) {
+                    // from «التالي»: he is told, and the next one goes on
+                    order.bad(me); com.favlib.tv.data.PlayQueue.remove(me)
+                    val n = order.next(me)
+                    if (n != null || onChannel) android.widget.Toast.makeText(ctx.applicationContext, "«$title» ما اشتغل، شلته من التالي", android.widget.Toast.LENGTH_LONG).show()
+                    if (n != null) hop(n) else if (onChannel) channelGo(true) else mode = SiteMode.Failed
+                } else if (onChannel && com.favlib.tv.player.Channel.failed()) channelGo(true) else mode = SiteMode.Failed
+            }
     }
 
     /** A link was found: played, unless it is poor and another copy is left to look at. */
@@ -251,8 +279,9 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             if (m != null) Box(Modifier.fillMaxSize()) {
                 key(m.url) {
                     SiteVideoPlayer(m, cur.first, cur.second,
-                        onStarted = { startAt = null; mark(true, it); com.favlib.tv.player.Channel.started(page) },
-                        asked = page, startAt = startAt, channel = channelKeys, leave = { go -> nav.instead(go) },
+                        onStarted = { startAt = null; mark(true, it); com.favlib.tv.player.Channel.started(page); com.favlib.tv.data.PlayQueue.started(me, SitePlay.hit(page)?.work) },
+                        asked = page, startAt = startAt, channel = channelKeys, skip = queued?.let { n -> { hop(n) } } ?: channelKeys?.next,
+                        queue = list.filter { it.key != me }, onPick = { hop(it) }, leave = { go -> nav.instead(go) },
                         onFail = { why ->
                             playerError = why
                             val rest = queue.drop(1)
@@ -267,12 +296,12 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                         strict = idx + 1 < tries.size,
                         copies = copies, onCopy = { c, at -> switchTo(c, at) }, who = SitePlay.who(page),
                         onWatched = { sec, d -> SitePlay.hit(page)?.let { com.favlib.tv.sites.SiteMarks.played(it, sec, d, SitePlay.who(page)) } },
-                        onEnded = { com.favlib.tv.sites.SiteWorks.watched(page, title, 0); if (com.favlib.tv.player.Channel.playing(page)) channelGo(true) else ended = true },
+                        onEnded = { com.favlib.tv.sites.SiteWorks.watched(page, title, 0); over() },
                         onSlept = { ended = false })
                 }
                 if (ended) {
-                    val n = nextUp?.takeIf { autonext() }
-                    Finished(page, title, n, { n?.let { nav.webNext(it.page, it.title) } }, { ended = false; nav.back() })
+                    val n = queued ?: nextUp?.takeIf { autonext() }
+                    Finished(page, title, n, { n?.let { hop(it, fromList = queued != null) } }, { ended = false; nav.back() })
                 }
                 if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
             } else LaunchedEffect(Unit) { next(CaptureFail.NO_VIDEO) }
@@ -280,6 +309,12 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
         SiteMode.Leaving -> {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Spinner(48.dp) }
             LaunchedEffect(Unit) {
+                val to = hopTo
+                if (to != null) {
+                    if (byItself) { com.favlib.tv.player.StillWatching.next(); com.favlib.tv.player.SoftStart.next() }
+                    nav.upNext(to, me, hopQueued)
+                    return@LaunchedEffect
+                }
                 val n = com.favlib.tv.player.Channel.next()
                 if (byItself) { com.favlib.tv.player.StillWatching.next(); com.favlib.tv.player.SoftStart.next() }
                 if (n != null) nav.channelPlay(n) else {
@@ -319,12 +354,12 @@ private fun autonext(): Boolean = runCatching { com.favlib.tv.data.Graph.watch.p
 
 /** The video ended: his stars for it, and the next one of the same list after ten seconds, or now, or not at all. */
 @Composable
-private fun Finished(page: String, title: String, h: com.favlib.tv.sites.SiteHit?, go: () -> Unit, stop: () -> Unit) {
+private fun Finished(page: String, title: String, h: com.favlib.tv.data.WatchItem?, go: () -> Unit, stop: () -> Unit) {
     var left by remember(page) { mutableIntStateOf(10) }
     var stars by remember(page) { mutableIntStateOf(kotlin.math.round(com.favlib.tv.sites.SiteWorks.stars(page)).toInt()) }
     val focus = remember { FocusRequester() }
     BackHandler { stop() }
-    LaunchedEffect(page) {
+    LaunchedEffect(page, h?.key) {
         delay(80); focus.tryFocus()
         if (h == null) return@LaunchedEffect
         while (left > 0) { delay(1_000); left-- }
@@ -343,7 +378,7 @@ private fun Finished(page: String, title: String, h: com.favlib.tv.sites.SiteHit
             if (h != null) {
                 Text("التالي بعد $left ثواني", style = MaterialTheme.typography.titleMedium, color = Fav.muted)
                 Text(h.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                Text(h.site.name, style = MaterialTheme.typography.bodyMedium, color = Fav.text)
+                if (h.studio.isNotBlank()) Text(h.studio, style = MaterialTheme.typography.bodyMedium, color = Fav.text)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (h != null) FavButton("شغّله الحين", go, Modifier.focusRequester(focus), primary = true)

@@ -292,6 +292,9 @@ final class MPVCore: @unchecked Sendable {
         _core?.command(["seek", String(format: "%.2f", t), "absolute"])
     }
     func setRate(_ r: Float) { rate = r; _core?.set("speed", String(format: "%.2f", r)) }
+    /// السرعة وهو ضاغط على الفيديو.
+    var fastRate: Float { rate >= 2 ? 3 : 2 }
+    func boost(_ on: Bool) { _core?.set("speed", String(format: "%.2f", on ? fastRate : rate)) }
     func setFill(_ on: Bool) { fill = on; _core?.set("panscan", on ? "1.0" : "0.0") }
     func selectAudio(_ id: Int32) { _core?.set("aid", "\(id)") }
     func selectSub(_ id: Int32?) { _core?.set("sid", id.map { "\($0)" } ?? "no") }

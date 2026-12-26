@@ -209,12 +209,24 @@ class FavNav(private val nc: NavHostController) : AppNav {
     /** The channel's next video in place of the one that is open; from where he left it, without a question. */
     internal fun channelPlay(v: com.favlib.tv.player.ChannelVideo) {
         popPlayer()
+        com.favlib.tv.player.QueueRun.off()
         if (v.hit != null) { nc.navigate("web/${enc(v.id)}/${enc(v.title)}"); return }
         val h = Graph.watch.history.value[v.id]
         play(PlayRequest(v.id, startAt = if (h != null && !h.done && h.len > 0 && h.pos > 60 && h.pos / h.len < 0.9) h.pos else 0.0))
     }
     /** A page sent from the phone: he asked for it, so a site that is off in the search here still opens. */
-    fun webAsked(url: String, title: String) = nc.navigate("web/${enc(url)}/${enc(title)}")
+    fun webAsked(url: String, title: String) { com.favlib.tv.player.QueueRun.off(); nc.navigate("web/${enc(url)}/${enc(title)}") }
+    /** The next video, whatever kind it is, in place of the one that is open. [after]: what plays now ("" = he starts it from a page). */
+    fun upNext(n: com.favlib.tv.data.WatchItem, after: String, queued: Boolean) {
+        com.favlib.tv.player.QueueRun.go(n, after, queued)
+        popPlayer()
+        nc.navigate("upnext")
+    }
+    internal fun playFound(f: com.favlib.tv.ui.watch.SmartPlay.Found) {
+        val route = if (f.page != null) "web/${enc(f.page)}/${enc(f.title)}" else "player/${Uri.encode(navJson.encodeToString(PlayRequest.serializer(), f.req ?: return))}"
+        nc.navigate(route) { popUpTo("upnext") { inclusive = true } }
+    }
+    fun queue() = nc.navigate("queue") { launchSingleTop = true }
     /** A performer's photos full screen. */
     fun album(id: String, at: Int) = nc.navigate("album/${enc(id)}/$at")
     override fun web(url: String, title: String) {
@@ -224,11 +236,13 @@ class FavNav(private val nc: NavHostController) : AppNav {
             android.widget.Toast.makeText(nc.context, "الموقع مقفّل من إدارة المواقع", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
+        com.favlib.tv.player.QueueRun.off()
         nc.navigate("web/${enc(url)}/${enc(title)}")
     }
     override fun play(req: PlayRequest) {
         val page = com.favlib.tv.sites.SitePlay.pageOf(req.itemKey)
         if (page != null) { web(page, siteTitle(req.itemKey)); return }
+        com.favlib.tv.player.QueueRun.off()
         nc.navigate("player/${Uri.encode(navJson.encodeToString(PlayRequest.serializer(), req))}")
     }
 
@@ -243,7 +257,7 @@ class FavNav(private val nc: NavHostController) : AppNav {
     fun inPlayer(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.PLAYER
     fun inClips(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.CLIPS
     /** Leaves the open player, the site player included (never a second video under the new one). */
-    fun popPlayer() { if (inPlayer() || Routes.base(nc.currentDestination?.route) == "web") nc.popBackStack() }
+    fun popPlayer() { if (inPlayer() || Routes.base(nc.currentDestination?.route) in setOf("web", "upnext")) nc.popBackStack() }
 
     fun worksTab(tab: Int) = top("${Routes.WORKS}?tab=$tab", restore = false)
     fun libraryFilter(filter: Int) = top("${Routes.LIBRARY}?filter=$filter", restore = false)
@@ -267,6 +281,11 @@ fun AppNav.lists() { if (this is FavNav) lists() }
 fun AppNav.list(id: String) { if (this is FavNav) list(id) }
 /** «قناتك»: [kind] and [ref] of [com.favlib.tv.player.Channel]. */
 fun AppNav.channel(kind: String = com.favlib.tv.player.Channel.MINE, ref: String = "") { if (this is FavNav) channel(kind, ref) }
+/** The next video in place of this one ([com.favlib.tv.player.QueueRun]). */
+fun AppNav.upNext(n: com.favlib.tv.data.WatchItem, after: String, queued: Boolean = true) { if (this is FavNav) upNext(n, after, queued) }
+internal fun AppNav.playFound(f: com.favlib.tv.ui.watch.SmartPlay.Found) { if (this is FavNav) playFound(f) }
+/** «التالي». */
+fun AppNav.queue() { if (this is FavNav) queue() }
 fun AppNav.moments() { if (this is FavNav) moments() }
 fun AppNav.games(which: String = "") { if (this is FavNav) games(which) }
 internal fun AppNav.channelPlay(v: com.favlib.tv.player.ChannelVideo) { if (this is FavNav) channelPlay(v) }
@@ -403,7 +422,7 @@ private fun MainShell() {
     val entry by nc.currentBackStackEntryAsState()
     val base = Routes.base(entry?.destination?.route)
     val showRail = base in Routes.top
-    SideEffect { com.favlib.tv.cloud.Cloud.playback.value = base in setOf(Routes.PLAYER,Routes.CLIPS,"web") }
+    SideEffect { com.favlib.tv.cloud.Cloud.playback.value = base in setOf(Routes.PLAYER,Routes.CLIPS,"web","upnext") }
     // «الأداء والأعطال»: every event keeps the screen it happened on.
     SideEffect { com.favlib.tv.diag.Diag.screen = com.favlib.tv.diag.DiagRules.screenName(base); RemoteHands.route = base }
     // «ريموت الجوال»: go to a section
@@ -492,6 +511,8 @@ private fun MainShell() {
                 "album/{id}/{at}",
                 arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("at") { type = NavType.IntType }),
             ) { e -> com.favlib.tv.ui.screens.AlbumScreen(e.arguments?.getString("id").orEmpty(), e.arguments?.getInt("at") ?: 0, nav) }
+            composable("queue") { com.favlib.tv.ui.screens.QueueScreen(nav) }
+            composable("upnext") { com.favlib.tv.ui.screens.NextScreen(nav) }
             composable("moments") { com.favlib.tv.ui.screens.MomentsScreen(nav) }
             composable("games/{which}", arguments = listOf(navArgument("which") { type = NavType.StringType })) { e ->
                 com.favlib.tv.ui.games.GamesScreen(e.arguments?.getString("which").orEmpty().trim(), nav)
@@ -587,6 +608,8 @@ private fun MainShell() {
                 if (c != null) {
                     // like «item» / «work»: never leave the work player running under the clips
                     nav.popPlayer()
+                    // what follows it on the phone follows it here (ui/clips/ClipsScreen.kt takes it)
+                    ClipSession.putLine(c, r.line, r.startAt)
                     if (nav.inClips()) ClipSession.jump.value = c
                     else { ClipSession.putExtra(c); nav.openClips(c.id) }
                 }

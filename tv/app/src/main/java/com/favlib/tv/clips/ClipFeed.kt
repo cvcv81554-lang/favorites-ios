@@ -289,11 +289,16 @@ object ClipFeed {
         extra: Clip?,
         performers: List<Performer>,
         today: LocalDate = LocalDate.now(),
+        /** What the phone had after [extra]: comes right behind it, through the same 18+ gate. */
+        line: List<Clip> = emptyList(),
     ): List<Clip> {
         if (extra != null) {
             val byId = performers.associateBy { it.id }
             if (extra.id.isNotEmpty() && allowed(extra, byId, today)) {
-                return listOf(extra) + feed.filter { it.id != extra.id && it.url != extra.url }
+                val head = (listOf(extra) + line.filter { allowed(it, byId, today) }).distinctBy { it.id }.distinctBy { it.url }
+                val ids = head.mapTo(HashSet()) { it.id }
+                val urls = head.mapTo(HashSet()) { it.url }
+                return head + feed.filter { it.id !in ids && it.url !in urls }
             }
         }
         if (startId.isNullOrEmpty()) return feed
