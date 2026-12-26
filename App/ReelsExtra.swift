@@ -273,7 +273,7 @@ extension ReelPage {
 // MARK: «جلسة»
 
 /// من مين أو من أي وسم تبدأ الجلسة: اللي له مقاطع الحين، الأكثر أول.
-struct SessionSheet: View {
+struct ClipSessionSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let st: ReelsState

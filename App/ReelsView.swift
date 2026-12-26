@@ -594,7 +594,7 @@ struct ReelsView: View {
             }.presentationDetents([.large])
         }
         .sheet(isPresented: $savedSheet) { SocialSavedView() }
-        .sheet(isPresented: $sessionSheet) { SessionSheet(st: st) { k, v, l in startSession(k, v, l) } }
+        .sheet(isPresented: $sessionSheet) { ClipSessionSheet(st: st) { k, v, l in startSession(k, v, l) } }
         .sheet(item: $whole, onDismiss: { if let n = nextUp { nextUp = nil; cover = n } }) { r in
             FullWorkSheet(reel: r, st: st) { t in nextUp = t; whole = nil }.presentationDetents([.medium, .large])
         }
