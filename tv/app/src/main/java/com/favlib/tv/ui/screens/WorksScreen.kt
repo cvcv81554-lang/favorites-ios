@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Text
 import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.WorkBrowseResult
 import com.favlib.tv.ui.WorkBrowser
 import com.favlib.tv.ui.WorkFilter
 import com.favlib.tv.ui.WorkGrouping
@@ -79,6 +80,10 @@ import com.favlib.tv.ui.components.WorkCard
 import com.favlib.tv.ui.components.enterAt
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.KeepFocus
+import com.favlib.tv.ui.components.returning
+import com.favlib.tv.ui.watch.among
+import com.favlib.tv.ui.watch.rememberAmong
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberSnapshot
@@ -136,11 +141,20 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
             else ask to it.run(f.copy(only = com.favlib.tv.ui.askSearch(x.snap).works(ask, Int.MAX_VALUE).mapTo(HashSet()) { w -> w.key }))
         }
     }
-    val r = answer?.second
+    val mem = rememberFocusMemory()
+    // a sync while he is among the works moves none of them
+    val listKey = f to dropped
+    val among = rememberAmong(listKey, start = mem.returning)
+    val last = remember(listKey) { arrayOf<WorkBrowseResult?>(null) }
+    val r = remember(answer, listKey) {
+        val new = answer?.second
+        val old = last[0]
+        (if (new != null && old != null && among.moving) new.steady(old) else new).also { if (it != null) last[0] = it }
+    }
+    KeepFocus(mem, remember(r) { r?.items.orEmpty().map { "${shelf.name}:${it.key}" } })
     val ask = answer?.first
 
     var limit by rememberSaveable(f) { mutableIntStateOf(PAGE) }
-    val mem = rememberFocusMemory()
     val tabFocus = remember { FocusRequester() }
     val searchChip = remember { FocusRequester() }
     val padFocus = remember { FocusRequester() }
@@ -233,7 +247,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(Dims.gridW),   // the cards share the leftover width, no empty strip at the end
                         state = grid,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().among(among),
                         contentPadding = if (searching) PaddingValues(start = 20.dp, end = Dims.padH - Dims.ring, top = 6.dp, bottom = 40.dp) else Dims.cards(6.dp, 40.dp),
                         horizontalArrangement = Arrangement.spacedBy(Dims.gap),
                         verticalArrangement = Arrangement.spacedBy(12.dp),

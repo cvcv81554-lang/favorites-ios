@@ -5,6 +5,12 @@ import FavCore
 /// تعمل في مجلد مؤقت منفصل — لا تلمس مكتبتك أبدًا، ولا شبكة، ولا صور حقيقية (مناظر مرسومة على الجهاز).
 enum DemoData {
     static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("-UITestDemo") }
+    /// «من المواقع» بمسارها الحقيقي: كل موقع يرد متأخر بنتايج مخترعة، وموقع يشتغل لحاله بالنص (testListStaysPut).
+    static var waves: Bool { enabled && ProcessInfo.processInfo.arguments.contains("-UITestWaves") }
+    static func wave(_ site: String) async {
+        guard waves, let i = SiteDemo.sites.firstIndex(of: site) else { return }
+        try? await Task.sleep(nanoseconds: UInt64(i + 1) * 2_000_000_000)
+    }
 
     /// مجلد مؤقت جديد لكل تشغيل اختبار.
     static func directory() -> URL {

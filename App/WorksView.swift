@@ -19,6 +19,8 @@ struct WorksView: View {
     @State private var built = 0
     @State private var builtKey = ""
     @State private var result = WorkBrowseResult.empty
+    @State private var resultFor: WorkFilter?
+    @State private var away = false
     /// أرقام القائمة الظاهرة (تنفتح من سطر العدد).
     @State private var stats = ListStats()
     @State private var statsOpen = false
@@ -113,7 +115,8 @@ struct WorksView: View {
             if !f.query.isEmpty { try? await Task.sleep(nanoseconds: 120_000_000); if Task.isCancelled { return } }   // كتابة سريعة ⇒ حساب واحد
             let r = await Task.detached(priority: .userInitiated) { () -> (WorkBrowseResult, ListStats) in let x = b.run(f); return (x, ListStats(x.items)) }.value
             if Task.isCancelled { return }
-            result = r.0; stats = r.1
+            result = away && resultFor == f ? r.0.steady(result) : r.0   // تحديث وهو نازل ما يحرّك اللي شافه
+            stats = r.1; resultFor = f
         }
         .onChange(of: filter) { _, _ in limit = Self.page }
         .onChange(of: tabRaw) { _, _ in selected = [] }
@@ -253,6 +256,7 @@ struct WorksView: View {
             }
         }
         .contentMargins(.top, 0, for: .scrollContent)   // القائمة تبدأ بعد الفلاتر مباشرة
+        .background { ScrollWatch(away: $away, list: true) }
     }
     static func leadNote(_ g: FavCore.WorkGroup) -> String {
         guard let d = daysUntilDate(g.d) else { return "" }

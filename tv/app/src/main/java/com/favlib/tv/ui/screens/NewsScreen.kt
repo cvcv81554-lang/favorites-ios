@@ -72,6 +72,10 @@ import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.QrCode
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.returning
+import com.favlib.tv.ui.watch.among
+import com.favlib.tv.ui.watch.rememberAmong
+import com.favlib.tv.ui.watch.rememberSteady
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.news.NewsRepo
 import com.favlib.tv.ui.news.NewsRules
@@ -105,16 +109,18 @@ fun NewsScreen(nav: AppNav) {
     // ما فيه أخبار عن ممثلاته لكن فيه أخبار عامة: نعرض أخبار المجال مع سطر يوضح، بدل شاشة فاضية.
     val fallback = mine && who == null && personal.isEmpty() && all.isNotEmpty()
     val base = if (mine && !fallback) personal else all
-    val items = remember(base, who) { who?.let { id -> base.filter { s -> s.performers.any { it.id == id } } } ?: base }
+    val newest = remember(base, who) { who?.let { id -> base.filter { s -> s.performers.any { it.id == id } } } ?: base }
     val people = remember(personal) {
         personal.flatMap { it.performers }.groupingBy { it.id }.eachCount().entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(20)
             .mapNotNull { e -> personal.firstNotNullOfOrNull { s -> s.performers.firstOrNull { it.id == e.key } }?.let { it to e.value } }
     }
+    val mem = rememberFocusMemory()
+    val among = rememberAmong(mine to who, start = mem.returning)
+    val items = rememberSteady(newest, mine to who, among, mem, { it.id }).orEmpty()
     fun isRead(s: NewsRules.Story) = s.links.any { it in read }
     val unread = items.count { !isRead(it) }
     val scope = rememberCoroutineScope()
-    val mem = rememberFocusMemory()
     val firstFocus = remember { FocusRequester() }
     val refreshFocus = remember { FocusRequester() }
     var focusedId by rememberSaveable { mutableStateOf("") }
@@ -207,7 +213,7 @@ fun NewsScreen(nav: AppNav) {
             }
             else -> Row(Modifier.fillMaxSize()) {
                 LazyColumn(
-                    Modifier.weight(1f).fillMaxHeight(),
+                    Modifier.weight(1f).fillMaxHeight().among(among),
                     contentPadding = PaddingValues(start = Dims.start - ROW_PAD, end = 8.dp, bottom = 40.dp, top = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {

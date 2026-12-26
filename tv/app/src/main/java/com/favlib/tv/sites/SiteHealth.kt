@@ -140,7 +140,7 @@ object SiteHealth {
         if (now || unsaved >= 20) flush()
         // his own doing counts at once; what the app decides waits for the next opening of the watch section ([tick]): the lists
         // are rebuilt when the asked sites change, and he may be among the cards. Never under this lock: [Sites.select] holds its own.
-        if (his && (before.paused > 0) != (l.paused > 0)) scope.launch { Sites.refresh() }
+        if (his && (before.paused > 0) != (l.paused > 0)) scope.launch { Sites.adopt() }
     }
     @Synchronized fun flush() {
         if (unsaved == 0) return

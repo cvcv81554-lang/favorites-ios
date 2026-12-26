@@ -290,6 +290,12 @@ public struct WorkBrowseResult: Sendable {
     public let sections: [WorkSection]
     public let minutes: Int
     public static let empty = WorkBrowseResult(items: [], sections: [], minutes: 0)
+    /// نفس النتيجة والأعمال اللي شافها في [old] بأماكنها، والجديد بعدها (تحديث وصل وهو نازل في القائمة).
+    public func steady(_ old: WorkBrowseResult) -> WorkBrowseResult {
+        let was = Dictionary(old.sections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let secs = sections.map { s in WorkSection(id: s.id, title: s.title, items: Steady.order(was[s.id]?.items ?? [], s.items) { $0.key }, total: s.total) }
+        return WorkBrowseResult(items: Steady.order(old.items, items) { $0.key }, sections: Steady.order(old.sections, secs) { $0.id }, minutes: minutes)
+    }
 }
 
 private func fold(_ s: String) -> String { s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }

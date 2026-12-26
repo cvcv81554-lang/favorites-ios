@@ -53,6 +53,10 @@ import com.favlib.tv.ui.components.PerformerCard
 import com.favlib.tv.ui.components.SearchPad
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.returning
+import com.favlib.tv.ui.watch.among
+import com.favlib.tv.ui.watch.rememberAmong
+import com.favlib.tv.ui.watch.rememberSteady
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.lists
@@ -151,7 +155,6 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var dropped by rememberSaveable(query) { mutableStateOf("") }
     val answer by rememberDerived(snap, filter, sort, query, dropped) { answer(it, filter, sort, query, dropped) }
-    val list = answer?.rows
     val lists = remember(snap) { com.favlib.tv.data.SmartLists.of(snap).size }
     val mem = rememberFocusMemory()
     val chipFocus = remember { FocusRequester() }
@@ -160,6 +163,10 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     val emptyFocus = remember { FocusRequester() }
     val grid = rememberLazyGridState()
     val stage = remember { StageFocus() }
+    // a sync while he is among them moves nobody
+    val listKey = listOf(filter, sort, query, dropped)
+    val among = rememberAmong(listKey, start = mem.returning)
+    val list = rememberSteady(answer?.rows, listKey, among, mem, { it.p.id })
     var rotating by remember { mutableStateOf(settings.getBoolean("library_photos", true)) }
     val scope = rememberCoroutineScope()
     InitialFocus(mem, chipFocus, ready = list != null)
@@ -238,7 +245,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(Dims.perfW - 4.dp),   // the cards share the leftover width, no empty strip at the end
                             state = grid,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().among(among),
                             contentPadding = if (searching) PaddingValues(start = 20.dp, end = Dims.padH - Dims.ring, top = 6.dp, bottom = 40.dp) else Dims.cards(6.dp, 40.dp),
                             horizontalArrangement = Arrangement.spacedBy(Dims.gap),
                             verticalArrangement = Arrangement.spacedBy(10.dp),

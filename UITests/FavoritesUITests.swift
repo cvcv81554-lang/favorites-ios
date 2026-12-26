@@ -10,6 +10,7 @@ final class FavoritesUITests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchArguments = ["-UITestDemo"] + (name.contains("testPictureLook") ? ["-palette", "picture"] : []) + (name.contains("testEverySectionOpens") ? ["-UITestSections"] : [])
+            + (name.contains("testListStaysPut") ? ["-UITestSections", "-UITestWaves", "-UITestOpen", "watch"] : [])
             + (name.contains("testLargeText") ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] : [])
         app.launch()
     }
@@ -328,6 +329,43 @@ final class FavoritesUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.6)).tap()
         let page = app.scrollViews["performer.screen"]
         if page.waitForExistence(timeout: 20) { sleep(2); shot("30-large-performer"); page.swipeUp(); sleep(1); shot("30-large-performer-facts") } else { XCTFail("performer did not open") }
+    }
+
+    /// «من المواقع» ونتايج المواقع توصل متأخرة، ومواقع تشتغل لحالها بالنص: ينزل شوي، وبطاقته ما تتحرك ولا ترجعه الصفحة فوق.
+    func testListStaysPut() {
+        let tab = app.buttons["من المواقع"].firstMatch
+        guard tab.waitForExistence(timeout: 240) else { return XCTFail("watch") }
+        XCTAssertTrue(reveal(tab)); tab.tap()
+        let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Light' OR label CONTAINS 'Blue Room' OR label CONTAINS 'Garden House' OR label CONTAINS 'Golden Hour'"))
+        guard cards.firstMatch.waitForExistence(timeout: 90) else { shot("50-steady-none"); return XCTFail("no results") }
+        shot("50-steady-start")
+        let page = app.scrollViews["watch.scroll"]
+        page.swipeUp(velocity: .slow); sleep(1); page.swipeUp(velocity: .slow); sleep(3)
+        let h = app.frame.height
+        func onScreen() -> [String: CGFloat] {
+            var out: [String: CGFloat] = [:]
+            for i in 0..<min(cards.count, 40) {
+                let c = cards.element(boundBy: i)
+                guard c.exists else { continue }
+                let f = c.frame
+                if f.minY > 230, f.maxY < h - 60 { out[c.label.components(separatedBy: "،").first ?? c.label] = f.minY }
+            }
+            return out
+        }
+        let before = onScreen()
+        shot("50-steady-before")
+        XCTAssertFalse(before.isEmpty, "no card to watch")
+        for n in 1...3 {
+            sleep(12)
+            let now = onScreen()
+            note("wave \(n): " + before.map { "\($0.key) \(Int($0.value))→\(now[$0.key].map { String(Int($0)) } ?? "gone")" }.sorted().joined(separator: " | "))
+            for (k, y) in before { XCTAssertEqual(now[k] ?? -1, y, accuracy: 4, "\(k) moved after wave \(n)") }
+        }
+        shot("50-steady-after")
+        let pill = app.buttons["list.fresh"].firstMatch
+        note("pill=\(pill.exists)")
+        if pill.exists { pill.tap(); sleep(3); shot("50-steady-resorted"); XCTAssertFalse(pill.exists) }
+        flushNotes()
     }
 
     /// كل قسم في الفهرس ينفتح فعلًا (العدد والبيت الواحد يفحصهما SectionMapTests).

@@ -150,11 +150,23 @@ struct WatchHomeView: View {
     @State private var kinds: [WatchBrowse.SiteKindFilter: [BrowseEntry]] = [:]
     @State private var siteCounts: [BrowseFacet] = []
     @State private var savedSites: [BrowseEntry] = []
-    /// الاختيار اللي ترتّبت عليه الكروت: تغيّر = ترتيب جديد من فوق.
-    @State private var heldKey = ""
+    /// اللي في الشبكة. نزل بين البطاقات = كل وحدة تبقى مكانها والجديد بعدها، لين يغيّر اختياره أو يضغط «نتايج جديدة».
+    @State private var hold = ListHold()
+    @State private var settling = 0
+    /// التبويب والفلتر اللي انحسبت لهم [base] و[shown] و[kinds]: قائمة تبويب ثاني ما توقف مكان قائمة هذا.
+    @State private var baseFor = ""
+    @State private var shownFor = ""
+    @State private var kindsFor = ""
+    @State private var round = 0
+    @State private var away = false
+    @State private var moved = false
+    /// جديد فوق الشبكة (رفوف، ترشيح الليلة) وصل وهو نازل: ينتظر معها.
+    @State private var laterShelves: WatchShelves?
+    @State private var shelvesWait = false
+    @State private var fresh: [WatchItem] = []
+    /// مفضلاته اللي فتح عليها «من المواقع»: تقييم أو مزامنة ما تبدّلهن وهو يتصفّح.
+    @State private var siteFavs: [String] = []
     @State private var browseShelves: [BrowseShelf] = []
-    /// أول الشبكة ظاهر: وهو نازل بين الكروت ما يتحرك شي من مكانه.
-    @State private var atTop = true
     @State private var filtering = false
     @State private var naming = false
     @State private var newName = ""
@@ -172,12 +184,16 @@ struct WatchHomeView: View {
         model.performers.filter { !$0.isMinor && !$0.name.isEmpty }.sorted { ($0.fav ? 1 : 0, $0.rating) > ($1.fav ? 1 : 0, $1.rating) }
     }
     var favIds: [String] { adults.filter { $0.fav || $0.rating >= 4 }.map(\.id) }
+    private var homeFavs: [String] {
+        let ok = siteFavs.filter { model.performer($0)?.isMinor == false }
+        return ok.isEmpty ? favIds : ok
+    }
     var names: [String: String] { Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
     /// الممثلات اللي نجيب نتايجهن من المواقع لهالتبويب.
     var wantedSites: [String] {
         switch tab {
         case .performers: return Array(filter.performers.prefix(4))
-        case .sites: return Array((filter.performers.isEmpty ? favIds : filter.performers).prefix(6))
+        case .sites: return Array((filter.performers.isEmpty ? homeFavs : filter.performers).prefix(6))
         default: return []
         }
     }
@@ -188,8 +204,14 @@ struct WatchHomeView: View {
     }
 
     var kind: WatchBrowse.SiteKindFilter { .init(rawValue: kindId) ?? .full }
-    /// اللي في الشبكة: «من المواقع» حسب نوعه، والباقي كما هو.
-    var gridEntries: [BrowseEntry] { tab != .sites ? shown : kind == .saved ? savedSites : kinds[kind] ?? [] }
+    /// أفضل ترتيب الحين: «من المواقع» حسب نوعه، والباقي كما هو.
+    private var best: [BrowseEntry] { tab != .sites ? shown : kind == .saved ? savedSites : kinds[kind] ?? [] }
+    private var dataKey: String { "\(tab.rawValue)|\(filter.performers.joined(separator: ","))" }
+    private var listKey: String { "\(tab.rawValue)|\(filter.hashValue)|\(tab == .sites ? "\(kindId)|\(siteHd)|\(oneSite)" : "")|\(round)" }
+    /// اللي في الشبكة.
+    var gridEntries: [BrowseEntry] { hold.key == listKey ? hold.shown : best }
+    /// نزل بين البطاقات: ما يتحرك شي من تحته.
+    private var holding: Bool { moved && !gridEntries.isEmpty }
     var plain: Bool { filter == WatchBrowse.defaultFilter(tab) }
     var visibleShelves: [BrowseShelf] {
         guard plain else { return [] }
@@ -223,8 +245,9 @@ struct WatchHomeView: View {
 
     // مقسومة ثلاث طبقات: المحتوى، ثم الشاشات اللي تنفتح، ثم الشغل اللي بالخلفية
     var body: some View {
-        screens
+        steady
         .task {
+            prefs.adopt()
             hist.importProgress(model)
             await RealDebrid.shared.discoverKey(store)
             await index.refresh(model)
@@ -246,18 +269,53 @@ struct WatchHomeView: View {
         .onChange(of: showAll) { Task { await feed.rebuild(); await recompute() } }
         .onChange(of: index.snap?.sig) { Task { await feed.rebuild(); await recompute() } }
     }
+    /// متى يوقف ترتيب القائمة ومتى يتجدد.
+    private var steady: some View {
+        screens
+        .onChange(of: away) { _, v in if v { moved = true } }
+        .onChange(of: listKey) { release() }
+        .onChange(of: scan.fresh.count, initial: true) { _, n in if !holding || n < fresh.count { fresh = scan.fresh } }
+        .onChange(of: tab, initial: true) { siteFavs = tab == .sites ? Array(favIds.prefix(6)) : [] }
+        .onChange(of: favIds.isEmpty) { if siteFavs.isEmpty, tab == .sites { siteFavs = Array(favIds.prefix(6)) } }
+        .onChange(of: sitesManager) { _, open in if !open { prefs.adopt() } }
+    }
 
-    private var sitesKey: String { [tab.rawValue, wantedSites.joined(separator: ","), prefs.signature].joined(separator: "|") }
+    private var sitesKey: String { [tab.rawValue, wantedSites.joined(separator: ","), prefs.asked].joined(separator: "|") }
     private var shelvesKey: String {
         let nums: [Int] = [index.snap?.sig ?? 0, hist.rev, marks.rev, siteNews.news.items.count, siteNews.news.found.count]
-        return nums.map(String.init).joined(separator: "|") + prefs.signature
+        return nums.map(String.init).joined(separator: "|") + prefs.asked
     }
     private func applyFilter() async {
-        let b = base, f = filter, cap = tab == .sites ? 3000 : WatchBrowse.cap   // «من المواقع»: كل الأعمال
+        let b = base, f = filter, key = "\(baseFor)|\(filter.hashValue)", cap = tab == .sites ? 3000 : WatchBrowse.cap   // «من المواقع»: كل الأعمال
         let l = await Task.detached(priority: .userInitiated) { WatchBrowse.apply(b, f, cap: cap) }.value
-        if !Task.isCancelled { shown = l; building = false; await splitSites() }
+        if !Task.isCancelled { shown = l; shownFor = key; await splitSites(); await settle(); building = false }
     }
-    private func regroup() { kinds = [:]; Task { await splitSites() } }
+    private func regroup() { Task { await splitSites(); await settle() } }
+    /// اختيار جديد أو «نتايج جديدة»: كل اللي كان ينتظر يطلع، والقائمة بأفضل ترتيب من أولها.
+    private func release() {
+        moved = false
+        Task { try? await Task.sleep(nanoseconds: 700_000_000); if away { moved = true } }   // بقى نازل: القائمة الجديدة ما تتحرك من تحته
+        fresh = scan.fresh
+        if let l = laterShelves { shelves = l; laterShelves = nil }
+        if shelvesWait { shelvesWait = false; Task { await rebuildShelves(now: true) } }
+        Task { await settle() }
+    }
+    /// [best] بقاعدة [ListHold]، في الخلفية.
+    private func settle() async {
+        let saved = tab == .sites && kind == .saved, now = "\(dataKey)|\(filter.hashValue)"
+        guard saved || (tab == .sites ? kindsFor == "\(now)|\(siteHd)|\(oneSite)" : shownFor == now) else { return }   // قائمتها ما جت للحين
+        settling &+= 1
+        let gen = settling, key = listKey, moving = moved, l = best, was = hold, off = marks.marks.hidden
+        let all: [BrowseEntry] = saved ? [] : base
+        let h = await Task.detached(priority: .userInitiated) { () -> ListHold in
+            var x = was
+            x.take(l, key: key, moving: moving, all: all, hidden: off)
+            return x
+        }.value
+        guard gen == settling, key == listKey else { return }
+        if moved != moving { return await settle() }   // بدا ينزل والحساب ماشي
+        hold = h
+    }
     /// النظرة اليومية على مفضلاته، وهو مو في تبويب يسأل المواقع.
     private func dailyLook() async {
         guard tab != .sites, tab != .performers else { return }
@@ -274,6 +332,13 @@ struct WatchHomeView: View {
     }
 
     private var content: some View {
+        ScrollViewReader { page in scroller
+            .onChange(of: listKey) { if away { page.scrollTo("watch.top", anchor: .top) } }
+            .overlay(alignment: .bottom) { if holding && (hold.fresh > 0 || shelvesWait || laterShelves != nil) { FreshPill { round += 1 } } }
+        }
+        .themedScreen()
+    }
+    private var scroller: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xl, pinnedViews: [.sectionHeaders]) {
                 if store.entries.isEmpty {
@@ -292,14 +357,15 @@ struct WatchHomeView: View {
                     ForEach(visibleShelves) { s in BrowseShelfRow(shelf: s, names: names, smart: smart) }
                     if !visibleShelves.isEmpty && !gridEntries.isEmpty { SectionHeader(title: tab == .forYou ? "كل المقترح لك" : "كل النتايج").padding(.horizontal, Space.page) }
                     statusLine
-                    Color.clear.frame(height: 1).onAppear { atTop = true }.onDisappear { atTop = false }
                     if tab == .sites && gridEntries.isEmpty { sitesEmpty }
                     else { BrowseGrid(entries: gridEntries, names: names, smart: smart) }
                 } header: { browseBar }
             }
+            .id("watch.top")
             .padding(.top, Space.xs).padding(.bottom, Space.section)
+            .background(alignment: .top) { ScrollWatch(away: $away).frame(width: 1, height: 1) }
         }
-        .themedScreen()
+        .accessibilityIdentifier("watch.scroll")
     }
 
     private var screens: some View {
@@ -308,7 +374,7 @@ struct WatchHomeView: View {
         .searchable(text: $q, prompt: "ابحث: إضافاتك، مكتبتك، المواقع")
         .onSubmit(of: .search) { let t = q.trimmingCharacters(in: .whitespaces); if !t.isEmpty { searchFor = t } }
         .navigationDestination(item: $searchFor) { t in WatchSearchAllView(query: t).themedScreen() }
-        .refreshable { if tab == .sites { fetch.again(); fetchSites() } else { await feed.load(store, force: true); await recompute() } }
+        .refreshable { round += 1; if tab == .sites { prefs.adopt(); fetch.again(); fetchSites() } else { await feed.load(store, force: true); await recompute() } }
         .toolbar {
             Menu {
                 Toggle(isOn: $showAll) { Label("اعرض كل الأعمال (مو بس ممثلاتي)", systemImage: "line.3.horizontal.decrease.circle") }
@@ -447,7 +513,7 @@ struct WatchHomeView: View {
     /// «لك»: الترشيح الأول، الجديد من الفحص، لحظاتك وملخص الأسبوع (الباقي صار تبويبات وفلاتر).
     @ViewBuilder var forYouExtras: some View {
         if let t = shelves.tonight { TonightHero(pick: t).padding(.horizontal, Space.page) }
-        else if !ready && !store.entries.isEmpty { SkeletonHero().padding(.horizontal, Space.page) }
+        else if (!ready || laterShelves != nil) && !store.entries.isEmpty { SkeletonHero().padding(.horizontal, Space.page) }
         freshBanner
         momentsRow
         statsCard
@@ -527,30 +593,26 @@ struct WatchHomeView: View {
     }
 
     func fetchSites() {
-        if DemoData.enabled { fetch.demo(wantedSites.compactMap { model.performer($0) }); return }
+        if DemoData.enabled, !DemoData.waves { fetch.demo(wantedSites.compactMap { model.performer($0) }); return }
         let ps = wantedSites.compactMap { model.performer($0) }.filter { !$0.isMinor && !$0.name.isEmpty }
         if ps.isEmpty { fetch.stop() } else { fetch.want(ps, wide: tab == .sites, model: model) }
     }
 
-    /// يوزّع «من المواقع» على أنواعها. وهو بين الكروت (أو لمس الشاشة توه) كل بطاقة تبقى مكانها والجديد بعدها.
+    /// يوزّع «من المواقع» على أنواعها.
     func splitSites() async {
         guard tab == .sites else { return }
-        let l = shown, hd = siteHd, one = oneSite
-        let key = "\(filter.hashValue)|\(hd)|\(one)"
-        let hold = key == heldKey && (!atTop || Date().timeIntervalSince(TouchClock.last) < 4), old = kinds
+        let l = shown, hd = siteHd, one = oneSite, key = "\(shownFor)|\(siteHd)|\(oneSite)"
         let r = await Task.detached(priority: .userInitiated) { () -> ([WatchBrowse.SiteKindFilter: [BrowseEntry]], [BrowseFacet]) in
-            var k = WatchBrowse.siteKinds(l, hd: hd, site: one)
-            if hold { for (n, o) in old { if let x = k[n] { k[n] = WatchBrowse.keepPlaces(o, x) } } }
-            return (k, WatchBrowse.siteCounts(l))
+            (WatchBrowse.siteKinds(l, hd: hd, site: one), WatchBrowse.siteCounts(l))
         }.value
-        guard !Task.isCancelled, tab == .sites else { return }
-        kinds = r.0; siteCounts = r.1; heldKey = key
+        guard !Task.isCancelled, tab == .sites, hd == siteHd, one == oneSite else { return }
+        kinds = r.0; siteCounts = r.1; kindsFor = key
     }
 
-    func rebuildShelves() async {
+    func rebuildShelves(now: Bool = false) async {
         TouchClock.watch()
         await marks.load(); await siteNews.load(); await SiteRescue.shared.load()
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        if !now { try? await Task.sleep(nanoseconds: 300_000_000) }
         guard !Task.isCancelled else { return }
         let i = inputs(), news = siteNews.news, studios = (model.store.kv("my_studios")?.array ?? []).compactMap(\.string)
         let past = hist.entries.values.map { e in
@@ -561,7 +623,16 @@ struct WatchHomeView: View {
             return (m.shelves(WatchRows.plan(performers: i.performers, works: i.works, past: past, studios: studios), news), m.saved())
         }.value
         guard !Task.isCancelled else { return }
-        browseShelves = r.0; savedSites = r.1
+        savedSites = r.1
+        if tab == .sites, kind == .saved { await settle() }
+        guard holding else { browseShelves = r.0; shelvesWait = false; return }
+        // الرفوف فوق الشبكة: رف جديد يدفع كل شي تحته، فينتظر
+        let off = marks.marks.hidden, ig = model.ignored, new = Dictionary(r.0.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        if r.0.contains(where: { s in !browseShelves.contains { $0.id == s.id } }) { shelvesWait = true }
+        browseShelves = browseShelves.compactMap { s in
+            let l = new[s.id].map { WatchBrowse.keepPlaces(s.entries, $0.entries, hidden: off) } ?? s.entries.filter { !off.contains($0.page ?? "") && !ig.hides($0) }
+            return l.isEmpty ? nil : BrowseShelf(id: s.id, title: s.title, sub: s.sub, entries: l)
+        }
     }
 
     /// نسخة من كل اللي يبني الكروت، تنقل للخلفية.
@@ -583,7 +654,7 @@ struct WatchHomeView: View {
             if ok.contains(where: \.cached) { i.cached.insert(x.key) }
         }
         i.minors = Set(model.unverified.map(\.id))
-        i.favs = favIds
+        i.favs = tab == .sites ? homeFavs : favIds
         var fy: [String] = []
         if let t = shelves.tonight { fy.append(t.item.key) }
         fy += shelves.week.map(\.key) + shelves.complete.flatMap { $0.left.map(\.key) } + shelves.topUnseen.map(\.key)
@@ -601,10 +672,10 @@ struct WatchHomeView: View {
     func rebuildEntries() async {
         // دفعة تغييرات ورا بعض = حساب واحد
         if !base.isEmpty { try? await Task.sleep(nanoseconds: 150_000_000); if Task.isCancelled { return } }
-        let t = tab, picked = filter.performers, input = inputs()
+        let t = tab, picked = filter.performers, input = inputs(), key = dataKey
         let l = await Task.detached(priority: .userInitiated) { BrowseBuild.entries(t, input, picked: picked) }.value
         guard !Task.isCancelled else { return }
-        base = l
+        base = l; baseFor = key
         baseGen &+= 1
     }
 
@@ -617,18 +688,20 @@ struct WatchHomeView: View {
         let q = WatchAvail.shared.map.mapValues(\.q)
         let s = await Task.detached(priority: .userInitiated) { makeShelves(raw, snap: snap, done: done, followed: followed, availQ: q) }.value
         guard gen == recGen else { return }     // نتيجة قديمة — فيه حساب أحدث
+        if holding, tab == .forYou { laterShelves = s; return }
+        laterShelves = nil
         if shelves.counts.isEmpty && shelves.complete.isEmpty { withAnimation(.easeOut(duration: 0.2)) { shelves = s } } else { shelves = s }
     }
 
     @ViewBuilder var freshBanner: some View {
-        if !scan.fresh.isEmpty {
+        if !fresh.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    WatchHeader(title: "نزل جديد لممثلاتك", sub: "\(scan.fresh.count) عمل لقيته في الفحص اليومي")
+                    WatchHeader(title: "نزل جديد لممثلاتك", sub: "\(fresh.count) عمل لقيته في الفحص اليومي")
                     Spacer()
                     Button { withAnimation { scan.dismissFresh() } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }.padding(.trailing, Space.page)
                 }
-                CardsScroller(items: scan.fresh)
+                CardsScroller(items: fresh)
             }
         }
     }

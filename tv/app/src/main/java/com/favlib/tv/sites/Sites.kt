@@ -359,6 +359,13 @@ object Sites {
         val now = (_chosen.value intersect ids) - SiteHealth.paused
         if (now != _enabled.value) _enabled.value = now
     }
+    private val _asked = MutableStateFlow(builtinIds - optional)
+    /**
+     * [enabled] as the screens follow it. A site the app turned on or stopped by itself ([UserSites], [SiteHealth]) must not start
+     * the lists again while he looks through them: it counts from the next opening of the watch section ([adopt]).
+     */
+    val asked: StateFlow<Set<String>> = _asked
+    @Synchronized fun adopt() { refresh(); _asked.value = _enabled.value }
     private var prefs: android.content.SharedPreferences? = null
 
     /** Last answer per site (in memory): the home rows skip a site that just failed. */
@@ -385,20 +392,21 @@ object Sites {
         UserSites.init(p)
         SourceChoice.init(p)
         _chosen.value = selection(p.getStringSet("selected", null), p.getStringSet("off", null).orEmpty())
-        refresh()
+        adopt()
     }
 
-    @Synchronized fun setEnabled(id: String, on: Boolean) {
-        if (on) SiteHealth.revive(id)
-        select(if (on) _chosen.value + id else _chosen.value - id)
+    /** [his]: he did it himself. */
+    @Synchronized fun setEnabled(id: String, on: Boolean, his: Boolean = true) {
+        if (on) SiteHealth.revive(id, his)
+        select(if (on) _chosen.value + id else _chosen.value - id, his)
     }
 
-    @Synchronized fun select(requested: Set<String>) {
+    @Synchronized fun select(requested: Set<String>, his: Boolean = true) {
         val chosen = requested.intersect(ids) - dead
-        for (id in chosen - _chosen.value) SiteHealth.revive(id)   // turned on again by hand
+        for (id in chosen - _chosen.value) SiteHealth.revive(id, his)   // turned on again
         prefs?.edit()?.putStringSet("selected", chosen)?.putStringSet("off", ids - chosen)?.apply()
         _chosen.value = chosen
-        refresh()
+        if (his) adopt() else refresh()
     }
 
     @kotlinx.serialization.Serializable
@@ -722,7 +730,7 @@ object Sites {
      * count as the site failing. Blocks and network errors are thrown.
      */
     internal suspend fun performerPage(def: SiteDef, name: String): List<SiteHit> {
-        if (com.favlib.tv.data.DemoLaunch.active) return com.favlib.tv.ui.sites.DemoSites.of(def.id, name)
+        if (com.favlib.tv.data.DemoLaunch.active) return com.favlib.tv.ui.sites.DemoSites.answer(def.id, name)
         val slug = Match.words(name).joinToString("-")
         if (def.performer.isEmpty() || slug.isEmpty()) return emptyList()
         val res = try { getFinal(def.performer.replace("{slug}", slug)) }
@@ -785,7 +793,7 @@ object Sites {
     /** Free search by text (used when the query box is edited). */
     suspend fun search(def: SiteDef, text: String, page: Int = 1): List<SiteHit> {
         if (def.id !in enabled.value && def.id !in probing) return emptyList()
-        if (com.favlib.tv.data.DemoLaunch.active) return if (page > 1) emptyList() else com.favlib.tv.ui.sites.DemoSites.of(def.id, text)
+        if (com.favlib.tv.data.DemoLaunch.active) return if (page > 1) emptyList() else com.favlib.tv.ui.sites.DemoSites.answer(def.id, text)
         if (def.kind == SiteKind.HTML) return searchHtml(def, text, page)
         val url = fill(def.search, text, page)
         val res = try { fetchRaw(url, accept = if (def.official) "application/json" else null) } catch (e: IOException) {

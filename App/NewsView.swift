@@ -89,6 +89,7 @@ struct NewsView: View {
     /// أحداث الملفات (اعتزال، اسم، عيد ميلاد…) من الخلفية.
     @State private var events: [NewsItem] = []
     @State private var builtRev = -1
+    @State private var away = false
 
     var body: some View {
         let personal = stories.filter { !$0.performerIds.isEmpty }
@@ -150,6 +151,7 @@ struct NewsView: View {
             }
         }
         .accessibilityIdentifier("news.list")
+        .background { ScrollWatch(away: $away, list: true) }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("آخر الأخبار")
         .onAppear { read = model.newsRead }
@@ -184,7 +186,8 @@ struct NewsView: View {
                     newsFeed(lib: lib, log: log).filter { $0.kind != .press && $0.kind != .milestone })
         }.value
         if Task.isCancelled { return }
-        stories = out.0; events = out.1; builtRev = rev
+        stories = away && !busy ? Steady.order(stories, out.0) { $0.id } : out.0   // وصل وهو يقرا: بعد اللي شافه
+        events = out.1; builtRev = rev
         read = model.newsRead
         ready = true
     }

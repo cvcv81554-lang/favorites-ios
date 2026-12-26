@@ -233,6 +233,8 @@ struct SiteSearchView: View {
     @State private var round = 0
     @State private var managing = false
     @State private var matcher: PerformerMatcher?
+    /// البحث اللي على الشاشة، وهل خلص: الرجوع من فيديو ما يعيده، وتغيّر المواقع ما يفضّي القائمة.
+    @State private var ran = (key: "", sites: "", done: false)
 
     var body: some View {
         let entries = cards
@@ -256,7 +258,7 @@ struct SiteSearchView: View {
                         Spacer()
                         if !busy, state.values.contains(where: \.failed) { Button("أعد المحاولة") { round += 1 }.frame(minHeight: 44) }
                     }.font(Theme.font(TextSize.note)).padding(.horizontal, Space.page)
-                    BrowseGrid(entries: entries, names: names, smart: smart)
+                    SteadyGrid(entries: entries, key: "\(query)|\(site)|\(round)", hidden: store.marks.hidden, names: names, smart: smart)
                     if more && !busy && !entries.isEmpty {
                         Button { Task { await next() } } label: { Text("المزيد").font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity, minHeight: 44) }
                     }
@@ -264,7 +266,7 @@ struct SiteSearchView: View {
             }.padding(.bottom, Space.xl)
         }
         .sheet(isPresented: $managing) { NavigationStack { SitesSettingsView() } }
-        .task(id: "\(query)|\(site)|\(round)|\(prefs.signature)") { await run() }
+        .task(id: "\(query)|\(site)|\(round)|\(prefs.asked)") { await run() }
     }
 
     private var names: [String: String] { Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
@@ -273,7 +275,15 @@ struct SiteSearchView: View {
     }
 
     private func run() async {
-        hits = []; who = [:]; state = [:]; page = 1; more = false; refused = false
+        let key = "\(query)|\(site)|\(round)", sites = prefs.asked
+        if ran == (key, sites, true) { return }
+        if ran.key != key { hits = []; who = [:]; state = [:]; refused = false }
+        page = 1; more = false
+        ran = (key, sites, false)
+        await search()
+        if !Task.isCancelled { ran.done = true }
+    }
+    private func search() async {
         let text = SiteSearchRules.text(query), ps = model.performers + model.unverified
         guard !text.isEmpty else { return }
         await SiteStore.shared.load()
@@ -289,14 +299,14 @@ struct SiteSearchView: View {
                 guard let s = SiteFeed.Setup(p.name, depth: d, model: model) else { return }
                 let l = await SiteFeed.hits(s, depth: d) { l in Task { @MainActor in if site.isEmpty, busy { take(SiteChoice.neverShrink(hits, l), p.id) } } }
                 if Task.isCancelled { return }
-                take(l, p.id)
+                take(d == .all ? l : SiteChoice.neverShrink(hits, l), p.id)
             }
             state = prefs.health.filter { prefs.isOn($0.key) }
             return
         }
         if site.isEmpty, !named.isEmpty {
             let q = SiteQuery(title: query, performers: named.map(\.name))
-            let l = await SitesNet.searchAll(q, sites: prefs.enabled, onSite: { state[$0] = $1 }, onPartial: { add($0, replace: true) })
+            let l = await SitesNet.searchAll(q, sites: prefs.enabled, onSite: { state[$0] = $1 }, onPartial: { add($0, replace: true, growing: true) })
             if !Task.isCancelled { add(l, replace: true); SitePlayQueue.offer(q, l) }
             return
         }
@@ -321,7 +331,7 @@ struct SiteSearchView: View {
     }
     private func take(_ l: [SiteHit], _ pid: String) { hits = l; for h in l { who[h.page] = [pid] }; SitePlayQueue.note(l) }
     /// نتايج حرة: اللي فيها ممثلة من المكتبة مو مؤكد عمرها تنشال.
-    private func add(_ l: [SiteHit], replace: Bool = false) {
+    private func add(_ l: [SiteHit], replace: Bool = false, growing: Bool = false) {
         let lib = Dictionary((model.performers + model.unverified).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         guard let m = matcher else { return }
         var out = replace ? [] : hits, pages = Set(out.map(\.page))
@@ -330,7 +340,7 @@ struct SiteSearchView: View {
             who[h.page] = ids
             out.append(h)
         }
-        hits = out
+        hits = growing ? SiteChoice.neverShrink(hits, out) : out
         SitePlayQueue.note(l)
     }
 }

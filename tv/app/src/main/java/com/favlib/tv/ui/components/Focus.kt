@@ -8,6 +8,9 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
@@ -32,6 +35,11 @@ import kotlinx.coroutines.launch
 class FocusMemory(val restoreKey: String?) {
     var current: String? = restoreKey
     val requester = FocusRequester()
+    /** [current] has the focus right now. */
+    internal var here = false
+    /** The card that takes over from one that went away under the focus ([KeepFocus]). */
+    internal var heir by mutableStateOf<String?>(null)
+    internal val heirFocus = FocusRequester()
 
     /** Focuses the remembered item; false when there is none or it is not composed. */
     fun restore(): Boolean = restoreKey != null && runCatching { requester.requestFocus() }.isSuccess
@@ -48,8 +56,29 @@ fun rememberFocusMemory(): FocusMemory = rememberSaveable(saver = focusMemorySav
 /** Tags a focusable item so [FocusMemory] can come back to it. Keys must be unique per screen. */
 fun Modifier.focusKey(mem: FocusMemory?, key: String): Modifier {
     if (mem == null) return this
-    val withReq = if (key == mem.restoreKey) this.focusRequester(mem.requester) else this
-    return withReq.onFocusChanged { if (it.isFocused) mem.current = key }
+    var withReq = if (key == mem.restoreKey) this.focusRequester(mem.requester) else this
+    if (key == mem.heir) withReq = withReq.focusRequester(mem.heirFocus)
+    return withReq.onFocusChanged { if (it.isFocused) { mem.current = key; mem.here = true } else if (mem.current == key) mem.here = false }
+}
+
+/**
+ * A list whose cards can go away while he is on them (hidden, watched, not hers after all): the focus goes to the card that is now
+ * in that place. Without it Compose drops the focus and the next press starts from the top of the screen. [keys]: as in [focusKey].
+ */
+@Composable
+fun KeepFocus(mem: FocusMemory, keys: List<String>) {
+    val was = remember { arrayOf(keys) }
+    // read while composing: the card is still there
+    val heir = remember(keys) {
+        val at = if (mem.here) was[0].indexOf(mem.current) else -1
+        was[0] = keys
+        if (at < 0 || keys.isEmpty() || mem.current in keys) null else keys[at.coerceAtMost(keys.lastIndex)]
+    }
+    LaunchedEffect(heir, keys) {
+        if (heir == null) return@LaunchedEffect
+        mem.heir = heir
+        repeat(3) { withFrameNanos { }; if (mem.heirFocus.tryFocus()) return@LaunchedEffect }
+    }
 }
 
 /**

@@ -248,15 +248,19 @@ struct SectionWalker: View {
     var body: some View {
         NavigationStack(path: $path) { Theme.bg.ignoresSafeArea().routes() }
             .overlay(alignment: .bottom) {
-                Button {
+                if !ProcessInfo.processInfo.arguments.contains("-UITestOpen") { Button {
                     index += 1
                     path = NavigationPath()
                     guard index < AppSection.all.count else { return }
                     let route = AppSection.all[index].route
                     Task { try? await Task.sleep(for: .milliseconds(300)); path.append(route) }
                 } label: { Text(label).frame(width: 200, height: 44).background(.black) }
-                .accessibilityIdentifier("sections.next").padding(.bottom, 40)
+                .accessibilityIdentifier("sections.next").padding(.bottom, 40) }
             }
-            .onAppear { recentRaw = "" }
+            .onAppear {
+                recentRaw = ""
+                let a = ProcessInfo.processInfo.arguments   // ‎-UITestOpen <id>: قسم واحد على طول
+                if path.isEmpty, let i = a.firstIndex(of: "-UITestOpen"), i + 1 < a.count, let s = AppSection.all.first(where: { $0.id == a[i + 1] }) { path.append(s.route) }
+            }
     }
 }

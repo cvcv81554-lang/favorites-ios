@@ -110,6 +110,7 @@ struct SiteSimilarView: View {
     let entry: BrowseEntry
     @State private var store = SiteStore.shared
     @State private var answer: SimilarFinder.Answer?
+    @State private var found = -1
     @State private var busy = true
     @State private var round = 0
     @State private var smart = WatchSmartPlay()
@@ -125,7 +126,7 @@ struct SiteSimilarView: View {
                         Text(list.isEmpty ? "أدوّر على اللي يشبهه…" : "\(list.count) فيديو").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                     }.padding(.horizontal, Space.page)
                     if list.isEmpty { LoadingRows().padding(.horizontal, Space.page) }
-                    SiteCardsGrid(entries: list, smart: smart)
+                    SteadyGrid(entries: list, key: "\(round)", hidden: store.marks.hidden, names: Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }), smart: smart, showWhy: true)
                 } else {
                     EmptyStateView(icon: "sparkles", title: "ما لقيت شي يشبهه", message: answer?.why ?? "كل اللي لقيته مخفي عندك", actionTitle: "جرّب مرة ثانية") { round += 1 }
                 }
@@ -135,7 +136,9 @@ struct SiteSimilarView: View {
         .navigationTitle("مثل هذا").navigationBarTitleDisplayMode(.inline)
         .watchSmartPlay(smart)
         .task(id: round) {
-            busy = true; answer = nil
+            if !busy, found == round { return }   // رجع من فيديو: نفس القائمة
+            if found != round { answer = nil }
+            busy = true; found = round
             if DemoData.enabled {
                 let l = SiteFetch.demoHits(Array(model.performers.filter { !$0.isMinor }.prefix(2)))
                 answer = SimilarFinder.Answer(hits: l.map { SimilarHit(hit: $0.hit, who: $0.who, why: SiteTags.of($0.hit).first.map { SiteTags.title($0) } ?? "نفس الممثلة") }); busy = false

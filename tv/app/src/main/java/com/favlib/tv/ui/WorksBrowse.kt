@@ -1,5 +1,6 @@
 package com.favlib.tv.ui
 
+import com.favlib.tv.watch.Steady
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.Work
 import java.time.LocalDate
@@ -75,6 +76,13 @@ data class WorkSection(val id: String, val title: String, val items: List<Work>,
 
 class WorkBrowseResult(val items: List<Work>, val sections: List<WorkSection>, val minutes: Int) {
     companion object { val EMPTY = WorkBrowseResult(emptyList(), emptyList(), 0) }
+
+    /** The same result with the works of [old] in their places and the new ones after them (a sync while he is among them). */
+    fun steady(old: WorkBrowseResult): WorkBrowseResult {
+        val was = old.sections.associateBy { it.id }
+        val secs = sections.map { s -> s.copy(items = Steady.order(was[s.id]?.items.orEmpty(), s.items) { it.key }) }
+        return WorkBrowseResult(Steady.order(old.items, items) { it.key }, Steady.order(old.sections, secs) { it.id }, minutes)
+    }
 }
 
 private fun fold(s: String) = s.trim().lowercase()

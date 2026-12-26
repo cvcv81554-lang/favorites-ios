@@ -62,6 +62,7 @@ struct LibraryView: View {
     @State private var items: [Performer] = []
     @State private var countries: [(String, Int)] = []
     @State private var shownRun: Run?
+    @State private var away = false
 
     /// ما يغيّر النتيجة: الفلاتر، نسخة المكتبة، والمشتقات (للحالات وعدد غير المشاهد والذوق).
     struct Run: Hashable, Sendable {
@@ -188,6 +189,7 @@ struct LibraryView: View {
                     EmptyStateView(icon: "magnifyingglass", title: "ما فيه نتائج", message: "ما فيه أحد يطابق البحث والفلاتر الحالية.", actionTitle: activeFilters > 0 ? "امسح الفلاتر" : nil) { clearFilters() }
                 }
             }.padding(.bottom, 24)
+            .background(alignment: .top) { ScrollWatch(away: $away).frame(width: 1, height: 1) }
         }
         .pausesLivePhotosWhileScrolling()
         .task(id: run) {
@@ -200,7 +202,10 @@ struct LibraryView: View {
             let sameLib = shownRun?.rev == r.rev, had = countries
             let out = await Task.detached(priority: .userInitiated) { (Self.filtered(r, src), sameLib ? had : Self.countries(src.performers)) }.value
             if Task.isCancelled { return }
-            items = out.0; countries = out.1; shownRun = r
+            // تحديث وصل وهو نازل (نفس الفلاتر والترتيب): كل بطاقة مكانها والجديد آخرها
+            var same = shownRun; same?.rev = r.rev; same?.derived = r.derived
+            items = away && same == r ? Steady.order(items, out.0) { $0.id } : out.0
+            countries = out.1; shownRun = r
         }
         .themedScreen()
         .navigationTitle("المكتبة")

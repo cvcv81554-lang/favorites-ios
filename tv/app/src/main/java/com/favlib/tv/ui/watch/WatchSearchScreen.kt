@@ -138,7 +138,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
     var siteRetry by remember { mutableStateOf(0) }
     var siteStart by remember { mutableStateOf(0L) }
     val health by com.favlib.tv.sites.Sites.health.collectAsState()
-    val enabled by com.favlib.tv.sites.Sites.enabled.collectAsState()
+    val enabled by com.favlib.tv.sites.Sites.asked.collectAsState()
     var siteId by rememberSaveable { mutableStateOf("") }
     // a sync that only changes ratings / seen marks must not restart the site searches (only names, aliases, ages)
     val namesKey = remember(lib.performers) { com.favlib.tv.ui.sites.siteNamesKey(lib.performers) }
@@ -255,6 +255,21 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
             else -> r.mine
         }.distinctBy { it.key }
     }
+    // what he has seen stays in its place while the sites and the add-ons go on answering
+    val listKey = submitted + "\n" + src + "\n" + siteId + "\n" + showAll + "\n" + siteRetry + "\n" + dropped
+    val among = rememberAmong(listKey, start = mem.restoreKey?.startsWith("e:") == true)
+    val found = remember(libHits, manual.hits, siteHits, src, siteDef, ask) {
+        val l = when {
+            src == "library" -> libHits
+            src == "addons" -> emptyList()
+            siteDef != null -> manual.hits
+            else -> siteHits.orEmpty()
+        }
+        // lazy grids crash on a repeated key
+        (ask?.takeIf { src != "library" }?.let { l.filter(it::fits) } ?: l).distinctBy { it.id }
+    }
+    val heldHits = rememberHeld(found, listKey, among, mem)
+    val heldItems = rememberSteady(shown, listKey, among, mem, { it.key }).orEmpty()
     val status = when {
         submitted.isBlank() -> "اكتب اسم، أو وصف مثل «شقراء أطول من نص ساعة ما شفتها»، واضغط «ابحث»"
         ask != null && src != "library" && look.isBlank() -> "الوصف أدوّره في مكتبتك. في الإضافات والمواقع لازم اسم"
@@ -370,24 +385,19 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
         } else
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f).among(among),
             contentPadding = Dims.cards(12.dp, 48.dp),
             horizontalArrangement = Arrangement.spacedBy(Dims.gap),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (src != "addons") {
                 val oneSite = src == "sites" && siteDef != null
-                val list = when {
-                    src == "library" -> libHits
-                    oneSite -> manual.hits
-                    else -> siteHits.orEmpty()
-                }.let { l -> val a = ask; if (a == null || src == "library") l else l.filter(a::fits) }
                 // lazy grids crash on a repeated key
-                items(list.distinctBy { it.id }, key = { it.id }) { e ->
+                items(heldHits, key = { it.id }) { e ->
                     BrowseCard(e, onClick = { smart.play(e) }, onMenu = { smart.menu = e }, busy = smart.busy == e.id, modifier = Modifier.focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)))
                 }
                 // stays once there are results (a button that vanished while focused left the remote with nothing)
-                if (oneSite && list.isNotEmpty()) {
+                if (oneSite && heldHits.isNotEmpty()) {
                     item(key = "more", span = { GridItemSpan(maxLineSpan) }) {
                         Row {
                             FavButton(
@@ -404,7 +414,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                         }
                     }
                 }
-            } else items(shown, key = { it.key }) { item ->
+            } else items(heldItems, key = { it.key }) { item ->
                 WatchCard(
                     item = item,
                     modifier = Modifier.focusKey(mem, item.key).follow(stage, httpsRef(item.poster)),

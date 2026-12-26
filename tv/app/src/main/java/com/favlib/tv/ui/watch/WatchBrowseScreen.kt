@@ -92,6 +92,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -176,6 +177,9 @@ import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.WatchFeed
 import com.favlib.tv.watch.WatchLocalPrefs
 import com.favlib.tv.watch.canPlay
+import com.favlib.tv.watch.ListHold
+import com.favlib.tv.watch.keepPlaces
+import com.favlib.tv.ui.components.KeepFocus
 import com.favlib.tv.watch.httpsRef
 import com.favlib.tv.watch.isMinorBirth
 import android.os.SystemClock
@@ -237,12 +241,15 @@ fun WatchBrowseScreen(nav: AppNav) {
     val filters = remember(filtersJson) { Browse.decodeFilters(filtersJson) }
     val f = filters[tab.id] ?: Browse.defaultFilter(tab)
     var activeView by rememberSaveable { mutableStateOf<String?>(null) }
-    val enabled by Sites.enabled.collectAsState()
+    // sites the app turned on or stopped by itself count from this opening on, never while he looks through the list
+    var opened by rememberSaveable { mutableStateOf(false) }
+    remember { if (!opened) { Sites.adopt(); opened = true }; true }
+    val enabled by Sites.asked.collectAsState()
     val full by SourceChoice.full.collectAsState()
     val sourceOrder by SourceChoice.order.collectAsState()
     var manager by rememberSaveable { mutableStateOf(false) }
     val chosenSites by Sites.chosen.collectAsState()
-    if (manager) SiteManager(chosenSites, { url, name -> manager = false; nav.web(url, name) }, { manager = false; nav.siteHealth() }) { manager = false }
+    if (manager) SiteManager(chosenSites, { url, name -> manager = false; nav.web(url, name) }, { manager = false; nav.siteHealth() }) { manager = false; Sites.adopt() }
     val rows by com.favlib.tv.watch.MyRows.rows.collectAsState()
     var rowsOpen by rememberSaveable { mutableStateOf(false) }
     if (rowsOpen) com.favlib.tv.ui.screens.RowsDialog { rowsOpen = false }
@@ -282,11 +289,18 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
     val favIds = remember(adults) { adults.filter { it.fav || it.rating >= 4.0 }.map { it.id } }
 
+    // the favourites «من المواقع» opened with: a rating or a sync does not swap them under him
+    var six by rememberSaveable { mutableStateOf("") }
+    val tabFavs = remember(six, favIds, tab) {
+        if (tab != BrowseTab.Sites) favIds else six.split('\n').filter { id -> adults.any { it.id == id } }.ifEmpty { favIds.take(6) }
+    }
+    LaunchedEffect(tab, favIds.isEmpty()) { if (tab != BrowseTab.Sites) six = "" else if (six.isEmpty()) six = favIds.take(6).joinToString("\n") }
+
     // Keep finished results, cancel unneeded site searches on tab changes and exit.
     val byId = remember(adults) { adults.associateBy { it.id } }
     val wantedIds = when (tab) {
         BrowseTab.Performers -> f.performers.take(4)
-        BrowseTab.Sites -> f.performers.ifEmpty { favIds }.take(6)
+        BrowseTab.Sites -> f.performers.ifEmpty { tabFavs }.take(6)
         else -> null
     }
     // site results depend on the names / aliases / ages only: a sync that changes a rating keeps them (and the grid)
@@ -304,13 +318,13 @@ fun WatchBrowseScreen(nav: AppNav) {
     val data by produceState<BrowseData?>(null, lib, history, queue, feed, ready, today, marks) {
         value = withContext(Dispatchers.Default) { BrowseData(lib, history, queue.items, feed, ready, today, marks) }
     }
-    val base by produceState(initialValue = TabEntries(null, emptyList()), tab, data, plan, fetchRev, f.performers, favIds) {
+    val base by produceState(initialValue = TabEntries(null, emptyList()), tab, data, plan, fetchRev, f.performers, tabFavs) {
         val source = data?.takeIf { it.lib === lib } ?: return@produceState
         if (value.tab == tab) delay(150)
         val addonSnap = BrowseFetch.addon.toMap()
         val sitesSnap = BrowseFetch.sites.toMap()
         val l = withContext(Dispatchers.Default) {
-            source.entries(tab, plan, addonSnap, sitesSnap, f.performers, favIds)
+            source.entries(tab, plan, addonSnap, sitesSnap, f.performers, tabFavs)
         }
         value = TabEntries(tab, l)
     }
@@ -326,7 +340,7 @@ fun WatchBrowseScreen(nav: AppNav) {
         BrowseFetch.shelves = value
     }
     val plain = f == Browse.defaultFilter(tab)
-    val shelves = when {
+    val liveShelves = when {
         plain && tab == BrowseTab.ForYou -> allShelves
         plain && tab == BrowseTab.Sites && siteKind == "full" -> allShelves.filter { it.id == "sitenews" || it.id == "found" || it.id == "sitechannels" }
         else -> emptyList()
@@ -354,12 +368,13 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
 
     val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
     val stage = remember { StageFocus() }
     val heldKeys = remember { HeldKeyThrottle() }
 
     val sp = rememberSmartPlay(nav)
     val queueKeys = remember(queue) { queue.items.map { it.key }.toHashSet() }
-    SmartPlayDialogs(sp, suggested = tab == BrowseTab.ForYou || shelves.isNotEmpty()) { e -> e.queued || (e.itemKey != null && e.itemKey in queueKeys) }
+    SmartPlayDialogs(sp, suggested = tab == BrowseTab.ForYou || liveShelves.isNotEmpty()) { e -> e.queued || (e.itemKey != null && e.itemKey in queueKeys) }
 
     // focus: back on the card you left, else the current tab
     val mem = rememberFocusMemory()
@@ -394,20 +409,30 @@ fun WatchBrowseScreen(nav: AppNav) {
     val savedHits by produceState(emptyList<BrowseEntry>(), data) { value = withContext(Dispatchers.Default) { data?.saved().orEmpty() } }
     var inGrid by remember { mutableStateOf(false) }
     val sorted = remember(rawShown, enabled, full, kinds, siteKind, savedHits) {
-        val allowed = Sites.all.filter { it.id in enabled }.map { it.name }.toSet()
+        val live = Sites.enabled.value
+        val allowed = Sites.all.filter { it.id in enabled || it.id in live }.map { it.name }.toSet()
         val list = if (tab != BrowseTab.Sites) rawShown else if (siteKind == "saved") savedHits else kinds[siteKind].orEmpty()
         list.filter { it.siteName.isBlank() || it.workKey != null || (it.siteName in allowed && (!full || it.durSec >= 600)) }
     }
-    // while he is among the cards none of them moves: what arrives goes after them (the best order is back on the next visit)
-    val held = remember(shownKey, siteKind, siteHd, oneSite) { arrayOf<List<BrowseEntry>>(emptyList()) }
-    val shown = remember(sorted, inGrid, sp.menu != null) {
-        if (tab == BrowseTab.Sites && (inGrid || sp.menu != null) && held[0].isNotEmpty()) keepPlaces(held[0], sorted) else sorted
+    // what he has seen never moves ([ListHold]): from the first time he is among the cards until he chooses something else or presses «نتايج جديدة»
+    val listKey = shownKey + "|" + siteKind + "|" + siteHd + "|" + oneSite
+    val back = mem.restoreKey?.let { it.startsWith("e:") || it.startsWith("s:") } == true
+    var round by remember { mutableIntStateOf(0) }
+    val held = remember(listKey, round) { BrowseFetch.heldFor(listKey, returning = back && round == 0) }
+    var entered by remember(listKey, round) { mutableStateOf(held.moved) }
+    val moving = inGrid || entered || sp.menu != null
+    SideEffect { if (inGrid && !entered) { entered = true; held.moved = true } }
+    val saved = tab == BrowseTab.Sites && siteKind == "saved"
+    val waiting = base.tab != tab || (sorted.isEmpty() && (computing || saved && data == null))   // this tab's cards are on their way: nothing to judge by yet
+    val shown = remember(sorted, moving, held, waiting) {
+        if (waiting) held.list.shown.ifEmpty { sorted } else held.list.take(sorted, moving, if (saved) emptyList() else base.list, marks.hidden)
     }
-    SideEffect { held[0] = shown }
+    val (shelves, shelvesWait) = remember(liveShelves, moving, held, marks) { held.shelves(liveShelves, moving, marks) }
+    KeepFocus(mem, remember(shown, shelves) { shown.map { "e:" + it.id } })
+    for (s in shelves) androidx.compose.runtime.key(s.id) { KeepFocus(mem, remember(s) { s.entries.map { "s:" + s.id + ":" + it.id } }) }
     // better results that arrive later go above the first ones: until he is among the cards, the list stays at its top
     LaunchedEffect(shown) {
-        val back = mem.restoreKey?.let { it.startsWith("e:") || it.startsWith("s:") } == true
-        if (tab == BrowseTab.Sites && !inGrid && !back && gridState.firstVisibleItemIndex > 0) gridState.scrollToItem(0)
+        if (tab == BrowseTab.Sites && !moving && !back && gridState.firstVisibleItemIndex > 0) gridState.scrollToItem(0)
     }
     val tabFocus = remember { FocusRequester() }
     val setupFocus = remember { FocusRequester() }
@@ -521,6 +546,12 @@ fun WatchBrowseScreen(nav: AppNav) {
                 shown.isEmpty() -> ""
                 else -> "${shown.size}${if (shown.size >= capN) "+" else ""} عمل"
             } + if (loading && hasAddons) (if (shown.isEmpty()) "أحدّث…" else "، أحدّث…") else ""
+            if (moving && (held.list.fresh > 0 || shelvesWait)) FavChip("نتايج جديدة", false, {
+                tabFocus.tryFocus()   // the chip goes away with the press
+                held.moved = false
+                round++
+                scope.launch { gridState.scrollToItem(0) }
+            }, icon = Icons.Filled.Refresh, dense = true)
             if (count.isNotEmpty()) Text(count, style = FavType.meta, color = Fav.muted, maxLines = 1)
         }
         // 3 («من المواقع» only): what to show of the results, by itself so the performers above stay one press away
@@ -643,22 +674,6 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
 }
 
-/**
- * [new] with the cards of [old] in their places and what came since after them. A video now listed under another site's copy
- * keeps its card's id, so the focus stays on it.
- */
-internal fun keepPlaces(old: List<BrowseEntry>, new: List<BrowseEntry>): List<BrowseEntry> {
-    val at = HashMap<String, Int>()
-    new.forEachIndexed { i, e -> e.siteHit?.others?.forEach { at.putIfAbsent("site:" + it.page, i) } }
-    new.forEachIndexed { i, e -> at[e.id] = i }
-    val used = HashSet<Int>()
-    val out = ArrayList<BrowseEntry>(new.size)
-    for (o in old) { val i = at[o.id] ?: continue; if (used.add(i)) out += if (new[i].id == o.id) new[i] else new[i].copy(id = o.id) }
-    val ids = out.mapTo(HashSet()) { it.id }
-    new.forEachIndexed { i, e -> if (i !in used && ids.add(e.id)) out += e }
-    return out
-}
-
 /** One site only: each with how many results it gave. */
 @Composable
 private fun SitePick(all: List<BrowseEntry>, now: String, pick: (String) -> Unit, close: () -> Unit) {
@@ -778,7 +793,7 @@ private class BrowseData(
      * A whole library work carries that work's title, date, rating and poster.
      */
     private fun site(h: SiteHit, pid: String?): BrowseEntry? {
-        if (h.page in marks.hidden || (pid != null && "$pid|${h.page}" in marks.notHer)) return null
+        if (h.page in marks.hidden || (pid != null && (pid in minors || "$pid|${h.page}" in marks.notHer))) return null
         if (siteMatcher.matchSite(h.title, h.names + h.weak).any { it in minors }) return null
         val w = h.work?.let { worksByKey[it] }
         val whole = HitRules.full(h.durSec, (w?.minutes ?: 0) * 60) && (w != null || !HitRules.mix(h.title))
@@ -1369,12 +1384,11 @@ private object BrowseFetch {
         previousFull = full
         selection = enabled
         namesKey = names
+        // everything is asked again; what is on screen stays until the answers are in (a site he turned off is filtered out there)
         stopSites()
-        sites.clear()
         light.clear()
         wide.clear()
         deep.clear()
-        shownList = emptyList()
         rev++
     }
 
@@ -1505,11 +1519,35 @@ private object BrowseFetch {
     fun lastShown(key: String): List<BrowseEntry> = if (key == shownKey) shownList else emptyList()
     fun keepShown(key: String, l: List<BrowseEntry>) { shownKey = key; shownList = l }
 
+    /** The grid as he left it: its order, and whether he had been among the cards. Kept so Back from a video finds every card in its place. */
+    class Held {
+        val list = ListHold()
+        var moved = false
+        private var rows: List<Shelf> = emptyList()
+
+        /** The shelves above the grid by the same rule; true = a new one waits (it would push everything down). */
+        fun shelves(new: List<Shelf>, moving: Boolean, marks: com.favlib.tv.sites.SiteMarks.State): Pair<List<Shelf>, Boolean> {
+            if (!moving || (rows.isEmpty() && list.shown.isEmpty())) { rows = new; return new to false }
+            val by = new.associateBy { it.id }
+            rows = rows.mapNotNull { s ->
+                val l = by[s.id]?.let { keepPlaces(s.entries, it.entries, hidden = marks.hidden) } ?: s.entries.filter { it.page !in marks.hidden && !Ignored.entry(it, marks.ignored) }
+                if (l.isEmpty()) null else Shelf(s.id, s.title, s.sub, l)
+            }
+            return rows to new.any { n -> rows.none { it.id == n.id } }
+        }
+    }
+    private var heldKey = ""
+    private var held = Held()
+    fun heldFor(key: String, returning: Boolean): Held {
+        if (!returning || key != heldKey) { heldKey = key; held = Held() }
+        return held
+    }
+
     /** Release site workers when the screen is gone. */
     fun leave() { wanted = emptySet(); stopSites() }
 
-    /** Hidden results were brought back: the lists are put together again (from the cache). */
-    fun again() { sites.clear(); light.clear(); wide.clear(); deep.clear(); shownList = emptyList(); rev++; reload++ }
+    /** Hidden results were brought back: the lists are put together again (from the cache), behind the one on screen. */
+    fun again() { light.clear(); wide.clear(); deep.clear(); rev++; reload++ }
     var reload by mutableIntStateOf(0)
         private set
 

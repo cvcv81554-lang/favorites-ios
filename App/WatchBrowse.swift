@@ -136,7 +136,7 @@ struct BrowseMaker {
 
     /// نتيجة موقع لقيناها لـ[pid]: تنشال لو فيها ممثلة مو مؤكد عمرها أو أخفاها. عمل كامل من مكتبته ياخذ عنوانه وغلافه وتاريخه وتقييمه.
     func site(_ h: SiteHit, _ pid: String?) -> BrowseEntry? {
-        guard let ctx, !i.marks.hidden.contains(h.page), !i.marks.notHer.contains((pid ?? "") + "|" + h.page),
+        guard let ctx, pid.map(i.minors.contains) != true, !i.marks.hidden.contains(h.page), !i.marks.notHer.contains((pid ?? "") + "|" + h.page),
               !ctx.all.matchSite(h.title, h.names + h.weak).contains(where: i.minors.contains) else { return nil }
         let w = h.work.flatMap { worksByKey[$0] }
         let whole = HitRules.full(h.durSec, seconds(w?.du ?? 0)) && (w != nil || !HitRules.mix(h.title))
@@ -571,6 +571,7 @@ struct BrowseGrid: View {
     let entries: [BrowseEntry]
     let names: [String: String]
     let smart: WatchSmartPlay
+    var showWhy = false
     @State private var resting: String?
     @State private var spot = PeekSpot()
 
@@ -578,7 +579,7 @@ struct BrowseGrid: View {
         let peek = SitesPrefs.shared.peek && !UIAccessibility.isReduceMotionEnabled
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: Space.m, alignment: .top)], spacing: Space.l) {
             ForEach(entries.uniqued) { e in
-                BrowseCell(e: e, names: names, smart: smart, line: entries, peeking: resting == e.id)
+                BrowseCell(e: e, names: names, smart: smart, line: entries, peeking: resting == e.id, showWhy: showWhy)
                     .background { if peek, let h = e.siteHit, SitePeek.has(h) { PeekProbe(id: e.id) } }
             }
         }
@@ -586,6 +587,90 @@ struct BrowseGrid: View {
         .onPreferenceChange(PeekKey.self) { m in MainActor.assumeIsolated { spot.moved(m) { resting = $0 } } }
         .onDisappear { spot.stop(); resting = nil }
     }
+}
+
+// MARK: قائمة ما تتحرك
+
+/// هل نزل في الصفحة؟ يقرا من ScrollView النظام نفسه: صف من LazyVStack يختفي ويرجع لحاله، وما ينوثق فيه لهذا.
+struct ScrollWatch: UIViewRepresentable {
+    @Binding var away: Bool
+    /// خلف List: قائمة النظام جنبه مو فوقه.
+    var list = false
+    @MainActor final class Spot: UIView {
+        var said = false
+        var say: (Bool) -> Void = { _ in }
+        var list = false
+        private var token: NSKeyValueObservation?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            token = nil
+            attach(5)
+        }
+        private func attach(_ tries: Int) {
+            guard window != nil, token == nil else { return }
+            guard let v = list ? beside() : above() else {
+                if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.attach(tries - 1) } }
+                return
+            }
+            token = v.observe(\.contentOffset, options: [.initial, .new]) { [weak self] s, _ in MainActor.assumeIsolated { self?.look(s) } }
+        }
+        private func above() -> UIScrollView? {
+            var v = superview
+            while let x = v { if let s = x as? UIScrollView { return s }; v = x.superview }
+            return nil
+        }
+        private func beside() -> UIScrollView? {
+            func find(_ v: UIView, _ depth: Int) -> UIScrollView? {
+                if let c = v as? UICollectionView { return c }
+                if depth > 0 { for x in v.subviews { if let c = find(x, depth - 1) { return c } } }
+                return nil
+            }
+            var v = superview
+            for _ in 0..<5 { guard let x = v else { return nil }; if let c = find(x, 5) { return c }; v = x.superview }
+            return nil
+        }
+        private func look(_ s: UIScrollView) {
+            let now = s.contentOffset.y + s.adjustedContentInset.top > 24
+            guard now != said else { return }
+            said = now
+            DispatchQueue.main.async { [weak self] in if let self { self.say(self.said) } }   // مو وسط رسم الشاشة
+        }
+    }
+    func makeUIView(context: Context) -> Spot { let v = Spot(); v.isUserInteractionEnabled = false; v.list = list; v.said = away; v.say = { away = $0 }; return v }
+    func updateUIView(_ v: Spot, context: Context) { v.say = { away = $0 } }
+}
+
+/// «نتايج جديدة»: وصلت وهو يتصفّح ومكانها فوق. ما يتحرك شي لين يضغطها.
+struct FreshPill: View {
+    let action: () -> Void
+    var body: some View {
+        Button { Haptic.select(); action() } label: {
+            Label("نتايج جديدة", systemImage: "arrow.up").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text)
+                .padding(.horizontal, Space.l).frame(minHeight: 44).background(Theme.surface2, in: Capsule())
+        }.buttonStyle(PressScale()).padding(.bottom, Space.m).accessibilityIdentifier("list.fresh")
+    }
+}
+
+/// شبكة نتايج توصل على دفعات، لصفحات البحث و«مثل هذا»: من نزل فيها ما يتحرك اللي شافه، والجديد بعده ([ListHold]).
+struct SteadyGrid: View {
+    let entries: [BrowseEntry]
+    let key: String
+    let hidden: Set<String>
+    let names: [String: String]
+    let smart: WatchSmartPlay
+    var showWhy = false
+    @State private var hold = ListHold()
+    @State private var away = false
+    @State private var moved = false
+
+    var body: some View {
+        BrowseGrid(entries: hold.key == key ? hold.shown : entries, names: names, smart: smart, showWhy: showWhy)
+            .background(alignment: .top) { ScrollWatch(away: $away).frame(width: 1, height: 1) }
+            .onChange(of: entries, initial: true) { take() }
+            .onChange(of: key) { moved = away; take() }
+            .onChange(of: away) { _, v in if v { moved = true } }
+    }
+    private func take() { hold.take(entries, key: key, moving: moved, hidden: hidden) }
 }
 
 // MARK: الفلترة

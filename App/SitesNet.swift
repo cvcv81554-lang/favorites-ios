@@ -139,7 +139,7 @@ enum SitesNet {
     private static let forms = Forms()
 
     static func search(_ def: SiteDef, _ text: String, page: Int = 1) async throws -> [SiteHit] {
-        if DemoData.enabled { return page > 1 ? [] : SiteDemo.hits(text, site: def.id) }
+        if DemoData.enabled { await DemoData.wave(def.id); return page > 1 ? [] : SiteDemo.hits(text, site: def.id) }
         if def.kind == .html { return try await searchHTML(def, text, page) }
         guard let url = def.searchURL(text, page: page) else { return [] }
         let body = try await get(url.absoluteString, json: true)
@@ -175,7 +175,7 @@ enum SitesNet {
 
     /// صفحتها في الموقع. مو موجودة = ما فيه شي، والحجب وانقطاع الشبكة ينرمى.
     static func performerPage(_ def: SiteDef, _ name: String) async throws -> [SiteHit] {
-        if DemoData.enabled { return SiteDemo.hits(name, site: def.id) }
+        if DemoData.enabled { await DemoData.wave(def.id); return SiteDemo.hits(name, site: def.id) }
         guard let u = def.performerURL(name) else { return [] }
         let r = try await fetchRaw(u.absoluteString)
         try checkCode(r)

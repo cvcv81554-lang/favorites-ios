@@ -46,14 +46,20 @@ enum SitesQuery {
     var perSite: [String: SiteResult] = [:]
     var busy = false
 
+    @ObservationIgnored private var ran = (key: "", done: false)
+
     /// عمل: كل المواقع بصيغه. ممثلة لحالها: كل أسمائها وصفحاتها (نفس «من المواقع»).
-    func run(_ q: SiteQuery, model: AppModel) async {
-        hits = nil; perSite = [:]; busy = true
-        defer { if !Task.isCancelled { busy = false } }
+    /// [round]: طلب بحث جديد. الرجوع من فيديو ما يعيد بحث خلص، وتغيّر المواقع ما يفضّي القائمة.
+    func run(_ q: SiteQuery, model: AppModel, round: Int = 0) async {
+        let sites = SitesPrefs.shared.asked, key = "\(round)|\(q.hashValue)|"
+        if ran == (key + sites, true) { return }
+        if !ran.key.hasPrefix(key) { hits = nil; perSite = [:] }
+        ran = (key + sites, false); busy = true
+        defer { if !Task.isCancelled { busy = false; ran.done = true } }
         await SiteStore.shared.load()
         let prefs = SitesPrefs.shared
         guard q.performerOnly, let name = q.performers.first else {
-            let l = await SitesNet.searchAll(q, sites: prefs.enabled, onSite: { [weak self] id, r in self?.perSite[id] = r }, onPartial: { [weak self] l in self?.hits = l })
+            let l = await SitesNet.searchAll(q, sites: prefs.enabled, onSite: { [weak self] id, r in self?.perSite[id] = r }, onPartial: { [weak self] l in self?.hits = SiteChoice.neverShrink(self?.hits ?? [], l) })
             if !Task.isCancelled { hits = l; SitePlayQueue.offer(q, l) }
             return
         }
@@ -63,7 +69,7 @@ enum SitesQuery {
                 Task { @MainActor [weak self] in if let self, self.busy { self.hits = SiteChoice.neverShrink(self.hits ?? [], l); self.perSite = prefs.health } }
             }
             if Task.isCancelled { return }
-            hits = l; perSite = prefs.health
+            hits = d == .deep ? l : SiteChoice.neverShrink(hits ?? [], l); perSite = prefs.health
             SitePlayQueue.note(l)
         }
     }
@@ -99,7 +105,7 @@ struct SitesResultsView: View {
                 if search.hits != nil {
                     let l = cards
                     if l.isEmpty && !active.isEmpty && !search.busy { empty }
-                    BrowseGrid(entries: l, names: Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }), smart: smart).padding(.horizontal, -Space.page)
+                    SteadyGrid(entries: l, key: "\(round)", hidden: store.marks.hidden, names: Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }), smart: smart).padding(.horizontal, -Space.page)
                     browse(active)
                 } else if !active.isEmpty {
                     HStack(spacing: 10) { ProgressView(); Text("أدوّر في \(active.count) موقع…").foregroundStyle(Theme.muted) }
@@ -113,7 +119,7 @@ struct SitesResultsView: View {
         .sheet(isPresented: $settings) { NavigationStack { SitesSettingsView() } }
         .fullScreenCover(item: $playing) { p in SitePlayerView(item: p) }
         .watchSmartPlay(smart)
-        .task(id: "\(round)|" + prefs.signature) { await search.run(query, model: model) }
+        .task(id: "\(round)|" + prefs.asked) { await search.run(query, model: model, round: round) }
     }
 
     /// المؤكدة لها أول، وعلاماته عليها.
@@ -235,11 +241,12 @@ struct SitePerformerRow: View {
                 .sheet(item: $smart.similar) { e in NavigationStack { SiteSimilarView(entry: e) } }
             } else { Color.clear.frame(height: 0) }
         }
-        .task(id: name + aliases + prefs.signature) {
+        .task(id: name + aliases + prefs.asked) {
             await SiteStore.shared.load()
             guard !DemoData.enabled, let s = SiteFeed.Setup(name, depth: .row, model: model) else { return }
-            let l = await SiteFeed.hits(s, depth: .row, limit: 20) { l in Task { @MainActor in if hits.count < l.count { hits = l } } }
-            if !Task.isCancelled { hits = l; SitePlayQueue.note(l) }
+            let l = await SiteFeed.hits(s, depth: .row, limit: 20) { l in Task { @MainActor in if hits.count < l.count { hits = Steady.order(hits, l) { $0.page } } } }
+            // الصف اللي شافه ما تتبدّل أماكنه: الجديد في آخره
+            if !Task.isCancelled { hits = Steady.order(hits, l) { $0.page }; SitePlayQueue.note(l) }
         }
     }
 }

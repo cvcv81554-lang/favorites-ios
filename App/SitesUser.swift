@@ -78,7 +78,7 @@ import FavCore
         let s = UserSite.settle(old: old, new: r, ready: ready, now: nowMs())
         if ready && old == nil && !s.test.searchable { return s }   // من الجاهزة نبقي اللي يشتغل بس
         put(s)
-        if s.def != nil, old == nil || old?.test.searchable == false || old?.paused == true { SitesPrefs.shared.set(s.id, on: true) }
+        if s.def != nil, old == nil || old?.test.searchable == false || old?.paused == true { SitesPrefs.shared.set(s.id, on: true, his: false) }
         return s
     }
 
@@ -126,7 +126,7 @@ import FavCore
             guard let hits = (try? await withTimeout(22, { try await SitesNet.search(d, n) })) ?? nil else { return false }
             let words = SiteMatch.words(n)
             if hits.filter({ SiteFinder.relevant($0.title + " " + $0.page.replacingOccurrences(of: "/", with: " ") + " " + $0.names.joined(separator: " "), words) }).count >= 2 {
-                SitesPrefs.shared.set(d.id, on: true)
+                SitesPrefs.shared.set(d.id, on: true, his: false)
                 return true
             }
         }
@@ -152,6 +152,14 @@ import FavCore
 
     /// مع فتح «المشاهدة»: الموقوفة تنجرّب مرة كل يوم، وكم موقع من الدفعة الجاهزة على الواي فاي.
     func tick() {
+        if DemoData.waves {
+            Task {
+                for _ in 0..<3 {
+                    try? await Task.sleep(nanoseconds: 9_000_000_000)
+                    if let s = SiteCatalog.optional.sorted().first(where: { !SiteCatalog.dead.contains($0) && !SitesPrefs.shared.isOn($0) }) { SitesPrefs.shared.set(s, on: true, his: false) }
+                }
+            }
+        }
         guard !DemoData.enabled else { return }
         for s in sites where s.paused && nowMs() - s.at > 24 * 3_600_000 && !testing.contains(s.host) { test(s.host) }
         catchUp()
