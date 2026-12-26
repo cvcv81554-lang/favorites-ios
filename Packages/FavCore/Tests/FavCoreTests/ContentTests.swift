@@ -101,7 +101,7 @@ final class ContentTests: XCTestCase {
         let p = perf("1", fav: true, works: [w("new", "2026-12-05", s: "Fol"), w("old", "2026-01-01", seen: true, r: 5, tg: ["t"])])
         let groups = groupWorks([p])
         let f = freshInLibrary(groups, followedStudios: ["fol"], now: now)
-        XCTAssertEqual(f.map(\.g.t), ["new"]); XCTAssertTrue(f[0].why.contains("استوديو"))
+        XCTAssertEqual(f.map(\.g.t), ["new"]); XCTAssertTrue(f[0].why.contains("استديو"))
         let te = tasteExtras(groups)
         XCTAssertEqual(te.basis, 1); XCTAssertEqual(te.ageBuckets.first?.0, "27–30")
     }

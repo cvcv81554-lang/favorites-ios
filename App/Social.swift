@@ -599,7 +599,7 @@ struct SocialAccountsView: View {
                     .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         }
-        .navigationTitle("مقاطع الحسابات")
+        .pageTitle("مقاطع الحسابات")
         .task { cfg = SocialCfg(model.store.kv("social_cfg")); counts = socialCounts(model.store); await refreshStatus() }
     }
 

@@ -19,6 +19,19 @@ data class SavedMark(override val on: Boolean = true, override val ts: Long = 0,
                      val dur: Int = 0, val q: Int = 0, val who: List<String> = emptyList(),
                      /** The dead page this one took the place of ([Rescue]). */ @EncodeDefault(EncodeDefault.Mode.NEVER) val was: String = "") : Stamped
 
+/**
+ * A site video he watched or rated, as a work ([SiteWorkRules]). [at]: last watched. [also]: the same video on other pages. [wk]: the library
+ * work it is, [wkAt]: when the phone gave that work the date and the stars.
+ */
+@Serializable
+data class WorkMark(override val on: Boolean = true, override val ts: Long = 0, val title: String = "", val site: String = "", val thumb: String = "", val dur: Int = 0,
+                    val who: List<String> = emptyList(), @EncodeDefault(EncodeDefault.Mode.NEVER) val also: List<String> = emptyList(),
+                    @EncodeDefault(EncodeDefault.Mode.NEVER) val at: Long = 0, @EncodeDefault(EncodeDefault.Mode.NEVER) val wk: String = "",
+                    @EncodeDefault(EncodeDefault.Mode.NEVER) val wkAt: Long = 0) : Stamped
+/** His stars for a site video. */
+@Serializable
+data class RateMark(override val on: Boolean = true, override val ts: Long = 0, @EncodeDefault(EncodeDefault.Mode.NEVER) val r: Double = 0.0) : Stamped
+
 /** A channel or studio of a site he follows. */
 @Serializable
 data class FollowMark(override val on: Boolean = true, override val ts: Long = 0, val title: String = "", val site: String = "", val thumb: String = "") : Stamped
@@ -36,8 +49,11 @@ data class SiteData(
     val ignored: Map<String, SiteMark> = emptyMap(),
     val played: List<SitePlayed> = emptyList(),
     /** `<site id>|<channel page>` */ @EncodeDefault(EncodeDefault.Mode.NEVER) val follows: Map<String, FollowMark> = emptyMap(),
+    /** Watched site videos as works, and his stars for them. Keys: the page. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val works: Map<String, WorkMark> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val rated: Map<String, RateMark> = emptyMap(),
 ) {
-    val isEmpty: Boolean get() = follows.isEmpty() && saved.isEmpty() && seen.isEmpty() && hidden.isEmpty() && notHer.isEmpty() && ignored.isEmpty() && played.isEmpty()
+    val isEmpty: Boolean get() = works.isEmpty() && rated.isEmpty() && follows.isEmpty() && saved.isEmpty() && seen.isEmpty() && hidden.isEmpty() && notHer.isEmpty() && ignored.isEmpty() && played.isEmpty()
 }
 
 /** The merge rules of `siteData`: pure, the same on both sides. */
@@ -49,6 +65,7 @@ object SiteMerge {
     const val IGNORED = 2_000
     const val PLAYED = 1_000
     const val FOLLOWS = 200
+    const val WORKS = 5_000
     private const val DAY = 24 * 3600_000L
 
     /** Larger `ts` wins, a tie keeps the one that is on. */
@@ -58,6 +75,12 @@ object SiteMerge {
         val out = LinkedHashMap(local)
         for ((k, r) in remote) if (k.isNotBlank() && wins(r, out[k])) out[k] = r
         return cap(out, max)
+    }
+    /** `works`: what only one side knows of a video is not lost with the older entry. */
+    private fun works(local: Map<String, WorkMark>, remote: Map<String, WorkMark>): Map<String, WorkMark> {
+        val out = LinkedHashMap(local)
+        for ((k, r) in remote) if (k.isNotBlank() && wins(r, out[k])) out[k] = out[k]?.let { SiteWorkRules.join(r, it, k) } ?: r
+        return cap(out, WORKS)
     }
 
     /**
@@ -82,7 +105,8 @@ object SiteMerge {
             val ts = d.saved[page]?.let { if (it.ts >= o.ts) it.ts + 1 else null } ?: o.ts
             d.saved + (old to o.copy(on = false, ts = maxOf(now, o.ts + 1))) + if (already) emptyMap() else mapOf(page to new.copy(on = true, ts = ts, who = new.who.ifEmpty { o.who }, was = old))
         }
-        return d.copy(saved = saved, seen = if (seen == null) d.seen else d.seen + (page to SiteMark(true, maxOf(now, (d.seen[page]?.ts ?: 0) + 1))))
+        val done = d.copy(saved = saved, seen = if (seen == null) d.seen else d.seen + (page to SiteMark(true, maxOf(now, (d.seen[page]?.ts ?: 0) + 1))))
+        return SiteWorkRules.replace(done, old, page, new, now)
     }
 
     /** The newest [max] by `ts` (the key decides between equal stamps, so both sides keep the same ones). */
@@ -108,7 +132,7 @@ object SiteMerge {
     fun merge(a: SiteData, b: SiteData) = SiteData(
         marks(a.saved, b.saved, SAVED), marks(a.seen, b.seen, SEEN), marks(a.hidden, b.hidden, HIDDEN),
         marks(a.notHer, b.notHer, NOT_HER), marks(a.ignored, b.ignored, IGNORED), played(a.played, b.played),
-        marks(a.follows, b.follows, FOLLOWS),
+        marks(a.follows, b.follows, FOLLOWS), works(a.works, b.works), marks(a.rated, b.rated, WORKS),
     )
 
     /** What of [ours] the peer needs: [asked] (section + key, see [keys]) or everything, minus what [theirs] already has the same. */
@@ -122,7 +146,7 @@ object SiteMerge {
             pick("saved", ours.saved, theirs?.saved), pick("seen", ours.seen, theirs?.seen), pick("hidden", ours.hidden, theirs?.hidden),
             pick("notHer", ours.notHer, theirs?.notHer), pick("ignored", ours.ignored, theirs?.ignored),
             ours.played.filter { p -> val s = had[playKey(p)]; if (s != null) s.watched < p.watched else asked == null || "played:" + playKey(p) in asked },
-            pick("follows", ours.follows, theirs?.follows),
+            pick("follows", ours.follows, theirs?.follows), pick("works", ours.works, theirs?.works), pick("rated", ours.rated, theirs?.rated),
         )
     }
 
@@ -132,6 +156,7 @@ object SiteMerge {
         fun <T : Stamped> diff(name: String, x: Map<String, T>, y: Map<String, T>) { if (x !== y) for ((k, v) in y) if (x[k] != v) out += "$name:$k" }
         diff("saved", a.saved, b.saved); diff("seen", a.seen, b.seen); diff("hidden", a.hidden, b.hidden)
         diff("notHer", a.notHer, b.notHer); diff("ignored", a.ignored, b.ignored); diff("follows", a.follows, b.follows)
+        diff("works", a.works, b.works); diff("rated", a.rated, b.rated)
         if (a.played !== b.played) { val had = a.played.toHashSet(); for (p in b.played) if (p !in had) out += "played:" + playKey(p) }
         return out
     }

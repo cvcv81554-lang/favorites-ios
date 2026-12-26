@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -137,6 +139,39 @@ fun Modifier.bringIntoViewOnFocus(): Modifier {
 @OptIn(ExperimentalComposeUiApi::class)
 fun Modifier.enterAt(requester: FocusRequester): Modifier =
     this.focusProperties { enter = { requester } }.focusGroup()
+
+/**
+ * Where a row of controls is entered with the arrows: at one item of it (its first, or the chosen one), not at whatever stands
+ * under the old focus. Coming back to a control by name ([FocusMemory]) is left alone.
+ */
+class RowStart { val requester = FocusRequester(); internal var there = 0 }
+
+@Composable
+fun rememberRowStart(): RowStart = remember { RowStart() }
+
+/** The item [RowStart] stands for; one of the row at a time. */
+fun Modifier.rowStart(s: RowStart): Modifier = composed {
+    DisposableEffect(s) { s.there++; onDispose { s.there-- } }
+    Modifier.focusRequester(s.requester)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+fun Modifier.enterAtStart(s: RowStart): Modifier = this.focusProperties {
+    // an item scrolled away in a lazy row is not there to take the focus
+    enter = { d -> if (s.there > 0 && d != FocusDirection.Enter) s.requester else FocusRequester.Default }
+}.focusGroup()
+
+/** ▲ anywhere in this row goes to [above]'s start: the search by distance sometimes took the row over it. */
+fun Modifier.upTo(above: RowStart): Modifier = onPreviewKeyEvent { e ->
+    e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && above.there > 0 && above.requester.tryFocus()
+}
+
+/** Back inside a page's content goes up to its tabs first, with the list at its top. */
+@Composable
+fun BackToTabs(inside: Boolean, tabs: FocusRequester, toTop: suspend () -> Unit = {}) {
+    val scope = rememberCoroutineScope()
+    androidx.activity.compose.BackHandler(enabled = inside) { if (tabs.tryFocus()) scope.launch { toTop() } }
+}
 
 /**
  * How far a list scrolls for the focused item: only when it is not fully on screen (with some room around it).

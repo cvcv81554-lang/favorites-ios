@@ -87,7 +87,7 @@ struct PairingsView: View {
     var body: some View {
         let ws = model.works
         Computed(key: model.tasteRevision) { pairings(ws) } content: { list($0) }
-            .navigationTitle("الثنائيات")
+            .pageTitle("الثنائيات")
     }
     func list(_ pairs: [Pairing]) -> some View {
         let all = pairs.filter { !favOnly || ($0.a.fav || $0.a.rating >= 4) && ($0.b.fav || $0.b.rating >= 4) }
@@ -142,7 +142,7 @@ struct CountriesView: View {
                 }
             }
         } }
-        .navigationTitle("البلدان")
+        .pageTitle("البلدان")
     }
     func countryName(_ code: String) -> String {
         code == "?" ? "غير محدد" : (Locale(identifier: "ar").localizedString(forRegionCode: code) ?? code)
@@ -157,7 +157,7 @@ struct CohortsView: View {
     var body: some View {
         let ps = model.performers, feats = model.feats
         Computed(key: model.tasteRevision) { (cohorts(ps, feats: feats), ps.filter { careerStart($0, feats: feats[$0.id]) == nil }.count) } content: { r in shelves(r.0, r.1) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle("الدفعات")
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).pageTitle("الدفعات")
     }
     func shelves(_ groups: [(year: Int, performers: [Performer])], _ missing: Int) -> some View {
         ScrollView {

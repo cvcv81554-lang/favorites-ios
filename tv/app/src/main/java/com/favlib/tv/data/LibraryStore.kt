@@ -60,15 +60,27 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
     }
 
     override fun performer(id: String): Performer? = idx().performers[id]
-    override fun work(key: String): Work? = idx().works[key]
+    override fun work(key: String): Work? = idx().works[key] ?: com.favlib.tv.sites.SiteWorks.work(key)
     /** Works featuring the performer, newest first. */
     override fun worksOf(performerId: String): List<Work> = idx().worksOf(performerId)
 
     // ---- TV edits ----
 
-    override fun setWorkSeen(key: String, seen: Boolean) = record(EditLogic.workSeen(key, seen))
-    override fun setWorkQueued(key: String, queued: Boolean) = record(EditLogic.workQueued(key, queued))
-    override fun rateWork(key: String, stars: Int) = record(EditLogic.workRating(key, stars))
+    // a site video he watched isn't the phone's record: its state lives in the site marks
+    private fun site(key: String): Work? = if (key.startsWith(com.favlib.tv.sites.SiteWorkRules.PREFIX)) com.favlib.tv.sites.SiteWorks.work(key) else null
+    override fun setWorkSeen(key: String, seen: Boolean) {
+        site(key)?.let { com.favlib.tv.sites.SiteMarks.setWatched(it.page, seen); return }
+        record(EditLogic.workSeen(key, seen))
+        if (!seen) com.favlib.tv.sites.SiteMarks.unseen(com.favlib.tv.sites.SiteWorks.linked(key))
+    }
+    override fun setWorkQueued(key: String, queued: Boolean) {
+        site(key)?.let { w -> if (w.q != queued) com.favlib.tv.sites.SiteWorks.queue(w); return }
+        record(EditLogic.workQueued(key, queued))
+    }
+    override fun rateWork(key: String, stars: Int) {
+        site(key)?.let { com.favlib.tv.sites.SiteMarks.rate(it.page, stars.toDouble()); return }
+        record(EditLogic.workRating(key, stars))
+    }
     override fun setFav(performerId: String, fav: Boolean) = record(EditLogic.performerFav(performerId, fav))
     override fun ratePerformer(performerId: String, stars: Double) = record(EditLogic.performerRating(performerId, stars))
 

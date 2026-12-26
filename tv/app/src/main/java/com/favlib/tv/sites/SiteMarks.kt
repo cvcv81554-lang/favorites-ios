@@ -23,6 +23,9 @@ fun SiteHit.keep(who: List<String>) = KeptHit(site.id, title, page, thumb, durSe
 /** A followed channel or studio ([FollowMark]). */
 data class Follow(val key: String, val site: String, val page: String, val title: String, val thumb: String, val at: Long)
 
+/** His stars for a site video ([Taste] learns from it). */
+data class SiteRated(val title: String, val who: List<String>, val stars: Double)
+
 /** One play of a site video: how long it was really watched ([Taste] learns from it). */
 @Serializable
 data class SitePlayed(val page: String = "", val title: String = "", val site: String = "", val watched: Int = 0, val dur: Int = 0, val who: List<String> = emptyList(), val at: Long = 0)
@@ -39,7 +42,9 @@ object SiteMarks {
                      /** performer → titles he said are not her ([Taste.rejected] learns from them) */ val wrong: Map<String, List<String>> = emptyMap(),
                      val hiddenTitles: List<String> = emptyList(), val played: List<SitePlayed> = emptyList(),
                      /** `w:` / `p:` / `s:` keys: not in suggestions */ val ignored: Set<String> = emptySet(),
-                     @kotlinx.serialization.Transient val follows: List<Follow> = emptyList())
+                     @kotlinx.serialization.Transient val follows: List<Follow> = emptyList(),
+                     @kotlinx.serialization.Transient val rated: List<SiteRated> = emptyList(),
+                     /** Grows with every change, those included the lists above don't show ([SiteWorks] listens). */ @kotlinx.serialization.Transient val rev: Long = 0)
 
     /** site_data.json. [oldWrong] / [oldTitles]: titles learned before the entries carried their own. */
     @Serializable
@@ -100,10 +105,11 @@ object SiteMarks {
             (s.oldTitles + on(d.hidden).sortedBy { it.value.ts }.map { it.value.title }.filter { it.isNotBlank() }).distinct().takeLast(300),
             d.played, on(d.ignored).mapTo(LinkedHashSet()) { it.key },
             on(d.follows).sortedByDescending { it.value.ts }.map { (k, v) -> Follow(k, k.substringBefore('|'), k.substringAfter('|'), v.title, v.thumb, v.ts) }.toList(),
+            on(d.rated).mapNotNull { (p, v) -> d.works[p]?.let { SiteRated(it.title, it.who, v.r) } }.toList(),
         )
     }
 
-    private fun put(s: Store) { store = s; _state.value = view(s); saver?.schedule() }
+    private fun put(s: Store) { store = s; _state.value = view(s).copy(rev = _state.value.rev + 1); saver?.schedule() }
 
     /** A change made on this TV. */
     @Synchronized private fun edit(change: (SiteData) -> SiteData) {
@@ -128,8 +134,22 @@ object SiteMarks {
         val old = d.saved[h.page]
         d.copy(saved = d.saved + (h.page to if (old?.on == true) old.copy(on = false, ts = after(old)) else SavedMark(true, after(old), h.site.id, h.title, h.thumb, h.durSec, h.q, who)))
     }
-    /** The copies on other sites are the same video. */
-    fun setSeen(h: SiteHit, on: Boolean) = edit { it.copy(seen = it.seen.mark(pages(h), on)) }
+    /** The copies on other sites are the same video. Seen = one of his works ([SiteWorks]); [work]: the library work it is as a whole. */
+    fun setSeen(h: SiteHit, on: Boolean, who: List<String> = emptyList(), work: String? = null) = edit { d ->
+        val now = System.currentTimeMillis()
+        val a = if (on) SiteWorkRules.setWork(d, h, who, now, work, now) else d
+        val b = SiteWorkRules.setWatched(a, h.page, on, if (on) now else 0, now)
+        b.copy(seen = b.seen.mark(pages(h), on))
+    }
+    /** From the page of a site work. */
+    fun setWatched(page: String, on: Boolean) = edit { d -> System.currentTimeMillis().let { SiteWorkRules.setWatched(d, page, on, if (on) it else 0, it) } }
+    fun rate(h: SiteHit, who: List<String>, stars: Double) = edit { d -> System.currentTimeMillis().let { SiteWorkRules.rate(SiteWorkRules.setWork(d, h, who, 0, null, it), h.page, stars, it) } }
+    fun rate(page: String, stars: Double) = edit { SiteWorkRules.rate(it, page, stars, System.currentTimeMillis()) }
+    /** The library work was turned to «ما شفته»: its videos follow. */
+    fun unseen(pages: List<String>) { if (pages.isNotEmpty()) edit { d -> val now = System.currentTimeMillis(); pages.fold(d) { x, p -> if (x.seen[p]?.on == true) SiteWorkRules.setWatched(x, p, false, 0, now) else x } } }
+    /** What he watched before site videos were works, or on an older phone. */
+    internal fun adopt(old: SiteData) = edit { SiteMerge.merge(it, old) }
+    val data: SiteData get() = synchronized(this) { store.data }
     fun seen(page: String) = edit { it.copy(seen = it.seen.mark(listOf(page), true)) }
     fun hide(h: SiteHit) = edit { d ->
         val off = pages(h).mapNotNull { p -> d.saved[p]?.takeIf { it.on }?.let { p to it.copy(on = false, ts = after(it)) } }

@@ -29,7 +29,7 @@ struct BracketView: View {
                 setup
             }
         }
-        .padding(Space.page).background(Theme.bg).navigationTitle("البطولة")
+        .padding(Space.page).background(Theme.bg).pageTitle("البطولة")
         .onAppear { if b == nil { b = Bracket(json: model.store.kv("bracket")) } }
     }
     var pool: [Performer] {
@@ -85,7 +85,7 @@ struct TagsBrowseView: View {
             let hits = worksWithTags(ws.filter { !fav || $0.who.contains(where: \.fav) }, keys)
             return (hits.count, tagCounts(hits, excluding: keys).prefix(40).map { ($0.tag, $0.count) }, keys.isEmpty ? [] : Array(hits.sorted { $0.date > $1.date }.prefix(150)))
         } content: { list($0.count, $0.next, $0.works) }
-            .navigationTitle("الوسوم")
+            .pageTitle("الوسوم")
     }
     func list(_ total: Int, _ next: [(tag: String, count: Int)], _ works: [FavCore.WorkGroup]) -> some View {
         ThemedList {
@@ -126,7 +126,7 @@ struct MyStudiosView: View {
         ThemedList {
             Section {
                 HStack {
-                    Text(followed.isEmpty ? "لا تتابع استوديوهات بعد" : "تتابع \(followed.count)").font(Theme.font(13)).foregroundStyle(Theme.muted)
+                    Text(followed.isEmpty ? "لا تتابع استديوهات بعد" : "تتابع \(followed.count)").font(Theme.font(13)).foregroundStyle(Theme.muted)
                     Spacer()
                     Button { Task { await refresh() } } label: { loading ? AnyView(ProgressView()) : AnyView(Label("تحديث", systemImage: "arrow.clockwise")) }.disabled(loading || followed.isEmpty)
                 }
@@ -150,7 +150,7 @@ struct MyStudiosView: View {
                 }
             }
         }
-        .navigationTitle("استوديوهاتي")
+        .pageTitle("استديوهاتي")
         .task(id: model.tasteRevision) {
             let ws = model.works, ps = model.performers
             let r = await Task.detached(priority: .userInitiated) { () -> ([(String, Int)], Set<String>) in
@@ -205,19 +205,6 @@ struct AppearanceView: View {
     let icons: [(String?, String, String)] = [(nil, "AppIcon", "الأصلية"), ("AltNotes", "AltNotes", "ملاحظات (متخفية)"), ("AltFiles", "AltFiles", "ملفات (متخفية)")]
     var body: some View {
         FormList {
-            Section("أيقونة التطبيق") {
-                ForEach(icons.indices, id: \.self) { i in
-                    Button { setIcon(icons[i].0) } label: {
-                        HStack(spacing: 12) {
-                            Image(uiImage: UIImage(named: icons[i].1) ?? UIImage()).resizable().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-                            Text(icons[i].2); Spacer()
-                            if icon == icons[i].0 { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
-                        }
-                    }.buttonStyle(.plain)
-                }
-                Text("أيقونة محايدة لا توحي بمحتوى التطبيق على شاشتك الرئيسية. اسم التطبيق تحتها يبقى «المفضلة» (iOS لا يسمح بتغييره).").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-                if !iconMsg.isEmpty { Text(iconMsg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose) }
-            }
             Section("شكل التطبيق") {
                 ForEach(Palette.all, id: \.id) { p in
                     Button { palette = p.id; accent = ""; apply() } label: {
@@ -236,6 +223,19 @@ struct AppearanceView: View {
                         HStack { Circle().fill(a.color).frame(width: 22, height: 22); Text(a.name); Spacer(); if accent == a.id { Image(systemName: "checkmark").foregroundStyle(a.color) } }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
+            }
+            Section("أيقونة التطبيق") {
+                ForEach(icons.indices, id: \.self) { i in
+                    Button { setIcon(icons[i].0) } label: {
+                        HStack(spacing: 12) {
+                            Image(uiImage: UIImage(named: icons[i].1) ?? UIImage()).resizable().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                            Text(icons[i].2); Spacer()
+                            if icon == icons[i].0 { Image(systemName: "checkmark").foregroundStyle(Theme.gold) }
+                        }
+                    }.buttonStyle(.plain)
+                }
+                Text("أيقونة محايدة لا توحي بمحتوى التطبيق على شاشتك الرئيسية. اسم التطبيق تحتها يبقى «المفضلة» (iOS لا يسمح بتغييره).").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                if !iconMsg.isEmpty { Text(iconMsg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.rose) }
             }
         }.navigationTitle("المظهر")
     }

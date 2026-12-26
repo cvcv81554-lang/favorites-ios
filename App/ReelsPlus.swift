@@ -25,7 +25,7 @@ struct ReelsPlus {
 
 /// خلطات تصفية المقاطع (فوق الخلاصة).
 enum ReelMix: String, CaseIterable, Identifiable {
-    case all = "الكل", newOnly = "الجديد", favs = "مفضلاتي فقط", returned = "رجعوا", firstTime = "جديد عليها", studios = "استوديوهاتي"
+    case all = "الكل", newOnly = "الجديد", favs = "مفضلاتي فقط", returned = "رجعوا", firstTime = "جديد عليها", studios = "استديوهاتي"
     var id: String { rawValue }
     var icon: String {
         switch self { case .all: return "square.stack"; case .newOnly: return "calendar.badge.plus"; case .favs: return "heart"; case .returned: return "arrow.uturn.backward"; case .firstTime: return "sparkle"; case .studios: return "building.2" }
@@ -195,7 +195,7 @@ struct SourceHealthView: View {
             }
             FrequentAccountsSection()
         }
-        .navigationTitle("حالة المصادر")
+        .pageTitle("حالة المصادر")
         .task { for p in SocialPlatform.allCases { signed[p] = await SocialSession.signedIn(p) } }
     }
     func state(_ p: SocialPlatform, cfg: SocialCfg, okAt: Double, failAt: Double, n: Int) -> (String, Color) {

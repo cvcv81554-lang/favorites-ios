@@ -63,8 +63,8 @@ public enum History {
         ("name", "الاسم"), ("aliases", "الأسماء الثانية"), ("birth", "تاريخ الميلاد"), ("country", "البلد"), ("height", "الطول"), ("fav", "المفضلة"), ("rating", "التقييم"),
         ("tier", "المستوى"), ("tags", "الوسوم"), ("lists", "القوائم"), ("notes", "الملاحظات"), ("bio", "النبذة"), ("photos", "الصور"), ("accounts", "الحسابات"),
         ("stashIds", "ربط StashDB"), ("pdbIds", "ربط ThePornDB"), ("careerManual", "حالة المسيرة"), ("cs", "بداية المسيرة"), ("ce", "نهاية المسيرة"), ("own", "معلومة صحّحتها")]
-    static let workState: [(key: String, label: String)] = [("w", "شاهدته"), ("r", "تقييم العمل"), ("q", "للمشاهدة"), ("fav", "مفضّل"), ("rec", "أنصح به"), ("n", "ملاحظة العمل"), ("ls", "قوائم الأعمال"), ("rc", "معايير العمل")]
-    static let workFacts: [(key: String, label: String)] = [("t", "العنوان"), ("s", "الاستوديو"), ("d", "التاريخ"), ("du", "المدة")]
+    static let workState: [(key: String, label: String)] = [("w", "شفته"), ("r", "تقييم العمل"), ("q", "للمشاهدة"), ("fav", "مفضّل"), ("rec", "أنصح به"), ("n", "ملاحظة العمل"), ("ls", "قوائم الأعمال"), ("rc", "معايير العمل")]
+    static let workFacts: [(key: String, label: String)] = [("t", "العنوان"), ("s", "الاستديو"), ("d", "التاريخ"), ("du", "المدة")]
     private static let labels: [String: String] = Dictionary(performerFields.map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
     private static let workLabels: [String: String] = Dictionary((workState + workFacts).map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
 

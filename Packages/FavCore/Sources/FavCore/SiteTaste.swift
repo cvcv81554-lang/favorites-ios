@@ -45,6 +45,7 @@ public struct SiteTaste: Sendable {
         }
         for s in marks.saved { learn(s.title, [], 1) }
         for t in marks.hiddenTitles { learn(t, [], -0.8) }
+        for x in marks.rated { learn(x.title, [], (x.stars - 3) / 2.5); for id in x.who { add(&person, id, (x.stars - 3) / 2.5) } }
         for w in works { if w.r > 0 { learn(w.s, w.tg, Double(w.r - 3) / 2.5) } else if w.fav { learn(w.s, w.tg, 0.8) } }
         // كلمة مرة وحدة ما تقول كثير: تنسحب للصفر لين تتكرر
         func shrink(_ s: Sum?, _ by: Double) -> Double { s.map { $0.v / (Double($0.n) + by) } ?? 0 }

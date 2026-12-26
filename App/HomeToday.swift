@@ -8,17 +8,17 @@ enum HomeBlock: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .continueWatch: return "أكمل المشاهدة"
+        case .continueWatch: return "كمّل"
         case .memories: return "ذكريات وأحداث"
         case .challenge: return "تحدّي الأسبوع والسلسلة"
-        case .studioMonth: return "استوديو الشهر"
+        case .studioMonth: return "استديو الشهر"
         case .fresh: return "الجديد لمفضلاتك"
         case .returned: return "رجعوا بعد غياب"
         case .upcoming: return "إصدارات قادمة"
         case .missed: return "أعمال فاتتك"
         case .mixes: return "خلطات الأسبوع"
         case .dreams: return "ثنائي تتمناه"
-        case .news: return "آخر الأخبار"
+        case .news: return "الأخبار"
         case .suggestions: return "مقترحات لك"
         case .because: return "لأنك تحب…"
         case .myTop: return "ترتيبي"
@@ -53,31 +53,50 @@ enum HomeBlock: String, CaseIterable, Identifiable {
     }
 }
 
+/// «رتّب الرئيسية» من الرئيسية نفسها.
 struct HomeLayoutEditor: View {
-    @Binding var orderRaw: String
-    @Binding var hiddenRaw: String
     @Environment(\.dismiss) private var dismiss
-    @State private var order: [HomeBlock] = []
-    @State private var hidden: Set<HomeBlock> = []
     var body: some View {
         NavigationStack {
-            FormList {
-                Section { Text("اسحب لترتيب أقسام الرئيسية، وأطفئ ما لا تريده. الأقسام الفارغة تختفي وحدها.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
-                ForEach(order) { b in
-                    Toggle(b.title, isOn: Binding(get: { !hidden.contains(b) }, set: { on in if on { hidden.remove(b) } else { hidden.insert(b) } }))
-                }.onMove { order.move(fromOffsets: $0, toOffset: $1) }
-                Section { Button("الترتيب الافتراضي") { order = HomeBlock.curated; hidden = HomeBlock.quietByDefault } }
-            }
-            .environment(\.editMode, .constant(.active))
-            .navigationTitle("رتّب الرئيسية").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { save(); dismiss() } } }
-            .onAppear {
-                order = HomeBlock.ordered(orderRaw)
-                hidden = HomeBlock.hidden(hiddenRaw)
-            }
+            HomeLayoutView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
         }
     }
-    func save() { orderRaw = order.map(\.rawValue).joined(separator: ","); hiddenRaw = hidden.map(\.rawValue).sorted().joined(separator: ",") }
+}
+
+/// الظاهرة بترتيبه (اسحب)، وتحتها المخفية. كل تعديل ينحفظ على طول.
+struct HomeLayoutView: View {
+    @AppStorage("home_order") private var orderRaw = ""
+    @AppStorage("home_hidden") private var hiddenRaw = ""
+    var body: some View {
+        let order = HomeBlock.ordered(orderRaw), hidden = HomeBlock.hidden(hiddenRaw)
+        let shown = order.filter { !hidden.contains($0) }, off = order.filter { hidden.contains($0) }
+        FormList {
+            Section {
+                ForEach(shown) { b in Text(b.title) }
+                    .onMove { from, to in var l = shown; l.move(fromOffsets: from, toOffset: to); save(reorderShown(order, shown: l), hidden) }
+                    .onDelete { idx in save(order, hidden.union(idx.map { shown[$0] })) }
+            } header: { Text("ظاهرة (\(shown.count))") } footer: { Text("اسحبها لترتيبها، والناقص يخفيها. الفاضي ما ينعرض لحاله.") }
+            if !off.isEmpty {
+                Section("مخفية") {
+                    ForEach(off) { b in
+                        Button { Haptic.select(); save(order, hidden.subtracting([b])) } label: {
+                            HStack { Text(b.title); Spacer(); Image(systemName: "plus.circle.fill").foregroundStyle(Theme.gold) }.contentShape(Rectangle())
+                        }.foregroundStyle(.primary).accessibilityHint("يرجع مكانه")
+                    }
+                }
+            }
+            Section { Button("الترتيب الافتراضي") { save(HomeBlock.curated, HomeBlock.quietByDefault) } }
+        }
+        .environment(\.editMode, .constant(.active))
+        .themedScreen()
+        .pageTitle("ترتيب الرئيسية").navigationBarTitleDisplayMode(.inline)
+    }
+    private func save(_ order: [HomeBlock], _ hidden: Set<HomeBlock>) {
+        withAnimation {
+            orderRaw = order.map(\.rawValue).joined(separator: ",")
+            hiddenRaw = hidden.map(\.rawValue).sorted().joined(separator: ",")
+        }
+    }
 }
 
 // MARK: الخلطات
@@ -123,7 +142,7 @@ struct DreamPairsView: View {
                 }
             }
             Section {
-                Text("اثنتان من مفضلاتك لم تجتمعا في أي عمل، لكن بينهما استوديوهات مشتركة وفترة نشاط متداخلة. إذا صدر عمل يجمعهما يظهر لك في «يومك».").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                Text("اثنتان من مفضلاتك لم تجتمعا في أي عمل، لكن بينهما استديوهات مشتركة وفترة نشاط متداخلة. إذا صدر عمل يجمعهما يظهر لك في «يومك».").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             if t.dreams.isEmpty { EmptyNote(icon: "person.2", title: "ما لقيت ثنائيات للحين", message: "كل ما كبرت مفضلاتك زادت الاقتراحات.") }
             ForEach(t.dreams) { d in
@@ -136,7 +155,7 @@ struct DreamPairsView: View {
                     }
                 }
             }
-        }.navigationTitle("ثنائيات تتمناها")
+        }.pageTitle("ثنائيات تتمناها")
     }
 }
 
@@ -242,7 +261,7 @@ struct SeriesListView: View {
     var body: some View {
         let ss = model.derived.today.series
         ThemedList {
-            Section { Text("أعمال لها أجزاء (Part 2، Vol 3، II…) من نفس الاستوديو، مجمّعة. الناقص يظهر بالرقم.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            Section { Text("أعمال لها أجزاء (Part 2، Vol 3، II…) من نفس الاستديو، مجمّعة. الناقص يظهر بالرقم.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             if ss.isEmpty { EmptyNote(icon: "square.stack", title: "ما فيه سلاسل بعد") }
             ForEach(ss) { s in
                 NavigationLink { SeriesView(series: s).themedScreen() } label: {
@@ -256,7 +275,7 @@ struct SeriesListView: View {
                     }
                 }
             }
-        }.scrollContentBackground(.hidden).navigationTitle(embedded ? "الأعمال" : "السلاسل")
+        }.scrollContentBackground(.hidden).pageTitle(embedded ? "الأعمال" : "السلاسل")
     }
 }
 

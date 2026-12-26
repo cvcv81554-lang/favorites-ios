@@ -35,14 +35,37 @@ struct TVPairView: View {
                     if !remoteMessage.isEmpty { Text(remoteMessage).font(Theme.font(TextSize.note)) }
                 }
             }
+            if !sync.pairs.isEmpty {
+                Section("التلفزيونات المربوطة") {
+                    ForEach(sync.pairs) { p in row(p) }
+                }
+                Section {
+                    statusRow
+                    Button {
+                        Haptic.tap()
+                        Task { await sync.syncNow() }
+                    } label: { Label("زامن الحين", systemImage: "arrow.triangle.2.circlepath") }
+                        .font(Theme.font(TextSize.body, .semibold))
+                        .disabled(sync.status.phase == .syncing)
+                    let saved = model.store.tvBackups
+                    if let at = saved.newest?.updated { Text("إعدادات التلفزيون محفوظة هنا من \(Date(timeIntervalSince1970: Double(at) / 1000).formatted(date: .abbreviated, time: .shortened))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
+                } footer: {
+                    Text("يتزامن تلقائيًا كل ما فتحت التطبيق، وكل دقيقة وهو مفتوح إذا تغيّر شي. الصور تنرسل على دفعات وتكمل المرة الجاية لو قفلت التطبيق.").font(Theme.font(TextSize.note))
+                }
+                Section {
+                    Toggle("اعرض اللي يشتغل على شاشة القفل", isOn: $live).onChange(of: live) { _, v in TVActivityCenter.set(model.store, "on", v) }
+                    if live { Toggle("مع عنوانه", isOn: $liveTitle).onChange(of: liveTitle) { _, v in TVActivityCenter.set(model.store, "title", v) } }
+                } footer: {
+                    Text("يبدأ لما تفتح التطبيق والتلفزيون شغّال. ما يتحدث والتطبيق مقفل، فلو وقفت من ريموت التلفزيون ما يدري لين تفتحه.").font(Theme.font(TextSize.note))
+                }
+            }
             Section {
                 step(1, "افتح «المفضلة TV» على التلفزيون، وروح لـ«ربط الجوال».")
                 step(2, "اضغط «صوّر رمز التلفزيون» تحت ووجّه الكاميرا على الرمز.")
                 step(3, "خلاص، كل ما فتحت التطبيق والتلفزيون شغال على نفس الواي فاي، يتزامنون لحالهم.")
-            } header: { Text("كيف تربط") } footer: {
+            } header: { Text(sync.pairs.isEmpty ? "كيف تربط" : "ربط تلفزيون ثاني") } footer: {
                 Text("الاتصال مباشر بين جوالك والتلفزيون داخل البيت ومشفّر، بدون سيرفر ولا حساب.").font(Theme.font(TextSize.note))
             }
-
             Section {
                 Button { startScan() } label: {
                     HStack(spacing: 12) {
@@ -68,39 +91,15 @@ struct TVPairView: View {
                 }
                 if let pairMsg { Text(pairMsg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             }
-
             if sync.pairs.isEmpty {
                 Section {
-                    EmptyStateView(icon: "tv", title: "ما فيه تلفزيون مربوط", message: "صوّر الرمز اللي يطلع في «المفضلة TV» وتنتقل مكتبتك وقائمة الليلة وسجل المشاهدة للتلفزيون.")
+                    EmptyStateView(icon: "tv", title: "ما فيه تلفزيون مربوط", message: "صوّر الرمز اللي يطلع في «المفضلة TV» وتنتقل مكتبتك وقائمة «للمشاهدة» وسجل المشاهدة للتلفزيون.")
                         .frame(minHeight: 220)
                         .listRowBackground(Color.clear)
                 }
-            } else {
-                Section("التلفزيونات المربوطة") {
-                    ForEach(sync.pairs) { p in row(p) }
-                }
-                Section {
-                    statusRow
-                    Button {
-                        Haptic.tap()
-                        Task { await sync.syncNow() }
-                    } label: { Label("زامن الحين", systemImage: "arrow.triangle.2.circlepath") }
-                        .font(Theme.font(TextSize.body, .semibold))
-                        .disabled(sync.status.phase == .syncing)
-                    let saved = model.store.tvBackups
-                    if let at = saved.newest?.updated { Text("إعدادات التلفزيون محفوظة هنا من \(Date(timeIntervalSince1970: Double(at) / 1000).formatted(date: .abbreviated, time: .shortened))").font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted) }
-                } footer: {
-                    Text("يتزامن تلقائيًا كل ما فتحت التطبيق، وكل دقيقة وهو مفتوح إذا تغيّر شي. الصور تنرسل على دفعات وتكمل المرة الجاية لو قفلت التطبيق.").font(Theme.font(TextSize.note))
-                }
-                Section {
-                    Toggle("اعرض اللي يشتغل على شاشة القفل", isOn: $live).onChange(of: live) { _, v in TVActivityCenter.set(model.store, "on", v) }
-                    if live { Toggle("مع عنوانه", isOn: $liveTitle).onChange(of: liveTitle) { _, v in TVActivityCenter.set(model.store, "title", v) } }
-                } footer: {
-                    Text("يبدأ لما تفتح التطبيق والتلفزيون شغّال. ما يتحدث والتطبيق مقفل، فلو وقفت من ريموت التلفزيون ما يدري لين تفتحه.").font(Theme.font(TextSize.note))
-                }
             }
         }
-        .navigationTitle("ربط التلفزيون")
+        .pageTitle("ربط التلفزيون")
         .onAppear { live = TVActivityCenter.on(model.store); liveTitle = TVActivityCenter.showsTitle(model.store) }
         // يطلّع سؤال «الشبكة المحلية» قبل التصوير، عشان أول مزامنة بعد الربط ما تفشل بسببه
         .onAppear { TVWire.primeLocalNetwork() }

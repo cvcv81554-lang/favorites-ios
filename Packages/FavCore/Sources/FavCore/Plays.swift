@@ -136,6 +136,7 @@ public struct PlayHistory: Equatable, Sendable {
 
 /// كل المفاتيح اللي ممكن ينكتب بها عمل: مفتاحه، ومعرّفاته في المصدرين (المفتاح يتغيّر لو انربط بمصدر ثاني)، وشكلها كعنصر مشاهدة.
 public func playKeys(_ g: WorkGroup) -> [String] {
+    if let s = g.site { return s.pages.map(SiteWorks.key) }
     var ids = [g.key], seen: Set<String> = [g.key]
     for r in g.refs {
         guard let p = g.who.first(where: { $0.id == r.performerId }), let w = p.raw["works"]?.array, r.index < w.count, let o = w[r.index].object else { continue }
@@ -153,7 +154,8 @@ public struct Repeated: Identifiable, Sendable {
 }
 
 /// اللي شافه مرتين وأكثر، الأكثر أول. كل مفاتيح العمل الواحد صف واحد.
-public func mostRepeated(_ works: [WorkGroup], _ plays: Plays, year: Int? = nil, min: Int = 2, calendar: Calendar = .current) -> [Repeated] {
+/// [linked]: صفحات مواقع هي أعمال في المكتبة (SiteWorkOutput.linked).
+public func mostRepeated(_ works: [WorkGroup], _ plays: Plays, year: Int? = nil, min: Int = 2, linked: [String: [String]] = [:], calendar: Calendar = .current) -> [Repeated] {
     let prefix = year.map { "\($0)-" } ?? ""
     func inYear(_ h: PlayHistory) -> PlayHistory {
         guard year != nil else { return h }
@@ -162,7 +164,7 @@ public func mostRepeated(_ works: [WorkGroup], _ plays: Plays, year: Int? = nil,
     var used = Set<String>(), out: [Repeated] = []
     for g in works where !g.who.contains(where: \.isMinor) {
         // أغلب المكتبة ما لها أوقات: ما نفتح أعمالها إلا للي ممكن يكون له
-        let keys = plays.times.isEmpty ? [] : playKeys(g).filter { plays.times[$0] != nil }
+        let keys = plays.times.isEmpty ? [] : (playKeys(g) + (linked[g.key] ?? []).map(SiteWorks.key)).filter { plays.times[$0] != nil }
         guard !keys.isEmpty else { continue }
         used.formUnion(keys)
         let h = inYear(PlayHistory(plays.of(keys), seen: g.seen, day: g.wd, calendar: calendar))

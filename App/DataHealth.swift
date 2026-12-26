@@ -116,7 +116,7 @@ struct DataHealthView: View {
                 }
             }
         }
-        .navigationTitle("اكتمال مكتبتك")
+        .pageTitle("اكتمال مكتبتك")
         .task {
             h = LibraryHealth.compute(model)
             if let l = await loadReviewIssues(model) { reviewCount = l.count }

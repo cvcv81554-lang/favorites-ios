@@ -1,5 +1,6 @@
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.components.TopLine
 import androidx.compose.ui.draw.clip
 import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.StageKind
@@ -147,32 +148,20 @@ fun NewsScreen(nav: AppNav) {
     StagePicture(shown?.performers?.firstOrNull()?.let { p -> performers.firstOrNull { it.id == p.id }?.cover }.orEmpty(), StageKind.MOOD)
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = Dims.start, end = Dims.padH, top = Dims.padTop),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("الأخبار", style = FavType.pageTitle, color = Fav.text, maxLines = 1)
-                    if (unread > 0) Text("$unread جديد", style = FavType.meta, color = Fav.gold, modifier = Modifier.padding(start = 12.dp, bottom = 6.dp))
-                }
-                Text(
-                    if (state.loading) "يحدّث…" else if (state.fetchedAt > 0) "آخر تحديث ${Fmt.ago(state.fetchedAt)}" else "من XBIZ وAVN وGoogle News وحساباتهن",
-                    style = FavType.meta, color = Fav.muted, maxLines = 1,
-                )
-            }
-            // نفس الإجراء ما يتكرر: الحالة الفاضية تحت فيها زرها، وفي «fallback» إحنا أصلًا على أخبار المجال.
-            if (!fallback && items.isNotEmpty()) {
-                FavButton(if (mine) "كل أخبار المجال" else "ممثلاتي فقط", { refreshFocus.tryFocus(); mine = !mine; who = null })
-            }
-            if (unread > 0) {
-                FavButton("علّم الكل مقروء", { refreshFocus.tryFocus(); scope.launch { NewsRepo.markRead(context, items.flatMap { it.links }) } }, icon = Icons.Filled.DoneAll)
-            }
-            FavButton(
-                "حدّث", { refresh(true) },
-                Modifier.focusRequester(refreshFocus), icon = Icons.Filled.Refresh, enabled = !state.loading,
+        // whose news · then the names it is about; the tools at the free side
+        TopLine(tools = {
+            Text(
+                (if (unread > 0) "$unread جديد   " else "") + if (state.loading) "يحدّث…" else if (state.fetchedAt > 0) "آخر تحديث ${Fmt.ago(state.fetchedAt)}" else "",
+                style = FavType.meta, color = Fav.muted, maxLines = 1, modifier = Modifier.padding(end = 12.dp),
             )
+            if (unread > 0) FavButton(
+                "علّم الكل مقروء", { refreshFocus.tryFocus(); scope.launch { NewsRepo.markRead(context, items.flatMap { it.links }) } }, icon = Icons.Filled.DoneAll, dense = true, brief = true,
+            )
+            FavButton("حدّث", { refresh(true) }, Modifier.focusRequester(refreshFocus), icon = Icons.Filled.Refresh, enabled = !state.loading, dense = true, brief = true)
+        }) {
+            val his = mine && !fallback
+            FavChip("ممثلاتي", his, { mine = true; who = null }, Modifier.focusKey(mem, "scope:mine"), tab = true)
+            FavChip("كل أخبار المجال", !his, { mine = false; who = null }, Modifier.focusKey(mem, "scope:all"), tab = true)
         }
         if (state.error != null && items.isNotEmpty()) {
             Text(
@@ -186,7 +175,7 @@ fun NewsScreen(nav: AppNav) {
                 modifier = Modifier.padding(start = Dims.start, end = Dims.padH, top = 8.dp), maxLines = 1,
             )
         }
-        if (mine && people.isNotEmpty()) ScrollRow(Modifier.padding(top = 10.dp), spacing = 2.dp, start = Dims.words) {
+        if (mine && people.isNotEmpty()) ScrollRow(Modifier.padding(top = 8.dp), spacing = 2.dp, start = Dims.words) {
             FavChip("الكل", who == null, { who = null }, dense = true)
             for ((p, n) in people) FavChip(p.name, who == p.id, { who = if (who == p.id) null else p.id }, secondary = "$n", dense = true)
         }

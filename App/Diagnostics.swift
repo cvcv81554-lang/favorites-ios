@@ -178,7 +178,7 @@ struct DiagnosticsView: View {
                 ForEach(shown.prefix(150)) { row($0) }
             }
         }
-        .navigationTitle("الأداء والأعطال")
+        .pageTitle("الأداء والأعطال")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {

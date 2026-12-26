@@ -3,9 +3,9 @@ import Foundation
 // متصفّح «المشاهدة»: قائمة وحدة (أعمال المكتبة، نتايج الإضافات، نتايج المواقع) مع شريط فلترة وترتيب.
 // منطق صافي ومختبر (WatchBrowseTests). نفس قواعد التلفزيون tv/.../watch/Browse.kt — غيّر الاثنين.
 
-/// التبويبات: «لك · كمّل · ممثلاتي · استديوهات · ثنائيات · من المواقع · للمشاهدة».
+/// التبويبات بترتيبها في التطبيقين (docs/MENUS.md).
 public enum BrowseTab: String, CaseIterable, Codable, Sendable, Identifiable {
-    case forYou = "foryou", resume = "continue", performers, studios, duos, sites, watchlist
+    case forYou = "foryou", resume = "continue", sites, watchlist, performers, studios, duos
     public var id: String { rawValue }
     public var title: String {
         switch self {

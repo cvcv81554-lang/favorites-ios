@@ -23,7 +23,10 @@ import androidx.tv.material3.Text
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.PictureCard
+import com.favlib.tv.ui.components.enterAtStart
 import com.favlib.tv.ui.components.focusKey
+import com.favlib.tv.ui.components.rememberRowStart
+import com.favlib.tv.ui.components.rowStart
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavLook
 import com.favlib.tv.ui.theme.FavType
@@ -31,15 +34,16 @@ import com.favlib.tv.ui.theme.Palette
 
 /** «الشكل»: a small picture of the app in each palette; OK paints the whole app with it at once. */
 @Composable
-fun LookPicker(mem: FocusMemory) {
-    Row(Modifier.offset(x = -Dims.ring), horizontalArrangement = Arrangement.spacedBy(Dims.gap)) {
+fun LookPicker(mem: FocusMemory, /** For the one in use. */ chosen: Modifier = Modifier) {
+    val start = rememberRowStart()
+    Row(Modifier.offset(x = -Dims.ring).enterAtStart(start), horizontalArrangement = Arrangement.spacedBy(Dims.gap)) {
         for (p in Palette.all) {
             val on = FavLook.chosen.id == p.id
             PictureCard(
-                { FavLook.choose(p) }, Modifier.focusKey(mem, "look:${p.id}"), selected = on, frame = Modifier.size(96.dp, 58.dp),
+                { FavLook.choose(p) }, if (on) chosen.rowStart(start) else Modifier.focusKey(mem, "look:${p.id}"), selected = on, frame = Modifier.size(88.dp, 53.dp),
                 picture = { if (p.id == "picture") Changing() else Sample(p, Modifier.fillMaxSize()) },
                 text = {
-                    Text(p.name, style = FavType.badge, color = if (on) Fav.text else Fav.muted, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 7.dp).width(96.dp))
+                    Text(p.name, style = FavType.badge, color = if (on) Fav.text else Fav.muted, textAlign = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 7.dp).width(88.dp))
                 },
             )
         }

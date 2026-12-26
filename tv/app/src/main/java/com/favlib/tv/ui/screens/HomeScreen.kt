@@ -225,7 +225,7 @@ fun HomeScreen(nav: AppNav) {
     val heroFocus = remember { FocusRequester() }
     val d = data
     InitialFocus(mem, heroFocus, ready = d != null)
-    val menu = com.favlib.tv.ui.components.rememberSuggestMenu()
+    val menu = com.favlib.tv.ui.menus.rememberCardMenu(nav)
     val stage = remember { StageFocus() }
     val workSize = Dims.workW to Dims.workW * 0.5625f
     val perfSize = Dims.perfW to Dims.perfW * 1.5f
@@ -240,62 +240,62 @@ fun HomeScreen(nav: AppNav) {
             else Hero(d, nav, heroFocus, mem, quick = snap.works.isNotEmpty())
         }
         if (d == null) {
-            item(key = "continue") { ContinueWatchingRow(nav, mem) }
+            item(key = "continue") { ContinueWatchingRow(nav, mem, menu = menu) }
             item(key = "skeleton") { SkeletonShelf(Dims.workW, Dims.workW * 0.5625f) }
         } else for (id in d.order) when (id) {
-            "continue" -> item(key = id) { ContinueWatchingRow(nav, mem) }
+            "continue" -> item(key = id) { ContinueWatchingRow(nav, mem, menu = menu) }
             "mine" -> for (r in d.mine) item(key = "my:" + r.row.id) {
                 if (r.people.isNotEmpty()) Shelf(r.title, r.people, { it.id }, subtitle = "من صفوفك", onAll = { nav.list(r.row.ref) }, allSize = perfSize) { p ->
-                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "my:${r.row.id}:${p.id}").follow(stage, p.cover))
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "my:${r.row.id}:${p.id}").follow(stage, p.cover), onLongClick = { menu.performer(p) })
                 } else Shelf(
                     r.title, r.works, { it.key }, subtitle = "من صفوفك", allSize = workSize,
                     onAll = when (r.row.kind) { "performer" -> ({ nav.performer(r.row.ref) }); "smart" -> ({ nav.list(r.row.ref) }); else -> null },
                 ) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "my:${r.row.id}:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "my:${r.row.id}:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w, suggested = true) })
                 }
             }
             "time" -> if (d.onTime.isNotEmpty()) item(key = id) {
                 Shelf(d.onTimeTitle.first, d.onTime, { it.key }, subtitle = d.onTimeTitle.second) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "time:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "time:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w, suggested = true) })
                 }
             }
             "fresh" -> if (d.fresh.isNotEmpty()) item(key = id) {
                 Shelf("جديد من ممثلاتك", d.fresh, { it.key }, subtitle = "آخر شهرين وما شفتها، والمفضلات أول",
                     onAll = { nav.worksTab(WorksTab.NEW) }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "fresh:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "fresh:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w, suggested = true) })
                 }
             }
             "upcoming" -> if (d.upcoming.isNotEmpty()) item(key = id) {
                 Shelf("القادمة", d.upcoming, { it.key }, onAll = { nav.worksTab(WorksTab.UPCOMING) }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "upc:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "upc:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w, suggested = true) })
                 }
             }
             "top" -> if (d.topUnseen.isNotEmpty()) item(key = id) {
                 Shelf("الأعلى تقييمًا وما شفتها", d.topUnseen, { it.key }, subtitle = "لممثلات قيّمتهن 4 وفوق",
                     onAll = { nav.discover() }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "top:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) { nav.work(w.key) } })
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "top:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w, suggested = true) })
                 }
             }
             "clips" -> item(key = id) { ClipsHomeRow(nav, mem) }
             "moments" -> item(key = id) { MomentsRow(nav, mem) }
             "queued" -> if (d.queued.isNotEmpty()) item(key = id) {
                 Shelf("للمشاهدة", d.queued, { it.key }, onAll = { nav.worksTab(WorksTab.QUEUE) }, allSize = workSize) { w ->
-                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "q:${w.key}").follow(stage, w.p), today = d.today)
+                    WorkCard(w, { nav.work(w.key) }, Modifier.focusKey(mem, "q:${w.key}").follow(stage, w.p), today = d.today, onLongClick = { menu.work(w) })
                 }
             }
             "birthdays" -> if (d.birthdays.isNotEmpty()) item(key = id) {
                 Shelf("أعياد ميلاد قريبة", d.birthdays, { it.first.id }, subtitle = "خلال أسبوعين") { (p, line) ->
-                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "bd:${p.id}").follow(stage, p.cover), subtitle = line)
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "bd:${p.id}").follow(stage, p.cover), subtitle = line, onLongClick = { menu.performer(p) })
                 }
             }
             "added" -> if (d.added.isNotEmpty()) item(key = id) {
                 Shelf("أُضيفت حديثًا", d.added, { it.id }, onAll = { nav.library() }, allSize = perfSize) { p ->
-                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "add:${p.id}").follow(stage, p.cover))
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "add:${p.id}").follow(stage, p.cover), onLongClick = { menu.performer(p) })
                 }
             }
             "favs" -> if (d.favs.isNotEmpty()) item(key = id) {
                 Shelf("مفضلاتك", d.favs, { it.id }, onAll = { nav.libraryFilter(LibFilter.FAV) }, allSize = perfSize) { p ->
-                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "fav:${p.id}").follow(stage, p.cover))
+                    PerformerCard(p, { nav.performer(p.id) }, Modifier.focusKey(mem, "fav:${p.id}").follow(stage, p.cover), onLongClick = { menu.performer(p) })
                 }
             }
         }
@@ -314,7 +314,6 @@ private fun HomeStage(star: String, stage: StageFocus, list: androidx.compose.fo
 private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
     com.favlib.tv.ui.components.ScrollRow(spacing = 0.dp, start = 4.dp, end = 4.dp) {
         val pick = d.pick
-        FavButton("قناتك", { nav.channel() }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, sub = "تشتغل لحالها")
         // Every button has a one-line sub, so all are the same height.
         if (pick != null) {
             FavButton(
@@ -326,6 +325,7 @@ private fun QuickActions(d: HomeData, nav: AppNav, mem: FocusMemory) {
             FavButton("مفاجأة", { nav.work(d.surprise.random().key) }, Modifier.focusKey(mem, "surprise"),
                 icon = Icons.Filled.Shuffle, sub = "عمل ما شفته")
         }
+        FavButton("قناتك", { nav.channel() }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, sub = "تشتغل لحالها")
         FavButton("للمشاهدة", { nav.worksTab(WorksTab.QUEUE) }, Modifier.focusKey(mem, "queue"), icon = Icons.Filled.Bookmark,
             sub = if (d.queuedCount > 0) Fmt.works(d.queuedCount) else "القائمة فاضية")
         FavButton("مفضلاتي", { nav.libraryFilter(LibFilter.FAV) }, Modifier.focusKey(mem, "favorites"), icon = Icons.Filled.Favorite,

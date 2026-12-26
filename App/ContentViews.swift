@@ -41,7 +41,7 @@ struct CareerStatusView: View {
                 }
             }
         }
-        .navigationTitle("حالة المسيرة")
+        .pageTitle("حالة المسيرة")
         .task {
             let lib = model.performers, feats = model.feats
             rows = await Task.detached(priority: .userInitiated) {
@@ -260,7 +260,7 @@ struct MoviesView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .navigationTitle(embedded ? "الأعمال" : "الأفلام الكاملة")
+        .pageTitle(embedded ? "الأعمال" : "الأفلام الكاملة")
         .modifier(OptionalSearch(on: !embedded, text: $q, prompt: "فيلم أو ممثلة"))
         .onAppear { items = MovieCache.all(model) }
     }
@@ -306,7 +306,7 @@ struct MissedWorksView: View {
             } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .scrollContentBackground(.hidden)
-        .navigationTitle(embedded ? "الأعمال" : "أعمال فاتتك")
+        .pageTitle(embedded ? "الأعمال" : "أعمال فاتتك")
         .task(id: model.tasteRevision) {
             let ws = model.works, ig = model.ignored
             items = await Task.detached(priority: .userInitiated) { missedWorks(ws.filter { !ig.hides($0) }) }.value
@@ -416,7 +416,7 @@ struct FreshView: View {
         ThemedList {
             Section {
                 WordTabs(selection: $days, items: [(7, "أسبوع"), (14, "أسبوعين"), (30, "شهر")])
-                Text("ما صدر لممثلات مكتبتك مؤخرًا، مرتبًا بما يهمك: كم من مفضلاتك فيه، تقييماتهن، والاستوديوهات التي تتابعها. المصادر لا تنشر أرقام مشاهدات، فالترتيب من مكتبتك أنت.")
+                Text("ما صدر لممثلات مكتبتك مؤخرًا، مرتبًا بما يهمك: كم من مفضلاتك فيه، تقييماتهن، والاستديوهات التي تتابعها. المصادر لا تنشر أرقام مشاهدات، فالترتيب من مكتبتك أنت.")
                     .font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             if let items {
@@ -429,7 +429,7 @@ struct FreshView: View {
             } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .scrollContentBackground(.hidden)
-        .navigationTitle(embedded ? "الأعمال" : "الجديد في مكتبتك")
+        .pageTitle(embedded ? "الأعمال" : "الجديد في مكتبتك")
         .task(id: "\(days)|\(model.tasteRevision)") {
             let ws = model.works, d = days, ig = model.ignored
             let fol = Set((model.store.kv("my_studios")?.array ?? []).compactMap { $0.string.map(norm) })
@@ -489,7 +489,7 @@ struct StudioPageView: View {
                                 NavigationLink(value: Route.studio(n)) { HStack { Text(n); Spacer(); if c > 0 { Text("\(c) في مكتبتك").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } } }
                             }
                         }
-                        if net.parent == nil && sib.isEmpty { Text("استوديو مستقل (ليس ضمن شبكة في StashDB)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                        if net.parent == nil && sib.isEmpty { Text("استديو مستقل (ليس ضمن شبكة في StashDB)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                     } else if netBusy { ProgressView() }
                     else { Button { Task { await loadNet() } } label: { Label("اعرض شبكته ومواقعه الأخوات", systemImage: "point.3.connected.trianglepath.dotted") } }
                 } header: { ListHeader("الشبكة") }
@@ -602,7 +602,7 @@ struct TasteView: View {
                         Chart(e.ageBuckets, id: \.0) { b in BarMark(x: .value("العمر", b.0), y: .value("النسبة", b.1 * 100)).foregroundStyle(Theme.wine).cornerRadius(3) }.quietChart().frame(height: 150)
                     }
                 }
-                if !e.studios.isEmpty { PageSection("استوديوهاتك") { ForEach(e.studios, id: \.0) { s in NavigationLink(value: Route.studio(s.0)) { bar(s.0, s.1) } } } }
+                if !e.studios.isEmpty { PageSection("استديوهاتك") { ForEach(e.studios, id: \.0) { s in NavigationLink(value: Route.studio(s.0)) { bar(s.0, s.1) } } } }
                 if !e.tags.isEmpty {
                     PageSection("أكثر ما يتكرر فيما أحببته") {
                         FlowLayout { ForEach(e.tags, id: \.0) { t in NavigationLink(value: Route.tag(t.0)) { Text("#\(t.0) \(pct(t.1))").font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }

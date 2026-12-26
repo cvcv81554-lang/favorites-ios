@@ -152,6 +152,20 @@ object HitRules {
         else -> sec >= FULL_SEC
     }
 
+    /**
+     * Surely [w], enough to write «شفته» and stars on it (the badge of a card is content with [Works.find]): no compilation, no other part, about
+     * the same length; another or an unknown length needs the studio and a title of three words. [names]: her names, they say nothing about the work.
+     */
+    fun certain(h: SiteHit, w: Work, names: Collection<String>): Boolean {
+        val sec = w.minutes * 60
+        val a = Key(h, emptySet(), false).numbers; val b = Key(h.copy(title = w.t), emptySet(), false).numbers
+        if (!full(h.durSec, sec) || (mix(h.title) && !mix(w.t)) || !b.containsAll(a)) return false
+        if (sec > 0 && abs(h.durSec - sec) <= maxOf(90, sec / 10)) return true
+        val studio = Match.words(w.s).joinToString("")
+        return a == b && (Match.words(Match.cleanTitle(w.t)).toSet() - names.flatMapTo(HashSet()) { Match.words(it) }).size >= 3 &&
+            studio.length >= 4 && studio in Match.words(h.title).joinToString("")
+    }
+
     private val NOISE = Regex("""(?i)[\[(]\s*[\])]|\.(?:mp4|mkv|wmv|avi)\b|[\[(]\s*(?:full ?hd|uhd|fhd|hd|4k|2160p?|1440p?|1080p?|720p?|480p?|60 ?fps|new|full|xxx|uncut|\d{4}|[\s,/|]+)+\s*[\])]|#\w+|https?://\S+|\b\S+\.(?:com|net|xxx|org)\b|\s[-|–]\s*(?:porn ?hub|xvideos|xhamster|eporner|spankbang|tnaflix|redtube|youporn)\s*$""")
 
     /** The title as shown: without tags, addresses and the quality the badge already says. */

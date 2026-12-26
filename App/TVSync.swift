@@ -1115,7 +1115,7 @@ private enum TVBuild {
     /// ملخص «ذوقك» للتلفزيون (أسماء الصفات فقط، بلا بيانات شخصية أخرى).
     private func tasteOut(_ m: AppModel) -> TVTaste {
         let t = m.derived.taste
-        func label(_ x: TasteTrait) -> String { x.field == "st" ? "استوديو \(x.label)" : x.field == "tg" ? "#\(x.label)" : x.label }
+        func label(_ x: TasteTrait) -> String { x.field == "st" ? "استديو \(x.label)" : x.field == "tg" ? "#\(x.label)" : x.label }
         var o = TVTaste()
         o.likes = t.likes.prefix(6).map { TVTasteItem(label: label($0), w: Int(($0.weight * 100).rounded())) }
         o.dislikes = t.dislikes.prefix(4).map { TVTasteItem(label: label($0), w: Int(($0.weight * 100).rounded())) }

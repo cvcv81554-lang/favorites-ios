@@ -186,11 +186,12 @@ struct WorkCard: View {
     /// المدة تنزل للسطر إذا الصورة عليها تقييم وعلامة مشاهدة (شارتان كحد أقصى).
     private var durationOnImage: Bool { g.du > 0 && !(g.seen && g.stars > 0) }
     private var meta: String {
-        [g.who.prefix(2).map(\.name).joined(separator: "، "), String(g.date.prefix(10)), g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].facts("  ")
+        let from = g.site.map { "من \($0.siteName)" } ?? String(g.date.prefix(10))
+        return [g.who.prefix(2).map(\.name).joined(separator: "، "), from, g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].facts("  ")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            CardImage(ratio: 16 / 9, width: width) { PhotoView(ref: g.p, whole: true) }
+            CardImage(ratio: 16 / 9, width: width) { PhotoView(ref: g.p, whole: true, trusted: g.fromSite) }
                 .overlay(alignment: .topLeading) { if g.seen { ImageBadge(icon: "checkmark", tint: Theme.ok) } }
                 .overlay(alignment: .bottomTrailing) { if durationOnImage { ImageBadge(text: "\(g.du) د") } }
                 .overlay(alignment: .bottomLeading) { if g.stars > 0 { ImageBadge(text: g.stars.formatted(), icon: "star.fill", tint: Theme.gold) } }
@@ -204,7 +205,7 @@ struct WorkCard: View {
         .contentShape(Rectangle())
         .workMenu(g)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([g.t, meta, durationOnImage ? "\(g.du) دقيقة" : "", g.stars > 0 ? "التقييم \(g.stars.formatted()) من 5" : "", g.seen ? "شاهدته" : "", caption].facts())
+        .accessibilityLabel([g.t, meta, durationOnImage ? "\(g.du) دقيقة" : "", g.stars > 0 ? "التقييم \(g.stars.formatted()) من 5" : "", g.seen ? "شفته" : "", caption].facts())
     }
 }
 

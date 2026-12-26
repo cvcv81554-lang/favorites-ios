@@ -45,6 +45,7 @@ data class Look(val bright: Int = 0, val contrast: Int = 0, val color: Int = 0, 
     companion object {
         val EVENING = Look(bright = -1, warm = 3)
         val VIVID = Look(contrast = 1, color = 2)
+        val NAMED = listOf("الأصلية" to Look(), "دافية للمساء" to EVENING, "ألوان أقوى" to VIVID)
 
         fun read(s: String?): Look {
             val v = s?.split(',')?.map { it.trim().toIntOrNull() ?: return Look() } ?: return Look()

@@ -242,7 +242,7 @@ struct FaceSearchView: View {
             }
             .onChange(of: item) { _, it in Task { await match(it) } }
             .onAppear { load() }
-        }.navigationTitle("ابحث بصورة")
+        }.pageTitle("ابحث بصورة")
     }
     func load() { profiles = (model.store.kv("face_prof")?.object ?? [:]).compactMapValues { $0.array?.compactMap { $0.number.map(Float.init) } } }
     @MainActor func build() async {

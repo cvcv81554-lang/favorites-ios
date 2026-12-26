@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
@@ -274,24 +273,17 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (resumable) FavButton("من البداية", { play(0.0) }, icon = Icons.Filled.Replay, enabled = canStartAll, dense = true)
                         FavButton(
-                            if (inQueue) "في قائمتي" else "للمشاهدة",
+                            com.favlib.tv.ui.menus.Say.queue(inQueue),
                             { Graph.watch.toggleQueue(item) },
                             icon = if (inQueue) Icons.Filled.Check else Icons.Filled.Add, dense = true,
                         )
                         FavButton(
-                            if (seen) "شفته" else "شاهدته",
+                            com.favlib.tv.ui.menus.Say.seen(seen),
                             { toggleSeen(item, seen) },
                             icon = if (seen) Icons.Filled.CheckCircle else Icons.Filled.Visibility, dense = true,
                         )
-                        if (resumable) FavButton("من البداية", { play(0.0) }, icon = Icons.Filled.Replay, enabled = canStartAll, dense = true)
-                        if (trailer.isNotEmpty()) {
-                            // the preview switch: a small icon button (its state shows in the icon)
-                            FavButton(
-                                "", { WatchLocalPrefs.setTrailerHero(!trailerOn) },
-                                icon = if (trailerOn) Icons.Filled.VideocamOff else Icons.Filled.Movie, dense = true,
-                            )
-                        }
                     }
                     if (resumable && pr != null && pr.len > 0) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

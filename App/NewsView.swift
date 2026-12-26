@@ -153,7 +153,7 @@ struct NewsView: View {
         .accessibilityIdentifier("news.list")
         .background { ScrollWatch(away: $away, list: true) }
         .scrollContentBackground(.hidden).background(Theme.bg)
-        .navigationTitle("آخر الأخبار")
+        .pageTitle("آخر الأخبار")
         .onAppear { read = model.newsRead }
         .task(id: model.tasteRevision) { if builtRev != model.tasteRevision { await rebuild() } }
         .task {

@@ -101,7 +101,7 @@ final class DiscoverState {
         do {
             let hasStash = !Keychain.get(APIKeyName.stash.rawValue).isEmpty
             let hasTP = !Keychain.get(APIKeyName.tpdb.rawValue).isEmpty
-            guard hasStash || hasTP else { msg = "أضف مفتاح StashDB أو ThePornDB من «المزيد ← المفاتيح»"; return }
+            guard hasStash || hasTP else { msg = "أضف مفتاح StashDB أو ThePornDB من «المزيد» ← الخصوصية والبيانات"; return }
             errors = []
             var l: [RecCand] = []
             var cache = m.store.kv("cand_attrs")?.object ?? [:]
@@ -310,7 +310,7 @@ extension AppModel {
             TasteWatch(performerIds: $0.item.performerIds, workKey: $0.item.workKey, pos: $0.pos, len: $0.len, done: $0.done, updated: $0.updated)
         }
         let aff = reelSig.aff.filter { !$0.key.hasPrefix("d") }
-        var i = TasteInputs(performers: performers, works: works, feats: feats, history: hist, clipLiked: Set(reelLiked(reelSig)), clipAff: aff)
+        var i = TasteInputs(performers: performers, works: allWorks, feats: feats, history: hist, clipLiked: Set(reelLiked(reelSig)), clipAff: aff)
         i.played = sitePlayed()
         return i
     }
@@ -391,10 +391,6 @@ struct DiscoverView: View {
                     lane("يشبهن مفضلاتك", "من الصفات الموثّقة", Array(alike.prefix(12)), all: alike)
                     lane("حفظتها لبعدين", nil, Array(saved.prefix(12)), all: saved)
                 }
-                VStack(spacing: Space.l) {
-                    discoverTile("ثنائيات تتمناها", "person.2.wave.2", "\(model.derived.today.dreams.count) ثنائي") { AnyView(DreamPairsView()) }
-                    discoverTile("خمّن مين", "questionmark.circle.fill", "لعبة من صورك") { AnyView(GuessGameView()) }
-                }.padding(.horizontal, Space.page)
                 if hasKeys && !st.loading { lastUpdate(total: all.count, shown: scored.count) }
                 if showDiag || (lanes != nil && model.derived.ready && hasKeys && !st.loading && scored.count < 4) { diagCard(model.derived.profile, shown: scored.count) }
             }.padding(.vertical, Space.m)
@@ -404,9 +400,13 @@ struct DiscoverView: View {
         .navigationTitle("اكتشف")
         .sectionsEntry(.discover)
         .toolbar {
-            NavigationLink { SimulatorView(st: st, profile: model.derived.profile).themedScreen() } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("ماذا لو؟")
-            NavigationLink { TasteMapView().themedScreen() } label: { Image(systemName: "map") }.accessibilityLabel("خريطة الذوق")
-            Button { Task { await st.refresh(model) } } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.clockwise")) }.disabled(st.loading).accessibilityLabel("تحديث المرشحات")
+            Menu {
+                Section {
+                    NavigationLink { TasteMapView().themedScreen() } label: { Label("خريطة الذوق", systemImage: "map") }
+                    NavigationLink { SimulatorView(st: st, profile: model.derived.profile).themedScreen() } label: { Label("ماذا لو؟", systemImage: "slider.horizontal.3") }
+                }
+                Section { Button { Task { await st.refresh(model) } } label: { Label("حدّث المرشحات", systemImage: "arrow.clockwise") }.disabled(st.loading) }
+            } label: { st.loading ? AnyView(ProgressView()) : AnyView(Image(systemName: "ellipsis.circle")) }.accessibilityLabel("خيارات اكتشف").accessibilityIdentifier("discover.menu")
         }
         .task(id: laneKey) {
             let k = laneKey
@@ -434,7 +434,7 @@ struct DiscoverView: View {
         return cc.sorted { $0.value > $1.value }.map(\.key)
     }
 
-    static let keyNote = "أضف مفتاح StashDB أو ThePornDB (أو الاثنين) من «المزيد ← المفاتيح». المفتاح يبقى في جهازك، ويُرسل بس للتلفزيون المربوط."
+    static let keyNote = "أضف مفتاح StashDB أو ThePornDB (أو الاثنين) من «المزيد» ← الخصوصية والبيانات. المفتاح يبقى في جهازك، ويُرسل بس للتلفزيون المربوط."
 
     /// المقترحات وحدة وحدة بصورة كبيرة: اسحب لللي بعدها.
     func bigPicks(_ l: [Scored], all: [Scored]) -> some View {
@@ -462,7 +462,7 @@ struct DiscoverView: View {
         HStack(spacing: Space.s) {
             Button { swiping = SwipeBatch(items: scored.filter { !st.saved.contains($0.id) }) } label: { PrimaryLabel(text: "مراجعة بالسحب (\(scored.count))", icon: "hand.draw.fill") }
                 .buttonStyle(PressScale()).disabled(scored.isEmpty)
-            Button { showFilter = true } label: { MenuChip(text: filter.isDefault ? "فلاتر" : "فلاتر مفعّلة", icon: "line.3.horizontal.decrease", on: !filter.isDefault, chevron: false) }.buttonStyle(PressScale())
+            Button { showFilter = true } label: { MenuChip(text: filter.isDefault ? "فلترة" : "فلترة مفعّلة", icon: "line.3.horizontal.decrease", on: !filter.isDefault, chevron: false) }.buttonStyle(PressScale())
         }.padding(.horizontal, Space.page)
     }
 
@@ -535,12 +535,6 @@ struct DiscoverView: View {
         }
     }
 
-    func discoverTile(_ title: String, _ icon: String, _ sub: String, _ dest: @escaping () -> AnyView) -> some View {
-        NavigationLink { dest().themedScreen() } label: {
-            NavRowFace(icon: icon, title: title, note: sub)
-        }.buttonStyle(PressScale())
-    }
-
     /// رف مرشحات. [always]: رابط «الكل» يطلع حتى لو كلهن ظاهرات (فيه شرح القسم).
     @ViewBuilder func lane(_ title: String, _ sub: String?, _ l: [Scored], all: [Scored], always: Bool = false, allNote: String? = nil) -> some View {
         if !l.isEmpty {
@@ -594,7 +588,7 @@ struct TasteWeights: View {
     @Environment(AppModel.self) private var model
     let taste: TasteModel
     nonisolated static func name(_ t: TasteTrait) -> String {
-        t.field == "st" ? (t.label.hasPrefix("استوديو") ? t.label : "استوديو \(t.label)") : t.field == "tg" ? "#\(t.label)" : t.label
+        t.field == "st" ? "استديو \(t.label.replacingOccurrences(of: "استوديو ", with: ""))" : t.field == "tg" ? "#\(t.label)" : t.label
     }
     var body: some View {
         Section {
@@ -629,7 +623,7 @@ struct CandActions: View {
     var body: some View {
         Button { Task { model.toast = await model.addCandidate(s.c, feats: model.discover.candFeats[s.id] ?? [:]); Haptic.success() } } label: { Label("أضفها لمكتبتي", systemImage: "plus.circle") }
         Button { model.discover.saved.insert(s.id); model.discover.persist(model.store); model.toast = "حفظتها لبعدين" } label: { Label("لبعدين", systemImage: "bookmark") }
-        Button(role: .destructive) { model.rejectCandidate(s.c, feats: model.discover.candFeats[s.id] ?? [:]); model.toast = "ما راح تطلع لك مرة ثانية" } label: { Label("مو ذوقي", systemImage: "hand.thumbsdown") }
+        SwiftUI.Section { Button(role: .destructive) { model.rejectCandidate(s.c, feats: model.discover.candFeats[s.id] ?? [:]); model.toast = "ما راح تطلع لك مرة ثانية" } label: { Label("مو ذوقي", systemImage: "hand.thumbsdown") } }
     }
 }
 
@@ -801,7 +795,7 @@ struct CandidateScreen: View {
         if let h = f["height"]?.num { o.append("الطول: \(Int(h)) سم") }
         if let cup = f["cup"]?.num { o.append("الصدر: \(cupBand(cup) == "S" ? "صغير" : cupBand(cup) == "M" ? "متوسط" : "كبير")") }
         if let t = f["tattoos"]?.str { o.append(attrLabel("tattoos", t)) }
-        if !x.studios.isEmpty { o.append("استوديوهات: " + x.studios.prefix(4).joined(separator: "، ")) }
+        if !x.studios.isEmpty { o.append("استديوهات: " + x.studios.prefix(4).joined(separator: "، ")) }
         if !x.tags.isEmpty { o.append("وسوم مشاهدها: " + x.tags.prefix(6).joined(separator: "، ")) }
         return o
     }
@@ -877,7 +871,7 @@ struct SimulatorView: View {
 struct TasteMapView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let lib = model.performers, ws = model.works, feats = model.feats
+        let lib = model.performers, ws = model.allWorks, feats = model.feats
         Computed(key: model.tasteRevision) { () -> ([Performer], [(Double, Double)], [TasteYear]) in
             let ps = lib.filter { ($0.fav || $0.rating >= 4) && feats[$0.id] != nil }
             return (ps, tasteMap(ps.map { feats[$0.id]! }), tasteOverTime(lib, ws, feats))
@@ -903,7 +897,7 @@ struct TasteMapView: View {
                     Block("\(y.year)") {
                         Text("أضفت \(y.added)، شاهدت \(y.watched)").font(Theme.font(12.5))
                         if !y.traits.isEmpty { Text("الغالب: " + y.traits.joined(separator: "، ")).font(Theme.font(12.5)) }
-                        if !y.studios.isEmpty { Text("استوديوهات: " + y.studios.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                        if !y.studios.isEmpty { Text("استديوهات: " + y.studios.joined(separator: "، ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
                     }
                 }
             }.padding(Space.page)

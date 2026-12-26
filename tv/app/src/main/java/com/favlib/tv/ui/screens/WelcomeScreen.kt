@@ -73,7 +73,7 @@ fun WelcomeScreen(hasLibrary: Boolean, onBrowse: () -> Unit) {
             )
             Spacer(Modifier.height(30.dp))
             Step(1, "افتح «المفضلة» على جوالك")
-            Step(2, "ادخل المزيد، ثم ربط التلفزيون")
+            Step(2, "المزيد، ثم التلفزيون، ثم ربط التلفزيون")
             Step(3, "صوّر الرمز اللي على الشاشة")
             Spacer(Modifier.height(24.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

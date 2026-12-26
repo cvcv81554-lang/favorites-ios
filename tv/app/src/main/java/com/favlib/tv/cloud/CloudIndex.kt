@@ -228,7 +228,7 @@ internal fun makeIndex(v: Vault, lib: LibrarySnapshot, posters: Map<String, Long
             reasons[f.id] = when {
                 f.manual == "" -> "الربط اليدوي مفصول"
                 f.manual != null -> "العمل المربوط ما عاد متاح"
-                candidates.isEmpty() -> if (slot==5) "ما فيه أعمال مؤهلة" else "راجع اسم الاستوديو وتواريخ الأعمال"
+                candidates.isEmpty() -> if (slot==5) "ما فيه أعمال مؤهلة" else "راجع اسم الاستديو وتواريخ الأعمال"
                 !f.checked -> if (f.retryAt>0) "تعذّر الفحص، بنعيده لاحقًا" else "بانتظار الفحص"
                 hints.isEmpty() -> "ما فيه تطابق كافي"
                 hints.first().proof -> "فيه أكثر من احتمال"

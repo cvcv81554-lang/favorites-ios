@@ -185,7 +185,7 @@ struct PhotoSearchView: View {
     var body: some View {
         Group { if ps.ready { results } else { intro } }
             .background(Theme.bg)
-            .navigationTitle("ابحث في صورك").navigationBarTitleDisplayMode(.inline)
+            .pageTitle("ابحث في صورك").navigationBarTitleDisplayMode(.inline)
             .onDisappear { ps.rest() }
     }
 

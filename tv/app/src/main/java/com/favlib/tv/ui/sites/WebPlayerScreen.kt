@@ -263,14 +263,17 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                                 else -> next(CaptureFail.PLAYER)
                             }
                         },
-                        onPosition = { t, d -> savePos(t, d); if (d > 60 && t > d * 0.85) com.favlib.tv.sites.SiteMarks.seen(page) },
+                        onPosition = { t, d -> savePos(t, d); if (d > 60 && t > d * 0.85) com.favlib.tv.sites.SiteWorks.watched(page, title, d.toInt()) },
                         strict = idx + 1 < tries.size,
                         copies = copies, onCopy = { c, at -> switchTo(c, at) }, who = SitePlay.who(page),
                         onWatched = { sec, d -> SitePlay.hit(page)?.let { com.favlib.tv.sites.SiteMarks.played(it, sec, d, SitePlay.who(page)) } },
-                        onEnded = { com.favlib.tv.sites.SiteMarks.seen(page); if (com.favlib.tv.player.Channel.playing(page)) channelGo(true) else if (nextUp != null && autonext()) ended = true },
+                        onEnded = { com.favlib.tv.sites.SiteWorks.watched(page, title, 0); if (com.favlib.tv.player.Channel.playing(page)) channelGo(true) else ended = true },
                         onSlept = { ended = false })
                 }
-                if (ended && nextUp != null) NextUp(nextUp, { nav.webNext(nextUp.page, nextUp.title) }, { ended = false; nav.back() })
+                if (ended) {
+                    val n = nextUp?.takeIf { autonext() }
+                    Finished(page, title, n, { n?.let { nav.webNext(it.page, it.title) } }, { ended = false; nav.back() })
+                }
                 if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
             } else LaunchedEffect(Unit) { next(CaptureFail.NO_VIDEO) }
         }
@@ -314,21 +317,37 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
 
 private fun autonext(): Boolean = runCatching { com.favlib.tv.data.Graph.watch.prefs.value.autonext }.getOrDefault(true)
 
-/** The video ended: the next one of the same list after ten seconds, or now, or not at all. */
+/** The video ended: his stars for it, and the next one of the same list after ten seconds, or now, or not at all. */
 @Composable
-private fun NextUp(h: com.favlib.tv.sites.SiteHit, go: () -> Unit, stop: () -> Unit) {
-    var left by remember(h.page) { mutableIntStateOf(10) }
+private fun Finished(page: String, title: String, h: com.favlib.tv.sites.SiteHit?, go: () -> Unit, stop: () -> Unit) {
+    var left by remember(page) { mutableIntStateOf(10) }
+    var stars by remember(page) { mutableIntStateOf(kotlin.math.round(com.favlib.tv.sites.SiteWorks.stars(page)).toInt()) }
     val focus = remember { FocusRequester() }
     BackHandler { stop() }
-    LaunchedEffect(h.page) { delay(80); focus.tryFocus(); while (left > 0) { delay(1_000); left-- }; com.favlib.tv.player.StillWatching.next(); com.favlib.tv.player.SoftStart.next(); go() }
+    LaunchedEffect(page) {
+        delay(80); focus.tryFocus()
+        if (h == null) return@LaunchedEffect
+        while (left > 0) { delay(1_000); left-- }
+        com.favlib.tv.player.StillWatching.next(); com.favlib.tv.player.SoftStart.next(); go()
+    }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 620.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("التالي بعد $left ثواني", style = MaterialTheme.typography.titleMedium, color = Fav.muted)
-            Text(h.title, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            Text(h.site.name, style = MaterialTheme.typography.bodyMedium, color = Fav.text)
+            Text("خلصته، كم تعطيه؟", style = MaterialTheme.typography.headlineSmall, color = Color.White, textAlign = TextAlign.Center)
+            Text(com.favlib.tv.sites.HitRules.display(title), style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // rating takes its time: the countdown starts again
+                    for (i in 1..5) com.favlib.tv.player.StarButton(on = i <= stars) { stars = i; left = 10; com.favlib.tv.sites.SiteWorks.rate(page, title, i.toDouble()) }
+                }
+            }
+            if (h != null) {
+                Text("التالي بعد $left ثواني", style = MaterialTheme.typography.titleMedium, color = Fav.muted)
+                Text(h.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text(h.site.name, style = MaterialTheme.typography.bodyMedium, color = Fav.text)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FavButton("شغّله الحين", go, Modifier.focusRequester(focus), primary = true)
-                FavButton("وقّف", stop)
+                if (h != null) FavButton("شغّله الحين", go, Modifier.focusRequester(focus), primary = true)
+                FavButton(if (h != null) "وقّف" else "تم", stop, if (h == null) Modifier.focusRequester(focus) else Modifier, primary = h == null)
             }
         }
     }

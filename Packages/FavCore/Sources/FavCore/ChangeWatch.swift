@@ -28,7 +28,7 @@ public struct FieldDiff: Identifiable, Equatable, Sendable {
     public var id: String { "\(work.isEmpty ? pid : work)|\(field)|\(theirs.text.lowercased())" }
 
     public static let labels: [String: String] = ["name": "الاسم", "birth": "تاريخ الميلاد", "country": "البلد", "height": "الطول", "hair_color": "لون الشعر", "eye_color": "لون العيون", "ethnicity": "العرق",
-                                                  "breast_type": "الصدر", "career_start_year": "بداية المسيرة", "career_end_year": "نهاية المسيرة", "t": "العنوان", "s": "الاستوديو", "d": "التاريخ", "du": "المدة"]
+                                                  "breast_type": "الصدر", "career_start_year": "بداية المسيرة", "career_end_year": "نهاية المسيرة", "t": "العنوان", "s": "الاستديو", "d": "التاريخ", "du": "المدة"]
     public var label: String { Self.labels[field] ?? field }
     public func show(_ v: JSONValue) -> String {
         if v.isNull || v.text.isEmpty { return "فاضي" }

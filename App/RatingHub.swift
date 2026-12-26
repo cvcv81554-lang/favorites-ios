@@ -57,11 +57,14 @@ struct RatingHubView: View {
             Section {
                 WordTabs(selection: $count, items: [(5, "5"), (10, "10"), (20, "20"), (0, "مخصص")])
                 if count == 0 { TextField("العدد", text: $custom).keyboardType(.numberPad).fieldFace() }
-                Picker("المعيار (لجلسة معيار واحد)", selection: $criterion) { ForEach(ratingCriteriaOrder, id: \.self) { Text(criterionLabel($0)).tag($0) } }
-                ForEach(SessionKind.allCases) { k in
-                    Button { start(k) } label: { Label { Text(k.label).foregroundStyle(Theme.text) } icon: { Image(systemName: k.icon).foregroundStyle(Theme.muted) }.frame(minHeight: 34) }
-                }
-            } header: { ListHeader("جلسات التقييم") } footer: { Text("الجلسة تنحفظ لو قفلت التطبيق، وترجع لنفس المكان.") }
+                ForEach([SessionKind.unrated, .incomplete, .recent, .random, .favorites], id: \.self) { session($0) }
+            } header: { ListHeader("ابدأ جلسة") } footer: { Text("الجلسة تنحفظ لو قفلت التطبيق، وترجع لنفس المكان.") }
+            PageSection("تحتاج نظرة ثانية") { ForEach([SessionKind.review, .old, .lowConfidence], id: \.self) { session($0) } }
+            PageSection("جلسة خاصة") {
+                session(.compare)
+                session(.criterion)
+                Picker("المعيار", selection: $criterion) { ForEach(ratingCriteriaOrder, id: \.self) { Text(criterionLabel($0)).tag($0) } }
+            }
             PageSection("أدوات") {
                 NavigationLink { CompareRatingView().themedScreen() } label: { Label("قارن", systemImage: "rectangle.split.2x1") }
                 NavigationLink { RatingReviewView().themedScreen() } label: { Label("مراجعة تقييماتك" + (review.isEmpty ? "" : " (\(review.count))"), systemImage: "exclamationmark.bubble") }
@@ -70,11 +73,14 @@ struct RatingHubView: View {
                 NavigationLink { RatingSettingsView().themedScreen() } label: { Label("إعدادات التقييم", systemImage: "gearshape") }
             }
         }
-        .navigationTitle("التقييم")
+        .pageTitle("التقييم")
         .navigationDestination(item: $running) { s in RatingSessionRunner(session: s).themedScreen() }
         .task(id: model.revision) { review = await model.ratingReviewItems() }
     }
 
+    private func session(_ k: SessionKind) -> some View {
+        Button { start(k) } label: { Label { Text(k.label).foregroundStyle(Theme.text) } icon: { Image(systemName: k.icon).foregroundStyle(Theme.muted) }.frame(minHeight: 34) }
+    }
     func start(_ k: SessionKind) { Task { await startAsync(k) } }
 
     func startAsync(_ k: SessionKind) async {
@@ -767,7 +773,7 @@ struct RatingProfileCards: View {
                     }
                     if let b = a.best.first { NavigationLink(value: Route.work(b.key)) { Text("أفضل أعمالها: \(b.t) (\(b.stars.formatted())★)").font(Theme.font(TextSize.note)).lineLimit(1) }.buttonStyle(.plain) }
                     if let w = a.worst.first { NavigationLink(value: Route.work(w.key)) { Text("أقل أعمالها: \(w.t) (\(w.stars.formatted())★)").font(Theme.font(TextSize.note)).lineLimit(1) }.buttonStyle(.plain) }
-                    if let s = a.studios.first { Text("أفضل استوديو لها عندك: \(s.name) (\(String(format: "%.1f", s.avg))★ من \(s.n))").font(Theme.font(TextSize.note)) }
+                    if let s = a.studios.first { Text("أفضل استديو لها عندك: \(s.name) (\(String(format: "%.1f", s.avg))★ من \(s.n))").font(Theme.font(TextSize.note)) }
                     if a.years.count >= 2 {
                         Chart(a.years, id: \.year) { y in
                             LineMark(x: .value("السنة", String(y.year)), y: .value("المتوسط", y.avg)).foregroundStyle(Theme.gold)
@@ -792,7 +798,7 @@ struct RatingProfileCards: View {
             }
         }
         .task(id: "\(p.id)|\(model.revision)") {
-            let pp = p, ws = model.works, ps = model.performers
+            let pp = p, ws = model.allWorks, ps = model.performers
             conf = await model.ratingConfidenceAsync(pp)
             let r = await Task.detached(priority: .utility) { (worksAnalytics(pp.id, worksByPerformer(ws)[pp.id] ?? []), similarByRatings(pp, ps)) }.value
             a = r.0; sim = r.1

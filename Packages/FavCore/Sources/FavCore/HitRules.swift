@@ -163,6 +163,17 @@ public enum HitRules {
         return workSec >= 300 ? sec >= workSec * 3 / 4 : sec >= fullSec
     }
 
+    /// أكيد هو [g]، يكفي عشان ينكتب عليه «شفته» وتقييم. الشارة على البطاقة يكفيها ``Works/find(_:)``، وهذي لا:
+    /// مو تجميعة، مو جزء ثاني، ونفس المدة تقريبًا؛ مدة مختلفة أو مجهولة تحتاج الاستديو وعنوان من ثلاث كلمات.
+    public static func certain(_ h: SiteHit, _ g: WorkGroup) -> Bool {
+        let sec = workSeconds(g.du), t = facts(h.title), w = facts(g.t)
+        guard full(h.durSec, sec), !t.mix || w.mix, t.numbers.isSubset(of: w.numbers) else { return false }
+        if sec > 0, abs(h.durSec - sec) <= max(90, sec / 10) { return true }
+        let names = Set(g.who.flatMap { SiteMatch.words($0.name) }), studio = SiteMatch.words(g.s).joined()
+        return t.numbers == w.numbers && Set(SiteMatch.words(SiteMatch.cleanTitle(g.t))).subtracting(names).count >= 3
+            && studio.count >= 4 && t.words.joined().contains(studio)
+    }
+
     static let noise = #"(?i)[\[(]\s*[\])]|\.(?:mp4|mkv|wmv|avi)\b|[\[(]\s*(?:full ?hd|uhd|fhd|hd|4k|2160p?|1440p?|1080p?|720p?|480p?|60 ?fps|new|full|xxx|uncut|\d{4}|[\s,/|]+)+\s*[\])]|#\w+|https?://\S+|\b\S+\.(?:com|net|xxx|org)\b|\s[-|–]\s*(?:porn ?hub|xvideos|xhamster|eporner|spankbang|tnaflix|redtube|youporn)\s*$"#
 
     /// العنوان كما ينعرض: بلا وسوم ولا روابط ولا الجودة اللي تقولها الشارة.

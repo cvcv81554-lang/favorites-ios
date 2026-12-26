@@ -135,7 +135,7 @@ public func repeatedWorks(_ works: [WorkGroup], library: [Performer], notSame: S
         let j = all == 0 ? 0 : Double(common) / Double(all)
         if j == 1 { s += 0.45; why.append("نفس العنوان") } else if j >= 0.6 || (common >= 2 && (ta.isSubset(of: tb) || tb.isSubset(of: ta))) { s += 0.3; why.append("العنوان قريب") } else { s -= 0.1 }
         let sa = normTitle(a.s).replacingOccurrences(of: " ", with: ""), sb = normTitle(b.s).replacingOccurrences(of: " ", with: "")
-        if !sa.isEmpty, !sb.isEmpty { if sa.contains(sb) || sb.contains(sa) { s += 0.15; why.append("نفس الاستوديو") } else { s -= 0.1 } }
+        if !sa.isEmpty, !sb.isEmpty { if sa.contains(sb) || sb.contains(sa) { s += 0.15; why.append("نفس الاستديو") } else { s -= 0.1 } }
         if Set(a.who.map(\.id)) == Set(b.who.map(\.id)) { s += 0.15; why.append("نفس الممثلات") }
         guard s >= 0.65 - 1e-9, !conflict(idsOf(a), idsOf(b)) else { return }
         let (x, y) = weight(a) >= weight(b) ? (a, b) : (b, a)

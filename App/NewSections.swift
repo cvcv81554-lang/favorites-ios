@@ -123,7 +123,7 @@ struct TopListView: View {
             .onMove { ids.move(fromOffsets: $0, toOffset: $1); save(); Haptic.tap() }
         }
         .environment(\.editMode, .constant(.active))
-        .navigationTitle("ترتيبي (\(ids.count))")
+        .pageTitle("ترتيبي")
         .toolbar { Button { adding = true } label: { Image(systemName: "plus") } }
         .sheet(isPresented: $adding) { NavigationStack { pickList } }
         .onAppear { load() }
@@ -242,7 +242,7 @@ struct CompareView: View {
             r("الأعمال", ps.map { "\($0.works.count)" }, true),
             r("شاهدت لها", ps.map { "\(seen($0))" }, true),
             r("المواجهات (Elo)", ps.map { $0.raw["elo"] == nil ? "" : "\(Int($0.elo))" }, true),
-            r("أكثر استوديو", ps.map { topStudio($0) }),
+            r("أكثر استديو", ps.map { topStudio($0) }),
             r("زياراتك لملفها", ps.map { "\($0.views)" }, true),
         ]
     }

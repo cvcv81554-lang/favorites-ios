@@ -1,13 +1,14 @@
 package com.favlib.tv.ui.sites
 
+import com.favlib.tv.ui.menus.MenuLine
+import com.favlib.tv.ui.menus.MenuPanel
+import com.favlib.tv.ui.menus.MenuRow
 import com.favlib.tv.watch.httpsRef
 import com.favlib.tv.ui.components.panel
-import com.favlib.tv.ui.components.MenuDialog
 import com.favlib.tv.ui.components.follow
 import com.favlib.tv.ui.components.StageFollower
 import com.favlib.tv.ui.components.StageFocus
 import com.favlib.tv.ui.components.PlainCard
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,14 +17,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -72,7 +71,6 @@ import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavButton
-import com.favlib.tv.ui.components.FavCard
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.Fmt
@@ -221,10 +219,10 @@ fun FollowsScreen(nav: AppNav) {
     val stage = remember { StageFocus() }
     StageFollower(stage)
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("القنوات اللي تتابعها", subtitle = if (marks.follows.isEmpty()) null else Fmt.count(marks.follows.size.toLong(), "قناة وحدة", "قناتين", "قنوات", "قناة"))
-        Row(Modifier.padding(horizontal = Dims.padH, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+        ScreenTitle("القنوات", subtitle = if (marks.follows.isEmpty()) null else Fmt.count(marks.follows.size.toLong(), "قناة وحدة", "قناتين", "قنوات", "قناة"))
+        Row(Modifier.padding(start = Dims.start, end = Dims.padH, top = Space.m, bottom = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
             FavButton("أضف برابطها", { adding = true }, Modifier.focusRequester(first).focusKey(mem, "add"), icon = Icons.Filled.Add, dense = true)
-            if (marks.follows.isNotEmpty()) FavButton(if (busy) "أشوف الجديد…" else "شف الجديد الحين", {
+            if (marks.follows.isNotEmpty()) FavButton(if (busy) "أحدّث…" else "حدّث", {
                 if (!busy) scope.launch { busy = true; try { SiteNews.checkAll() } finally { busy = false } }
             }, Modifier.focusKey(mem, "check"), icon = Icons.Filled.Refresh, dense = true)
             Text(said.ifEmpty { "أو اضغط مطوّل على أي فيديو من المواقع واختر «تابع القناة»" }, style = FavType.meta, color = if (said.isEmpty()) Fav.muted else Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -255,16 +253,11 @@ fun FollowsScreen(nav: AppNav) {
         }
     }
     menu?.let { f ->
-        val go = remember { FocusRequester() }
-        MenuDialog({ menu = null }) {
-            Column(Modifier.freshPress().panel(420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(f.title, style = FavType.section, color = Fav.text, maxLines = 2, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
-                val w = Modifier.fillMaxWidth()
-                FavButton("افتحها", { channel = f.key; menu = null }, w.focusRequester(go), icon = Icons.Filled.PlayArrow, primary = true)
-                FavButton("صفحتها في الموقع", { menu = null; nav.web(f.page, f.title) }, w, icon = Icons.Filled.Language)
-                FavButton("وقّف المتابعة", { first.tryFocus(); Follows.remove(f); menu = null }, w, icon = Icons.Filled.Delete)
-            }
-            LaunchedEffect(Unit) { delay(60); go.tryFocus() }
+        MenuPanel(f.title, { menu = null }) { go ->
+            MenuRow("افتحها", Icons.Filled.PlayArrow, Modifier.focusRequester(go), primary = true) { channel = f.key; menu = null }
+            MenuRow("صفحتها في الموقع", Icons.Filled.Language) { menu = null; nav.web(f.page, f.title) }
+            MenuLine()
+            MenuRow("وقّف المتابعة", Icons.Filled.Delete, danger = true) { first.tryFocus(); Follows.remove(f); menu = null }
         }
     }
 }

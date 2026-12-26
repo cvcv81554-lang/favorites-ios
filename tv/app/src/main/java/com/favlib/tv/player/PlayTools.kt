@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -25,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -106,12 +104,11 @@ internal fun rememberPlayTools(item: WatchItem, pos: () -> Long, len: () -> Long
 }
 
 /** «لحظاتي» and «كرّر مقطع» in either panel. [close] shuts the panel (the end of a part is marked on the video itself). */
-internal fun LazyListScope.toolSection(t: PlayTools, close: () -> Unit) {
-    item(key = "h-moments") { PanelHeader("لحظاتي هنا") }
+internal fun LazyListScope.toolSection(t: PlayTools, first: Modifier, close: () -> Unit) {
     item(key = "moment-add") {
         val all by Moments.all.collectAsState()
         val here = remember(all, t) { t.here() }
-        PanelRow(if (here == null) "احفظ هذي اللحظة" else "شيل هذي اللحظة", here != null, { t.toggleMoment() },
+        PanelRow(if (here == null) "احفظ هذي اللحظة" else "شيل هذي اللحظة", here != null, { t.toggleMoment() }, first,
             icon = if (here == null) Icons.Filled.BookmarkAdd else Icons.Filled.BookmarkRemove, sub = if (here == null) "ترجع لها بضغطة، وتلقاها في «لحظاتي»" else null)
     }
     item(key = "moments") {

@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
 import androidx.media3.common.Player
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -167,7 +166,7 @@ fun GlimpseScreen(nav: AppNav) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     FavButton("شغّله كامل", { SitePlay.line(items.drop(at).map { it.hit }); nav.web(h.page, h.title) }, Modifier.focusRequester(focus), icon = Icons.Filled.PlayArrow, primary = true, dense = true)
                     val saved = marks.saved.any { it.page == h.page }
-                    FavButton(if (saved) "محفوظ" else "احفظه", { SiteMarks.toggleSaved(h, now.who) }, icon = if (saved) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkAdd, dense = true)
+                    FavButton(com.favlib.tv.ui.menus.Say.queue(saved), { SiteMarks.toggleSaved(h, now.who) }, icon = if (saved) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkAdd, dense = true)
                     FavButton("مثل هذا", { nav.similar(h.page) }, icon = Icons.Filled.AutoAwesome, dense = true)
                     FavButton("مو ذوقي", {
                         SiteMarks.hide(h)

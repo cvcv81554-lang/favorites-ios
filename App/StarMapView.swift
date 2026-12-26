@@ -35,17 +35,20 @@ struct StarMapView: View {
             }
         }
         .themedScreen()
-        .navigationTitle(focus.flatMap { model.performer($0)?.name } ?? "خريطة اللي اشتغلوا مع بعض").navigationBarTitleDisplayMode(.inline)
+        .pageTitle(focus.flatMap { model.performer($0)?.name } ?? "خريطة الثنائيات").navigationBarTitleDisplayMode(.inline)
         .task(id: Key(rev: model.tasteRevision, min: minWorks)) { await build() }
         .task(id: map?.nodes.map(\.id)) { await loadFaces() }
     }
 
     private var bar: some View {
         ChipRow {
-            Chip(text: asList ? "خريطة" : "قائمة", icon: asList ? "point.3.connected.trianglepath.dotted" : "list.bullet") { asList.toggle() }
-            ForEach([1, 2, 3, 5], id: \.self) { n in Chip(text: n == 1 ? "الكل" : n == 2 ? "عملين وأكثر" : "\(n) أعمال وأكثر", on: minWorks == n) { minWorks = n } }
+            Button { Haptic.select(); asList.toggle() } label: { MenuChip(text: asList ? "خريطة" : "قائمة", icon: asList ? "point.3.connected.trianglepath.dotted" : "list.bullet", chevron: false) }.buttonStyle(PressScale())
+            Menu {
+                Picker("كم عمل", selection: $minWorks) { ForEach([1, 2, 3, 5], id: \.self) { Text(Self.least($0)).tag($0) } }
+            } label: { MenuChip(text: Self.least(minWorks), on: minWorks > 1) }
         }
     }
+    private static func least(_ n: Int) -> String { n == 1 ? "أي عدد أعمال" : n == 2 ? "عملين وأكثر" : "\(n) أعمال وأكثر" }
     private var empty: some View {
         EmptyStateView(icon: "point.3.connected.trianglepath.dotted", title: "ما فيه أحد اشتغل مع بعض هنا", message: minWorks > 1 ? "جرّب حد أقل من الأعمال." : "تطلع لمن يكون في مكتبتك عمل فيه ممثلتين وأكثر.",
                        actionTitle: minWorks > 1 ? "اعرض الكل" : nil) { minWorks = 1 }

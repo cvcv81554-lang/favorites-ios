@@ -155,6 +155,7 @@ fun ItemRow(
     rowKey: String = title,
     /** Given to the first card (first focus of the screen). */
     first: FocusRequester? = null,
+    menu: com.favlib.tv.ui.menus.CardMenu? = null,
 ) {
     val list = remember(items) { items.distinctBy { it.key } }
     if (list.isEmpty()) return
@@ -166,6 +167,7 @@ fun ItemRow(
                     item = item,
                     modifier = Modifier.focusKey(mem, rowKey + "|" + item.key),
                     onClick = { WatchCache.put(item); nav.watchItem(item.key) },
+                    onLongClick = menu?.let { m -> { m.item(item) } },
                     seen = isSeen(item, history),
                     progress = history[item.key],
                     focusRequester = if (i == 0) first else null,

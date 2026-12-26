@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.menus.Say
 import com.favlib.tv.ui.components.StagePicture
 import com.favlib.tv.ui.components.StageKind
 import com.favlib.tv.ui.components.PageScroll
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
@@ -85,7 +87,6 @@ import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
-import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.watch.WatchApi
 import com.favlib.tv.watch.WatchLocalPrefs
 import kotlinx.coroutines.delay
@@ -110,8 +111,17 @@ private sealed interface PlayState {
 
 @Composable
 fun WorkScreen(key: String, nav: AppNav) {
-    val snap by rememberSnapshot()
-    val w = remember(snap, key) { Graph.library.work(key) }
+    val snap by com.favlib.tv.ui.rememberWorks()
+    // a site work leaves the lists with «ما شفته»; its open page keeps it, to take that back
+    var kept by remember(key) { mutableStateOf<Work?>(null) }
+    val marks = com.favlib.tv.sites.SiteMarks.state.collectAsState().value
+    val w = remember(snap, key) { Graph.library.work(key) } ?: remember(kept, marks) {
+        kept?.takeIf { it.fromSite }?.let { k ->
+            val v = com.favlib.tv.sites.SiteWorks.stars(k.page)
+            k.copy(seen = false, wd = "", stars = v, r = v.roundToInt(), q = marks.saved.any { it.page in k.pages })
+        }
+    }
+    LaunchedEffect(w) { if (w != null) kept = w }
     val backFocus = remember { FocusRequester() }
     if (w == null) {
         InitialFocus(null, backFocus)
@@ -126,15 +136,15 @@ fun WorkScreen(key: String, nav: AppNav) {
     val cast = remember(snap, key) { w.who.mapNotNull { Graph.library.performer(it) } }
     val today = remember { Fmt.today() }
     val upcoming = w.upc || (w.date.isNotEmpty() && w.date > today)
-    val off = com.favlib.tv.sites.SiteMarks.state.collectAsState().value.ignored
-    val menu = com.favlib.tv.ui.components.rememberSuggestMenu()
+    val off = marks.ignored
+    val menu = com.favlib.tv.ui.menus.rememberCardMenu(nav)
     val extras by rememberDerived(snap, key, off) { x ->
-        val all = x.snap.works.filter { !com.favlib.tv.watch.Ignored.work(it, off) }
+        val all = x.snap.works.filter { !it.fromSite && !com.favlib.tv.watch.Ignored.work(it, off) }
         val sim = similarWorks(w, all, x.today)
         WorkExtras(
             similar = sim,
             studio = studioWorks(w, all, excluding = sim.map { it.key }.toSet(), limit = 10),
-            unseen = w.who.associateWith { id -> x.worksOf(id).count { !it.seen && x.released(it) } },
+            unseen = w.who.associateWith { id -> x.worksOf(id).count { !it.seen && !it.fromSite && x.released(it) } },
             browser = WorkBrowser.of(x),
         )
     }
@@ -206,8 +216,8 @@ fun WorkScreen(key: String, nav: AppNav) {
                         }
                     }
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (w.r > 0) Stars(w.r.toDouble(), 20.dp)
-                        Facts(listOf(w.s, released, Fmt.duration(w.minutes * 60)))
+                        if (w.rated > 0) Stars(w.rated, 20.dp)
+                        Facts(listOf(if (w.fromSite) "من ${w.site}" else w.s, released, Fmt.duration(w.minutes * 60)))
                     }
                     if (w.seen) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Fav.ok, modifier = Modifier.size(18.dp))
@@ -227,7 +237,8 @@ fun WorkScreen(key: String, nav: AppNav) {
                                 {
                                     // one tap: the best source (add-on / Real-Debrid link, else the best site match);
                                     // «اسألني كل مرة» brings back the question
-                                    if (play is PlayState.Searching || smart.busy != null) Unit
+                                    if (w.fromSite) { com.favlib.tv.sites.SiteWorks.offer(w); nav.web(w.page, w.t) }
+                                    else if (play is PlayState.Searching || smart.busy != null) Unit
                                     else if (com.favlib.tv.watch.WatchLocalPrefs.askSource.value) choose = true
                                     else smart.auto(
                                         com.favlib.tv.watch.BrowseEntry(
@@ -241,32 +252,33 @@ fun WorkScreen(key: String, nav: AppNav) {
                             )
                         }
                         FavButton(
-                            if (w.q) "بقائمة المشاهدة" else "للمشاهدة",
-                            { Graph.library.setWorkQueued(w.key, !w.q) },
+                            Say.queue(w.q),
+                            { if (w.fromSite) com.favlib.tv.sites.SiteWorks.queue(w) else Graph.library.setWorkQueued(w.key, !w.q) },
                             (if (upcoming) Modifier.focusRequester(firstFocus) else Modifier).focusKey(mem, "queue"),
                             icon = if (w.q) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, primary = upcoming,
-                        )
-                        FavButton(
-                            if (w.r > 0) "غيّر التقييم" else "قيّمه",
-                            { rating = true },
-                            Modifier.focusKey(mem, "rate"),
-                            icon = Icons.Filled.Star,
                         )
                         // Not out yet: nothing to mark as seen (kept only to undo an old mark).
                         if (!upcoming || w.seen) {
                             FavButton(
-                                if (w.seen) "ما شفته" else "علّم إنك شفته",
-                                { Graph.library.setWorkSeen(w.key, !w.seen) },
+                                Say.seen(w.seen),
+                                { if (w.fromSite) com.favlib.tv.sites.SiteMarks.setWatched(w.page, !w.seen) else Graph.library.setWorkSeen(w.key, !w.seen) },
                                 Modifier.focusKey(mem, "seen"),
                                 icon = if (w.seen) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
                                 iconTint = if (w.seen) Fav.ok else null, brief = true,
                             )
                         }
+                        FavButton(
+                            Say.rate(w.rated > 0),
+                            { rating = true },
+                            Modifier.focusKey(mem, "rate"),
+                            icon = Icons.Filled.Star,
+                        )
+                        if (w.fromSite) FavButton("مثل هذا", { com.favlib.tv.sites.SiteWorks.offer(w); nav.similar(w.page) }, Modifier.focusKey(mem, "like"), icon = Icons.Filled.AutoAwesome, brief = true)
                     }
                     when (val s = play) {
                         is PlayState.Found -> {
                             Spacer(Modifier.height(12.dp))
-                            FavButton("المصادر والجودة", { nav.watchItem(s.item.key) }, Modifier.focusKey(mem, "sources"), icon = Icons.Filled.VideoLibrary)
+                            FavButton("كل المصادر", { nav.watchItem(s.item.key) }, Modifier.focusKey(mem, "sources"), icon = Icons.Filled.VideoLibrary)
                         }
                         PlayState.NotFound -> {
                             Spacer(Modifier.height(12.dp))
@@ -284,7 +296,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                 Shelf("الممثلات", cast, { it.id }) { p ->
                     PerformerCard(
                         p, { nav.performer(p.id) }, Modifier.focusKey(mem, "p:${p.id}"),
-                        width = 108.dp,
+                        width = 108.dp, onLongClick = { menu.performer(p) },
                         subtitle = listOfNotNull(
                             // her age in this work, and how many of hers he hasn't seen
                             ageAt(p.birth, w.d)?.let { "$it سنة" },
@@ -296,12 +308,12 @@ fun WorkScreen(key: String, nav: AppNav) {
             val ex = extras
             if (ex != null && ex.similar.isNotEmpty()) item(key = "similar") {
                 Shelf("أعمال قريبة منه", ex.similar, { it.key }) { o ->
-                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "sim:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o) { nav.work(o.key) } })
+                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "sim:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o, suggested = true) })
                 }
             }
             if (ex != null && ex.studio.isNotEmpty()) item(key = "studio") {
                 Shelf("المزيد من ${w.s}", ex.studio, { it.key }) { o ->
-                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "st:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o) { nav.work(o.key) } })
+                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "st:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o, suggested = true) })
                 }
             }
         } }
@@ -322,10 +334,10 @@ fun WorkScreen(key: String, nav: AppNav) {
     if (rating) {
         StarPickerDialog(
             title = "تقييمك للعمل",
-            initial = w.r.toDouble(),
-            step = 1.0,
+            initial = w.rated,
+            step = if (w.fromSite) 0.5 else 1.0,
             onDismiss = { rating = false },
-            onSave = { v -> Graph.library.rateWork(w.key, v.roundToInt()); rating = false },
+            onSave = { v -> if (w.fromSite) com.favlib.tv.sites.SiteMarks.rate(w.page, v) else Graph.library.rateWork(w.key, v.roundToInt()); rating = false },
         )
     }
 }

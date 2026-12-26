@@ -19,7 +19,7 @@ public struct YearExtras: Sendable {
     public var badges: [YearBadge] = []
 }
 
-public func yearExtras(_ works: [WorkGroup], plays: Plays, year: Int) -> YearExtras {
+public func yearExtras(_ works: [WorkGroup], plays: Plays, year: Int, linked: [String: [String]] = [:]) -> YearExtras {
     let key = "\(year)-"
     let seen = works.filter { $0.seen && $0.wd.hasPrefix(key) && !$0.who.contains(where: \.isMinor) }
     var byP: [String: (Performer, Int)] = [:], byS: [String: Int] = [:], byDay: [String: Int] = [:], months = Set<String>()
@@ -35,7 +35,7 @@ public func yearExtras(_ works: [WorkGroup], plays: Plays, year: Int) -> YearExt
     }
     o.performers = ranked.prefix(5).map { (p: $0.0, count: $0.1) }
     if let s = byS.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }).first { o.studio = (name: s.key, count: s.value) }
-    o.repeated = Array(mostRepeated(works, plays, year: year).prefix(3))
+    o.repeated = Array(mostRepeated(works, plays, year: year, linked: linked).prefix(3))
     // مشاهدة بلا تاريخ ممكن تكون قبل السنة: صاحبتها ما نقول عنها اكتشاف
     var before = Set<String>()
     for g in works where g.seen && (g.wd.count < 4 || g.wd < key) { for p in g.who { before.insert(p.id) } }
@@ -52,7 +52,7 @@ public func yearExtras(_ works: [WorkGroup], plays: Plays, year: Int) -> YearExt
     badge(months.count == 12, "calendar", "ولا شهر فاتك")
     badge(rated >= 20, "star.fill", "قيّمت \(rated) عمل")
     badge(o.bestDayCount >= 4, "bolt.fill", "\(o.bestDayCount) \(o.bestDayCount <= 10 ? "أعمال" : "عمل") في يوم واحد")
-    badge(studios >= 15, "building.2.fill", "\(studios) استوديو مختلف")
+    badge(studios >= 15, "building.2.fill", "\(studios) استديو مختلف")
     badge(o.repeated.count >= 3, "repeat", "وفي للي يعجبك")
     return o
 }

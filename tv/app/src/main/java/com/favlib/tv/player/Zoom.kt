@@ -6,17 +6,8 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.ui.unit.dp
 import androidx.media3.ui.PlayerView
 import com.favlib.tv.data.DataJson
-import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.watch.normTitle
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.builtins.MapSerializer
@@ -110,25 +101,5 @@ internal object BlackBars {
             if (!s.holder.surface.isValid) k.resume(null)
             else PixelCopy.request(s, b, { r -> if (k.isActive) k.resume(b.takeIf { r == PixelCopy.SUCCESS }) }, Handler(Looper.getMainLooper()))
         } catch (e: IllegalArgumentException) { if (k.isActive) k.resume(null) }
-    }
-}
-
-/** «حجم الصورة»: remembered for this site or studio; a work can also set it for everything. */
-internal fun LazyListScope.zoomSection(w: PlayWatch) {
-    val key = w.group
-    item(key = "h-zoom") { PanelHeader("حجم الصورة") }
-    item(key = "zoom") {
-        val now = Zoom.of(PlayPrefs.zooms, key)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-            if (w.trim > 0 && w.trim != now) item(key = "z-trim") { FavChip("شيل الحواف السوداء", false, { PlayPrefs.chooseZoom(key, w.trim) }, icon = Icons.Filled.Crop) }
-            items(Zoom.STEPS, key = { "z" + it.first }) { (v, t) -> FavChip(t, now == v, { PlayPrefs.chooseZoom(key, v) }) }
-            if (Zoom.STEPS.none { it.first == now }) item(key = "z-now") { FavChip("\u2066$now%\u2069", true, { }) }
-        }
-    }
-    item(key = "zoom-all") {
-        val now = Zoom.of(PlayPrefs.zooms, key)
-        val all = Zoom.of(PlayPrefs.zooms, Zoom.ALL)
-        PanelRow(if (all == now) "نفس الحجم لكل الفيديوهات" else "خلّه لكل الفيديوهات", all == now, { PlayPrefs.zoomForAll(now) },
-            icon = if (all == now) null else Icons.Filled.Crop, sub = if (key.startsWith("site:")) "وإلا ينحفظ لهذا الموقع بس" else if (key.isEmpty() || key == Zoom.ALL) null else "وإلا ينحفظ لهذا الاستديو بس")
     }
 }

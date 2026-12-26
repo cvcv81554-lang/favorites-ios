@@ -88,7 +88,7 @@ struct ChangeWatchView: View {
                 if groups.count > limit { Button("اعرض أكثر (\(groups.count - limit))") { limit += 40 }.listRowBackground(Color.clear) }
             } else { LoadingRows(count: 5, thumb: false).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
-        .navigationTitle("تغيّرات المصادر")
+        .pageTitle("تغيّرات المصادر")
         .task(id: model.revision) { let d = await model.sourceDiffs(only: performerId); if !Task.isCancelled { withAnimation(diffs == nil ? nil : .snappy) { diffs = d } } }
     }
 

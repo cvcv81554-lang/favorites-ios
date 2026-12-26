@@ -173,7 +173,7 @@ public func weeklyMixes(_ groups: [WorkGroup], seed: Int, size: Int = 25, now: D
     var mixes: [WorkMix] = []
     let topStudios = Set(studioC.sorted { $0.value.1 > $1.value.1 }.prefix(5).map(\.key))
     let a = pick(past.filter { favWork($0) && topStudios.contains(norm($0.s)) })
-    if a.count >= 5 { mixes.append(WorkMix(id: "fs", title: "مفضلاتك × استوديوهاتك", subtitle: "أكثر استوديوهات تحبها مع أكثر من تحب", icon: "building.2.crop.circle", works: a)) }
+    if a.count >= 5 { mixes.append(WorkMix(id: "fs", title: "مفضلاتك × استديوهاتك", subtitle: "أكثر استديوهات تحبها مع أكثر من تحب", icon: "building.2.crop.circle", works: a)) }
     let tags = tagC.values.filter { $0.1 >= 3 }.sorted { $0.1 > $1.1 }.prefix(6).shuffled(using: &rng).prefix(2)
     for t in tags {
         let l = pick(past.filter { g in favWork(g) && g.tg.contains { norm($0) == norm(t.0) } })
@@ -252,7 +252,7 @@ public func dreamPairs(_ lib: [Performer], groups: [WorkGroup], limit: Int = 30,
         let overlap = min(ia.hi, ib.hi) - max(ia.lo, ib.lo) + 1
         guard !shared.isEmpty, overlap >= 1 else { continue }
         let bothActive = ia.hi >= cy - 1 && ib.hi >= cy - 1
-        var why = ["\(shared.count) استوديو مشترك: " + shared.prefix(2).compactMap { ia.studios[$0] }.joined(separator: "، ")]
+        var why = ["\(shared.count) استديو مشترك: " + shared.prefix(2).compactMap { ia.studios[$0] }.joined(separator: "، ")]
         if bothActive { why.append("الاثنتان نشطتان الآن") } else { why.append("نشطتا معًا \(max(1, overlap)) سنوات") }
         let score = Double(min(shared.count, 5)) + Double(min(overlap, 6)) * 0.3 + (bothActive ? 2 : 0) + (a.fav ? 0.5 : 0) + (b.fav ? 0.5 : 0) + (a.rating + b.rating) / 5
         out.append(DreamPair(a: a, b: b, score: score, why: why))

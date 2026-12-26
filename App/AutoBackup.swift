@@ -201,7 +201,7 @@ struct AutoBackupView: View {
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
-        .navigationTitle("النسخ التلقائي")
+        .pageTitle("النسخ التلقائي")
         .onAppear { cfg = AutoBackup.Cfg(model.store.kv("autobk_cfg")); pw = Keychain.get(AutoBackup.pwKey); reload() }
         .onDisappear { save() }
         .onChange(of: cfg.on) { _, _ in save() }

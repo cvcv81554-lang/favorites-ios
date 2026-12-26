@@ -247,11 +247,17 @@ class FavNav(private val nc: NavHostController) : AppNav {
 
     fun worksTab(tab: Int) = top("${Routes.WORKS}?tab=$tab", restore = false)
     fun libraryFilter(filter: Int) = top("${Routes.LIBRARY}?filter=$filter", restore = false)
+    /** Settings at one of its categories ([com.favlib.tv.ui.menus.SetCat]). */
+    fun settingsAt(cat: String) = top("${Routes.SETTINGS}?cat=$cat", restore = false)
+    /** «الأعمال» of one studio, over the page he is on: Back returns to it. */
+    fun studioWorks(name: String) = nc.navigate("${Routes.WORKS}?studio=${enc(name)}")
 }
 
 /** Opens a works tab when the nav supports it, else plain works. */
 fun AppNav.worksTab(tab: Int) { if (this is FavNav) worksTab(tab) else works() }
 fun AppNav.libraryFilter(filter: Int) { if (this is FavNav) libraryFilter(filter) else library() }
+fun AppNav.settingsAt(cat: String) { if (this is FavNav) settingsAt(cat) else settings() }
+fun AppNav.studioWorks(name: String) { if (this is FavNav) studioWorks(name) else works() }
 /** Opens the clips section, optionally at one clip. */
 fun AppNav.openClips(start: String? = null) { if (this is FavNav) openClips(start) }
 /** Opens «الأداء والأعطال». */
@@ -386,7 +392,7 @@ private val railItems = listOf(
     RailItem(Routes.NEWS, "الأخبار", Icons.AutoMirrored.Outlined.ArticleOutlined, Icons.AutoMirrored.Filled.Article),
     RailItem(Routes.STATS, "الإحصائيات", Icons.Outlined.BarChart, Icons.Filled.BarChart),
     RailItem(Routes.SETTINGS, "الإعدادات", Icons.Outlined.Settings, Icons.Filled.Settings),
-)
+).sortedBy { com.favlib.tv.ui.menus.RAIL.indexOf(it.route) }
 
 private val fast = tween<Float>(150)
 
@@ -445,9 +451,9 @@ private fun MainShell() {
                 arguments = listOf(navArgument("filter") { type = NavType.IntType; defaultValue = -1 }),
             ) { e -> BesideRail { LibraryScreen(nav, e.arguments?.getInt("filter") ?: -1) } }
             composable(
-                "${Routes.WORKS}?tab={tab}",
-                arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = -1 }),
-            ) { e -> BesideRail { WorksScreen(nav, e.arguments?.getInt("tab") ?: -1) } }
+                "${Routes.WORKS}?tab={tab}&studio={studio}",
+                arguments = listOf(navArgument("tab") { type = NavType.IntType; defaultValue = -1 }, navArgument("studio") { type = NavType.StringType; defaultValue = "" }),
+            ) { e -> BesideRail { WorksScreen(nav, e.arguments?.getInt("tab") ?: -1, e.arguments?.getString("studio").orEmpty().trim()) } }
             composable(Routes.WATCH) { BesideRail { com.favlib.tv.ui.watch.WatchBrowseScreen(nav) } }
             composable(
                 "${Routes.CLIPS}?start={start}",
@@ -456,7 +462,9 @@ private fun MainShell() {
             composable(Routes.DISCOVER) { BesideRail { DiscoverScreen(nav) } }
             composable(Routes.NEWS) { BesideRail { NewsScreen(nav) } }
             composable(Routes.STATS) { BesideRail { StatsScreen(nav) } }
-            composable(Routes.SETTINGS) { BesideRail { SettingsScreen(nav) } }
+            composable("${Routes.SETTINGS}?cat={cat}", arguments = listOf(navArgument("cat") { type = NavType.StringType; defaultValue = "" })) { e ->
+                BesideRail { SettingsScreen(nav, e.arguments?.getString("cat").orEmpty()) }
+            }
             composable("performer/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                 PerformerScreen(e.arguments?.getString("id").orEmpty(), nav)
             }
