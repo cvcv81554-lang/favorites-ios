@@ -40,7 +40,7 @@ import com.favlib.tv.data.Fx
 import com.favlib.tv.data.FxRules
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.Moments
-import com.favlib.tv.data.PlayRequest
+import com.favlib.tv.player.PlayRequest
 import com.favlib.tv.data.Strong
 import com.favlib.tv.data.TakeRules
 import com.favlib.tv.data.Takes
