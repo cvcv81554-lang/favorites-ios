@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,9 +30,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Fx
 import com.favlib.tv.data.FxRules
@@ -54,6 +50,7 @@ import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.lock.PinPad
 import com.favlib.tv.ui.lock.PinStore
+import com.favlib.tv.ui.lock.Private
 import com.favlib.tv.ui.menus.RateOn
 import com.favlib.tv.ui.menus.rememberCardMenu
 import com.favlib.tv.ui.rememberDerived
@@ -72,14 +69,9 @@ fun FxScreen(nav: AppNav) {
     val on by Fx.on.collectAsState()
     val app = LocalContext.current.applicationContext
     val pins = remember { PinStore(app) }
-    // a work opened from here and back: still open. The app left: asked again
-    var open by rememberSaveable { mutableStateOf(!pins.isSet()) }
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP && pins.isSet()) open = false }
-        owner.lifecycle.addObserver(o)
-        onDispose { owner.lifecycle.removeObserver(o) }
-    }
+    // a work opened from here and back: still open. The app left, on whichever page: asked again
+    var openAt by rememberSaveable { mutableStateOf(0L) }
+    val open = !pins.isSet() || openAt == Private.visit
     LaunchedEffect(on) { if (!on) nav.back() }
     if (!on) return
     if (open) { Page(nav); return }
@@ -89,7 +81,7 @@ fun FxScreen(nav: AppNav) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(if (wait) "حاول بعد نص دقيقة" else if (wrong > 0) "الرمز غلط" else "دخّل الرمز", style = FavType.section, color = if (wrong > 0) Fav.rose else Fav.text)
-            PinPad(enabled = !wait) { if (pins.verify(it)) open = true else { wrong++; if (wrong % 5 == 0) wait = true } }
+            PinPad(enabled = !wait) { if (pins.verify(it)) openAt = Private.visit else { wrong++; if (wrong % 5 == 0) wait = true } }
         }
     }
 }

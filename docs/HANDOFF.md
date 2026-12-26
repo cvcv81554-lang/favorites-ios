@@ -385,3 +385,7 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - To connect when the parts are merged: `DoubtAsk.take` on both to the shared question budget of the watch part.
 - Suggestions read the lean once a visit (TV) or from `TakesDriver` in the background (phone): answering never moves the list he is in.
 - Not tested: devices, a real TV with a paired phone, Face ID, his data; the iPhone screens only as far as CI pictures exist.
+## 2026-12-27 — Claude: review of v5, data / sync / rating / privacy (branch work/v5-rev-a)
+- «من زمان» of a site video now reaches the side whose record is newer (`woAt` decides alone, both apps). On the TV it no longer finishes the video today in the watch history.
+- Marks put on something before it was a work follow it: `WatchLink.addNew` copies them from the item's key; «خلّصت عليه» on a site video without a record makes one, seen without a day.
+- `FxGate` asks again only after the app was in the background. TV: what the PIN opened is tied to `Private.visit`, which changes in `onStop`; use it for any new private page.

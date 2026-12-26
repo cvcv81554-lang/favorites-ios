@@ -84,5 +84,5 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = com.favlib.tv.ui.saver.Saver.key(e) || com.favlib.tv.player.Blackout.key(e) || super.dispatchKeyEvent(e)
 
     override fun onStart() { super.onStart(); com.favlib.tv.ui.settings.Updater.opened(); com.favlib.tv.diag.DiagMonitor.foreground = true; com.favlib.tv.ui.watch.Asks.foreground(); DataModule.onForeground(this) }
-    override fun onStop() { com.favlib.tv.player.Blackout.hide(resume = false); com.favlib.tv.diag.DiagMonitor.foreground = false; com.favlib.tv.ui.watch.Asks.background(); DataModule.onBackground(this); super.onStop() }
+    override fun onStop() { com.favlib.tv.ui.lock.Private.left(); com.favlib.tv.player.Blackout.hide(resume = false); com.favlib.tv.diag.DiagMonitor.foreground = false; com.favlib.tv.ui.watch.Asks.background(); DataModule.onBackground(this); super.onStop() }
 }

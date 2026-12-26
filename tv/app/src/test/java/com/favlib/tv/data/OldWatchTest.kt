@@ -104,6 +104,16 @@ class OldWatchTest {
         assertEquals(d, DataJson.json.decodeFromString(SiteData.serializer(), DataJson.json.encodeToString(SiteData.serializer(), d)))
     }
 
+    /** The other side has the newer record, and «من زمان» is newer in the older one: both sides have it. */
+    @Test fun oldReachesTheSideWithTheNewerRecord() {
+        val first = SiteWorkRules.setWork(SiteData(), hit, listOf("a"), 0, null, t0)
+        val a = SiteWorkRules.setOld(first, page, "2019", t0 + 10)
+        val b = first.copy(works = first.works.mapValues { it.value.copy(ts = t0 + 50, title = "New title") })
+        val x = SiteMerge.merge(a, b).works[page]!!
+        val y = SiteMerge.merge(b, a).works[page]!!
+        assertEquals("2019", y.wo); assertEquals("New title", y.title); assertEquals(x, y)
+    }
+
     // ── fx ──────────────────────────────────────────────────────────────────────
 
     private fun fx(vararg p: Pair<String, Long>, now: Long = t0) = p.fold(emptyMap<String, Map<String, Long>>()) { m, (k, t) -> FxRules.add(m, k, t, emptyList(), maxOf(now, t)) }

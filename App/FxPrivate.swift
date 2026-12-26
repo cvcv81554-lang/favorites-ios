@@ -77,10 +77,13 @@ import FavCore
     }
     /// للتلفزيون.
     func wire(_ m: AppModel) async -> JSONValue {
-        if settled != rev { settle(await rows(m)); settled = rev }
+        // مفتاح العمل يتغيّر مع المكتبة بعد، مو بس لمن تنضاف علامة
+        let lib = m.revision
+        if settled != rev || settledLib != lib { settle(await rows(m)); settled = rev; settledLib = lib }
         return data.json
     }
     @ObservationIgnored private var settled = -1
+    @ObservationIgnored private var settledLib = -1
     nonisolated private static func keysOf(_ r: FxRow) -> [String] { fxKeys(r.g) }
     func rows(_ m: AppModel) async -> [FxRow] {
         let ws = m.allWorks, d = data, linked = m.siteLinked
@@ -94,6 +97,9 @@ import FavCore
 struct FxGate<Content: View>: View {
     @Environment(AppModel.self) private var model
     @State private var open = false
+    /// ظاهرة الحين، وراح التطبيق للخلفية من آخر سؤال.
+    @State private var shown = false
+    @State private var left = false
     @ViewBuilder let content: () -> Content
     var body: some View {
         let pv = model.privacy
@@ -101,13 +107,16 @@ struct FxGate<Content: View>: View {
             if open || !pv.hasPin { content() }
             else { PinEntry(bio: ask) { open = true } }
         }
-        .onAppear { pv.held += 1; ask() }
-        .onDisappear { pv.held -= 1 }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in open = false }
+        .onAppear { pv.held += 1; shown = true; ask() }
+        .onDisappear { pv.held -= 1; shown = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in open = false; left = true }
         // التطبيق انقفل ورجع فتحه: هذا يكفي، ما نسأله مرتين
         .onChange(of: pv.locked) { was, now in if was && !now { open = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            Task { try? await Task.sleep(nanoseconds: 400_000_000); if !pv.locked { ask() } }
+            // نافذة Face ID نفسها توقف التطبيق وترجّعه: لو ألغاها ما نفتحها مرة ثانية، يكتب الرمز
+            guard left else { return }
+            left = false
+            Task { try? await Task.sleep(nanoseconds: 400_000_000); if shown, !pv.locked { ask() } }
         }
     }
     private func ask() { if !open, !model.privacy.locked { model.privacy.biometric { open = true } } }

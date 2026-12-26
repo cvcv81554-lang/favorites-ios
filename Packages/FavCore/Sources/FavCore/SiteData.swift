@@ -283,7 +283,16 @@ public struct SiteData: Codable, Equatable, Sendable {
         for (id, path, _) in Self.maps {
             for (k, theirs) in o[keyPath: path] {
                 guard let mine = self[keyPath: path][k] else { self[keyPath: path][k] = theirs; out.insert(id + ":" + k); continue }
-                guard theirs.beats(mine) else { continue }
+                guard theirs.beats(mine) else {
+                    // «من زمان» لها وقتها هي: توصل حتى لو باقي السجل عندنا أحدث
+                    if id == "w", (theirs.woAt ?? 0) > (mine.woAt ?? 0) {
+                        var kept = mine
+                        kept.wo = theirs.wo; kept.woAt = theirs.woAt
+                        self[keyPath: path][k] = kept
+                        out.insert(id + ":" + k)
+                    }
+                    continue
+                }
                 var m = theirs
                 // «رجّعه» توصل بدون العنوان: نبقي اللي نعرفه
                 if (m.title ?? "").isEmpty { m.title = mine.title }

@@ -530,7 +530,12 @@ extension WatchFix {
             for i in list.indices where normTitle(list[i]["t"]?.text ?? "") == nt { mark(&list[i]) }
             out.append(cur.with(["works": .array(list.map { .object($0) })]))
         }
-        if !out.isEmpty { m.save(out); await WatchIndex.shared.refresh(m, force: true) }
+        guard !out.isEmpty else { return }
+        m.save(out)
+        await WatchIndex.shared.refresh(m, force: true)
+        // علامته ورأيه انكتبوا بمفتاح العنصر قبل ما يصير عمل: ينتقلون له، وإلا ما يطلع في قائمته
+        memo = [:]
+        if let g = work(item), g.key != item.key { FxStore.shared.copy([item.key], to: g.key) }
     }
 
     static func tags(_ item: WatchItem, _ m: AppModel, _ t: [String]) {

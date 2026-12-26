@@ -174,7 +174,11 @@ fun RateLines(t: RateOn, place: RatePlace, modifier: Modifier = Modifier, first:
                     touched()
                     val m = mine
                     if (m != null) { Fx.remove(t.keys(), m); mine = null }
-                    else mine = Fx.add(t.keys(), if (place != RatePlace.PLAYER && w?.isOldWatch == true) w.wo else "", spot?.invoke())
+                    else {
+                        mine = Fx.add(t.keys(), if (place != RatePlace.PLAYER && w?.isOldWatch == true) w.wo else "", spot?.invoke())
+                        // a site video without a record: he has seen it, nobody knows when. Without this it is in no list; the day is his to choose above
+                        if (w == null && place != RatePlace.PLAYER && t.keys().firstOrNull()?.startsWith(SiteWorkRules.PREFIX) == true) { t.see(OldWatch.LONG); moved = true }
+                    }
                 }, icon = if (on) Icons.Filled.CheckCircle else Icons.Outlined.Circle, iconTint = if (on) Fav.gold else null, dense = true)
             }
             RateRow.REDO -> Line("يستاهل أعيده؟") {

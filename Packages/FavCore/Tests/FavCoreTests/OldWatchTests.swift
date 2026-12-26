@@ -165,6 +165,20 @@ final class OldWatchTests: XCTestCase {
         XCTAssertEqual(json.works[page]?.woAt, d.works[page]?.woAt)
     }
 
+    /// السجل الثاني أحدث، و«من زمان» أحدث في الأقدم: توصل للجهازين.
+    func testOldReachesTheSideWithTheNewerRecord() {
+        var a = SiteData()
+        _ = a.setWork(hit(), who: ["a"], now: t0)
+        var b = a
+        _ = a.setOld(page, "2019", now: t0 + 10)
+        b.works[page]?.title = "New title"; b.works[page]?.ts = t0 + 50
+        var x = a, y = b
+        XCTAssertEqual(y.merge(a), ["w:" + page, "s:" + page]); _ = x.merge(b)
+        XCTAssertEqual(y.works[page]?.wo, "2019"); XCTAssertEqual(y.works[page]?.title, "New title")
+        XCTAssertEqual(x.works[page], y.works[page])
+        XCTAssertTrue(y.merge(x).isEmpty)
+    }
+
     func testJoinGivesOldToTheLibraryWork() async {
         var d = SiteData()
         _ = d.setWork(hit(), who: ["a"], now: t0); _ = d.setOld(page, "2020", now: t0)
@@ -188,6 +202,15 @@ final class OldWatchTests: XCTestCase {
         XCTAssertEqual(FxMarks(m.json), m)
         m.remove(["is:s1"], 1, now: t0 + 2 * day); m.remove(["is:s1"], t0 + day, now: t0 + 2 * day)
         XCTAssertFalse(m.used)
+    }
+
+    func testBrokenStampsAreDropped() {
+        let o: JSONValue = .object(["k": .object(["5000000000000": .int(Int64.max), "6000000000000": .int(-Int64.max), "1780000000000": .int(t0)])])
+        var m = FxMarks(o)
+        XCTAssertEqual(m.times(["k"]), [t0]); XCTAssertTrue(m.remove(["k"], t0, now: t0 + 1))
+        var t = Takes(.object(["k": .object(["redo": .array(["1", .int(Int64.max)]), "her": .array(["a", .int(t0)])])]))
+        XCTAssertNil(t.redo(["k"])); XCTAssertEqual(t.her(["k"]), "a")
+        t.set(["k"], Takes.Field.redo, "0", now: t0); XCTAssertEqual(t.redo(["k"]), false)
     }
 
     func testFxUnionBothWays() {

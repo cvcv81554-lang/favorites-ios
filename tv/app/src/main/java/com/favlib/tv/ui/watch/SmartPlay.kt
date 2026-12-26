@@ -290,13 +290,17 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         val item = e.itemKey?.let { WatchCache.get(it) }
         when {
             wk != null -> com.favlib.tv.ui.menus.RateOn.mark(wk, wo)
-            item != null -> Graph.watch.markDone(item, wo != null)
             e.siteHit != null -> {
+                // it may stand in «كمّل» too. «من زمان» is not a watch: its entry there is closed, not finished today
+                val had = Graph.watch.history.value[e.itemKey ?: com.favlib.tv.sites.SitePlay.historyKey(e.siteHit.page)]
+                if (wo.isNullOrEmpty()) { if (item != null) Graph.watch.markDone(item, wo != null) }
+                else if (had != null) { if (had.done) Graph.watch.markDone(had.item, false); Graph.watch.removeProgress(had.item.key) }
                 val full = e.link?.takeIf { e.full }
                 if (wo.isNullOrEmpty()) com.favlib.tv.sites.SiteMarks.setSeen(e.siteHit, wo != null, e.performerIds, full)
                 else com.favlib.tv.sites.SiteMarks.setOld(e.siteHit, e.performerIds, full, wo)
                 if (full != null) com.favlib.tv.ui.menus.RateOn.mark(full, wo)   // the whole library work, not a clip of it
             }
+            item != null -> Graph.watch.markDone(item, wo != null)
             else -> Unit
         }
     }

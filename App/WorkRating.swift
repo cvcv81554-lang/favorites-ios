@@ -43,7 +43,12 @@ enum RateTarget {
     var seen: Bool { g?.seen ?? false }
     /// المفاتيح اللي تنكتب بها علامته الخاصة، الأول هو الأساسي.
     var keys: [String] {
-        if let g { return FxStore.keys(g, m) }
+        if let g {
+            let l = FxStore.keys(g, m)
+            // علّمه قبل ما يصير عمل: مفتاح العنصر معه، عشان اللي ينشال ينشال من الاثنين
+            if case .item(let i) = t, !l.contains(i.key) { return l + [i.key] }
+            return l
+        }
         switch t {
         case .work(let k): return [k]
         case .item(let i): return [i.key]
@@ -155,11 +160,13 @@ struct WorkRateRows: View {
     @State private var mine: Int64?
     @State private var note = ""
     @State private var noted = false
+    /// علّمنا الفيديو «من زمان» مع علامته: السطر يبقى عشان يغيّره.
+    @State private var asOld = false
 
     var body: some View {
         let r = WorkRating(t: target, m: model), g = r.g
         VStack(alignment: .leading, spacing: Space.m) {
-            ForEach(RateRow.shown(place, seen: r.seen, rated: (picked ?? r.stars) > 0, hasWork: g != nil, cast: g?.who.count ?? 1, more: more)) { row in
+            ForEach(RateRow.shown(place, seen: r.seen && !asOld, rated: (picked ?? r.stars) > 0, hasWork: g != nil, cast: g?.who.count ?? 1, more: more)) { row in
                 switch row {
                 case .stars: line("التقييم") { StarPicker(value: picked ?? r.stars) { v in touched(); picked = v; r.rate(v) } }
                 case .when: when(r, g)
@@ -221,7 +228,13 @@ struct WorkRateRows: View {
                 mine = FxStore.shared.add(r.keys, wo: place != .player && g?.isOldWatch == true ? g?.wo ?? "" : "", spot: spot?())
                 if mine == nil { model.flash("انحسبت قبل شوي") }
                 // من الإضافات وما هو في مكتبته: لازم يكون عمل عشان يطلع في قائمته
-                if g == nil, place != .player, case .item(let i) = target { Task { await WatchLink.addNew(i, model) } }
+                guard g == nil, place != .player else { return }
+                switch target {
+                case .item(let i): Task { await WatchLink.addNew(i, model) }
+                // فيديو موقع ما له سجل: أكيد شافه، وما ندري متى. يومه يختاره هو من السطر اللي فوق
+                case .site(let h, let who, let k): SiteStore.shared.setOld(h, who: who, work: k, OldWatch.long); asOld = true
+                case .work: break
+                }
             } label: { Label("نعم", systemImage: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Theme.gold : Theme.text) }
                 .buttonStyle(.quiet).controlSize(.small).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("rate.fx")
         }
