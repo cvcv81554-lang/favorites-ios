@@ -37,6 +37,8 @@ object Upgrades {
     fun undo(page: String) {
         val u = SiteMarks.state.value.upgraded[page] ?: return
         SiteMarks.undoUpgrade(page)
+        // what he watched of the better copy counts for the old one too
+        Sites.position(page).takeIf { it > 0 }?.let { Sites.savePosition(u.was, it) }
         val d = SiteMarks.data
         val m = d.works[u.was]
         val v = d.saved[u.was]

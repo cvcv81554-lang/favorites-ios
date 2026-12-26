@@ -495,6 +495,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
             try {
                 val a = FullWork.find(c)
                 val sure = a.sure
+                if (controller.current?.id != c.id) return@launch   // he has gone on meanwhile
                 if (sure != null) open(sure) else if (a.near.isEmpty()) controller.toast = "ما لقيت له عمل كامل" else near = a.near
             } finally { looking = false }
         }

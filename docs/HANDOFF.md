@@ -389,3 +389,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - «من زمان» of a site video now reaches the side whose record is newer (`woAt` decides alone, both apps). On the TV it no longer finishes the video today in the watch history.
 - Marks put on something before it was a work follow it: `WatchLink.addNew` copies them from the item's key; «خلّصت عليه» on a site video without a record makes one, seen without a day.
 - `FxGate` asks again only after the app was in the background. TV: what the PIN opened is tied to `Private.visit`, which changes in `onStop`; use it for any new private page.
+## 2026-12-27 — Claude (independent review of v5: players, queue, clips, menus, branch work/v5-rev-b)
+- `QueueRun.asked` (both apps) = the key an item has in «التالي» itself; a library work plays under another key. Take an item out with `took`, not only with `remove(<what plays>)`, or a work whose site page fails is tried for ever.
+- A site video without a place of its own on this device starts from the place in the watch history (stopped on the other device), before «مكانك المعتاد».
+- TV clips: after cutting the rows anew call `settle()`: `met` must be the end of a row.
+- Not tested on a device; nothing here was compiled by the reviewer.

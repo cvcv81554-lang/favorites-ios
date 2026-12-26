@@ -58,8 +58,8 @@ extension Reel {
 
     /// اللي وصل متأخر يدخل بعد اللي قدامه بمقطعين: اللي شافه واللي تجهّز ما يتحركون.
     func add(_ l: [Reel], _ m: AppModel, focus: (String, String)?) {
-        let have = Set(feed.map(\.id))
-        let fresh = l.filter { !have.contains($0.id) && allowed($0, m, focus: focus) && accepts($0) }
+        var have = Set(feed.map(\.id))
+        let fresh = l.filter { allowed($0, m, focus: focus) && accepts($0) && have.insert($0.id).inserted }
         guard !fresh.isEmpty else { return }
         guard source == .all else { feed += fresh; return }
         let keep = min(feed.count, place(at) + 3), head = Array(feed.prefix(keep))

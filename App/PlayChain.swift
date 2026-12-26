@@ -7,6 +7,8 @@ import FavCore
 /// اللي يشتغل من «التالي»، ووين كان قبله: لمن تخلص القائمة يكمل من هناك.
 @MainActor enum QueueRun {
     private(set) static var key = ""
+    /// مفتاحه في «التالي» نفسها: عمل من المكتبة يشتغل بمفتاح ثاني ([became]).
+    private static var asked = ""
     private static var from = ""
     /// ما اشتغلت في هالجلسة: ما نرجع لها.
     private(set) static var failed: Set<String> = []
@@ -14,11 +16,13 @@ import FavCore
     static func playing(_ id: String) -> Bool { !key.isEmpty && key == id }
     /// آخر فيديو ما كان من القائمة.
     static func base(_ id: String) -> String { playing(id) && !from.isEmpty ? from : id }
-    static func go(_ n: WatchItem, after id: String) { from = id.isEmpty ? "" : base(id); key = n.key }
+    static func go(_ n: WatchItem, after id: String) { from = id.isEmpty ? "" : base(id); key = n.key; asked = n.key }
     /// عمل من المكتبة لقينا له رابط: صار له مفتاح ثاني.
     static func became(_ id: String) { if !key.isEmpty { key = id } }
-    static func off() { key = ""; from = "" }
-    static func bad(_ id: String) { failed.insert(id) }
+    static func off() { key = ""; from = ""; asked = "" }
+    static func bad(_ id: String) { failed.insert(id); if playing(id) { failed.insert(asked) } }
+    /// اشتغل أو ما نفع: يطلع من القائمة بالمفتاح اللي انحط به.
+    static func took(_ id: String) { if playing(id) { PlayQueue.shared.remove(asked) } }
     static func end() { off(); failed = [] }
 
     static func next(after id: String, work: String? = nil) -> WatchItem? { PlayQueue.shared.next(after: id, work: work, skip: failed) }

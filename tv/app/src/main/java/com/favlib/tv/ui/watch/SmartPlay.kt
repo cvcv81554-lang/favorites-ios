@@ -281,7 +281,7 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
             if (fromStart) com.favlib.tv.player.StartAt.ask(page, 0.0)
             if (x.performerIds.isNotEmpty()) com.favlib.tv.sites.SitePlay.setWho(page, x.performerIds)
             nav.web(page, x.title)
-        } else { WatchCache.put(x); nav.play(PlayRequest(itemKey = x.key, startAt = if (fromStart) 0.0 else -1.0)) }
+        } else { WatchCache.put(x); nav.play(PlayRequest(itemKey = x.key, startAt = if (fromStart) 0.0 else -1.0, fromTop = fromStart)) }
     }
 
     /** [wo]: null = «ما شفته», "" = today, else «من زمان» or a year. */

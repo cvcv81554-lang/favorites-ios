@@ -242,7 +242,11 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     private fun lay(list: List<Clip>) {
         feed = list
         rows = if (wall) ClipWall.rows(list) else ClipWall.singles(list)
+        settle()
     }
+
+    /** The rows were cut anew: [met] ends where a row ends, or [layAfter] would cut the row he is in. */
+    private fun settle() { met = rows.firstOrNull { met in it }?.last ?: 0 }
 
     /** What comes after [met] is new; the rows he has seen stay as they were. */
     private fun layAfter(tail: List<Clip>) {
@@ -257,6 +261,7 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         wall = !wall
         prefs.wall = wall
         rows = if (wall) ClipWall.rows(feed) else ClipWall.singles(feed)
+        settle()
     }
 
     /** More clips after the ones he has met: nothing he has seen moves. */
