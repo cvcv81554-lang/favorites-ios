@@ -840,7 +840,7 @@ struct EveningView: View {
     @State private var seed: UInt64 = UInt64(Date().timeIntervalSince1970)
     var body: some View {
         let ws = model.works, md = mood, mins = minutes, sd = seed, played = model.sitePlayed(), ig = model.ignored, lean = TakeStore.shared.lean, clips = OneTaste.clips(model.reelSig)
-        Computed(key: "\(model.tasteRevision)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws.filter { !ig.hides($0) }, buildWorkTaste(ws, played: OneTaste.joined(playedBonus(played), clips), extra: lean.extra), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
+        Computed(key: "\(model.tasteRevision)|\(lean.n)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws.filter { !ig.hides($0) }, buildWorkTaste(ws, played: OneTaste.joined(playedBonus(played), clips), extra: lean.extra), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
             .pageTitle("سهرة الليلة")
     }
     func list(_ picks: [WorkPick]) -> some View {

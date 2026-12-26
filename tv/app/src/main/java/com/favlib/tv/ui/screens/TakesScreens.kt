@@ -170,8 +170,8 @@ fun RateOldScreen(nav: AppNav) {
 // ── «لسا على رأيك؟» ─────────────────────────────────────────────────────────────
 
 object DoubtAsk {
-    /** May a question be asked now? The shared budget of questions (`Asks.take()`, part S) is connected here when the parts are merged. Alone: once a week. */
-    var take: () -> Boolean = { true }
+    /** May a question be asked now? The budget all questions share, on top of once a week. */
+    fun take(): Boolean = com.favlib.tv.ui.watch.Asks.take()
 }
 
 /** A quiet line over «الأعمال»: a work he liked much or not at all, rated long ago. Once a week at most, on both devices together. */
