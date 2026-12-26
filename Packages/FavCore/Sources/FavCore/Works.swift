@@ -45,6 +45,8 @@ public struct WorkGroup: Identifiable, Sendable {
     public let key: String
     public var id: String { key }
     public var t = "", s = "", d = "", y = "", p = "", u = "", n = "", ds = "", wd = "", tr = "", dr = ""
+    /// شافه من زمان: "old" أو السنة (OldWatch.swift). لو له يوم ([wd]) فاليوم يحكم.
+    public var wo = ""
     public var r = 0, du = 0, a: Int64 = 0
     /// التقييم بأنصاف النجوم (3.5 تبقى 3.5). `r` = نفسه مقرّب لأقرب رقم صحيح للمقارنات القديمة.
     public var rx = 0.0
@@ -84,7 +86,7 @@ public struct WorkGroup: Identifiable, Sendable {
         let rr = workRating(w); if rr > rx { rx = rr; r = Int(rr.rounded()) }
         let dd = w["du"]?.int ?? 0; if du == 0 && dd > 0 { du = dd }
         let aa = w["a"]?.int64 ?? 0; if aa > a { a = aa }
-        if w["w"]?.isOn == true { seen = true; if s0("wd") > wd { wd = s0("wd") } }
+        if w["w"]?.isOn == true { seen = true; if s0("wd") > wd { wd = s0("wd") }; wo = OldWatch.better(wo, s0("wo")) }
         if w["q"]?.isOn == true { q = true }
         if w["upc"]?.isOn == true { upc = true }
         if w["fav"]?.isOn == true { fav = true }
@@ -405,7 +407,7 @@ public func sortWorks(_ l: [WorkGroup], _ s: WorkSort, shelf: WorkShelf) -> [Wor
         if a.date.isEmpty != b.date.isEmpty { return !a.date.isEmpty }   // بلا تاريخ آخر شي
         return a.date != b.date ? a.date < b.date : a.key < b.key
     }
-    func seenLater(_ a: WorkGroup, _ b: WorkGroup) -> Bool { a.wd != b.wd ? a.wd > b.wd : newer(a, b) }
+    func seenLater(_ a: WorkGroup, _ b: WorkGroup) -> Bool { a.seenOrder != b.seenOrder ? a.seenOrder > b.seenOrder : newer(a, b) }
     func rated(_ a: WorkGroup, _ b: WorkGroup) -> Bool { a.r != b.r ? a.r > b.r : newer(a, b) }
     switch s {
     case .smart:
@@ -477,7 +479,8 @@ public func workSections(_ l: [WorkGroup], _ by: WorkGrouping, seenDate: Bool = 
     for g in l {
         let iso = seenDate ? g.wd : (g.d.isEmpty ? g.y : g.d)
         var key = "none", title = seenDate ? "بدون تاريخ مشاهدة" : "بدون تاريخ"
-        if let n = dayNumber(iso) {
+        if seenDate, g.isOldWatch { key = "old"; title = "من زمان" }
+        else if let n = dayNumber(iso) {
             if by == .week {
                 let ws = weekStart(n), diff = (ws - weekStart(today)) / 7
                 let (y, m, d) = ymdOf(day: ws)

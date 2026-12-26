@@ -202,7 +202,7 @@ class WorkBrowser(val works: List<Work>, val today: String, private val byId: Ma
 fun sortWorks(l: List<Work>, s: WorkSort, shelf: WorkShelf): List<Work> {
     val newer = compareByDescending<Work> { it.date }.thenBy { it.key }
     val older = compareBy<Work> { it.date.isEmpty() }.thenBy { it.date }.thenBy { it.key }   // undated last
-    val seenLater = compareByDescending<Work> { it.wd }.then(newer)
+    val seenLater = compareByDescending<Work> { it.seenOrder }.then(newer)
     val rated = compareByDescending<Work> { it.r }.then(newer)
     return when (s) {
         WorkSort.SMART -> when (shelf) {
@@ -265,7 +265,8 @@ fun workSections(l: List<Work>, by: WorkGrouping, seenDate: Boolean, today: Stri
         var key = "none"
         var title = if (seenDate) "بدون تاريخ مشاهدة" else "بدون تاريخ"
         val d = day(iso)
-        if (d != null) {
+        if (seenDate && w.isOldWatch) { key = "old"; title = "من زمان" }
+        else if (d != null) {
             if (by == WorkGrouping.WEEK) {
                 val ws = weekStart(d)
                 val diff = ChronoUnit.WEEKS.between(weekStart(t), ws).toInt()

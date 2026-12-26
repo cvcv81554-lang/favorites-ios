@@ -14,6 +14,8 @@ interface LibraryRepo {
     fun worksOf(performerId: String): List<Work>
     /** Edits made on the TV: applied locally at once and queued for the phone. */
     fun setWorkSeen(key: String, seen: Boolean)
+    /** «شفته من زمان»: "old" or a year. Seen, without a day. */
+    fun setWorkOld(key: String, wo: String)
     fun setWorkQueued(key: String, queued: Boolean)
     fun rateWork(key: String, stars: Int)          // 0 = remove
     fun setFav(performerId: String, fav: Boolean)

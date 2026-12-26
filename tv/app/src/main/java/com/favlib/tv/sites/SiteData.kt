@@ -27,7 +27,12 @@ data class SavedMark(override val on: Boolean = true, override val ts: Long = 0,
 data class WorkMark(override val on: Boolean = true, override val ts: Long = 0, val title: String = "", val site: String = "", val thumb: String = "", val dur: Int = 0,
                     val who: List<String> = emptyList(), @EncodeDefault(EncodeDefault.Mode.NEVER) val also: List<String> = emptyList(),
                     @EncodeDefault(EncodeDefault.Mode.NEVER) val at: Long = 0, @EncodeDefault(EncodeDefault.Mode.NEVER) val wk: String = "",
-                    @EncodeDefault(EncodeDefault.Mode.NEVER) val wkAt: Long = 0) : Stamped
+                    @EncodeDefault(EncodeDefault.Mode.NEVER) val wkAt: Long = 0,
+                    /** «شفته من زمان» ("old" or a year) and when he said so: a watch after it has its day, one before it has none. */
+                    @EncodeDefault(EncodeDefault.Mode.NEVER) val wo: String = "", @EncodeDefault(EncodeDefault.Mode.NEVER) val woAt: Long = 0) : Stamped {
+    /** The stamp of [wo], 0 = he didn't say it. */
+    internal val old: Long get() = if (com.favlib.tv.data.OldWatch.clean(wo).isEmpty()) 0 else woAt
+}
 /** His stars for a site video. */
 @Serializable
 data class RateMark(override val on: Boolean = true, override val ts: Long = 0, @EncodeDefault(EncodeDefault.Mode.NEVER) val r: Double = 0.0) : Stamped

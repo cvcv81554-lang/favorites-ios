@@ -174,6 +174,7 @@ public func mergeWorkGroups(_ a: WorkGroup, _ b: WorkGroup, in lib: [String: Per
             case "r": if (v.number ?? 0) > (cur.number ?? 0) { base[k] = v }
             case "w", "q", "fav", "rec", "upc": if v.isOn { base[k] = v }
             case "wd": if v.text > cur.text { base[k] = v }
+            case "wo": base[k] = .string(OldWatch.better(cur.text, v.text))
             case "tg", "ls": var l = cur.array ?? []; for x in v.array ?? [] where !l.contains(x) { l.append(x) }; base[k] = .array(l)
             case "n": if !cur.text.contains(v.text) { base[k] = .string(cur.text + "\n—\n" + v.text) }
             case "rc": base[k] = .object((cur.object ?? [:]).merging(v.object ?? [:]) { x, y in (x.number ?? 0) >= (y.number ?? 0) ? x : y })

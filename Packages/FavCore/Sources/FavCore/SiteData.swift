@@ -72,9 +72,12 @@ public struct SiteData: Codable, Equatable, Sendable {
         public var wkAt: Int64?
         public var mine: SiteMine?
         public var r: Double?
+        /// works: قال «شفته من زمان» ("old" أو السنة)، ومتى قالها: مشاهدة بعدها لها يومها، واللي قبلها ما تنحسب بيوم.
+        public var wo: String?
+        public var woAt: Int64?
         public init(on: Bool, ts: Int64, title: String? = nil) { self.on = on; self.ts = ts; self.title = title }
 
-        private enum K: String, CodingKey { case on, ts, title, site, thumb, dur, q, who, was, at, also, wk, wkAt, mine, r }
+        private enum K: String, CodingKey { case on, ts, title, site, thumb, dur, q, who, was, at, also, wk, wkAt, mine, r, wo, woAt }
         /// متسامحة: حقل غريب أو ناقص من نسخة ثانية ما يضيّع الباقي.
         public init(from d: Decoder) throws {
             let c = try d.container(keyedBy: K.self)
@@ -94,6 +97,8 @@ public struct SiteData: Codable, Equatable, Sendable {
             wkAt = n(.wkAt).flatMap { Int64(exactly: $0.rounded()) }.flatMap { $0 > 0 ? $0 : nil }
             mine = try? c.decodeIfPresent(SiteMine.self, forKey: .mine)
             r = n(.r).map(halfStar).flatMap { $0 > 0 ? $0 : nil }
+            wo = (try? c.decodeIfPresent(String.self, forKey: .wo)).map(OldWatch.clean).flatMap { $0.isEmpty ? nil : $0 }
+            woAt = n(.woAt).flatMap { Int64(exactly: $0.rounded()) }.flatMap { $0 > 0 ? $0 : nil }
         }
         /// الأحدث يفوز، والتعادل يبقى مفتوح.
         func beats(_ o: Mark) -> Bool { ts != o.ts ? ts > o.ts : on && !o.on }
@@ -281,6 +286,7 @@ public struct SiteData: Codable, Equatable, Sendable {
                     let also = Set((m.also ?? []) + (mine.also ?? [])).subtracting([k])
                     m.also = also.isEmpty ? nil : also.sorted()
                     if m.wk == nil || m.wk == mine.wk { m.wk = mine.wk; m.wkAt = [m.wkAt, mine.wkAt].compactMap { $0 }.max() }
+                    if (mine.woAt ?? 0) > (m.woAt ?? 0) { m.wo = mine.wo; m.woAt = mine.woAt }   // نسخة قديمة من التطبيق ما تعرفها وترجّع السجل بدونها
                     m.mine = m.mine ?? mine.mine; m.dur = m.dur ?? mine.dur; m.thumb = m.thumb ?? mine.thumb; m.who = m.who ?? mine.who
                 }
                 self[keyPath: path][k] = m

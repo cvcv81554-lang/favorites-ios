@@ -38,7 +38,7 @@ public func yearExtras(_ works: [WorkGroup], plays: Plays, year: Int, linked: [S
     o.repeated = Array(mostRepeated(works, plays, year: year, linked: linked).prefix(3))
     // مشاهدة بلا تاريخ ممكن تكون قبل السنة: صاحبتها ما نقول عنها اكتشاف
     var before = Set<String>()
-    for g in works where g.seen && (g.wd.count < 4 || g.wd < key) { for p in g.who { before.insert(p.id) } }
+    for g in works where g.seen && (g.isOldWatch ? OldWatch.before(g.wo, year: year) : g.wd.count < 4 || g.wd < key) { for p in g.who { before.insert(p.id) } }
     func liked(_ x: (Performer, Int)) -> Double { (x.0.fav ? 3 : 0) + x.0.rating + Double(Swift.min(x.1, 6)) * 0.4 }
     let new = ranked.filter { !before.contains($0.0.id) }
     if let best = new.map(liked).max(), let d = new.first(where: { liked($0) == best }) { o.discovery = (p: d.0, count: d.1) }

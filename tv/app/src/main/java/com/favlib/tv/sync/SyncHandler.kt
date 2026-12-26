@@ -126,6 +126,7 @@ class SyncHandler(
                 photos = photos.count(),
                 pendingEdits = library.pendingCount(),
                 clipsRev = currentClipsRev(),
+                feat = HelloResponse.features(com.favlib.tv.data.Fx.on.value),
             ),
         )
     }
@@ -212,6 +213,9 @@ class SyncHandler(
             },
             plays = quiet("plays") {
                 com.favlib.tv.data.Moments.exchangePlays(req.plays?.let { DataJson.json.decodeFromJsonElement(MapSerializer(String.serializer(), ListSerializer(Long.serializer())), it) })
+            },
+            fx = quiet("marks") {
+                com.favlib.tv.data.Fx.exchange(req.fx?.let { DataJson.json.decodeFromJsonElement(MapSerializer(String.serializer(), MapSerializer(String.serializer(), Long.serializer())), it) })
             },
             alerts = quiet("alerts") { Alerts.current(library.snapshot.value) }?.ifEmpty { null },
         )

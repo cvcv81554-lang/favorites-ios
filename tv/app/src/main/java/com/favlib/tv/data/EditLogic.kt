@@ -29,6 +29,10 @@ object EditLogic {
     fun workSeen(key: String, seen: Boolean, ts: Long = System.currentTimeMillis()) =
         newEdit(KIND_WORK, key, "seen", JsonPrimitive(seen), ts)
 
+    /** «شفته من زمان» ("old") or in a year. Alone in its edit: a phone that doesn't know `wo` leaves it pending instead of writing today. */
+    fun workOld(key: String, wo: String, ts: Long = System.currentTimeMillis()) =
+        newEdit(KIND_WORK, key, "wo", JsonPrimitive(wo), ts)
+
     fun workQueued(key: String, queued: Boolean, ts: Long = System.currentTimeMillis()) =
         newEdit(KIND_WORK, key, "q", JsonPrimitive(queued), ts)
 
@@ -112,8 +116,13 @@ object EditLogic {
                     out = if (seen) {
                         out.copy(seen = true, wd = day(e.ts, tz), q = false)
                     } else {
-                        out.copy(seen = false, wd = "")
+                        out.copy(seen = false, wd = "", wo = "")
                     }
+                }
+                "wo" -> {
+                    val wo = OldWatch.clean(prim.content)
+                    if (wo.isEmpty()) continue
+                    out = out.copy(seen = true, wd = "", wo = wo, q = false)
                 }
                 "q" -> {
                     val q = prim.booleanOrNull ?: continue
@@ -152,8 +161,12 @@ object EditLogic {
      */
     fun coalesce(pending: List<Edit>, e: Edit): List<Edit> {
         val keys = e.set.keys
-        return dropStale(pending, e.ts).filterNot { it.kind == e.kind && it.key == e.key && it.set.keys == keys } + e
+        // «شفته» and «شفته من زمان» answer the same question: an older answer must not come after a newer one
+        fun same(o: Edit) = o.set.keys == keys || (e.kind == KIND_WORK && o.set.keys.all { it in SEEN } && keys.all { it in SEEN })
+        return dropStale(pending, e.ts).filterNot { it.kind == e.kind && it.key == e.key && same(it) } + e
     }
+
+    private val SEEN = setOf("seen", "wo")
 
     const val SUGGESTION_TTL_MS = 7L * 24 * 3600 * 1000
 

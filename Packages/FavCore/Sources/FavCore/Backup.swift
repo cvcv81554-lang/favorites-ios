@@ -41,7 +41,7 @@ public enum Backup {
     /// القوائم الذكية، إعجابات المقاطع ومحفوظاتها، وتعلّم «اكتشف». تُدمج عنصر عنصر، والموجود على الجهاز يبقى.
     static let ownerKeys: [String] = ["my_studios", "watch_fix", "watch_moments", "watch_prog", "watch_goal", "watch_skip", "smart_lists",
                                       "saved_folders", "social_saved", "reels_sig", "taste_ignore", "rec_fb", "rec_hidden", "rec_saved",
-                                      "intel_answers", "intel_excluded", "intel_memory", "ignored", "alerts_cfg", "chg_ok", "rep_no", "plays", "reminders", "covers_cfg"]
+                                      "intel_answers", "intel_excluded", "intel_memory", "ignored", "alerts_cfg", "chg_ok", "rep_no", "plays", "reminders", "covers_cfg", "fx"]
 
     /// صور الإضافات وخادم Stash ممكن يكون في رابطها مفتاح: تنشال من نسخة سجل المشاهدة (المفاتيح لا تُصدَّر أبدًا).
     static func exportable(_ k: String, _ v: JSONValue) -> JSONValue {
@@ -68,6 +68,7 @@ public enum Backup {
             return .array(a + b.filter { seen.insert(key($0)).inserted })
         }
         if k == "plays" { var p = Plays(store: cur); p.merge(Plays(store: file)); return p.store }
+        if k == "fx" { var m = FxMarks(cur); m.merge(FxMarks(file)); return m.json }
         if k == "watch_moments", hasStamps(cur) || hasStamps(file) { return mergeMoments(cur, file) }
         guard let a = cur.object, let b = file.object else { return cur }
         return .object(a.merging(b) { x, y in

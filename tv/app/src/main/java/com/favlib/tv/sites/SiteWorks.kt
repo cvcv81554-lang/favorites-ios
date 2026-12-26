@@ -4,6 +4,7 @@ import com.favlib.tv.data.EditLogic
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.LibrarySnapshot
 import com.favlib.tv.data.Moments
+import com.favlib.tv.data.OldWatch
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.PlayRules
 import com.favlib.tv.data.WatchProgress
@@ -35,10 +36,14 @@ object SiteWorkRules {
 
     private fun <T : Stamped> newest(l: List<T>): T? { var out: T? = null; for (m in l) if (SiteMerge.wins(m, out)) out = m; return out }
 
-    /** When he watched it: null = he didn't, 0 = he did, nobody knows when. The newest mark decides, a play after it is stronger. */
-    fun watched(pages: Collection<String>, at: Long, d: SiteData, plays: Map<String, List<Long>>): Long? {
+    /**
+     * When he watched it: null = he didn't, 0 = he did, nobody knows when. The newest mark decides, a play after it is stronger.
+     * [old]: when he said «شفته من زمان» (0 = never): what was before it has no day.
+     */
+    fun watched(pages: Collection<String>, at: Long, d: SiteData, plays: Map<String, List<Long>>, old: Long = 0): Long? {
         val last = maxOf(at, pages.maxOfOrNull { plays[PREFIX + it]?.lastOrNull() ?: 0L } ?: 0L)
         val mark = newest(pages.mapNotNull { d.seen[it] })
+        if (old > 0 && last <= old) return if (mark != null && !mark.on && mark.ts > old) null else 0
         if (mark?.on != true) return if (last > (mark?.ts ?: 0L)) last else null
         if (last > 0) return last
         return pages.mapNotNull { d.seen[it] }.filter { it.on && it.ts >= REAL }.minOfOrNull { it.ts } ?: 0L
@@ -91,15 +96,29 @@ object SiteWorkRules {
     fun setWatched(d: SiteData, page: String, on: Boolean, at: Long, now: Long): SiteData {
         val fam = family(d, listOf(page))
         val p = home(d, page, fam)
-        val stamp = maxOf(now, (fam.mapNotNull { d.seen[it]?.ts }.maxOrNull() ?: 0L) + 1, (d.works[p]?.at ?: 0L) + 1)
+        val stamp = maxOf(now, (fam.mapNotNull { d.seen[it]?.ts }.maxOrNull() ?: 0L) + 1, (d.works[p]?.at ?: 0L) + 1, (d.works[p]?.woAt ?: 0L) + 1)
         // a time only the mark knew moves to the record before the mark changes
         val works = d.works[p]?.let { m ->
-            val was = watched(fam, m.at, d, emptyMap()) ?: 0L
-            val new = if (on) maxOf(at, was) else was
+            val was = watched(fam, m.at, d, emptyMap(), m.old) ?: 0L
+            val new = if (on) maxOf(at, was, if (at > 0 && m.old > 0) m.woAt + 1 else 0) else was
             if (new > m.at) d.works + (p to m.copy(at = new, ts = maxOf(now, m.ts + 1))) else null
         } ?: d.works
         val flip = fam.filter { d.seen[it]?.on != on }
         return if (flip.isEmpty() && works === d.works) d else d.copy(works = works, seen = d.seen + flip.associateWith { SiteMark(on, stamp) })
+    }
+
+    /** «شفته من زمان» or in a year: seen without a day. The record must exist ([setWork]). */
+    fun setOld(d: SiteData, page: String, wo: String, now: Long): SiteData {
+        val fam = family(d, listOf(page))
+        val p = home(d, page, fam)
+        val m = d.works[p] ?: return d
+        val c = OldWatch.clean(wo).ifEmpty { return d }
+        val marks = fam.mapNotNull { d.seen[it]?.ts }
+        val at = maxOf(now, (marks.maxOrNull() ?: 0L) + 1, maxOf(m.at, m.woAt) + 1)
+        // an older app reads only the mark: a stamp that is no time says «nobody knows when»; not possible after another mark
+        val stamp = if (marks.isEmpty()) 1L else at
+        return d.copy(works = d.works + (p to m.copy(wo = c, woAt = at, ts = maxOf(now, m.ts + 1))),
+            seen = d.seen + fam.filter { d.seen[it]?.on != true }.associateWith { SiteMark(true, stamp) })
     }
 
     /** [Rescue]: [page] took the place of [old]; the dead page stays one of its pages (his stars and plays are on it). */
@@ -116,11 +135,12 @@ object SiteWorkRules {
 
     /** Merge of `works`: the newer entry, and what only the other one knew. */
     fun join(new: WorkMark, old: WorkMark, page: String): WorkMark {
+        val said = if (old.woAt > new.woAt) old else new   // an older app sends the entry back without it
         val link = new.wk.isEmpty() || new.wk == old.wk
         return new.copy(title = new.title.ifEmpty { old.title }, site = new.site.ifEmpty { old.site }, thumb = new.thumb.ifEmpty { old.thumb },
             dur = if (new.dur > 0) new.dur else old.dur, who = new.who.ifEmpty { old.who }, at = maxOf(new.at, old.at),
             also = (new.also + old.also).distinct().filter { it != page }.sorted(),
-            wk = if (link) old.wk else new.wk, wkAt = if (link) maxOf(new.wkAt, old.wkAt) else new.wkAt)
+            wk = if (link) old.wk else new.wk, wkAt = if (link) maxOf(new.wkAt, old.wkAt) else new.wkAt, wo = said.wo, woAt = said.woAt)
     }
 
     // ── what he watched before ──────────────────────────────────────────────────
@@ -164,7 +184,7 @@ object SiteWorkRules {
     /** [linked]: library work → pages of its videos. */
     class Built(val works: List<Work> = emptyList(), val linked: Map<String, List<String>> = emptyMap())
 
-    private class Video(var pages: List<String>, val page: String, val head: WorkMark, var who: List<String>, var at: Long, var thumb: String, var wk: String, val key: HitRules.Key?)
+    private class Video(var pages: List<String>, val page: String, val head: WorkMark, var who: List<String>, var at: Long, var thumb: String, var wk: String, val key: HitRules.Key?, var said: WorkMark)
 
     /** Names and titles matched once per library. */
     class Memo {
@@ -194,7 +214,7 @@ object SiteWorkRules {
         val out = ArrayList<Pair<Long, Work>>()
         for (v in videos) {
             if (v.wk in there) { linked[v.wk] = linked[v.wk].orEmpty() + v.pages; continue }
-            val seen = watched(v.pages, v.at, d, plays)
+            val seen = watched(v.pages, v.at, d, plays, v.said.old)
             val stars = rating(v.pages, d)?.takeIf { it.on }?.r ?: 0.0
             val off = newest(v.pages.mapNotNull { d.seen[it] })?.on == false
             if (seen == null && (stars <= 0 || off)) continue
@@ -203,7 +223,7 @@ object SiteWorkRules {
                 PREFIX + v.pages.first(), HitRules.display(v.head.title), p = v.thumb, du = if (v.head.dur > 0) maxOf(1, (v.head.dur + 30) / 60) else 0,
                 r = stars.roundToInt(), seen = seen != null, wd = if (seen != null && seen > 0) EditLogic.day(seen, tz) else "", q = v.pages.any { d.saved[it]?.on == true },
                 tg = memo.tags.getOrPut(v.head.title) { SiteTags.of(v.head.title, emptyList(), v.who.mapNotNull { byId[it]?.name }).map(SiteTags::query) },
-                who = v.who, page = v.page, pages = v.pages, site = site, stars = stars)
+                who = v.who, wo = if (seen != null) OldWatch.clean(v.said.wo) else "", page = v.page, pages = v.pages, site = site, stars = stars)
         }
         return Built(out.sortedWith(compareByDescending<Pair<Long, Work>> { it.first }.thenBy { it.second.key }).map { it.second }, linked)
     }
@@ -222,7 +242,7 @@ object SiteWorkRules {
             for ((_, m) in on.drop(1)) head = head.copy(thumb = head.thumb.ifEmpty { m.thumb }, dur = if (head.dur > 0) head.dur else m.dur, who = head.who.ifEmpty { m.who })
             val key = on.minOf { it.first }
             Video(listOf(key) + (s - key).sorted(), page, head, head.who, on.maxOf { it.second.at }, head.thumb, on.filter { it.second.wk.isNotEmpty() }.maxByOrNull { it.second.wkAt }?.second?.wk.orEmpty(),
-                if (head.dur < 120) null else memo.keys.getOrPut(head.title + "|" + head.dur) { HitRules.Key(hit(head, page), emptySet(), false) })
+                if (head.dur < 120) null else memo.keys.getOrPut(head.title + "|" + head.dur) { HitRules.Key(hit(head, page), emptySet(), false) }, on.maxByOrNull { it.second.woAt }!!.second)
         }.sortedBy { it.pages.first() }
     }
 
@@ -259,6 +279,7 @@ object SiteWorkRules {
                     if (b in gone || !same(l[a].key!!, l[b].key!!, names)) continue
                     val keep = l[minOf(a, b)]; val drop = l[maxOf(a, b)]
                     keep.pages += drop.pages; keep.at = maxOf(keep.at, drop.at); keep.who = (keep.who + drop.who).distinct()
+                    if (drop.said.woAt > keep.said.woAt) keep.said = drop.said
                     keep.thumb = keep.thumb.ifEmpty { drop.thumb }; keep.wk = keep.wk.ifEmpty { drop.wk }
                     gone += maxOf(a, b)
                     if (maxOf(a, b) == a) break
@@ -341,7 +362,7 @@ object SiteWorks {
         if (h == null) { SiteMarks.seen(page); return }
         val wk = workOf(h)
         SiteMarks.setSeen(h, true, who(page), wk)
-        if (wk != null && Graph.library.work(wk)?.seen == false) Graph.library.setWorkSeen(wk, true)
+        if (wk != null && Graph.library.work(wk)?.let { !it.seen || it.isOldWatch } == true) Graph.library.setWorkSeen(wk, true)
     }
     /** His stars for a video, also right after it. A library work gets them itself. */
     fun rate(page: String, title: String, stars: Double) {

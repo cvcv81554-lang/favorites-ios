@@ -115,6 +115,7 @@ public func safeWorks(_ v: JSONValue?) -> [JSONValue] {
         }
         if let y = w["y"], !y.isNull, !matches(y.text, #"^\d{4}$"#) { w["y"] = nil }
         if let wd = w["wd"], !wd.isNull, !matches(wd.text, #"^\d{4}-\d{2}-\d{2}$"#) { w["wd"] = nil }
+        if let wo = w["wo"], !wo.isNull { let c = OldWatch.clean(wo.text); w["wo"] = c.isEmpty ? nil : .string(c) }
         if let tg = w["tg"]?.array {
             var seen = Set<String>(); var l: [JSONValue] = []
             for e in tg { if let s = e.string, seen.insert(s).inserted { l.append(.string(s)); if l.count == 10 { break } } }

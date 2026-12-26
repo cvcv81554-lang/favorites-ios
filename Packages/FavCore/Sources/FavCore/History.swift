@@ -184,7 +184,7 @@ public enum History {
         guard let i = ws.firstIndex(where: { keys($0).contains(e.work) }) else { return .changedSince }
         guard value(e.field, ws[i]) == e.new else { return .changedSince }
         ws[i][e.field] = e.old.isNull ? nil : (e.field == "w" || e.field == "q" || e.field == "fav" || e.field == "rec") ? .int(1) : e.old
-        if e.field == "w" { ws[i]["wd"] = nil }   // تاريخ المشاهدة ما انحفظ: ما نخمّنه
+        if e.field == "w" { ws[i]["wd"] = nil; ws[i]["wo"] = nil }   // تاريخ المشاهدة ما انحفظ: ما نخمّنه
         return .ok(p.with(["works": .array(ws.map { .object($0) })]))
     }
 

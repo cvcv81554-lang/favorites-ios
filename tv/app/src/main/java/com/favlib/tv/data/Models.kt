@@ -72,6 +72,8 @@ data class Work(
     val who: List<String> = emptyList(),
     /** Trailer / preview clip URL (https), "" when none. Feeds the clips section and the work page preview. */
     val tr: String = "",
+    /** v5 «شفته من زمان»: "old" or a year ([OldWatch]); the day ([wd]) wins when there is one. */
+    val wo: String = "",
     // Only on this TV: a site video he watched or rated (sites/SiteWorks.kt), not one of the phone's works.
     /** The page that plays, every page of the same video, the site's name, and his stars with halves. */
     @kotlinx.serialization.Transient val page: String = "",
@@ -80,6 +82,10 @@ data class Work(
     @kotlinx.serialization.Transient val stars: Double = 0.0,
 ) {
     val fromSite: Boolean get() = page.isNotEmpty()
+    /** He watched it long ago and there is no day for it. */
+    val isOldWatch: Boolean get() = seen && wd.isEmpty() && OldWatch.clean(wo).isNotEmpty()
+    /** For the order by last watched: days, then years, then «من زمان». */
+    val seenOrder: String get() = if (wd.isNotEmpty()) wd else if (isOldWatch && wo != OldWatch.LONG) wo else ""
     /** His stars as shown. */
     val rated: Double get() = if (stars > 0) stars else r.toDouble()
     /** yyyy-mm-dd or yyyy-01-01 or "" */
