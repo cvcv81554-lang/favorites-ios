@@ -333,3 +333,16 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Four parts (plan `docs/PLAN-V4.md`): lists that stay still (J), site videos as works (W), phone menus (MP), TV menus (MT); two reviews (`v4-fix-data`, `v4-fix-menus`). UI tour on 63cd817: all green but one step of `testMenus` (its tap closed a menu instead of changing the tab; fixed).
 - After the review: speed, sound, subtitles, fill and TV are one tap above the seek bar of the phone's main player; the phone's saved views are «عروضي» («صفوفي» = the TV's pinned rows); before the first write of old site videos on library works the phone takes a backup `…-before-siteworks` (kv `siteworks_backup`).
 - Open: the home hang under accessibility; `ContinueWatchingRow` builds an item page per card while drawing; the review's open points of site works (docs above); «تمويه الصور».
+
+## 2026-12-26 — Claude (worker Q): what plays next, tonight, the start and the speed (branch work/v5-play)
+- **One order after every video, both apps, both players**: `PlayQueue` («التالي») → what was running (a list of site results, the TV's channel) → the app's own pick. Phone `App/PlayChain.swift` (`QueueRun`, `PlayChain`), TV `player/QueueRun.kt` + `ui/screens/QueueScreen.kt` (`NextScreen`).
+  `PlayerView` and `SitePlayerView` are thin now: `PlayChain` holds one player at a time and swaps it, so an add-on work can follow a site video. The players are `WatchPlayer` and `SitePlayer`. On the TV the page `upnext` finds the link while no player is open.
+- Rules (same tests on both sides): FavCore `PlayLine.swift` = `data/PlayLine.kt`; `UsualStart.swift` = `player/UsualStart.kt`. Change both together. A session (`fill`) goes before his own items and replaces the session before it.
+- An item leaves «التالي» when it starts, or when it doesn't play (he is told, the next one goes on). One that still downloads on Real-Debrid goes to the end and is not tried again in that sitting.
+- The sync field is `playQueue`, **not** `queue` as the plan said: `queue` in `/v1/state` is the old «للمشاهدة» list and old apps read it. `tonight` has the same shape. Wire: `tv/SYNC.md` v6.
+- «مؤقت النوم» on the phone is one timer for all players now (`PlaySleep`) and is in the site player's panel too; before, the site player had none.
+- «تخطي المقدمة»: a time he set by a long press is used as the usual place at once; without one the learned place replaces the fixed 45 s.
+- 2× while held: phone = finger on either half; TV = the ⏯ / ▶ media button held (◀ ▶ held already seek faster, OK held is the black screen). A remote without that button has no hold.
+- Clips to the TV: `playClip` with the next 30 clips. The clips screen takes them from `ClipSession.takeLine`; `ClipFeed.withStart(line =)` puts them behind the first through the same 18+ gate.
+- Seek pictures: both site players had them already (page and capture way). The phone's main player got the same bar with the time over the finger, no pictures: add-ons give none, and frames would mean a second download.
+- Not tested on a device, with a real TV pairing, or with real links.
