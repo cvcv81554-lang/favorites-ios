@@ -154,13 +154,15 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
 
     // «رأيك»: those he finished on and those that move him only while that is on here, and with the PIN
     var mineName by rememberSaveable { mutableStateOf(Mine.ALL.name) }
-    val mine = Mine.valueOf(mineName)
+    val pinStore = LocalContext.current.applicationContext.let { c -> remember { com.favlib.tv.ui.lock.PinStore(c) } }
+    // what the PIN opened is closed once the app was left
+    var mineAt by rememberSaveable { mutableStateOf(0L) }
+    val mine = Mine.valueOf(mineName).let { if (it.private && pinStore.isSet() && mineAt != com.favlib.tv.ui.lock.Private.visit) Mine.ALL else it }
     var askPin by remember { mutableStateOf<Mine?>(null) }
     val fxOn by com.favlib.tv.data.Fx.on.collectAsState()
     val fxMarks by com.favlib.tv.data.Fx.all.collectAsState()
     val takes by com.favlib.tv.data.Takes.all.collectAsState()
     val mineKeys = remember(mine, fxOn, fxMarks, takes, snap) { if (mine == Mine.ALL || (mine.private && !fxOn)) null else mine.keys(snap.works, fxMarks, takes) }
-    val pinStore = LocalContext.current.applicationContext.let { c -> remember { com.favlib.tv.ui.lock.PinStore(c) } }
     val f = WorkFilter(
         shelf = shelf, query = query, studio = studio, performerId = performerId, tag = tag,
         length = WorkLength.entries[lengthIx], sort = WorkSort.entries[sortIx], grouping = WorkGrouping.entries[groupIx],
@@ -310,7 +312,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
         mine = if (mine == Mine.ALL || (mine.private && !fxOn)) null else mine, offer = Mine.entries.filter { it != Mine.ALL && (fxOn || !it.private) },
         onMine = { m -> if (m == mine) { mineName = Mine.ALL.name; toTop() } else if (m.private && pinStore.isSet()) askPin = m else { mineName = m.name; toTop() } },
     )
-    askPin?.let { m -> com.favlib.tv.ui.lock.PinVerifyDialog(pinStore, "دخّل الرمز", onDismiss = { askPin = null }) { askPin = null; mineName = m.name; toTop() } }
+    askPin?.let { m -> com.favlib.tv.ui.lock.PinVerifyDialog(pinStore, "دخّل الرمز", onDismiss = { askPin = null }) { askPin = null; mineAt = com.favlib.tv.ui.lock.Private.visit; mineName = m.name; toTop() } }
     when (val k = picking) {
         null -> Unit
         "shelf" -> ChoiceDialog(

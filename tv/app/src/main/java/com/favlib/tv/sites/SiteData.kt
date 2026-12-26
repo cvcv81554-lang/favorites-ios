@@ -89,7 +89,13 @@ object SiteMerge {
     /** `works`: what only one side knows of a video is not lost with the older entry. */
     private fun works(local: Map<String, WorkMark>, remote: Map<String, WorkMark>): Map<String, WorkMark> {
         val out = LinkedHashMap(local)
-        for ((k, r) in remote) if (k.isNotBlank() && wins(r, out[k])) out[k] = out[k]?.let { SiteWorkRules.join(r, it, k) } ?: r
+        for ((k, r) in remote) {
+            if (k.isBlank()) continue
+            val mine = out[k]
+            if (mine == null) out[k] = r
+            else if (wins(r, mine)) out[k] = SiteWorkRules.join(r, mine, k)
+            else if (r.woAt > mine.woAt) out[k] = mine.copy(wo = r.wo, woAt = r.woAt)   // «من زمان» has a stamp of its own
+        }
         return cap(out, WORKS)
     }
 

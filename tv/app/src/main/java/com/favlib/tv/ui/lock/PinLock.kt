@@ -105,6 +105,9 @@ object Private {
     private var pins: PinStore? = null
     fun init(context: Context) { pins = PinStore(context.applicationContext) }
     fun locked(): Boolean = pins?.isSet() == true
+    /** Another number each time the app was left: what the PIN opened before that is closed again. */
+    var visit by mutableLongStateOf(System.currentTimeMillis()); private set
+    fun left() { visit++ }
 }
 
 /** Full-screen lock shown at app start when a PIN is set. */

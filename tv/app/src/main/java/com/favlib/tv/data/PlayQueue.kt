@@ -25,7 +25,8 @@ open class LineStore(private val file: String, private val life: Long = 0) {
         saver = DebouncedSaver(scope, 500, file) { f.write(_all.value) }
     }
 
-    private fun shown(x: WatchItem): Boolean = Moments.adult(x.performerIds) && (sitePage(x)?.let { it !in SiteMarks.state.value.hidden } ?: true)
+    private fun shown(x: WatchItem): Boolean = Moments.adult(x.performerIds) &&
+        (sitePage(x)?.let { it !in SiteMarks.state.value.hidden && !com.favlib.tv.sites.Match.isExcluded(x.title) && !com.favlib.tv.sites.SiteGate.minor(x.title) } ?: true)
     fun rows(): List<LineRow> = PlayLine.rows(_all.value, if (life > 0) System.currentTimeMillis() - life else 0).filter { shown(it.item) }
     /** What is shown and played: only videos whose every performer is a confirmed adult of the library. */
     val items: List<WatchItem> get() = rows().map { it.item }

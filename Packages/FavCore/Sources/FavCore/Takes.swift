@@ -21,7 +21,7 @@ public struct Takes: Equatable, Sendable {
     public init(_ v: JSONValue?) {
         for (k, m) in v?.object ?? [:] where !k.isEmpty && k.count <= 900 {
             for (f, x) in m.object ?? [:] {
-                guard let l = x.array, l.count == 2, let s = l[0].string, s.count <= Self.maxValue, let ts = l[1].int64, ts > 0 else { continue }
+                guard let l = x.array, l.count == 2, let s = l[0].string, s.count <= Self.maxValue, let ts = l[1].int64, ts > 0, ts.magnitude < FxMarks.top else { continue }
                 all[k, default: [:]][f] = Val(v: s, ts: ts)
             }
         }

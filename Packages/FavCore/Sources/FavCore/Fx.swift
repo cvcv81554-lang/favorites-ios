@@ -9,6 +9,8 @@ public struct FxMarks: Equatable, Sendable {
     /// ضغطتين بنفس الوقت (أو على الجهازين لنفس المشاهدة) = وحدة.
     public static let gap: Int64 = 10 * 60_000
     public static let maxEach = 100, maxKeys = 5000
+    /// ختم أكبر من كذا خربان: الزيادة عليه تطيّح التطبيق.
+    static let top: UInt64 = 1 << 60
 
     /// مفتاح العمل ← متى ← ختم: موجب = موجودة، سالب = انشالت. ما ينحذف شي، والختم الأكبر يغلب (التعادل: الموجودة).
     public private(set) var marks: [String: [Int64: Int64]] = [:]
@@ -17,7 +19,7 @@ public struct FxMarks: Equatable, Sendable {
     public init(_ v: JSONValue?) {
         for (k, m) in v?.object ?? [:] where !k.isEmpty && k.count <= 900 {
             var o: [Int64: Int64] = [:]
-            for (t, s) in m.object ?? [:] { if let t = Int64(t), t > 0, let s = s.int64, s != 0, s != .min { o[t] = s } }
+            for (t, s) in m.object ?? [:] { if let t = Int64(t), t > 0, t.magnitude < Self.top, let s = s.int64, s != 0, s.magnitude < Self.top { o[t] = s } }
             if !o.isEmpty { marks[k] = o }
         }
         cap()
