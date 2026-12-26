@@ -26,7 +26,8 @@ public struct SiteTaste: Sendable {
         return watched < 90 && dur > 300 ? -0.7 : 0.1
     }
 
-    public init(performers: [Performer], works: [WorkGroup], marks: SiteMarks) {
+    /// [clips]: ميله من المقاطع (``OneTaste/clips(_:)``).
+    public init(performers: [Performer], works: [WorkGroup], marks: SiteMarks, clips: [String: Double] = [:]) {
         let own = Set(performers.flatMap { SiteMatch.words($0.name) })
         self.own = own
         typealias Sum = (v: Double, n: Int)
@@ -52,7 +53,7 @@ public struct SiteTaste: Sendable {
         func shrink(_ s: Sum?, _ by: Double) -> Double { s.map { $0.v / (Double($0.n) + by) } ?? 0 }
         words = word.mapValues { shrink($0, 3) * 1.2 }.filter { abs($0.value) >= 0.08 }
         for p in performers {
-            let v = (p.rating > 0 ? (p.rating - 3) * 0.25 : 0) + (p.fav ? 0.25 : 0) + shrink(person[p.id], 3) * 0.6
+            let v = (p.rating > 0 ? (p.rating - 3) * 0.25 : 0) + (p.fav ? 0.25 : 0) + OneTaste.joined(shrink(person[p.id], 3) * 0.6, clips[p.id] ?? 0)
             if abs(v) > 0.01 { people[p.id] = v }
         }
         sites = site.mapValues { shrink($0, 5) * 0.5 }

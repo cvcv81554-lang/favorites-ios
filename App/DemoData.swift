@@ -64,6 +64,7 @@ enum DemoData {
                                                 "fs": ["height": "IAFD", "band_size": "FreeOnes", "cup_size": "FreeOnes", "waist_size": "FreeOnes", "hip_size": "FreeOnes"], "al": ["Demo Alias"]]])
         try? store.setKV("attr_cache", .object(attrs))
         seedMarks(store, refs, nowMs)
+        DemoClips.seed(store, refs)
         // مرشحات اكتشاف (بلا شبكة): يعمل معها الترتيب والعرض كاملًا
         var pool: [JSONValue] = [], cand: JSONObject = [:]
         for j in 0..<150 {

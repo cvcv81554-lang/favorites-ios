@@ -16,18 +16,27 @@ struct ReelsCfg {
     var count = 100
     var gb = 3
     var emb: [String] = ["ph", "rt", "ep"]
+    /// المصدر فوق (v5)؛ nil = اللي قبل v5: من `stab`.
+    var source: ClipSource?
     init(_ j: JSONValue?) {
         sound = j?["snd"]?.bool ?? true; hqOnly = j?["hq"]?.bool ?? true; server = j?["srv"]?.bool ?? true; auto = j?["auto"]?.bool ?? false
         favTab = j?["ft"]?.bool ?? false; socialTab = j?["stab"]?.bool ?? false; prefetch = j?["pf"]?.bool ?? true; night = j?["night"]?.bool ?? true
+        source = j?["src"]?.string.flatMap(ClipSource.init)
         count = j?["n"]?.int ?? 100; gb = j?["gb"]?.int ?? 3; emb = (j?["emb"]?.array ?? [.string("ph"), .string("rt"), .string("ep")]).compactMap { $0.string }
     }
-    var json: JSONValue { ["snd": .bool(sound), "hq": .bool(hqOnly), "srv": .bool(server), "auto": .bool(auto), "ft": .bool(favTab), "stab": .bool(socialTab), "pf": .bool(prefetch), "night": .bool(night),
-                           "n": .int(Int64(count)), "gb": .int(Int64(gb)), "emb": .array(emb.map { .string($0) })] }
+    var json: JSONValue {
+        var o: JSONObject = ["snd": .bool(sound), "hq": .bool(hqOnly), "srv": .bool(server), "auto": .bool(auto), "ft": .bool(favTab), "stab": .bool(socialTab), "pf": .bool(prefetch), "night": .bool(night),
+                             "n": .int(Int64(count)), "gb": .int(Int64(gb)), "emb": .array(emb.map { .string($0) })]
+        if let source { o["src"] = .string(source.rawValue) }
+        return .object(o)
+    }
 }
 
 /// مقطع للتشغيل: RedGIFs يتحقق من «User-Agent» ⇒ نفس هوية الطلب الذي جلب الرابط.
-func mediaAsset(_ u: URL) -> AVURLAsset {
+/// [headers]: اللي يطلبها الموقع نفسه (لحظة من فيديو موقع).
+func mediaAsset(_ u: URL, headers: [String: String]? = nil) -> AVURLAsset {
     if u.isFileURL { return AVURLAsset(url: u) }
+    if let headers, !headers.isEmpty { return AVURLAsset(url: u, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]) }
     if u.host?.lowercased().contains("redgifs.com") == true {
         return AVURLAsset(url: u, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": SocialUA.value]])
     }
@@ -97,6 +106,11 @@ actor ClipDownloads {
     }
 }
 
+private func clipFocus(_ g: FavCore.WorkGroup, _ focus: (String, String)?) -> Bool {
+    guard let f = focus else { return true }
+    return ClipSession.fits(ClipFacts(key: g.key, who: g.who.map(\.id), studio: g.s, tags: g.tg), kind: f.0, value: f.1)
+}
+
 @Observable
 final class ReelsState {
     var feed: [Reel] = []
@@ -113,7 +127,7 @@ final class ReelsState {
     var alt: [String: String] = [:]
     @ObservationIgnored private var probing = Set<String>()
     /// رقم البناء: بناء قديم تأخر (بدّلت التبويب أثناءه) ما يكتب فوق الجديد.
-    @ObservationIgnored private(set) var gen = 0
+    @ObservationIgnored var gen = 0
     @ObservationIgnored private var prefetching: Task<Void, Never>?
     @ObservationIgnored private var qualitySave: Task<Void, Never>?
 
@@ -136,6 +150,29 @@ final class ReelsState {
     var socialInLib = Set<String>()
     /// مقاطع تعرّف التطبيق على صاحبتها بالوجه (نسبة التطابق).
     var faceTagged: [String: Int] = [:]
+    // v5 (App/ReelsFeed.swift)
+    var source = ClipSource.all
+    /// نفس الفيديو من حسابات ثانية («نسخ»).
+    var copies: [String: [SocialClip]] = [:]
+    var glimpses: [String: GlimpseRules.Item] = [:]
+    var moments: [String: MomentReel] = [:]
+    var digest: [Reel] = []
+    /// ترويسات المواقع لروابط اللحظات.
+    @ObservationIgnored var headers: [String: [String: String]] = [:]
+    @ObservationIgnored var hashes: [String: UInt64] = [:]
+    @ObservationIgnored var workTaste: [String: Double] = [:]
+    @ObservationIgnored var tasteRev = -1
+    /// المقطع اللي قدامه: الجديد ينحط بعده بمسافة.
+    @ObservationIgnored var at: String?
+    /// فلتر الشاشة على اللي يوصل بعد البناء.
+    @ObservationIgnored var accepts: @MainActor (Reel) -> Bool = { _ in true }
+    /// كلماته المخفية، واللي قال لا تقترحهن (وقت البناء).
+    @ObservationIgnored var muted: [String] = []
+    @ObservationIgnored var ignored = Set<String>()
+    @ObservationIgnored var fillGen = -1
+    @ObservationIgnored var filledAt = Date.distantPast
+    @ObservationIgnored var momentGen = -1
+    @ObservationIgnored var triedMoments = Set<String>()
     /// صف «الجديد»: حسابات لها مقاطع لم تشاهدها.
     var stories: [SocialStory] = []
     var storyWho: [String: Performer] = [:]
@@ -182,11 +219,11 @@ final class ReelsState {
     func playURL(_ r: Reel) -> String { alt[r.id] ?? r.url }
 
     /// فحص مقطع قبل عرضه: هل يعمل فعلًا؟ دقته؟ فيه صوت؟ (6 ثوانٍ كحد) — يجرب الجودة الأعلى أولًا.
-    static func probe(_ url: String) async -> (ok: Bool, h: Double, audio: Bool, err: String) {
+    static func probe(_ url: String, headers: [String: String]? = nil) async -> (ok: Bool, h: Double, audio: Bool, err: String) {
         guard let u = ClipCache.cached(url) ?? URL(string: url) else { return (false, 0, false, "bad url") }
         return await withTaskGroup(of: (Bool, Double, Bool, String).self) { g in
             g.addTask {
-                let a = mediaAsset(u)
+                let a = mediaAsset(u, headers: headers)
                 do {
                     let (playable, tracks) = try await a.load(.isPlayable, .tracks)
                     guard playable else { return (false, 0, false, "not playable") }
@@ -207,7 +244,7 @@ final class ReelsState {
         let list = visible
         let start = id.flatMap { i in list.firstIndex { $0.id == i } } ?? 0
         let todo = list[start..<min(list.count, start + n)].filter { r in
-            !good.contains(r.id) && !bad.contains(r.id) && !probing.contains(r.id) && !r.g.key.hasPrefix("stash:") && !r.g.key.hasPrefix("emb:") && !isHLS(r.url) && !(alt[r.id]?.hasPrefix("file:") ?? false)
+            !good.contains(r.id) && !bad.contains(r.id) && !probing.contains(r.id) && !r.g.key.hasPrefix("stash:") && !r.g.key.hasPrefix("emb:") && r.lane != .glimpse && r.lane != .moment && !isHLS(r.url) && !(alt[r.id]?.hasPrefix("file:") ?? false)
         }
         if todo.isEmpty { return }
         for r in todo { probing.insert(r.id) }
@@ -240,25 +277,40 @@ final class ReelsState {
     }
 
     /// يرجع false لو بدأ بناء أحدث أثناءه (نتيجته ما تُستخدم).
-    @discardableResult @MainActor func build(_ m: AppModel, favs: Bool, social: Bool = false, focus: (String, String)? = nil, seed: UInt64, suggest: Bool = true) async -> Bool {
+    @discardableResult @MainActor func build(_ m: AppModel, source: ClipSource, favs: Bool, focus: (String, String)? = nil, seed: UInt64, suggest: Bool = true) async -> Bool {
+        self.source = source
         gen += 1
         let g0 = gen
         loading = true; defer { if gen == g0 { loading = false } }
         cfg = ReelsCfg(m.store.kv("reels_cfg"))
         hosts = m.store.kv("reel_hosts")?.object ?? [:]
         quality = (m.store.kv("reel_quality")?.object ?? [:]).mapValues { ($0.object ?? [:]).compactMapValues { $0.number } }
-        if social {
+        if DemoData.enabled { await DemoClips.make() }
+        triedMoments.subtract(moments.keys)
+        await learn(m)
+        guard gen == g0 else { return false }
+        if source == .glimpse {
+            bad = []; good = []; alt = [:]
+            feed = glimpseReels(m, focus: focus)
+            startGlimpses(m, focus: focus)
+            await waitGlimpses(g0)
+            guard gen == g0 else { return false }
+            msg = visible.isEmpty ? "شفت كل لمحات مفضلاتك. تطلع لك غيرها أول ما ينزل شي." : ""
+            return true
+        }
+        if source == .accounts {
             bad = []; good = []; alt = [:]
             feed = socialReels(m, focus: focus, seed: seed)
             if !feed.isEmpty { msg = "فحص المقاطع…"; await probeAhead(m, from: nil, n: 8) }
             guard gen == g0 else { return false }
+            makeDigest(m, from: feed)
             msg = visible.isEmpty ? (SocialCfg(m.store.kv("social_cfg")).on
                 ? "لا مقاطع بعد — سجّل الدخول من ⋯ ← «إعدادات المقاطع» (وراجع إعدادات العرض هناك)، ثم اسحب للأسفل للتحديث."
                 : "مقاطع X وانستقرام متوقفة — شغّلها من ⋯ ← «إعدادات المقاطع».") : ""
             prefetch(m, feed.prefix(15).map(\.url))
             return true
         }
-        @Sendable func inFocus(_ g: FavCore.WorkGroup) -> Bool { focus.map { reelFocusMatch(g, kind: $0.0, value: $0.1) } ?? true }
+        @Sendable func inFocus(_ g: FavCore.WorkGroup) -> Bool { clipFocus(g, focus) }
         let fav = favs && focus == nil
         // الذوق والترتيب على كل الأعمال خارج خيط الواجهة (كان فتح «مقاطع» يعلّق، ويسأل القرص لكل عمل)
         let ws = m.works, sig = m.reelSig, hosts0 = hosts, quality0 = quality, hq0 = cfg.hqOnly
@@ -274,11 +326,36 @@ final class ReelsState {
             return (taste, list)
         }.value
         guard gen == g0 else { return false }
+        var early = false
+        if source == .all {
+            // الحسابات والإعلانات على الجهاز: تنعرض فورًا، وستاش والمضمّنة تنضاف بعدها
+            let mine = SocialCfg(m.store.kv("social_cfg")).on ? socialReels(m, focus: focus, seed: seed) : []
+            if !mine.isEmpty || !trailers.isEmpty {
+                early = true
+                bad = []; good = []; alt = alt.filter { $0.value.hasPrefix("file:") }
+                feed = blend([.accounts: mine, .library: trailers.filter { allowed($0, m, focus: focus) }], before: [])
+                msg = "فحص المقاطع…"
+                await probeAhead(m, from: nil, n: 8)
+                guard gen == g0 else { return false }
+                msg = ""
+                makeDigest(m, from: mine)
+            }
+        }
+        if early { Task { await self.buildRest(m, trailers: trailers, taste: taste, favs: fav, focus: focus, seed: seed, suggest: suggest, gen: g0, early: true) } }
+        else { await buildRest(m, trailers: trailers, taste: taste, favs: fav, focus: focus, seed: seed, suggest: suggest, gen: g0, early: false) }
+        guard gen == g0 else { return false }
+        prefetch(m, feed.prefix(min(cfg.count, 20)).filter { !$0.g.key.hasPrefix("stash:") && !$0.g.key.hasPrefix("emb:") && $0.lane != .glimpse && $0.lane != .moment }.map(\.url))
+        return true
+    }
+
+    /// خادمك والمضمّنة والمقترحة. [early]: الخلاصة معروضة، فتنضاف بعد اللي قدامه.
+    @MainActor private func buildRest(_ m: AppModel, trailers: [Reel], taste: WorkTaste, favs fav: Bool, focus: (String, String)?, seed: UInt64, suggest: Bool, gen g0: Int, early: Bool) async {
+        @Sendable func inFocus(_ g: FavCore.WorkGroup) -> Bool { clipFocus(g, focus) }
         var server: [Reel] = []
         if cfg.server && StashServer.configured {
-            msg = "الاتصال بخادم Stash…"
+            if !early { msg = "الاتصال بخادم Stash…" }
             let map = await m.stashLinks(Array(m.performers.prefix(400))).map
-            guard gen == g0 else { return false }
+            guard gen == g0 else { return }
             let byLocal = Dictionary(m.performers.compactMap { p in map[p.id].flatMap { $0.isEmpty ? nil : ($0, p) } }, uniquingKeysWith: { a, _ in a })
             if let sc = try? await StashServer.scenes(byLocal: byLocal), gen == g0 {
                 for (g, ex) in sc { extras[g.key] = ex }
@@ -305,32 +382,23 @@ final class ReelsState {
                 return r.variant(full: true, src: "\(src) · فيديو كامل")
             }
         }
-        guard gen == g0 else { return false }
-        feed = weave(weave(trailers, server), embeds, bPerA: 1)
-        bad = []; good = []; alt = [:]
-        msg = "فحص المقاطع…"
-        await probeAhead(m, from: nil, n: 8)
-        guard gen == g0 else { return false }
-        let now = Date().timeIntervalSince1970 * 1000
-        let blocked = hosts.filter { $0.value["ok"]?.bool == false && !hostStale($0.value.object, now: now) }.map(\.key).sorted()
-        let blockedNote = blocked.isEmpty ? "" : "\n\(blocked.count) مصدر محجوب على شبكتك الحالية (\(blocked.prefix(3).joined(separator: "، "))) — يُعاد فحصها تلقائيًا عند تغيّر الشبكة أو بعد 6 ساعات."
-        msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash، أو سجّل الدخول من ⋯ ← «إعدادات المقاطع»." + blockedNote : ""
-        // تبويب «لك»: إعلانات مرشحات تطابق ذوقك تُدمج بعد أول المقاطع (واحد كل 5)
-        if !favs && focus == nil && suggest {
-            Task { @MainActor in
-                let cr = await self.candidateReels(m)
-                guard !cr.isEmpty, self.gen == g0 else { return }   // تبدّلت الخلاصة: ما ندخّل الإعلانات على «الحسابات» أو غيرها
-                var out = Array(self.feed.prefix(4)), rest = Array(self.feed.dropFirst(4)), j = 0
-                var k = 0
-                while !rest.isEmpty || j < cr.count {
-                    if !rest.isEmpty { out.append(rest.removeFirst()); k += 1 }
-                    if (k % 5 == 0 || rest.isEmpty) && j < cr.count { out.append(cr[j]); j += 1 }
-                }
-                self.feed = out
-            }
+        guard gen == g0 else { return }
+        if early {
+            add(weave(server, embeds, bPerA: 1), m, focus: focus)
+        } else {
+            let mine = weave(weave(trailers, server), embeds, bPerA: 1).filter { allowed($0, m, focus: focus) }
+            feed = source == .all ? blend([.library: mine], before: []) : mine
+            bad = []; good = []; alt = [:]
+            msg = "فحص المقاطع…"
+            await probeAhead(m, from: nil, n: 8)
+            guard gen == g0 else { return }
+            let now = Date().timeIntervalSince1970 * 1000
+            let blocked = hosts.filter { $0.value["ok"]?.bool == false && !hostStale($0.value.object, now: now) }.map(\.key).sorted()
+            let blockedNote = blocked.isEmpty ? "" : "\n\(blocked.count) مصدر محجوب على شبكتك الحالية (\(blocked.prefix(3).joined(separator: "، "))) — يُعاد فحصها تلقائيًا عند تغيّر الشبكة أو بعد 6 ساعات."
+            msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash، أو سجّل الدخول من ⋯ ← «إعدادات المقاطع»." + blockedNote : ""
         }
-        prefetch(m, feed.prefix(min(cfg.count, 20)).filter { !$0.g.key.hasPrefix("stash:") && !$0.g.key.hasPrefix("emb:") }.map(\.url))
-        return true
+        if source == .all, visible.isEmpty { startGlimpses(m, focus: focus); await waitGlimpses(g0); if !visible.isEmpty { msg = "" } }
+        Task { await self.more(m, focus: focus, gen: g0, suggest: suggest && !fav && focus == nil) }
     }
 
     /// تبويب «الحسابات» وحده: مقاطع X وانستقرام (حسابات ممثلاتك + من تتابعهم + المقترح) — بلا إعلانات ولا مصادر أخرى.
@@ -349,22 +417,24 @@ final class ReelsState {
         let saved = SocialSaved.all(m.store)
         for (c, _) in saved where seen.insert(c.key).inserted { clips.append(c) }
         let savedFiles = Dictionary(saved.map { ($0.0.key, $0.1) }, uniquingKeysWith: { a, _ in a })
+        let sc = SocialCfg(m.store.kv("social_cfg"))
         // التعرّف بالوجه: مقطع من حساب غريب لممثلة من مكتبتك
         let faces = (m.store.kv("social_faces")?.object ?? [:]).compactMapValues { $0.object }
-        let hashes = (m.store.kv("social_hash")?.object ?? [:]).compactMapValues { $0.string.flatMap { UInt64($0, radix: 16) } }
-        let sc = SocialCfg(m.store.kv("social_cfg"))
+        hashes = (m.store.kv("social_hash")?.object ?? [:]).compactMapValues { $0.string.flatMap { UInt64($0, radix: 16) } }
+        let only = focus?.0 == "pf" ? focus?.1 : nil
+        let show = source == .accounts ? sc.shown : Set(SocialPlatform.allCases.filter { sc.enabled($0) })
         var cands: [SocialCandidate] = [], who: [String: Performer] = [:]
         faceTagged = [:]
-        for c in socialVisible(clips.filter { clipAlive($0, now: now) || savedFiles[$0.key] != nil }, show: sc.shown, followingOnly: sc.followingSet) {
+        for c in socialVisible(clips.filter { clipAlive($0, now: now) || savedFiles[$0.key] != nil }, show: show, followingOnly: sc.followingSet) {
             if socialMuted(c, words: sc.muted) { continue }
             var p = owner[c.key] ?? byHandle["\(c.platform.rawValue):\(c.handle.lowercased())"]
             if p == nil, let f = faces[c.key], let pid = f["p"]?.string, let hit = m.performer(pid) {
                 p = hit; faceTagged[c.key] = Int(((f["s"]?.number ?? 0) * 100).rounded())
             }
-            guard let w = p, !w.isMinor else { continue }
+            guard let w = p, !w.isMinor, ClipGate.allows(ClipFacts(c, who: [w.id]), sig: m.reelSig, words: [], ignored: ignored, focus: only) else { continue }
             if savedFiles[c.key] == nil && (!hostUsable(hosts, c.video) || !qualityOk(quality, c.video, hqOnly: cfg.hqOnly)) { continue }
             who[c.key] = w
-            cands.append(SocialCandidate(clip: c, whoId: w.id, inLibrary: p != nil, fav: p?.fav ?? false))
+            cands.append(SocialCandidate(clip: c, whoId: w.id, inLibrary: p != nil, fav: p?.fav ?? false, taste: workTaste[w.id] ?? 0))
         }
         cands = dedupeSocial(cands, hashes: hashes)
         if focus == nil { stories = socialStories(cands, sig: m.reelSig); storyWho = Dictionary(cands.map { ($0.whoId, who[$0.clip.key]!) }, uniquingKeysWith: { a, _ in a }) }
@@ -376,13 +446,13 @@ final class ReelsState {
         var out: [Reel] = []
         for r in ranked {
             let c = r.cand.clip
-            socialMeta[c.key] = c
+            socialMeta[c.key] = c; copies[c.key] = r.cand.copies.isEmpty ? nil : r.cand.copies
             if r.cand.inLibrary { socialInLib.insert(c.key) }
             var g = FavCore.WorkGroup(key: c.key)
             g.t = c.text.isEmpty ? (c.name.isEmpty ? "@\(c.handle)" : c.name) : String(c.text.prefix(160))
             g.p = c.poster; g.tr = c.video; g.u = c.link; g.d = c.day; g.y = String(c.day.prefix(4))
             g.du = max(1, Int((c.dur / 60).rounded(.up))); g.who = [who[c.key]!]
-            if let f = focus, !reelFocusMatch(g, kind: f.0, value: f.1) { continue }
+            if let f = focus, !ClipSession.fits(ClipFacts(c, who: g.who.map(\.id)), kind: f.0, value: f.1, names: g.who.map(\.name)) { continue }
             if let f = savedFiles[c.key] { alt[c.key] = f.absoluteString }
             let why = faceTagged[c.key].map { "تعرّفت عليها بالوجه، \($0)٪" } ?? r.why
             out.append(Reel(g: g, url: c.video, why: why, explore: r.why == "مقترح لك", src: "\(c.platform.name) · @\(c.handle)"))
@@ -396,9 +466,9 @@ final class ReelsState {
 
     @discardableResult @MainActor func appendSocial(_ m: AppModel, focus: (String, String)?, seed: UInt64) -> Int {
         let have = Set(feed.map(\.id))
-        let add = socialReels(m, focus: focus, seed: seed).filter { !have.contains($0.id) && m.reelSig.clips[$0.g.key]?["n"] == nil }
-        if !add.isEmpty { feed += add }
-        return add.count
+        let new = socialReels(m, focus: focus, seed: seed).filter { !have.contains($0.id) && m.reelSig.clips[$0.g.key]?["n"] == nil }
+        add(new, m, focus: focus)
+        return new.count
     }
 
     func markBlocked(_ m: AppModel, _ url: String, _ why: String) {
@@ -427,9 +497,19 @@ final class ReelsState {
 struct ReelsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// ينفتح على مصدر بعينه («لمحات» من المشاهدة)، وما يتغيّر اللي اختاره هنا.
+    var start: ClipSource? = nil
     @State private var st = ReelsState()
-    @State private var favs = false
-    @State private var social = false
+    @State private var source = ClipSource.all
+    /// «جلسة»: تمشي لحالها. الوقف والرجوع يرجّع الخلاصة.
+    @State private var session = false
+    @State private var digesting = false
+    @State private var sessionSheet = false
+    @State private var whole: Reel?
+    @State private var nextUp: FullTarget?
+    @State private var cover: FullTarget?
+    @State private var similar: BrowseEntry?
+    var social: Bool { source == .accounts }
     @State private var lastMore = Date.distantPast
     @State private var socialShow = "all"
     @State private var socialStatus: [SocialPlatform: Bool] = [:]
@@ -457,13 +537,17 @@ struct ReelsView: View {
     @State private var leftWith: [JSONValue?] = []
     var settingsNow: [JSONValue?] { [model.store.kv("reels_cfg"), model.store.kv("social_cfg")] }
 
-    var body: some View {
+    var body: some View { sheets(screenBody) }
+
+    private var screenBody: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             if st.visible.isEmpty && social && !st.loading {
                 SocialEmptyState(msg: st.msg, status: socialStatus, loading: st.loading) {
                     Task { st.loading = true; st.msg = "جلب الجديد…"; _ = await model.refreshSocialFeed(force: true); await rebuild() }
                 }.padding(.top, 60)
+            } else if st.visible.isEmpty && source == .glimpse && !st.loading {
+                EmptyStateView(icon: "rectangle.stack", title: "خلصت اللمحات", message: st.msg, actionTitle: "دوّر مرة ثانية") { GlimpseFeed.shared.again(); Task { await rebuild() } }.frame(maxHeight: .infinity)
             } else if st.visible.isEmpty {
                 VStack(spacing: 12) {
                     if st.loading { ProgressView() }
@@ -474,51 +558,16 @@ struct ReelsView: View {
                     }
                 }.frame(maxHeight: .infinity)
             } else {
-                let warmNext = warmId
-                ScrollView(.vertical) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(st.visible) { r in
-                            ReelPage(reel: r, active: cur == r.id && full == nil && menuFor == nil, muted: muted, speed: speed, clean: clean, st: st,
-                                     onEnd: { if st.cfg.auto { next(after: r) } }, onMenu: { menuFor = r }, onFull: { full = r },
-                                     onFocus: { k, v, l in focus = (k, v, l); Task { await rebuild() } },
-                                     onFail: { skipFailed(r) }, onAccount: { id, t in grid = SocialGridTarget(id: id, title: t) },
-                                     onNope: { remove(r) }, warm: warmNext == r.id && full == nil && menuFor == nil)
-                                .frame(width: screen.width, height: screen.height).clipped().id(r.id)
-                        }
-                    }.scrollTargetLayout()
-                }
-                .scrollTargetBehavior(.paging).scrollIndicators(.hidden).ignoresSafeArea()
-                .scrollPosition(id: $cur)
-                .refreshable {
-                    if social { st.msg = "جلب الجديد من X وانستقرام…"; _ = await model.refreshSocialFeed(force: true) }
-                    seed &+= 1; _ = await Task { await rebuild() }.value
-                }
-                .onChange(of: cur) { _, c in
-                    Task { await st.probeAhead(model, from: c) }
-                    // تشغيل بلا انتظار: المقاطع الثلاثة التالية تُحمَّل الآن (MP4 فقط)
-                    if let c, newCount > 0, !newDone, let i = st.visible.firstIndex(where: { $0.id == c }), i >= newCount {
-                        newDone = true
-                        withAnimation(.spring) { pill = "شفت كل الجديد ✓" }
-                        Task { try? await Task.sleep(nanoseconds: 2_500_000_000); withAnimation { pill = nil } }
-                    }
-                    if social, let c, let i = st.visible.firstIndex(where: { $0.id == c }), !DataSaver.active(model) {
-                        let next = st.visible.dropFirst(i + 1).prefix(3).map { st.playURL($0) }.filter { !$0.hasPrefix("file:") }
-                        Task.detached(priority: .utility) { for u in next { _ = await ClipCache.download(u) } }
-                    }
-                    // قرب النهاية في «الحسابات»: يُجلب الجديد ويُضاف للنهاية (مرة كل دقيقتين على الأكثر)
-                    if social, let c, let i = st.visible.firstIndex(where: { $0.id == c }), i >= st.visible.count - 4,
-                       Date().timeIntervalSince(lastMore) > 120 {
-                        lastMore = Date()
-                        Task { _ = await model.refreshSocialFeed(force: true); seed &+= 1; showPill(st.appendSocial(model, focus: focus.map { ($0.0, $0.1) }, seed: seed)) }
-                    }
-                }
+                pages
             }
             if !clean { topBar } else { HStack { Spacer(); Button { clean = false } label: { Image(systemName: "eye").padding(10) } }.padding(.top, 50) }
         }
-        .onDisappear { keepPlace(); st.stopPrefetch(); leftWith = settingsNow }
+        .onDisappear { keepPlace(); st.stopPrefetch(); leftWith = settingsNow; UIApplication.shared.isIdleTimerDisabled = false }
         .toolbar(.hidden, for: .navigationBar).toolbar(.hidden, for: .tabBar)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
+        .playerScreen()
+        .onChange(of: session) { _, s in UIApplication.shared.isIdleTimerDisabled = s }
         .task {
             guard !started else {   // رجعت من ملف ممثلة أو عمل: الخلاصة ومكانك فيها باقيين
                 if leftWith != settingsNow || st.visible.isEmpty { muted = !ReelsCfg(model.store.kv("reels_cfg")).sound; await Task { await rebuild(); await refreshSocialIfStale() }.value }
@@ -526,12 +575,18 @@ struct ReelsView: View {
             }
             started = true
             let c = ReelsCfg(model.store.kv("reels_cfg"))
-            favs = c.favTab; social = c.socialTab; muted = !c.sound
+            source = start ?? c.source ?? (c.socialTab ? .accounts : .all)
+            if start == nil, c.favTab, source != .accounts { mix = .favs }   // تبويب «مفضلاتي» القديم = فلتر «مفضلاتي فقط»
+            muted = !c.sound
             plus = ReelsPlus.load(model)
-            var saveNow = plus; saveNow.lastVisit = Date().timeIntervalSince1970; saveNow.save(model)   // الجلسة تقارن بآخر زيارة قبلها
+            var saveNow = plus; if start == nil { saveNow.lastVisit = Date().timeIntervalSince1970 }; saveNow.save(model)   // الجلسة تقارن بآخر زيارة قبلها
             _ = DataSaver.monitor
             await Task { await rebuild(); await refreshSocialIfStale() }.value   // ما ينقطع البناء لو فتحت صفحة قبل ما يخلص
         }
+    }
+
+    private func sheets<V: View>(_ v: V) -> some View {
+        v
         .sheet(item: $grid) { t in
             SocialAccountGrid(target: t, st: st) { id in
                 focus = ("pf", t.id, t.title)
@@ -539,25 +594,69 @@ struct ReelsView: View {
             }.presentationDetents([.large])
         }
         .sheet(isPresented: $savedSheet) { SocialSavedView() }
+        .sheet(isPresented: $sessionSheet) { SessionSheet(st: st) { k, v, l in startSession(k, v, l) } }
+        .sheet(item: $whole, onDismiss: { if let n = nextUp { nextUp = nil; cover = n } }) { r in
+            FullWorkSheet(reel: r, st: st) { t in nextUp = t; whole = nil }.presentationDetents([.medium, .large])
+        }
+        .fullScreenCover(item: $cover) { t in FullTargetView(target: t) }
+        .sheet(item: $similar) { e in NavigationStack { SiteSimilarView(entry: e) } }
         .task(id: sleepAt) {
             guard let at = sleepAt else { return }
             try? await Task.sleep(nanoseconds: UInt64(max(0, at.timeIntervalSinceNow) * 1_000_000_000))
             if !Task.isCancelled, sleepAt == at { dismiss() }
         }
-        .sheet(item: $menuFor) { r in ReelMenu(reel: r, speed: $speed, clean: $clean, st: st) { remove(r) }.presentationDetents([.medium, .large]) }
+        .sheet(item: $menuFor) { r in ReelMenu(reel: r, speed: $speed, clean: $clean, st: st, onWhole: { after { whole = r } }, onSession: { k, v, l in startSession(k, v, l) }, onCopy: { c in after { full = copy(c, of: r) } }) { remove(r) }.presentationDetents([.medium, .large]) }
         .fullScreenCover(item: $full) { r in FullVideoView(url: st.playURL(r), title: r.g.t, start: r.start, stash: st.extras[r.g.key]) }
-        .sheet(isPresented: $library) { NavigationStack { ReelsLibraryView(groups: Dictionary(st.visible.map { ($0.g.key, $0.g) }, uniquingKeysWith: { a, _ in a })) } }
+        .sheet(isPresented: $library) { NavigationStack { ReelsLibraryView(groups: Dictionary(st.visible.filter { $0.lane == .accounts || $0.lane == .library }.map { ($0.g.key, $0.g) }, uniquingKeysWith: { a, _ in a })) } }
+    }
+
+    private var pages: some View {
+        let warmNext = warmId
+        return ScrollView(.vertical) {
+            LazyVStack(spacing: 0) {
+                ForEach(st.visible) { r in
+                    page(r, warmNext)
+                        .frame(width: screen.width, height: screen.height).clipped().id(r.id)
+                }
+            }.scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging).scrollIndicators(.hidden).ignoresSafeArea()
+        .scrollPosition(id: $cur)
+        .refreshable {
+            if social { st.msg = "جلب الجديد من X وانستقرام…"; _ = await model.refreshSocialFeed(force: true) }
+            seed &+= 1; _ = await Task { await rebuild() }.value
+        }
+        .onChange(of: cur) { _, c in arrived(c) }
+    }
+    /// وصل لمقطع: يفحص ويجهّز اللي بعده.
+    private func arrived(_ c: String?) {
+        Task { await st.probeAhead(model, from: c) }
+        st.moved(model, to: c, focus: focusPair)
+        // تشغيل بلا انتظار: المقاطع الثلاثة التالية تُحمَّل الآن (MP4 فقط)
+        if source != .all, let c, newCount > 0, !newDone, let i = st.visible.firstIndex(where: { $0.id == c }), i >= newCount {
+            newDone = true
+            withAnimation(.spring) { pill = "شفت كل الجديد ✓" }
+            Task { try? await Task.sleep(nanoseconds: 2_500_000_000); withAnimation { pill = nil } }
+        }
+        if source == .accounts || source == .all, let c, let i = st.visible.firstIndex(where: { $0.id == c }), !DataSaver.active(model) {
+            let next = st.visible.dropFirst(i + 1).prefix(3).filter { $0.lane == .accounts }.map { st.playURL($0) }.filter { !$0.hasPrefix("file:") }
+            Task.detached(priority: .utility) { for u in next { _ = await ClipCache.download(u) } }
+        }
+        // قرب النهاية في «الحسابات»: يُجلب الجديد ويُضاف للنهاية (مرة كل دقيقتين على الأكثر)
+        if source == .accounts || source == .all, !session, let c, let i = st.visible.firstIndex(where: { $0.id == c }), i >= st.visible.count - 4,
+           Date().timeIntervalSince(lastMore) > 120 {
+            lastMore = Date()
+            Task { _ = await model.refreshSocialFeed(force: true); seed &+= 1; showPill(st.appendSocial(model, focus: focusPair, seed: seed)) }
+        }
     }
 
     var topBar: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                glassIcon("xmark") { dismiss() }
+                glassIcon("xmark") { dismiss() }.accessibilityLabel("إغلاق")
                 Spacer(minLength: 0)
                 HStack(spacing: 2) {
-                    tab("مفضلاتي", favs && !social && focus == nil) { favs = true; social = false; focus = nil; saveTab(); Task { await rebuild() } }
-                    tab("لك", !favs && !social && focus == nil) { favs = false; social = false; focus = nil; saveTab(); Task { await rebuild() } }
-                    tab("الحسابات", social && focus == nil) { social = true; focus = nil; saveTab(); Task { await rebuild(); await refreshSocialIfStale() } }
+                    ForEach(ClipSource.top) { s in tab(s.title, source == s && focus == nil && !digesting) { choose(s) }.accessibilityIdentifier("reels.source.\(s.rawValue)") }
                 }
                 .padding(3).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark)
                 Spacer(minLength: 0)
@@ -569,6 +668,7 @@ struct ReelsView: View {
                     Section {
                         Button { muted.toggle(); var c = ReelsCfg(model.store.kv("reels_cfg")); c.sound = !muted; try? model.store.setKV("reels_cfg", c.json) } label: { Label(muted ? "تشغيل الصوت" : "كتم الصوت", systemImage: muted ? "speaker.wave.2" : "speaker.slash") }
                         Button { st.cfg.auto.toggle(); try? model.store.setKV("reels_cfg", st.cfg.json) } label: { Label(st.cfg.auto ? "وقّف العرض المتواصل" : "عرض متواصل", systemImage: "play.square.stack") }
+                        Button { sessionSheet = true } label: { Label("جلسة", systemImage: "infinity") }.accessibilityIdentifier("reels.session")
                         Button { clean = true } label: { Label("الوضع النظيف", systemImage: "eye.slash") }
                         Menu {
                             ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { sleepAt = Date().addingTimeInterval(Double(m) * 60); showMsg("يتوقف بعد \(m) دقيقة") } }
@@ -578,11 +678,11 @@ struct ReelsView: View {
                     }
                     Section {
                         Button { library = true } label: { Label("سجلّي وإعجاباتي", systemImage: "clock.arrow.circlepath") }
-                        Button { savedSheet = true } label: { Label("المحفوظة على جهازي", systemImage: "arrow.down.circle") }
+                        Button { savedSheet = true } label: { Label("المقاطع المحفوظة", systemImage: "arrow.down.circle") }.accessibilityIdentifier("reels.saved")
                         NavigationLink(value: Route.stash) { Label("مكتبة ستاش", systemImage: "server.rack") }
                         NavigationLink(value: Route.social) { Label("إعدادات المقاطع", systemImage: "gearshape") }   // الحسابات، الشبكة، وحالة المصادر
                     }
-                } label: { glassLabel("ellipsis") }
+                } label: { glassLabel("ellipsis") }.accessibilityLabel("خيارات").accessibilityIdentifier("reels.menu")
             }
             // الفلاتر مطوية: زر واحد يفتحها، وما اخترته يظهر ككبسولة صغيرة — حتى لا تغطي المقطع
             if focus == nil && (mix != .all || (social && socialShow != "all")) && !showFilters {
@@ -595,7 +695,13 @@ struct ReelsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     chipsRow {
                         ForEach(ReelMix.allCases) { m in
-                            chip(m == .newOnly && newCount > 0 ? "\(m.rawValue) \(newCount)" : m.rawValue, m.icon, mix == m) { mix = m; Task { await rebuild() } }
+                            chip(m == .newOnly && newCount > 0 ? "\(m.rawValue) \(newCount)" : m.rawValue, m.icon, mix == m) { mix = m; saveTab(); Task { await rebuild() } }
+                        }
+                    }
+                    if source == .all || source == .library {
+                        chipsRow {
+                            chip("كل المصادر", "square.stack", source == .all) { choose(.all) }
+                            chip(ClipSource.library.title, "film", source == .library) { choose(.library) }
                         }
                     }
                     if social {
@@ -614,12 +720,15 @@ struct ReelsView: View {
                     focus = ("pf", s.whoId, s.title); Task { await rebuild() }
                 }.fixedSize(horizontal: false, vertical: true).padding(.top, 2)
             }
+            if !st.digest.isEmpty && (source == .all || social) && !digesting && !session && focus == nil && !showFilters && mix == .all && (cur == nil || cur == st.visible.first?.id) {
+                DigestCard(count: st.digest.count, seconds: st.digestSeconds, play: startDigest) { ClipDigestStore.finish(model); withAnimation { st.digest = [] } }
+            }
             if let p = pill {
                 Text(p).font(Theme.font(13, .semibold)).foregroundStyle(Theme.onPrimary)
                     .padding(.horizontal, 14).padding(.vertical, 7).background(Theme.primary, in: Capsule())
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            if let f = focus { Button { focus = nil; Task { await rebuild() } } label: { Label(f.2, systemImage: "xmark.circle.fill").font(Theme.font(13)).padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule()) }.environment(\.colorScheme, .dark) }
+            if focus != nil || digesting { Button { endFocus() } label: { Label(focusTitle, systemImage: "xmark.circle.fill").font(Theme.font(13)).padding(.horizontal, 12).padding(.vertical, 6).background(.ultraThinMaterial, in: Capsule()) }.environment(\.colorScheme, .dark) }
             if !st.msg.isEmpty && !st.visible.isEmpty { Text(st.msg).font(Theme.font(12)).foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.5), in: Capsule()) }
         }.padding(.top, 48).padding(.horizontal, 10)
         .fixedSize(horizontal: false, vertical: true)
@@ -654,16 +763,98 @@ struct ReelsView: View {
                 .background(on ? AnyShapeStyle(.white) : AnyShapeStyle(.clear), in: Capsule())
         }.buttonStyle(.plain)
     }
-    func saveTab() { var c = ReelsCfg(model.store.kv("reels_cfg")); c.favTab = favs; c.socialTab = social; try? model.store.setKV("reels_cfg", c.json) }
+    func saveTab() {
+        guard start == nil else { return }
+        var c = ReelsCfg(model.store.kv("reels_cfg")); c.favTab = mix == .favs; c.socialTab = social; c.source = source
+        try? model.store.setKV("reels_cfg", c.json)
+    }
+    func choose(_ s: ClipSource) {
+        source = s; focus = nil; session = false; digesting = false
+        saveTab()
+        Task { await rebuild(); await refreshSocialIfStale() }
+    }
+    var focusPair: (String, String)? { focus.map { ($0.0, $0.1) } }
+    var focusTitle: String {
+        let name = digesting ? "خلاصة الأسبوع" : focus?.2 ?? ""
+        guard session else { return name }
+        let l = st.visible, left = l.count - 1 - (l.firstIndex { $0.id == cur } ?? 0)
+        return [digesting ? name : "جلسة: \(name)", left > 0 ? "باقي \(left)" : "آخر واحد"].facts()
+    }
+    var covered: Bool { full != nil || menuFor != nil || whole != nil || cover != nil || similar != nil || sessionSheet || grid != nil || savedSheet || library }
+
+    @ViewBuilder func page(_ r: Reel, _ warmNext: String?) -> some View {
+        let on = cur == r.id && !covered, warm = warmNext == r.id && !covered
+        if let i = st.glimpses[r.g.key] {
+            GlimpsePage(item: i, active: on, warm: warm, clean: clean, session: session, onEnd: { ended(r) }, onMenu: { menuFor = r }, onWhole: { playGlimpse(i) },
+                        onSimilar: { similar = BrowseEntry.site(i.hit, who: i.who, marks: SiteStore.shared.marks) }, onNope: { dropGlimpse(r, i) })
+        } else {
+            ReelPage(reel: r, active: on, muted: muted, speed: speed, clean: clean, st: st,
+                     onEnd: { ended(r) }, onMenu: { menuFor = r }, onFull: { full = r },
+                     onFocus: { k, v, l in focus = (k, v, l); Task { await rebuild() } },
+                     onFail: { skipFailed(r) }, onAccount: { id, t in grid = SocialGridTarget(id: id, title: t) },
+                     onNope: { remove(r) }, session: session, onOpen: { cover = $0 }, onWhole: { whole = r }, warm: warm)
+        }
+    }
+
+    // MARK: لمحات داخل الخلاصة
+    func playGlimpse(_ i: GlimpseRules.Item) {
+        let line = st.visible.compactMap { st.glimpses[$0.g.key] }
+        SitePlayQueue.note(line.map(\.hit))
+        for x in line { SitePlayQueue.setWho(x.hit.page, x.who) }
+        SitePlayQueue.setLine(Array(line.drop { $0.id != i.id }.map(\.hit)))
+        cover = .site(SitePlayItem(page: i.hit.page, title: HitRules.display(i.hit.title), thumb: i.hit.thumb), at: nil)
+    }
+    func dropGlimpse(_ r: Reel, _ i: GlimpseRules.Item) {
+        SiteStore.shared.hide(i.hit)
+        remove(r)
+        GlimpseFeed.shared.drop(i)
+        model.flash("تمام، أقلل اللي مثله") { SiteStore.shared.bringBack(i.hit, pid: nil) }
+    }
+
+    // MARK: «جلسة» و«خلاصة الأسبوع»
+    func startSession(_ kind: String, _ value: String, _ title: String) {
+        if source == .library || source == .accounts { source = .all }   // الجلسة من كل المصادر
+        showFilters = false; digesting = false
+        focus = (kind, value, title); session = true
+        Task { if await rebuild(), st.visible.isEmpty { showMsg("ما فيه مقاطع تكفي جلسة"); endFocus() } }
+    }
+    func startDigest() {
+        let l = st.digest
+        ClipDigestStore.finish(model)
+        st.loading = false; st.gen += 1   // بناء باقي في الخلفية ما يضيف عليها
+        st.feed = l; st.digest = []; digesting = true; session = true
+        cur = l.first?.id
+        Task { await st.probeAhead(model, from: nil, n: 8) }
+    }
+    func endFocus() {
+        let whole = digesting || session
+        focus = nil; session = false; digesting = false
+        if whole, let s = ReelsCfg(model.store.kv("reels_cfg")).source, start == nil { source = s }
+        Task { await rebuild() }
+    }
+    /// خلص المقطع: الجلسة والعرض المتواصل ينتقلون.
+    func ended(_ r: Reel) {
+        guard session || st.cfg.auto, cur == r.id else { return }
+        if session, st.visible.last?.id == r.id { session = false; showMsg(digesting ? "خلصت خلاصة الأسبوع" : "خلصت الجلسة"); return }
+        next(after: r)
+    }
+    /// شاشة بعد ما يقفل شيت القائمة.
+    func after(_ f: @escaping @MainActor () -> Void) { Task { try? await Task.sleep(nanoseconds: 450_000_000); f() } }
+    /// نفس المقطع من حساب ثاني، في المشغّل الكامل.
+    func copy(_ c: SocialClip, of r: Reel) -> Reel {
+        var g = r.g
+        g = FavCore.WorkGroup(key: c.key); g.t = r.g.t; g.who = r.g.who
+        return Reel(g: g, url: c.video, why: "", src: "@\(c.handle)")
+    }
     /// تبويب «الحسابات»: إن مرّ 30 دقيقة على آخر جلب يُجلب الجديد ثم تُعاد الخلاصة.
     func refreshSocialIfStale() async {
-        guard social else { return }
+        guard source == .accounts || source == .all, focus == nil, !digesting else { return }
         socialShow = SocialCfg(model.store.kv("social_cfg")).show
         for p in SocialPlatform.allCases { socialStatus[p] = await SocialSession.signedIn(p) }
         let r = await model.refreshSocialFeed()
-        Task { await model.analyzeSocial(); if social { st.applyAnalysis(model, focus: focus.map { ($0.0, $0.1) }, seed: seed) } }
-        guard social, !r.isEmpty else { return }
-        if st.visible.isEmpty { await rebuild() } else { showPill(st.appendSocial(model, focus: focus.map { ($0.0, $0.1) }, seed: seed)) }
+        Task { await model.analyzeSocial(); if source == .accounts { st.applyAnalysis(model, focus: focusPair, seed: seed) } }
+        guard source == .accounts || source == .all, focus == nil, !digesting, !r.isEmpty else { return }
+        if st.visible.isEmpty { await rebuild() } else { showPill(st.appendSocial(model, focus: focusPair, seed: seed)) }
     }
     func showPill(_ n: Int) {
         guard n > 0 else { return }
@@ -673,8 +864,15 @@ struct ReelsView: View {
     /// مقاس الشاشة الكامل (ثابت) — يمنع تكبير الفيديو أو قفزه حين تختفي الأشرطة.
     var screen: CGSize { (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.size ?? CGSize(width: 390, height: 844) }
     @discardableResult func rebuild() async -> Bool {
-        guard await st.build(model, favs: favs, social: social, focus: focus.map { ($0.0, $0.1) }, seed: seed, suggest: mix == .all) else { return false }
-        let lv = plus.lastVisit
+        let lv = plus.lastVisit, filter = focus == nil ? mix : .all, solo = session, app = model
+        // نفس الفلتر على اللي يوصل بعد البناء. في الجلسة: ما ينتقل لحاله (صفحات مضمّنة) ولا فيديو كامل
+        let state = st
+        state.accepts = { [weak state] r in
+            if solo, r.full || r.g.key.hasPrefix("emb:") { return false }
+            return filter == .all || filter.accepts(r, app, meta: state?.socialMeta[r.g.key], lastVisit: lv)
+        }
+        guard await st.build(model, source: source, favs: mix == .favs, focus: focusPair, seed: seed, suggest: mix == .all && !session) else { return false }
+        if solo { st.feed = st.feed.filter { st.accepts($0) } }
         if mix != .all && focus == nil {
             st.feed = st.feed.filter { mix.accepts($0, model, meta: st.socialMeta[$0.g.key], lastVisit: lv) }
             if st.feed.isEmpty { st.msg = mix == .newOnly ? "لا جديد منذ آخر زيارة — شفت كل شي" : "لا مقاطع في «\(mix.rawValue)» الآن" }
@@ -683,12 +881,14 @@ struct ReelsView: View {
         let fresh = st.feed.filter { ReelNew.isNew($0, meta: st.socialMeta[$0.g.key], since: lv) }
         newCount = fresh.count; newDone = false
         if !fresh.isEmpty && focus == nil {
-            let ids = Set(fresh.map(\.id))
-            st.feed = fresh + st.feed.filter { !ids.contains($0.id) }
+            let ids = Set(fresh.map(\.id)), sorted = fresh + st.feed.filter { !ids.contains($0.id) }
+            st.feed = source == .all ? st.blend(Dictionary(grouping: sorted, by: \.lane), before: []) : sorted   // «الكل»: الجديد أول كل مصدر، والخلط يبقى
             if mix != .newOnly { showMsg("\(fresh.count) جديد منذ آخر زيارة") }
         }
         applyResume()
-        cur = st.visible.first?.id
+        let at = source == .glimpse && focus == nil ? GlimpseFeed.shared.at.map { "glm:" + $0 } : nil   // «لمحات» تكمل من مكانها
+        cur = st.visible.first { $0.id == at }?.id ?? st.visible.first?.id
+        st.at = cur
         return true
     }
     /// المقطع التالي: يُجهَّز مشغله صامتًا متوقفًا (بلا صوت) حتى يبدأ فورًا عند السحب.
@@ -698,24 +898,24 @@ struct ReelsView: View {
         guard let i = l.firstIndex(where: { $0.id == c }), i + 1 < l.count else { return nil }
         return l[i + 1].id
     }
-    var tabKey: String { social ? "s" : favs ? "f" : "a" }
+    var tabKey: String { source == .all ? (mix == .favs ? "f" : "a") : source == .accounts ? "s" : source.rawValue }
     /// مكانك في المقاطع (kv: reels_resume) — ترجع له إذا فتحت خلال 30 دقيقة.
     func keepPlace() {
-        guard let c = cur, focus == nil else { return }
+        guard let c = cur, focus == nil, !digesting, start == nil else { return }
         try? model.store.setKV("reels_resume", ["id": .string(c), "t": .double(Date().timeIntervalSince1970), "tab": .string(tabKey)])
     }
     /// أول بناء فقط: المقطع اللي وقفت عنده يرجع أول الخلاصة.
     func applyResume() {
         guard !resumed else { return }
         resumed = true
-        guard focus == nil, mix == .all, let r = model.store.kv("reels_resume"), let id = r["id"]?.string, r["tab"]?.string == tabKey,
+        guard focus == nil, mix == .all || mix == .favs, let r = model.store.kv("reels_resume"), let id = r["id"]?.string, r["tab"]?.string == tabKey,
               Date().timeIntervalSince1970 - (r["t"]?.number ?? 0) < 1800,
               let i = st.feed.firstIndex(where: { $0.id == id }), i > 0, !st.bad.contains(id) else { return }
         let x = st.feed.remove(at: i)
         st.feed.insert(x, at: 0)
     }
     func next(after r: Reel) { let l = st.visible; if let i = l.firstIndex(where: { $0.id == r.id }), i + 1 < l.count { withAnimation { cur = l[i + 1].id } } }
-    func remove(_ r: Reel) { next(after: r); st.feed.removeAll { $0.id == r.id } }
+    func remove(_ r: Reel) { next(after: r); st.feed.removeAll { $0.id == r.id }; st.at = cur; st.sweep(model, focus: focusPair) }
     /// مقطع فشل أثناء التشغيل ⇒ يُتخطى تلقائيًا للتالي بلا رسالة خطأ.
     func skipFailed(_ r: Reel) { if cur == r.id { next(after: r) }; st.bad.insert(r.id) }
 }
@@ -731,6 +931,10 @@ struct ReelPage: View {
     var onAccount: (String, String) -> Void = { _, _ in }
     /// «مو مهتم»: إشارة سلبية فورية + إزالة المقطع.
     var onNope: () -> Void = {}
+    /// «جلسة»: ينتقل لحاله بعد ``ClipSession/stay(_:)``.
+    var session = false
+    var onOpen: (FullTarget) -> Void = { _ in }
+    var onWhole: () -> Void = {}
     /// المقطع التالي: يُحضَّر مشغله متوقفًا (لا يُسمع ولا يُشغَّل) ليبدأ فورًا.
     var warm = false
     @Environment(\.scenePhase) private var phase
@@ -750,6 +954,7 @@ struct ReelPage: View {
     /// في كائن مستقل: تحديثه مرتين كل ثانية يرسم الشريط فقط، لا الصفحة كلها.
     @State private var progress = ReelProgress()
     @State private var expanded = false
+    @State private var passed = false
     /// نسبة عرض/ارتفاع الفيديو الفعلية (تُقرأ عند الجاهزية).
     @State private var ratio: Double = 0
 
@@ -780,7 +985,7 @@ struct ReelPage: View {
                     .onLongPressGesture { onMenu() }
                     .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { v in if v.translation.width < -80 && abs(v.translation.height) < 60 { openProfile() } })
             }
-            if !clean { if let c = st.socialMeta[g.key] { socialOverlay(c) } else { overlay } }
+            if !clean { if let c = st.socialMeta[g.key] { socialOverlay(c) } else if let mo = st.moments[g.key] { momentOverlay(mo) } else { overlay } }
             if player != nil && !g.key.hasPrefix("emb:") {   // شريط التقدم
                 ReelProgressBar(progress: progress)
             }
@@ -860,9 +1065,9 @@ struct ReelPage: View {
                     Task { let ok = await toTV(); if ok { player?.pause(); paused = true }; TVPlay.report(ok, model) }
                 })
         }
-        side("hand.thumbsdown", .white, "مو مهتم") { model.reelSig = recordAction(model.reelSig, g, "nope"); model.saveReelSig(); Haptic.tap(); onNope() }
+        side("hand.thumbsdown", .white, "مو مهتم") { nope() }
         if player != nil || g.key.hasPrefix("emb:") {
-            side("moon.fill", .white, "تعتيم") { Blackout.shared.show(pause: { player?.pause() }, resume: { if let p = player, live, !paused { play(p) } }) }
+            side("moon.fill", .white, "تعتيم") { dark() }
         }
         if AVPictureInPictureController.isPictureInPictureSupported(), !g.key.hasPrefix("emb:"), player != nil {
             side("pip.enter", .white, "نافذة") { startPiP() }
@@ -873,6 +1078,9 @@ struct ReelPage: View {
         // الإعلان المقصوص يبدأ من نصه: المكان من المشغّل نفسه
         return await TVSync.shared.playReelOnTV(reel, line: i.map { Array(l.dropFirst($0 + 1).prefix(60)) } ?? [], at: t.isFinite ? t : -1)
     }
+    func nope() { model.reelSig = recordAction(model.reelSig, g, "nope"); model.saveReelSig(); Haptic.tap(); onNope() }
+    func dark() { Blackout.shared.show(pause: { player?.pause() }, resume: { if let p = player, live, !paused { play(p) } }) }
+    func hold() { player?.pause(); paused = true }
     func toggleQueue() {
         guard let cur = model.work(g.key) else { return }
         let on = !cur.q
@@ -897,7 +1105,7 @@ struct ReelPage: View {
             if let ex = st.extras[g.key], !ex.direct, let h = await StashServer.hls(ex.id) { url = URL(string: h) }
             if Task.isCancelled { return }
             guard let u = url else { failed = "رابط غير صالح"; return }
-            let item = AVPlayerItem(asset: mediaAsset(u))
+            let item = AVPlayerItem(asset: mediaAsset(u, headers: st.headers[g.key]))
             if DataSaver.active(model) { item.preferredForwardBufferDuration = 2; item.preferredPeakBitRate = 1_500_000 }   // بيانات الجوال: أخف
             else { item.preferredForwardBufferDuration = 0; item.preferredPeakBitRate = 0 }   // واي فاي: النظام يختار المخزن (أقل تقطيع)
             // من الشبكة: ينتظر مخزنًا كافيًا بدل البدء الفوري ثم التقطيع؛ الملف المحفوظ يبدأ فورًا
@@ -905,7 +1113,7 @@ struct ReelPage: View {
             if reel.start > 0 { await p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
             if Task.isCancelled { p.replaceCurrentItem(with: nil); return }   // الصفحة اختفت قبل الجاهزية
             observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { t in tick(t, p) }
-            let t1 = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in guard player === p, live, !paused else { return }; loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)); if live && !paused { play(p) } }
+            let t1 = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { _ in guard player === p, live, !paused else { return }; loops += 1; ended(p); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)); if live && !paused { play(p) } }
             let t2 = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { n in guard player === p else { return }; fail((n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription ?? "") }
             tokens = [t1, t2]
             player = p
@@ -940,12 +1148,20 @@ struct ReelPage: View {
         if p.currentItem?.status == .failed { fail(p.currentItem?.error?.localizedDescription ?? "") }
         let total = reel.len > 0 ? Double(reel.len) : (p.currentItem?.duration.seconds ?? 0)
         if total.isFinite && total > 0 { progress.value = (t.seconds - Double(reel.start)) / total }
-        if live && reel.len > 0 && t.seconds >= Double(reel.start + reel.len) { loops += 1; onEnd(); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
+        if session, live, !paused, !passed, loops == 0, t.seconds - Double(reel.start) >= 90 { passed = true; onEnd() }
+        if live && reel.len > 0 && t.seconds >= Double(reel.start + reel.len) { loops += 1; ended(p); p.seek(to: CMTime(seconds: Double(reel.start), preferredTimescale: 600)) }
+    }
+    /// خلص مرة. في الجلسة القصير يعيد شوي قبل ما ينتقل.
+    func ended(_ p: AVPlayer) {
+        guard session else { onEnd(); return }
+        let one = reel.len > 0 ? Double(reel.len) : p.currentItem?.duration.seconds ?? 0
+        guard !passed, !one.isFinite || Double(loops) * one >= ClipSession.stay(one) - 0.5 else { return }
+        passed = true; onEnd()
     }
     func fail(_ why: String) {
         guard failed.isEmpty else { return }
         failed = looksBlocked(why) ? "الخادم محجوب على شبكتك" : "الخادم لا يستجيب"
-        if !g.key.hasPrefix("stash:") && looksBlocked(why) { st.markBlocked(model, reel.url, why) }
+        if !g.key.hasPrefix("stash:") && reel.lane != .moment && looksBlocked(why) { st.markBlocked(model, reel.url, why) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { onFail() }
     }
     /// الجودة الحقيقية: الدقة ووجود صوت — المعاينات الصامتة أو الأقل من 480p تُتخطى (إن فُعّل «إعلانات حقيقية فقط»).
@@ -954,11 +1170,11 @@ struct ReelPage: View {
         let video = tracks.first { $0.mediaType == .video }
         let size = (try? await video?.load(.naturalSize)) ?? .zero
         let audio = tracks.contains { $0.mediaType == .audio }
-        if size.height > 0 && !g.key.hasPrefix("stash:") { st.recordQuality(model, reel.url, h: Double(size.height), audio: audio) }
+        if size.height > 0 && !g.key.hasPrefix("stash:") && reel.lane != .moment { st.recordQuality(model, reel.url, h: Double(size.height), audio: audio) }
     }
     func activate() {
         guard let p = player, live else { return }
-        progress.value = 0; failed = ""
+        progress.value = 0; failed = ""; passed = false
         // صوت واحد فقط: النافذة الصغيرة تتوقف لما يبدأ مقطع جديد
         if PiPManager.shared.active { PiPManager.shared.stop() }
         ReelAudio.ensure()
@@ -1046,6 +1262,12 @@ extension ReelPage {
                                 .buttonStyle(.plain).foregroundStyle(.white.opacity(0.85))
                         }
                     }
+                    if let n = st.copies[g.key]?.count { Text("نفسه في \(n + 1) حسابات").font(Theme.font(11.5)).foregroundStyle(.white.opacity(0.7)) }
+                    if st.canFindWhole(reel) {
+                        Button { player?.pause(); onWhole() } label: {
+                            Label("العمل كامل", systemImage: "play.rectangle").font(Theme.font(13, .semibold)).padding(.horizontal, 12).frame(minHeight: 34).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark)
+                        }.buttonStyle(PressScale()).accessibilityIdentifier("reel.whole")
+                    }
                     // السبب والشعبية
                     HStack(spacing: 6) {
                         Text(reel.why).font(Theme.font(11.5, .semibold)).padding(.horizontal, 8).padding(.vertical, 3)
@@ -1128,9 +1350,19 @@ struct EmbedWeb: UIViewRepresentable {
 struct ReelMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let reel: Reel; @Binding var speed: Float; @Binding var clean: Bool; let st: ReelsState; let onRemove: () -> Void
+    let reel: Reel; @Binding var speed: Float; @Binding var clean: Bool; let st: ReelsState
+    var onWhole: () -> Void = {}
+    var onSession: (String, String, String) -> Void = { _, _, _ in }
+    var onCopy: (SocialClip) -> Void = { _ in }
+    let onRemove: () -> Void
     var body: some View {
         FormList {
+            // الترتيب في docs/MENUS.md. «أرسله للتلفزيون» مكانه بعد «العمل كامل»
+            Section {
+                if st.canFindWhole(reel) { Button { dismiss(); onWhole() } label: { Label("العمل كامل", systemImage: "play.rectangle") }.accessibilityIdentifier("reel.menu.whole") }
+                sessionMenu
+                copiesMenu
+            }
             Section {
                 Picker("السرعة", selection: $speed) { Text("0.5").tag(Float(0.5)); Text("1").tag(Float(1)); Text("1.5").tag(Float(1.5)); Text("2").tag(Float(2)) }.pickerStyle(.segmented)
                 Toggle("الوضع النظيف", isOn: $clean)
@@ -1165,6 +1397,23 @@ struct ReelMenu: View {
         }
     }
     @State private var word = ""
+    @ViewBuilder private var sessionMenu: some View {
+        let who = reel.g.who.filter { model.performer($0.id) != nil }, tags = ClipText.known(st.facts(reel), names: reel.g.who.map(\.name)).prefix(6)
+        if !who.isEmpty || !tags.isEmpty {
+            Menu {
+                ForEach(who) { p in Button(p.name) { dismiss(); onSession("pf", p.id, p.name) } }
+                ForEach(Array(tags), id: \.self) { t in Button(SiteTags.title(t)) { dismiss(); onSession("tg", t, SiteTags.title(t)) } }
+            } label: { Label("جلسة من مثل هذا", systemImage: "play.square.stack") }
+        }
+    }
+    /// نفس المقطع من حسابات ثانية.
+    @ViewBuilder private var copiesMenu: some View {
+        if let l = st.copies[reel.g.key] {
+            Menu {
+                ForEach(l, id: \.key) { c in Button("@\(c.handle)، \(c.platform.name)" + (min(c.w, c.h) > 0 ? "، \(min(c.w, c.h))p" : "")) { dismiss(); onCopy(c) } }
+            } label: { Label("نسخ (\(l.count))", systemImage: "square.on.square") }
+        }
+    }
     /// ميل يدوي لحساب: +1 / −1 (لا يصل للإخفاء −2).
     func nudge(_ id: String, _ d: Double) {
         let k = "pf:\(id)"; model.reelSig.aff[k] = min(2, max(-1.5, (model.reelSig.aff[k] ?? 0) + d)); model.saveReelSig()

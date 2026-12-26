@@ -353,3 +353,13 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - A new way of saving something belongs in محفوظاتي (`App/SavedHub.swift`, `ui/screens/SavedScreen.kt`) as a tab, not a new place.
 - Frames of the copies: phone `CopyFrames` in `App/SiteUpgrade.swift`, TV `ui/sites/CopyFrames.kt` (one decoder, `Probe.lock`). Streams of add-ons have none; HLS on the phone shows the site's picture.
 - Not tested on a device, with a real TV, with real sites or on his data.
+## 2026-12-26 — Claude (worker CP): clips v5, iPhone (branch work/v5-clips-ios) — items 7 8 9 10 12 19 21 23 24
+- Rules: `FavCore/ClipRules.swift` (+ `ClipRulesTests`), the TV ports the same file and tests: change both. Order of the menus: `docs/MENUS.md` («Clips page», «Clip menu»).
+- One feed: `ReelsState.build(source:)` (App/ReelsView.swift) and `App/ReelsFeed.swift`. A clip's source is its key: `soc:` accounts, `glm:<page>` glimpse, `mom:<item>@<s>` moment, the rest library / Stash. What arrives late goes through `add`: the clip on screen and the next two never move. `GlimpseView` is gone, `GlimpseFeed` (its store and rules) stays and is shown by `GlimpsePage`; the place «لمحات» opens `ReelsView(start: .glimpse)`.
+- Every source passes `ClipGate` (hidden, «أقل منها», «لا تقترح لي», his words, an age under 18 in the text). In «الكل» glimpses and moments from sites are only asked for when `SitePrep.allowed` (Wi-Fi, VPN if he uses it).
+- «العمل كامل» (`FullWork`, App/ReelsExtra.swift): library, posters of the nearest works, then one site search. It opens by itself only on `.sure`.
+- One taste: watch rankings read `OneTaste.clips`, clip rankings read `OneTaste.works`; never feed one's result into the other.
+- Q: «أرسله للتلفزيون» has its place in `ReelMenu` after «العمل كامل» (comment there) and no gesture is taken.
+- New keys: `reels_cfg.src`, kv `clips_digest`, `clips_digest_note`; `weekly_sum_at` is no longer used (the weekly note is now the digest, Friday or Saturday, only with clip notifications on).
+- Demo: `App/DemoClips.swift` draws moving landscapes into small files; captures `60-clips-*` in `testClips`.
+- Not tested on a device, with real accounts, sites or add-ons.

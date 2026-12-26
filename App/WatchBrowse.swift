@@ -28,6 +28,8 @@ struct BrowseInputs: Sendable {
     var unverified: [Performer] = []
     var marks = SiteMarks()
     var marksRev = 0
+    /// ميله من المقاطع (``OneTaste``).
+    var clips: [String: Double] = [:]
     var stats: [String: SiteStats] = [:]
     var sitesOn: Set<String> = []
     /// وش صار لصفحات محفوظة ([SiteRescue]).
@@ -43,7 +45,7 @@ final class SiteContext: @unchecked Sendable {
     private init(_ i: BrowseInputs) {
         all = PerformerMatcher(i.performers, strictAliases: true)
         primary = PerformerMatcher(i.performers.map { Performer(["id": .string($0.id), "name": .string($0.name)]) }, strictAliases: true)
-        taste = SiteTaste(performers: i.performers, works: i.works, marks: i.marks)
+        taste = SiteTaste(performers: i.performers, works: i.works, marks: i.marks, clips: i.clips)
     }
     private static let lock = NSLock()
     nonisolated(unsafe) private static var last: (key: Int, ctx: SiteContext)?

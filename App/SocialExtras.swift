@@ -194,89 +194,131 @@ struct SocialAccountGrid: View {
 
 // MARK: المحفوظة على جهازي
 
-struct SocialSavedItem: Identifiable { let c: SocialClip; let file: URL; var id: String { c.key } }
+/// مقطع محفوظ: نسخته على الجهاز، أو رابطه (إعلان عمل، أو بث ما ينزل كملف).
+struct SocialSavedItem: Identifiable {
+    let facts: ClipFacts, url: String, poster: String, title: String, clip: SocialClip?, onDevice: Bool
+    var id: String { facts.key }
+}
 
 struct SocialSavedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("clips_saved_by") private var by = ClipGroups.By.who.rawValue
     @State private var items: [SocialSavedItem] = []
+    @State private var shown: [Shown] = []
+    @State private var loaded = false
     @State private var playing: SocialSavedItem?
-    @State private var showPlayer = false
     @State private var folders: [String: [String]] = [:]
     @State private var moving: SocialSavedItem?
     @State private var newFolder = ""
     @State private var askName = false
-    /// صاحب كل حساب من مكتبتك (منصة:حساب ⇒ الاسم) — كان يُبحث في المكتبة كلها لكل مقطع في كل رسم.
-    @State private var owners: [String: String] = [:]
+    private struct Shown: Identifiable { let id: String, title: String, items: [SocialSavedItem], folder: Bool }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                if items.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: "arrow.down.circle").font(.system(size: 40)).foregroundStyle(Theme.muted)
-                        Text("لا مقاطع محفوظة بعد").font(Theme.font(TextSize.body, .semibold))
-                        Text("اضغط «حفظ» على أي مقطع في «الحسابات» لتنزل نسخة على جهازك تعمل بلا إنترنت.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                    }.padding(40)
+                if loaded && items.isEmpty {
+                    EmptyNote(icon: "arrow.down.circle", title: "ما حفظت مقاطع للحين", message: "اضغط «حفظ» على أي مقطع. مقاطع الحسابات تنزل نسخة على جهازك وتشتغل بلا إنترنت.")
                 }
-                LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
-                    ForEach(groups, id: \.0) { grp in
+                LazyVStack(alignment: .leading, spacing: Space.l) {
+                    if !items.isEmpty {
+                        WordTabs(selection: $by, items: [(ClipGroups.By.who.rawValue, "ممثلة"), (ClipGroups.By.tag.rawValue, "وسم"), (ClipGroups.By.mood.rawValue, "مزاج")]).padding(.horizontal, Space.m)
+                    }
+                    ForEach(shown) { g in
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack { Label(grp.0, systemImage: grp.2 ? "folder.fill" : "person.crop.circle").font(Theme.font(TextSize.body, .semibold)); Spacer(); Text("\(grp.1.count)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.padding(.horizontal, 12)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) { ForEach(grp.1) { it in tile(it) } }
+                            HStack { Label(g.title, systemImage: g.folder ? "folder.fill" : icon).font(Theme.font(TextSize.body, .semibold)); Spacer(); Text("\(g.items.count)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.padding(.horizontal, 12)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) { ForEach(g.items) { it in tile(it) } }
                         }
                     }
                 }.padding(.top, 8)
             }
             .background(Theme.bg)
-            .navigationTitle("المحفوظة على جهازي").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("المقاطع المحفوظة").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إغلاق") { dismiss() } } }
             .onAppear(perform: load)
-            .fullScreenCover(isPresented: $showPlayer) { if let p = playing { FullVideoView(url: p.file.absoluteString, title: p.c.text.isEmpty ? "@\(p.c.handle)" : p.c.text) } }
+            .onChange(of: by) { arrange() }
+            .fullScreenCover(item: $playing) { p in FullVideoView(url: p.url, title: p.title) }
             .confirmationDialog("انقل إلى مجلد", isPresented: Binding(get: { moving != nil && !askName }, set: { if !$0 && !askName { moving = nil } }), titleVisibility: .visible) {
-                ForEach(folders.keys.sorted(), id: \.self) { f in Button(f) { if let m = moving { SavedFolders.move(model, key: m.c.key, to: f); moving = nil; load() } } }
+                ForEach(folders.keys.sorted(), id: \.self) { f in Button(f) { if let m = moving { SavedFolders.move(model, key: m.id, to: f); moving = nil; load() } } }
                 Button("مجلد جديد…") { askName = true }
-                if let m = moving, SavedFolders.folder(of: m.c.key, model) != nil { Button("بلا مجلد (حسب الحساب)") { SavedFolders.move(model, key: m.c.key, to: nil); moving = nil; load() } }
+                if let m = moving, SavedFolders.folder(of: m.id, model) != nil { Button("بلا مجلد") { SavedFolders.move(model, key: m.id, to: nil); moving = nil; load() } }
             }
             .alert("اسم المجلد", isPresented: $askName) {
                 TextField("مثلًا: الأفضل", text: $newFolder)
-                Button("حفظ") { let n = newFolder.trimmingCharacters(in: .whitespaces); if let m = moving, !n.isEmpty { SavedFolders.move(model, key: m.c.key, to: n) }; newFolder = ""; moving = nil; askName = false; load() }
+                Button("حفظ") { let n = newFolder.trimmingCharacters(in: .whitespaces); if let m = moving, !n.isEmpty { SavedFolders.move(model, key: m.id, to: n) }; newFolder = ""; moving = nil; askName = false; load() }
                 Button("إلغاء", role: .cancel) { newFolder = ""; moving = nil; askName = false }
             }
         }
     }
-    /// المجلدات أولًا، ثم البقية مجمّعة حسب الحساب/الممثلة.
-    var groups: [(String, [SocialSavedItem], Bool)] {
-        var out: [(String, [SocialSavedItem], Bool)] = []
-        var used = Set<String>()
+    private var icon: String { by == ClipGroups.By.who.rawValue ? "person.crop.circle" : by == ClipGroups.By.tag.rawValue ? "number" : "sparkles" }
+
+    /// مجلداته أولًا كما هي، ثم الباقي مجموعات لحالها.
+    private func arrange() {
+        let kind = ClipGroups.By(rawValue: by) ?? .who, of = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out: [Shown] = [], filed = Set<String>()
         for f in folders.keys.sorted() {
-            let l = items.filter { folders[f]!.contains($0.c.key) }
-            used.formUnion(l.map(\.id)); if !l.isEmpty { out.append((f, l, true)) }
+            let keys = Set(folders[f] ?? []), l = items.filter { keys.contains($0.id) }
+            filed.formUnion(l.map(\.id))
+            if !l.isEmpty { out.append(Shown(id: "f:" + f, title: f, items: l, folder: true)) }
         }
-        var byWho: [String: [SocialSavedItem]] = [:]
-        for it in items where !used.contains(it.id) {
-            let owner = owners["\(it.c.platform.rawValue):\(it.c.handle.lowercased())"] ?? "@\(it.c.handle)"
-            byWho[owner, default: []].append(it)
+        let names = Array(Set(items.flatMap { $0.facts.who }.compactMap { model.performer($0)?.name }))
+        for g in ClipGroups.make(items.map(\.facts), by: kind, filed: filed, names: names) {
+            let title: String
+            if g.id.isEmpty { title = "غيرها" } else {
+                switch kind {
+                case .who: title = model.performer(g.id)?.name ?? g.id
+                case .tag: title = SiteTags.title(g.id)
+                case .mood: title = ClipGroups.moodTitle(g.id)
+                }
+            }
+            out.append(Shown(id: "\(kind.rawValue):" + g.id, title: title, items: g.keys.compactMap { of[$0] }, folder: false))
         }
-        for (k, v) in byWho.sorted(by: { $0.value.count > $1.value.count }) { out.append((k, v, false)) }
-        return out
+        shown = out
     }
-    func tile(_ it: SocialSavedItem) -> some View {
-        Button { playing = it; showPlayer = true } label: {
+    private func tile(_ it: SocialSavedItem) -> some View {
+        Button { playing = it } label: {
             Color.black.aspectRatio(9 / 16, contentMode: .fit)
-                .overlay { if !it.c.poster.isEmpty { PhotoView(ref: it.c.poster) } }
+                .overlay { if !it.poster.isEmpty { PhotoView(ref: it.poster) } }
                 .clipped()
-                .overlay(alignment: .bottomLeading) { PlatformBadge(p: it.c.platform, size: 16).padding(5).shadow(radius: 3) }
-        }.buttonStyle(.plain)
+                .overlay(alignment: .bottomLeading) { if let c = it.clip { PlatformBadge(p: c.platform, size: 16).padding(5).shadow(radius: 3) } }
+        }.buttonStyle(.plain).accessibilityLabel(it.title)
         .contextMenu {
             Button { moving = it } label: { Label("انقل إلى مجلد", systemImage: "folder") }
-            Button("إزالة من جهازي", role: .destructive) { Task { model.toast = await SocialSaved.toggle(it.c, model); load() } }
+            Button(role: .destructive) { remove(it) } label: { Label(it.onDevice ? "إزالة من جهازي" : "شيله من المحفوظة", systemImage: "trash") }
         }
     }
-    func load() {
-        var o: [String: String] = [:]
-        for p in model.performers { for (pl, h) in socialHandles(p) { let k = "\(pl.rawValue):\(h.lowercased())"; if o[k] == nil { o[k] = p.name } } }
-        owners = o
-        items = SocialSaved.all(model.store).map { SocialSavedItem(c: $0.0, file: $0.1) }; folders = SavedFolders.all(model) }
+    private func remove(_ it: SocialSavedItem) {
+        if model.reelSig.clips[it.id]?["s"] == 1 {
+            var g = FavCore.WorkGroup(key: it.id); g.who = it.facts.who.compactMap { model.performer($0) }
+            model.reelSig = toggleSave(model.reelSig, g); model.saveReelSig()
+        }
+        guard it.onDevice, let c = it.clip else { load(); return }
+        Task { model.toast = await SocialSaved.toggle(c, model); load() }
+    }
+    private func load() {
+        var o: [String: Performer] = [:]
+        for p in model.performers { for (pl, h) in socialHandles(p) { let k = "\(pl.rawValue):\(h.lowercased())"; if o[k] == nil { o[k] = p } } }
+        // حساب مو في المكتبة: مجموعته باسم الحساب
+        func who(_ c: SocialClip) -> [String] { [o["\(c.platform.rawValue):\(c.handle.lowercased())"]?.id ?? "@\(c.handle)"] }
+        func item(_ c: SocialClip, _ url: String, _ device: Bool) -> SocialSavedItem {
+            SocialSavedItem(facts: ClipFacts(c, who: who(c)), url: url, poster: c.poster, title: c.text.isEmpty ? "@\(c.handle)" : c.text, clip: c, onDevice: device)
+        }
+        var l = SocialSaved.all(model.store).map { item($0.0, $0.1.absoluteString, true) }
+        let have = Set(l.map(\.id)), marked = reelSaved(model.reelSig).filter { !have.contains($0) }
+        var cached: [String: SocialClip] = [:]
+        if marked.contains(where: { $0.hasPrefix("soc:") }) {
+            let cache = model.store.kv("social_cache")?.object ?? [:]
+            for v in cache.values.flatMap({ $0.array ?? [] }) + (model.store.kv("social_feed")?.array ?? []) { if let c = SocialClip(v), clipAlive(c) { cached[c.key] = c } }
+        }
+        for k in marked {
+            if let c = cached[k] { if o["\(c.platform.rawValue):\(c.handle.lowercased())"] != nil { l.append(item(c, c.video, false)) } }
+            else if let g = model.work(k), !g.tr.isEmpty {
+                l.append(SocialSavedItem(facts: ClipFacts(key: k, text: g.t, who: g.who.map(\.id), studio: g.s, tags: g.tg), url: g.tr, poster: g.p, title: g.t, clip: nil, onDevice: false))
+            }
+        }
+        items = l; folders = SavedFolders.all(model); loaded = true
+        arrange()
+    }
 }
 
 // MARK: فحص الخلفية: مقاطع مفضلاتك الجديدة (RedGIFs وBluesky — واجهات رسمية تعمل في الخلفية)

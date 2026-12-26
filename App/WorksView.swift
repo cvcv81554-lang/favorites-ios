@@ -409,9 +409,9 @@ struct FilterValueRow: View {
 struct ForYouList: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let ws = model.works, all = model.allWorks, played = model.sitePlayed(), ig = model.ignored
+        let ws = model.works, all = model.allWorks, played = model.sitePlayed(), ig = model.ignored, clips = OneTaste.clips(model.reelSig)
         Computed(key: model.tasteRevision) { () -> (WorkTaste, [WorkPick]) in
-            let t = buildWorkTaste(all, played: playedBonus(played))
+            let t = buildWorkTaste(all, played: OneTaste.joined(playedBonus(played), clips))
             return (t, recommendWorks(ws.filter { !ig.hides($0) }, t, limit: 80))
         } content: { r in list(r.0, r.1) }
     }
@@ -557,7 +557,7 @@ struct WorkSheetView: View {
                         quickSection(g)
                         infoSection(g)
                     }
-                    if !g.who.isEmpty { performersSection(g) }
+                    if !g.who.isEmpty { VStack(alignment: .leading, spacing: 0) { performersSection(g); ClipsAroundShelf(g: g) } }
                     PlaysSection(g: g)
                     ratingSection(g)
                     if let ft = model.derived.today.firstTime[g.key], !ft.isEmpty { firstTimeSection(ft) }
@@ -807,8 +807,8 @@ struct EveningView: View {
     @State private var minutes = 0
     @State private var seed: UInt64 = UInt64(Date().timeIntervalSince1970)
     var body: some View {
-        let ws = model.works, md = mood, mins = minutes, sd = seed, played = model.sitePlayed(), ig = model.ignored
-        Computed(key: "\(model.tasteRevision)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws.filter { !ig.hides($0) }, buildWorkTaste(ws, played: playedBonus(played)), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
+        let ws = model.works, md = mood, mins = minutes, sd = seed, played = model.sitePlayed(), ig = model.ignored, clips = OneTaste.clips(model.reelSig)
+        Computed(key: "\(model.tasteRevision)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws.filter { !ig.hides($0) }, buildWorkTaste(ws, played: OneTaste.joined(playedBonus(played), clips)), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
             .pageTitle("سهرة الليلة")
     }
     func list(_ picks: [WorkPick]) -> some View {

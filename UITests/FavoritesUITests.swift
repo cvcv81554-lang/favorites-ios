@@ -203,6 +203,52 @@ final class FavoritesUITests: XCTestCase {
         flushNotes()
     }
 
+    /// يقفل «العمل كامل» سواء فتح العمل أو بقى الشيت.
+    private func closeWhole() {
+        let close = app.navigationBars.buttons["إغلاق"].firstMatch
+        if close.exists && close.isHittable { close.tap() } else { app.swipeDown(velocity: .fast) }
+        sleep(2)
+    }
+
+    /// المقاطع v5: المصادر الثلاثة، «العمل كامل»، القائمة، «جلسة»، «خلاصة الأسبوع»، والمحفوظة مجموعات (مقاطع مرسومة على المحاكي).
+    func testClips() {
+        guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
+        sleep(2)
+        guard press("home.reels") else { return }
+        XCTAssertTrue(app.buttons["reels.digest"].firstMatch.waitForExistence(timeout: 90), "ما طلع كرت خلاصة الأسبوع")
+        sleep(3); shot("60-clips-all")
+        // أول مقطع يسمّي عمل واستديوه: لازم ينفتح لحاله
+        if press("reel.whole") {
+            let work = app.navigationBars["العمل"].firstMatch
+            XCTAssertTrue(work.waitForExistence(timeout: 30), "العمل كامل ما انفتح"); sleep(3); shot("60-clips-whole")
+            let clip = app.buttons["work.clip"].firstMatch
+            for _ in 0..<4 where !(clip.exists && clip.frame.midY < app.frame.height - 120) { app.swipeUp(velocity: .slow); sleep(1) }
+            XCTAssertTrue(clip.exists, "رف المقاطع حول الصدور"); shot("60-clips-around")
+            closeWhole()
+        }
+        for i in 1...5 { app.swipeUp(velocity: .fast); sleep(3); if i >= 4 { shot("60-clips-all-\(i)") } }
+        if press("reels.source.accounts") {
+            let whole = app.buttons["reel.whole"].firstMatch
+            XCTAssertTrue(whole.waitForExistence(timeout: 30)); sleep(2); shot("60-clips-accounts")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 1.2); sleep(2); shot("60-clips-menu"); app.swipeDown(velocity: .fast); sleep(1)
+            if whole.exists { whole.tap(); sleep(6); shot("60-clips-near"); closeWhole() }
+        }
+        if press("reels.source.glimpse") { sleep(6); shot("60-clips-glimpse") }
+        _ = press("reels.source.all")
+        if press("reels.menu") {
+            shot("60-clips-options")
+            if press("reels.session") {
+                sleep(1); shot("60-clips-session-pick")
+                let who = app.buttons["session.who"].firstMatch
+                if who.exists { who.tap(); sleep(9); shot("60-clips-session") } else { XCTFail("session: nobody") }
+            }
+        }
+        if press("reels.menu"), press("reels.saved") {
+            shot("60-clips-saved")
+            for t in ["وسم", "مزاج"] { let b = app.buttons[t].firstMatch; if b.exists { b.tap(); sleep(1); shot("60-clips-saved-\(t == "وسم" ? "tag" : "mood")") } }
+        }
+    }
+
     /// «من المواقع»: الأنواع، قائمة البطاقة ومعاينتها، كل المصادر، والإدارة.
     func watchSites() {
         app.swipeUp(); sleep(2); shot("21-watch-shelves"); app.swipeDown(); app.swipeDown()

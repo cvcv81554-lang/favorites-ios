@@ -75,7 +75,7 @@ extension NetworkWatch {
         UIState.active && Date().timeIntervalSince(TouchClock.last) > 90 && !PlayerActivity.shared.playing && allowed
     }
     /// الشبكة والبطارية والطريق للمواقع.
-    private var allowed: Bool {
+    var allowed: Bool {
         SitesPrefs.shared.prepare && !DataSaver.expensive && !ProcessInfo.processInfo.isLowPowerModeEnabled && (!NetworkWatch.everUsedVPN || NetworkWatch.vpnActive())
     }
 

@@ -663,7 +663,7 @@ struct WatchHomeView: View {
         i.forYou = fy; i.ignored = model.ignored
         i.sites = fetch.hits
         i.performers = model.performers; i.unverified = model.unverified
-        i.marks = marks.marks; i.marksRev = marks.rev
+        i.marks = marks.marks; i.marksRev = marks.rev; i.clips = OneTaste.clips(model.reelSig)
         i.stats = prefs.stats
         i.sitesOn = Set(prefs.enabled.map(\.id))
         i.notes = SiteRescue.shared.notes.merging(SiteUpgrader.notes) { a, _ in a }
@@ -904,7 +904,7 @@ struct WatchPlaces: View {
                     .accessibilityIdentifier("watch.places")
             }
         }
-        .fullScreenCover(isPresented: $glimpse) { GlimpseView() }
+        .fullScreenCover(isPresented: $glimpse) { NavigationStack { ReelsView(start: .glimpse).routes() } }
         .sheet(isPresented: $queueOpen) { PlayQueueSheet { playing = $0 } }
         .fullScreenCover(item: $playing) { PlayChain(first: .finding($0)) }
         .sheet(item: $sheet) { p in NavigationStack { if p == .channels { SiteFollowsView() } else { SavedViewsSheet(views: views, open: open, remove: remove) } } }
