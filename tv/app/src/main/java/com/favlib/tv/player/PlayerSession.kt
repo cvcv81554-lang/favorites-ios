@@ -820,7 +820,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     /** «من البداية» in the first seconds after starting at his usual place. */
     fun fromTop() { if (usualAt > 0) { usualAt = 0; seekTo(0) } }
 
-    private var speedBefore = 0f
+    private var speedBefore by mutableStateOf(0f)
     /** ▶ held: twice as fast until he lets go. */
     fun hurry(on: Boolean) {
         if (on == (speedBefore > 0f)) return
