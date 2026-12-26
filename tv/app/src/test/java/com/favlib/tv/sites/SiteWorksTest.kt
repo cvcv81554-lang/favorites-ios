@@ -79,6 +79,26 @@ class SiteWorksTest {
         assertTrue(b.works.isEmpty()); assertEquals(mapOf("is:x1" to listOf(h.page)), b.linked)
     }
 
+    @Test fun onlyASureMatchWritesOnTheLibrary() {
+        val w = Work("is:x1", "Golden Hour by the Sea", s = "Studio North", du = 30, who = listOf("a"))
+        fun sure(title: String, sec: Int, x: Work = w) = HitRules.certain(hit("1", title, sec), x, listOf("Alina Vale"))
+        assertTrue(sure("Alina Vale Golden Hour by the Sea", 1830))
+        assertFalse(sure("Alina Vale Golden Hour by the Sea 2", 1830))
+        assertFalse(sure("Best of Golden Hour by the Sea compilation", 1830))
+        assertFalse(sure("Alina Vale Golden Hour by the Sea", 1400))
+        assertTrue(sure("Studio North - Alina Vale Golden Hour by the Sea", 1400))
+        assertFalse(sure("Alina Vale Golden Hour by the Sea", 1830, w.copy(du = 0)))
+    }
+
+    @Test fun harvestStopsWhenFull() {
+        var d = SiteData(works = (0 until SiteMerge.WORKS - 1).associate { "https://a.com/$it" to WorkMark(true, t0, "t") },
+            played = (0 until 3).map { SitePlayed("https://b.com/$it", "Clip $it", "eporner", 900, 1000, at = t0 + it) })
+        val h = r.harvest(d, emptyMap(), emptyList())
+        assertEquals(setOf("https://b.com/2"), h.works.keys)
+        d = SiteMerge.merge(d, h)
+        assertTrue(r.harvest(d, emptyMap(), emptyList()).works.isEmpty())
+    }
+
     @Test fun gate() {
         val lib = listOf(alina, Performer("m", "Mona Reed", birth = "2015-01-01"), Performer("u", "Nora Quill"))
         fun shown(title: String, who: List<String>, people: List<Performer> = lib) = build(watched(hit("1", title), who, t0), people).works.isNotEmpty()

@@ -42,6 +42,7 @@ final class Derived {
                 m.reelSig = ReelSignals(json: m.store.kv("reels_sig"))
                 m.discover.load(m.store); m.discover.revision += 1
                 SiteStore.shared.takeIgnored(Ignored(json: m.store.kv("ignored")))   // من القاعدة: الذاكرة يمكن للحين قديمة
+                await SiteStore.shared.relink()
                 if let v = m.store.kv("in_site_data"), !v.isNull { await SiteStore.shared.restore(v); try? m.store.setKV("in_site_data", .null) }
                 if let v = m.store.kv("in_user_sites"), !v.isNull { UserSites.shared.restore(v); try? m.store.setKV("in_user_sites", .null) }
                 await WatchIndex.shared.mergeRemote((m.store.kv("watch_fix")?.object ?? [:]).compactMapValues { fromJSON($0, WatchFix.self) }, m)

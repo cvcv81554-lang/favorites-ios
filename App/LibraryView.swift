@@ -301,7 +301,7 @@ struct LibraryView: View {
         let ps = selected.compactMap { model.performer($0) }.sorted { richness($0) > richness($1) }
         guard var base = ps.first else { return }
         for o in ps.dropFirst() { guard let m = mergePerformers(base, o) else { model.toast = "تعذّر الدمج (بوابة +18)"; return }; base = m }
-        if model.save(base) { for o in ps.dropFirst() { model.delete(o.id) }; model.toast = "دُمجت \(ps.count) سجلات في \(base.name)"; selected = []; selecting = false }
+        if model.save(base) { SiteStore.shared.moveWho(ps.dropFirst().map(\.id), to: base.id); for o in ps.dropFirst() { model.delete(o.id) }; model.toast = "دُمجت \(ps.count) سجلات في \(base.name)"; selected = []; selecting = false }
     }
 
     var bulkBar: some View {

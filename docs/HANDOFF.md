@@ -315,3 +315,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - TV, to match the phone: فلترة، الترتيب، النوع، ما شفته; الجودة before المدة inside «فلترة»; الأعمال tabs الأحدث، ما شفتها، شفتها، للمشاهدة، مفضلاتي، القادمة، الأعلى تقييمًا. «جودة عالية بس» is counted on the filter button and «امسح» turns it off (it could hide results with nothing showing why). Taste words from the phone drop «استديو» as well as «استوديو».
 - Search in المشاهدة has the TV's order (المكتبة، المواقع، الإضافات); the work's page is «صفحة العمل» and the date filter «التاريخ» in both apps.
 - Not tested on a device.
+## 2026-12-26 — Claude (independent review of «watched site videos are works», branch work/v4-fix-data)
+- A video writes on a library record only when `HitRules.certain` (both apps, same tests) agrees; the players use it too. Before: «… 2» was written on part 1, any 18-minute video on a work without a length, a result opened from a work page always.
+- `wkAt` covers everything the video gave (TV clock ahead, the same stars twice, a changed work key), so his later choice on the work is not overwritten. A restored backup gets its dates again (`relink`).
+- A performer who is deleted or loses her date: her videos vanish at once on both devices (`dropSiteWorks`, `SiteWorks.publish`); merged records keep them (`moveWho`).
+- First start: joins are written 25 at a time; linking no longer walks the whole store for every join. A full store (5000) no longer re-imports for ever.
+- Not tested on a device or on his data.

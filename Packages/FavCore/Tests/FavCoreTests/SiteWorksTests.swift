@@ -100,9 +100,79 @@ final class SiteWorksTests: XCTestCase {
         _ = d.rate(h.page, 2.5, now: at + 5000)
         o = await build(d, ps)
         XCTAssertEqual(o.joins.first?.stars, 2.5); XCTAssertNil(o.joins.first?.day)
-        // انحذفت ممثلته: يرجع عمل لحاله بتقييمه
+        // انحذفت ممثلته: يختفي معها، ويرجع معها
         o = await build(d, [])
-        XCTAssertEqual(o.groups.count, 1); XCTAssertEqual(o.groups[0].stars, 2.5); XCTAssertTrue(o.groups[0].who.isEmpty)
+        XCTAssertTrue(o.groups.isEmpty); XCTAssertTrue(o.joins.isEmpty)
+        o = await build(d, [person("a", "Alina Vale")])
+        XCTAssertEqual(o.groups.map(\.stars), [2.5])
+    }
+
+    /// اللي ينكتب على عمل المكتبة لازم يكون هو أكيد: لا جزء ثاني، ولا تجميعة، ولا عنوان يشبهه بمدة غير.
+    func testOnlyASureMatchWritesOnTheLibrary() async {
+        let w: JSONObject = ["t": "Golden Hour by the Sea", "is": "x1", "d": "2026-05-01", "du": 30, "s": "Studio North"]
+        let noLength: JSONObject = w.merging(["du": 0]) { $1 }
+        func joins(_ title: String, _ sec: Int, _ w: JSONObject) async -> Bool {
+            await !build(watched(hit("1", title, sec: sec), who: ["a"], at: t0), [person("a", "Alina Vale", works: [w])]).joins.isEmpty
+        }
+        var ok = await joins("Alina Vale Golden Hour by the Sea", 1830, w); XCTAssertTrue(ok)
+        ok = await joins("Alina Vale Golden Hour by the Sea 2", 1830, w); XCTAssertFalse(ok)
+        ok = await joins("Best of Golden Hour by the Sea compilation", 1830, w); XCTAssertFalse(ok)
+        ok = await joins("Alina Vale Golden Hour by the Sea", 1400, w); XCTAssertFalse(ok)
+        ok = await joins("Studio North - Alina Vale Golden Hour by the Sea", 1400, w); XCTAssertTrue(ok)
+        ok = await joins("Alina Vale Golden Hour by the Sea", 1830, noLength); XCTAssertFalse(ok)
+    }
+
+    func testTheNewestVideoOfAWorkGivesItsDay() async {
+        let w: JSONObject = ["t": "Golden Hour by the Sea", "is": "x1", "d": "2026-05-01", "du": 30], p = person("a", "Alina Vale", works: [w])
+        var d = watched(hit("1", "Alina Vale Golden Hour by the Sea 1080p", sec: 1700), who: ["a"], at: t0)
+        let two = hit("2", "Golden Hour by the Sea with Alina Vale", sec: 1800, site: "redtube")
+        _ = d.setWork(two, who: ["a"], at: t0 + day, now: t0 + day); _ = d.setWatched(two.page, true, at: t0 + day, now: t0 + day)
+        let o = await build(d, [p])
+        XCTAssertEqual(o.joins.map(\.day), ["2026-05-29", nil])
+    }
+
+    /// قراره على العمل بعد ما وصله الفيديو يبقى، حتى لو ساعة التلفزيون سابقة أو كرر نفس التقييم.
+    func testHisLaterChoiceOnTheWorkStays() async {
+        let h = hit("1", "Alina Vale Golden Hour by the Sea", sec: 1790), ahead = t0 + 3_600_000
+        let work: JSONObject = ["t": "Golden Hour by the Sea", "is": "x1", "du": 30]
+        func p(_ more: JSONObject) -> [Performer] { [person("a", "Alina Vale", works: [work.merging(more) { $1 }])] }
+        var d = watched(h, who: ["a"], at: t0)
+        _ = d.rate(h.page, 4, now: ahead)
+        var o = await build(d, p([:])), j = o.joins[0]
+        XCTAssertEqual(j.stars, 4); XCTAssertEqual(j.at, ahead)
+        _ = d.linkWork(j.pages, j.key, at: j.at, now: t0 + 1000)
+        o = await build(d, p(["w": 1, "wd": "2026-05-28", "r": 2])); XCTAssertTrue(o.joins.isEmpty)
+        // قيّم الفيديو بنفس تقييم العمل: ما ينكتب شي بس ينحسب واصل
+        _ = d.rate(h.page, 2, now: ahead + 5000)
+        o = await build(d, p(["w": 1, "wd": "2026-05-28", "r": 2])); j = o.joins[0]
+        XCTAssertNil(j.day); XCTAssertEqual(j.stars, 0)
+        _ = d.linkWork(j.pages, j.key, at: j.at, now: ahead + 6000)
+        o = await build(d, p(["w": 1, "wd": "2026-05-28", "r": 5])); XCTAssertTrue(o.joins.isEmpty)
+        // مفتاح العمل تغيّر بعد «ما شفته»: ينربط بالجديد بدون ما يكتب عليه
+        o = await build(d, p(["is": "x9"]))
+        XCTAssertEqual(o.joins.map(\.key), ["is:x9"]); XCTAssertNil(o.joins[0].day); XCTAssertEqual(o.joins[0].stars, 0)
+        // رجعت المكتبة من نسخة قديمة: تنعطى من جديد
+        XCTAssertEqual(d.relink(), ["w:" + h.page])
+        o = await build(d, p([:])); XCTAssertEqual(o.joins[0].day, "2026-05-28"); XCTAssertEqual(o.joins[0].stars, 2)
+    }
+
+    func testMergedPerformersKeepTheirVideos() async {
+        var d = watched(hit("1", "Alina Vale Rooftop Evening"), who: ["old", "a"], at: t0)
+        let ps = [person("a", "Alina Vale")]
+        var o = await build(d, ps); XCTAssertTrue(o.groups.isEmpty)
+        XCTAssertEqual(d.moveWho(["old"], to: "a", now: t0 + 1).count, 1)
+        o = await build(d, ps); XCTAssertEqual(o.groups[0].who.map(\.id), ["a"])
+    }
+
+    /// المخزن مليان: الاستيراد ما يلقى نفس القديم كل مرة (كان يدور بلا نهاية).
+    func testHarvestStopsWhenFull() {
+        var d = SiteData()
+        for n in 0..<(SiteWorks.cap - 1) { d.works["https://a.com/\(n)"] = .init(on: true, ts: t0, title: "t") }
+        for n in 0..<3 { _ = d.addPlayed(.init(page: "https://b.com/\(n)", title: "Clip \(n)", site: "eporner", watched: 900, dur: 1000, at: t0 + Int64(n))) }
+        let h = d.harvest([], Plays())
+        XCTAssertEqual(Array(h.works.keys), ["https://b.com/2"])
+        _ = d.merge(h)
+        XCTAssertTrue(d.harvest([], Plays()).works.isEmpty)
     }
 
     func testAClipIsNotTheWork() async {

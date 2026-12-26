@@ -23,7 +23,7 @@ import FavCore
             await SiteStore.shared.load()
             try? await Task.sleep(nanoseconds: 250_000_000)   // تغييرات ورا بعض = بناء واحد
             if Task.isCancelled { return }
-            let site = SiteStore.shared.rev, played = PlayStore.shared.rev
+            let asked = Self.key(m), site = SiteStore.shared.rev, played = PlayStore.shared.rev
             let data = SiteStore.shared.data, plays = PlayStore.shared.data, past = Self.past()
             let old = await Task.detached(priority: .utility) { data.harvest(past, plays) }.value
             if Task.isCancelled { return }
@@ -32,8 +32,16 @@ import FavCore
             let out = await builder.build(input)
             let sig = await Task.detached(priority: .utility) { Self.signature(out) }.value
             if Task.isCancelled { return }
-            self.join(out.joins, m)
-            if sig != self.lastSig { self.lastSig = sig; m.setSiteWorks(out.groups, linked: out.linked) }
+            if Self.key(m) != asked { self.refresh(m); return }   // قرر شي أثناء البناء: ما نكتب على العمل من لقطة قديمة
+            if sig != self.lastSig || out.groups.count != m.siteWorks.count { self.lastSig = sig; m.setSiteWorks(out.groups, linked: out.linked) }
+            // أول تشغيل: مئات الأعمال. دفعات صغيرة بينها فراغ عشان الشاشة ما تعلق؛ لو غيّر شي بينها ينبني من جديد ويكمل الباقي
+            for n in stride(from: 0, to: out.joins.count, by: 25) {
+                self.lastKey = Self.key(m)
+                if n > 0 { try? await Task.sleep(nanoseconds: 40_000_000) }
+                if Task.isCancelled { return }
+                if Self.key(m) != self.lastKey { self.refresh(m); return }
+                self.join(Array(out.joins[n..<min(n + 25, out.joins.count)]), m)
+            }
             self.lastKey = "\(m.tasteRevision)|\(site)|\(played)|\(TimeZone.current.identifier)"
             if Self.key(m) != self.lastKey { self.refresh(m) }   // صار شي أثناء البناء
         }

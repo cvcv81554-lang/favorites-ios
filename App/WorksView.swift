@@ -348,12 +348,14 @@ struct WorksView: View {
     /// تعديل جماعي: كل نسخ العمل عند كل ممثلاته، بحفظ واحد.
     func bulk(_ msg: String, _ fn: @escaping (inout JSONObject) -> Void) {
         var lib = Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var changed = Set<String>()
+        var changed = Set<String>(), seen: [String] = []
         for g in model.siteWorks where selected.contains(g.key) { model.editSite(g, fn) }
         for g in model.works where selected.contains(g.key) {
+            if g.seen { seen.append(g.key) }
             for p in applyToGroup(g, in: lib, fn) { lib[p.id] = p; changed.insert(p.id) }
         }
         if !changed.isEmpty { model.save(changed.compactMap { lib[$0] }) }
+        model.unseenVideos(seen)
         selected = []; selecting = false
         Haptic.tap(); model.toast = msg
     }
@@ -794,6 +796,7 @@ struct WorkSheetView: View {
         guard let g else { return }
         if g.fromSite { model.editSite(g, fn); return }
         model.save(applyToGroup(g, in: Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), fn))
+        if g.seen { model.unseenVideos([g.key]) }
     }
 }
 

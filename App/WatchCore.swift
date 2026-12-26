@@ -533,6 +533,7 @@ extension WatchFix {
         memo = [:]
         guard let g = work(item) else { return }
         apply(g, m) { w in w["w"] = nil; w["wd"] = nil }
+        m.unseenVideos([g.key])
     }
 }
 
