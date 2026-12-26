@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
             }
             runCatching { DemoData.watchPlus(intent?.getBooleanExtra("ask", false) == true) }
             DemoLaunch.day = intent?.getStringExtra("day")?.let { runCatching { java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.valueOf(it))).atTime(20, 0) }.getOrNull() }
+            if (intent?.getBooleanExtra("fx", false) == true) DemoData.fx().let { com.favlib.tv.data.Fx.put(it, true); com.favlib.tv.data.Takes.put(DemoData.takes(it)) }   // invented marks, for the pictures
+            getSharedPreferences("display_options", 0).edit().putBoolean("rate_more", intent?.getBooleanExtra("more", false) == true).apply()
             DemoLaunch.route = intent?.getStringExtra("route")
             intent?.getStringExtra("tab")?.let { com.favlib.tv.watch.WatchLocalPrefs.lastTab = it }   // a tab of the watch section
             intent?.getStringExtra("palette")?.let { com.favlib.tv.ui.theme.FavLook.preview(it) }

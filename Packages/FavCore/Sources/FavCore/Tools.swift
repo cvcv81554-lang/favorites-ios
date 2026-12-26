@@ -133,7 +133,7 @@ public func monthReview(_ works: [WorkGroup], _ lib: [Performer], year: Int, mon
         for t in g.tg { byTg[t, default: 0] += 1 }
         byDay[g.wd, default: 0] += 1
     }
-    let before = Set(works.filter { $0.seen && !$0.wd.isEmpty && $0.wd < key }.flatMap { $0.who.map(\.id) })
+    let before = Set(works.filter { $0.seen && ($0.wd.isEmpty ? OldWatch.before($0.wo, year: year) : $0.wd < key) }.flatMap { $0.who.map(\.id) })
     let first = byP.values.map(\.0).filter { !before.contains($0.id) }
     let rated = seen.filter { $0.r > 0 }
     let best = byDay.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.first

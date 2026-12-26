@@ -122,7 +122,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     }
     val watch = rememberPlayWatch(session.player)
     val item = session.item ?: com.favlib.tv.data.WatchItem(request.itemKey)
-    val tools = rememberPlayTools(item, { session.player.currentPosition }, { session.durationMs }) { session.seekTo(it) }
+    val tools = rememberPlayTools(item, { session.player.currentPosition }, { session.durationMs }, { session.spent() }) { session.seekTo(it) }
     LaunchedEffect(watch, item.key, item.studio) { watch.tune(item.key, Zoom.studio(item.studio)) }
     val queue = com.favlib.tv.ui.screens.rememberLine(com.favlib.tv.data.PlayQueue)
     // his list goes before the channel, and the channel goes on after it

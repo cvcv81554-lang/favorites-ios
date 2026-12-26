@@ -65,6 +65,15 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
             return k.union(d.setSeen(h.copies.map(\.page), on, now: now))
         }
     }
+    /// «شفته من زمان» أو بسنة: عمل من أعماله بدون يوم.
+    func setOld(_ h: SiteHit, who: [String] = [], work: String? = nil, _ wo: String) {
+        let now = nowMs()
+        edit { d in
+            var k = d.setWork(h, who: who, work: work, now: now)
+            k.formUnion(d.setOld(h.page, wo, now: now))
+            return k.union(d.setSeen(h.copies.map(\.page), true, now: now))   // بدون عنوان ما له سجل: العلامة بس
+        }
+    }
     /// شافه في المشغّل.
     func watched(_ h: SiteHit, who: [String], work: String?) {
         guard !WatchPrefs.incognito else { return }

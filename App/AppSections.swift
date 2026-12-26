@@ -68,6 +68,7 @@ struct AppSection: Identifiable {
         .init("journal", "يومياتي", "book", keys: "مذكرات مشاهدة سجل", route: .journal),
         .init("moments", "لحظاتي", "mappin.and.ellipse", keys: "لحظة لقطة دبوس محفوظة وقت", view: { AnyView(MomentsView()) }),
         .init("mostplayed", "أكثر شي تعيده", "repeat", keys: "كم مرة تكرار اعادة مرات مشاهدة", view: { AnyView(MostPlayedView()) }),
+        .init("fx", "خلّصت عليها", "checkmark.seal", keys: "خلصت خاص علامة", view: { AnyView(FxView()) }),
         .init("reminders", "تذكيراتي", "bell.badge", keys: "ذكرني تذكير موعد الليلة بكرة", view: { AnyView(RemindersView()) }),
         .init("worklists", "قوائم الأعمال", "list.and.film", keys: "قائمة اعمال مجموعات", view: { AnyView(WorkListsManager()) }),
         .init("evening", "سهرة الليلة", "moon.stars", keys: "سهرة مزاج ليلة اقتراح", view: { AnyView(EveningView()) }),
@@ -135,7 +136,7 @@ struct AppSection: Identifiable {
 
     /// المتاح الآن («التراجع عن آخر استيراد» يظهر فقط إذا فيه نقطة رجوع، و«الريموت» إذا التلفزيون يدعمه).
     @MainActor static func catalog(_ m: AppModel) -> [AppSection] {
-        all.filter { ($0.id != "rollback" || m.store.hasRollbackPoint) && ($0.id != "tvremote" || TVSync.shared.remotePair != nil) }
+        all.filter { ($0.id != "rollback" || m.store.hasRollbackPoint) && ($0.id != "tvremote" || TVSync.shared.remotePair != nil) && ($0.id != "fx" || FxStore.shared.shown) }
     }
 }
 

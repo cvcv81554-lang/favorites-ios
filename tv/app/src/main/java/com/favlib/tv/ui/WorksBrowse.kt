@@ -62,9 +62,11 @@ data class WorkFilter(
     /** Works a sentence was answered with ([com.favlib.tv.watch.Ask]); [query] is not read then. */
     val only: Set<String>? = null,
     val source: WorkSource = WorkSource.ALL,
+    /** «خلّصت عليها»: only these works. The search still works inside them. */
+    val mine: Set<String>? = null,
 ) {
     /** How many of the filters in «فلترة» are on. */
-    val facets: Int get() = listOf(source != WorkSource.ALL, age != com.favlib.tv.watch.AgeThen.ANY, studio.isNotEmpty(), performerId.isNotEmpty(), tag.isNotEmpty(), length != WorkLength.ANY).count { it }
+    val facets: Int get() = listOf(mine != null, source != WorkSource.ALL, age != com.favlib.tv.watch.AgeThen.ANY, studio.isNotEmpty(), performerId.isNotEmpty(), tag.isNotEmpty(), length != WorkLength.ANY).count { it }
 
     val hasFacets: Boolean get() = facets > 0
 
@@ -158,6 +160,7 @@ class WorkBrowser(val works: List<Work>, val today: String, private val byId: Ma
             if (!inShelf(w, f.shelf, up[i], mine[i])) continue
             if (f.only != null && w.key !in f.only) continue
             if (!f.source.fits(w)) continue
+            if (f.mine != null && w.key !in f.mine) continue
             if (st.isNotEmpty() && studioF[i] != st) continue
             if (tg.isNotEmpty() && tg !in tagsF[i]) continue
             if (f.performerId.isNotEmpty() && f.performerId !in w.who) continue
@@ -202,7 +205,7 @@ class WorkBrowser(val works: List<Work>, val today: String, private val byId: Ma
 fun sortWorks(l: List<Work>, s: WorkSort, shelf: WorkShelf): List<Work> {
     val newer = compareByDescending<Work> { it.date }.thenBy { it.key }
     val older = compareBy<Work> { it.date.isEmpty() }.thenBy { it.date }.thenBy { it.key }   // undated last
-    val seenLater = compareByDescending<Work> { it.wd }.then(newer)
+    val seenLater = compareByDescending<Work> { it.seenOrder }.then(newer)
     val rated = compareByDescending<Work> { it.r }.then(newer)
     return when (s) {
         WorkSort.SMART -> when (shelf) {
@@ -265,7 +268,8 @@ fun workSections(l: List<Work>, by: WorkGrouping, seenDate: Boolean, today: Stri
         var key = "none"
         var title = if (seenDate) "بدون تاريخ مشاهدة" else "بدون تاريخ"
         val d = day(iso)
-        if (d != null) {
+        if (seenDate && w.isOldWatch) { key = "old"; title = "من زمان" }
+        else if (d != null) {
             if (by == WorkGrouping.WEEK) {
                 val ws = weekStart(d)
                 val diff = ChronoUnit.WEEKS.between(weekStart(t), ws).toInt()

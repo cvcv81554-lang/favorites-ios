@@ -73,6 +73,12 @@ class LibraryStore(dir: File, scope: CoroutineScope) : LibraryRepo {
         record(EditLogic.workSeen(key, seen))
         if (!seen) com.favlib.tv.sites.SiteMarks.unseen(com.favlib.tv.sites.SiteWorks.linked(key))
     }
+    /** «تراجع»: the day it had. */
+    fun seenOn(key: String, ts: Long) = record(EditLogic.workSeen(key, true, ts))
+    override fun setWorkOld(key: String, wo: String) {
+        site(key)?.let { com.favlib.tv.sites.SiteMarks.setOld(it.page, wo); return }
+        record(EditLogic.workOld(key, wo))
+    }
     override fun setWorkQueued(key: String, queued: Boolean) {
         site(key)?.let { w -> if (w.q != queued) com.favlib.tv.sites.SiteWorks.queue(w); return }
         record(EditLogic.workQueued(key, queued))

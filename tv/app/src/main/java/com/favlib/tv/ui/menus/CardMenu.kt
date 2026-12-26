@@ -176,7 +176,7 @@ fun rememberCardMenu(nav: AppNav, onGone: () -> Unit = {}): CardMenu {
     return m
 }
 
-private enum class Page { MAIN, NEXT, SOURCES, COPIES, WHO, RATE }
+private enum class Page { MAIN, NEXT, SOURCES, COPIES, WHO, RATE, WHEN }
 
 @Composable
 internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested: Boolean, opensPage: Boolean, onGone: () -> Unit = {}, close: () -> Unit) {
@@ -190,10 +190,10 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
     val upcoming = work != null && (work.upc || work.date > Fmt.today())
     when (page) {
         Page.RATE -> {
-            // a library work takes whole stars, a site video halves
-            StarPickerDialog("تقييمك للعمل", sp.stars(e), step = if (work == null) 0.5 else 1.0, onDismiss = { page = Page.MAIN }, onSave = { v -> sp.rate(e, v); close() })
+            RateDialog(remember(e.id) { sp.rateOn(e) }) { close() }
             return
         }
+        Page.WHEN -> { WhenMenu({ page = Page.MAIN }) { wo -> close(); sp.setSeen(e, wo) }; return }
         Page.NEXT -> {
             val x = nextItem(e)
             MenuPanel("شغّله بعده", { page = Page.MAIN }, note = e.title, again = page) { first ->
@@ -233,7 +233,10 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
                 }
                 CardAct.SOURCES -> MenuRow("كل المصادر", Icons.Filled.VideoLibrary, at(a)) { last = a; page = Page.SOURCES }
                 CardAct.QUEUE -> MenuRow(Say.queue(queued), if (queued) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd, at(a)) { close(); sp.toggleQueue(e.copy(queued = queued)) }
-                CardAct.SEEN -> MenuRow(Say.seen(e.seen), if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, at(a)) { close(); sp.toggleSeen(e) }
+                CardAct.SEEN -> MenuRow(Say.seen(e.seen), if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, at(a)) {
+                    // something of an add-on without a library work has no place for «من زمان»
+                    if (e.seen) { close(); sp.setSeen(e, null) } else if (e.workKey == null && e.siteHit == null) { close(); sp.setSeen(e, "") } else { last = a; page = Page.WHEN }
+                }
                 CardAct.RATE -> MenuRow(Say.rate(sp.stars(e) > 0), Icons.Filled.Star, at(a)) { last = a; page = Page.RATE }
                 CardAct.SIMILAR -> MenuRow("مثل هذا", Icons.Filled.AutoAwesome, at(a)) { close(); sp.similar(e) }
                 CardAct.WHO -> MenuRow("ممثلاته", Icons.Filled.Person, at(a), value = people.joinToString(", ") { it.name }) {

@@ -44,6 +44,7 @@ enum DemoData {
                                      "is": .string("demo-s-\(scene)"), "du": .int(Int64(20 + scene % 40))]
                 if !pics.wide.isEmpty && scene % 9 != 0 { w["p"] = .string(pics.wide[scene % pics.wide.count]) }   // واحد من كل تسعة بدون صورة
                 if k % 4 == 0 { w["w"] = .int(1); w["wd"] = .string(String(format: "%04d-%02d-%02d", ymdNow().0, 1 + (i * 5 + k * k) % ymdNow().1, 1 + scene % 23)) }
+                if k == 8 || k == 20 { w["wd"] = nil; w["wo"] = .string(k == 8 ? "old" : "2021") }   // شافه من زمان
                 if k % 6 == 0 { w["r"] = .int(Int64(1 + scene % 5)) }
                 works.append(.object(w))
             }
@@ -92,6 +93,21 @@ enum DemoData {
             for k in 0..<3 { moments.add(key, item: item, at: Double(95 + k * 410 + i * 20), label: k == 1 ? "بداية القصة" : "", now: now - Int64(i) * day) }
             for k in 0..<(6 - i) { plays.add("is:demo-s-\(scene)", at: now - Int64(k * 9 + i + 1) * day) }
         }
+        // علامات مخترعة لأعمال مخترعة
+        var fx = FxMarks()
+        for i in 0..<9 { for k in 0..<(1 + (i * 5) % 4) { fx.add("is:demo-s-\((i * 7) % 6000)", now - Int64(k * 17 + i * 3) * day, now: now) } }
+        fx.add("is:demo-s-111", FxMarks.undated, now: now)
+        try? store.setKV("fx", fx.json)
+        var takes = Takes()
+        for (i, k) in fx.marks.keys.sorted().enumerated() {
+            takes.set([k], Takes.Field.heat, "\(3 + Double(i % 5) / 2)", now: now)
+            for t in fx.times([k]) where t > 9_999 {
+                takes.set([k], Takes.Field.spot(t), "\(600 + i * 130)|\(k)", now: now)
+                takes.set([k], Takes.Field.minutes(t), "\(9 + i * 3)", now: now)
+            }
+        }
+        for i in [3, 6, 12, 15] { takes.set(["is:demo-s-\(i)"], Takes.Field.redo, "1", now: now) }
+        try? store.setKV("takes", takes.json)
         book.add(Reminder(id: "d1", target: "w:is:demo-s-7", title: "عمل 7", thumb: refs.first ?? "", at: now + day / 4, exact: false))
         book.add(Reminder(id: "d2", target: "p:demo-3", title: "ممثلة 4", thumb: refs.last ?? "", at: now + 2 * day, exact: true))
         try? store.setKV("watch_moments", moments.store); try? store.setKV("plays", plays.store); try? store.setKV("reminders", book.json)

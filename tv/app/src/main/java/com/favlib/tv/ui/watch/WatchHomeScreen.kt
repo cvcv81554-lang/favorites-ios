@@ -113,7 +113,8 @@ fun WatchHomeScreen(nav: AppNav) {
     val continueCount = remember(history) { continueList(history).size }
     // row plan: computed on a background thread, cached per (library, history, day, visit)
     val today = remember { LocalDate.now() }
-    val input = remember(lib, history, visit) { HomeInput(lib, history, today, visit) }
+    val lean = com.favlib.tv.ui.screens.rememberLean(visit)
+    val input = remember(lib, history, visit, lean) { HomeInput(lib, history, today, visit, lean.redo, lean.never, lean.extra) }
     val plan by produceState(initialValue = HomeRows.cached(input) ?: emptyList(), input) {
         value = withContext(Dispatchers.Default) { HomeRows.planCached(input) }
     }

@@ -135,6 +135,8 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     val inQueue = queue.items.any { it.key == item.key }
     val work = remember(item.workKey, lib) { item.workKey?.let { k -> try { Graph.library.work(k) } catch (e: Exception) { null } } }
     val seen = pr?.done == true || work?.seen == true
+    var asking by remember { mutableStateOf(false) }
+    if (asking) com.favlib.tv.ui.menus.WhenMenu({ asking = false }) { wo -> asking = false; mark(item, wo) }
     val playable = remember(streams) { streams.orEmpty().filter { canPlay(it) }.distinctBy { it.id }.take(60) }
     val best = playable.firstOrNull()
     val names = remember(item.key, lib) { item.performerIds.mapNotNull { id -> try { Graph.library.performer(id) } catch (e: Exception) { null } } }
@@ -281,7 +283,7 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                         )
                         FavButton(
                             com.favlib.tv.ui.menus.Say.seen(seen),
-                            { toggleSeen(item, seen) },
+                            { if (!seen && item.workKey != null) asking = true else mark(item, if (seen) null else "") },
                             icon = if (seen) Icons.Filled.CheckCircle else Icons.Filled.Visibility, dense = true,
                         )
                     }
@@ -325,10 +327,12 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
     }
 }
 
-private fun toggleSeen(item: WatchItem, seen: Boolean) {
+/** [wo]: null = «ما شفته», "" = today, else «من زمان» or a year (not one of the things he watched lately). */
+private fun mark(item: WatchItem, wo: String?) {
     try {
-        Graph.watch.markDone(item, !seen)
-        item.workKey?.let { Graph.library.setWorkSeen(it, !seen) }
+        if (wo.isNullOrEmpty()) Graph.watch.markDone(item, wo != null)
+        else { if (Graph.watch.history.value[item.key]?.done == true) Graph.watch.markDone(item, false); Graph.watch.removeProgress(item.key) }
+        item.workKey?.let { com.favlib.tv.ui.menus.RateOn.mark(it, wo) }
     } catch (e: Exception) { }
 }
 

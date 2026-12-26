@@ -16,6 +16,8 @@ final class Privacy {
     var widgetPrivate = false
     var autoLockMin = 0
     var showCover = false
+    /// شاشات خاصة مفتوحة الحين (FxGate): الغطاء عليها دايم، حتى لو مقفّل في الإعدادات.
+    @ObservationIgnored var held = 0
     private var leftAt: Date?
     private weak var store: Store?
     private var fails = 0
@@ -61,12 +63,13 @@ final class Privacy {
     private func saveFails() { Keychain.set("pin_fails", "\(fails):\(lockedUntil?.timeIntervalSince1970 ?? 0)") }
     var waitSeconds: Int { max(0, Int((lockedUntil ?? .distantPast).timeIntervalSinceNow.rounded(.up))) }
 
-    func biometric() {
+    /// [done]: يفتح شاشة خاصة بس، مو التطبيق.
+    func biometric(_ done: (() -> Void)? = nil) {
         guard hasPin, bio else { return }
         let c = LAContext(); var err: NSError?
         guard c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &err) else { return }
         c.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "فتح المفضلة") { ok, _ in
-            if ok { DispatchQueue.main.async { self.locked = false } }
+            if ok { DispatchQueue.main.async { if let done { done() } else { self.locked = false } } }
         }
     }
 
@@ -76,8 +79,8 @@ final class Privacy {
             showCover = false
             if hasPin, let t = leftAt, Date().timeIntervalSince(t) >= Double(autoLockMin * 60) { locked = true }
             leftAt = nil
-        case .inactive: if cover || hasPin { showCover = true }
-        case .background: if cover || hasPin { showCover = true }; if leftAt == nil { leftAt = Date() }
+        case .inactive: if cover || hasPin || held > 0 { showCover = true }
+        case .background: if cover || hasPin || held > 0 { showCover = true }; if leftAt == nil { leftAt = Date() }
         @unknown default: break
         }
     }
@@ -89,13 +92,11 @@ struct LockGate<Content: View>: View {
     /// النسخة اللي في [LockWindow]: القفل والغطاء بس، بدون رسائل.
     var inWindow = false
     @ViewBuilder var content: Content
-    @State private var entry = ""
-    @State private var wrong = false
     var body: some View {
         let pv = model.privacy
         ZStack {
             content
-            if pv.locked { lock(pv).transition(.opacity) }
+            if pv.locked { PinEntry(bio: { pv.biometric() }).transition(.opacity) }
             else if pv.showCover { ZStack { Theme.bg.ignoresSafeArea(); Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Theme.muted) } }
             if let t = model.toast, !pv.locked, !inWindow {   // الرسائل فيها أسماء: ما تطلع فوق شاشة القفل
                 VStack { Spacer(); ToastBar(text: t).padding(.bottom, 90).padding(.horizontal, 20) }.id(t)
@@ -113,7 +114,17 @@ struct LockGate<Content: View>: View {
         .task { if !inWindow { LockWindow.shared.start(model) } }
     }
 
-    func lock(_ pv: Privacy) -> some View {
+}
+
+/// لوحة الرمز: للتطبيق كله، وللشاشات الخاصة ([done] بعد ما يصح).
+struct PinEntry: View {
+    @Environment(AppModel.self) private var model
+    let bio: () -> Void
+    var done: () -> Void = {}
+    @State private var entry = ""
+    @State private var wrong = false
+    var body: some View {
+        let pv = model.privacy
         VStack(spacing: 22) {
             Spacer()
             Image(systemName: "lock").font(.system(size: 34, weight: .light)).foregroundStyle(Theme.muted)
@@ -132,9 +143,9 @@ struct LockGate<Content: View>: View {
     @ViewBuilder func key(_ k: String, _ pv: Privacy) -> some View {
         Button {
             if k == "del" { if !entry.isEmpty { entry.removeLast() }; return }
-            if k == "bio" { pv.biometric(); return }
+            if k == "bio" { bio(); return }
             entry += k; wrong = false
-            if entry.count == pv.pinLength { if !pv.check(entry) { wrong = true }; entry = "" }
+            if entry.count == pv.pinLength { if pv.check(entry) { done() } else { wrong = true }; entry = "" }
         } label: {
             Group {
                 if k == "del" { Image(systemName: "delete.left") } else if k == "bio" { Image(systemName: "faceid") } else { Text(k).font(Theme.font(28, .medium)) }

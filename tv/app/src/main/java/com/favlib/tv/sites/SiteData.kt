@@ -30,7 +30,12 @@ data class WorkMark(override val on: Boolean = true, override val ts: Long = 0, 
                     val who: List<String> = emptyList(), @EncodeDefault(EncodeDefault.Mode.NEVER) val also: List<String> = emptyList(),
                     @EncodeDefault(EncodeDefault.Mode.NEVER) val at: Long = 0, @EncodeDefault(EncodeDefault.Mode.NEVER) val wk: String = "",
                     @EncodeDefault(EncodeDefault.Mode.NEVER) val wkAt: Long = 0,
-                    /** As in [SavedMark]. */ @EncodeDefault(EncodeDefault.Mode.NEVER) val was: String = "", @EncodeDefault(EncodeDefault.Mode.NEVER) val up: Int = 0) : Stamped
+                    /** As in [SavedMark]. */ @EncodeDefault(EncodeDefault.Mode.NEVER) val was: String = "", @EncodeDefault(EncodeDefault.Mode.NEVER) val up: Int = 0,
+                    /** «شفته من زمان» ("old" or a year) and when he said so: a watch after it has its day, one before it has none. */
+                    @EncodeDefault(EncodeDefault.Mode.NEVER) val wo: String = "", @EncodeDefault(EncodeDefault.Mode.NEVER) val woAt: Long = 0) : Stamped {
+    /** The stamp of [wo], 0 = he didn't say it. */
+    internal val old: Long get() = if (com.favlib.tv.data.OldWatch.clean(wo).isEmpty()) 0 else woAt
+}
 /** A video that got a better copy: [page] in place of [was], [q] pixels, since [at]. */
 data class SiteUpgrade(val page: String, val was: String, val q: Int, val at: Long)
 /** His stars for a site video. */

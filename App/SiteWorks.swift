@@ -64,7 +64,7 @@ import FavCore
     nonisolated private static func signature(_ o: SiteWorkOutput) -> Int {
         var h = Hasher()
         for g in o.groups {
-            h.combine(g.key); h.combine(g.t); h.combine(g.p); h.combine(g.du); h.combine(g.seen); h.combine(g.wd); h.combine(g.rx); h.combine(g.a)
+            h.combine(g.key); h.combine(g.t); h.combine(g.p); h.combine(g.du); h.combine(g.seen); h.combine(g.wd); h.combine(g.wo); h.combine(g.rx); h.combine(g.a)
             h.combine(g.q); h.combine(g.fav); h.combine(g.rec); h.combine(g.n); h.combine(g.ls); h.combine(g.rc); h.combine(g.site?.page)
             for p in g.who { h.combine(p.id); h.combine(p.updated) }
         }
@@ -81,7 +81,9 @@ import FavCore
             let out = applyToGroup(g, in: lib) { w in
                 if let d = j.day {
                     w["w"] = 1; w["q"] = nil
-                    if (w["wd"]?.text ?? "").isEmpty, !d.isEmpty { w["wd"] = .string(d) }
+                    if (w["wd"]?.text ?? "").isEmpty {
+                        if !d.isEmpty { w["wd"] = .string(d) } else if !j.old.isEmpty { w["wo"] = .string(OldWatch.better(w["wo"]?.text ?? "", j.old)) }
+                    }
                 }
                 if j.stars > 0 { w["r"] = workRatingJSON(j.stars) }
             }
@@ -116,33 +118,6 @@ extension AppModel {
             SiteWorkCenter.shared.shownEarly()
             self?.showSite(cur)
         }
-    }
-}
-
-// MARK: التقييم
-
-/// «قيّمه» في قائمة بطاقة فيديو أو عمل. فيديو ما له سجل: التقييم يسوي له واحد.
-struct RateMenu: View {
-    @Environment(AppModel.self) private var model
-    let e: BrowseEntry
-    var body: some View {
-        let g = target
-        if g != nil || e.siteHit != nil {
-            let now = g?.stars ?? 0
-            Menu {
-                ForEach([5, 4.5, 4, 3.5, 3, 2.5, 2, 1], id: \.self) { (v: Double) in Button("\(v.formatted()) ★") { rate(v, g) } }
-                if now > 0 { Button("بلا تقييم", role: .destructive) { rate(0, g) } }
-            } label: { Label(now > 0 ? "التقييم (\(now.formatted()) ★)" : "قيّمه", systemImage: "star") }
-        }
-    }
-    private var target: FavCore.WorkGroup? {
-        (e.workKey ?? (e.full ? e.link : nil)).flatMap { model.work($0) } ?? e.siteHit.flatMap { model.work(SiteWorks.key($0.page)) } ?? e.itemKey.flatMap { model.work($0) }
-    }
-    private func rate(_ v: Double, _ g: FavCore.WorkGroup?) {
-        if let g { QuickEdit.rateWork(model, g, v > 0 ? v : nil); return }
-        guard let h = e.siteHit else { return }
-        SiteStore.shared.rate(h, who: e.performerIds, v)
-        Haptic.tap(); model.flash("التقييم \(v.formatted()) ★") { SiteStore.shared.rate(h, who: e.performerIds, 0) }
     }
 }
 

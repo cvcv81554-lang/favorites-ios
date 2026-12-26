@@ -244,6 +244,8 @@ struct TVWorkOut: Encodable, Sendable {
     var du = 0, r = 0
     var seen = false
     var wd = ""
+    /// v5 «شفته من زمان»: ما ينرسل إلا لو فيه (rev المكتبات القديمة ما يتغيّر).
+    var wo: String?
     var q = false, upc = false, fav = false
     var tg: [String] = [], who: [String] = []
     /// رابط الإعلان (https فقط) — التلفزيون يبني منه «مقاطع» الإعلانات (v2).
@@ -351,6 +353,9 @@ private struct TVStateOut: Encodable {
     // v6: «التالي» و«موعد الليلة»
     var playQueue: JSONValue?
     var tonight: JSONValue?
+    /// v5: بس لو التلفزيون قال `fx` في feat (شغّلها هو هناك).
+    var fx: JSONValue?
+    var takes: JSONValue?
 }
 
 /// عنصر يُتجاهل لو ما انقرأ (بدل ما يرفض الرد كله).
@@ -413,7 +418,10 @@ private struct TVStateIn: Decodable {
     // v6
     var playQueue: JSONValue?
     var tonight: JSONValue?
-    private enum K: String, CodingKey { case runs, playQueue, tonight, moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
+    /// v5: بس لو التلفزيون قال `fx` في feat (شغّلها هو هناك).
+    var fx: JSONValue?
+    var takes: JSONValue?
+    private enum K: String, CodingKey { case runs, playQueue, tonight, fx, takes, moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         history = ((try? c.decodeIfPresent([TVLossy<WatchProgress>].self, forKey: .history)) ?? []).compactMap(\.value)
@@ -437,6 +445,8 @@ private struct TVStateIn: Decodable {
         runs = (try? c.decodeIfPresent(JSONValue.self, forKey: .runs)) ?? nil
         playQueue = (try? c.decodeIfPresent(JSONValue.self, forKey: .playQueue)) ?? nil
         tonight = (try? c.decodeIfPresent(JSONValue.self, forKey: .tonight)) ?? nil
+        fx = (try? c.decodeIfPresent(JSONValue.self, forKey: .fx)) ?? nil
+        takes = (try? c.decodeIfPresent(JSONValue.self, forKey: .takes)) ?? nil
     }
 }
 
@@ -490,7 +500,7 @@ private enum TVBuild {
             guard !who.isEmpty, who.count == g.who.count else { return nil }   // بوابة +18: عمل بلا ممثلة معروضة ما يطلع
             var o = TVWorkOut()
             o.key = g.key; o.t = g.t; o.s = g.s; o.d = g.d; o.y = g.y; o.p = g.p; o.u = g.u; o.ds = g.ds
-            o.du = g.du; o.r = g.r; o.seen = g.seen; o.wd = g.wd; o.q = g.q; o.upc = g.upc; o.fav = g.fav
+            o.du = g.du; o.r = g.r; o.seen = g.seen; o.wd = g.wd; o.wo = g.isOldWatch ? g.wo : nil; o.q = g.q; o.upc = g.upc; o.fav = g.fav
             o.tg = g.tg; o.who = who
             o.tr = g.tr.hasPrefix("https://") ? g.tr : ""
             note(g.p)
@@ -951,6 +961,9 @@ private enum TVBuild {
         if h.libraryRev == 0 { momentsSent[p.id] = nil; playsSent[p.id] = nil }   // تلفزيون بدا من الصفر
         let momentsRev = MomentStore.shared.rev, playsRev = PlayStore.shared.rev
         if h.feat.contains("moments"), momentsSent[p.id] != momentsRev { out.moments = MomentStore.shared.data.wire }
+        let hisMarks = h.feat.contains("fx")   // شغّلها على التلفزيون بنفسه
+        if hisMarks { out.fx = await FxStore.shared.wire(m) }
+        if h.feat.contains("takes") { out.takes = hisMarks ? TakeStore.shared.data.json : TakeStore.shared.data.open.json }
         if h.feat.contains("plays"), playsSent[p.id] != playsRev { out.plays = PlayStore.shared.data.wire }
         if h.feat.contains("runs") { out.runs = SeriesRunStore.shared.data.wire }
         if h.feat.contains("queue") { out.playQueue = PlayQueue.shared.line.wire; out.tonight = PlayQueue.tonight.line.wire }
@@ -1029,6 +1042,8 @@ private enum TVBuild {
             if let p = r.plays { PlayStore.shared.merge(Plays(wire: p)) }
             if same { playsSent[tv] = PlayStore.shared.rev }
         }
+        if feat.contains("fx"), let v = r.fx { FxStore.shared.merge(FxMarks(v)) }
+        if feat.contains("takes"), let v = r.takes { TakeStore.shared.merge(Takes(v)) }
     }
 
     private func sendLibrary(_ p: TVPair, _ ep: TVWire.Endpoint, _ built: TVLibraryBuilt) async throws {
@@ -1491,13 +1506,15 @@ private enum TVBuild {
                 func flag(_ k: String) -> Bool? { set[k].map { $0.bool ?? $0.isOn } }
                 let seen = flag("seen"), q = flag("q")
                 let r = set["r"]?.number.map { Int(max(0, min(5, $0.rounded()))) }
-                guard seen != nil || q != nil || r != nil else { continue }
+                let old = set["wo"]?.string.flatMap { SeenWhen(wo: $0) }
+                guard seen != nil || q != nil || r != nil || old != nil else { continue }
                 let today = todayStr(e.ts > 0 ? Date(timeIntervalSince1970: Double(e.ts) / 1000) : Date())
                 let lib = Dictionary(m.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 let out = applyToGroup(g, in: lib) { w in
                     if let seen {
-                        if seen { w["w"] = 1; w["wd"] = .string(today); w["q"] = nil } else { w["w"] = nil; w["wd"] = nil }
+                        if seen { w["w"] = 1; w["wd"] = .string(today); w["q"] = nil } else { OldWatch.clear(&w) }
                     }
+                    if let old { OldWatch.write(&w, old, today: today) }
                     if let q { w["q"] = q ? .int(1) : nil }
                     if let r { w["r"] = r > 0 ? .int(Int64(r)) : nil }
                 }

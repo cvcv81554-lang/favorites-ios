@@ -82,7 +82,10 @@ private extension Array { var nonEmpty: Self? { isEmpty ? nil : self } }
 /// يعرف متى تنحسب المرة: وصل 60٪ (أو خلص) وهو يتفرج فعلًا، وما كان مكمّل من بعد 60٪ (هذيك انحسبت المرة الأولى).
 public struct PlayMeter: Sendable {
     private var first: Double?
-    private var last = 0.0, watched = 0.0
+    /// آخر موضع.
+    public private(set) var last = 0.0
+    /// ثواني انشغلت فعلًا في هالجلسة.
+    public private(set) var watched = 0.0
     private var done = false
     public init() {}
     /// ينادى مع كل موضع جديد. true مرة وحدة: سجّلها.
@@ -109,14 +112,17 @@ public struct PlayHistory: Equatable, Sendable {
     public var times: [Time]
     /// علّمه «شاهدته» بدون تاريخ، وما فيه غيرها.
     public var undated: Bool
+    /// «شفته من زمان» (`wo`): مو مرة من المرات.
+    public var old = ""
     public var count: Int { times.count + (undated ? 1 : 0) }
 
-    public init(_ stamps: [Int64], seen: Bool, day: String, calendar: Calendar = .current) {
+    public init(_ stamps: [Int64], seen: Bool, day: String, old: String = "", calendar: Calendar = .current) {
         var l = stamps.map { Time(day: Self.day($0, calendar), at: $0) }
         let full = seen && day.count == 10
         if full, !l.contains(where: { $0.day == day }) { l.append(Time(day: day, at: 0)) }
         times = l.sorted { $0.day != $1.day ? $0.day > $1.day : $0.at > $1.at }
-        undated = seen && !full && l.isEmpty
+        self.old = seen && !full ? OldWatch.clean(old) : ""
+        undated = seen && !full && l.isEmpty && self.old.isEmpty
     }
     static func day(_ ms: Int64, _ c: Calendar) -> String {
         var g = Calendar(identifier: .gregorian); g.timeZone = c.timeZone
@@ -125,7 +131,7 @@ public struct PlayHistory: Equatable, Sendable {
     }
     public var label: String {
         switch count {
-        case 0: return "ما شفته للحين"
+        case 0: return old.isEmpty ? "ما شفته للحين" : OldWatch.label(old)
         case 1: return "شفته مرة"
         case 2: return "شفته مرتين"
         case 3...10: return "شفته \(count) مرات"
@@ -167,7 +173,7 @@ public func mostRepeated(_ works: [WorkGroup], _ plays: Plays, year: Int? = nil,
         let keys = plays.times.isEmpty ? [] : (playKeys(g) + (linked[g.key] ?? []).map(SiteWorks.key)).filter { plays.times[$0] != nil }
         guard !keys.isEmpty else { continue }
         used.formUnion(keys)
-        let h = inYear(PlayHistory(plays.of(keys), seen: g.seen, day: g.wd, calendar: calendar))
+        let h = inYear(PlayHistory(plays.of(keys), seen: g.seen, day: g.wd, old: g.wo, calendar: calendar))
         if h.count >= min { out.append(Repeated(kind: .work(g), history: h)) }
     }
     for (k, l) in plays.times where !used.contains(k) {

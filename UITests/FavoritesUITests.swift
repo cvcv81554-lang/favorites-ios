@@ -431,8 +431,31 @@ final class FavoritesUITests: XCTestCase {
                 }
             }
             let x = app.buttons["إغلاق"].firstMatch; if x.exists { x.tap(); sleep(1) }
+        case "fx":
+            let n = app.buttons["الأرقام"].firstMatch
+            guard n.waitForExistence(timeout: 20) else { return XCTFail("fx: no numbers") }
+            n.tap(); sleep(2); shot("40-fx-numbers")
         default: break
         }
+    }
+
+    /// شيت التقييم من القائمة المطوّلة لعمل، وأسطره تنحفظ ومعها «تراجع».
+    func testWorkRating() {
+        let tabs = app.tabBars.buttons
+        guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
+        tabs["الأعمال"].tap(); sleep(4)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.75)).press(forDuration: 1.3); sleep(2); shot("60-card-menu")
+        let rate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'قيّمه' OR label BEGINSWITH 'التقييم'")).firstMatch
+        guard rate.waitForExistence(timeout: 10) else { return XCTFail("no rating row") }
+        rate.tap()
+        let old = app.buttons["rate.old"].firstMatch
+        guard app.buttons["rate.done"].waitForExistence(timeout: 15) else { shot("60-no-sheet"); return XCTFail("rating sheet") }
+        sleep(1); shot("60-rate-sheet")
+        if old.exists { old.tap(); sleep(1); XCTAssertTrue(app.staticTexts["شفته من زمان"].firstMatch.waitForExistence(timeout: 5)) }
+        app.buttons["rate.fx"].firstMatch.tap(); sleep(1); shot("60-rate-answered")
+        app.buttons["rate.more"].firstMatch.tap(); sleep(1); app.swipeUp(); sleep(1); shot("60-rate-more")
+        app.buttons["rate.done"].firstMatch.tap(); sleep(2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.75)).tap(); sleep(4); app.swipeUp(); sleep(1); shot("60-work-page")
     }
 
     /// «يتغير مع الصورة»: الرئيسية وصفحة ممثلة وصفحة عمل بصبغة صورها.

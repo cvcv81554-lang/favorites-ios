@@ -372,3 +372,16 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Watch taste: `Taste.of(lib, marks, ClipTaste.forWatch(lib))`: at most ±0.2 for a performer.
 - CI: `tall.mp4` beside `demo.mp4` on the test server, `--es day FRIDAY`; http://127.0.0.1:8000 passes the clips' https rule in demo mode only.
 - Not tested on the TCL, with his clips, or against real sites.
+## 2026-12-26 — Claude (worker R): rating a work, old watches, the private mark (branch work/v5-rating, R1–R3)
+- Design, the table of every place that reads a seen day, privacy: `docs/RATING-WORKS.md`; wire: end of `tv/SYNC.md`. Pure rules with the same tests: `OldWatch`, `Fx`, `RateRows` in FavCore and tv/.
+- Write a seen day only through `OldWatch.write / played / clear` (phone) and `setWorkSeen / setWorkOld` (TV). `WorkGroup.seenLabel` / `seenLabel(w)` for showing it. Never test `wd.isEmpty` to mean «not seen».
+- «قيّمه» of a work is `WorkRater.open(target, model)` (phone) and `RateDialog(RateOn…)` (TV). `RateMenu`, `RateStars`, `StarButton` are gone; `StarsMenu` / `StarPickerDialog` are for performers.
+- `fx` lives in `FxStore` / `Fx`; anything that shows it goes inside `FxGate` (phone) or checks `Fx.on` (TV).
+- Before: rating in «في مكتبتك» or on the «خلصته» card marked the work as seen today. Not any more.
+- Not tested on a device, with a real TV, with Face ID / a PIN, or on his data.
+## 2026-12-26 — Claude (worker R): takes beside the stars, R4-R12 (branch work/v5-rating)
+- Meaning, fields and rules: docs/RATING-WORKS.md part 2; wire: SYNC.md `takes`. Pure rules in FavCore/Takes.swift = tv data/Takes.kt, same tests: change both.
+- UI: phone `App/WorkTakes.swift` (rows, player lines, «قيّم القديم», `DoubtCard`), page in `FxPrivate.swift`; TV `ui/menus/RateDialog.kt` (rows), `ui/screens/TakesScreens.kt` (`rememberLean`, `playEnd`, `EndButton`, `RateOldScreen`, `DoubtLine`), `FxScreen.kt`, `PlayTools.kt`.
+- To connect when the parts are merged: `DoubtAsk.take` on both to the shared question budget of the watch part.
+- Suggestions read the lean once a visit (TV) or from `TakesDriver` in the background (phone): answering never moves the list he is in.
+- Not tested: devices, a real TV with a paired phone, Face ID, his data; the iPhone screens only as far as CI pictures exist.

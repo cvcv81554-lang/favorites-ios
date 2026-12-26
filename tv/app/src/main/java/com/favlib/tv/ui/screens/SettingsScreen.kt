@@ -266,6 +266,13 @@ private fun Option(o: SetOpt, m: Modifier, mem: FocusMemory, nav: AppNav, pinSet
             }
         }
         SetOpt.TV_HOME -> { val on by WatchLocalPrefs.tvHome.collectAsState(); SetSwitch(o.title, on, m, "اللي وقفته في نصه. مقفّل أحسن: أي أحد يفتح التلفزيون يشوفه") { WatchLocalPrefs.setTvHome(it) } }
+        SetOpt.FX -> {
+            val on by com.favlib.tv.data.Fx.on.collectAsState()
+            // his phone's marks would come here: whoever holds the remote must know the PIN, if there is one
+            var ask by remember { mutableStateOf(false) }
+            SetSwitch(o.title, on, m, "علامتك الخاصة مع التقييم وقائمتها. مقفّل: ما تنعرض هنا ولا توصل من جوالك") { v -> if (v && pinSet) ask = true else com.favlib.tv.data.Fx.turn(v) }
+            if (ask) PinVerifyDialog(remember { PinStore(app) }, "دخّل الرمز", onDismiss = { ask = false }) { ask = false; com.favlib.tv.data.Fx.turn(true) }
+        }
         SetOpt.VPN -> SetRow(o.title, m, note = "لاتصال التطبيق بس") { nav.vpn() }
 
         SetOpt.UPDATE -> UpdateOption(m)

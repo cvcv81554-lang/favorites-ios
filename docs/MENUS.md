@@ -14,7 +14,7 @@ Phone part: worker MP. TV part: worker MT (below, section «التلفزيون»
 
 **Card menu** (works, add-on items, site videos). Code: `CardAction` in `FavCore/SectionMap.swift` (order, tested) + `App/CardMenu.swift` (the one component). A row that has nothing to do is left out, the order never changes.
 1. شغّل، شغّله بعده، كل المصادر، شغّله على التلفزيون، [خلّه لموعد الليلة] (phone, with a paired TV)
-2. أضفه للمشاهدة، علّمه شفته، قيّمه، [شفته ٣ مرات]
+2. أضفه للمشاهدة، علّمه شفته (v5: اليوم، من زمان، سنة…)، قيّمه (v5: opens the one rating sheet)، [شفته ٣ مرات]
 3. [صفحة العمل]، مثل هذا، ممثلاته، الاستديو / تابع القناة، ذكّرني
 4. [ربطه بمكتبتك] (add-on items only)، [رجّع النسخة القديمة] (a site video that got a better copy less than a day ago)
 5. لا تقترح لي هذا، مو هي، أخفه (red, last)
@@ -23,6 +23,7 @@ Rows in [ ] are not in the plan's list; they existed before and had to stay reac
 
 **Performer menu**: شغّل أعمالها ‖ أضفها للمفضلة، قيّمها ‖ أشبهها، ذكّرني ‖ لا تقترح لي هذا.
 **Main player, phone**: what he presses often sits above the seek bar, one tap away: السرعة، الصوت (more than one track)، الترجمة، ملء الشاشة، كمّل على التلفزيون; its panel keeps مؤقت النوم, التالي and لحظاتي هنا.
+**Rating sheet** (v5, `RateRow`): النجوم، متى شفته؟، خلّصت عليه؟، ملاحظتك. In a player's «خلصته» card: النجوم، خلّصت عليه؟. TV: the same without the note, and the private line only when it is on there.
 **Player panel** (all players): التشغيل (السرعة، مؤقت النوم، التالي)، الصوت، الترجمة، الصورة (ملء الشاشة، نافذة صغيرة) ‖ لحظاتي هنا، كمّل على التلفزيون. Every choice is a submenu with the chosen value beside its name. On the bar itself: إغلاق، احفظ اللحظة، AirPlay، تعتيم، قفل.
 **«⋯» of a page**: do ‖ switches ‖ manage. **Filter sheet**: source and quality ‖ length, date, studio ‖ site and its tags ‖ performers ‖ tags ‖ save; «امسح» and «تم» in the bar.
 **Settings**: what is chosen most often first, looks and sources after, actions that delete last and red.
@@ -77,6 +78,7 @@ Rows in [ ] are not in the plan's list; they existed before and had to stay reac
 | `sitesettings` | — | جديد في الفهرس | إدارة المواقع | المزيد ← المشاهدة والمقاطع ← من وين نجيبها |
 | `journal` | يومياتي | الأعمال ← مشاهدتك | يومياتي | المزيد ← يومياتك وإحصائياتك ← يومياتك |
 | `mostplayed` | أكثر شي تعيده | الأعمال ← مشاهدتك | أكثر شي تعيده | المزيد ← يومياتك وإحصائياتك ← يومياتك |
+| `fx` | — | جديد في v5، يطلع بعد أول علامة | خلّصت عليها | المزيد ← يومياتك وإحصائياتك ← يومياتك |
 | `stats` | الإحصائيات وملخص السنة | المزيد ← الإحصائيات والإنجازات | إحصائيات السنة | المزيد ← يومياتك وإحصائياتك ← أرقامك ← إحصائياتك (تبويب «السنة») |
 | `recap` | ملخص الشهر | المزيد ← الإحصائيات والإنجازات | ملخص الشهر | المزيد ← يومياتك وإحصائياتك ← أرقامك ← إحصائياتك (تبويب «الشهر») |
 | `watchstats` | — | جديد في الفهرس | إحصائيات المشاهدة | المزيد ← يومياتك وإحصائياتك ← أرقامك ← إحصائياتك (تبويب «المشاهدة») |
@@ -225,6 +227,11 @@ The order lives in one file: `tv/app/src/main/java/com/favlib/tv/ui/menus/Menus.
 - **المقاطع, buttons**: three beside each other: ◀ ▶ the one beside it, and on to the next three; ▲ ▼ the last / next row. A wide clip: ▲ ▼ last / next, ◀ ▶ five seconds. Held OK = like. ⏪ ⏩ always five seconds, CH± always one clip.
 - **المحفوظة**: الممثلة، الوسم، المزاج; a shelf for each group, the largest first, «غيرها» last. OK plays the group from that clip on.
 - **صفحة العمل** shelves: الممثلات، مقاطع من وقته، أعمال قريبة منه، المزيد من ‹الاستديو›.
+- «علّمه شفته» asks اليوم، من زمان، سنة… (v5); «قيّمه» opens the rating dialog.
+- **Rating dialog** (both apps): النجوم، متى شفته؟، خلّصت عليه؟، يستاهل أعيده؟ ‖ أكثر: كم يثيرك، وش عجبك؟، من اللي عجبتك فيه؟، [ملاحظتك].
+- **بانتظار تقييمي** (TV): «قيّمها وحدة وحدة»; phone: تقييم سريع، ممثلات ‖ قيّم القديم. «لسا على رأيك؟»: one line over الأعمال.
+- **لحظاتي** in the panel of the players: with the private mark on also خلّصت عليه الحين، روح للحظة النهاية.
+- **فلترة** of الأعمال (both apps): «رأيك»: يستاهل أعيدها, and with the PIN خلّصت عليها، يثيرني 4 وفوق; TV: الإحصائيات has a button «خلّصت عليها» while it is on in الخصوصية والقفل، «خلّصت عليه، هنا بعد».
 - **Buttons of a page**: play ‖ keep ‖ rate ‖ about.
 
 ### Old place → new place

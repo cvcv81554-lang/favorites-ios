@@ -102,11 +102,11 @@ import FavCore
         m.flash("شلت المرة") { PlayStore.shared.edit { d in for k in hit { d.restore(k, at: t) }; return true } }
     }
 
-    func history(_ g: FavCore.WorkGroup) -> PlayHistory { PlayHistory(data.of(playKeys(g) + (AppModel.shared?.siteLinked[g.key] ?? []).map(SiteWorks.key)), seen: g.seen, day: g.wd) }
+    func history(_ g: FavCore.WorkGroup) -> PlayHistory { PlayHistory(data.of(playKeys(g) + (AppModel.shared?.siteLinked[g.key] ?? []).map(SiteWorks.key)), seen: g.seen, day: g.wd, old: g.wo) }
     /// فيديو موقع: مراته، ومرات العمل لو عرفناه.
     func history(page: String, work: FavCore.WorkGroup?) -> PlayHistory {
         let g = work ?? AppModel.shared?.work(SiteWorks.key(page))
-        return PlayHistory(data.of(Array(Set(["site:" + page] + (g.map(playKeys) ?? [])))), seen: g?.seen ?? SiteStore.shared.marks.seen.contains(page), day: g?.wd ?? "")
+        return PlayHistory(data.of(Array(Set(["site:" + page] + (g.map(playKeys) ?? [])))), seen: g?.seen ?? SiteStore.shared.marks.seen.contains(page), day: g?.wd ?? "", old: g?.wo ?? "")
     }
 }
 

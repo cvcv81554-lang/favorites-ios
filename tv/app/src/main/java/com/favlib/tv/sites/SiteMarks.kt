@@ -146,6 +146,16 @@ object SiteMarks {
     }
     /** From the page of a site work. */
     fun setWatched(page: String, on: Boolean) = edit { d -> System.currentTimeMillis().let { SiteWorkRules.setWatched(d, page, on, if (on) it else 0, it) } }
+    /** «تراجع»: the day it had before «من زمان». */
+    fun backTo(page: String, was: WorkMark) = edit { SiteWorkRules.undoOld(it, page, was, System.currentTimeMillis()) }
+    /** «شفته من زمان» or in a year. */
+    fun setOld(page: String, wo: String) = edit { SiteWorkRules.setOld(it, page, wo, System.currentTimeMillis()) }
+    fun setOld(h: SiteHit, who: List<String>, work: String?, wo: String) = edit { d ->
+        val now = System.currentTimeMillis()
+        val b = SiteWorkRules.setOld(SiteWorkRules.setWork(d, h, who, 0, work, now), h.page, wo, now)
+        val more = pages(h).filter { b.seen[it]?.on != true }   // no title: no record, only the mark
+        if (more.isEmpty()) b else b.copy(seen = b.seen + more.associateWith { SiteMark(true, if (b.seen[it] == null) 1 else after(b.seen[it])) })
+    }
     fun rate(h: SiteHit, who: List<String>, stars: Double) = edit { d -> System.currentTimeMillis().let { SiteWorkRules.rate(SiteWorkRules.setWork(d, h, who, 0, null, it), h.page, stars, it) } }
     fun rate(page: String, stars: Double) = edit { SiteWorkRules.rate(it, page, stars, System.currentTimeMillis()) }
     /** The library work was turned to «ما شفته»: its videos follow. */

@@ -87,7 +87,18 @@ struct TiersView: View {
     }
 }
 
+/// «تقييم سريع»: ممثلات بلا تقييم، أو أعمال شافها وما قيّمها.
 struct RatingSessionView: View {
+    @AppStorage("quickrate_works") private var works = false
+    var body: some View {
+        VStack(spacing: 0) {
+            WordTabs(selection: $works, items: [(false, "ممثلات"), (true, "قيّم القديم")]).padding(.horizontal, Space.page)
+            if works { RateOldView() } else { PerformerRatingSession() }
+        }.background(Theme.bg).pageTitle("جلسة تقييم")
+    }
+}
+
+private struct PerformerRatingSession: View {
     @Environment(AppModel.self) private var model
     @State private var queue: [String] = []
     var body: some View {
@@ -101,7 +112,7 @@ struct RatingSessionView: View {
             } else { EmptyStateView(icon: "checkmark.circle", title: "لا ممثلات بلا تقييم", message: "") }
             Spacer()
         }
-        .padding(Space.page).background(Theme.bg).pageTitle("جلسة تقييم")
+        .padding(Space.page)
         .onAppear { if queue.isEmpty { queue = model.performers.filter { $0.rating == 0 && $0.criteriaValues.isEmpty }.map(\.id).shuffled() } }
     }
 }

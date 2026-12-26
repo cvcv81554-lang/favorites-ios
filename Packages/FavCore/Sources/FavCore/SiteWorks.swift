@@ -36,10 +36,12 @@ public enum SiteWorks {
     public static func page(_ key: String) -> String? { key.hasPrefix(prefix) ? String(key.dropFirst(prefix.count)) : nil }
 
     /// متى شافه: nil = ما شافه، 0 = شافه وما ندري متى. آخر علامة تحكم، والمشاهدة بعدها أقوى منها.
-    static func watched(_ pages: [String], at: Int64, _ d: SiteData, _ plays: Plays) -> Int64? {
+    /// [old]: متى قال «شفته من زمان» (0 = ما قالها): ما قبلها ما له يوم.
+    static func watched(_ pages: [String], at: Int64, old: Int64 = 0, _ d: SiteData, _ plays: Plays) -> Int64? {
         var last = at
         for p in pages { last = max(last, plays.times[key(p)]?.last ?? 0) }
         let mark = newest(pages.compactMap { d.seen[$0] })
+        if old > 0, last <= old { return mark.map { !$0.on && $0.ts > old } == true ? nil : 0 }
         if mark?.on != true { return last > (mark?.ts ?? 0) ? last : nil }
         if last > 0 { return last }
         return pages.compactMap { d.seen[$0] }.filter { $0.on && $0.ts >= real }.map(\.ts).min() ?? 0
@@ -149,14 +151,28 @@ extension SiteData {
     /// «شفته» / «ما شفته» لسجل كامل: علامة على كل صفحاته، حتى اللي عرفنا مشاهدته من المرات بس.
     public mutating func setWatched(_ page: String, _ on: Bool, at: Int64, now: Int64) -> Set<String> {
         let fam = family([page]), p = home(page, fam)
-        let stamp = max(now, (fam.compactMap { seen[$0]?.ts }.max() ?? 0) + 1, (works[p]?.at ?? 0) + 1)
+        let stamp = max(now, (fam.compactMap { seen[$0]?.ts }.max() ?? 0) + 1, (works[p]?.at ?? 0) + 1, (works[p]?.woAt ?? 0) + 1)
         var out = Set<String>()
         // وقته كان في العلامة بس: ينتقل للسجل قبل ما تتغيّر
         if var m = works[p] {
-            let was = SiteWorks.watched(Array(fam), at: m.at ?? 0, self, Plays()) ?? 0, new = on ? max(at, was) : was
+            let was = SiteWorks.watched(Array(fam), at: m.at ?? 0, old: m.wo == nil ? 0 : m.woAt ?? 0, self, Plays()) ?? 0
+            let new = on ? max(at, was, at > 0 && m.wo != nil ? (m.woAt ?? 0) + 1 : 0) : was
             if new > (m.at ?? 0) { m.at = new; m.ts = max(now, m.ts + 1); works[p] = m; out.insert("w:" + p) }
         }
         for x in fam where seen[x]?.on != on { seen[x] = Mark(on: on, ts: stamp); out.insert("s:" + x) }
+        cap()
+        return out
+    }
+    /// «شفته من زمان» أو بسنة: شفته بدون يوم. السجل لازم يكون موجود ([setWork]).
+    public mutating func setOld(_ page: String, _ wo: String, now: Int64) -> Set<String> {
+        let fam = family([page]), p = home(page, fam), c = OldWatch.clean(wo), marks = fam.compactMap { seen[$0]?.ts }
+        guard var m = works[p], !c.isEmpty else { return [] }
+        m.wo = c; m.woAt = max(now, (marks.max() ?? 0) + 1, (m.at ?? 0) + 1, (m.woAt ?? 0) + 1); m.ts = max(now, m.ts + 1)
+        works[p] = m
+        var out: Set<String> = ["w:" + p]
+        // جهاز بنسخة أقدم يقرا العلامة بس: وقت مو حقيقي = «شافه وما ندري متى»، وما نقدر عليه لو فيه علامة قبلها
+        let stamp = marks.isEmpty ? 1 : m.woAt!
+        for x in fam where seen[x]?.on != true { seen[x] = Mark(on: true, ts: stamp); out.insert("s:" + x) }
         cap()
         return out
     }
@@ -182,6 +198,11 @@ extension SiteData {
                 guard let cur = self[keyPath: path][k] else { continue }
                 var x = was ?? cur
                 if was == nil { x.on = false }
+                // «من زمان» تندمج بوقتها هي: الرجوع عنها لازم يكون أحدث منها
+                if let t = cur.woAt, t > (was?.woAt ?? 0) {
+                    if (x.woAt ?? 0) < (x.at ?? 0) || x.woAt == t { x.wo = nil }
+                    x.woAt = t + 1
+                }
                 x.ts = max(now, cur.ts + 1)
                 self[keyPath: path][k] = x
                 out.insert(id + ":" + k)
@@ -256,8 +277,9 @@ public struct SiteWorkInput: Sendable {
     public var unverified: [Performer]
     public var works: [WorkGroup]
     public var calendar: Calendar
-    public init(data: SiteData, plays: Plays, performers: [Performer], unverified: [Performer], works: [WorkGroup], calendar: Calendar = .current) {
-        self.data = data; self.plays = plays; self.performers = performers; self.unverified = unverified; self.works = works; self.calendar = calendar
+    public var now: Int64
+    public init(data: SiteData, plays: Plays, performers: [Performer], unverified: [Performer], works: [WorkGroup], calendar: Calendar = .current, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+        self.data = data; self.plays = plays; self.performers = performers; self.unverified = unverified; self.works = works; self.calendar = calendar; self.now = now
     }
 }
 
@@ -266,7 +288,7 @@ public struct SiteWorkOutput: Sendable {
     public var groups: [WorkGroup] = []
     /// فيديو هو عمل في المكتبة: يعطيه يوم المشاهدة والتقييم لو ما عنده. الاثنين فاضيين = بس اربطه.
     /// [at]: وقت آخر مشاهدة أو تقييم للفيديو، اللي قبله ما يوصل للعمل مرة ثانية.
-    public struct Join: Sendable { public let pages: [String]; public let key: String; public var day: String?; public var stars: Double; public let at: Int64 }
+    public struct Join: Sendable { public let pages: [String]; public let key: String; public var day: String?; public var stars: Double; public let at: Int64; /** «من زمان»: [day] فاضي. */ public var old = "" }
     public var joins: [Join] = []
     /// عمل المكتبة ← صفحات الفيديو اللي هي هو (مراته تنحسب له).
     public var linked: [String: [String]] = [:]
@@ -282,7 +304,9 @@ public actor SiteWorkBuilder {
     private var hers: [String: Hers] = [:]
     public init() {}
 
-    private struct Video { var pages: [String]; var head: SiteData.Mark; var page: String; var who: [String]; var at: Int64; var hit: SiteHit; var mine: SiteMine?; var wk: String?; var wkAt: Int64 }
+    private struct Video { var pages: [String]; var head: SiteData.Mark; var page: String; var who: [String]; var at: Int64; var hit: SiteHit; var mine: SiteMine?; var wk: String?; var wkAt: Int64
+        var wo = "", woAt: Int64 = 0
+    }
 
     public func build(_ i: SiteWorkInput) -> SiteWorkOutput {
         guard !i.data.works.isEmpty else { return SiteWorkOutput() }
@@ -306,16 +330,16 @@ public actor SiteWorkBuilder {
         }
         var out = SiteWorkOutput()
         for v in videos {
-            let seen = SiteWorks.watched(v.pages, at: v.at, i.data, i.plays), rate = SiteWorks.rating(v.pages, i.data)
+            let seen = SiteWorks.watched(v.pages, at: v.at, old: v.wo.isEmpty ? 0 : v.woAt, i.data, i.plays), rate = SiteWorks.rating(v.pages, i.data)
             let stars = rate.flatMap { $0.on ? $0.r : nil } ?? 0
             if let k = v.wk, let g = byKey[k] {
                 out.linked[k, default: []] += v.pages
-                if let j = join(v, g, seen, rate, stars, i.calendar) { out.joins.append(j) }
+                if let j = join(v, g, seen, rate, stars, i.calendar, now: i.now) { out.joins.append(j) }
                 continue
             }
             if let g = find(v, hersNow, lib) {
                 // مفتاح العمل تغيّر (انربط بمصدر ثاني): اللي أخذه من قبل ما يرجع ينكتب فوق قراره
-                out.joins.append(join(v, g, seen, rate, stars, i.calendar) ?? .init(pages: v.pages, key: g.key, day: nil, stars: 0, at: 0))
+                out.joins.append(join(v, g, seen, rate, stars, i.calendar, now: i.now) ?? .init(pages: v.pages, key: g.key, day: nil, stars: 0, at: 0))
                 continue
             }
             let off = SiteWorks.newest(v.pages.compactMap { i.data.seen[$0] })?.on == false
@@ -366,8 +390,9 @@ public actor SiteWorkBuilder {
             let key = on.map(\.0).min()!
             let link = on.filter { $0.1.wk != nil }.max { ($0.1.wkAt ?? 0) < ($1.1.wkAt ?? 0) }
             let hit = SiteHit(siteId: head.site ?? "", title: head.title ?? "", page: first.0, thumb: head.thumb ?? "", durSec: head.dur ?? 0)
+            let old = on.map(\.1).max { ($0.woAt ?? 0) < ($1.woAt ?? 0) }
             return Video(pages: [key] + s.subtracting([key]).sorted(), head: head, page: first.0, who: head.who ?? [], at: on.compactMap(\.1.at).max() ?? 0, hit: hit,
-                         mine: on.compactMap(\.1.mine).first, wk: link?.1.wk, wkAt: link?.1.wkAt ?? 0)
+                         mine: on.compactMap(\.1.mine).first, wk: link?.1.wk, wkAt: link?.1.wkAt ?? 0, wo: old?.wo ?? "", woAt: old?.woAt ?? 0)
         }.sorted { $0.pages[0] < $1.pages[0] }
     }
 
@@ -402,6 +427,7 @@ public actor SiteWorkBuilder {
                     let keep = min(a, b), drop = max(a, b)
                     out[keep].pages += out[drop].pages
                     out[keep].at = max(out[keep].at, out[drop].at)
+                    if out[drop].woAt > out[keep].woAt { out[keep].wo = out[drop].wo; out[keep].woAt = out[drop].woAt }
                     let more = out[drop].who.filter { !out[keep].who.contains($0) }
                     out[keep].who += more
                     if out[keep].hit.thumb.isEmpty { out[keep].hit.thumb = out[drop].hit.thumb }
@@ -416,14 +442,17 @@ public actor SiteWorkBuilder {
     }
 
     /// مربوط من قبل: اللي صار على الفيديو بعد الربط يوصل للعمل.
-    private func join(_ v: Video, _ g: WorkGroup, _ seen: Int64?, _ rate: SiteData.Mark?, _ stars: Double, _ c: Calendar) -> SiteWorkOutput.Join? {
+    private func join(_ v: Video, _ g: WorkGroup, _ seen: Int64?, _ rate: SiteData.Mark?, _ stars: Double, _ c: Calendar, now: Int64) -> SiteWorkOutput.Join? {
         let new = v.wkAt == 0
-        let see = seen.map { (new || $0 > v.wkAt) && !g.seen } ?? false
+        let old = seen == 0 && !v.wo.isEmpty, when: Int64? = old ? v.woAt : seen
+        // عمل «من زمان» وشاف الفيديو فعلًا بعدها: له يوم الحين
+        let again = g.isOldWatch && !old && (seen ?? 0) > (new ? now - Plays.gap : v.wkAt)
+        let see = again || (when.map { (new || $0 > v.wkAt) && !g.seen } ?? false)
         let give = stars > 0 && (new ? g.stars == 0 : (rate?.ts ?? 0) > v.wkAt && stars != g.stars)
         // شي أحدث والعمل عنده مثله: ينحسب واصل، عشان لو غيّر العمل بعدها ما يرجع الفيديو يكتب فوقه
-        let at = max(seen ?? 0, stars > 0 ? rate?.ts ?? 0 : 0)
+        let at = max(when ?? 0, stars > 0 ? rate?.ts ?? 0 : 0)
         guard new || see || give || at > v.wkAt else { return nil }
-        return .init(pages: v.pages, key: g.key, day: see ? day(seen!, c) : nil, stars: give ? stars : 0, at: at)
+        return .init(pages: v.pages, key: g.key, day: see ? (old ? "" : day(seen!, c)) : nil, stars: give ? stars : 0, at: at, old: see && old ? v.wo : "")
     }
 
     private func find(_ v: Video, _ works: [String: [WorkGroup]], _ lib: [String: Performer]) -> WorkGroup? {
@@ -448,7 +477,7 @@ public actor SiteWorkBuilder {
         g.t = HitRules.display(v.hit.title); g.p = v.hit.thumb
         g.du = v.hit.durSec > 0 ? max(1, (v.hit.durSec + 30) / 60) : 0
         g.who = v.who.compactMap { lib[$0] }
-        if let seen { g.seen = true; g.wd = day(seen, i.calendar) }
+        if let seen { g.seen = true; g.wd = day(seen, i.calendar); g.wo = v.wo }
         g.rx = stars; g.r = Int(stars.rounded())
         g.a = seen.flatMap { $0 > 0 ? $0 : nil } ?? v.head.ts
         g.q = v.pages.contains { i.data.saved[$0]?.on == true }
@@ -466,7 +495,7 @@ extension WorkGroup {
     /// العمل كسجل، عشان تعديلات الأعمال كلها (`{ $0["w"] = 1 }`…) تمشي عليه مثل غيره.
     public var siteRecord: JSONObject {
         var o: JSONObject = ["t": .string(t)]
-        if seen { o["w"] = 1; if !wd.isEmpty { o["wd"] = .string(wd) } }
+        if seen { o["w"] = 1; if !wd.isEmpty { o["wd"] = .string(wd) }; if !wo.isEmpty { o["wo"] = .string(wo) } }
         if rx > 0 { o["r"] = .double(rx) }
         if q { o["q"] = 1 }
         if fav { o["fav"] = 1 }
@@ -479,7 +508,7 @@ extension WorkGroup {
     /// نفسه بعد تعديل على [siteRecord].
     public func siteEdited(_ o: JSONObject) -> WorkGroup {
         var g = self
-        g.seen = o["w"]?.isOn == true; g.wd = g.seen ? o["wd"]?.text ?? "" : ""
+        g.seen = o["w"]?.isOn == true; g.wd = g.seen ? o["wd"]?.text ?? "" : ""; g.wo = g.seen ? OldWatch.clean(o["wo"]?.text ?? "") : ""
         g.rx = workRating(o); g.r = Int(g.rx.rounded())
         g.q = o["q"]?.isOn == true; g.fav = o["fav"]?.isOn == true; g.rec = o["rec"]?.isOn == true
         g.n = o["n"]?.text ?? ""; g.ls = (o["ls"]?.array ?? []).compactMap(\.string)
@@ -493,7 +522,8 @@ extension SiteData {
     public mutating func apply(_ a: WorkGroup, _ b: WorkGroup, now: Int64) -> Set<String> {
         guard let s = a.site else { return [] }
         var out = Set<String>()
-        if a.seen != b.seen || (b.seen && a.wd != b.wd) { out.formUnion(setWatched(s.page, b.seen, at: b.seen ? now : 0, now: now)) }
+        if b.isOldWatch { if !a.isOldWatch || a.wo != b.wo { out.formUnion(setOld(s.page, b.wo, now: now)) } }
+        else if a.seen != b.seen || (b.seen && a.wd != b.wd) { out.formUnion(setWatched(s.page, b.seen, at: b.seen ? now : 0, now: now)) }
         if a.rx != b.rx { out.formUnion(rate(s.page, b.rx, now: now)) }
         if a.q != b.q {
             let h = SiteHit(siteId: s.siteId, title: a.t, page: s.page, thumb: a.p, durSec: s.seconds)

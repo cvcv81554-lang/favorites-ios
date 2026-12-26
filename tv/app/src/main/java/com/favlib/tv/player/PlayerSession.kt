@@ -285,6 +285,9 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     private var startWatch: StartWatch? = null
     /** Seconds of this work really watched, for the count of plays. */
     private var watchedSec = 0
+    fun spent(): Int = watchedSec
+    /** Where it is, for the private mark on the card at the end. */
+    fun spot() = com.favlib.tv.data.PlaySpot((player.currentPosition / 1000).toInt(), (watchedSec + 59) / 60, item?.key.orEmpty())
     private var counted = false
     /** Candidate whose expired RD link was already refreshed once in this session. */
     private var refreshedKey: String? = null
@@ -926,14 +929,9 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
             .build()
     }
 
-    fun rate(v: Int) {
-        stars = v
-        countdown = 0
-        val wk = item?.workKey ?: return
-        try { Graph.library.rateWork(wk, v) } catch (e: Exception) { }
-    }
-
     fun cancelCountdown() { countdown = 0 }
+    /** He rates: the next one waits for him. */
+    fun rating() { countdown = 0; stars = maxOf(stars, 1) }
 
     /** Shows «finished» with stars and the next item (auto-next countdown when enabled). */
     fun openRate() {

@@ -402,6 +402,14 @@ extension WatchFix {
         store[item.key] = e; persist()
         TVLiveNote.post()
     }
+    /// «شفته من زمان»: ما هو من آخر ما شافه، وما عاد يكمّله. [keep]: مكانه يبقى («ما شفته»).
+    func notRecent(_ key: String, keep: Bool = false) {
+        guard !WatchPrefs.incognito, var e = store[key], e.done || (!keep && e.pos > 0) else { return }
+        e.done = false; if !keep { e.pos = 0 }
+        e.updated = Date().timeIntervalSince1970
+        store[key] = e; persist()
+        TVLiveNote.post()
+    }
     /// «شيله من القائمة»: ما ينحذف المفتاح (السجل يتزامن مع التلفزيون كاتحاد، فالمحذوف يرجع منه) —
     /// يصير الموضع 0 بتاريخ جديد، فيختفي من «أكمل المشاهدة» (pos < 20) على الجهازين. مثل WatchStore.removeProgress في التلفزيون.
     func remove(_ key: String) {
@@ -477,30 +485,33 @@ extension WatchFix {
         Task { await WatchIndex.shared.refresh(m) }
     }
 
-    /// «شاهدته اليوم» على العمل في المكتبة؛ وإن لم يوجد يُضاف — ويحاول أولًا جلب نسخته الرسمية (StashDB/TPDB) بنفس التاريخ.
-    static func markSeen(_ item: WatchItem, _ m: AppModel, rating: Int? = nil) {
+    /// «شاهدته» على العمل في المكتبة (اليوم، إلا لو له يوم من قبل؛ أو من زمان)؛ وإن لم يوجد يُضاف — ويحاول أولًا جلب نسخته الرسمية (StashDB/TPDB) بنفس التاريخ.
+    static func markSeen(_ item: WatchItem, _ m: AppModel, when: SeenWhen = .today) {
         memo = [:]
         guard !WatchPrefs.incognito else { return }
         let today = todayStr()
         if let g = work(item) {
             apply(g, m) { w in
-                w["w"] = 1; if w["wd"]?.text.isEmpty ?? true { w["wd"] = .string(today) }; w["q"] = nil
-                if let rating { w["r"] = .int(Int64(rating)) }
+                if when == .today { OldWatch.played(&w, today: today) } else { OldWatch.write(&w, when, today: today) }
             }
             return
         }
-        Task { await addNew(item, m, seen: true, rating: rating) }
+        Task { await addNew(item, m, when: when) }
     }
 
     /// يضيف العمل لأعمال الممثلة (مع محاولة جلب بياناته الرسمية).
-    static func addNew(_ item: WatchItem, _ m: AppModel, seen: Bool, rating: Int? = nil) async {
+    /// بدون [when] و[queue]: ينضاف بس (قيّمه وما علّمه).
+    static func addNew(_ item: WatchItem, _ m: AppModel, when: SeenWhen? = nil, queue: Bool = false, rating: Double? = nil) async {
         defer { memo = [:] }
         let today = todayStr()
         var raw: JSONObject = ["t": .string(item.title), "src": .string("watch")]
         if !item.date.isEmpty { raw["d"] = .string(item.date) }
         if !item.studio.isEmpty { raw["s"] = .string(item.studio) }
         if item.poster.hasPrefix("https://"), let u = URL(string: item.poster), PhotoView.isTrusted(u) { raw["p"] = .string(item.poster) }
-        func mark(_ w: inout JSONObject) { if seen { w["w"] = 1; w["wd"] = .string(today); w["q"] = nil } else { w["q"] = 1 }; if let rating { w["r"] = .int(Int64(rating)) } }
+        func mark(_ w: inout JSONObject) {
+            if let when { OldWatch.write(&w, when, today: today) } else if queue { w["q"] = 1 }
+            if let rating { w["r"] = workRatingJSON(rating) }
+        }
         var out: [Performer] = []
         for pid in item.performerIds.prefix(4) {
             guard let p = m.performers.first(where: { $0.id == pid }) else { continue }
@@ -522,8 +533,6 @@ extension WatchFix {
         if !out.isEmpty { m.save(out); await WatchIndex.shared.refresh(m, force: true) }
     }
 
-    static func rate(_ item: WatchItem, _ m: AppModel, _ v: Int) { markSeen(item, m, rating: v) }
-
     static func tags(_ item: WatchItem, _ m: AppModel, _ t: [String]) {
         guard let g = work(item) else { return }
         apply(g, m) { w in w["wt"] = t.isEmpty ? nil : .array(t.map { .string($0) }) }
@@ -532,7 +541,7 @@ extension WatchFix {
     static func unmark(_ item: WatchItem, _ m: AppModel) {
         memo = [:]
         guard let g = work(item) else { return }
-        apply(g, m) { w in w["w"] = nil; w["wd"] = nil }
+        apply(g, m) { OldWatch.clear(&$0) }
         m.unseenVideos([g.key])
     }
 }

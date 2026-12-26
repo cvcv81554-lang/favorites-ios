@@ -68,8 +68,12 @@ extension Haptic {
     }
 
     static func toggleSeen(_ m: AppModel, _ g: FavCore.WorkGroup) {
-        if g.seen { work(m, g, "شلت علامة «شفته»") { $0["w"] = nil; $0["wd"] = nil }; if let p = m.siteLinked[g.key] { SiteStore.shared.unseen(p) } }
-        else { work(m, g, "علّمته شفته") { $0["w"] = 1; $0["wd"] = .string(todayStr()); $0["q"] = nil } }
+        if g.seen { work(m, g, "شلت علامة «شفته»") { OldWatch.clear(&$0) }; if let p = m.siteLinked[g.key] { SiteStore.shared.unseen(p) } }
+        else { setSeen(m, g, .today) }
+    }
+    /// «علّمه شفته»: اليوم، من زمان، أو بسنة. وعمل له يوم يتغيّر يومه.
+    static func setSeen(_ m: AppModel, _ g: FavCore.WorkGroup, _ when: SeenWhen) {
+        work(m, g, when == .today ? "علّمته شفته" : OldWatch.label(when.wo)) { OldWatch.write(&$0, when, today: todayStr()) }
     }
     static func toggleQueue(_ m: AppModel, _ g: FavCore.WorkGroup) {
         work(m, g, g.q ? "شلته من «للمشاهدة»" : "أضفته للمشاهدة") { $0["q"] = g.q ? nil : .int(1) }
@@ -133,7 +137,7 @@ extension View {
     func workSwipes(_ g: FavCore.WorkGroup, _ m: AppModel) -> some View {
         self
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button { QuickEdit.toggleSeen(m, g) } label: { Label(g.seen ? "ما شفته" : "شفته", systemImage: g.seen ? "eye.slash" : "checkmark") }.tint(Theme.ok)
+                Button { if g.seen { QuickEdit.toggleSeen(m, g) } else { WorkRater.when(g, m) } } label: { Label(g.seen ? "ما شفته" : "شفته", systemImage: g.seen ? "eye.slash" : "checkmark") }.tint(Theme.ok)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !g.seen { Button { QuickEdit.toggleQueue(m, g) } label: { Label(g.q ? "شيله" : "للمشاهدة", systemImage: "bookmark") }.tint(Theme.gold) }
@@ -250,6 +254,7 @@ enum SectionMemory {
     static func list(_ k: String) -> [String] { (UserDefaults.standard.string(forKey: k) ?? "").split(separator: "|").map(String.init) }
     static func noteOpened(_ id: String) {
         var l = list(recentKey).filter { $0 != id }
+        if id == "fx", !SectionWalker.enabled { return }   // خاص: ما يطلع في «آخر ما فتحت»
         l.insert(id, at: 0)
         UserDefaults.standard.set(l.prefix(8).joined(separator: "|"), forKey: recentKey)
     }

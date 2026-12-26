@@ -120,8 +120,6 @@ struct WatchPlayer: View {
     @State private var hide: Task<Void, Never>?
     @State private var finished = false
     @State private var rating = false
-    @State private var stars = 0
-    @State private var tags: Set<String> = []
     @State private var next: WatchItem?
     @State private var countdown = 0
     @State private var toast = ""
@@ -422,7 +420,6 @@ struct WatchPlayer: View {
     }
     func openRate() {
         c.pause()
-        stars = WatchLink.work(w!)?.r ?? 0
         if let w { pickNext(after: w) }
         if next != nil, WatchPrefs.autoNext || nextQueued, !sleep.atEnd { countdown = 12 }
         withAnimation(.spring(duration: 0.35)) { rating = true }
@@ -467,7 +464,7 @@ struct WatchPlayer: View {
         let s = await WatchFeed.shared.streams(n, AddonStore.shared)
         guard let p = playItem(n, s, from: WatchHistory.shared.entry(n.key).map { $0.done ? 0 : $0.pos } ?? 0) else { show("ما لقيت رابط للتالي"); return }
         withAnimation { rating = false }
-        finished = false; playedOK = false; meter = PlayMeter(); caching = false; allFailed = false; tags = []; stars = 0; next = nil; usualAt = 0; startWatch = nil; fromTop = false
+        finished = false; playedOK = false; meter = PlayMeter(); caching = false; allFailed = false; next = nil; usualAt = 0; startWatch = nil; fromTop = false
         tried = 0; retries = 0; lastResort = false; rdWait = nil; blocked = 0; playingHash = ""
         await begin(p)
     }
@@ -598,9 +595,11 @@ struct WatchPlayer: View {
         if let w {
             Section {
                 MomentJumpMenu(key: w.key) { c.seek($0); autoHide() }
+                FxPlayerItems(item: w, spot: { spot(w) }, say: { show($0) }) { c.seek($0); autoHide() }
             }
         }
     }
+    private func spot(_ w: WatchItem) -> PlaySpot { PlaySpot(sec: safeInt(c.time), minutes: safeInt((meter.watched / 60).rounded(.up)), key: w.key) }
     private func toTV(_ w: WatchItem) {
         let at = c.time
         Task {
@@ -657,22 +656,12 @@ struct WatchPlayer: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22)).environment(\.colorScheme, .dark)
     }
 
-    static let tagChoices = ["أداء", "كيمياء", "تصوير", "إثارة", "قصة", "إضاءة"]
     var rateCard: some View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 38)).foregroundStyle(Theme.ok)
             Text("خلصته، وتعلّم شفته").font(Theme.display(19)).multilineTextAlignment(.center)
             Text(item.title).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center)
-            RateStars(value: stars, set: { v in
-                stars = v; countdown = 0
-                if let w { WatchLink.rate(w, model, v) }
-                Haptic.success()
-            }, size: 32)
-            FlowChips(items: Self.tagChoices, selected: tags) { t in
-                countdown = 0
-                if tags.contains(t) { tags.remove(t) } else { tags.insert(t) }
-                if let w { WatchLink.tags(w, model, Array(tags)) }
-            }
+            if let w, !WatchPrefs.incognito { WorkRateRows(target: .item(w), place: .player, touched: { countdown = 0 }, spot: { spot(w) }).id(w.key) }
             if let next {
                 HStack(spacing: 10) {
                     PhotoView(ref: next.poster, trusted: true).frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
@@ -758,20 +747,6 @@ struct FlowChips: View {
         }
     }
 }
-
-struct RateStars: View {
-    let value: Int
-    let set: (Int) -> Void
-    var size: CGFloat = 22
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(1...5, id: \.self) { i in
-                Button { set(i) } label: { Image(systemName: i <= value ? "star.fill" : "star").font(.system(size: size)).foregroundStyle(Theme.gold) }.buttonStyle(.plain)
-            }
-        }.environment(\.layoutDirection, .leftToRight)
-    }
-}
-
 
 /// زر AirPlay (لعرض الشاشة على التلفزيون).
 struct AirPlayButton: UIViewRepresentable {

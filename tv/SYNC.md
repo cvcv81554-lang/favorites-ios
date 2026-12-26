@@ -386,6 +386,19 @@ finds none simply works them out from `seen`, `played`, `plays` and the history,
 - Only on the phone and never sent: favourite, note, lists and the criteria of a site work (`mine` in its own file).
 
 
+## v5 — old watches and the private mark (Dec 2026)
+Optional like the rest; docs/RATING-WORKS.md has the meaning.
+- `/v1/library` `works[]` gains `"wo": "old"|"YYYY"`: seen long ago, no day (`seen` true, `wd` ""). Left out otherwise. A TV that doesn't know it shows «شفته».
+- `work` edit gains the field `wo` with the same values: seen, without a day. It is always **alone** in its edit, never beside `seen`: a phone that doesn't know it leaves the edit pending instead of writing today, and applies it after its update.
+  On the TV a new `seen` or `wo` edit of a work takes the place of the pending ones of both kinds. `seen: false` also clears `wo`.
+- `siteData.works` entries gain `"wo"` and `"woAt"` (ms, when he said so). Watched later than `woAt` (`at`, `plays`) = that day; otherwise seen without a day. Merge: the pair with the larger `woAt`, whichever entry wins (an older app sends the entry back without them);
+  taken back = no `wo` and a larger `woAt`. The `seen` mark of a page that had none gets `ts: 1`, so an older app says «seen, nobody knows when».
+- `fx` in `/v1/state`, request and response: `{"<work key | item key | site:<page>>": {"<when>": stamp}}`. `when`: ms, or `1` = nobody knows when, or a year 1950…2200. `stamp`: ms, positive = there, negative = taken away. Merge per `when`: larger absolute stamp, a tie keeps the positive one. Nothing is deleted.
+  Two times within 10 minutes are shown as one. Caps: 100 per key, 5000 keys (largest stamp stays, then the smaller `when` / key).
+  The TV has `"fx"` in `feat` only while he turned it on there; without it the phone sends nothing. The TV answers with the keys the phone lacks or holds another copy of. Never logged.
+- `takes` in `/v1/state`, request and response: `{"<work key | site:<page> | ask>": {"<field>": ["<value>", stamp]}}`; fields in docs/RATING-WORKS.md, part 2. Per field the larger stamp wins, a tie by the larger value; an empty value = taken back. The TV has `"takes"` in `feat`.
+  The private fields (`heat`, `at:…`, `min:…`) go only while `"fx"` is in `feat` too: the phone leaves them out, the TV ignores and doesn't send them. The TV answers with what the phone lacks or holds another copy of. Caps: 5000 keys, 400 characters a value. Never logged.
+
 ## v6 — «التالي», tonight, a clip with its line (Dec 2026)
 
 Everything is optional; an older peer ignores it. New words in `feat` of `/v1/hello`: `"queue"` (both lists below) and `"playClip"`. A mistake inside a list never fails the round: that part (or that entry) is skipped.
@@ -408,6 +421,7 @@ Everything is optional; an older peer ignores it. New words in `feat` of `/v1/he
 ### `POST /v1/play`, kind `"clip"` with `line`
 `{"kind":"clip","clip":Clip,"startAt":12.5,"line":[Clip, …]}`: the clips after it on the phone, in order, at most 30; sent only to a TV with `feat` `playClip`. The TV plays `clip` from `startAt`, then `line`, then its own feed. Each clip of `line` passes the TV's gate for clips
 by itself; one that doesn't is left out. The clips screen takes it from `ClipSession.takeLine(id)`.
+
 ## v6 — her works in order, better copies (Dec 2026)
 
 Optional like the rest. New words in `feat` of `/v1/hello`: `"runs"`, `"upgrade"`.

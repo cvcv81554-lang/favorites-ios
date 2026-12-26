@@ -173,6 +173,8 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
         }
     }
     var lastHist by remember(page) { mutableLongStateOf(0L) }
+    // plain numbers: nothing is drawn from them (second it is at, seconds watched)
+    val at = remember(page) { intArrayOf(0, 0) }
     var attemptStart by remember(cur.first, idx) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     var recorded by remember(cur.first, idx) { mutableStateOf(false) }
     fun mark(ok: Boolean, height: Int = 0) {
@@ -292,16 +294,17 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                                 else -> next(CaptureFail.PLAYER)
                             }
                         },
-                        onPosition = { t, d -> savePos(t, d); if (d > 60 && t > d * 0.85) com.favlib.tv.sites.SiteWorks.watched(page, title, d.toInt()) },
+                        onPosition = { t, d -> at[0] = t.toInt(); savePos(t, d); if (d > 60 && t > d * 0.85) com.favlib.tv.sites.SiteWorks.watched(page, title, d.toInt()) },
                         strict = idx + 1 < tries.size,
                         copies = copies, onCopy = { c, at -> switchTo(c, at) }, who = SitePlay.who(page),
+                        onSpent = { at[1] = it },
                         onWatched = { sec, d -> SitePlay.hit(page)?.let { com.favlib.tv.sites.SiteMarks.played(it, sec, d, SitePlay.who(page)) } },
                         onEnded = { com.favlib.tv.sites.SiteWorks.watched(page, title, 0); over() },
                         onSlept = { ended = false })
                 }
                 if (ended) {
                     val n = queued ?: nextUp?.takeIf { autonext() }
-                    Finished(page, title, n, { n?.let { hop(it, fromList = queued != null) } }, { ended = false; nav.back() })
+                    Finished(page, title, n, { com.favlib.tv.data.PlaySpot(at[0], (at[1] + 59) / 60, "site:$page") }, { n?.let { hop(it, fromList = queued != null) } }, { ended = false; nav.back() })
                 }
                 if (note.isNotEmpty()) NoteChip(note, Modifier.align(Alignment.TopCenter))
             } else LaunchedEffect(Unit) { next(CaptureFail.NO_VIDEO) }
@@ -354,9 +357,8 @@ private fun autonext(): Boolean = runCatching { com.favlib.tv.data.Graph.watch.p
 
 /** The video ended: his stars for it, and the next one of the same list after ten seconds, or now, or not at all. */
 @Composable
-private fun Finished(page: String, title: String, h: com.favlib.tv.data.WatchItem?, go: () -> Unit, stop: () -> Unit) {
+private fun Finished(page: String, title: String, h: com.favlib.tv.data.WatchItem?, spot: () -> com.favlib.tv.data.PlaySpot, go: () -> Unit, stop: () -> Unit) {
     var left by remember(page) { mutableIntStateOf(10) }
-    var stars by remember(page) { mutableIntStateOf(kotlin.math.round(com.favlib.tv.sites.SiteWorks.stars(page)).toInt()) }
     val focus = remember { FocusRequester() }
     BackHandler { stop() }
     LaunchedEffect(page, h?.key) {
@@ -369,12 +371,8 @@ private fun Finished(page: String, title: String, h: com.favlib.tv.data.WatchIte
         Column(Modifier.widthIn(max = 620.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("خلصته، كم تعطيه؟", style = MaterialTheme.typography.headlineSmall, color = Color.White, textAlign = TextAlign.Center)
             Text(com.favlib.tv.sites.HitRules.display(title), style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // rating takes its time: the countdown starts again
-                    for (i in 1..5) com.favlib.tv.player.StarButton(on = i <= stars) { stars = i; left = 10; com.favlib.tv.sites.SiteWorks.rate(page, title, i.toDouble()) }
-                }
-            }
+            // rating takes its time: the countdown starts again
+            com.favlib.tv.ui.menus.RateLines(remember(page) { com.favlib.tv.ui.menus.RateOn.of(page, title) }, com.favlib.tv.ui.menus.RatePlace.PLAYER, touched = { left = 10 }, spot = spot)
             if (h != null) {
                 Text("التالي بعد $left ثواني", style = MaterialTheme.typography.titleMedium, color = Fav.muted)
                 Text(h.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)

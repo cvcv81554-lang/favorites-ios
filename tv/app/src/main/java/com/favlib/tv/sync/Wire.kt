@@ -31,7 +31,9 @@ data class HelloResponse(
     /** v3: what else this TV understands. */
     val feat: List<String> = FEATURES,
 ) {
-    companion object { val FEATURES = listOf("remote", "siteData", "alerts", "tvBackup", "smart", "playSite", "lock", "moments", "plays", "queue", "playClip", "runs", "upgrade") }
+    companion object { val FEATURES = listOf("remote", "siteData", "alerts", "tvBackup", "smart", "playSite", "lock", "moments", "plays", "queue", "playClip", "runs", "upgrade", "takes")
+        /** The private marks are asked for only while they are on here. */
+        fun features(fx: Boolean) = if (fx) FEATURES + "fx" else FEATURES }
 }
 
 @Serializable
@@ -79,6 +81,9 @@ data class StateRequest(
     val tonight: JsonElement? = null,
     /** v6: how far he is in «أعمالها بالترتيب» of each performer. */
     val runs: JsonElement? = null,
+    // v5
+    val fx: JsonElement? = null,
+    val takes: JsonElement? = null,
 )
 
 /** The TV's own settings as the phone keeps them ([com.favlib.tv.sync.TvBackup]). */
@@ -121,6 +126,9 @@ data class StateResponse(
     val tonight: Map<String, com.favlib.tv.data.LineEntry>? = null,
     // v6
     val runs: Map<String, com.favlib.tv.watch.SeriesRun>? = null,
+    // v5: only while he has it on here
+    val fx: com.favlib.tv.data.FxMap? = null,
+    val takes: JsonElement? = null,
 )
 
 /** `/v1/remote`: a button, text for the focused field, a seek, the black screen, a section. */

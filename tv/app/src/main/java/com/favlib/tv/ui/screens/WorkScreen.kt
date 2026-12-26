@@ -173,6 +173,7 @@ fun WorkScreen(key: String, nav: AppNav) {
     val firstFocus = remember { FocusRequester() }
     var play by remember { mutableStateOf<PlayState>(PlayState.Idle) }
     var rating by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
     var choose by remember { mutableStateOf(false) }
     val smart = com.favlib.tv.ui.watch.rememberSmartPlay(nav)
     val scope = rememberCoroutineScope()
@@ -222,7 +223,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                     if (w.seen) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Fav.ok, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (w.wd.isNotEmpty()) "شفته ${Fmt.date(w.wd)}" else "شفته", style = FavType.meta, color = Fav.text)
+                        Text(com.favlib.tv.ui.menus.seenLabel(w), style = FavType.meta, color = Fav.text)
                     }
                     if (w.ds.isNotBlank()) Text(
                         w.ds, style = MaterialTheme.typography.bodyMedium, color = Fav.text, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp),
@@ -261,7 +262,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                         if (!upcoming || w.seen) {
                             FavButton(
                                 Say.seen(w.seen),
-                                { if (w.fromSite) com.favlib.tv.sites.SiteMarks.setWatched(w.page, !w.seen) else Graph.library.setWorkSeen(w.key, !w.seen) },
+                                { if (w.seen) com.favlib.tv.ui.menus.RateOn.mark(w.key, null) else asking = true },
                                 Modifier.focusKey(mem, "seen"),
                                 icon = if (w.seen) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
                                 iconTint = if (w.seen) Fav.ok else null, brief = true,
@@ -273,6 +274,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                             Modifier.focusKey(mem, "rate"),
                             icon = Icons.Filled.Star,
                         )
+                        EndButton(w, nav, Modifier.focusKey(mem, "end"))
                         if (w.fromSite) FavButton("مثل هذا", { com.favlib.tv.sites.SiteWorks.offer(w); nav.similar(w.page) }, Modifier.focusKey(mem, "like"), icon = Icons.Filled.AutoAwesome, brief = true)
                     }
                     when (val s = play) {
@@ -333,14 +335,9 @@ fun WorkScreen(key: String, nav: AppNav) {
         )
     }
     if (rating) {
-        StarPickerDialog(
-            title = "تقييمك للعمل",
-            initial = w.rated,
-            step = if (w.fromSite) 0.5 else 1.0,
-            onDismiss = { rating = false },
-            onSave = { v -> if (w.fromSite) com.favlib.tv.sites.SiteMarks.rate(w.page, v) else Graph.library.rateWork(w.key, v.roundToInt()); rating = false },
-        )
+        com.favlib.tv.ui.menus.RateDialog(remember(w.key) { com.favlib.tv.ui.menus.RateOn.of(w) }) { rating = false }
     }
+    if (asking) com.favlib.tv.ui.menus.WhenMenu({ asking = false }) { wo -> asking = false; com.favlib.tv.ui.menus.RateOn.mark(w.key, wo) }
 }
 
 /** Her age on the work's release date. */
