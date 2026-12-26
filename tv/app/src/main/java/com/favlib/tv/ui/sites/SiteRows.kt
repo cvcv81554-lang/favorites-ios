@@ -140,6 +140,7 @@ object SiteFeed {
         first: Boolean = false,
         onUpdate: ((List<SiteHit>) -> Unit)? = null,
     ): List<SiteHit> {
+        if (DemoSites.waves) kotlinx.coroutines.delay(1_500)   // what putting a big library's kept results together takes on a real TV
         if (DemoSites.on && !DemoSites.waves) return DemoSites.hits(name).let { l -> if (wide) l else l.filter { it.sure } }.also { onUpdate?.invoke(it) }
         val library = com.favlib.tv.data.Graph.library.snapshot.value.performers
         // the age rule first: a name in the library more than once is searched only when every one of them is a confirmed adult

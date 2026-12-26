@@ -5,8 +5,8 @@ import xml.etree.ElementTree as ET
 
 
 def words(n):
-    """What a card says, without how many copies it has: another site's copy may join a card that is on screen."""
-    return re.sub(r" \+\d+(?=\s|$)", "", " ".join(t for x in n.iter() for t in (x.get("text"), x.get("content-desc")) if t))
+    """What a card says, without its site, quality and how many copies it has: a better copy may join a card that is on screen."""
+    return re.sub(r"^(\d+p|4K) | (?:\d+p|4K)(?= )", " ", re.sub(r" (Eporner|RedTube|XVideos|HQporner)( \+\d+)?(?=\s|$)", "", " ".join(t for x in n.iter() for t in (x.get("text"), x.get("content-desc")) if t))).strip()
 
 
 def look(path):
@@ -20,5 +20,6 @@ was, cards = look(sys.argv[1])
 now, later = look(sys.argv[2])
 print("before:", was)
 print("after: ", now)
+print("moved: ", *sorted(cards - later), "now:", *sorted(later - cards), sep="\n  ")
 print(f"cards on screen: {len(cards)}, still in their place: {len(cards & later)}")
 sys.exit(0 if was and was == now and len(cards) >= 2 and cards <= later else 1)
