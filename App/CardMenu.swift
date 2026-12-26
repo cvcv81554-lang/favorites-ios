@@ -44,6 +44,11 @@ struct CardMenu: View {
         guard let page, SiteUpgrader.canUndo(page) else { return }
         button(.oldCopy, "رجّع النسخة القديمة", "arrow.uturn.backward") { SiteUpgrader.undo(page, m) }
     }
+    /// «شغّله بعده» و«موعد الليلة».
+    mutating func next(_ it: WatchItem) {
+        add(.next) { PlayNextMenu(item: it) }
+        if TonightButton.shown { add(.tonight) { TonightButton(item: it) } }
+    }
     mutating func plays(_ h: PlayHistory, _ keys: [String]) { if h.count > 0 { add(.plays) { PlaysMenu(history: h, keys: keys) } } }
 }
 
@@ -88,6 +93,7 @@ struct WorkQuickMenu: View {
                 r.button(.tv, "شغّله على التلفزيون", "tv") { Task { TVPlay.report(await TVSync.shared.playWorkOnTV(key: cur.key), model) } }
             }
         }
+        if cur.site != nil || out { r.next(WatchItem(work: cur)) }
         if !cur.seen || cur.q { r.queue(cur.q) { QuickEdit.toggleQueue(model, cur) } }
         if out || cur.seen { r.seen(cur.seen) { QuickEdit.toggleSeen(model, cur) } }
         r.add(.rate) { StarsMenu(value: cur.stars) { QuickEdit.rateWork(model, cur, $0) } }
@@ -122,6 +128,7 @@ struct WatchItemActions: View {
         let g = WatchLink.work(item) ?? model.work(item.key), hist = WatchHistory.shared
         let done = hist.entry(item.key)?.done == true
         r.add(.play) { NavigationLink(value: Route.watchItem(item)) { Label("شغّل", systemImage: "play.fill") } }
+        r.next(item)
         if TVSync.shared.tvPlaysSites != nil { r.add(.tv) { TVSiteButton(page: page, title: item.title, thumb: item.poster, who: item.performerIds) } }
         r.seen(done) {   // علامة فيديو الموقع، مو عمل جديد في سجلها الرسمي
             hist.markDone(item, !done)
@@ -150,6 +157,7 @@ struct WatchItemActions: View {
                 r.button(.tv, "شغّله على التلفزيون", "tv") { Task { TVPlay.report(await TVSync.shared.playItemOnTV(item, at: TVPlay.resumePos(item)), model) } }
             }
         }
+        r.next(item)
         r.queue(queue.contains(item)) { queue.toggle(item) }
         r.seen(done) { toggleSeen(done) }
         if let g {
@@ -191,6 +199,7 @@ struct BrowseCardMenu: View {
         let thumb = e.poster.isEmpty ? e.siteHit?.thumb ?? "" : e.poster
         r.button(.play, "شغّل", "play.fill") { smart.line = line; Task { await smart.auto(e, model) } }
         r.add(.sources) { sources }
+        if let it = nextItem(work, thumb) { r.next(it) }
         r.queue(e.queued) { smart.toggleQueue(e, model) }
         r.seen(e.seen) { smart.toggleSeen(e, model) }
         if work != nil || e.siteHit != nil || e.itemKey.map({ model.work($0) != nil }) == true { r.add(.rate) { RateMenu(e: e) } }
@@ -217,6 +226,15 @@ struct BrowseCardMenu: View {
         r.oldCopy(page, model)
         r.add(.dontSuggest) { DontSuggestButton(key: Ignored.card(e), title: e.title) }
         return r.all
+    }
+
+    private func nextItem(_ work: FavCore.WorkGroup?, _ thumb: String) -> WatchItem? {
+        if e.workKey == nil, let page {
+            let site = e.siteHit?.siteName ?? SiteCatalog.byHost(SiteCapture.host(page))?.name ?? ""
+            return WatchItem(key: "site:" + page, title: HitRules.display(e.title), date: e.date, poster: thumb, performerIds: e.performerIds, metas: [], workKey: nil, studio: site)
+        }
+        if let k = e.itemKey, let it = smart.known(k) { return it }
+        return work.map { WatchItem(work: $0) }
     }
 
     /// نسخ الفيديو في المواقع زر واحد؛ وعمل له أكثر من مكان: قائمة.

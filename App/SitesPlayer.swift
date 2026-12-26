@@ -14,6 +14,13 @@ struct SitePlayerView: View {
     let item: SitePlayItem
     /// يبدأ من هاللحظة بدل آخر مكان («لحظاتي»).
     var startAt: Double? = nil
+    var body: some View { PlayChain(first: .site(item, startAt)) }
+}
+
+struct SitePlayer: View {
+    let item: SitePlayItem
+    var startAt: Double? = nil
+    let hop: PlayHop
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @State private var root: SitePlayItem?
@@ -35,7 +42,10 @@ struct SitePlayerView: View {
     @State private var poor: (idx: Int, queue: [SiteMedia], cookies: [HTTPCookie])?
     @State private var tryStart = Date()
     @State private var recorded = false
-    @State private var nextUp: SiteHit?
+    @State private var nextUp: WatchItem?
+    @State private var nextHit: SiteHit?
+    @State private var nextQueued = false
+    @State private var queue = PlayQueue.shared
     /// خلص: النجوم والتالي.
     @State private var over = false
     @State private var stars = 0.0
@@ -64,7 +74,7 @@ struct SitePlayerView: View {
                     let m = main, c = current
                     SiteNativePlayer(media: media, page: current.page, title: main.title, site: siteName, cookies: cookies,
                                      from: root == nil ? startAt ?? lastSpot(m, c) : lastSpot(m, c), expected: SitePlayQueue.hit(current.page)?.durSec ?? 0, strict: idx + 1 < tries.count,
-                                     close: { dismiss() }, onStarted: { didStart(m, c, $0, $1) }, onFail: playerFailed, onPosition: { position(m, c, $0, $1) }, onWatched: { watched(m, c, $0, $1) }, onEnded: ended, moment: watchItem(m), who: SitePlayQueue.who(m.page), exact: startAt != nil && root == nil)
+                                     close: { dismiss() }, onStarted: { didStart(m, c, $0, $1) }, onFail: playerFailed, onPosition: { position(m, c, $0, $1) }, onWatched: { watched(m, c, $0, $1) }, onEnded: ended, moment: watchItem(m), who: SitePlayQueue.who(m.page), exact: startAt != nil && root == nil, play: { hop($0, after: key, queued: true) })
                         .id(media.url)
                 }
             case .failed: failedView
@@ -72,12 +82,9 @@ struct SitePlayerView: View {
             }
             if mode != .native { topBar }
             if !note.isEmpty { noteChip }
-            if over { SiteNextUp(hit: nextUp, title: main.title, stars: $stars, rate: rate, go: { if let n = nextUp { playNext(n) } }, stop: { over = false; nextUp = nil }) }
+            if over { SiteNextUp(next: nextUp, title: main.title, stars: $stars, rate: rate, go: goNext, stop: { over = false; nextUp = nil; nextHit = nil }) }
         }
-        .preferredColorScheme(.dark)
-        .playerScreen()
-        .onAppear { Orientation.allow(.allButUpsideDown) }
-        .onDisappear { Orientation.allow(.portrait) }
+        .onChange(of: queue.rev) { if over { pickNext() } }
         .task(id: taskKey) {
             if !started {
                 started = true
@@ -187,7 +194,13 @@ struct SitePlayerView: View {
             DiagLog.shared.info("FavSites: try next n=\(idx + 1) host=\(host) after=\(f.rawValue)")
             note = "\(f == .player ? "النسخة ما اشتغلت" : "ما طلع الفيديو") — أجرّب نسخة ثانية (\(idx + 1) من \(tries.count))"
             skipQuick = false; queue = []; mode = .resolving
-        } else if let p = poor { usePoor(p) } else { fail = f; mode = .failed }
+        } else if let p = poor { usePoor(p) } else {
+            fail = f; mode = .failed
+            // من «التالي»: نقول له ونروح للي بعده
+            guard QueueRun.playing(key) else { return }
+            QueueRun.bad(key); PlayQueue.shared.remove(key)
+            if let n = QueueRun.next(after: key) { hop(n, after: key, queued: true, note: "«\(main.title)» ما اشتغل، شلته من التالي") }
+        }
     }
     func usePoor(_ p: (idx: Int, queue: [SiteMedia], cookies: [HTTPCookie])) {
         poor = nil; idx = p.idx; queue = p.queue; cookies = p.cookies; fromQuick = true; note = ""; mode = .native
@@ -266,6 +279,7 @@ struct SitePlayerView: View {
     }
 
     func didStart(_ main: SitePlayItem, _ current: SitePlayItem, _ height: Int, _ length: Double) {
+        PlayQueue.shared.started("site:" + main.page, work: PlayStore.shared.linked(main.page))
         poor = nil   // الأحسن اشتغل فعلًا: الضعيفة ما عاد لها داعي
         mark(true, height: height)
         NetworkWatch.everUsedVPN = NetworkWatch.vpnActive()   // المواقع تفتح له كذا
@@ -299,6 +313,7 @@ struct SitePlayerView: View {
     private func seen(_ main: SitePlayItem, _ d: Double) {
         guard noted != main.page else { return }
         noted = main.page
+        PlayQueue.tonight.started("site:" + main.page, work: PlayStore.shared.linked(main.page))
         let h = hit(main, safeInt(d))
         SiteStore.shared.watched(h, who: SitePlayQueue.who(main.page), work: whole(main.page, h))
     }
@@ -313,12 +328,24 @@ struct SitePlayerView: View {
     func ended() {
         seen(main, 0)
         stars = (whole(main.page, hit(main, 0)) ?? SiteStore.shared.data.works[main.page]?.wk).flatMap { model.work($0)?.stars } ?? SiteStore.shared.data.stars(main.page)
-        let n = WatchPrefs.autoNext ? SitePlayQueue.next(main.page) : nil
-        guard n != nil || !WatchPrefs.incognito else { return }
-        withAnimation { nextUp = n; over = true }
+        pickNext()
+        guard nextUp != nil || !WatchPrefs.incognito else { return }
+        withAnimation { over = true }
+    }
+    var key: String { "site:" + main.page }
+    /// قائمته أول، ثم التالي من نفس النتايج.
+    private func pickNext() {
+        let stop = PlaySleep.shared.atEnd, mine = stop ? nil : QueueRun.next(after: key)
+        nextQueued = mine != nil
+        nextHit = mine == nil && !stop && WatchPrefs.autoNext ? QueueRun.line(after: key) : nil
+        nextUp = mine ?? nextHit.map { WatchItem(site: $0, who: SitePlayQueue.who($0.page)) }
+    }
+    private func goNext() {
+        if nextQueued, let n = nextUp { hop(n, after: key, queued: true) }
+        else if let h = nextHit { QueueRun.off(); playNext(h) }
     }
     func playNext(_ h: SiteHit) {
-        nextUp = nil; over = false; noted = ""
+        nextUp = nil; nextHit = nil; over = false; noted = ""
         // عنوان ينعرض بدون وسوم الموقع
         root = SitePlayItem(page: h.page, title: HitRules.display(h.title), thumb: h.thumb)
         started = false; idx = 0; tries = []
@@ -328,7 +355,7 @@ struct SitePlayerView: View {
 
 /// خلص الفيديو: يقيّمه، والتالي لنفس الممثلة (لو فيه) بعد عشر ثواني، أو الحين، أو لا.
 struct SiteNextUp: View {
-    let hit: SiteHit?
+    let next: WatchItem?
     let title: String
     @Binding var stars: Double
     let rate: (Double) -> Void
@@ -340,16 +367,16 @@ struct SiteNextUp: View {
             Color.black.opacity(0.75).ignoresSafeArea()
             VStack(spacing: Space.m) {
                 if !WatchPrefs.incognito { rating }
-                if let hit { next(hit) } else { Button(action: stop) { PrimaryLabel(text: "تم") }.buttonStyle(PressScale()) }
+                if let next { card(next) } else { Button(action: stop) { PrimaryLabel(text: "تم") }.buttonStyle(PressScale()) }
             }.padding(Space.xl).frame(maxWidth: 420)
         }
-        .task(id: hit?.page) {
-            while hit != nil, left > 0 {
+        .task(id: next?.key) {
+            while next != nil, left > 0 {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 if Task.isCancelled { return }
                 if !Blackout.shared.on { withAnimation { left -= 1 } }
             }
-            if hit != nil { go() }
+            if next != nil { go() }
         }
     }
     private var rating: some View {
@@ -359,11 +386,11 @@ struct SiteNextUp: View {
             StarPicker(value: stars) { v in stars = v; rate(v); left = 10 }   // يقيّم: العدّاد يبدأ من جديد
         }
     }
-    @ViewBuilder private func next(_ hit: SiteHit) -> some View {
+    @ViewBuilder private func card(_ n: WatchItem) -> some View {
         Text("التالي بعد \(left) ثواني").font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).contentTransition(.numericText())
-        CardImage(ratio: 16 / 9, width: 220) { PhotoView(ref: hit.thumb, trusted: true) }
-        Text(HitRules.display(hit.title)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center)
-        Text(hit.siteName).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold)
+        CardImage(ratio: 16 / 9, width: 220) { PhotoView(ref: n.poster, trusted: true) }
+        Text(n.title).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center)
+        if !n.studio.isEmpty { Text(n.studio).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold) }
         Button(action: go) { PrimaryLabel(text: "شغّله الحين", icon: "forward.end.fill") }.buttonStyle(PressScale())
         Button("وقّف", action: stop).font(Theme.font(TextSize.note, .semibold)).tint(.white).frame(minWidth: 88, minHeight: 44)
     }
@@ -395,6 +422,11 @@ struct SiteNextUp: View {
     @ObservationIgnored private var from = 0.0
     /// أقل من كذا نبدأ من الأول.
     @ObservationIgnored var resumeFrom = 30.0
+    /// مكانه المعتاد في هالموقع لو ما فيه مكان محفوظ؛ [beganAt] > 0 = بدينا منه فعلًا.
+    @ObservationIgnored var usual: (Double) -> Double = { _ in 0 }
+    var beganAt = 0.0
+    @ObservationIgnored var onLanded: (Int) -> Void = { _ in }
+    @ObservationIgnored private var startWatch: StartWatch?
     @ObservationIgnored private var watchers: [Any] = []
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var dead = false
@@ -476,16 +508,25 @@ struct SiteNextUp: View {
             if media?.web == true, d > 0, d <= 45, !(1...45).contains(expected) { fail("preview"); return }
             if strict, d.isFinite, d > 0, expected >= 300, d < Double(expected) / 2 { fail("short"); return }
             if from > resumeFrom, !d.isFinite || from < d - (resumeFrom < 30 ? 5 : 60) { seek(from) }
+            else if from <= resumeFrom, resumeFrom >= 30, d.isFinite, !counted {
+                let u = usual(d)
+                if u > 0 { seek(u); beganAt = u }
+                startWatch = StartWatch(at: u, usual: u > 0)
+            }
         }
         if playing, ready, !counted, t > 0.2 { counted = true; onStarted(height, length) }
         guard n % 4 == 0 else { return }
-        if playing { watched += 1 }
+        if playing { watched += 1; if let at = startWatch?.tick(time) { onLanded(at) } }
+        if PlaySleep.shared.due() { pause(); onSlept() }
         if !ready, n - openedAt >= 80 { fail("stall"); return }
         // صوت بلا صورة: نوع ما يفكه الجوال
         if (7...12).contains(watched), height == 0 { fail("no picture"); return }
         if n % 40 == 0, counted { onPosition(time, length) }
     }
 
+    @ObservationIgnored var onSlept: () -> Void = {}
+    var fastRate: Float { rate >= 2 ? 3 : 2 }
+    func boost(_ on: Bool) { if player.rate > 0 { player.rate = on ? fastRate : rate } }
     func play() { player.rate = rate }
     func pause() { player.pause() }
     func toggle() { playing || player.rate > 0 ? pause() : play() }
@@ -501,7 +542,7 @@ struct SiteNextUp: View {
         if counted { onPosition(time, length) }
         onWatched(watched, length)
         // الشاشة ماسكة المشغّل وهو ماسكها: بدون هذا يبقى كل مشغّل في الذاكرة
-        onStarted = { _, _ in }; onFail = { _ in }; onPosition = { _, _ in }; onWatched = { _, _ in }; onEnded = {}
+        onStarted = { _, _ in }; onFail = { _ in }; onPosition = { _, _ in }; onWatched = { _, _ in }; onEnded = {}; onLanded = { _ in }; onSlept = {}
         dead = true
         session = nil
         watchers.forEach { NotificationCenter.default.removeObserver($0) }; watchers = []
@@ -546,6 +587,11 @@ struct SiteNativePlayer: View {
     var who: [String] = []
     /// بدا من لحظة اختارها: حتى لو في أول الفيديو.
     var exact = false
+    /// واحد من «التالي» يشتغل الحين.
+    var play: (WatchItem) -> Void = { _ in }
+    @State private var queueOpen = false
+    @State private var fast = false
+    @State private var fastEnd = Date.distantPast
     @Environment(AppModel.self) private var model
     @State private var moments = MomentStore.shared
     @State private var note = ""
@@ -568,6 +614,8 @@ struct SiteNativePlayer: View {
                     .background(.ultraThinMaterial, in: Capsule()).allowsHitTesting(false)
             }
             if controls { overlay.transition(.opacity) }
+            if e.beganAt > 0 { FromStartChip(at: e.beganAt, tap: { e.beganAt = 0; e.seek(0); autoHide() }, gone: { e.beganAt = 0 }) }
+            if fast { HoldMark(speed: e.fastRate) }
             if !note.isEmpty { noteView }
         }
         .foregroundStyle(.white)
@@ -577,16 +625,26 @@ struct SiteNativePlayer: View {
             e.onStarted = onStarted; e.onFail = onFail; e.onPosition = onPosition; e.onWatched = onWatched
             e.onEnded = { withAnimation { controls = true }; onEnded() }
             e.resumeFrom = exact ? 1 : 30
+            let id = SiteCatalog.byHost(SiteCapture.host(page))?.id ?? ""
+            e.usual = { UsualStarts.start(site: id, length: $0) }
+            e.onLanded = { UsualStarts.note(site: id, $0) }
+            e.onSlept = { note = "مؤقت النوم: وقّفت التشغيل"; controls = true }
             e.start(media, cookies: cookies, at: from, expected: expected, strict: strict)
             autoHide()
         }
         .onDisappear { hide?.cancel(); e.stop() }
+        .sheet(isPresented: $queueOpen) { PlayQueueSheet(play: play) }
+    }
+    private func hold(_ on: Bool) {
+        if on { guard e.playing else { return }; fast = true; Haptic.soft() } else { guard fast else { return }; fast = false; fastEnd = Date() }
+        e.boost(on)
     }
 
     func zone(_ by: Double) -> some View {
         Color.clear.contentShape(Rectangle())
             .gesture(TapGesture(count: 2).onEnded { jump(by); flash = by > 0 ? "+10 ث" : "−10 ث"; Haptic.soft(); Task { try? await Task.sleep(nanoseconds: 700_000_000); flash = "" } }
-                .exclusively(before: TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { controls.toggle() }; autoHide() }))
+                .exclusively(before: TapGesture().onEnded { guard !fast, Date().timeIntervalSince(fastEnd) > 0.4 else { return }; withAnimation(.easeOut(duration: 0.2)) { controls.toggle() }; autoHide() }))
+            .modifier(HoldSpeed(change: hold))
             .accessibilityHidden(true)
     }
     func jump(_ by: Double) { e.seek(e.time + by); autoHide() }
@@ -619,9 +677,11 @@ struct SiteNativePlayer: View {
     @ViewBuilder private var panel: some View {
         SwiftUI.Section {
             RateSpeedMenu(rate: e.rate) { e.setRate($0) }
+            SleepMenu { note = $0 }
             Button { fill.toggle() } label: { Label(fill ? "الصورة كاملة" : "املأ الشاشة", systemImage: fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") }
             if let c = pip.controller { Button { c.startPictureInPicture() } label: { Label("نافذة صغيرة", systemImage: "pip.enter") } }
         }
+        SwiftUI.Section { QueueRow { queueOpen = true } }
         if let moment {
             SwiftUI.Section {
                 MomentJumpMenu(key: moment.key) { e.seek($0); autoHide() }

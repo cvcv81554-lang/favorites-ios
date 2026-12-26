@@ -853,7 +853,12 @@ struct ReelPage: View {
             side(queued ? "bookmark.circle.fill" : "text.badge.plus", queued ? Theme.gold : .white, queued ? "في قائمتك" : "للمشاهدة") { toggleQueue() }
         }
         if !g.key.hasPrefix("emb:") {   // يظهر بس لمن فيه تلفزيون موصول؛ ينجح ⇒ يوقف المقطع هنا
-            TVPlayButton(style: .side, send: { await TVSync.shared.playReelOnTV(reel) }, onSent: { player?.pause(); paused = true })
+            // ضغطة، أو سحبة من الزر لفوق: يكمل هناك من نفس المكان وبعده اللي بعده هنا
+            TVPlayButton(style: .side, send: { await toTV() }, onSent: { player?.pause(); paused = true })
+                .highPriorityGesture(DragGesture(minimumDistance: 24).onEnded { v in
+                    guard v.translation.height < -50 else { return }
+                    Task { let ok = await toTV(); if ok { player?.pause(); paused = true }; TVPlay.report(ok, model) }
+                })
         }
         side("hand.thumbsdown", .white, "مو مهتم") { model.reelSig = recordAction(model.reelSig, g, "nope"); model.saveReelSig(); Haptic.tap(); onNope() }
         if player != nil || g.key.hasPrefix("emb:") {
@@ -862,6 +867,11 @@ struct ReelPage: View {
         if AVPictureInPictureController.isPictureInPictureSupported(), !g.key.hasPrefix("emb:"), player != nil {
             side("pip.enter", .white, "نافذة") { startPiP() }
         }
+    }
+    private func toTV() async -> Bool {
+        let l = st.visible, i = l.firstIndex { $0.id == reel.id }, t = player?.currentTime().seconds ?? 0
+        // الإعلان المقصوص يبدأ من نصه: المكان من المشغّل نفسه
+        return await TVSync.shared.playReelOnTV(reel, line: i.map { Array(l.dropFirst($0 + 1).prefix(60)) } ?? [], at: t.isFinite ? t : -1)
     }
     func toggleQueue() {
         guard let cur = model.work(g.key) else { return }

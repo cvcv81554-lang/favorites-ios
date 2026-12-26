@@ -55,9 +55,14 @@ import FavCore
     func fill(_ items: [WatchItem], title: String) {
         edit { l in l.fill(items.compactMap { i in toJSON(i).map { (key: i.key, item: $0) } }, title: title, now: nowMs()); return true }
     }
-    func next(after key: String) -> WatchItem? {
-        let work = items.first { $0.key == key }?.workKey
-        return items.first { $0.key != key && (work == nil || $0.workKey != work) }
+    /// [skip]: اللي ما اشتغل في هالجلسة.
+    func next(after key: String, work: String? = nil, skip: Set<String> = []) -> WatchItem? {
+        items.first { $0.key != key && (work == nil || $0.workKey != work) && !skip.contains($0.key) }
+    }
+    /// بدا يشتغل: يطلع من القائمة هو ونفس العمل من أي مكان ثاني.
+    func started(_ key: String, work: String?) {
+        let w = work ?? ""
+        for r in line.rows() where r.key == key || (!w.isEmpty && r.item["workKey"]?.string == w) { remove(r.key) }
     }
     func clear() { edit { $0.clear(now: nowMs()); return true } }
     /// من التلفزيون.

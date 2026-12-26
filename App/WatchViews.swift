@@ -325,7 +325,7 @@ struct WatchHomeView: View {
                 SwiftUI.Section {
                     tabPicker
                     if tab == .forYou { forYouExtras }
-                    if tab == .resume { TVNowPlayingBanner(); StaleCard { openMoment($0, 0) }; RunRows() }
+                    if tab == .resume { TVNowPlayingBanner(); StaleCard(restart: restart); RunRows() }
                     ForEach(visibleShelves) { s in BrowseShelfRow(shelf: s, names: names, smart: smart) }
                     if !visibleShelves.isEmpty && !gridEntries.isEmpty { SectionHeader(title: tab == .forYou ? "كل المقترح لك" : "كل النتايج").padding(.horizontal, Space.page) }
                     statusLine
@@ -505,7 +505,7 @@ struct WatchHomeView: View {
 
     /// «لك»: الترشيح الأول، الجديد من الفحص، لحظاتك وملخص الأسبوع (الباقي صار تبويبات وفلاتر).
     @ViewBuilder var forYouExtras: some View {
-        StaleCard { openMoment($0, 0) }
+        StaleCard(restart: restart)
         if let t = shelves.tonight { TonightHero(pick: t).padding(.horizontal, Space.page) }
         else if (!ready || laterShelves != nil) && !store.entries.isEmpty { SkeletonHero().padding(.horizontal, Space.page) }
         WatchPlaces(style: .shelf, views: views, active: activeView, open: openView, remove: removeView)
@@ -807,6 +807,8 @@ struct WatchHomeView: View {
         }
     }
 
+    /// «من البداية» فعلًا، مو من مكانه المعتاد.
+    private func restart(_ it: WatchItem) { if it.sitePage == nil { UsualStarts.skipOnce = true }; openMoment(it, 0) }
     private func openMoment(_ it: WatchItem, _ at: Double) {
         let s = MomentsView.Start(item: it, at: at)
         if it.key.hasPrefix("site:") { momentSite = s } else { momentItem = s }
@@ -864,10 +866,11 @@ struct WatchHomeView: View {
 struct WatchPlaces: View {
     enum Style { case shelf, menu }
     enum Place: String, CaseIterable, Identifiable {
-        case saved = "محفوظاتي", glimpse = "لمحات", moments = "لحظاتي", channels = "القنوات", lists = "قوائمي", rows = "عروضي"
+        case next = "التالي", saved = "محفوظاتي", glimpse = "لمحات", moments = "لحظاتي", channels = "القنوات", lists = "قوائمي", rows = "عروضي"
         var id: String { rawValue }
         var icon: String {
             switch self {
+            case .next: "text.line.first.and.arrowtriangle.forward"
             case .saved: "bookmark.circle"
             case .glimpse: "rectangle.stack"
             case .moments: "mappin.and.ellipse"
@@ -884,22 +887,31 @@ struct WatchPlaces: View {
     let remove: (WatchSavedView) -> Void
     @State private var sheet: Place?
     @State private var glimpse = false
+    @State private var queueOpen = false
+    @State private var playing: WatchItem?
+    @State private var queue = PlayQueue.shared
+    private func name(_ p: Place) -> String { let n = p == .next ? queue.rows.count : 0; return n > 0 ? "\(p.rawValue) (\(n))" : p.rawValue }
 
     var body: some View {
         Group {
             switch style {
             case .shelf:
-                HStack(alignment: .top, spacing: 0) { ForEach(Place.allCases) { p in place(p) { face(p) }.buttonStyle(PressScale()) } }.padding(.horizontal, Space.m)
+                ScrollView(.horizontal, showsIndicators: false) {   // خمسة ونص تبان: يعرف إن فيه غيرها
+                    HStack(alignment: .top, spacing: 0) { ForEach(Place.allCases) { p in place(p) { face(p).frame(width: 70) }.buttonStyle(PressScale()) } }.padding(.horizontal, Space.m)
+                }
             case .menu:
-                Menu { ForEach(Place.allCases) { p in place(p) { Label(p.rawValue, systemImage: p.icon) } } } label: { MenuChip(text: active ?? "المزيد", on: active != nil) }
+                Menu { ForEach(Place.allCases) { p in place(p) { Label(name(p), systemImage: p.icon) } } } label: { MenuChip(text: active ?? "المزيد", on: active != nil) }
                     .accessibilityIdentifier("watch.places")
             }
         }
         .fullScreenCover(isPresented: $glimpse) { GlimpseView() }
+        .sheet(isPresented: $queueOpen) { PlayQueueSheet { playing = $0 } }
+        .fullScreenCover(item: $playing) { PlayChain(first: .finding($0)) }
         .sheet(item: $sheet) { p in NavigationStack { if p == .channels { SiteFollowsView() } else { SavedViewsSheet(views: views, open: open, remove: remove) } } }
     }
     @ViewBuilder private func place<F: View>(_ p: Place, @ViewBuilder _ f: () -> F) -> some View {
         switch p {
+        case .next: Button { queueOpen = true } label: { f() }.accessibilityIdentifier("watch.queue")
         case .glimpse: Button { glimpse = true } label: { f() }
         case .saved: NavigationLink(value: Route.section("saved")) { f() }
         case .moments: NavigationLink(value: Route.section("moments")) { f() }
@@ -910,7 +922,7 @@ struct WatchPlaces: View {
     private func face(_ p: Place) -> some View {
         VStack(spacing: 5) {
             Image(systemName: p.icon).font(.system(size: 20)).foregroundStyle(Theme.text).frame(height: 26).accessibilityHidden(true)
-            Text(p.rawValue).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
+            Text(name(p)).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
         }.frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
     }
 }
@@ -1602,7 +1614,7 @@ struct WatchItemView: View {
                 .buttonStyle(.primary).disabled((best == nil && !viaSites) || siteBusy)
             }
             HStack(spacing: 10) {
-                if resumable { smallButton("من البداية", "backward.end.fill") { start(from: 0) }.disabled(best == nil) }
+                if resumable { smallButton("من البداية", "backward.end.fill") { UsualStarts.skipOnce = true; start(from: 0) }.disabled(best == nil) }
                 smallButton(queue.contains(item) ? "بالقائمة" : "للمشاهدة", queue.contains(item) ? "checkmark" : "plus") { Haptic.tap(); queue.toggle(item) }
                 downloadButton(best)
             }

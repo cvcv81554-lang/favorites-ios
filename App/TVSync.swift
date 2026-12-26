@@ -348,6 +348,9 @@ private struct TVStateOut: Encodable {
     var plays: JSONValue?
     /// «أعمالها بالترتيب»: وين وصل مع كل وحدة.
     var runs: JSONValue?
+    // v6: «التالي» و«موعد الليلة»
+    var playQueue: JSONValue?
+    var tonight: JSONValue?
 }
 
 /// عنصر يُتجاهل لو ما انقرأ (بدل ما يرفض الرد كله).
@@ -407,7 +410,10 @@ private struct TVStateIn: Decodable {
     var moments: JSONValue?
     var plays: JSONValue?
     var runs: JSONValue?
-    private enum K: String, CodingKey { case runs, moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
+    // v6
+    var playQueue: JSONValue?
+    var tonight: JSONValue?
+    private enum K: String, CodingKey { case runs, playQueue, tonight, moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         history = ((try? c.decodeIfPresent([TVLossy<WatchProgress>].self, forKey: .history)) ?? []).compactMap(\.value)
@@ -429,6 +435,8 @@ private struct TVStateIn: Decodable {
         moments = (try? c.decodeIfPresent(JSONValue.self, forKey: .moments)) ?? nil
         plays = (try? c.decodeIfPresent(JSONValue.self, forKey: .plays)) ?? nil
         runs = (try? c.decodeIfPresent(JSONValue.self, forKey: .runs)) ?? nil
+        playQueue = (try? c.decodeIfPresent(JSONValue.self, forKey: .playQueue)) ?? nil
+        tonight = (try? c.decodeIfPresent(JSONValue.self, forKey: .tonight)) ?? nil
     }
 }
 
@@ -945,6 +953,7 @@ private enum TVBuild {
         if h.feat.contains("moments"), momentsSent[p.id] != momentsRev { out.moments = MomentStore.shared.data.wire }
         if h.feat.contains("plays"), playsSent[p.id] != playsRev { out.plays = PlayStore.shared.data.wire }
         if h.feat.contains("runs") { out.runs = SeriesRunStore.shared.data.wire }
+        if h.feat.contains("queue") { out.playQueue = PlayQueue.shared.line.wire; out.tonight = PlayQueue.tonight.line.wire }
         let d = try await TVWire.post(p, ep, "/v1/state", JSONEncoder().encode(out))
         let res = try JSONDecoder().decode(TVStateIn.self, from: d)
         heard(p.id)
@@ -952,6 +961,8 @@ private enum TVBuild {
         if marksSync { SiteStore.shared.received(res.siteData, empty: res.siteDataEmpty, from: p.id) }
         takeMarks(res, p.id, h.feat, momentsRev, playsRev)
         if let r = res.runs { SeriesRunStore.shared.merge(SeriesRuns(wire: r)) }
+        if let q = res.playQueue { PlayQueue.shared.merge(PlayLine(wire: q)) }
+        if let q = res.tonight { PlayQueue.tonight.merge(PlayLine(wire: q)) }
         if sendsBackup { wantsBackup.remove(p.id) }
         if let b = res.tvBackup, !res.tvBackupWant { var all = m.store.tvBackups; if all.keep(p.id, b) { try? m.store.setTVBackups(all) } }
         if res.tvBackupWant, !sendsBackup, m.store.tvBackups.newest != nil { wantsBackup.insert(p.id); again = true }   // الجولة الجاية على طول
@@ -1216,6 +1227,7 @@ private enum TVBuild {
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
         h.combine(SiteStore.shared.rev)
         h.combine(MomentStore.shared.rev); h.combine(PlayStore.shared.rev); h.combine(SeriesRunStore.shared.rev)
+        h.combine(PlayQueue.shared.rev); h.combine(PlayQueue.tonight.rev)
         return h.finalize()
     }
 
@@ -1390,13 +1402,19 @@ private enum TVBuild {
         return await sendPlay(TVPlayOut(kind: "work", workKey: key))
     }
 
-    /// يشغّل مقطع من «مقاطع» (الإعلان id = «tr:<مفتاح العمل>»).
-    func playReelOnTV(_ r: Reel) async -> Bool {
+    /// يشغّل مقطع من «مقاطع» (الإعلان id = «tr:<مفتاح العمل>»)، وبعده [line] بنفس الترتيب لو التلفزيون يعرفها (`playClip`).
+    func playReelOnTV(_ r: Reel, line: [Reel] = [], at seconds: Double = -1) async -> Bool {
         guard let m = AppModel.shared, let clip = TVLive.clip(from: r, m) else {
             lastPlayError = "هذا المقطع ما يشتغل على التلفزيون"
             return false
         }
-        return await sendPlay(TVPlayOut(kind: "clip", clip: clip, startAt: r.start > 0 ? Double(r.start) : -1))
+        var out = TVPlayOut(kind: "clip", clip: clip, startAt: seconds > 1 && seconds.isFinite ? seconds : r.start > 0 ? Double(r.start) : -1)
+        if livePair(v2Only: true).map({ feats[$0.id]?.contains("playClip") == true }) == true {
+            var ids: Set<String> = [clip.id], after: [TVClip] = []
+            for x in line where after.count < 30 { if let c = TVLive.clip(from: x, m), ids.insert(c.id).inserted { after.append(c) } }
+            out.line = after
+        }
+        return await sendPlay(out)
     }
 
     func controlCurrent(_ key: String, play: Bool) async -> Bool {

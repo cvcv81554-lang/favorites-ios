@@ -102,10 +102,17 @@ enum StreamProbe {
 
 // MARK: الشاشة
 
+/// يفتح رابط ويكمل بعده باللي في «التالي»، حتى لو من المواقع (App/PlayChain.swift).
 struct PlayerView: View {
+    let play: PlayItem
+    var body: some View { PlayChain(first: .item(play)) }
+}
+
+struct WatchPlayer: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     let play: PlayItem
+    let hop: PlayHop
     @State private var cur: PlayItem?
     @State private var c = PlayerEngine()
     @State private var controls = true
@@ -124,8 +131,19 @@ struct PlayerView: View {
     @State private var locked = false
     @State private var flash = ""
     @State private var gestureStart: Double?
-    @State private var sleepAt: Date?
-    @State private var stopAtEnd = false
+    @State private var sleep = PlaySleep.shared
+    @State private var queue = PlayQueue.shared
+    /// التالي من قائمته هو، مو اختيار التطبيق.
+    @State private var nextQueued = false
+    @State private var queueOpen = false
+    /// ضعف السرعة وهو ضاغط، ومتى رفع إصبعه (الرفع ما ينحسب ضغطة).
+    @State private var fast = false
+    @State private var fastEnd = Date.distantPast
+    /// بدا من مكانه المعتاد (0 = لا).
+    @State private var usualAt = 0.0
+    @State private var usualDue = false
+    @State private var fromTop = false
+    @State private var startWatch: StartWatch?
     @State private var tried = 0
     @State private var secsSince = 0.0
     @State private var checking = false
@@ -165,26 +183,30 @@ struct PlayerView: View {
             if rdWait != nil && !rating && !playedOK { rdCard }
             if controls && !rating && !allFailed && !locked { overlay.transition(.opacity) }
             if locked { lockOverlay }
+            if fast { HoldMark(speed: c.fastRate) }
+            if usualAt > 0, playedOK, !rating, !locked { FromStartChip(at: usualAt, tap: { usualAt = 0; c.seek(0); autoHide() }, gone: { usualAt = 0 }) }
             if !flash.isEmpty { Text(flash).font(Theme.font(15, .bold)).padding(.horizontal, Space.page).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark).allowsHitTesting(false) }
             if !toast.isEmpty { VStack { Text(toast).font(Theme.font(12.5, .semibold)).padding(.horizontal, 14).padding(.vertical, 8).background(.ultraThinMaterial, in: Capsule()).environment(\.colorScheme, .dark).padding(.top, 60); Spacer() }.allowsHitTesting(false) }
             if rating { rateCard.transition(.scale(scale: 0.95).combined(with: .opacity)) }
         }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
-        .playerScreen()
         .onAppear {
-            Orientation.allow(.allButUpsideDown); autoHide()
+            autoHide()
+            fromTop = UsualStarts.takeSkip()
             if let w, WatchHistory.shared.entry(w.key)?.done == true { WatchHistory.shared.markDone(w, false) }
             Task { try? await Task.sleep(nanoseconds: 150_000_000); await begin(item) }
         }
         .onReceive(ticker) { _ in tick() }
         .onChange(of: c.ended) { _, e in if e { ended() } }
+        .onChange(of: queue.rev) { if finished, let w { pickNext(after: w) } }
+        .sheet(isPresented: $queueOpen) { PlayQueueSheet { n in save(); hop(n, after: w?.key ?? "", queued: true) } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             save(); WatchHistory.shared.flush(); WatchFiles.flushAll()
         }
         .onDisappear {
             save(); WatchHistory.shared.flush(); WatchStats.shared.flush(model); WatchHistory.shared.exportProgress(model)
-            c.stop(); Orientation.allow(.portrait)
+            c.stop()
             UIApplication.shared.isIdleTimerDisabled = false
         }
     }
@@ -195,19 +217,28 @@ struct PlayerView: View {
         // mpv ما يمنع قفل الشاشة لحاله مثل مشغّل النظام
         if !Blackout.shared.on, UIApplication.shared.isIdleTimerDisabled != c.playing { UIApplication.shared.isIdleTimerDisabled = c.playing }
         if c.playing && !rating { secsSince += 1; if secsSince >= 10 { if let w { WatchStats.shared.tick(w, secs: secsSince, model) }; secsSince = 0; save() } }
-        if playedOK, c.playing, let w, !c.looksLikePlaceholder, meter.tick(pos: c.time, len: c.length) { PlayStore.shared.watched(PlayStore.shared.key(w)) }
+        if playedOK, c.playing, let w, !c.looksLikePlaceholder, meter.tick(pos: c.time, len: c.length) { PlayStore.shared.watched(PlayStore.shared.key(w)); PlayQueue.tonight.started(w.key, work: w.workKey) }
         if playedOK, c.playing, let w { QuickExits.shared.tick(w, pos: c.time, len: c.length, addon: item.addon) }
         if c.time > 3, !playedOK {
             playedOK = true; caching = false; rdWait = nil
             AddonHealth.shared.play(item.addon, ok: true)
             if !playingHash.isEmpty { RealDebrid.shared.markPlayed(playingHash) }
+            if let w { PlayQueue.shared.started(w.key, work: w.workKey) }
             identify()
         }
+        // الطول معروف: من مكانه المعتاد لو يبدأ من الأول
+        if usualDue, c.length > 90, c.playing, c.time > 0.8 {
+            usualDue = false
+            let u = fromTop ? 0 : UsualStarts.start(studio: w?.studio ?? "", length: c.length)
+            if u > 0 { c.seek(u) }
+            usualAt = u; startWatch = StartWatch(at: u, usual: u > 0)
+        }
+        if playedOK, c.playing, let at = startWatch?.tick(c.time) { UsualStarts.note(studio: w?.studio ?? "", at) }
         if let wait = rdWait, !playedOK { rdPoll += 1; if rdPoll % 5 == 0 { Task { await pollRD(wait) } } }
         if !playedOK, !checking, !allFailed, item.watch != nil, c.failed || c.stalled || c.looksLikePlaceholder { failover(placeholder: c.looksLikePlaceholder) }
         if allFailed, retryIn > 0 { retryIn -= 1; if retryIn == 0 { Task { await refetch() } } }
         checkFinish()
-        if let s = sleepAt, Date() >= s { sleepAt = nil; countdown = 0; stopAtEnd = true; c.pause(); show("مؤقت النوم: وقّفت التشغيل") }
+        if sleep.due() { countdown = 0; c.pause(); show("مؤقت النوم: وقّفت التشغيل") }
         if rating, countdown > 0, !Blackout.shared.on { countdown -= 1; if countdown == 0, let next { Task { await playNext(next) } } }
     }
 
@@ -280,6 +311,7 @@ struct PlayerView: View {
         if let waiting {
             // ما فيه رابط جاهز — العمل ينزل على الديبريد الحين، ويشتغل لحاله لمن يخلص
             rdWait = waiting; rdPoll = 0
+            skipQueued(later: true)
             return
         }
         // آخر محاولة: نخلي VLC يفتح أول رابط مباشرة (يمكن الفحص غلط)
@@ -291,6 +323,7 @@ struct PlayerView: View {
         }
         allFailed = true
         if caching, retries < 5 { retryIn = 60 }
+        skipQueued()
     }
 
     /// يشغّل الرابط (مع الوسيط المحلي لو الرابط يحتاج بيانات خاصة).
@@ -300,6 +333,8 @@ struct PlayerView: View {
         DiagLog.shared.info("Watch play \(URL(string: url)?.host ?? "?") patience=\(Int(patience))")
         // mpv يرسل كل البيانات الخاصة بنفسه — ما نحتاج الوسيط المحلي
         tryLabel = ""
+        usualAt = 0; startWatch = nil
+        usualDue = p.start <= 1 && p.watch != nil
         c.load(PlayItem(url: url, title: p.title, headers: p.headers, start: p.start, watch: p.watch, addon: p.addon, alts: p.alts, hash: p.hash, filename: p.filename, fileIdx: p.fileIdx), from: p.start)
     }
 
@@ -344,7 +379,7 @@ struct PlayerView: View {
         AddonHealth.shared.play(item.addon, ok: false)
         if placeholder { caching = true }
         var alts = item.alts
-        guard !alts.isEmpty else { c.halt(); allFailed = true; if caching, retries < 5 { retryIn = 60 }; return }
+        guard !alts.isEmpty else { c.halt(); allFailed = true; if caching, retries < 5 { retryIn = 60 }; skipQueued(); return }
         let n = alts.removeFirst()
         tried += 1
         show(placeholder ? "مو جاهز على الديبريد — جرّبت رابط ثاني" : "الرابط ما اشتغل — جرّبت رابط ثاني")
@@ -372,11 +407,12 @@ struct PlayerView: View {
         guard let w, !finished, playedOK else { return }
         if force || (c.length > 120 && c.time / c.length >= 0.9) {
             finished = true
+            PlayQueue.tonight.started(w.key, work: w.workKey)
             WatchHistory.shared.markDone(w)
             WatchLink.markSeen(w, model)
             WatchStats.shared.finished(w, model)
             WatchQueue.shared.remove(w.key)
-            next = pickNext(after: w)
+            pickNext(after: w)
         }
     }
     func ended() {
@@ -387,14 +423,23 @@ struct PlayerView: View {
     func openRate() {
         c.pause()
         stars = WatchLink.work(w!)?.r ?? 0
-        if next != nil, WatchPrefs.autoNext, !stopAtEnd { countdown = 12 }
+        if let w { pickNext(after: w) }
+        if next != nil, WatchPrefs.autoNext || nextQueued, !sleep.atEnd { countdown = 12 }
         withAnimation(.spring(duration: 0.35)) { rating = true }
     }
     func close() {
         if finished && w != nil && !rating { openRate() } else { dismiss() }
     }
 
-    func pickNext(after w: WatchItem) -> WatchItem? {
+    /// قائمته أول، ثم اللي كان شغّال قبلها (نتايج مواقع)، ثم اختيار التطبيق.
+    func pickNext(after w: WatchItem) {
+        let mine = QueueRun.next(after: w.key, work: w.workKey)
+        if mine == nil, !nextQueued, next != nil { return }
+        nextQueued = mine != nil
+        next = mine ?? QueueRun.line(after: w.key).map { WatchItem(site: $0, who: SitePlayQueue.who($0.page)) } ?? automatic(after: w)
+        if next == nil { countdown = 0 }
+    }
+    private func automatic(after w: WatchItem) -> WatchItem? {
         if let q = WatchQueue.shared.next(after: w.key), q.key != w.key { return q }
         let pool = WatchFeed.shared.items + WatchScan.shared.fresh
         let idx = WatchIndex.shared
@@ -404,13 +449,25 @@ struct PlayerView: View {
         }
     }
 
+    /// اللي من القائمة وما اشتغل: نقول له ونروح للي بعده. [later]: ينزّل على الديبريد، يرجع آخر القائمة.
+    private func skipQueued(later: Bool = false) {
+        guard let w, QueueRun.playing(w.key) else { return }
+        QueueRun.bad(w.key)
+        guard let n = QueueRun.next(after: w.key, work: w.workKey) else { return }
+        if later { PlayQueue.shared.add(w) } else { PlayQueue.shared.started(w.key, work: w.workKey) }
+        hop(n, after: w.key, queued: true, note: later ? "«\(w.title)» ينزّل على الديبريد، خليته آخر القائمة" : "«\(w.title)» ما اشتغل، شلته من التالي")
+    }
+
     func playNext(_ n: WatchItem) async {
         countdown = 0
+        // من القائمة أو من المواقع: المشغّل نفسه يتبدّل
+        if nextQueued || n.sitePage != nil { hop(n, after: w?.key ?? "", queued: nextQueued); return }
+        QueueRun.off()
         show("أجهّز «\(n.title)»…")
         let s = await WatchFeed.shared.streams(n, AddonStore.shared)
         guard let p = playItem(n, s, from: WatchHistory.shared.entry(n.key).map { $0.done ? 0 : $0.pos } ?? 0) else { show("ما لقيت رابط للتالي"); return }
         withAnimation { rating = false }
-        finished = false; playedOK = false; meter = PlayMeter(); caching = false; allFailed = false; tags = []; stars = 0; next = nil
+        finished = false; playedOK = false; meter = PlayMeter(); caching = false; allFailed = false; tags = []; stars = 0; next = nil; usualAt = 0; startWatch = nil; fromTop = false
         tried = 0; retries = 0; lastResort = false; rdWait = nil; blocked = 0; playingHash = ""
         await begin(p)
     }
@@ -425,7 +482,7 @@ struct PlayerView: View {
     }
 
     var skipKey: String { norm(w?.studio ?? "") }
-    var skipTo: Double { model.store.kv("watch_skip")?[skipKey]?.number ?? 45 }
+    var skipTo: Double { model.store.kv("watch_skip")?[skipKey]?.number ?? UsualStarts.learned(studio: w?.studio ?? "") ?? 45 }
 
     // MARK: الإيماءات
 
@@ -446,9 +503,9 @@ struct PlayerView: View {
         Color.clear.contentShape(Rectangle())
             .gesture(TapGesture(count: 2).onEnded {
                 c.seek(c.time + (right ? 10 : -10)); flashMsg(right ? "+10 ث" : "−10 ث"); Haptic.soft()
-            }.exclusively(before: TapGesture().onEnded { withAnimation { controls.toggle() }; autoHide() }))
+            }.exclusively(before: TapGesture().onEnded { guard Date().timeIntervalSince(fastEnd) > 0.4, !fast else { return }; withAnimation { controls.toggle() }; autoHide() }))
             .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { v in
-                guard abs(v.translation.height) > abs(v.translation.width) else { return }
+                guard !fast, abs(v.translation.height) > abs(v.translation.width) else { return }
                 let d = -v.translation.height / max(1, size.height)
                 if right {
                     if gestureStart == nil { gestureStart = Double(c.volume) }
@@ -460,6 +517,12 @@ struct PlayerView: View {
                     UIScreen.main.brightness = CGFloat(b); flash = "السطوع \(Int(b * 100))%"
                 }
             }.onEnded { _ in gestureStart = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { flash = "" } })
+            .modifier(HoldSpeed(change: hold))
+    }
+    private func hold(_ on: Bool) {
+        if on { guard c.playing, !rating, gestureStart == nil else { return }; fast = true; Haptic.soft() }
+        else { guard fast else { return }; fast = false; fastEnd = Date() }
+        c.boost(on)
     }
 
     // MARK: الواجهات
@@ -506,10 +569,8 @@ struct PlayerView: View {
                 quick
             }.padding(.horizontal, 18).foregroundStyle(.white)
             VStack(spacing: 4) {
-                Slider(value: Binding(get: { scrub ?? c.time }, set: { scrub = $0 }), in: 0...max(1, c.length)) { on in if !on, let s = scrub { c.seek(s); scrub = nil; autoHide() } }
-                    .tint(Theme.gold).overlay { MomentTicks(seconds: w.map { moments.data.seconds($0.key) } ?? [], length: c.length) }
-                HStack { Text(fmtTime(scrub ?? c.time)); Spacer(); Text(c.length > 0 ? "-" + fmtTime(c.length - (scrub ?? c.time)) : "") }.font(Theme.font(11.5)).foregroundStyle(.white.opacity(0.8))
-            }.environment(\.layoutDirection, .leftToRight).padding(.horizontal, 18).padding(.bottom, 14)
+                SeekBar(time: c.time, length: c.length, marks: w.map { moments.data.seconds($0.key) } ?? [], scrub: $scrub) { c.seek($0); autoHide() }
+            }.padding(.horizontal, 18).padding(.bottom, 14)
         }
         .background(LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
     }
@@ -531,12 +592,9 @@ struct PlayerView: View {
     /// لوحة المشغّل: نفس ترتيب مشغّل المواقع والتلفزيون (docs/MENUS.md). كل اختيار في قائمته، وقيمته جنب اسمه.
     @ViewBuilder private var panel: some View {
         Section {
-            Menu {
-                ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { stopAtEnd = false; sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
-                Button("نهاية هذا العمل") { sleepAt = nil; stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
-                if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
-            } label: { Label(sleepAt != nil || stopAtEnd ? "مؤقت النوم شغّال" : "مؤقت النوم", systemImage: "moon.zzz") }
+            SleepMenu { show($0) }
         }
+        Section { QueueRow { queueOpen = true } }
         if let w {
             Section {
                 MomentJumpMenu(key: w.key) { c.seek($0); autoHide() }

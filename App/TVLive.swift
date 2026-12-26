@@ -100,6 +100,8 @@ struct TVPlayOut: Encodable {
     var thumb: String?
     var site: String?
     var who: [String]?
+    // v6: المقاطع اللي بعد [clip]
+    var line: [TVClip]?
 }
 
 struct TVPlayIn: Decodable {
