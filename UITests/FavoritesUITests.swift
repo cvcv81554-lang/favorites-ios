@@ -258,6 +258,7 @@ final class FavoritesUITests: XCTestCase {
             sleep(6); shot("21-glimpse"); app.swipeUp(); sleep(4); shot("21-glimpse-next")
             app.buttons["إغلاق"].firstMatch.tap(); sleep(2)
         }
+        if place("التالي") { sleep(2); shot("21-watch-queue"); app.buttons["تم"].firstMatch.tap(); sleep(1) }
         if place("القنوات") { sleep(3); shot("21-watch-channels"); app.buttons["تم"].firstMatch.tap(); sleep(1) }
         if app.buttons["watch.menu"].firstMatch.exists { app.buttons["watch.menu"].firstMatch.tap(); sleep(1); shot("21-watch-options"); closeMenu() }
     }
@@ -277,7 +278,7 @@ final class FavoritesUITests: XCTestCase {
         let more = app.buttons["watch.places"].firstMatch
         guard more.waitForExistence(timeout: 5), reveal(more) else { XCTFail("watch: no places"); return false }
         more.tap(); sleep(1); if name == "لمحات" { shot("21-watch-places") }
-        let row = app.buttons[name].firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         guard row.waitForExistence(timeout: 5) else { XCTFail("place \(name)"); return false }
         row.tap(); return true
     }

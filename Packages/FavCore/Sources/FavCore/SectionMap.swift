@@ -166,7 +166,7 @@ public enum SectionMap {
 
 /// ترتيب القوائم اللي تنفتح على العمل أو الفيديو، في كل مكان وبالتطبيقين (docs/MENUS.md).
 public enum CardAction: String, CaseIterable, Sendable, Identifiable {
-    case play, sources, tv
+    case play, next, sources, tv, tonight
     case queue, seen, rate, plays
     case page, similar, people, maker, remind
     case fix
@@ -175,7 +175,7 @@ public enum CardAction: String, CaseIterable, Sendable, Identifiable {
 
     /// المجموعات بالترتيب، وبين كل وحدة والثانية خط.
     public static let groups: [[CardAction]] = [
-        [.play, .sources, .tv],
+        [.play, .next, .sources, .tv, .tonight],
         [.queue, .seen, .rate, .plays],
         [.page, .similar, .people, .maker, .remind],
         [.fix],

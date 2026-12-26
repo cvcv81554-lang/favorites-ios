@@ -126,6 +126,10 @@ enum DemoData {
             WatchHistory.shared.progress(item, pos: Double(400 + i * 330), len: Double(max(20, g.du) * 60), stream: nil)
         }
         seedSites(m)
+        let next = m.works.filter { !$0.seen && !$0.isUpcoming() && !$0.p.isEmpty }.dropFirst(6).prefix(4).map { WatchItem(work: $0) }
+        PlayQueue.shared.clear(); PlayQueue.tonight.clear()
+        for it in next.dropLast() { PlayQueue.shared.add(it) }
+        if let last = next.last { PlayQueue.tonight.add(last) }
     }
 
     /// فيديوهات مواقع شافها وقيّم بعضها: عشان تبين في الأعمال والإحصائيات وصفحة العمل.
