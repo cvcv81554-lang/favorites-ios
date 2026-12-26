@@ -131,6 +131,8 @@ internal fun SiteVideoPlayer(
     /** «التالي», and one of it chosen in the panel. */
     queue: List<com.favlib.tv.data.WatchItem> = emptyList(),
     onPick: (com.favlib.tv.data.WatchItem) -> Unit = {},
+    /** The card at the end is over it: no pause screen under that. */
+    over: Boolean = false,
     /** Leave the player, then do this. */
     leave: (AppNav.() -> Unit) -> Unit = {},
 ) {
@@ -329,7 +331,7 @@ internal fun SiteVideoPlayer(
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
-    val (pauseUp, closePause) = rememberPauseUp(watch.paused && ready && !failed, panel || asking || slept.isNotEmpty() || target >= 0, overlayAt)
+    val (pauseUp, closePause) = rememberPauseUp(watch.paused && ready && !failed, over || panel || asking || slept.isNotEmpty() || target >= 0, overlayAt)
     val about by androidx.compose.runtime.produceState<PauseInfo?>(null, pauseUp, asked) {
         value = if (!pauseUp) null else withContext(Dispatchers.Default) { siteAbout(asked, title, who, leave) }
     }

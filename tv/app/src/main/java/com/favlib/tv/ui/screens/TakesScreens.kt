@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -172,22 +173,30 @@ fun RateOldScreen(nav: AppNav) {
 object DoubtAsk {
     /** May a question be asked now? The budget all questions share, on top of once a week. */
     fun take(): Boolean = com.favlib.tv.ui.watch.Asks.take()
+    /** Found after the grid was drawn: kept for the next opening of the page. */
+    internal var kept: TakeRules.Row? = null
+    /** Counts it and gives the work to ask about; null = not now. */
+    internal fun show(r: TakeRules.Row): Work? {
+        val now = System.currentTimeMillis()
+        if (now - TakeRules.at(Takes.all.value, TakeRules.ASKED, TakeRules.KEEP) < TakeRules.DOUBT_EVERY) return null
+        if (Graph.library.work(r.w.key)?.rated != r.w.rated || !take()) return null
+        Takes.edit { m, n -> TakeRules.set(TakeRules.set(m, r.keys, TakeRules.KEEP, now.toString(), n), TakeRules.ASKED, TakeRules.KEEP, now.toString(), n) }
+        return r.w
+    }
 }
 
-/** A quiet line over «الأعمال»: a work he liked much or not at all, rated long ago. Once a week at most, on both devices together. */
+/** A quiet line over «الأعمال»: a work he liked much or not at all, rated long ago. Once a week at most, on both devices together.
+ * It is there when the page opens or not at all: once the grid is [drawn] nothing may push it down. */
 @Composable
-internal fun DoubtLine(back: FocusRequester) {
-    var asked by remember { mutableStateOf<Work?>(null) }
+internal fun DoubtLine(back: FocusRequester, drawn: Boolean) {
+    var asked by remember { mutableStateOf(DoubtAsk.kept?.let { DoubtAsk.kept = null; DoubtAsk.show(it) }) }
+    val late by rememberUpdatedState(drawn)
     var rating by remember { mutableStateOf<Work?>(null) }
     var inside by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        val now = System.currentTimeMillis()
-        if (now - TakeRules.at(Takes.all.value, TakeRules.ASKED, TakeRules.KEEP) < TakeRules.DOUBT_EVERY) return@LaunchedEffect
-        delay(600)
-        val r = withContext(Dispatchers.Default) { TakeRules.doubt(takeRows(SiteWorks.full.value.works), Takes.all.value, now) } ?: return@LaunchedEffect
-        if (!DoubtAsk.take()) return@LaunchedEffect
-        Takes.edit { m, n -> TakeRules.set(TakeRules.set(m, r.keys, TakeRules.KEEP, now.toString(), n), TakeRules.ASKED, TakeRules.KEEP, now.toString(), n) }
-        asked = r.w
+        if (asked != null) return@LaunchedEffect
+        val r = withContext(Dispatchers.Default) { TakeRules.doubt(takeRows(SiteWorks.full.value.works), Takes.all.value, System.currentTimeMillis()) } ?: return@LaunchedEffect
+        if (late) DoubtAsk.kept = r else asked = DoubtAsk.show(r)
     }
     rating?.let { w -> RateDialog(remember(w.key) { RateOn.of(w) }) { rating = null; back.tryFocus() } }
     val w = asked ?: return
