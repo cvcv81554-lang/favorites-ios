@@ -328,3 +328,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - A performer who is deleted or loses her date: her videos vanish at once on both devices (`dropSiteWorks`, `SiteWorks.publish`); merged records keep them (`moveWho`).
 - First start: joins are written 25 at a time; linking no longer walks the whole store for every join. A full store (5000) no longer re-imports for ever.
 - Not tested on a device or on his data.
+
+## 2026-12-26 — Claude (lead): v4 joined and released
+- Four parts (plan `docs/PLAN-V4.md`): lists that stay still (J), site videos as works (W), phone menus (MP), TV menus (MT); two reviews (`v4-fix-data`, `v4-fix-menus`). UI tour on 63cd817: all green but one step of `testMenus` (its tap closed a menu instead of changing the tab; fixed).
+- After the review: speed, sound, subtitles, fill and TV are one tap above the seek bar of the phone's main player; the phone's saved views are «عروضي» («صفوفي» = the TV's pinned rows); before the first write of old site videos on library works the phone takes a backup `…-before-siteworks` (kv `siteworks_backup`).
+- Open: the home hang under accessibility; `ContinueWatchingRow` builds an item page per card while drawing; the review's open points of site works (docs above); «تمويه الصور».
