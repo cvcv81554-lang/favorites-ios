@@ -85,7 +85,7 @@ final class WatchPlusTests: XCTestCase {
     }
     func testOnlyTheSameVideo() {
         let have = hit("Alina Vale - Golden Hour by the Sea", 1805, site: "redtube", q: 480), her = HitRules.Her(["Alina Vale"])
-        func find(_ l: SiteHit..., work: WorkGroup? = nil) -> String? { UpgradeRules.better(have, l, work: work, hers: { her.isFirm($0.title, $0.names) }).first?.page }
+        func find(_ l: SiteHit..., work: FavCore.WorkGroup? = nil) -> String? { UpgradeRules.better(have, l, work: work, hers: { her.isFirm($0.title, $0.names) }).first?.page }
         let good = hit("Golden Hour by the sea, Alina Vale", 1803), best = hit("Alina Vale Golden Hour by the Sea", 1806, site: "xnxx", q: 2160)
         XCTAssertEqual(find(good), good.page); XCTAssertEqual(find(good, best), best.page)
         XCTAssertNil(find(hit("Alina Vale - Golden Hour by the Sea", 1805, q: 720)), "مو 1080")
@@ -93,7 +93,7 @@ final class WatchPlusTests: XCTestCase {
         XCTAssertNil(find(hit("Alina Vale - Golden Hour by the Sea 2", 1805)), "جزء ثاني")
         XCTAssertNil(find(hit("Alina Vale - Blue Room", 1805))); XCTAssertNil(find(hit("Golden Hour by the Sea", 1805, names: ["Mona Reed"])), "مو هي")
         XCTAssertNil(find(hit("Alina Vale Golden Hour by the Sea compilation", 1805)))
-        var g = WorkGroup(key: "w"); g.t = "Golden Hour by the Sea"; g.du = 30
+        var g = FavCore.WorkGroup(key: "w"); g.t = "Golden Hour by the Sea"; g.du = 30
         XCTAssertEqual(find(good, work: g), good.page)
         g.du = 50; XCTAssertNil(find(good, work: g), "مو العمل كامل")
         XCTAssertEqual(UpgradeRules.better(have, [good], hers: { _ in true }, dead: { _ in true }), [])
@@ -162,7 +162,7 @@ final class WatchPlusTests: XCTestCase {
     // MARK: أعمالها بالترتيب
 
     private let her = Performer(["id": .string("p"), "name": .string("Alina Vale"), "birth": .string("1995-01-01")])
-    private func work(_ k: String, _ d: String = "", year: String = "") -> WorkGroup { var g = WorkGroup(key: k); g.t = k; g.d = d; g.y = year; g.who = [her]; return g }
+    private func work(_ k: String, _ d: String = "", year: String = "") -> FavCore.WorkGroup { var g = FavCore.WorkGroup(key: k); g.t = k; g.d = d; g.y = year; g.who = [her]; return g }
 
     func testLineWithMissingDates() {
         XCTAssertEqual(Timeline.order(day: "2020-05-01", year: "2020"), "2020-05-01"); XCTAssertEqual(Timeline.order(day: "2020-05", year: ""), "2020-05-99")
