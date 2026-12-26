@@ -58,6 +58,10 @@ object EditLogic {
         return f.format(Date(ms))
     }
 
+    /** Noon of a day, for an edit that gives a work this day back. */
+    fun noon(day: String, tz: TimeZone = TimeZone.getDefault()): Long =
+        runCatching { SimpleDateFormat("yyyy-MM-dd HH", Locale.US).apply { timeZone = tz }.parse("$day 12")!!.time }.getOrDefault(System.currentTimeMillis())
+
     /** Applies [edits] in `ts` order. Returns the same instance when nothing changed. */
     fun applyAll(snap: LibrarySnapshot, edits: List<Edit>, tz: TimeZone = TimeZone.getDefault()): LibrarySnapshot {
         var out = snap

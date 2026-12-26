@@ -1647,16 +1647,17 @@ struct WatchItemView: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(g == nil ? "مو في مكتبتك" : "في مكتبتك") {
                 if let g { NavigationLink(value: Route.work(g.key)) { MoreLabel(text: "صفحة العمل") } }
-                else { Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { MoreLabel(text: "أضفه للمشاهدة", icon: "plus") } }
+                else { Button { Task { await WatchLink.addNew(item, model, queue: true) } } label: { MoreLabel(text: "أضفه للمشاهدة", icon: "plus") } }
             }
             HStack {
-                Button {
-                    Haptic.tap()
-                    if seen { hist.markDone(item, false); WatchLink.unmark(item, model) } else { hist.markDone(item); WatchLink.markSeen(item, model) }
-                } label: { Label(seen ? "شفته" : "علّمه شفته", systemImage: seen ? "checkmark.circle.fill" : "circle") }
-                    .buttonStyle(.quiet)
+                if seen {
+                    Button { Haptic.tap(); hist.markDone(item, false); WatchLink.unmark(item, model) } label: { Label("شفته", systemImage: "checkmark.circle.fill") }.buttonStyle(.quiet)
+                } else {
+                    Menu { WhenChoices { WorkRating(t: .item(item), m: model).see($0) } } label: { MenuChip(text: "علّمه شفته", icon: "circle") }
+                }
                 Spacer()
-                RateStars(value: g?.r ?? 0) { v in Haptic.success(); hist.markDone(item); WatchLink.rate(item, model, v) }
+                // التقييم لحاله ما يعلّمه «شفته»: يفتح الشيت وفيه الباقي
+                Button { WorkRater.open(.item(item), model) } label: { Label(g.map { $0.stars > 0 ? "\($0.stars.formatted()) ★" : "قيّمه" } ?? "قيّمه", systemImage: "star") }.buttonStyle(.quiet)
             }
             if let g {
                 let tags = workTags(g)

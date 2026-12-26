@@ -321,7 +321,6 @@ private fun autonext(): Boolean = runCatching { com.favlib.tv.data.Graph.watch.p
 @Composable
 private fun Finished(page: String, title: String, h: com.favlib.tv.sites.SiteHit?, go: () -> Unit, stop: () -> Unit) {
     var left by remember(page) { mutableIntStateOf(10) }
-    var stars by remember(page) { mutableIntStateOf(kotlin.math.round(com.favlib.tv.sites.SiteWorks.stars(page)).toInt()) }
     val focus = remember { FocusRequester() }
     BackHandler { stop() }
     LaunchedEffect(page) {
@@ -334,12 +333,8 @@ private fun Finished(page: String, title: String, h: com.favlib.tv.sites.SiteHit
         Column(Modifier.widthIn(max = 620.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("خلصته، كم تعطيه؟", style = MaterialTheme.typography.headlineSmall, color = Color.White, textAlign = TextAlign.Center)
             Text(com.favlib.tv.sites.HitRules.display(title), style = MaterialTheme.typography.bodyMedium, color = Fav.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // rating takes its time: the countdown starts again
-                    for (i in 1..5) com.favlib.tv.player.StarButton(on = i <= stars) { stars = i; left = 10; com.favlib.tv.sites.SiteWorks.rate(page, title, i.toDouble()) }
-                }
-            }
+            // rating takes its time: the countdown starts again
+            com.favlib.tv.ui.menus.RateLines(remember(page) { com.favlib.tv.ui.menus.RateOn.of(page, title) }, com.favlib.tv.ui.menus.RatePlace.PLAYER, touched = { left = 10 })
             if (h != null) {
                 Text("التالي بعد $left ثواني", style = MaterialTheme.typography.titleMedium, color = Fav.muted)
                 Text(h.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)

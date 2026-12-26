@@ -8,6 +8,8 @@ import com.favlib.tv.ui.components.Figure
 import com.favlib.tv.ui.components.PlainCard
 import androidx.tv.material3.Icon
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.CheckCircle
+import com.favlib.tv.ui.components.FavButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.size
 import com.favlib.tv.ui.components.returning
@@ -59,6 +61,7 @@ import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.worksTab
+import com.favlib.tv.ui.fx
 import java.util.Locale
 
 private class StudioRow(val name: String, val total: Int, val seen: Int)
@@ -124,6 +127,7 @@ fun StatsScreen(nav: AppNav) {
     val snap by com.favlib.tv.ui.rememberWorks()
     val data by rememberDerived(snap) { computeStats(it) }
     val history by Graph.watch.history.collectAsState()
+    val fxOn by com.favlib.tv.data.Fx.on.collectAsState()
     // Watch time from the player history (seconds; iOS-style timestamps in seconds).
     val watch = remember(history) {
         val all = history.values
@@ -184,6 +188,10 @@ fun StatsScreen(nav: AppNav) {
                 BarRow("الهوية", d.review.identity.toFloat() / max, n(d.review.identity), labelWidth = 80, valueWidth = 44)
                 BarRow("المسيرة", d.review.career.toFloat() / max, n(d.review.career), labelWidth = 80, valueWidth = 44)
             }
+        }
+        // only while he has it on here; the numbers are behind it
+        if (fxOn) item(key = "fx") {
+            FavButton("خلّصت عليها", { nav.fx() }, Modifier.padding(start = Dims.start, top = 22.dp).focusKey(mem, "fx"), icon = Icons.Filled.CheckCircle)
         }
         item(key = "watchDone") {
             Text(

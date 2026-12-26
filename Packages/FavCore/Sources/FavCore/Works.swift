@@ -264,10 +264,12 @@ public struct WorkFilter: Hashable, Sendable {
     /// عمرها وقت العمل (18 وفوق، وبتواريخ كاملة فقط).
     public var ageThen: AgeThen = .any
     public var source: WorkSource = .all
+    /// هالأعمال بس (مفاتيحها).
+    public var only: Set<String>?
     public var sort: WorkSort = .smart
     public var grouping: WorkGrouping = .none
     public init() {}
-    public var hasFacets: Bool { !studio.isEmpty || !performerId.isEmpty || !tag.isEmpty || length != .any || ageThen != .any || source != .all }
+    public var hasFacets: Bool { !studio.isEmpty || !performerId.isEmpty || !tag.isEmpty || length != .any || ageThen != .any || source != .all || only != nil }
     /// التجميع بالتاريخ له معنى فقط مع ترتيب زمني.
     public var canGroup: Bool {
         switch sort {
@@ -384,6 +386,7 @@ public struct WorkBrowser: Sendable {
             let g = works[i]
             if !Self.inShelf(g, f.shelf, upcoming: upcoming[i], mine: mine[i]) { continue }
             if !f.source.fits(g) { continue }
+            if let only = f.only, !only.contains(g.key) { continue }
             if !st.isEmpty && studioF[i] != st { continue }
             if !tg.isEmpty && !tagsF[i].contains(tg) { continue }
             if !f.performerId.isEmpty && !g.who.contains(where: { $0.id == f.performerId }) { continue }

@@ -38,6 +38,40 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Text
 import com.favlib.tv.ui.theme.Fav
 
+/** The stars themselves, as a line of any dialog: ◀ ▶ change them (direction follows RTL), number keys jump. */
+@Composable
+fun StarsRow(value: Double, step: Double, modifier: Modifier = Modifier, onOk: () -> Unit = {}, onChange: (Double) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    fun change(delta: Double) = onChange((value + delta).coerceIn(0.0, 5.0))
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            modifier
+                .onFocusChanged { focused = it.isFocused }
+                .onKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    when (ev.key) {
+                        Key.DirectionLeft -> { change(if (rtl) step else -step); true }
+                        Key.DirectionRight -> { change(if (rtl) -step else step); true }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onOk(); true }
+                        Key.Zero, Key.NumPad0 -> { onChange(0.0); true }
+                        Key.One, Key.NumPad1 -> { onChange(1.0); true }
+                        Key.Two, Key.NumPad2 -> { onChange(2.0); true }
+                        Key.Three, Key.NumPad3 -> { onChange(3.0); true }
+                        Key.Four, Key.NumPad4 -> { onChange(4.0); true }
+                        Key.Five, Key.NumPad5 -> { onChange(5.0); true }
+                        else -> false
+                    }
+                }
+                .focusable()
+                .border(BorderStroke(2.5.dp, if (focused) Fav.focus else Color.Transparent), RoundedCornerShape(12.dp))
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+        ) { Stars(value, 40.dp) }
+        Text(if (value <= 0.0) "بدون تقييم" else Fmt.one(value), style = FavType.number, color = if (value > 0) Fav.text else Fav.muted)
+    }
+}
+
 /**
  * D-pad star rating: left/right change the value by [step] (direction follows RTL),
  * number keys 0–5 jump, OK saves. 0 removes the rating.
@@ -51,11 +85,7 @@ fun StarPickerDialog(
     step: Double = 0.5,
 ) {
     var value by remember { mutableDoubleStateOf(initial.coerceIn(0.0, 5.0)) }
-    var focused by remember { mutableStateOf(false) }
     val starsFocus = remember { FocusRequester() }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-
-    fun change(delta: Double) { value = (value + delta).coerceIn(0.0, 5.0) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
@@ -64,39 +94,7 @@ fun StarPickerDialog(
         ) {
             Text(title, style = FavType.section, color = Fav.text, maxLines = 2)
             Spacer(Modifier.height(18.dp))
-            Row(
-                Modifier
-                    .focusRequester(starsFocus)
-                    .onFocusChanged { focused = it.isFocused }
-                    .onKeyEvent { ev ->
-                        if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
-                        when (ev.key) {
-                            Key.DirectionLeft -> { change(if (rtl) step else -step); true }
-                            Key.DirectionRight -> { change(if (rtl) -step else step); true }
-                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { onSave(value); true }
-                            Key.Zero, Key.NumPad0 -> { value = 0.0; true }
-                            Key.One, Key.NumPad1 -> { value = 1.0; true }
-                            Key.Two, Key.NumPad2 -> { value = 2.0; true }
-                            Key.Three, Key.NumPad3 -> { value = 3.0; true }
-                            Key.Four, Key.NumPad4 -> { value = 4.0; true }
-                            Key.Five, Key.NumPad5 -> { value = 5.0; true }
-                            else -> false
-                        }
-                    }
-                    .focusable()
-                    .border(
-                        BorderStroke(2.5.dp, if (focused) Fav.focus else Color.Transparent),
-                        RoundedCornerShape(12.dp),
-                    )
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) { Stars(value, 40.dp) }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                if (value <= 0.0) "بدون تقييم" else Fmt.one(value),
-                style = FavType.number,
-                color = if (value > 0) Fav.text else Fav.muted,
-            )
+            StarsRow(value, step, Modifier.focusRequester(starsFocus), onOk = { onSave(value) }) { value = it }
             Spacer(Modifier.height(4.dp))
             Text("يمين ويسار تغيّر، وOK يحفظ", style = FavType.meta, color = Fav.muted)
             Spacer(Modifier.height(20.dp))

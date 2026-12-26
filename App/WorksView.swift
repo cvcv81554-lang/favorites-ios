@@ -30,6 +30,8 @@ struct WorksView: View {
     @State private var selected = Set<String>()
     @State private var importingWorks = false
     @State private var facetSheet: FacetKind?
+    /// «خلّصت عليها» بس (App/FxPrivate.swift): ينفتح بالقفل، وينطفي لمن يطلع من التطبيق.
+    @State private var fxOnly: Set<String>?
     @State private var filtering = false
 
     static let page = 300
@@ -70,7 +72,7 @@ struct WorksView: View {
     var filter: WorkFilter {
         var f = WorkFilter()
         f.shelf = extra == nil ? shelf : .latest
-        f.query = query; f.studio = studio; f.performerId = performerId; f.tag = tag; f.length = length; f.ageThen = ageThen; f.source = source
+        f.query = query; f.studio = studio; f.performerId = performerId; f.tag = tag; f.length = length; f.ageThen = ageThen; f.source = source; f.only = fxOnly
         f.sort = WorkSort(rawValue: sortRaw) ?? .smart
         f.grouping = WorkGrouping(rawValue: groupRaw) ?? .none
         return f
@@ -125,6 +127,8 @@ struct WorksView: View {
         }
         .onChange(of: filter) { _, _ in limit = Self.page }
         .onChange(of: tabRaw) { _, _ in selected = [] }
+        .onChange(of: fxOnly != nil) { _, on in model.privacy.held += on ? 1 : -1 }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in if model.privacy.hasPin { fxOnly = nil } }
     }
 
     // MARK: الأقسام والفلاتر
@@ -155,7 +159,7 @@ struct WorksView: View {
     /// العدد، ثم أربعة: فلترة، الترتيب، التجميع، الممثلة. الباقي داخل «فلترة».
     var facetsRow: some View {
         let f = filter
-        let inside = [!studio.isEmpty, !tag.isEmpty, length != .any, ageThen != .any, source != .all].filter { $0 }.count
+        let inside = [!studio.isEmpty, !tag.isEmpty, length != .any, ageThen != .any, source != .all, fxOnly != nil].filter { $0 }.count
         return ChipRow {
             if !model.allWorks.isEmpty { countButton }
             Button { Haptic.select(); filtering = true } label: { MenuChip(text: inside > 0 ? "فلترة (\(inside))" : "فلترة", icon: "line.3.horizontal.decrease", on: inside > 0, chevron: false) }
@@ -182,6 +186,7 @@ struct WorksView: View {
                     Picker("المدة", selection: $length) { ForEach(WorkLength.allCases, id: \.self) { Text($0.title).tag($0) } }
                     Picker("عمرها وقتها", selection: $ageThen) { ForEach(AgeThen.allCases, id: \.self) { Text($0.title).tag($0) } }
                     if !model.siteWorks.isEmpty { Picker("المصدر", selection: $source) { ForEach(WorkSource.allCases, id: \.self) { Text($0.title).tag($0) } } }
+                    if FxStore.shared.used { Toggle("خلّصت عليها بس", isOn: Binding(get: { fxOnly != nil }, set: { setFxOnly($0) })) }
                 }
             }
             .themedScreen()
@@ -318,7 +323,11 @@ struct WorksView: View {
             }
         }.padding(.horizontal, Space.page)
     }
-    func clearFacets() { studio = ""; performerId = ""; tag = ""; length = .any; ageThen = .any; source = .all }
+    func setFxOnly(_ on: Bool) {
+        guard on else { fxOnly = nil; return }
+        FxSheet.unlock(model) { Task { fxOnly = Set(await FxStore.shared.rows(model).map(\.id)) } }
+    }
+    func clearFacets() { fxOnly = nil; studio = ""; performerId = ""; tag = ""; length = .any; ageThen = .any; source = .all }
 
     @ViewBuilder func row(_ g: FavCore.WorkGroup) -> some View {
         if selecting {
@@ -333,14 +342,14 @@ struct WorksView: View {
     var bulkBar: some View {
         HStack(spacing: 14) {
             Text("\(selected.count)").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold)
-            Button("شفتها") { bulk("علّمت \(selected.count) شفتها") { $0["w"] = 1; $0["wd"] = .string(todayStr()); $0["q"] = nil } }
+            Menu("شفتها") { WhenChoices { w in bulk(w == .today ? "علّمت \(selected.count) شفتها" : "\(selected.count): \(OldWatch.label(w.wo))") { OldWatch.write(&$0, w, today: todayStr()) } } }
             Button("للمشاهدة") { bulk("أضفت \(selected.count) للمشاهدة") { $0["q"] = 1 } }
             Menu("تقييم") { ForEach(1...5, id: \.self) { r in Button("\(r) ★") { bulk("قيّمت \(selected.count)") { $0["r"] = .int(Int64(r)) } } } }
             Spacer()
             Menu {
                 Button("مفضّلة") { bulk("أضفت \(selected.count) للمفضّلة") { $0["fav"] = 1 } }
                 Button("شيلها من للمشاهدة") { bulk("شلت \(selected.count) من للمشاهدة") { $0["q"] = nil } }
-                Button("ما شفتها", role: .destructive) { bulk("ألغيت مشاهدة \(selected.count)") { $0["w"] = nil; $0["wd"] = nil } }
+                Button("ما شفتها", role: .destructive) { bulk("ألغيت مشاهدة \(selected.count)") { OldWatch.clear(&$0) } }
             } label: { Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("المزيد")
         }.font(Theme.font(14)).padding(.horizontal, Space.page).padding(.vertical, Space.xs).background(.ultraThinMaterial)
     }
@@ -657,7 +666,10 @@ struct WorkSheetView: View {
     func quickSection(_ g: FavCore.WorkGroup) -> some View {
         HStack(spacing: Space.s) {
             if !g.isUpcoming() || g.seen {
-                quick(g.seen ? "شفته" : "شفته؟", g.seen ? "checkmark.circle.fill" : "checkmark.circle", g.seen, Theme.ok) { QuickEdit.toggleSeen(model, g) }
+                Menu {
+                    WhenChoices { QuickEdit.setSeen(model, g, $0) }
+                    if g.seen { Button("ما شفته", role: .destructive) { QuickEdit.toggleSeen(model, g) } }
+                } label: { quickFace(g.seen ? "شفته" : "شفته؟", g.seen ? "checkmark.circle.fill" : "checkmark.circle", g.seen, Theme.ok) }.accessibilityIdentifier("work.seen")
             }
             if !g.seen || g.q {
                 quick(g.q ? "بالقائمة" : "للمشاهدة", g.q ? "bookmark.fill" : "bookmark", g.q, Theme.gold) { QuickEdit.toggleQueue(model, g) }
@@ -667,13 +679,14 @@ struct WorkSheetView: View {
         }
     }
     func quick(_ t: String, _ icon: String, _ on: Bool, _ tint: Color, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 22)).foregroundStyle(on ? tint : Theme.text).frame(height: 26)
-                Text(t).font(Theme.font(TextSize.note)).foregroundStyle(on ? Theme.text : Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity, minHeight: 58).contentShape(Rectangle())
-        }.buttonStyle(PressScale()).accessibilityAddTraits(on ? .isSelected : [])
+        Button(action: action) { quickFace(t, icon, on, tint) }.buttonStyle(PressScale()).accessibilityAddTraits(on ? .isSelected : [])
+    }
+    func quickFace(_ t: String, _ icon: String, _ on: Bool, _ tint: Color) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 22)).foregroundStyle(on ? tint : Theme.text).frame(height: 26)
+            Text(t).font(Theme.font(TextSize.note)).foregroundStyle(on ? Theme.text : Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 58).contentShape(Rectangle())
     }
 
     /// الممثلات بصورهن: عمرها وقت العمل، وكم عمل لها ما شفته.
@@ -716,10 +729,11 @@ struct WorkSheetView: View {
 
     func ratingSection(_ g: FavCore.WorkGroup) -> some View {
         Block("تقييمي") {
-            HStack { Text("التقييم"); Spacer(); StarPicker(value: g.stars) { v in apply { $0["r"] = workRatingJSON(v) } } }
+            WorkRateRows(target: .work(g.key), place: .page)
             if g.r == 0, let pr = page.prediction {
                 Text("أتوقع تعطيه \(String(format: "%.1f", pr.rating)). \(pr.reasons.first ?? "")").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
+            FxWorkLine(g: g)
             criterion("perf", "الأداء", g); criterion("photo", "التصوير", g); criterion("story", "القصة", g)
         }
     }
@@ -765,7 +779,7 @@ struct WorkSheetView: View {
         Block("حالتي") {
             Card {
                 // شاهدته / للمشاهدة / مفضّل أزرار فوق (quickSection)
-                if g.seen, !g.wd.isEmpty { Text("شفته \(workDateLabel(g.wd).isEmpty ? g.wd : workDateLabel(g.wd))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                if g.seen, !g.wd.isEmpty || g.isOldWatch { Text(g.seenLabel).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 if !model.wlists.isEmpty { listsSection(g) }
                 HStack(spacing: Space.m) {
                     TextField("ملاحظتك", text: $note, axis: .vertical).frame(minHeight: 44)

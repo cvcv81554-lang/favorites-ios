@@ -333,3 +333,11 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Four parts (plan `docs/PLAN-V4.md`): lists that stay still (J), site videos as works (W), phone menus (MP), TV menus (MT); two reviews (`v4-fix-data`, `v4-fix-menus`). UI tour on 63cd817: all green but one step of `testMenus` (its tap closed a menu instead of changing the tab; fixed).
 - After the review: speed, sound, subtitles, fill and TV are one tap above the seek bar of the phone's main player; the phone's saved views are «عروضي» («صفوفي» = the TV's pinned rows); before the first write of old site videos on library works the phone takes a backup `…-before-siteworks` (kv `siteworks_backup`).
 - Open: the home hang under accessibility; `ContinueWatchingRow` builds an item page per card while drawing; the review's open points of site works (docs above); «تمويه الصور».
+
+## 2026-12-26 — Claude (worker R): rating a work, old watches, the private mark (branch work/v5-rating, R1–R3)
+- Design, the table of every place that reads a seen day, privacy: `docs/RATING-WORKS.md`; wire: end of `tv/SYNC.md`. Pure rules with the same tests: `OldWatch`, `Fx`, `RateRows` in FavCore and tv/.
+- Write a seen day only through `OldWatch.write / played / clear` (phone) and `setWorkSeen / setWorkOld` (TV). `WorkGroup.seenLabel` / `seenLabel(w)` for showing it. Never test `wd.isEmpty` to mean «not seen».
+- «قيّمه» of a work is `WorkRater.open(target, model)` (phone) and `RateDialog(RateOn…)` (TV). `RateMenu`, `RateStars`, `StarButton` are gone; `StarsMenu` / `StarPickerDialog` are for performers.
+- `fx` lives in `FxStore` / `Fx`; anything that shows it goes inside `FxGate` (phone) or checks `Fx.on` (TV).
+- Before: rating in «في مكتبتك» or on the «خلصته» card marked the work as seen today. Not any more.
+- Not tested on a device, with a real TV, with Face ID / a PIN, or on his data.

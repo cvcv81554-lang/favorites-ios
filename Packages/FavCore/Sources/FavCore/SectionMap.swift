@@ -88,7 +88,7 @@ public enum SectionMap {
         .init(.watch, "المشاهدة", ["watch", "moments", "addlink", "downloads"]),
         .init(.watch, "المقاطع", ["reels", "stash", "social"]),
         .init(.watch, "من وين نجيبها", ["addons", "sitesettings"]),
-        .init(.stats, "يومياتك", ["journal", "mostplayed"]),
+        .init(.stats, "يومياتك", ["journal", "mostplayed", "fx"]),
         .init(.stats, "أرقامك", ["stats", "yearstory"]),
         .init(.rate, "قيّم", ["rating", "quickrate", "compare"]),
         .init(.rate, "العب", ["top", "guess", "race"]),

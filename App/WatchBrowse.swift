@@ -392,13 +392,18 @@ struct BrowseMaker {
         Task { let b = await SiteRescue.shared.search(h, m); m.flash(b.map { "لقيت له نسخة ثانية في \($0.siteName)" } ?? "ما لقيت نسخة أكيدة له") }
     }
 
-    func toggleSeen(_ e: BrowseEntry, _ m: AppModel) {
+    /// nil = «ما شفته».
+    func setSeen(_ e: BrowseEntry, _ m: AppModel, _ when: SeenWhen?) {
+        func whole(_ g: FavCore.WorkGroup) { if let when { QuickEdit.setSeen(m, g, when) } else { QuickEdit.toggleSeen(m, g) } }
         if e.workKey == nil, let h = e.siteHit {
-            SiteStore.shared.setSeen(h, !e.seen, who: e.performerIds, work: e.full ? e.link : nil)
+            let k = e.full ? e.link : nil
+            if let when, when != .today { SiteStore.shared.setOld(h, who: e.performerIds, work: k, when.wo) } else { SiteStore.shared.setSeen(h, when != nil, who: e.performerIds, work: k) }
             // العمل كامل من مكتبته، مو مقطع منه
-            if e.full, let g = work(e.link, m), g.seen == e.seen { QuickEdit.toggleSeen(m, g) }
-        } else if let g = work(e.workKey, m) { QuickEdit.toggleSeen(m, g) }
-        else if let k = e.itemKey, let it = known(k) { WatchHistory.shared.markDone(it, !e.seen) }
+            if let g = work(k, m), g.seen == (when == nil) { whole(g) }
+        } else if let g = work(e.workKey, m) { whole(g) }
+        else if let k = e.itemKey, let it = known(k) {
+            if let when, when != .today { WatchHistory.shared.notRecent(k); WatchLink.markSeen(it, m, when: when) } else { WatchHistory.shared.markDone(it, when != nil) }
+        }
     }
 }
 

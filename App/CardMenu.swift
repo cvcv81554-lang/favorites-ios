@@ -26,7 +26,15 @@ struct CardMenu: View {
         add(a) { Button(role: role, action: act) { Label(title, systemImage: icon) } }
     }
     mutating func queue(_ on: Bool, _ act: @escaping () -> Void) { button(.queue, on ? "شيله من «للمشاهدة»" : "أضفه للمشاهدة", on ? "bookmark.slash" : "bookmark", act) }
-    mutating func seen(_ on: Bool, _ act: @escaping () -> Void) { button(.seen, on ? "ما شفته" : "علّمه شفته", on ? "eye.slash" : "checkmark.circle", act) }
+    /// nil = «ما شفته».
+    mutating func seen(_ on: Bool, _ act: @escaping (SeenWhen?) -> Void) {
+        if on { button(.seen, "ما شفته", "eye.slash") { act(nil) }; return }
+        add(.seen) { Menu { WhenChoices { act($0) } } label: { Label("علّمه شفته", systemImage: "checkmark.circle") } }
+    }
+    /// يفتح شيت التقييم.
+    mutating func rate(_ t: RateTarget, _ stars: Double, _ m: AppModel) {
+        button(.rate, stars > 0 ? "التقييم (\(stars.formatted()) ★)" : "قيّمه", "star") { WorkRater.open(t, m) }
+    }
     /// واحد = زر، وأكثر = قائمة بالأسماء.
     mutating func choices(_ a: CardAction, _ title: String, _ icon: String, _ l: [(id: String, name: String)], _ act: @escaping (String) -> Void) {
         guard let first = l.first else { return }
@@ -84,8 +92,8 @@ struct WorkQuickMenu: View {
             }
         }
         if !cur.seen || cur.q { r.queue(cur.q) { QuickEdit.toggleQueue(model, cur) } }
-        if out || cur.seen { r.seen(cur.seen) { QuickEdit.toggleSeen(model, cur) } }
-        r.add(.rate) { StarsMenu(value: cur.stars) { QuickEdit.rateWork(model, cur, $0) } }
+        if out || cur.seen { r.seen(cur.seen) { w in if let w { QuickEdit.setSeen(model, cur, w) } else { QuickEdit.toggleSeen(model, cur) } } }
+        r.rate(.work(cur.key), cur.stars, model)
         r.plays(PlayStore.shared.history(cur), playKeys(cur))
         if sites != nil { r.add(.similar) { NavigationLink(value: Route.similarWork(cur.key)) { Label("مثل هذا", systemImage: "sparkles") } } }
         r.links(.people, "ممثلاته", "person.2", cur.who.map { ($0.id, $0.name) }) { .performer($0) }
@@ -104,9 +112,11 @@ struct WatchItemActions: View {
     var resume = false
     var body: some View { CardMenu(rows: item.key.hasPrefix("site:") ? siteRows(String(item.key.dropFirst(5))) : rows) }
 
-    private func toggleSeen(_ done: Bool) {
+    private func setSeen(_ when: SeenWhen?) {
         let hist = WatchHistory.shared
-        if done { hist.markDone(item, false); WatchLink.unmark(item, model) } else { hist.markDone(item); WatchLink.markSeen(item, model) }
+        guard let when else { hist.markDone(item, false); WatchLink.unmark(item, model); return }
+        if when == .today { hist.markDone(item) } else { hist.notRecent(item.key) }
+        WatchLink.markSeen(item, model, when: when)
     }
     private var who: [(id: String, name: String)] { item.performerIds.distinct.map { (id: $0, name: WatchIndex.shared.perf($0)?.name ?? "هي") } }
 
@@ -114,16 +124,17 @@ struct WatchItemActions: View {
     private func siteRows(_ page: String) -> [CardAction: AnyView] {
         var r = CardRows()
         let g = WatchLink.work(item) ?? model.work(item.key), hist = WatchHistory.shared
-        let done = hist.entry(item.key)?.done == true
+        let done = hist.entry(item.key)?.done == true || (!resume && g?.isOldWatch == true)
+        let h = SitePlayQueue.hit(page) ?? SiteHit(siteId: SiteCatalog.byHost(URL(string: page)?.host ?? "")?.id ?? "", title: item.title, page: page, thumb: item.poster)
         r.add(.play) { NavigationLink(value: Route.watchItem(item)) { Label("شغّل", systemImage: "play.fill") } }
         if TVSync.shared.tvPlaysSites != nil { r.add(.tv) { TVSiteButton(page: page, title: item.title, thumb: item.poster, who: item.performerIds) } }
-        r.seen(done) {   // علامة فيديو الموقع، مو عمل جديد في سجلها الرسمي
-            hist.markDone(item, !done)
+        r.seen(done) { w in   // علامة فيديو الموقع، مو عمل جديد في سجلها الرسمي
+            let wk = PlayStore.shared.linked(page)
+            if let w, w != .today { hist.notRecent(item.key) } else { hist.markDone(item, w != nil) }
             guard !WatchPrefs.incognito else { return }
-            let h = SitePlayQueue.hit(page) ?? SiteHit(siteId: SiteCatalog.byHost(URL(string: page)?.host ?? "")?.id ?? "", title: item.title, page: page, thumb: item.poster)
-            SiteStore.shared.setSeen(h, !done, who: item.performerIds, work: PlayStore.shared.linked(page))
+            if let w, w != .today { SiteStore.shared.setOld(h, who: item.performerIds, work: wk, w.wo) } else { SiteStore.shared.setSeen(h, w != nil, who: item.performerIds, work: wk) }
         }
-        if let g { r.add(.rate) { StarsMenu(value: g.stars) { QuickEdit.rateWork(model, g, $0) } } }
+        r.rate(.site(h, who: item.performerIds, work: g?.site == nil ? g?.key : nil), g?.stars ?? 0, model)
         r.plays(PlayStore.shared.history(page: page, work: g), ["site:" + page] + (g.map(playKeys) ?? []))
         r.links(.people, "ممثلاته", "person.2", who) { .performer($0) }
         r.add(.remind) { RemindMenu(page: page, title: item.title, thumb: item.poster) }
@@ -144,9 +155,9 @@ struct WatchItemActions: View {
             }
         }
         r.queue(queue.contains(item)) { queue.toggle(item) }
-        r.seen(done) { toggleSeen(done) }
+        r.seen(done) { setSeen($0) }
+        r.rate(.item(item), g?.stars ?? 0, model)
         if let g {
-            r.add(.rate) { StarsMenu(value: g.stars) { QuickEdit.rateWork(model, g, $0) } }
             r.plays(PlayStore.shared.history(g), playKeys(g))
             if SitesQuery.forWork(g) != nil { r.add(.similar) { NavigationLink(value: Route.similarWork(g.key)) { Label("مثل هذا", systemImage: "sparkles") } } }
             r.add(.remind) { RemindMenu(work: g) }
@@ -156,7 +167,7 @@ struct WatchItemActions: View {
         if !item.studio.isEmpty { r.add(.maker) { NavigationLink(value: Route.studio(item.studio)) { Label("الاستديو", systemImage: "building.2") } } }
         r.add(.fix) {
             Menu {
-                if item.workKey == nil { Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { Label("أضفه لمكتبتي", systemImage: "tray.and.arrow.down") } }
+                if item.workKey == nil { Button { Task { await WatchLink.addNew(item, model, queue: true) } } label: { Label("أضفه لمكتبتي", systemImage: "tray.and.arrow.down") } }
                 Button { WatchUI.shared.linking = item } label: { Label("اربطه بعمل عندي…", systemImage: "link") }
             } label: { Label("ربطه بمكتبتك", systemImage: "wrench.adjustable") }
         }
@@ -185,8 +196,8 @@ struct BrowseCardMenu: View {
         r.button(.play, "شغّل", "play.fill") { smart.line = line; Task { await smart.auto(e, model) } }
         r.add(.sources) { sources }
         r.queue(e.queued) { smart.toggleQueue(e, model) }
-        r.seen(e.seen) { smart.toggleSeen(e, model) }
-        if work != nil || e.siteHit != nil || e.itemKey.map({ model.work($0) != nil }) == true { r.add(.rate) { RateMenu(e: e) } }
+        r.seen(e.seen) { smart.setSeen(e, model, $0) }
+        if work != nil || e.siteHit != nil || e.itemKey.map({ model.work($0) != nil }) == true { r.rate(target(work), stars(work), model) }
         if e.workKey != nil || e.link != nil || e.itemKey != nil || e.siteHit.map({ model.work(SiteWorks.key($0.page)) != nil }) == true {
             r.button(.page, "صفحة العمل", "info.circle") { smart.openPage(e, nil, model) }
         }
@@ -210,6 +221,13 @@ struct BrowseCardMenu: View {
         r.add(.dontSuggest) { DontSuggestButton(key: Ignored.card(e), title: e.title) }
         return r.all
     }
+
+    private func target(_ work: FavCore.WorkGroup?) -> RateTarget {
+        if let work { return .work(work.key) }
+        if let h = e.siteHit { return .site(h, who: e.performerIds, work: nil) }
+        return .work(e.itemKey ?? "")
+    }
+    private func stars(_ work: FavCore.WorkGroup?) -> Double { WorkRating(t: target(work), m: model).stars }
 
     /// نسخ الفيديو في المواقع زر واحد؛ وعمل له أكثر من مكان: قائمة.
     @ViewBuilder private var sources: some View {

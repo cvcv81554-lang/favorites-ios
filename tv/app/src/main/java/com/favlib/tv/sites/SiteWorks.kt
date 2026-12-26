@@ -121,6 +121,14 @@ object SiteWorkRules {
             seen = d.seen + fam.filter { d.seen[it]?.on != true }.associateWith { SiteMark(true, stamp) })
     }
 
+    /** Takes [setOld] back: [was] is the record before it. The other device has the newer stamp too, so this one is newer still. */
+    fun undoOld(d: SiteData, page: String, was: WorkMark, now: Long): SiteData {
+        val p = home(d, page, family(d, listOf(page)))
+        val m = d.works[p] ?: return d
+        if (m.woAt <= was.woAt) return d
+        return d.copy(works = d.works + (p to m.copy(at = maxOf(m.at, was.at), wo = if (was.old > 0 && was.woAt >= was.at) was.wo else "", woAt = m.woAt + 1, ts = maxOf(now, m.ts + 1))))
+    }
+
     /** [Rescue]: [page] took the place of [old]; the dead page stays one of its pages (his stars and plays are on it). */
     fun replace(d: SiteData, old: String, page: String, new: SavedMark, now: Long): SiteData {
         val fam = family(d, listOf(old))

@@ -89,7 +89,7 @@ enum class SetOpt(val title: String, vararg val keys: String) {
     SMOOTH("حركة ناعمة", "play_smooth"), LOOK("ألوان الفيديو", "play_look"), ZOOM("حجم الصورة", "play_zoom"), INFO("معلومات التشغيل", "play_info"),
     PALETTE("ألوان التطبيق", "look"), ROWS("صفوفي", "rows"), IGNORED("ما تبغاه يُقترح"), HOME_TIME("الرئيسية تتبع الوقت", "home_time"),
     PHOTOS("صور المكتبة تتحرك", "library_photos"), SAVER("شاشة التوقف", "saver_minutes", "saver_names"), DREAM("شاشة توقف للتلفزيون كله"),
-    LOCK("قفل التطبيق"), TV_HOME("يطلع في شاشة التلفزيون", "tv_home_row"), VPN("VPN للتطبيق"),
+    LOCK("قفل التطبيق"), TV_HOME("يطلع في شاشة التلفزيون", "tv_home_row"), FX("خلّصت عليه، هنا بعد"), VPN("VPN للتطبيق"),
     UPDATE("الإصدار"), AUTO_UPDATE("تحديث لحاله", "auto_update"), PERF("مستوى المؤثرات", "perf_fixed"), DIAG("الأداء والأعطال"), CRASH("آخر خطأ"),
 }
 
@@ -100,7 +100,7 @@ enum class SetCat(val id: String, val title: String, vararg options: SetOpt) {
     SITES("sites", "المواقع", SetOpt.SITES, SetOpt.HEALTH, SetOpt.FULL, SetOpt.NATIVE, SetOpt.UNHIDE),
     MEDIA("media", "الصوت والصورة", SetOpt.NIGHT, SetOpt.EVEN, SetOpt.SOFT, SetOpt.SMOOTH, SetOpt.LOOK, SetOpt.ZOOM, SetOpt.INFO),
     LOOK("look", "الشكل والرئيسية", SetOpt.PALETTE, SetOpt.ROWS, SetOpt.HOME_TIME, SetOpt.IGNORED, SetOpt.PHOTOS, SetOpt.SAVER, SetOpt.DREAM),
-    PRIVACY("privacy", "الخصوصية والقفل", SetOpt.LOCK, SetOpt.TV_HOME, SetOpt.VPN),
+    PRIVACY("privacy", "الخصوصية والقفل", SetOpt.LOCK, SetOpt.TV_HOME, SetOpt.FX, SetOpt.VPN),
     APP("app", "التطبيق", SetOpt.UPDATE, SetOpt.AUTO_UPDATE, SetOpt.PERF, SetOpt.DIAG, SetOpt.CRASH);
 
     val options: List<SetOpt> = options.toList()

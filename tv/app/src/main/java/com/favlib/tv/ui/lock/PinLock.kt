@@ -100,6 +100,13 @@ class PinStore(context: Context) {
     }
 }
 
+/** Is there a PIN? For numbers that are private while there is one. */
+object Private {
+    private var pins: PinStore? = null
+    fun init(context: Context) { pins = PinStore(context.applicationContext) }
+    fun locked(): Boolean = pins?.isSet() == true
+}
+
 /** Full-screen lock shown at app start when a PIN is set. */
 @Composable
 fun LockScreen(store: PinStore, onUnlock: () -> Unit) {

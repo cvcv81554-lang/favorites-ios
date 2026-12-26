@@ -9,7 +9,7 @@ final class SectionMapTests: XCTestCase {
                           "autobackup", "import", "export", "keys", "privacy", "appearance", "notify", "find", "tools", "review", "health", "srchealth", "diag", "rollback"]
     /// اللي انضافت بعدها لين نسخة 3.
     static let added = ["duel", "tiers", "quickrate", "lists", "smartlists", "wishlist", "random", "worklists", "evening", "achievements", "onthisday", "duplicates", "completeness", "care", "tabbar",
-                        "starmap", "photosearch", "covers", "looks", "moments", "mostplayed", "reminders", "ignored", "addlink", "tvremote", "yearstory", "liststats", "changes", "history"]
+                        "starmap", "photosearch", "covers", "looks", "moments", "mostplayed", "reminders", "ignored", "addlink", "tvremote", "yearstory", "liststats", "changes", "history", "fx"]
 
     func testEverySectionHasExactlyOnePlace() {
         XCTAssertEqual(SectionMap.ids.count, Set(SectionMap.ids).count, "قسم مكرر في مكانين")
@@ -56,6 +56,15 @@ final class SectionMapTests: XCTestCase {
         for g in CardAction.groups { XCTAssertLessThanOrEqual(g.count, SectionMap.maxRows) }
         XCTAssertEqual(CardAction.layout([.hide, .seen, .play, .queue]), [[.play], [.queue, .seen], [.hide]])
         XCTAssertEqual(CardAction.layout(Set(CardAction.allCases)).last?.last, .hide)
+    }
+
+    /// سطور التقييم. نفسها في التلفزيون (MenusTest.ratingLines).
+    func testRatingLines() {
+        XCTAssertEqual(RateRow.shown(.sheet, seen: false, rated: false, hasWork: true), [.stars, .when, .fx, .note])
+        XCTAssertEqual(RateRow.shown(.sheet, seen: true, rated: true, hasWork: false), [.stars, .when, .fx])
+        XCTAssertEqual(RateRow.shown(.player, seen: true, rated: false, hasWork: true), [.stars, .fx])   // المشغّل علّمه اليوم
+        XCTAssertEqual(RateRow.shown(.page, seen: false, rated: true, hasWork: true), [.stars, .when, .fx])
+        XCTAssertEqual(RateRow.shown(.page, seen: true, rated: true, hasWork: true), [.stars, .fx])
     }
 
     func testReorderShownKeepsHiddenPlaces() {

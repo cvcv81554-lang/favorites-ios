@@ -48,7 +48,8 @@ object DemoData {
                 du = 1500 + (i % 9) * 120,
                 r = if (i % 4 == 0) 4 else 0,
                 seen = i % 3 == 0 && offset >= 0,
-                wd = if (i % 3 == 0) java.time.LocalDate.now().minusDays(70L + i % 200).toString() else "",
+                wo = if (i % 21 == 0) "old" else if (i % 15 == 0) "2021" else "",
+                wd = if (i % 21 == 0 || i % 15 == 0) "" else if (i % 3 == 0) java.time.LocalDate.now().minusDays(70L + i % 200).toString() else "",
                 q = i % 7 == 0,
                 upc = offset < 0,
                 who = listOf("demo-p${i % 48}", "demo-p${(i * 5 + 3) % 48}").distinct(),
@@ -80,6 +81,14 @@ object DemoData {
             if (i % 2 == 0 || i == 5) d = rules.rate(d, page, 3.5 + (i % 4) / 2.0, at)
         }
         return d
+    }
+
+    /** Invented private marks on invented works. */
+    fun fx(now: Long = System.currentTimeMillis()): FxMap {
+        val day = 86_400_000L
+        var m: FxMap = emptyMap()
+        for (i in listOf(0, 9, 12, 21, 33, 48, 60)) for (k in 0..(i * 5) % 4) m = FxRules.add(m, "demo-w$i", if (k == 0 && i % 21 == 0) FxRules.UNDATED else now - (k * 17L + i + 1) * day, emptyList(), now)
+        return m
     }
 
     /** Invented stories (no feed is asked in demo mode). */

@@ -135,10 +135,19 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
     var picking by remember { mutableStateOf<String?>(null) }
     var sheet by rememberSaveable { mutableStateOf(false) }
 
+    // «خلّصت عليها»: only while it is on here, and with the PIN
+    var fxOnly by rememberSaveable { mutableStateOf(false) }
+    var askPin by remember { mutableStateOf(false) }
+    val fxOn by com.favlib.tv.data.Fx.on.collectAsState()
+    val fxMarks by com.favlib.tv.data.Fx.all.collectAsState()
+    val fxKeys = remember(fxOnly, fxOn, fxMarks, snap) {
+        if (fxOnly && fxOn) com.favlib.tv.data.FxRules.rows(snap.works, fxMarks, com.favlib.tv.sites.SiteWorks::linked).mapTo(HashSet<String>()) { it.w.key } else null
+    }
+    val pinStore = LocalContext.current.applicationContext.let { c -> remember { com.favlib.tv.ui.lock.PinStore(c) } }
     val f = WorkFilter(
         shelf = shelf, query = query, studio = studio, performerId = performerId, tag = tag,
         length = WorkLength.entries[lengthIx], sort = WorkSort.entries[sortIx], grouping = WorkGrouping.entries[groupIx],
-        age = com.favlib.tv.watch.AgeThen.entries[ageIx], source = com.favlib.tv.ui.WorkSource.entries[sourceIx],
+        age = com.favlib.tv.watch.AgeThen.entries[ageIx], source = com.favlib.tv.ui.WorkSource.entries[sourceIx], mine = fxKeys,
     )
     val browser by rememberDerived(snap) { x -> WorkBrowser.of(x) }
     val b = browser
@@ -175,7 +184,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
     InitialFocus(mem, tabFocus, ready = r != null)
 
     fun toTop() { scope.launch { grid.scrollToItem(0) } }
-    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; sourceIx = 0; query = "" }
+    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; sourceIx = 0; fxOnly = false; query = "" }
 
     val menu = rememberCardMenu(nav)
     var tabsHave by remember { mutableStateOf(true) }
@@ -279,7 +288,9 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
     if (sheet) WorksSheet(
         f, performerLabel, studioLabel, tagLabel, r?.items?.size ?: 0, pick = { picking = it },
         withSites = f.source != WorkSource.ALL || b?.works?.lastOrNull()?.fromSite == true, onSource = { sourceIx = it.ordinal; toTop() }, onLength = { lengthIx = it.ordinal; toTop() }, onAge = { ageIx = it.ordinal; toTop() }, onClear = { clearFacets(); toTop() }, onClose = { sheet = false },
+        fx = if (fxOn && com.favlib.tv.data.FxRules.used(fxMarks)) fxOnly else null, onFx = { if (!fxOnly && pinStore.isSet()) askPin = true else { fxOnly = !fxOnly; toTop() } },
     )
+    if (askPin) com.favlib.tv.ui.lock.PinVerifyDialog(pinStore, "دخّل الرمز", onDismiss = { askPin = false }) { askPin = false; fxOnly = true; toTop() }
     when (val k = picking) {
         null -> Unit
         "shelf" -> ChoiceDialog(
@@ -322,6 +333,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
 private fun WorksSheet(
     f: WorkFilter, performer: String, studio: String, tag: String, count: Int, pick: (String) -> Unit,
     /** He has watched site videos: there is a choice. */ withSites: Boolean, onSource: (WorkSource) -> Unit, onLength: (WorkLength) -> Unit, onAge: (com.favlib.tv.watch.AgeThen) -> Unit, onClear: () -> Unit, onClose: () -> Unit,
+    /** null = not offered. */ fx: Boolean?, onFx: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     SideSheet("فلترة الأعمال", first, onClose, footer = {
@@ -331,6 +343,7 @@ private fun WorksSheet(
         item(key = "who") { SheetSection("الممثلة", f.performerId.isNotEmpty()) { FavChip(performer.ifEmpty { "كل الممثلات" }, f.performerId.isNotEmpty(), { pick("performer") }, Modifier.focusRequester(first), dense = true) } }
         item(key = "studio") { SheetSection("الاستديو", f.studio.isNotEmpty()) { FavChip(studio.ifEmpty { "كل الاستديوهات" }, f.studio.isNotEmpty(), { pick("studio") }, dense = true) } }
         item(key = "tag") { SheetSection("الوسم", f.tag.isNotEmpty()) { FavChip(if (tag.isEmpty()) "كل الوسوم" else "#$tag", f.tag.isNotEmpty(), { pick("tag") }, dense = true) } }
+        if (fx != null) item(key = "fx") { SheetSection("خلّصت عليها", fx) { FavChip("بس هذي", fx, onFx, dense = true) } }
         if (withSites) item(key = "source") { SheetSection("المصدر", f.source != WorkSource.ALL) { for (o in WorkSource.entries) FavChip(o.title, f.source == o, { onSource(o) }, dense = true) } }
         item(key = "length") { SheetSection("المدة", f.length != WorkLength.ANY) { for (l in WorkLength.entries) FavChip(l.title, f.length == l, { onLength(l) }, dense = true) } }
         item(key = "age") {

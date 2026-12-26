@@ -62,9 +62,11 @@ data class WorkFilter(
     /** Works a sentence was answered with ([com.favlib.tv.watch.Ask]); [query] is not read then. */
     val only: Set<String>? = null,
     val source: WorkSource = WorkSource.ALL,
+    /** «خلّصت عليها»: only these works. The search still works inside them. */
+    val mine: Set<String>? = null,
 ) {
     /** How many of the filters in «فلترة» are on. */
-    val facets: Int get() = listOf(source != WorkSource.ALL, age != com.favlib.tv.watch.AgeThen.ANY, studio.isNotEmpty(), performerId.isNotEmpty(), tag.isNotEmpty(), length != WorkLength.ANY).count { it }
+    val facets: Int get() = listOf(mine != null, source != WorkSource.ALL, age != com.favlib.tv.watch.AgeThen.ANY, studio.isNotEmpty(), performerId.isNotEmpty(), tag.isNotEmpty(), length != WorkLength.ANY).count { it }
 
     val hasFacets: Boolean get() = facets > 0
 
@@ -158,6 +160,7 @@ class WorkBrowser(val works: List<Work>, val today: String, private val byId: Ma
             if (!inShelf(w, f.shelf, up[i], mine[i])) continue
             if (f.only != null && w.key !in f.only) continue
             if (!f.source.fits(w)) continue
+            if (f.mine != null && w.key !in f.mine) continue
             if (st.isNotEmpty() && studioF[i] != st) continue
             if (tg.isNotEmpty() && tg !in tagsF[i]) continue
             if (f.performerId.isNotEmpty() && f.performerId !in w.who) continue

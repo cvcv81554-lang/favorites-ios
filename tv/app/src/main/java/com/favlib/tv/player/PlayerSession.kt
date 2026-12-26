@@ -889,14 +889,9 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
             .build()
     }
 
-    fun rate(v: Int) {
-        stars = v
-        countdown = 0
-        val wk = item?.workKey ?: return
-        try { Graph.library.rateWork(wk, v) } catch (e: Exception) { }
-    }
-
     fun cancelCountdown() { countdown = 0 }
+    /** He rates: the next one waits for him. */
+    fun rating() { countdown = 0; stars = maxOf(stars, 1) }
 
     /** Shows «finished» with stars and the next item (auto-next countdown when enabled). */
     fun openRate() {

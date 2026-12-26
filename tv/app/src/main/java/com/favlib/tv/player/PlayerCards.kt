@@ -188,24 +188,6 @@ internal fun BoxScope.FailCard(s: PlayerSession, onBack: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-internal fun StarButton(on: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(50)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = Fav.gold,
-            focusedContainerColor = Fav.focus,
-            focusedContentColor = Fav.onFocus,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.2f),
-    ) {
-        Icon(if (on) Icons.Filled.Star else Icons.Filled.StarBorder, contentDescription = null, modifier = Modifier.padding(8.dp).size(40.dp))
-    }
-}
-
 @Composable
 internal fun BoxScope.RateCard(s: PlayerSession, onClose: () -> Unit) {
     val fr = remember { FocusRequester() }
@@ -220,11 +202,9 @@ internal fun BoxScope.RateCard(s: PlayerSession, onClose: () -> Unit) {
         )
         Text(w?.title ?: "", style = MaterialTheme.typography.bodyLarge, color = Fav.muted, maxLines = 2, textAlign = TextAlign.Center)
         if (w?.workKey != null) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (i in 1..5) StarButton(on = i <= s.stars) { s.rate(i) }
-                }
-            }
+            val key = w.workKey
+            val on = remember(key) { com.favlib.tv.data.Graph.library.work(key)?.let { com.favlib.tv.ui.menus.RateOn.of(it) } }
+            if (on != null) com.favlib.tv.ui.menus.RateLines(on, com.favlib.tv.ui.menus.RatePlace.PLAYER, touched = { s.rating() })
         }
         if (next != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

@@ -113,7 +113,6 @@ struct PlayerView: View {
     @State private var hide: Task<Void, Never>?
     @State private var finished = false
     @State private var rating = false
-    @State private var stars = 0
     @State private var tags: Set<String> = []
     @State private var next: WatchItem?
     @State private var countdown = 0
@@ -385,7 +384,6 @@ struct PlayerView: View {
     }
     func openRate() {
         c.pause()
-        stars = WatchLink.work(w!)?.r ?? 0
         if next != nil, WatchPrefs.autoNext, !stopAtEnd { countdown = 12 }
         withAnimation(.spring(duration: 0.35)) { rating = true }
     }
@@ -409,7 +407,7 @@ struct PlayerView: View {
         let s = await WatchFeed.shared.streams(n, AddonStore.shared)
         guard let p = playItem(n, s, from: WatchHistory.shared.entry(n.key).map { $0.done ? 0 : $0.pos } ?? 0) else { show("ما لقيت رابط للتالي"); return }
         withAnimation { rating = false }
-        finished = false; playedOK = false; meter = PlayMeter(); caching = false; allFailed = false; tags = []; stars = 0; next = nil
+        finished = false; playedOK = false; meter = PlayMeter(); caching = false; allFailed = false; tags = []; next = nil
         tried = 0; retries = 0; lastResort = false; rdWait = nil; blocked = 0; playingHash = ""
         await begin(p)
     }
@@ -604,11 +602,7 @@ struct PlayerView: View {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 38)).foregroundStyle(Theme.ok)
             Text("خلصته، وتعلّم شفته").font(Theme.display(19)).multilineTextAlignment(.center)
             Text(item.title).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center)
-            RateStars(value: stars, set: { v in
-                stars = v; countdown = 0
-                if let w { WatchLink.rate(w, model, v) }
-                Haptic.success()
-            }, size: 32)
+            if let w, !WatchPrefs.incognito { WorkRateRows(target: .item(w), place: .player) { countdown = 0 }.id(w.key) }
             FlowChips(items: Self.tagChoices, selected: tags) { t in
                 countdown = 0
                 if tags.contains(t) { tags.remove(t) } else { tags.insert(t) }
@@ -699,20 +693,6 @@ struct FlowChips: View {
         }
     }
 }
-
-struct RateStars: View {
-    let value: Int
-    let set: (Int) -> Void
-    var size: CGFloat = 22
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(1...5, id: \.self) { i in
-                Button { set(i) } label: { Image(systemName: i <= value ? "star.fill" : "star").font(.system(size: size)).foregroundStyle(Theme.gold) }.buttonStyle(.plain)
-            }
-        }.environment(\.layoutDirection, .leftToRight)
-    }
-}
-
 
 /// زر AirPlay (لعرض الشاشة على التلفزيون).
 struct AirPlayButton: UIViewRepresentable {

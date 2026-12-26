@@ -143,6 +143,8 @@ object SiteMarks {
     }
     /** From the page of a site work. */
     fun setWatched(page: String, on: Boolean) = edit { d -> System.currentTimeMillis().let { SiteWorkRules.setWatched(d, page, on, if (on) it else 0, it) } }
+    /** «تراجع»: the day it had before «من زمان». */
+    fun backTo(page: String, was: WorkMark) = edit { SiteWorkRules.undoOld(it, page, was, System.currentTimeMillis()) }
     /** «شفته من زمان» or in a year. */
     fun setOld(page: String, wo: String) = edit { SiteWorkRules.setOld(it, page, wo, System.currentTimeMillis()) }
     fun setOld(h: SiteHit, who: List<String>, work: String?, wo: String) = edit { d ->

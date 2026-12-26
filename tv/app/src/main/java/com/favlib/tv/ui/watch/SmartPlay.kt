@@ -57,11 +57,15 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
     fun canRate(e: BrowseEntry) = workOf(e) != null || e.siteHit != null
     private fun workOf(e: BrowseEntry) = e.workKey ?: e.link?.takeIf { e.full }
     fun stars(e: BrowseEntry): Double = workOf(e)?.let { Graph.library.work(it)?.rated } ?: e.siteHit?.let { com.favlib.tv.sites.SiteWorks.stars(it.page) } ?: 0.0
-    fun rate(e: BrowseEntry, v: Double) {
-        val wk = workOf(e)
+    /** The rating dialog's subject: the library work the card is, or the site video. */
+    fun rateOn(e: BrowseEntry): com.favlib.tv.ui.menus.RateOn {
+        val wk = workOf(e)?.let { Graph.library.work(it) }
         val h = e.siteHit
-        if (wk != null) Graph.library.rateWork(wk, Math.round(v).toInt()) else if (h != null) com.favlib.tv.sites.SiteMarks.rate(h, e.performerIds, v)
-        toast(if (v > 0) "انحفظ تقييمك" else "شلت التقييم")
+        if (wk != null || h == null) return com.favlib.tv.ui.menus.RateOn.of(wk ?: com.favlib.tv.data.Work(workOf(e).orEmpty(), e.title))
+        val key = com.favlib.tv.sites.SiteWorkRules.PREFIX + h.page
+        fun now() = com.favlib.tv.sites.SiteWorks.work(key)
+        return com.favlib.tv.ui.menus.RateOn(e.title, true, ::now, { stars(e) }, { com.favlib.tv.sites.SiteMarks.rate(h, e.performerIds, it) }, { setSeen(e, it) },
+            { now()?.let { com.favlib.tv.ui.menus.RateOn.keysOf(it) } ?: listOf(key) })
     }
 
     fun play(e: BrowseEntry) {
@@ -203,15 +207,18 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         }
     }
 
-    fun toggleSeen(e: BrowseEntry) {
+    /** [wo]: null = «ما شفته», "" = today, else «من زمان» or a year. */
+    fun setSeen(e: BrowseEntry, wo: String?) {
         val wk = e.workKey
         val item = e.itemKey?.let { WatchCache.get(it) }
         when {
-            wk != null -> Graph.library.setWorkSeen(wk, !e.seen)
-            item != null -> Graph.watch.markDone(item, !e.seen)
+            wk != null -> com.favlib.tv.ui.menus.RateOn.mark(wk, wo)
+            item != null -> Graph.watch.markDone(item, wo != null)
             e.siteHit != null -> {
-                com.favlib.tv.sites.SiteMarks.setSeen(e.siteHit, !e.seen, e.performerIds, e.link?.takeIf { e.full })
-                e.link?.let { if (e.full) Graph.library.setWorkSeen(it, !e.seen) }   // the whole library work, not a clip of it
+                val full = e.link?.takeIf { e.full }
+                if (wo.isNullOrEmpty()) com.favlib.tv.sites.SiteMarks.setSeen(e.siteHit, wo != null, e.performerIds, full)
+                else com.favlib.tv.sites.SiteMarks.setOld(e.siteHit, e.performerIds, full, wo)
+                if (full != null) com.favlib.tv.ui.menus.RateOn.mark(full, wo)   // the whole library work, not a clip of it
             }
             else -> Unit
         }

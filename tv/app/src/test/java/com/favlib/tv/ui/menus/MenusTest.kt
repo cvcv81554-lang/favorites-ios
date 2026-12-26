@@ -40,6 +40,13 @@ class MenusTest {
         }
     }
 
+    @Test fun ratingLines() {
+        assertEquals(listOf(RateRow.STARS, RateRow.WHEN, RateRow.FX), RateRow.shown(RatePlace.SHEET, true, true))
+        assertEquals(listOf(RateRow.STARS, RateRow.WHEN), RateRow.shown(RatePlace.SHEET, true, false))   // off here: not a word of it
+        assertEquals(listOf(RateRow.STARS, RateRow.FX), RateRow.shown(RatePlace.PLAYER, true, true))     // the player marked it as seen today
+        assertEquals(emptyList<RateRow>(), RateRow.shown(RatePlace.PLAYER, false, true))
+    }
+
     @Test fun aWorkThatIsNotOutYet() {
         val l = cardMenu(CardFacts(work = true, upcoming = true, performers = 1, rateable = true)).flatten()
         assertFalse(CardAct.PLAY in l || CardAct.SOURCES in l || CardAct.SEEN in l)

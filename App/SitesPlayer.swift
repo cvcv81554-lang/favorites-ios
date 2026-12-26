@@ -38,7 +38,6 @@ struct SitePlayerView: View {
     @State private var nextUp: SiteHit?
     /// خلص: النجوم والتالي.
     @State private var over = false
-    @State private var stars = 0.0
     /// آخر فيديو انكتب «شفته» في هالمشغّل.
     @State private var noted = ""
     /// عدّاد «كم مرة» لفيديو واحد: آخر نداء من اللي قبل يجي بعد «التالي».
@@ -72,7 +71,7 @@ struct SitePlayerView: View {
             }
             if mode != .native { topBar }
             if !note.isEmpty { noteChip }
-            if over { SiteNextUp(hit: nextUp, title: main.title, stars: $stars, rate: rate, go: { if let n = nextUp { playNext(n) } }, stop: { over = false; nextUp = nil }) }
+            if over { SiteNextUp(hit: nextUp, title: main.title, target: rateTarget, go: { if let n = nextUp { playNext(n) } }, stop: { over = false; nextUp = nil }) }
         }
         .preferredColorScheme(.dark)
         .playerScreen()
@@ -301,9 +300,9 @@ struct SitePlayerView: View {
         let h = hit(main, safeInt(d))
         SiteStore.shared.watched(h, who: SitePlayQueue.who(main.page), work: whole(main.page, h))
     }
-    private func rate(_ v: Double) {
+    private var rateTarget: RateTarget {
         let h = hit(main, 0), who = SitePlayQueue.who(main.page)
-        SiteStore.shared.rate(h, who: who.isEmpty ? SiteStore.shared.who(main.page) : who, work: whole(main.page, h), v)
+        return .site(h, who: who.isEmpty ? SiteStore.shared.who(main.page) : who, work: whole(main.page, h) ?? SiteStore.shared.data.works[main.page]?.wk)
     }
     func watched(_ main: SitePlayItem, _ current: SitePlayItem, _ sec: Int, _ d: Double) {
         let h = SitePlayQueue.hit(main.page) ?? SiteHit(siteId: SiteCatalog.byHost(URL(string: current.page)?.host ?? "")?.id ?? "", title: main.title, page: main.page, thumb: main.thumb)
@@ -311,7 +310,6 @@ struct SitePlayerView: View {
     }
     func ended() {
         seen(main, 0)
-        stars = (whole(main.page, hit(main, 0)) ?? SiteStore.shared.data.works[main.page]?.wk).flatMap { model.work($0)?.stars } ?? SiteStore.shared.data.stars(main.page)
         let n = WatchPrefs.autoNext ? SitePlayQueue.next(main.page) : nil
         guard n != nil || !WatchPrefs.incognito else { return }
         withAnimation { nextUp = n; over = true }
@@ -329,8 +327,7 @@ struct SitePlayerView: View {
 struct SiteNextUp: View {
     let hit: SiteHit?
     let title: String
-    @Binding var stars: Double
-    let rate: (Double) -> Void
+    let target: RateTarget
     let go: () -> Void
     let stop: () -> Void
     @State private var left = 10
@@ -355,7 +352,7 @@ struct SiteNextUp: View {
         VStack(spacing: Space.xs) {
             Text("خلصته، كم تعطيه؟").font(Theme.display(TextSize.title)).foregroundStyle(.white)
             Text(title).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center)
-            StarPicker(value: stars) { v in stars = v; rate(v); left = 10 }   // يقيّم: العدّاد يبدأ من جديد
+            WorkRateRows(target: target, place: .player) { left = 10 }.foregroundStyle(.white)   // يقيّم: العدّاد يبدأ من جديد
         }
     }
     @ViewBuilder private func next(_ hit: SiteHit) -> some View {
