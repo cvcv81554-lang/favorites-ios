@@ -502,6 +502,7 @@ struct PlayerView: View {
                         }
                 }
                 Spacer()
+                quick
             }.padding(.horizontal, 18).foregroundStyle(.white)
             VStack(spacing: 4) {
                 Slider(value: Binding(get: { scrub ?? c.time }, set: { scrub = $0 }), in: 0...max(1, c.length)) { on in if !on, let s = scrub { c.seek(s); scrub = nil; autoHide() } }
@@ -512,23 +513,32 @@ struct PlayerView: View {
         .background(LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
     }
 
+    /// اللي ينضغط كثير، فوق الشريط على طول: السرعة، الصوت، الترجمة، ملء الشاشة، التلفزيون.
+    @ViewBuilder private var quick: some View {
+        Menu { RateSpeedPicker(rate: c.rate) { c.setRate($0) } } label: {
+            Text(c.rate == 1 ? "1×" : RateSpeedMenu.label(c.rate)).font(Theme.font(13, .semibold)).frame(minWidth: 44, minHeight: 44).background(.ultraThinMaterial, in: Circle())
+        }.accessibilityLabel("السرعة")
+        if c.audio.count > 1 { Menu { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } label: { circle("waveform") }.accessibilityLabel("الصوت") }
+        if !c.subs.isEmpty { Menu { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } label: { circle("captions.bubble") }.accessibilityLabel("الترجمة") }
+        circleBtn(c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { c.setFill(!c.fill); autoHide() }.accessibilityLabel(c.fill ? "الصورة كاملة" : "املأ الشاشة")
+        if let w, TVSync.shared.canPlayOnTV { circleBtn("tv") { toTV(w) }.accessibilityLabel("كمّل على التلفزيون") }   // يرسل المكان الحالي ويوقف الجوال
+    }
+    private func circle(_ icon: String) -> some View {
+        Image(systemName: icon).font(.system(size: 15, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle())
+    }
+
     /// لوحة المشغّل: نفس ترتيب مشغّل المواقع والتلفزيون (docs/MENUS.md). كل اختيار في قائمته، وقيمته جنب اسمه.
     @ViewBuilder private var panel: some View {
         Section {
-            RateSpeedMenu(rate: c.rate) { c.setRate($0) }
             Menu {
                 ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { stopAtEnd = false; sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
                 Button("نهاية هذا العمل") { sleepAt = nil; stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
                 if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
             } label: { Label(sleepAt != nil || stopAtEnd ? "مؤقت النوم شغّال" : "مؤقت النوم", systemImage: "moon.zzz") }
-            if !c.audio.isEmpty { Menu { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } label: { Label("الصوت", systemImage: "waveform") } }
-            if !c.subs.isEmpty { Menu { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } label: { Label("الترجمة", systemImage: "captions.bubble") } }
-            Button { c.setFill(!c.fill); autoHide() } label: { Label(c.fill ? "الصورة كاملة" : "املأ الشاشة", systemImage: c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") }
         }
         if let w {
             Section {
                 MomentJumpMenu(key: w.key) { c.seek($0); autoHide() }
-                if TVSync.shared.canPlayOnTV { Button { toTV(w) } label: { Label("كمّل على التلفزيون", systemImage: "tv") } }   // يرسل المكان الحالي ويوقف الجوال
             }
         }
     }
@@ -636,8 +646,16 @@ struct RateSpeedMenu: View {
     static func label(_ r: Float) -> String { r == 1 ? "عادي" : "\(r.formatted())×" }
     var body: some View {
         Menu {
-            Picker("السرعة", selection: Binding(get: { rate }, set: { set($0) })) { ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { Text(Self.label($0)).tag($0) } }
+            RateSpeedPicker(rate: rate, set: set)
         } label: { Label(rate == 1 ? "السرعة" : "السرعة \(Self.label(rate))", systemImage: "gauge.with.dots.needle.67percent") }
+    }
+}
+
+struct RateSpeedPicker: View {
+    let rate: Float
+    let set: (Float) -> Void
+    var body: some View {
+        Picker("السرعة", selection: Binding(get: { rate }, set: { set($0) })) { ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { Text(RateSpeedMenu.label($0)).tag($0) } }
     }
 }
 

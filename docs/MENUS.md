@@ -18,6 +18,7 @@ Phone part: worker MP. TV part: worker MT (below, section «التلفزيون»
 Rows in [ ] are not in the plan's list; they existed before and had to stay reachable, so they sit at the end or the start of the group they belong to and only show when there is something behind them.
 
 **Performer menu**: شغّل أعمالها ‖ أضفها للمفضلة، قيّمها ‖ أشبهها، ذكّرني ‖ لا تقترح لي هذا.
+**Main player, phone**: what he presses often sits above the seek bar, one tap away: السرعة، الصوت (more than one track)، الترجمة، ملء الشاشة، كمّل على التلفزيون; its panel keeps مؤقت النوم and لحظاتي هنا.
 **Player panel** (all players): التشغيل (السرعة، مؤقت النوم)، الصوت، الترجمة، الصورة (ملء الشاشة، نافذة صغيرة) ‖ لحظاتي هنا، كمّل على التلفزيون. Every choice is a submenu with the chosen value beside its name. On the bar itself: إغلاق، احفظ اللحظة، AirPlay، تعتيم، قفل.
 **«⋯» of a page**: do ‖ switches ‖ manage. **Filter sheet**: source and quality ‖ length, date, studio ‖ site and its tags ‖ performers ‖ tags ‖ save; «امسح» and «تم» in the bar.
 **Settings**: what is chosen most often first, looks and sources after, actions that delete last and red.

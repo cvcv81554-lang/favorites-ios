@@ -71,6 +71,17 @@ enum AutoBackup {
         if list().contains(where: { $0.url.lastPathComponent.contains("-before-rating2") }) { try? m.store.setKV("rating2_backup", .int(nowMs())) }
     }
 
+    /// نسخة وحدة قبل ما تنكتب أيام وتقييمات فيديوهات المواقع القديمة على أعمال المكتبة. ما نجحت؟ ما ينكتب شي ونجرب بعدين.
+    @MainActor static func runBeforeSiteWorks(_ m: AppModel) async -> Bool {
+        if DemoData.enabled || m.store.kv("siteworks_backup") != nil { return true }
+        while running { try? await Task.sleep(nanoseconds: 1_000_000_000); if Task.isCancelled { return false } }
+        if m.store.kv("siteworks_backup") != nil { return true }
+        _ = await run(m, tag: "-before-siteworks")
+        guard list().contains(where: { $0.url.lastPathComponent.contains("-before-siteworks") }) else { return false }
+        try? m.store.setKV("siteworks_backup", .int(nowMs()))
+        return true
+    }
+
     @MainActor static func runIfDue(_ m: AppModel) async {
         guard due(m.store), !m.performers.isEmpty else { return }
         _ = await run(m)

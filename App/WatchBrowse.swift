@@ -646,7 +646,7 @@ struct BrowseFilterSheet: View {
     let names: [String: String]
     /// «من المواقع»: الموقع والجودة العالية والوسوم.
     var site: SiteFilterExtras? = nil
-    /// يحفظ هالتبويب بفلاتره في «صفوفي».
+    /// يحفظ هالتبويب بفلاتره في «عروضي».
     let save: () -> Void
 
     var body: some View {
@@ -672,7 +672,7 @@ struct BrowseFilterSheet: View {
                 if !tags.isEmpty { tagRows(tags.map(\.value)) }
                 SwiftUI.Section {
                     Button { dismiss(); save() } label: { Label("احفظ هالعرض", systemImage: "bookmark") }
-                } footer: { Text("يطلع لك في «صفوفي» بنفس التبويب والفلاتر والترتيب.") }
+                } footer: { Text("يطلع لك في «عروضي» بنفس التبويب والفلاتر والترتيب.") }
             }
             .themedScreen()
             .navigationTitle("فلترة «\(tab.title)»").navigationBarTitleDisplayMode(.inline)

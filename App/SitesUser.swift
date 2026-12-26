@@ -154,8 +154,8 @@ import FavCore
     func tick() {
         if DemoData.waves {
             Task {
-                for _ in 0..<3 {
-                    try? await Task.sleep(nanoseconds: 9_000_000_000)
+                for _ in 0..<12 {
+                    try? await Task.sleep(nanoseconds: 12_000_000_000)
                     if let s = SiteCatalog.optional.sorted().first(where: { !SiteCatalog.dead.contains($0) && !SitesPrefs.shared.isOn($0) }) { SitesPrefs.shared.set(s, on: true, his: false) }
                 }
             }

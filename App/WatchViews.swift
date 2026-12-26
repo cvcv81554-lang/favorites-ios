@@ -380,7 +380,7 @@ struct WatchHomeView: View {
                 activeView = n
             }
             Button("إلغاء", role: .cancel) {}
-        } message: { Text("يطلع لك في «صفوفي» بنفس التبويب والفلاتر والترتيب.") }
+        } message: { Text("يطلع لك في «عروضي» بنفس التبويب والفلاتر والترتيب.") }
         .watchSheets()
         .watchSmartPlay(smart)
         .fullScreenCover(item: $momentSite) { s in MomentPlayer(item: s.item, at: s.at) }
@@ -856,7 +856,7 @@ struct WatchHomeView: View {
 struct WatchPlaces: View {
     enum Style { case shelf, menu }
     enum Place: String, CaseIterable, Identifiable {
-        case glimpse = "لمحات", moments = "لحظاتي", channels = "القنوات", lists = "قوائمي", rows = "صفوفي"
+        case glimpse = "لمحات", moments = "لحظاتي", channels = "القنوات", lists = "قوائمي", rows = "عروضي"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -905,7 +905,7 @@ struct WatchPlaces: View {
     }
 }
 
-/// «صفوفي»: التبويبات اللي حفظها بفلاترها.
+/// «عروضي»: التبويبات اللي حفظها بفلاترها.
 struct SavedViewsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let views: [WatchSavedView]
@@ -921,7 +921,7 @@ struct SavedViewsSheet: View {
             }
         }
         .themedScreen()
-        .navigationTitle("صفوفي").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("عروضي").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
         .presentationDetents([.medium, .large])
     }

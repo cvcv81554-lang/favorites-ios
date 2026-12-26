@@ -34,6 +34,11 @@ import FavCore
             if Task.isCancelled { return }
             if Self.key(m) != asked { self.refresh(m); return }   // قرر شي أثناء البناء: ما نكتب على العمل من لقطة قديمة
             if sig != self.lastSig || out.groups.count != m.siteWorks.count { self.lastSig = sig; m.setSiteWorks(out.groups, linked: out.linked) }
+            if !out.joins.isEmpty {
+                guard await AutoBackup.runBeforeSiteWorks(m) else { if !Task.isCancelled { self.lastKey = "" }; return }
+                if Task.isCancelled { return }
+                if Self.key(m) != asked { self.refresh(m); return }
+            }
             // أول تشغيل: مئات الأعمال. دفعات صغيرة بينها فراغ عشان الشاشة ما تعلق؛ لو غيّر شي بينها ينبني من جديد ويكمل الباقي
             for n in stride(from: 0, to: out.joins.count, by: 25) {
                 self.lastKey = Self.key(m)

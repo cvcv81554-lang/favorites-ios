@@ -61,6 +61,8 @@ Read this first. It is the shared brief for every AI assistant working on this r
 7. Don't use StremThru. Don't log into the owner's accounts; passwords are typed by him.
 8. UI: Gulf Arabic copy, RTL, the app's own components and theme (dark palettes on TV: `ui/theme/Theme.kt`,
    `ui/components/*`; on iOS the existing DesignKit/Components). No emoji as icons. On TV: the focus is light (`Fav.focus`), the accent only marks what is chosen; five palettes (docs/DESIGN-V3.md); readable at 3 m.
+9. **A list he is in never moves by itself.** Results that arrive in waves go through `ListHold` / `Steady` (FavCore and tv/watch, same rule and tests): what he has seen keeps its place, new cards come
+   after it, a new order only by his own action. Nothing empties a list on screen. Sites the app turns on or stops by itself: screens follow `SitesPrefs.asked` / `Sites.asked`, never `signature` / `enabled`.
 
 ## What exists today (Dec 2026)
 iPhone 3.0.13x: library, performers/works/studios, ratings, lists, news, stats, smart home, watch section (add-ons + Real-Debrid,

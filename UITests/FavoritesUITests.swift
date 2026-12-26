@@ -310,7 +310,9 @@ final class FavoritesUITests: XCTestCase {
             back(); sleep(1)
         }
         for (t, n, card) in [("المكتبة", "library", 0.55), ("الأعمال", "works", 0.75)] {
-            tabs[t].tap(); sleep(4); shot("50-\(n)")
+            tabs[t].tap(); sleep(3)
+            if !tabs[t].isSelected { tabs[t].tap(); sleep(3) }   // أول ضغطة تقفل القائمة المفتوحة
+            shot("50-\(n)")
             if press("\(n).menu") { shot("50-\(n)-options"); closeMenu() }
             if press("\(n).filter") { shot("50-\(n)-filter"); press("تم") }
             if n == "works", press("sections.open") { shot("50-works-sections"); press("إغلاق") }
@@ -435,6 +437,7 @@ final class FavoritesUITests: XCTestCase {
         var opened = 0
         for _ in 0..<120 {
             next.tap()
+            if next.label == "start" { sleep(3); if next.label == "start" { next.tap() } }   // أول ضغطة على جهاز بطيء تضيع أحيانًا
             if next.label.hasPrefix("done") { break }
             let shown = expectation(for: NSPredicate(format: "label ENDSWITH ':open'"), evaluatedWith: next)
             if XCTWaiter().wait(for: [shown], timeout: 25) == .completed {
