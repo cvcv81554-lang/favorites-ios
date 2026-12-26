@@ -1,7 +1,7 @@
 import SwiftUI
 import FavCore
 
-// «ليش طلعت؟»، «كمّلها لي»، «على قد وقتك». القواعد في FavCore/WatchPlus.swift ونفسها على التلفزيون (tv/.../ui/watch/WatchPlusUi.kt).
+// «ليش طلعت؟»، «كمّلها لي»، «على قد وقتك». القواعد في FavCore/WatchPlus.swift ونفسها على التلفزيون (tv/.../ui/watch/Asks.kt).
 
 // MARK: ميزانية الأسئلة
 
