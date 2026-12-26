@@ -150,6 +150,19 @@ public enum ClipMatch {
     }
 }
 
+// MARK: وش ما ينعرض
+
+/// نفس المنع لكل المصادر: اللي أخفاه، كلماته، «أقل منها» و«لا تقترح لي»، وأي وصف فيه عمر تحت 18.
+public enum ClipGate {
+    /// [ignored]: معرّفات اللي قال لا تقترحهن. [focus]: ممثلة فتح مقاطعها هو بنفسه، ما نمنعها عنه (إلا العمر والمخفي).
+    public static func allows(_ c: ClipFacts, sig: ReelSignals, words: [String], ignored: Set<String> = [], focus: String? = nil) -> Bool {
+        if SiteStranger.minor(c.text) || sig.clips[c.key]?["h"] == 1 { return false }
+        let t = c.text.lowercased()
+        if words.contains(where: { let w = $0.trimmingCharacters(in: .whitespaces).lowercased(); return !w.isEmpty && t.contains(w) }) { return false }
+        return !c.who.contains { $0 != focus && (ignored.contains($0) || (sig.aff["pf:\($0)"] ?? 0) <= -1.99) }
+    }
+}
+
 // MARK: خلاصة وحدة
 
 /// من وين جا المقطع في الخلاصة.

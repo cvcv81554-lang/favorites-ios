@@ -61,6 +61,16 @@ final class ClipRulesTests: XCTestCase {
         XCTAssertEqual(Set(ClipText.known(ClipFacts(key: "k", text: "relax #OilMassage", tags: ["Outdoors"]))), ["massage", "outdoor"])
     }
 
+    func testGateIsTheSameForEverySource() {
+        var s = ReelSignals(); s.aff = ["pf:no": -2, "pf:meh": -1.5]; s.clips = ["gone": ["h": 1]]
+        func ok(_ c: ClipFacts, words: [String] = [], focus: String? = nil) -> Bool { ClipGate.allows(c, sig: s, words: words, ignored: ["skip"], focus: focus) }
+        XCTAssertTrue(ok(clip("Sunny day"))); XCTAssertTrue(ok(clip("x", who: ["meh"])))
+        XCTAssertFalse(ok(clip("Sunny day"), words: [" ", "sunny "]))
+        XCTAssertFalse(ok(clip("x", who: ["a", "no"]))); XCTAssertTrue(ok(clip("x", who: ["no"]), focus: "no"))
+        XCTAssertFalse(ok(clip("x", who: ["skip"]))); XCTAssertFalse(ok(ClipFacts(key: "gone")))
+        XCTAssertFalse(ok(clip("she is 17 years old"), focus: "a"))
+    }
+
     // MARK: الخلط
 
     private func cards(_ lane: ClipLane, _ n: Int, who: (Int) -> [String] = { _ in [] }) -> [ClipMix.Card] { (0..<n).map { .init("\(lane.rawValue)\($0)", lane, who($0)) } }
