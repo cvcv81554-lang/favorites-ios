@@ -87,7 +87,6 @@ import com.favlib.tv.ui.components.bringIntoViewOnFocus
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.rememberDerived
-import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.watch.PerformerWatchRow
@@ -96,6 +95,8 @@ private class PerfWorks(
     val today: String,
     val total: Int,
     val seenCount: Int,
+    /** Of [seenCount]: site videos, not in [total] (that is her official number). */
+    val sites: Int,
     val newest: List<Work>,
     val unseen: List<Work>,
     val seen: List<Work>,
@@ -110,22 +111,24 @@ private enum class PerfTab(val title: String) { WORKS("أعمالها"), SITES("
 
 @Composable
 fun PerformerScreen(id: String, nav: AppNav) {
-    val snap by rememberSnapshot()
+    val snap by com.favlib.tv.ui.rememberWorks()
     val original = remember(snap, id) { Graph.library.performer(id) }
     val cloud = com.favlib.tv.cloud.Cloud.state.collectAsState().value
     val p = if (id == cloud.person) original?.copy(photos=original.photos+cloud.photos) else original
     var connect by remember { mutableStateOf(false) }
     if (connect) com.favlib.tv.cloud.CloudDialog(id) { connect=false }
     val works by rememberDerived(snap, id) { x ->
-        val all = x.worksOf(id)
+        val (web, all) = x.worksOf(id).partition { it.fromSite }
+        val watched = web.filter { it.seen }
         val released = all.filter { x.released(it) }
         PerfWorks(
             today = x.today,
             total = all.size,
-            seenCount = all.count { it.seen },
+            seenCount = all.count { it.seen } + watched.size,
+            sites = watched.size,
             newest = released.sortedByDescending { it.date }.take(30),
             unseen = released.filter { !it.seen }.sortedByDescending { it.date },
-            seen = all.filter { it.seen }.sortedByDescending { it.wd.ifEmpty { it.date } },
+            seen = (all.filter { it.seen } + watched).sortedByDescending { it.wd.ifEmpty { it.date } },
             upcoming = all.filter { x.upcoming(it) }.sortedBy { it.date.ifEmpty { "9999" } },
             since = released.map { it.date.take(4) }.filter { it.length == 4 }.minOrNull() ?: "",
             partners = java.time.LocalDate.now().let { day ->
@@ -177,8 +180,8 @@ fun PerformerScreen(id: String, nav: AppNav) {
                     }
                     Row(Modifier.padding(top = 8.dp).height(56.dp), horizontalArrangement = Arrangement.spacedBy(30.dp)) {
                         Fmt.age(p.birth)?.let { Figure("$it", "سنة") }
-                        if (w != null && w.total > 0) {
-                            Figure("${w.total}", "أعمالها")
+                        if (w != null && w.total + w.sites > 0) {
+                            if (w.total > 0) Figure("${w.total}", "أعمالها")
                             Figure("${w.seenCount}", "شفتها")
                             if (w.since.isNotEmpty()) Figure(w.since, "أول عمل")
                         }
@@ -253,7 +256,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
 /** «أعمالها»: the newest right under the tabs, then what he hasn't seen, what is coming, what he has. */
 private fun LazyListScope.workRows(w: PerfWorks?, nav: AppNav, mem: FocusMemory, p: Performer) {
     if (w == null) return
-    if (w.total == 0) item(key = "none") {
+    if (w.total + w.sites == 0) item(key = "none") {
         Text("ما فيه أعمال لها في مكتبتك. أضفها من جوالك وتوصل مع المزامنة.", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Dims.start, top = 16.dp))
     }
     fun shelf(key: String, title: String, l: List<Work>, note: String? = null) {
@@ -268,7 +271,7 @@ private fun LazyListScope.workRows(w: PerfWorks?, nav: AppNav, mem: FocusMemory,
     }
     shelf("un", "ما شفتها", w.unseen, Fmt.works(w.unseen.size))
     shelf("up", "القادمة", w.upcoming)
-    shelf("seen", "شفتها", w.seen, Fmt.works(w.seen.size))
+    shelf("seen", "شفتها", w.seen, Fmt.works(w.seen.size) + if (w.sites > 0) "، منها ${w.sites} من المواقع" else "")
     item(key = "watch") { PerformerWatchRow(p.id, nav, mem) }
 }
 

@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
             for (s in listOf(12, 47, 71)) com.favlib.tv.data.Moments.set(demo, s, true)
             Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = demo, pos = 40.0, len = 100.0,
                 streamURL = "http://127.0.0.1:8000/demo.mp4"))
+            runCatching { com.favlib.tv.sites.SiteMarks.adopt(DemoData.siteWorks()) }
             DemoLaunch.route = intent?.getStringExtra("route")
             intent?.getStringExtra("tab")?.let { com.favlib.tv.watch.WatchLocalPrefs.lastTab = it }   // a tab of the watch section
             intent?.getStringExtra("palette")?.let { com.favlib.tv.ui.theme.FavLook.preview(it) }

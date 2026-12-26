@@ -63,6 +63,7 @@ object SiteTags {
     private val byId = ALL.associateBy { it.id }
     fun title(id: String): String = byId[id]?.title ?: id
     fun query(id: String): String = byId[id]?.query.orEmpty()
+    fun query(id: String): String = byId[id]?.query.orEmpty()
 
     /** first word → the phrases that start with it */
     private val index: Map<String, List<Pair<List<String>, String>>> =

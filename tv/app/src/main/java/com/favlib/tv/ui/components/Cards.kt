@@ -474,13 +474,13 @@ fun WorkCard(
     }
     val status = if (!cloud) state else if (state.isEmpty()) "MEGA" else "$state  MEGA"
     val length = Fmt.duration(w.minutes * 60)
-    val rated = w.r > 0
+    val rated = w.rated > 0
     MediaCard(
-        w.p, w.t, listOf(w.s, Fmt.shortDate(w)), onClick, modifier, width = width,
+        w.p, w.t, if (w.fromSite) listOf("من ${w.site}") else listOf(w.s, Fmt.shortDate(w)), onClick, modifier, width = width,
         extra = cast, seen = w.seen, busy = busy, onLongClick = onLongClick,
     ) {
         StatusBadge(w.seen, status, if (upcoming) Icons.Filled.Event else if (w.q) Icons.Filled.Bookmark else Icons.Filled.Cloud)
-        if (rated) PictureText("★ " + Fmt.one(w.r.toDouble()), Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 6.dp), color = Fav.gold)
+        if (rated) PictureText("★ " + Fmt.one(w.rated), Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 6.dp), color = Fav.gold)
         TimeBadge(length)
     }
 }

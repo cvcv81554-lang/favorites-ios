@@ -48,6 +48,8 @@ public struct SiteMarks: Sendable {
     public var ignored: Set<String> = []
     public var played: [SiteData.Played] = []
     public var follows: [Follow] = []
+    /// اللي قيّمه من فيديوهات المواقع (الذوق يتعلم منه).
+    public var rated: [(title: String, who: [String], stars: Double)] = []
     public init() {}
 }
 
@@ -324,6 +326,7 @@ public struct SiteData: Codable, Equatable, Sendable {
             let bar = k.firstIndex(of: "|") ?? k.endIndex
             return Follow(key: k, site: String(k[..<bar]), page: bar == k.endIndex ? "" : String(k[k.index(after: bar)...]), title: v.title ?? "", thumb: v.thumb ?? "", at: v.ts)
         }
+        m.rated = rated.filter { $0.value.on }.sorted { $0.key < $1.key }.compactMap { p, v in works[p].flatMap { w in v.r.map { (title: w.title ?? "", who: w.who ?? [], stars: $0) } } }
         m.savedPages = Set(m.saved.map(\.page))
         m.seen = Set(seen.filter { $0.value.on }.keys)
         let hid = hidden.filter { $0.value.on }
