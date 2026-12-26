@@ -4,20 +4,24 @@ package com.favlib.tv.ui.watch
 
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import com.favlib.tv.ui.components.CalmScroll
-import com.favlib.tv.ui.components.cutFade
-import com.favlib.tv.ui.components.ButtonLook
-import com.favlib.tv.ui.components.LocalButtons
 import com.favlib.tv.ui.components.field
 import com.favlib.tv.ui.components.panel
 import com.favlib.tv.ui.components.follow
 import com.favlib.tv.ui.components.StageFollower
 import com.favlib.tv.ui.components.StageFocus
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.layout.offset
+import com.favlib.tv.ui.components.BackToTabs
+import com.favlib.tv.ui.components.enterAtStart
+import com.favlib.tv.ui.components.rememberRowStart
+import com.favlib.tv.ui.components.rowStart
+import com.favlib.tv.ui.menus.Place
+import com.favlib.tv.ui.menus.SetCat
+import com.favlib.tv.ui.screens.Choice
+import com.favlib.tv.ui.screens.ChoiceDialog
+import com.favlib.tv.ui.settingsAt
+import androidx.compose.material.icons.filled.MoreHoriz
 import com.favlib.tv.ui.moments
 import com.favlib.tv.ui.channel
-import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.LiveTv
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -25,21 +29,15 @@ import android.speech.RecognizerIntent
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,9 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -57,20 +53,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.MonitorHeart
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.FilterList
@@ -78,8 +67,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Slideshow
-import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -101,7 +88,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
@@ -109,14 +95,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -137,10 +118,8 @@ import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
-import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.MediaCard
-import com.favlib.tv.ui.components.ScrollCues
 import com.favlib.tv.ui.components.SectionHeader
 import com.favlib.tv.ui.components.StatusBadge
 import com.favlib.tv.ui.components.TimeBadge
@@ -152,8 +131,6 @@ import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.theme.Space
 import com.favlib.tv.ui.lists
-import com.favlib.tv.ui.siteHealth
-import com.favlib.tv.watch.AgeThen
 import com.favlib.tv.watch.Browse
 import com.favlib.tv.watch.Ignored
 import com.favlib.tv.watch.MyRow
@@ -164,14 +141,11 @@ import com.favlib.tv.watch.BrowseFilter
 import com.favlib.tv.watch.BrowseSort
 import com.favlib.tv.watch.BrowseSrc
 import com.favlib.tv.watch.BrowseTab
-import com.favlib.tv.watch.DateRange
-import com.favlib.tv.watch.DurRange
 import com.favlib.tv.watch.HomeInput
 import com.favlib.tv.watch.HomeRowSpec
 import com.favlib.tv.watch.HomeRows
 import com.favlib.tv.watch.Prefetch
 import com.favlib.tv.watch.SavedView
-import com.favlib.tv.watch.SourceFilter
 import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.WatchFeed
 import com.favlib.tv.watch.WatchLocalPrefs
@@ -179,7 +153,6 @@ import com.favlib.tv.watch.canPlay
 import com.favlib.tv.watch.httpsRef
 import com.favlib.tv.watch.isMinorBirth
 import android.os.SystemClock
-import com.favlib.tv.watch.Facet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -198,8 +171,8 @@ import java.time.LocalDate
 private object BrowseVisits { var n = 0 }
 
 /**
- * «المشاهدة»: a browser instead of endless rows. Top: search (keyboard / voice), the seven tabs, «حدّث».
- * Then «فلترة» (side panel), sort, saved views. Each tab is a lazy grid; the entries and the filtering are
+ * «المشاهدة»: a browser instead of endless rows. Top: the seven tabs, search (keyboard / voice), «حدّث», «المزيد» (places).
+ * Then «فلترة», order and two switches; on four tabs a row of faces, studios or pairs (WatchFilter.kt). Each tab is a lazy grid; the entries and the filtering are
  * computed off the main thread and capped ([Browse.CAP]). OK plays the best source, long-press / menu key opens
  * the card's menu (choose the source, «للمشاهدة», seen, the work page).
  */
@@ -215,7 +188,6 @@ fun WatchBrowseScreen(nav: AppNav) {
     val queue by Graph.watch.queue.collectAsState()
     val ready by Prefetch.readyKeys.collectAsState()
     val views by WatchLocalPrefs.views.collectAsState()
-    val askEvery by WatchLocalPrefs.askSource.collectAsState()
     val marks by com.favlib.tv.sites.SiteMarks.state.collectAsState()
     val news by com.favlib.tv.sites.SiteNews.state.collectAsState()
     val siteKind by WatchLocalPrefs.siteKind.collectAsState()
@@ -242,7 +214,7 @@ fun WatchBrowseScreen(nav: AppNav) {
     val sourceOrder by SourceChoice.order.collectAsState()
     var manager by rememberSaveable { mutableStateOf(false) }
     val chosenSites by Sites.chosen.collectAsState()
-    if (manager) SiteManager(chosenSites, { url, name -> manager = false; nav.web(url, name) }, { manager = false; nav.siteHealth() }) { manager = false }
+    if (manager) com.favlib.tv.ui.sites.SiteManager(chosenSites, { url, name -> manager = false; nav.web(url, name) }) { manager = false }
     val rows by com.favlib.tv.watch.MyRows.rows.collectAsState()
     var rowsOpen by rememberSaveable { mutableStateOf(false) }
     if (rowsOpen) com.favlib.tv.ui.screens.RowsDialog { rowsOpen = false }
@@ -250,6 +222,18 @@ fun WatchBrowseScreen(nav: AppNav) {
     var creators by remember { mutableStateOf(false) }
     if (creators) com.favlib.tv.ui.sites.CreatorScreen(nav, f.performers.firstOrNull()) { creators = false }
     var panel by rememberSaveable { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var kindPick by remember { mutableStateOf(false) }
+    var sortPick by remember { mutableStateOf(false) }
+    fun go(p: Place) { when (p) {
+        Place.CHANNEL -> nav.channel()
+        Place.GLIMPSES -> nav.glimpses()
+        Place.MOMENTS -> nav.moments()
+        Place.FOLLOWS -> nav.follows()
+        Place.LISTS -> nav.lists()
+        Place.ROWS -> rowsOpen = true
+    } }
+    if (more) PlacesMenu(enabled.isNotEmpty(), ::go, creators = { creators = true }, settings = { nav.settingsAt(SetCat.SITES.id) }) { more = false }
     var saving by remember { mutableStateOf(false) }
     fun setFilter(nf: BrowseFilter) {
         filtersJson = Browse.encodeFilters(filters + (tab.id to nf))
@@ -365,8 +349,6 @@ fun WatchBrowseScreen(nav: AppNav) {
     val mem = rememberFocusMemory()
     // «من المواقع»: what each choice would show, so an empty one can point to the others
     var oneSite by rememberSaveable { mutableStateOf("") }
-    var pickSite by remember { mutableStateOf(false) }
-    if (pickSite) SitePick(rawShown, oneSite, { oneSite = it; pickSite = false }) { pickSite = false }
     val kinds = remember(rawShown, tab, siteHd, marks, oneSite) {
         if (tab != BrowseTab.Sites) emptyMap() else {
             val good = rawShown.filter { e ->
@@ -411,9 +393,13 @@ fun WatchBrowseScreen(nav: AppNav) {
     }
     val tabFocus = remember { FocusRequester() }
     val setupFocus = remember { FocusRequester() }
-    val placeOf by rememberUpdatedState { id: String ->
-        shown.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(if (shelves.isEmpty()) 0 else shelves.size + 1)
-    }
+    val noticeHidden by WatchLocalPrefs.noticeHidden.collectAsState()
+    val placesOn = plain && tab == BrowseTab.ForYou
+    val notice = placesOn && !hasAddons && !noticeHidden
+    // what stands before the cards in the grid: the places, the shelves, the notice, the title of the rest
+    val before = (if (placesOn) 1 else 0) + shelves.size + (if (notice) 1 else 0) + (if (shelves.isEmpty()) 0 else 1)
+    val placeOf by rememberUpdatedState { id: String -> shown.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(before) }
+    val cardFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         if (mem.restoreKey != null) {
@@ -429,7 +415,17 @@ fun WatchBrowseScreen(nav: AppNav) {
             }
         }
         if (!tabFocus.tryFocus()) setupFocus.tryFocus()
+        // he came to watch: the first card has the focus as soon as it is there, unless he moves first. Not where results
+        // still stream in: a card with the focus keeps the list as it is
+        if (tab == BrowseTab.Sites || tab == BrowseTab.Performers) return@LaunchedEffect
+        val since = com.favlib.tv.player.Blackout.lastKey
+        for (n in 0 until 40) {
+            delay(100)
+            if (com.favlib.tv.player.Blackout.lastKey != since || cardFocus.tryFocus()) break
+        }
     }
+    var tabsHave by remember { mutableStateOf(true) }
+    BackToTabs(!tabsHave, tabFocus) { gridState.scrollToItem(0) }
 
     // voice search: the system recognizer, results go to the search screen
     val canVoice = remember { hasVoice(ctx) }
@@ -450,17 +446,18 @@ fun WatchBrowseScreen(nav: AppNav) {
                 ) { listen(); true } else false
             },
     ) {
-        // 1: the seven tabs (right) · search, voice, refresh as icons (left), so no tab is clipped
+        // 1: where am I, and the tools of the section as icons
         Row(
-            Modifier.fillMaxWidth().padding(start = Space.rail - 13.dp, end = Space.free, top = Space.top),
+            Modifier.fillMaxWidth().padding(start = Space.rail - 13.dp, end = Space.free, top = Space.top).onFocusChanged { tabsHave = it.hasFocus },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            LazyRow(Modifier.weight(1f)) {
-                items(BrowseTab.values().toList(), key = { it.id }) { t ->
+            val tabsStart = rememberRowStart()
+            LazyRow(Modifier.weight(1f).enterAtStart(tabsStart)) {
+                items(BrowseTab.entries.toList(), key = { it.id }) { t ->
                     FavChip(
                         t.title, selected = t == tab, onClick = { selectTab(t) },
-                        modifier = (if (t == tab) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "tab:" + t.id),
+                        modifier = (if (t == tab) Modifier.focusRequester(tabFocus).rowStart(tabsStart) else Modifier).focusKey(mem, "tab:" + t.id),
                         tab = true,
                     )
                 }
@@ -468,106 +465,40 @@ fun WatchBrowseScreen(nav: AppNav) {
             FavButton("", { nav.watchSearch("") }, Modifier.focusKey(mem, "search"), icon = Icons.Filled.Search, dense = true)
             if (canVoice) FavButton("", { listen() }, Modifier.focusKey(mem, "mic"), icon = Icons.Filled.Mic, dense = true)
             if (hasAddons) FavButton("", { refreshTick += 1 }, Modifier.focusKey(mem, "refresh"), icon = Icons.Filled.Refresh, dense = true)
+            // on «لك» the places are its first shelf
+            if (!placesOn) FavButton("المزيد", { more = true }, Modifier.focusKey(mem, "more"), icon = Icons.Filled.MoreHoriz, dense = true)
         }
-        // 2: filter (n) · sort (current value) · quick toggles · saved views · the short count
+        // 2: what do I see here: at most four controls, the rest is in «فلترة»
+        val filterStart = rememberRowStart()
         Row(
-            Modifier.fillMaxWidth().padding(start = Space.rail, end = Space.free, top = Space.m),
+            Modifier.fillMaxWidth().padding(start = Space.rail, end = Space.free, top = Space.s).enterAtStart(filterStart),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val n = f.activeCount
-            FavButton(if (n > 0) "فلترة ($n)" else "فلترة", { panel = true }, Modifier.focusKey(mem, "filter"), icon = Icons.Filled.FilterList, dense = true)
-            val sort = BrowseSort.of(f.sort)
-            FavButton(
-                sort.title, { setFilter(f.copy(sort = BrowseSort.values()[(sort.ordinal + 1) % BrowseSort.values().size].id)) },
-                Modifier.focusKey(mem, "sort"), icon = Icons.AutoMirrored.Filled.Sort, dense = true,
-            )
-            // the most used filters one press away (the side panel keeps the full set), then the saved views
-            val quick = listOf(
-                QuickF("unseen", "ما شفته", f.unseen) { f.copy(unseen = !f.unseen) },
-                QuickF("cached", "جاهز في ريل ديبريد", f.cached) { f.copy(cached = !f.cached) },
-                QuickF("rd", "ريل ديبريد", f.source == SourceFilter.RD.id) { f.copy(source = if (f.source == SourceFilter.RD.id) SourceFilter.ALL.id else SourceFilter.RD.id) },
-                QuickF("sites", "المواقع", f.source == SourceFilter.SITES.id) { f.copy(source = if (f.source == SourceFilter.SITES.id) SourceFilter.ALL.id else SourceFilter.SITES.id) },
-                QuickF("hd", "1080 وفوق", f.quality >= 1080) { f.copy(quality = if (f.quality >= 1080) 0 else 1080) },
-                QuickF("4k", "4K", f.quality >= 2160) { f.copy(quality = if (f.quality >= 2160) 0 else 2160) },
-                QuickF("short", "قصير", f.dur == DurRange.SHORT.id) { f.copy(dur = if (f.dur == DurRange.SHORT.id) DurRange.ANY.id else DurRange.SHORT.id) },
-                QuickF("long", "أكثر من ساعة", f.dur == DurRange.XL.id) { f.copy(dur = if (f.dur == DurRange.XL.id) DurRange.ANY.id else DurRange.XL.id) },
-                QuickF("week", "آخر أسبوع", f.date == DateRange.WEEK.id) { f.copy(date = if (f.date == DateRange.WEEK.id) DateRange.ANY.id else DateRange.WEEK.id) },
-                QuickF("month", "آخر شهر", f.date == DateRange.MONTH.id) { f.copy(date = if (f.date == DateRange.MONTH.id) DateRange.ANY.id else DateRange.MONTH.id) },
-            )
-            // one row for everything: the tab's own picker first (her name, a studio, a pair), the quick toggles after it;
-            // both are also in «فلترة», two presses away
-            val picker = rememberTabPicker(tab, f, adults, base.list)
-            val chips = rememberSaveable(tab, saver = LazyListState.Saver) { LazyListState() }   // each tab starts at its first chip
-            Box(Modifier.weight(1f)) {
-                LazyRow(Modifier.cutFade(chips), state = chips, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (tab == BrowseTab.ForYou) {
-                        item(key = "myRows") { FavChip("صفوفي", false, { rowsOpen = true }, Modifier.focusKey(mem, "myRows"), icon = Icons.Filled.PushPin, dense = true) }
-                        if (enabled.isNotEmpty()) item(key = "glimpses") { FavChip("لمحات", false, { nav.glimpses() }, Modifier.focusKey(mem, "glimpses"), icon = Icons.Filled.Slideshow, dense = true) }
-                        item(key = "lists") { FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), icon = Icons.AutoMirrored.Filled.PlaylistPlay, dense = true) }
-                        item(key = "channel") { FavChip("قناتك", false, { nav.channel() }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, dense = true) }
-                        item(key = "moments") { FavChip("لحظاتي", false, { nav.moments() }, Modifier.focusKey(mem, "moments"), icon = Icons.Filled.Bookmarks, dense = true) }
-                    }
-                    if (tab.hasPicker) savedViews(views, activeView, mem, ::applyView)
-                    tabPicker(tab, f, picker, mem, ::setFilter)
-                    items(quick, key = { "q:" + it.id }) { q ->
-                        FavChip(q.label, selected = q.on, onClick = { setFilter(q.flip()) }, modifier = Modifier.focusKey(mem, "q:" + q.id), dense = true)
-                    }
-                    if (!tab.hasPicker) savedViews(views, activeView, mem, ::applyView)
-                }
-                ScrollCues(chips)
+            val n = f.activeCount + (if (tab == BrowseTab.Sites && oneSite.isNotEmpty()) 1 else 0)
+            FavButton(activeView ?: if (n > 0) "فلترة ($n)" else "فلترة", { panel = true }, Modifier.rowStart(filterStart).focusKey(mem, "filter"), icon = Icons.Filled.FilterList, dense = true)
+            if (tab == BrowseTab.Sites) {
+                val shownKind = SITE_KINDS.firstOrNull { it.first == siteKind }?.second ?: "كاملة"
+                FavButton(shownKind, { kindPick = true }, Modifier.focusKey(mem, "kind"), icon = Icons.Filled.Movie, dense = true)
             }
+            FavButton(BrowseSort.of(f.sort).title, { sortPick = true }, Modifier.focusKey(mem, "sort"), icon = Icons.AutoMirrored.Filled.Sort, dense = true)
+            FavChip("ما شفته", f.unseen, { setFilter(f.copy(unseen = !f.unseen)) }, Modifier.focusKey(mem, "q:unseen"), dense = true)
+            if (tab != BrowseTab.Sites && hasAddons) FavChip("جاهز", f.cached, { setFilter(f.copy(cached = !f.cached)) }, Modifier.focusKey(mem, "q:cached"), dense = true)
+            Spacer(Modifier.weight(1f))
             val count = when {
                 shown.isEmpty() -> ""
                 else -> "${shown.size}${if (shown.size >= capN) "+" else ""} عمل"
             } + if (loading && hasAddons) (if (shown.isEmpty()) "أحدّث…" else "، أحدّث…") else ""
             if (count.isNotEmpty()) Text(count, style = FavType.meta, color = Fav.muted, maxLines = 1)
         }
-        // 3 («من المواقع» only): what to show of the results, by itself so the performers above stay one press away
-        val kindRow = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-        if (tab == BrowseTab.Sites) Box(Modifier.fillMaxWidth().padding(top = Space.s, start = Dims.words, end = Space.free)) { LazyRow(
-            Modifier.fillMaxWidth().cutFade(kindRow), state = kindRow,
-            horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for ((id, label) in SITE_KINDS) item(key = "kind:$id") {
-                val n = if (id == "saved") savedHits.size else kinds[id]?.size ?: 0
-                FavChip(label, siteKind == id, { WatchLocalPrefs.setSiteKind(id) }, Modifier.focusKey(mem, "kind:$id"), secondary = if (n > 0) "$n" else null, dense = true)
-            }
-            item(key = "tags") {
-                val n = f.siteTags.size + f.noTags.size
-                FavChip(if (n == 0) "الوسوم" else Browse.tagLine(f), n > 0, { tagPick = true }, Modifier.focusKey(mem, "tags"), dense = true)
-            }
-            item(key = "siteHd") { FavChip("جودة عالية", siteHd, { WatchLocalPrefs.setSiteHd(!siteHd) }, Modifier.focusKey(mem, "siteHd"), dense = true) }
-            item(key = "oneSite") { FavChip(if (oneSite.isEmpty()) "كل المواقع" else oneSite, oneSite.isNotEmpty(), { pickSite = true }, Modifier.focusKey(mem, "oneSite"), dense = true) }
-            item(key = "glimpses") { FavChip("لمحات", false, { nav.glimpses() }, Modifier.focusKey(mem, "glimpses"), icon = Icons.Filled.Slideshow, dense = true) }
-            item(key = "follows") { FavChip(if (marks.follows.isEmpty()) "القنوات" else "القنوات (${marks.follows.size})", false, { nav.follows() }, Modifier.focusKey(mem, "follows"), icon = Icons.Filled.Subscriptions, dense = true) }
-            item(key = "manage") {
-                FavButton("إدارة المواقع (${enabled.size})", { manager = true }, Modifier.focusKey(mem, "manageSites"), icon = Icons.Filled.Language, dense = true)
-            }
-            val stopped = (chosenSites - enabled).size
-            if (stopped > 0) item(key = "health") { FavChip("$stopped موقوف", false, { nav.siteHealth() }, Modifier.focusKey(mem, "health"), dense = true) }
-            item(key = "creator") { FavChip("منصات ممثلاتي", false, { creators = true }, dense = true) }
-            item(key = "fullOnly") { FavChip("١٠ دقايق وفوق", full, { SourceChoice.save(sourceOrder, !full) }, dense = true) }
-            if (marks.hidden.isNotEmpty() || marks.notHer.isNotEmpty()) item(key = "unhide") {
-                FavChip("رجّع المخفي (${marks.hidden.size + marks.notHer.size})", false, { com.favlib.tv.sites.SiteMarks.showHidden(); BrowseFetch.again() }, dense = true)
-            }
-        }
-            ScrollCues(kindRow)
-        }
-        // until he closes it: how to add add-ons (Settings says it too)
-        val noticeHidden by WatchLocalPrefs.noticeHidden.collectAsState()
+        // 3: whose cards (her face, a studio, a pair), only on the tabs that ask it
+        WhoRow(tab, f, adults, base.list, mem, ::setFilter)
         LaunchedEffect(hasAddons) { if (hasAddons) WatchLocalPrefs.setNoticeHidden(false) }
-        if (!hasAddons && !noticeHidden && (tab == BrowseTab.ForYou || tab == BrowseTab.Continue)) {
-            NoAddons(nav, setupFocus, Modifier.padding(start = Space.rail, end = Space.free, top = Space.m)) {
-                tabFocus.tryFocus()   // the button goes away with the notice
-                WatchLocalPrefs.setNoticeHidden(true)
-            }
-        }
         val gridPad = Dims.cards(Space.m, Space.xxxl)
         StageFollower(stage, (shelves.firstOrNull()?.entries ?: shown).firstOrNull()?.let { httpsRef(it.poster) }.orEmpty())
         when {
             tab == BrowseTab.Sites && enabled.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                FavButton("المواقع مقفّلة — اختر مواقعك", { manager = true }, dense = true)
+                EmptyState(Icons.Filled.Language, "كل المواقع مقفّلة", "شغّل موقع واحد على الأقل عشان تطلع لك نتايج.", actionLabel = "اختر مواقعك", onAction = { manager = true })
             }
             shown.isEmpty() && computing -> GridSkeleton(Modifier.fillMaxWidth().weight(1f).padding(gridPad))
             shown.isEmpty() && tab == BrowseTab.Sites && f.activeCount == 0 && (siteKind == "saved" || rawShown.isNotEmpty()) ->
@@ -576,7 +507,7 @@ fun WatchBrowseScreen(nav: AppNav) {
                     EmptyState(
                         if (saved) Icons.Filled.BookmarkAdd else Icons.Filled.Language,
                         if (saved) "ما حفظت شي للحين" else if (BrowseFetch.siteBusy) "أتأكد من النتايج…" else "ما فيه شي هنا بهذا الاختيار",
-                        if (saved) "اضغط مطوّل على أي فيديو من المواقع واختر «للمشاهدة»." else "فيه ${rawShown.size} نتيجة ثانية: قصيرة أو جودتها أقل أو ما تأكدت إنها لها.",
+                        if (saved) "اضغط مطوّل على أي فيديو من المواقع واختر «أضفه للمشاهدة»." else "فيه ${rawShown.size} نتيجة ثانية: قصيرة أو جودتها أقل أو ما تأكدت إنها لها.",
                         Modifier.focusKey(mem, "showAll"),
                         actionLabel = if (saved) "الأعمال الكاملة" else "اعرض الكل",
                         onAction = { tabFocus.tryFocus(); WatchLocalPrefs.setSiteKind(if (saved) "full" else if (kinds["all"].isNullOrEmpty() && !kinds["maybe"].isNullOrEmpty()) "maybe" else "all"); if (!saved && kinds["all"].isNullOrEmpty() && kinds["maybe"].isNullOrEmpty()) WatchLocalPrefs.setSiteHd(false) },
@@ -599,8 +530,16 @@ fun WatchBrowseScreen(nav: AppNav) {
                 horizontalArrangement = Arrangement.spacedBy(Dims.gap),
                 verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
+                if (placesOn) item(key = "places", span = { GridItemSpan(maxLineSpan) }, contentType = "places") { PlacesShelf(enabled.isNotEmpty(), mem, ::go) }
                 for (s in shelves) item(key = "shelf:" + s.id, span = { GridItemSpan(maxLineSpan) }, contentType = "shelf") {
-                    ShelfRow(s, sp, mem, stage)
+                    ShelfRow(s, sp, mem, stage, first = cardFocus.takeIf { s === shelves.first() })
+                }
+                // until he closes it: how to add add-ons (Settings says it too)
+                if (notice) item(key = "notice", span = { GridItemSpan(maxLineSpan) }, contentType = "notice") {
+                    NoAddons(nav, setupFocus, Modifier.padding(horizontal = Dims.ring, vertical = Space.s)) {
+                        tabFocus.tryFocus()   // the button goes away with the notice
+                        WatchLocalPrefs.setNoticeHidden(true)
+                    }
                 }
                 if (shelves.isNotEmpty()) item(key = "shelf:rest", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
                     SectionHeader("كل المقترح لك", Modifier.padding(top = Space.s), pad = Dims.ring)
@@ -611,7 +550,7 @@ fun WatchBrowseScreen(nav: AppNav) {
                         onClick = { lineUp(e, shown); sp.play(e) },
                         onMenu = { lineUp(e, shown); sp.menu = e },
                         busy = sp.busy == e.id,
-                        modifier = Modifier.focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)),
+                        modifier = (if (shelves.isEmpty() && e === shown.first()) Modifier.focusRequester(cardFocus) else Modifier).focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)),
                     )
                 }
             }
@@ -620,15 +559,24 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     if (panel) {
         FilterPanel(
-            f = f, tab = tab, base = base.list, adults = adults, askEvery = askEvery,
+            f = f, tab = tab, base = base.list, adults = adults, views = views,
+            site = if (tab == BrowseTab.Sites) SiteFilter(rawShown, oneSite, { oneSite = it }, siteHd) { tagPick = true } else null,
             count = shown.size, capped = shown.size >= (if (tab == BrowseTab.Sites) Browse.SITES_CAP else Browse.CAP), activeView = activeView,
-            onChange = ::setFilter,
-            onClear = { setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
+            onChange = ::setFilter, onView = ::applyView,
+            onClear = { oneSite = ""; setFilter(Browse.defaultFilter(tab).copy(sort = f.sort)) },
             onSave = { panel = false; saving = true },
             onDeleteView = { name -> WatchLocalPrefs.setViews(views.filterNot { it.name == name }); activeView = null },
             onClose = { panel = false },
         )
     }
+    if (kindPick) ChoiceDialog(
+        "وش أعرض من المواقع؟", SITE_KINDS.map { (id, label) -> Choice(id, label + "   " + (if (id == "saved") savedHits.size else kinds[id]?.size ?: 0)) }, siteKind, allLabel = null,
+        onPick = { c -> kindPick = false; c?.let { WatchLocalPrefs.setSiteKind(it.id) } }, onDismiss = { kindPick = false },
+    )
+    if (sortPick) ChoiceDialog(
+        "الترتيب", BrowseSort.entries.map { Choice(it.id, it.title) }, f.sort, allLabel = null,
+        onPick = { c -> sortPick = false; c?.let { setFilter(f.copy(sort = it.id)) } }, onDismiss = { sortPick = false },
+    )
     if (saving) {
         SaveViewDialog(
             suggested = Browse.autoName(tab, f),
@@ -659,26 +607,7 @@ internal fun keepPlaces(old: List<BrowseEntry>, new: List<BrowseEntry>): List<Br
     return out
 }
 
-/** One site only: each with how many results it gave. */
-@Composable
-private fun SitePick(all: List<BrowseEntry>, now: String, pick: (String) -> Unit, close: () -> Unit) {
-    val counts = remember(all) {
-        all.flatMap { e -> (listOf(e.siteName) + e.siteHit?.others?.map { it.site.name }.orEmpty()).distinct() }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }
-    }
-    val first = remember { FocusRequester() }
-    Dialog(onDismissRequest = close) {
-        Column(Modifier.panel(420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("نتايج من موقع واحد", style = FavType.section, color = Fav.text, modifier = Modifier.padding(start = 16.dp))
-            CompositionLocalProvider(LocalButtons provides ButtonLook.MENU) { LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                item(key = "all") { FavButton("كل المواقع", { pick("") }, Modifier.fillMaxWidth().focusRequester(first), primary = now.isEmpty()) }
-                items(counts, key = { it.first }) { (n, c) -> FavButton("$n   $c", { pick(n) }, Modifier.fillMaxWidth(), primary = n == now) }
-            } }
-        }
-        LaunchedEffect(Unit) { delay(60); first.tryFocus() }
-    }
-}
-
-private val SITE_KINDS = listOf("full" to "كاملة", "clips" to "مقاطع", "all" to "الكل", "maybe" to "غير مؤكدة", "saved" to "المحفوظة")
+internal val SITE_KINDS = listOf("full" to "كاملة", "clips" to "مقاطع", "all" to "الكل", "maybe" to "غير مؤكدة", "saved" to "المحفوظة")
 
 /** «التالي» of a site video: the same performer's next one in the list it was started from. */
 private fun lineUp(e: BrowseEntry, list: List<BrowseEntry>) {
@@ -694,9 +623,9 @@ private fun emptyInfo(tab: BrowseTab, f: BrowseFilter, siteBusy: Boolean): Empty
     tab == BrowseTab.Continue -> EmptyInfo(Icons.Filled.History, "ما فيه شي وقفت في نصه", "أي عمل توقفه في النص يطلع هنا وتكمّله بضغطة.")
     tab == BrowseTab.Watchlist -> EmptyInfo(Icons.Filled.BookmarkAdd, "قائمة «للمشاهدة» فاضية", "اضغط مطوّل على أي عمل (أو زر القائمة) وأضفه.")
     tab == BrowseTab.Sites && !siteBusy -> EmptyInfo(Icons.Filled.Language, "ما لقيت شي في المواقع", "اختر ممثلة ثانية من فوق. لو المواقع ما تفتح عندك، شغّل VPN التطبيق من الإعدادات.")
-    tab == BrowseTab.Sites -> EmptyInfo(Icons.Filled.Language, "أدوّر في المواقع…", "النتايج تطلع أول بأول — اختر ممثلة من فوق لو طال.")
+    tab == BrowseTab.Sites -> EmptyInfo(Icons.Filled.Language, "أدوّر في المواقع…", "النتايج تطلع أول بأول. اختر ممثلة من فوق لو طال.")
     tab == BrowseTab.Duos -> EmptyInfo(Icons.Filled.People, "ما لقيت ثنائيات في مكتبتك", "الأعمال اللي فيها ممثلتين أو أكثر تطلع هنا.")
-    else -> EmptyInfo(Icons.Filled.Movie, "ما فيه شي هنا للحين", "زامن مكتبتك من جوالك أو جرّب تبويب ثاني.")
+    else -> EmptyInfo(Icons.Filled.Movie, "ما فيه شي هنا للحين", "زامن مكتبتك من جوالك أو جرّب قسم ثاني.")
 }
 
 // ── entries (built on Dispatchers.Default) ──────────────────────────────────────────────────────────
@@ -828,7 +757,7 @@ private class BrowseData(
     fun channels(l: List<com.favlib.tv.sites.SiteNews.Item>): Shelf? {
         val names = marks.follows.associate { it.key to it.title }
         val e = l.filter { it.from in names }.mapNotNull { i -> kept(i.hit)?.takeIf { !it.seen && !off(it) }?.copy(why = names[i.from].orEmpty()) }
-        return if (e.isEmpty()) null else Shelf("sitechannels", "جديد القنوات اللي تتابعها", "تتابع ${names.size} · تدير القايمة من «القنوات»", e.take(30))
+        return if (e.isEmpty()) null else Shelf("sitechannels", "جديد القنوات اللي تتابعها", "تتابع ${names.size}، وتديرها من «القنوات»", e.take(30))
     }
 
     fun news(all: List<com.favlib.tv.sites.SiteNews.Item>): Shelf? {
@@ -942,109 +871,6 @@ private class BrowseData(
     }
 }
 
-// ── the tab's own picker row ────────────────────────────────────────────────────────────────────────
-
-private val BrowseTab.hasPicker get() = this == BrowseTab.Performers || this == BrowseTab.Sites || this == BrowseTab.Studios || this == BrowseTab.Duos
-
-/** What the current tab's picker offers; facets are counted off the main thread. */
-private class PickerData(
-    val people: List<Performer>,
-    val aliases: List<Pair<Performer, List<String>>>,
-    val studios: List<Facet>,
-    val duos: List<Pair<Pair<String, String>, Int>>,
-    val byId: Map<String, Performer>,
-)
-
-@Composable
-private fun rememberTabPicker(tab: BrowseTab, f: BrowseFilter, adults: List<Performer>, base: List<BrowseEntry>): PickerData {
-    val people = remember(tab, adults) {
-        when (tab) { BrowseTab.Sites -> adults; BrowseTab.Performers -> adults.take(60); else -> emptyList() }
-    }
-    val byId = remember(adults) { adults.associateBy { it.id } }
-    val library by Graph.library.snapshot.collectAsState()
-    val aliases by produceState(emptyList<Pair<Performer, List<String>>>(), tab, f.performers, library) {
-        value = if (tab != BrowseTab.Sites) emptyList() else withContext(Dispatchers.Default) {
-            f.performers.take(6).mapNotNull { id ->
-                val p = byId[id] ?: return@mapNotNull null
-                p to com.favlib.tv.sites.AliasGuard.names(p)
-            }
-        }
-    }
-    val studios by produceState(emptyList<Facet>(), tab, base) {
-        value = if (tab != BrowseTab.Studios) emptyList() else withContext(Dispatchers.Default) { Browse.studios(base, 40) }
-    }
-    val duos by produceState(emptyList<Pair<Pair<String, String>, Int>>(), tab, base, byId) {
-        value = if (tab != BrowseTab.Duos) emptyList() else withContext(Dispatchers.Default) { Browse.duos(base, byId.keys) }
-    }
-    return PickerData(people, aliases, studios, duos, byId)
-}
-
-private fun LazyListScope.savedViews(views: List<SavedView>, active: String?, mem: com.favlib.tv.ui.components.FocusMemory, apply: (SavedView) -> Unit) {
-    items(views.distinctBy { it.name }, key = { "v:" + it.name }) { v ->
-        FavChip(v.name, selected = v.name == active, onClick = { apply(v) }, modifier = Modifier.focusKey(mem, "view:" + v.name), dense = true)
-    }
-}
-
-/** The tab's own chips inside the filter row: performers, studios or pairs (nothing on the other tabs). */
-private fun LazyListScope.tabPicker(
-    tab: BrowseTab,
-    f: BrowseFilter,
-    s: PickerData,
-    mem: com.favlib.tv.ui.components.FocusMemory,
-    setFilter: (BrowseFilter) -> Unit,
-) {
-    when (tab) {
-        BrowseTab.Performers, BrowseTab.Sites -> {
-            if (tab == BrowseTab.Sites && f.performers.isNotEmpty()) {
-                for ((p, names) in s.aliases) {
-                    if (names.size > 1) item(key = "alias:" + p.id) {
-                        var expanded by remember { mutableStateOf(false) }
-                        FavChip("أسماء ${p.name}", expanded, { expanded = true }, secondary = "${names.size}", dense = true)
-                        if (expanded) Dialog(onDismissRequest = { expanded = false }) {
-                            Column(Modifier.panel(420.dp)) {
-                                Text(p.name, style = FavType.section, color = Fav.text)
-                                Text("أدوّر بهالأسماء وأجمع النتايج بدون تكرار", color = Fav.muted)
-                                val back = remember { FocusRequester() }
-                                LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(names) { name ->
-                                        Text(name, modifier = Modifier.focusable(), color = Fav.text)
-                                    }
-                                }
-                                FavButton("رجوع", { expanded = false }, Modifier.focusRequester(back), dense = true)
-                                LaunchedEffect(Unit) { delay(60); back.tryFocus() }
-                            }
-                        }
-                    }
-                }
-            }
-            items(s.people, key = { "p:" + it.id }) { p ->
-                val on = p.id in f.performers
-                FavChip(
-                    p.name, selected = on,
-                    onClick = { setFilter(f.copy(performers = if (on) f.performers - p.id else f.performers + p.id, allPerformers = false)) },
-                    modifier = Modifier.focusKey(mem, "pick:" + p.id), dense = true,
-                )
-            }
-        }
-        BrowseTab.Studios -> items(s.studios, key = { "s:" + it.value }) { st ->
-            val on = f.studio.equals(st.value, ignoreCase = true)
-            FavChip(st.value, selected = on, onClick = { setFilter(f.copy(studio = if (on) "" else st.value)) },
-                modifier = Modifier.focusKey(mem, "studio:" + st.value), secondary = "${st.count}", dense = true)
-        }
-        BrowseTab.Duos -> items(s.duos, key = { "d:" + it.first.first + "|" + it.first.second }) { (pair, n) ->
-            val ids = listOf(pair.first, pair.second)
-            val on = f.allPerformers && f.performers.toSet() == ids.toSet()
-            FavChip(
-                "${s.byId[pair.first]?.name.orEmpty()} و ${s.byId[pair.second]?.name.orEmpty()}", selected = on,
-                onClick = { setFilter(if (on) f.copy(performers = emptyList(), allPerformers = false) else f.copy(performers = ids, allPerformers = true)) },
-                modifier = Modifier.focusKey(mem, "duo:" + pair.first + "|" + pair.second), secondary = "$n", dense = true,
-            )
-        }
-        else -> Unit
-    }
-}
-
 // ── card ────────────────────────────────────────────────────────────────────────────────────────────
 
 /** One shelf above the «لك» grid. */
@@ -1052,7 +878,7 @@ internal class Shelf(val id: String, val title: String, val sub: String, val ent
 
 /** Title and a sideways row of cards as wide as the grid's; each card says why it is here. */
 @Composable
-private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.FocusMemory, stage: StageFocus) {
+private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.FocusMemory, stage: StageFocus, /** For its first card. */ first: FocusRequester?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cell = (maxWidth - Dims.gap * 3) / 4 - Dims.ring * 2
         Column(Modifier.padding(bottom = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -1067,7 +893,7 @@ private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.F
                 items(s.entries, key = { it.id }) { e ->
                     BrowseCard(
                         e, onClick = { lineUp(e, s.entries); sp.play(e) }, onMenu = { lineUp(e, s.entries); sp.menu = e }, busy = sp.busy == e.id,
-                        modifier = Modifier.focusKey(mem, "s:" + s.id + ":" + e.id).follow(stage, httpsRef(e.poster)), width = cell, showWhy = true,
+                        modifier = (if (first != null && e === s.entries.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "s:" + s.id + ":" + e.id).follow(stage, httpsRef(e.poster)), width = cell, showWhy = true,
                     )
                 }
             } }
@@ -1114,145 +940,6 @@ internal fun BrowseCard(
     }
 }
 
-// ── filter side panel ───────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun FilterPanel(
-    f: BrowseFilter,
-    tab: BrowseTab,
-    base: List<BrowseEntry>,
-    adults: List<Performer>,
-    askEvery: Boolean,
-    count: Int,
-    capped: Boolean,
-    activeView: String?,
-    onChange: (BrowseFilter) -> Unit,
-    onClear: () -> Unit,
-    onSave: () -> Unit,
-    onDeleteView: (String) -> Unit,
-    onClose: () -> Unit,
-) {
-    val first = remember { FocusRequester() }
-    // facets of a few thousand entries: counted off the main thread (the panel opens at once, they fill in)
-    val facets by produceState(PanelFacets(), base, adults) {
-        value = withContext(Dispatchers.Default) {
-            val count = HashMap<String, Int>()
-            for (e in base) for (id in e.performerIds) count[id] = (count[id] ?: 0) + 1
-            PanelFacets(
-                studios = Browse.studios(base, 24),
-                tags = Browse.tags(base, 30),
-                perf = adults.filter { it.id in count }.sortedByDescending { count[it.id] ?: 0 }.take(30).map { it to (count[it.id] ?: 0) },
-            )
-        }
-    }
-    val studios = facets.studios
-    val tags = facets.tags
-    val perf = facets.perf
-    val def = Browse.defaultFilter(tab)
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.align(Alignment.CenterStart).width(470.dp).fillMaxHeight()
-                    .background(Fav.surface),
-            ) {
-                LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    item { Text("فلترة ${tab.title}", style = FavType.section, color = Fav.text) }
-                    item {
-                        Section("المصدر", f.source != SourceFilter.ALL.id) {
-                            for ((i, s) in SourceFilter.values().withIndex()) {
-                                FavChip(s.title, f.source == s.id, { onChange(f.copy(source = s.id)) },
-                                    if (i == 0) Modifier.focusRequester(first) else Modifier, dense = true)
-                            }
-                        }
-                    }
-                    item {
-                        Section("الجودة", f.quality > 0) {
-                            for (q in listOf(0, 720, 1080, 2160)) FavChip(Browse.qualityLabel(q), f.quality == q, { onChange(f.copy(quality = q)) }, dense = true)
-                        }
-                    }
-                    item { Section("المدة", f.dur != DurRange.ANY.id) { for (d in DurRange.values()) FavChip(d.title, f.dur == d.id, { onChange(f.copy(dur = d.id)) }, dense = true) } }
-                    item { Section("التاريخ", f.date != DateRange.ANY.id) { for (d in DateRange.values()) FavChip(d.title, f.date == d.id, { onChange(f.copy(date = d.id)) }, dense = true) } }
-                    item {
-                        Section("عمرها وقت التصوير", f.age != AgeThen.ANY.id) {
-                            for (a in AgeThen.values()) FavChip(a.title, f.age == a.id, { onChange(f.copy(age = a.id)) }, dense = true)
-                        }
-                    }
-                    item {
-                        Section("خيارات", f.unseen || f.cached) {
-                            FavChip("ما شفته بس", f.unseen, { onChange(f.copy(unseen = !f.unseen)) }, dense = true)
-                            FavChip("جاهز في ريل ديبريد", f.cached, { onChange(f.copy(cached = !f.cached)) }, dense = true)
-                        }
-                    }
-                    item { Section("الترتيب", f.sort != def.sort) { for (s in BrowseSort.values()) FavChip(s.title, f.sort == s.id, { onChange(f.copy(sort = s.id)) }, dense = true) } }
-                    if (perf.isNotEmpty()) item {
-                        Section("الممثلات", f.performers.isNotEmpty()) {
-                            for ((p, n) in perf) {
-                                val on = p.id in f.performers
-                                FavChip(p.name, on, { onChange(f.copy(performers = if (on) f.performers - p.id else f.performers + p.id)) }, secondary = "$n", dense = true)
-                            }
-                            if (f.performers.size >= 2) {
-                                FavChip(if (f.allPerformers) "كلهن مع بعض" else "أي وحدة منهن", f.allPerformers, { onChange(f.copy(allPerformers = !f.allPerformers)) }, dense = true)
-                            }
-                        }
-                    }
-                    if (studios.isNotEmpty()) item {
-                        Section("الاستديو", f.studio.isNotBlank()) {
-                            FavChip("الكل", f.studio.isBlank(), { onChange(f.copy(studio = "")) }, dense = true)
-                            for (s in studios) {
-                                val on = f.studio.equals(s.value, ignoreCase = true)
-                                FavChip(s.value, on, { onChange(f.copy(studio = if (on) "" else s.value)) }, secondary = "${s.count}", dense = true)
-                            }
-                        }
-                    }
-                    if (tags.isNotEmpty()) item {
-                        Section("الوسوم", f.tags.isNotEmpty()) {
-                            for (t in tags) {
-                                val on = f.tags.any { it.equals(t.value, ignoreCase = true) }
-                                FavChip("#" + t.value, on, { onChange(f.copy(tags = if (on) f.tags.filterNot { it.equals(t.value, ignoreCase = true) } else f.tags + t.value)) }, dense = true)
-                            }
-                        }
-                    }
-                    // last: how OK plays (not a filter)
-                    item {
-                        Section("التشغيل", false) {
-                            FavChip("اسألني كل مرة", askEvery, { WatchLocalPrefs.setAskSource(!askEvery) }, icon = Icons.Filled.Settings, dense = true)
-                        }
-                    }
-                }
-                // sticky footer: always reachable, whatever the list's scroll
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FavButton("اعرض $count${if (capped) "+" else ""} عمل", onClose, primary = true, dense = true)
-                    FavButton("امسح", onClear, icon = Icons.Filled.FilterList, dense = true)
-                    // one button: a deleted view's own button would vanish with the focus on it
-                    FavButton(if (activeView != null) "احذف العرض" else "احفظ العرض", { if (activeView != null) onDeleteView(activeView) else onSave() },
-                        icon = if (activeView != null) Icons.Filled.Delete else Icons.Filled.BookmarkAdd, dense = true)
-                }
-            }
-        }
-    }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); first.tryFocus() }
-}
-
-@Composable
-private fun Section(title: String, active: Boolean, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = FavType.meta, color = Fav.muted)
-            // a gold dot: this section has a filter on
-            if (active) Box(Modifier.padding(start = 8.dp).size(8.dp).background(Fav.gold, CircleShape))
-        }
-        FlowRow(Modifier.offset(x = (-11).dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
-    }
-}
-
 // ── save a view ─────────────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -1266,7 +953,7 @@ private fun SaveViewDialog(suggested: String, onSave: (String) -> Unit, onDismis
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("احفظ هالعرض", style = FavType.section, color = Fav.text)
-            Text("يطلع لك فوق بنفس القسم والفلاتر والترتيب.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
+            Text("تلقاه أول شي في «فلترة» بنفس الفلاتر والترتيب.", style = MaterialTheme.typography.bodyMedium, color = Fav.muted)
             BasicTextField(
                 value = name, onValueChange = { name = it.take(60) }, singleLine = true,
                 textStyle = TextStyle(color = Fav.text, fontSize = 20.sp, fontFamily = Fav.plex),
@@ -1341,13 +1028,6 @@ private object SiteMatcherMemo {
 /** A tab's entries, tagged with the tab they were built for (identity equality on purpose: cheap keys). */
 private class TabEntries(val tab: BrowseTab?, val list: List<BrowseEntry>)
 
-/** Filter panel options counted from the tab's entries. */
-private class PanelFacets(
-    val studios: List<Facet> = emptyList(),
-    val tags: List<Facet> = emptyList(),
-    val perf: List<Pair<Performer, Int>> = emptyList(),
-)
-
 /**
  * Per-performer add-on and site results of the browser, kept for the process: Back from a work page or the
  * player shows them at once instead of searching again (the screen's own state is gone by then).
@@ -1356,6 +1036,9 @@ private class PanelFacets(
  * invalidate the generation so cancelled jobs cannot remove replacement jobs from inFlight.
  * Main thread only.
  */
+/** «رجّع المخفي» was pressed: the lists are put together again when the section shows. */
+internal fun rebuildSiteLists() = BrowseFetch.again()
+
 private object BrowseFetch {
     private val siteScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var selection: Set<String>? = null
@@ -1531,79 +1214,3 @@ private object BrowseFetch {
         }
     }
 }
-
-/** One quick filter toggle in the browser's second row. */
-@Composable
-private fun SiteManager(enabled: Set<String>, open: (String, String) -> Unit, health: () -> Unit, close: () -> Unit) {
-    val mine by com.favlib.tv.sites.UserSites.sites.collectAsState()
-    val check by com.favlib.tv.sites.UserSites.check.collectAsState()
-    var adding by remember { mutableStateOf(false) }
-    if (adding) { com.favlib.tv.ui.sites.AddSiteDialog(open) { adding = false }; return }
-    var ordered by remember(mine) { mutableStateOf(SourceChoice.ordered()) }
-    var full by remember { mutableStateOf(SourceChoice.full.value) }
-    val stats by SourceChoice.stats.collectAsState()
-    val totals by SourceChoice.works.collectAsState()
-    val logs by com.favlib.tv.sites.SiteHealth.logs.collectAsState()
-    var changed by remember { mutableStateOf(false) }
-    var draft by remember(enabled) { mutableStateOf(enabled) }
-    val first = remember { FocusRequester() }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxHeight().panel(690.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("إدارة المواقع", style = FavType.section, color = Fav.text)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                FavChip("١٠ دقايق وفوق بس", full, { full = !full }, dense = true)
-                FavButton("الكل", { draft = Sites.all.map { it.id }.toSet() - Sites.dead }, dense = true)
-                FavButton("الأساسية", { draft = Sites.basic }, dense = true)
-                FavButton("إلغاء التحديد", { draft = emptySet() }, dense = true)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                FavButton("أضف موقع", { adding = true }, icon = Icons.Filled.Add, dense = true)
-                FavButton("صحة المواقع", health, icon = Icons.Filled.MonitorHeart, dense = true)
-                val running = check?.running == true
-                FavButton(if (running) "وقّف الفحص" else "افحص المواقع",
-                    { if (running) com.favlib.tv.sites.UserSites.stopCheck() else com.favlib.tv.sites.UserSites.checkAll() }, icon = Icons.Filled.Refresh, dense = true)
-                Text(
-                    check?.let { c -> (if (c.running) "فحصت ${c.done} من ${c.total}" else "خلص الفحص: ${c.done} من ${c.total}") + "، اشتغل ${c.ok}" }
-                        ?: "يجرّب كل المواقع ومعها دفعة جديدة، ويشغّل اللي يرد",
-                    color = Fav.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2,
-                )
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(ordered, key = { it.id }) { site ->
-                    val on = site.id in draft
-                    val index = ordered.indexOf(site)
-                    val hint = if (site.id in Sites.dead) "، سكّر" else if (site.id in Sites.optional) "، تجريبي" else if (site.id.startsWith("u.")) "، مضاف" else ""
-                    val m = stats[site.id] ?: com.favlib.tv.sites.SiteStats()
-                    val success = if (m.attempts == 0) "ما جرّبته" else "نجح ${100 * m.starts / m.attempts}٪ من ${m.attempts}"
-                    val speed = if (m.starts == 0) "" else "، يبدأ خلال ${m.mean / 100 / 10.0} ث"
-                    fun move(delta: Int) {
-                        val target = (index + delta).coerceIn(0, ordered.lastIndex)
-                        if (target == index) return
-                        ordered = ordered.toMutableList().apply { add(target, removeAt(index)) }
-                        changed = true
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            FavChip("${index + 1}  " + site.name + hint, on, { draft = if (on) draft - site.id else if (site.id in Sites.dead) draft else draft + site.id },
-                                modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
-                                secondary = if (!on) "مقفّل" else if (logs[site.id]?.let { it.paused > 0 } == true) "موقوف" else "شغّال", dense = true, line = false)
-                            FavButton("هذا بس", { draft = setOf(site.id) }, dense = true)
-                            FavButton("قدّم", { move(-1) }, dense = true)
-                            FavButton("أخّر", { move(1) }, dense = true)
-                        }
-                        Text("${totals[site.id] ?: 0} عمل بهالجلسة، $success$speed", color = Fav.muted, style = FavType.meta, modifier = Modifier.padding(start = 11.dp))
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FavButton("احفظ (${draft.size})", { SourceChoice.save(if (changed) ordered.map { it.id } else SourceChoice.order.value, full); Sites.select(draft); close() }, primary = true, dense = true)
-                FavButton("إلغاء", close, dense = true)
-            }
-        }
-        LaunchedEffect(Unit) { delay(60); first.tryFocus() }
-    }
-}
-
-private class QuickF(val id: String, val label: String, val on: Boolean, val flip: () -> BrowseFilter)

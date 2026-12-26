@@ -11,15 +11,15 @@ import java.time.LocalDate
 // Pure and unit-tested (BrowseTest); the UI builds the entries off the main thread and keeps the result capped.
 // Same rules as iOS FavCore/WatchBrowse.swift — change both.
 
-/** The tabs: «لك · كمّل · ممثلاتي · استديوهات · ثنائيات · من المواقع · للمشاهدة». */
+/** The tabs, in the order of docs/MENUS.md. Stored by [id]. */
 enum class BrowseTab(val id: String, val title: String) {
     ForYou("foryou", "لك"),
     Continue("continue", "كمّل"),
+    Sites("sites", "من المواقع"),
+    Watchlist("watchlist", "للمشاهدة"),
     Performers("performers", "ممثلاتي"),
     Studios("studios", "استديوهات"),
-    Duos("duos", "ثنائيات"),
-    Sites("sites", "من المواقع"),
-    Watchlist("watchlist", "للمشاهدة");
+    Duos("duos", "ثنائيات");
 
     companion object {
         fun of(id: String?): BrowseTab = values().firstOrNull { it.id == id } ?: ForYou

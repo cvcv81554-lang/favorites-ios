@@ -732,7 +732,7 @@ private fun MoreMenu(
         )
         if (work != null) {
             FavButton(
-                if (work.q) "في قائمة المشاهدة" else "أضف للمشاهدة", { onQueue(work) }, wide,
+                com.favlib.tv.ui.menus.Say.queue(work.q), { onQueue(work) }, wide,
                 icon = if (work.q) Icons.AutoMirrored.Filled.PlaylistAddCheck else Icons.AutoMirrored.Filled.PlaylistAdd,
             )
         }

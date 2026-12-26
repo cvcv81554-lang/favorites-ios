@@ -121,6 +121,7 @@ fun ListScreen(id: String, nav: AppNav) {
         val works = if (s == null || s.people) emptyMap() else x.snap.works.associateBy { it.key }
         ListItems(s?.ids?.mapNotNull { works[it] }.orEmpty(), if (s?.people == true) s.ids.mapNotNull { x.byId[it] } else emptyList(), x.today)
     }
+    val menu = com.favlib.tv.ui.menus.rememberCardMenu(nav)
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
     val stage = remember { StageFocus() }
@@ -130,7 +131,7 @@ fun ListScreen(id: String, nav: AppNav) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             ScreenTitle(l?.name ?: "القائمة", Modifier.weight(1f), subtitle = l?.let { countLine(it) + if (it.count > it.ids.size) "، هذي أول ${it.ids.size}" else "" })
-            if (l != null) FavButton("شغّلها قناة", { nav.channel(com.favlib.tv.player.Channel.LIST, l.id) }, Modifier.padding(end = 10.dp).focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, dense = true)
+            if (l != null) FavButton("شغّلها كقناة", { nav.channel(com.favlib.tv.player.Channel.LIST, l.id) }, Modifier.padding(end = 10.dp).focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, dense = true)
             if (l != null) PinButton(MyRow(RowKind.SMART.id, l.id, l.name), Modifier.padding(end = Dims.padH).focusKey(mem, "pin"), dense = true)
         }
         when {
@@ -145,10 +146,10 @@ fun ListScreen(id: String, nav: AppNav) {
                 horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(d.people, key = { "p:" + it.id }) { p ->
-                    PerformerCard(p, { nav.performer(p.id) }, (if (p === d.people.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "p:" + p.id).follow(stage, p.cover), fill = true)
+                    PerformerCard(p, { nav.performer(p.id) }, (if (p === d.people.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "p:" + p.id).follow(stage, p.cover), fill = true, onLongClick = { menu.performer(p) })
                 }
                 items(d.works, key = { "w:" + it.key }) { w ->
-                    WorkCard(w, { nav.work(w.key) }, (if (w === d.works.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "w:" + w.key).follow(stage, w.p), width = null, today = d.today)
+                    WorkCard(w, { nav.work(w.key) }, (if (w === d.works.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "w:" + w.key).follow(stage, w.p), width = null, today = d.today, onLongClick = { menu.work(w) })
                 }
             }
         }

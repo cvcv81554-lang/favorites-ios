@@ -15,8 +15,6 @@ import android.speech.RecognizerIntent
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +32,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -300,15 +296,15 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                 Spacer(Modifier.width(10.dp))
                 FavButton("تكلّم", { listen(VOICE_AR) }, Modifier.focusKey(mem, "mic"), icon = Icons.Filled.Mic)
                 Spacer(Modifier.width(10.dp))
-                FavButton("English", { listen(VOICE_EN) }, Modifier.focusKey(mem, "micEn"), icon = Icons.Filled.KeyboardVoice)
+                FavButton("بالإنجليزي", { listen(VOICE_EN) }, Modifier.focusKey(mem, "micEn"), icon = Icons.Filled.KeyboardVoice)
             }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.padding(start = Dims.start - 13.dp, end = Dims.padH), verticalAlignment = Alignment.CenterVertically) {
             if (submitted.isNotBlank()) {
-                FavChip("الإضافات", selected = src == "addons", onClick = { src = "addons" }, modifier = Modifier.focusKey(mem, "src:addons"), tab = true, secondary = r?.all?.size?.toString())
                 FavChip("المكتبة", selected = src == "library", onClick = { src = "library" }, modifier = Modifier.focusKey(mem, "src:library"), tab = true, secondary = libHits.size.toString())
                 FavChip("المواقع", selected = src == "sites", onClick = { src = "sites" }, modifier = Modifier.focusKey(mem, "src:sites"), tab = true, secondary = if (siteDef != null) manual.hits.size.toString() else siteHits?.size?.toString() ?: "…")
+                FavChip("الإضافات", selected = src == "addons", onClick = { src = "addons" }, modifier = Modifier.focusKey(mem, "src:addons"), tab = true, secondary = r?.all?.size?.toString())
             }
             if (src == "addons" && r != null && r.mine.isNotEmpty() && r.all.size > r.mine.size) {
                 Spacer(Modifier.width(28.dp))
@@ -410,6 +406,7 @@ fun WatchSearchScreen(query: String, nav: AppNav) {
                     modifier = Modifier.focusKey(mem, item.key).follow(stage, httpsRef(item.poster)),
                     width = null,
                     onClick = { WatchCache.put(item); nav.watchItem(item.key) },
+                    onLongClick = { WatchCache.put(item); smart.menu = com.favlib.tv.ui.menus.entryOf(item) },
                     seen = isSeen(item, history),
                     progress = history[item.key],
                 )

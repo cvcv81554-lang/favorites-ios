@@ -2,6 +2,7 @@
 
 package com.favlib.tv.ui.screens
 
+import com.favlib.tv.ui.menus.Say
 import com.favlib.tv.ui.components.StagePicture
 import com.favlib.tv.ui.components.StageKind
 import com.favlib.tv.ui.components.PageScroll
@@ -127,7 +128,7 @@ fun WorkScreen(key: String, nav: AppNav) {
     val today = remember { Fmt.today() }
     val upcoming = w.upc || (w.date.isNotEmpty() && w.date > today)
     val off = com.favlib.tv.sites.SiteMarks.state.collectAsState().value.ignored
-    val menu = com.favlib.tv.ui.components.rememberSuggestMenu()
+    val menu = com.favlib.tv.ui.menus.rememberCardMenu(nav)
     val extras by rememberDerived(snap, key, off) { x ->
         val all = x.snap.works.filter { !com.favlib.tv.watch.Ignored.work(it, off) }
         val sim = similarWorks(w, all, x.today)
@@ -241,32 +242,32 @@ fun WorkScreen(key: String, nav: AppNav) {
                             )
                         }
                         FavButton(
-                            if (w.q) "بقائمة المشاهدة" else "للمشاهدة",
+                            Say.queue(w.q),
                             { Graph.library.setWorkQueued(w.key, !w.q) },
                             (if (upcoming) Modifier.focusRequester(firstFocus) else Modifier).focusKey(mem, "queue"),
                             icon = if (w.q) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, primary = upcoming,
                         )
-                        FavButton(
-                            if (w.r > 0) "غيّر التقييم" else "قيّمه",
-                            { rating = true },
-                            Modifier.focusKey(mem, "rate"),
-                            icon = Icons.Filled.Star,
-                        )
                         // Not out yet: nothing to mark as seen (kept only to undo an old mark).
                         if (!upcoming || w.seen) {
                             FavButton(
-                                if (w.seen) "ما شفته" else "علّم إنك شفته",
+                                Say.seen(w.seen),
                                 { Graph.library.setWorkSeen(w.key, !w.seen) },
                                 Modifier.focusKey(mem, "seen"),
                                 icon = if (w.seen) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
                                 iconTint = if (w.seen) Fav.ok else null, brief = true,
                             )
                         }
+                        FavButton(
+                            Say.rate(w.r > 0),
+                            { rating = true },
+                            Modifier.focusKey(mem, "rate"),
+                            icon = Icons.Filled.Star,
+                        )
                     }
                     when (val s = play) {
                         is PlayState.Found -> {
                             Spacer(Modifier.height(12.dp))
-                            FavButton("المصادر والجودة", { nav.watchItem(s.item.key) }, Modifier.focusKey(mem, "sources"), icon = Icons.Filled.VideoLibrary)
+                            FavButton("كل المصادر", { nav.watchItem(s.item.key) }, Modifier.focusKey(mem, "sources"), icon = Icons.Filled.VideoLibrary)
                         }
                         PlayState.NotFound -> {
                             Spacer(Modifier.height(12.dp))
@@ -284,7 +285,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                 Shelf("الممثلات", cast, { it.id }) { p ->
                     PerformerCard(
                         p, { nav.performer(p.id) }, Modifier.focusKey(mem, "p:${p.id}"),
-                        width = 108.dp,
+                        width = 108.dp, onLongClick = { menu.performer(p) },
                         subtitle = listOfNotNull(
                             // her age in this work, and how many of hers he hasn't seen
                             ageAt(p.birth, w.d)?.let { "$it سنة" },
@@ -296,12 +297,12 @@ fun WorkScreen(key: String, nav: AppNav) {
             val ex = extras
             if (ex != null && ex.similar.isNotEmpty()) item(key = "similar") {
                 Shelf("أعمال قريبة منه", ex.similar, { it.key }) { o ->
-                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "sim:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o) { nav.work(o.key) } })
+                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "sim:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o, suggested = true) })
                 }
             }
             if (ex != null && ex.studio.isNotEmpty()) item(key = "studio") {
                 Shelf("المزيد من ${w.s}", ex.studio, { it.key }) { o ->
-                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "st:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o) { nav.work(o.key) } })
+                    WorkCard(o, { nav.work(o.key) }, Modifier.focusKey(mem, "st:${o.key}"), today = today, cast = ex.browser.cast(o), onLongClick = { menu.work(o, suggested = true) })
                 }
             }
         } }

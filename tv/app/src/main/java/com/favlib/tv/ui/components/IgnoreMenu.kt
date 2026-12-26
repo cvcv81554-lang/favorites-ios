@@ -6,19 +6,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NotInterested
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,55 +26,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
-import com.favlib.tv.data.Performer
-import com.favlib.tv.data.Suggestion
-import com.favlib.tv.data.Work
 import com.favlib.tv.sites.SiteMarks
 import com.favlib.tv.ui.theme.Fav
-import com.favlib.tv.watch.Ignored
 import com.favlib.tv.watch.MyRow
 import com.favlib.tv.watch.MyRows
-import com.favlib.tv.watch.RowKind
 import kotlinx.coroutines.delay
-
-/** The long-press menu of a suggested card: open it, pin her as a row, «لا تقترح لي هذا». */
-class SuggestMenu {
-    class Target(val title: String, val key: String, val pin: MyRow?, val open: () -> Unit)
-    var target by mutableStateOf<Target?>(null)
-
-    fun work(w: Work, open: () -> Unit) { target = Target(w.t.ifBlank { "بدون عنوان" }, Ignored.workKey(w.key), null, open) }
-    fun performer(p: Performer, open: () -> Unit) { target = Target(p.name, Ignored.performerKey(p.id), MyRow(RowKind.PERFORMER.id, p.id, p.name), open) }
-    fun suggestion(s: Suggestion, open: () -> Unit) { target = Target(s.name, Ignored.suggestionKey(s.id), null, open) }
-}
-
-/** [onGone]: the card is leaving its row (hand the focus on). */
-@Composable
-fun rememberSuggestMenu(onGone: () -> Unit = {}): SuggestMenu {
-    val menu = remember { SuggestMenu() }
-    val ctx = LocalContext.current
-    menu.target?.let { t ->
-        val first = remember { FocusRequester() }
-        fun close() { menu.target = null }
-        MenuDialog({ close() }) {
-            Column(
-                Modifier.freshPress().panel(420.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(t.title, style = FavType.section, color = Fav.text, maxLines = 2, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
-                val w = Modifier.fillMaxWidth()
-                FavButton("افتح", { close(); t.open() }, w.focusRequester(first), icon = Icons.Filled.OpenInFull, primary = true)
-                t.pin?.let { p -> PinButton(p, w) }
-                FavButton("لا تقترح لي هذا", {
-                    close()
-                    SiteMarks.ignore(t.key, true, t.title)
-                    Toast.makeText(ctx.applicationContext, "ما عاد يطلع لك في الاقتراحات. ترجّعه من الإعدادات", Toast.LENGTH_SHORT).show()
-                    onGone()
-                }, w, icon = Icons.Filled.NotInterested, sub = "يبقى في المكتبة والبحث")
-            }
-            LaunchedEffect(Unit) { delay(60); first.tryFocus() }
-        }
-    }
-    return menu
-}
 
 /** Pins / unpins one thing as a row of his («صفوفي»). */
 @Composable
@@ -86,7 +38,7 @@ fun PinButton(r: MyRow, modifier: Modifier = Modifier, dense: Boolean = false, b
     val rows by MyRows.rows.collectAsState()
     val ctx = LocalContext.current
     val on = rows.any { it.id == r.id }
-    FavButton(if (on) "شيله من صفوفي" else "ثبّته صف عندي", {
+    FavButton(com.favlib.tv.ui.menus.Say.pin(on), {
         if (!MyRows.toggle(r)) Toast.makeText(ctx.applicationContext, "وصلت الحد (${MyRows.MAX} صف). شيل صف من «صفوفي» أول", Toast.LENGTH_SHORT).show()
     }, modifier, icon = Icons.Filled.PushPin, iconTint = if (on) Fav.gold else null, dense = dense, brief = brief)
 }

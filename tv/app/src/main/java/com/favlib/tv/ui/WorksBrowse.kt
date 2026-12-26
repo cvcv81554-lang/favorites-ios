@@ -10,10 +10,10 @@ import java.time.temporal.ChronoUnit
 /** Length in minutes. The phone sends minutes; a value > 600 can only be seconds (old/foreign data). */
 val Work.minutes: Int get() = if (du > 600) (du + 30) / 60 else du
 
-/** Shelves of the works list. Order = chip order. */
-enum class WorkShelf(val title: String) {
-    LATEST("الأحدث"), UNSEEN("ما شفتها"), FROM_FAVS("جديد مفضلاتي"), UPCOMING("القادمة"), QUEUE("للمشاهدة"),
-    TOP("الأعلى تقييمًا"), SEEN("شفتها"), FAVORITES("المفضّلة"), TO_RATE("بانتظار تقييمي");
+/** Shelves of the works list. Order = order of the tabs; the [more] ones stand behind «المزيد» at their end. */
+enum class WorkShelf(val title: String, val more: Boolean = false) {
+    LATEST("الأحدث"), UNSEEN("ما شفتها"), FROM_FAVS("جديد مفضلاتي"), QUEUE("للمشاهدة"), UPCOMING("القادمة"),
+    SEEN("شفتها"), TOP("الأعلى تقييمًا"), TO_RATE("بانتظار تقييمي", more = true), FAVORITES("المفضّلة", more = true);
 
     companion object {
         /** Old tab numbers (WorksTab + 5/6/7) still used by other screens' shortcuts. */
@@ -55,7 +55,10 @@ data class WorkFilter(
     /** Works a sentence was answered with ([com.favlib.tv.watch.Ask]); [query] is not read then. */
     val only: Set<String>? = null,
 ) {
-    val hasFacets: Boolean get() = age != com.favlib.tv.watch.AgeThen.ANY || studio.isNotEmpty() || performerId.isNotEmpty() || tag.isNotEmpty() || length != WorkLength.ANY
+    /** How many of the filters in «فلترة» are on. */
+    val facets: Int get() = listOf(age != com.favlib.tv.watch.AgeThen.ANY, studio.isNotEmpty(), performerId.isNotEmpty(), tag.isNotEmpty(), length != WorkLength.ANY).count { it }
+
+    val hasFacets: Boolean get() = facets > 0
 
     /** Date grouping only makes sense with a date order. */
     val canGroup: Boolean

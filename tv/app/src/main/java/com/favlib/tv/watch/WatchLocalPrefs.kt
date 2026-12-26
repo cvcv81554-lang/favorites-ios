@@ -126,7 +126,7 @@ object WatchLocalPrefs {
         "play_even", "play_soft", "home_time", "auto_update")
     private val INTS = setOf("perf_fixed", "saver_minutes")
     private val TEXTS = setOf(K_VIEWS, "site_kind", "play_look", "play_zoom")
-    private val KEPT = BOOLS + INTS + TEXTS
+    internal val KEPT = BOOLS + INTS + TEXTS
     internal fun export(): String = encode(sp?.all.orEmpty().filterKeys { it in KEPT })
     internal fun encode(m: Map<String, Any?>): String = kotlinx.serialization.json.JsonObject(m.toSortedMap().mapNotNull { (k, v) ->
         when (v) {

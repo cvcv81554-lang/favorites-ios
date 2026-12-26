@@ -30,6 +30,16 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.ui.focus.onFocusChanged
+import com.favlib.tv.ui.components.BackToTabs
+import com.favlib.tv.ui.components.enterAtStart
+import com.favlib.tv.ui.components.rememberRowStart
+import com.favlib.tv.ui.components.rowStart
+import com.favlib.tv.ui.menus.SheetSection
+import com.favlib.tv.ui.menus.SideSheet
+import com.favlib.tv.ui.menus.rememberCardMenu
+import com.favlib.tv.ui.theme.Space
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
@@ -73,7 +83,6 @@ import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
-import com.favlib.tv.ui.components.ScrollRow
 import com.favlib.tv.ui.components.SearchPad
 import com.favlib.tv.ui.components.WorkCard
 import com.favlib.tv.ui.components.enterAt
@@ -98,7 +107,7 @@ internal class Choice(val id: String, val label: String)
  * off the main thread from one index per library snapshot ([WorkBrowser]); the grid is paged for a 2 GB TV.
  */
 @Composable
-fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
+fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */ ofStudio: String = "") {
     val snap by rememberSnapshot()
     val prefs = LocalContext.current.getSharedPreferences("display_options", 0)
     var shelfName by rememberSaveable {
@@ -109,8 +118,8 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     var groupIx by rememberSaveable { mutableIntStateOf(prefs.getInt("works_group", 0).coerceIn(0, WorkGrouping.entries.size - 1)) }
     var lengthIx by rememberSaveable { mutableIntStateOf(0) }
     var ageIx by rememberSaveable { mutableIntStateOf(0) }
-    var studio by rememberSaveable { mutableStateOf("") }
-    var studioLabel by rememberSaveable { mutableStateOf("") }
+    var studio by rememberSaveable { mutableStateOf(ofStudio) }
+    var studioLabel by rememberSaveable { mutableStateOf(ofStudio) }
     var performerId by rememberSaveable { mutableStateOf("") }
     var performerLabel by rememberSaveable { mutableStateOf("") }
     var tag by rememberSaveable { mutableStateOf("") }
@@ -118,6 +127,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var picking by remember { mutableStateOf<String?>(null) }
+    var sheet by rememberSaveable { mutableStateOf(false) }
 
     val f = WorkFilter(
         shelf = shelf, query = query, studio = studio, performerId = performerId, tag = tag,
@@ -152,6 +162,9 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     fun toTop() { scope.launch { grid.scrollToItem(0) } }
     fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; query = "" }
 
+    val menu = rememberCardMenu(nav)
+    var tabsHave by remember { mutableStateOf(true) }
+    BackToTabs(!tabsHave, tabFocus) { grid.scrollToItem(0) }
     BackHandler(enabled = searching) {
         searching = false
         scope.launch { withFrameNanos { }; searchChip.tryFocus() }
@@ -165,10 +178,10 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
 
     StageFollower(stage, r?.items?.firstOrNull()?.p.orEmpty())
     Column(Modifier.fillMaxSize()) {
-        // The shelves are the page's tabs, each with how many it holds.
-        TopLine(tools = {
+        // The shelves are the page's tabs; how many the chosen one holds stands in the line under them.
+        TopLine(Modifier.onFocusChanged { tabsHave = it.hasFocus }, tools = {
             FavChip(
-                if (query.isEmpty()) "بحث" else "بحث: ${query.take(12)}", searching || query.isNotEmpty(),
+                query.take(12), searching || query.isNotEmpty(),
                 onClick = {
                     searching = !searching
                     if (searching) scope.launch { withFrameNanos { }; padFocus.tryFocus() }
@@ -177,43 +190,32 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
             )
         }) {
             Row(Modifier.enterAt(tabFocus)) {
-                for (s in WorkShelf.entries) FavChip(
+                for (s in WorkShelf.entries) if (!s.more) FavChip(
                     s.title, shelf == s,
                     onClick = { if (shelf != s) { shelfName = s.name; toTop() } },
-                    modifier = (if (shelf == s) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "shelf:${s.name}"),
-                    secondary = b?.counts?.get(s)?.takeIf { it > 0 }?.toString(), tab = true,
+                    modifier = (if (shelf == s) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "shelf:${s.name}"), tab = true,
                 )
+                FavChip(if (shelf.more) shelf.title else "المزيد", shelf.more, { picking = "shelf" }, (if (shelf.more) Modifier.focusRequester(tabFocus) else Modifier).focusKey(mem, "shelf:more"), tab = true)
             }
         }
-        // filters, and what they leave at the free side
-        Row(Modifier.padding(top = 10.dp, end = Dims.padH), verticalAlignment = Alignment.CenterVertically) { ScrollRow(Modifier.weight(1f), spacing = 2.dp, start = Dims.words, end = 16.dp) {
-            FavChip(performerLabel.ifEmpty { "الممثلة" }, performerId.isNotEmpty(), onClick = { picking = "performer" }, dense = true)
-            FavChip(studioLabel.ifEmpty { "الاستوديو" }, studio.isNotEmpty(), onClick = { picking = "studio" }, dense = true)
-            FavChip(if (tag.isEmpty()) "الوسم" else "#$tagLabel", tag.isNotEmpty(), onClick = { picking = "tag" }, dense = true)
-            FavChip(
-                WorkLength.entries[lengthIx].let { if (it == WorkLength.ANY) "المدة" else it.title }, lengthIx != 0,
-                onClick = { lengthIx = (lengthIx + 1) % WorkLength.entries.size; toTop() }, dense = true,
+        // what of it, in which order, and how many that leaves
+        val start = rememberRowStart()
+        Row(
+            Modifier.fillMaxWidth().padding(top = Space.s, start = Dims.start, end = Dims.padH).enterAtStart(start),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FavButton(if (f.facets > 0) "فلترة (${f.facets})" else "فلترة", { sheet = true }, Modifier.rowStart(start).focusKey(mem, "filter"), icon = Icons.Filled.FilterList, dense = true)
+            FavButton(WorkSort.entries[sortIx].title, { picking = "sort" }, Modifier.focusKey(mem, "sort"), icon = Icons.AutoMirrored.Filled.Sort, dense = true)
+            if (f.canGroup) FavButton(
+                WorkGrouping.entries[groupIx].let { if (it == WorkGrouping.NONE) "بدون تجميع" else it.title },
+                {
+                    groupIx = (groupIx + 1) % WorkGrouping.entries.size
+                    prefs.edit().putInt("works_group", groupIx).apply()
+                    toTop()
+                },
+                Modifier.focusKey(mem, "group"), icon = Icons.Filled.CalendarMonth, dense = true,
             )
-            FavChip(
-                com.favlib.tv.watch.AgeThen.entries[ageIx].let { if (ageIx == 0) "عمرها وقتها" else "عمرها ${it.title}" }, ageIx != 0,
-                onClick = { picking = "age" }, dense = true,
-            )
-            FavChip(WorkSort.entries[sortIx].title, sortIx != 0, onClick = { picking = "sort" }, icon = Icons.AutoMirrored.Filled.Sort, dense = true)
-            if (f.canGroup) {
-                FavChip(
-                    WorkGrouping.entries[groupIx].let { if (it == WorkGrouping.NONE) "تجميع" else it.title }, groupIx != 0,
-                    onClick = {
-                        groupIx = (groupIx + 1) % WorkGrouping.entries.size
-                        prefs.edit().putInt("works_group", groupIx).apply()
-                        toTop()
-                    },
-                    dense = true,
-                )
-            }
-            if (f.hasFacets || query.isNotEmpty()) {
-                FavChip("مسح", false, onClick = { searchChip.tryFocus(); clearFacets(); toTop() }, icon = Icons.Filled.Close, dense = true)
-            }
-        }
+            Spacer(Modifier.weight(1f))
             r?.let { Text(Fmt.works(it.items.size) + if (it.minutes >= 60) "، ${it.minutes / 60} ساعة" else "", style = FavType.meta, color = Fav.muted, maxLines = 1) }
         }
         ask?.let { a -> com.favlib.tv.ui.AskChips(a) { k -> dropped += k + "\n"; toTop() } }
@@ -249,7 +251,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                             items(sec.items, key = { it.key }) { w ->
                                 WorkCard(
                                     w, { nav.work(w.key) }, Modifier.focusKey(mem, "${shelf.name}:${w.key}").follow(stage, w.p),
-                                    width = null, today = b.today, cast = b.cast(w),
+                                    width = null, today = b.today, cast = b.cast(w), onLongClick = { menu.work(w) },
                                 )
                             }
                         }
@@ -259,11 +261,15 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
         }
     }
 
+    if (sheet) WorksSheet(
+        f, performerLabel, studioLabel, tagLabel, r?.items?.size ?: 0, pick = { picking = it },
+        onLength = { lengthIx = it.ordinal; toTop() }, onAge = { ageIx = it.ordinal; toTop() }, onClear = { clearFacets(); toTop() }, onClose = { sheet = false },
+    )
     when (val k = picking) {
         null -> Unit
-        "age" -> ChoiceDialog(
-            "عمرها وقت التصوير", com.favlib.tv.watch.AgeThen.entries.drop(1).map { Choice(it.ordinal.toString(), it.title) }, ageIx.toString(), allLabel = "أي عمر",
-            onPick = { c -> ageIx = c?.id?.toIntOrNull() ?: 0; picking = null; toTop() },
+        "shelf" -> ChoiceDialog(
+            "المزيد", WorkShelf.entries.filter { it.more }.map { s -> Choice(s.name, s.title + "   " + (b?.counts?.get(s) ?: 0)) }, shelf.name, allLabel = null,
+            onPick = { c -> c?.let { shelfName = it.id }; picking = null; toTop() },
             onDismiss = { picking = null },
         )
         "sort" -> ChoiceDialog(
@@ -279,7 +285,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
             val facets = when (k) { "studio" -> b?.studios; "tag" -> b?.tags; else -> b?.performers }.orEmpty()
             val sel = when (k) { "studio" -> studio.trim().lowercase(); "tag" -> tag.trim().lowercase(); else -> performerId }
             ChoiceDialog(
-                when (k) { "studio" -> "الاستوديو"; "tag" -> "الوسم"; else -> "الممثلة" },
+                when (k) { "studio" -> "الاستديو"; "tag" -> "الوسم"; else -> "الممثلة" },
                 facets.take(400).map { Choice(it.id, "${it.label}   ${it.count}") }, sel, allLabel = "الكل",
                 onPick = { c ->
                     val fc = c?.let { x -> facets.firstOrNull { it.id == x.id } }
@@ -292,6 +298,27 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
                 },
                 onDismiss = { picking = null },
             )
+        }
+    }
+}
+
+/** «فلترة» of the works: who, which studio, what about, how long, how old she was. */
+@Composable
+private fun WorksSheet(
+    f: WorkFilter, performer: String, studio: String, tag: String, count: Int, pick: (String) -> Unit,
+    onLength: (WorkLength) -> Unit, onAge: (com.favlib.tv.watch.AgeThen) -> Unit, onClear: () -> Unit, onClose: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    SideSheet("فلترة الأعمال", first, onClose, footer = {
+        FavButton("اعرض " + Fmt.works(count), onClose, primary = true, dense = true)
+        FavButton("امسح", onClear, icon = Icons.Filled.Close, dense = true)
+    }) {
+        item(key = "who") { SheetSection("الممثلة", f.performerId.isNotEmpty()) { FavChip(performer.ifEmpty { "كل الممثلات" }, f.performerId.isNotEmpty(), { pick("performer") }, Modifier.focusRequester(first), dense = true) } }
+        item(key = "studio") { SheetSection("الاستديو", f.studio.isNotEmpty()) { FavChip(studio.ifEmpty { "كل الاستديوهات" }, f.studio.isNotEmpty(), { pick("studio") }, dense = true) } }
+        item(key = "tag") { SheetSection("الوسم", f.tag.isNotEmpty()) { FavChip(if (tag.isEmpty()) "كل الوسوم" else "#$tag", f.tag.isNotEmpty(), { pick("tag") }, dense = true) } }
+        item(key = "length") { SheetSection("المدة", f.length != WorkLength.ANY) { for (l in WorkLength.entries) FavChip(l.title, f.length == l, { onLength(l) }, dense = true) } }
+        item(key = "age") {
+            SheetSection("عمرها وقت التصوير", f.age != com.favlib.tv.watch.AgeThen.ANY) { for (a in com.favlib.tv.watch.AgeThen.entries) FavChip(a.title, f.age == a, { onAge(a) }, dense = true) }
         }
     }
 }
@@ -326,9 +353,11 @@ internal fun ChoiceDialog(
                 }
                 items(options, key = { it.id }) { c ->
                     val on = c.id == selected
+                    // nothing chosen yet and no «الكل» to stand on
+                    val start = on || (selIx < 0 && allLabel == null && c === options.first())
                     FavButton(
                         c.label, { onPick(c) },
-                        Modifier.fillMaxWidth().then(if (on) Modifier.focusRequester(first) else Modifier),
+                        Modifier.fillMaxWidth().then(if (start) Modifier.focusRequester(first) else Modifier),
                         primary = on, icon = if (on) Icons.Filled.Check else null,
                     )
                 }
@@ -349,10 +378,10 @@ private fun WorksEmpty(shelf: WorkShelf, filtered: Boolean, modifier: Modifier, 
     }
     val action = if (shelf == WorkShelf.LATEST) null else "اعرض الأحدث"
     when (shelf) {
-        WorkShelf.QUEUE -> EmptyState(Icons.Filled.BookmarkBorder, "قائمة المشاهدة فاضية", "من صفحة أي عمل اضغط «للمشاهدة».", modifier, action, reset)
+        WorkShelf.QUEUE -> EmptyState(Icons.Filled.BookmarkBorder, "قائمة المشاهدة فاضية", "اضغط مطوّل على أي عمل واختر «أضفه للمشاهدة».", modifier, action, reset)
         WorkShelf.UPCOMING -> EmptyState(Icons.Filled.Event, "ما فيه إصدارات قادمة", "تطلع هنا أول ما تنضاف في جوالك.", modifier, action, reset)
-        WorkShelf.SEEN -> EmptyState(Icons.Outlined.CheckCircle, "ما علّمت شي إنك شفته", "من صفحة العمل اضغط «علّم إنك شفته».", modifier, action, reset)
-        WorkShelf.TOP -> EmptyState(Icons.Filled.StarBorder, "ما قيّمت أعمال للحين", "قيّم من صفحة العمل وتطلع هنا بالترتيب.", modifier, action, reset)
+        WorkShelf.SEEN -> EmptyState(Icons.Outlined.CheckCircle, "ما علّمت شي إنك شفته", "اضغط مطوّل على أي عمل واختر «علّمه شفته».", modifier, action, reset)
+        WorkShelf.TOP -> EmptyState(Icons.Filled.StarBorder, "ما قيّمت أعمال للحين", "اضغط مطوّل على أي عمل واختر «قيّمه».", modifier, action, reset)
         WorkShelf.FROM_FAVS -> EmptyState(Icons.Outlined.CheckCircle, "شفت كل أعمال مفضلاتك", "كفو! أول ما ينزل لهن جديد يطلع هنا.", modifier, action, reset)
         WorkShelf.LATEST -> EmptyState(Icons.Filled.MovieFilter, "ما فيه أعمال", "أضف أعمال لممثلاتك من جوالك وتوصل مع المزامنة.", modifier)
         else -> EmptyState(Icons.Filled.StarBorder, "ما فيه أعمال بهالقسم الحين", "جرّب قسم ثاني أو حدّث مكتبتك من الجوال.", modifier, action, reset)

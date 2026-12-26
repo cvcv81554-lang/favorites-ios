@@ -3,23 +3,16 @@ package com.favlib.tv.player
 import com.favlib.tv.ui.theme.FavType
 import androidx.tv.material3.LocalContentColor
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -33,8 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,12 +38,11 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
+import com.favlib.tv.ui.menus.PanelPart
 import kotlinx.coroutines.delay
 
-// Up on the remote: audio, subtitles (incl. off), speed, sound and picture, sleep timer, links («الرابط التالي») and info.
-// The sections both players have are in PanelParts.kt.
+// ▲ in the main player. The frame and what both players have are in PanelParts.kt.
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -127,67 +117,41 @@ private fun InfoBlock(lines: List<Pair<String, String>>) {
     }
 }
 
+/** ▲ in the main player. */
 @Composable
-internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, tools: PlayTools, onChannel: Boolean, onNext: () -> Unit, onClose: () -> Unit) {
-    val first = remember { FocusRequester() }
-    val state = rememberLazyListState()
-    // read once when the panel opens (formats are known by then)
+internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, tools: PlayTools, onChannel: Boolean, onNext: () -> Unit, onDark: () -> Unit, onClose: () -> Unit) {
+    // read when the panel opens (formats are known by then), and once more a little later
     var info by remember { mutableStateOf(s.info()) }
-    LaunchedEffect(Unit) {
-        delay(40)
-        first.tryFocus()
-        delay(1_500)
-        info = s.info()
-    }
-    Box(Modifier.fillMaxSize().background(Color(0x66000000)))
-    LazyColumn(
-        state = state,
-        modifier = Modifier
-            .align(Alignment.CenterStart)
-            .fillMaxHeight()
-            .width(460.dp)
-            .background(Fav.surface.copy(alpha = 0.96f)),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        // the first focusable row gets [first]
-        var firstTaken = false
-        fun firstMod(): Modifier = if (!firstTaken) { firstTaken = true; Modifier.focusRequester(first) } else Modifier
-
-        if (onChannel) channelSection(firstMod(), onNext, { Channel.turnDown(); onNext() }) { Channel.stop(); onClose() }
-        if (s.audio.isNotEmpty()) {
-            val m = firstMod()
-            item(key = "h-audio") { PanelHeader("الصوت") }
-            itemsIndexed(s.audio, key = { i, _ -> "a$i" }) { i, a ->
-                PanelRow(a.label, a.selected, onClick = { s.selectTrack(a, C.TRACK_TYPE_AUDIO) }, modifier = if (i == 0) m else Modifier)
+    LaunchedEffect(Unit) { delay(1_500); info = s.info() }
+    PanelShell { part, first ->
+        when (part) {
+            PanelPart.PLAY -> {
+                if (onChannel) channelSection(first, onNext, { Channel.turnDown(); onNext() }) { Channel.stop(); onClose() }
+                playRows(if (onChannel) Modifier else first, s.speed, { s.changeSpeed(it) }, { s.setSleep(it) })
+                item(key = "h-more") { PanelHeader("أدوات") }
+                item(key = "next-link") { PanelRow("الرابط التالي", false, onClick = { s.nextLink(); onClose() }, icon = Icons.Filled.SkipNext, sub = "لو الصورة أو الصوت فيهم مشكلة") }
+                darkRow(onDark)
+            }
+            PanelPart.SOUND -> {
+                soundRows(w, first)
+                if (s.audio.isNotEmpty()) {
+                    item(key = "h-audio") { PanelHeader("المسار الصوتي") }
+                    itemsIndexed(s.audio, key = { i, _ -> "a$i" }) { _, a -> PanelRow(a.label, a.selected, onClick = { s.selectTrack(a, C.TRACK_TYPE_AUDIO) }) }
+                }
+                item(key = "h-subs") { PanelHeader("الترجمة") }
+                item(key = "s-off") { PanelRow("بدون ترجمة", s.subsOff, onClick = { s.subtitlesOff() }) }
+                itemsIndexed(s.subs, key = { i, _ -> "s$i" }) { _, t -> PanelRow(t.label, t.selected && !s.subsOff, onClick = { s.selectTrack(t, C.TRACK_TYPE_TEXT) }) }
+            }
+            PanelPart.PICTURE -> pictureRows(w, first)
+            PanelPart.MOMENTS -> toolSection(tools, first, onClose)
+            PanelPart.THIS -> {
+                item(key = "h-links") { PanelHeader("المصادر   ${s.cands.size}") }
+                itemsIndexed(s.cands, key = { i, c -> "c$i:" + c.key }) { i, c ->
+                    PanelRow(c.label.ifEmpty { "رابط ${i + 1}" }, i == s.index, onClick = { s.switchTo(i); onClose() }, modifier = if (i == 0) first else Modifier)
+                }
+                item(key = "h-info") { PanelHeader("معلومات") }
+                item(key = "info") { InfoBlock(info) }
             }
         }
-        run {
-            val m = firstMod()
-            item(key = "h-subs") { PanelHeader("الترجمة") }
-            item(key = "s-off") { PanelRow("بدون ترجمة", s.subsOff, onClick = { s.subtitlesOff() }, modifier = m) }
-            itemsIndexed(s.subs, key = { i, _ -> "s$i" }) { _, t ->
-                PanelRow(t.label, t.selected && !s.subsOff, onClick = { s.selectTrack(t, C.TRACK_TYPE_TEXT) })
-            }
-        }
-        toolSection(tools, onClose)
-        speedSection(s.speed) { s.changeSpeed(it) }
-        comfortSections(w)
-        sleepSection { s.setSleep(it) }
-        item(key = "h-links") { PanelHeader("الروابط (${s.cands.size})") }
-        item(key = "next-link") {
-            PanelRow("الرابط التالي", false, onClick = { s.nextLink(); onClose() }, icon = Icons.Filled.SkipNext, sub = "لو الصورة أو الصوت فيهم مشكلة")
-        }
-        itemsIndexed(s.cands, key = { i, c -> "c$i:" + c.key }) { i, c ->
-            PanelRow(
-                text = c.label.ifEmpty { "رابط ${i + 1}" },
-                selected = i == s.index,
-                onClick = { s.switchTo(i); onClose() },
-            )
-        }
-        item(key = "h-info") {
-            PanelHeader("معلومات")
-        }
-        item(key = "info") { InfoBlock(info) }
     }
 }
