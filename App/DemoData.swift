@@ -97,6 +97,16 @@ enum DemoData {
         for i in 0..<9 { for k in 0..<(1 + (i * 5) % 4) { fx.add("is:demo-s-\((i * 7) % 6000)", now - Int64(k * 17 + i * 3) * day, now: now) } }
         fx.add("is:demo-s-111", FxMarks.undated, now: now)
         try? store.setKV("fx", fx.json)
+        var takes = Takes()
+        for (i, k) in fx.marks.keys.sorted().enumerated() {
+            takes.set([k], Takes.Field.heat, "\(3 + Double(i % 5) / 2)", now: now)
+            for t in fx.times([k]) where t > 9_999 {
+                takes.set([k], Takes.Field.spot(t), "\(600 + i * 130)|\(k)", now: now)
+                takes.set([k], Takes.Field.minutes(t), "\(9 + i * 3)", now: now)
+            }
+        }
+        for i in [3, 6, 12, 15] { takes.set(["is:demo-s-\(i)"], Takes.Field.redo, "1", now: now) }
+        try? store.setKV("takes", takes.json)
         book.add(Reminder(id: "d1", target: "w:is:demo-s-7", title: "عمل 7", thumb: refs.first ?? "", at: now + day / 4, exact: false))
         book.add(Reminder(id: "d2", target: "p:demo-3", title: "ممثلة 4", thumb: refs.last ?? "", at: now + 2 * day, exact: true))
         try? store.setKV("watch_moments", moments.store); try? store.setKV("plays", plays.store); try? store.setKV("reminders", book.json)

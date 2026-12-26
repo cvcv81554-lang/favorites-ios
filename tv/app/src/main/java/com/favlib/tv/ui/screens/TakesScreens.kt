@@ -88,9 +88,9 @@ internal fun rememberLean(visit: Int): Lean {
             val m = Takes.all.value; val on = Fx.on.value; val marks = if (on) Fx.all.value else emptyMap()
             if (m.isEmpty() && marks.isEmpty()) return@withContext Lean()
             val works = SiteWorks.full.value.works
-            val rows = takeRows(works); val plays = Moments.plays.value
+            val rows = takeRows(works); val plays = Moments.plays.value; val keys = rows.associate { it.w.key to it.keys }
             fun last(w: Work): Long = maxOf(if (w.wd.isNotEmpty()) EditLogic.noon(w.wd) else 0L,
-                (rows.firstOrNull { it.w === w }?.keys.orEmpty()).maxOfOrNull { plays[it]?.lastOrNull() ?: 0L } ?: 0L)
+                keys[w.key].orEmpty().maxOfOrNull { plays[it]?.lastOrNull() ?: 0L } ?: 0L)
             val strong = if (marks.isEmpty()) emptyList() else Strong.of(works, FxRules.rows(works, marks, SiteWorks::linked), rows.associate { it.w.key to TakeRules.her(m, it.keys) })
             Lean(TakeRules.redoNow(rows, m, ::last, System.currentTimeMillis()).map { it.key }, rows.filter { TakeRules.redo(m, it.keys) == false }.mapTo(HashSet()) { it.w.key }, TakeRules.bonus(rows, m, strong))
         }.also { lastLean = it }

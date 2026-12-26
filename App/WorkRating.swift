@@ -229,8 +229,19 @@ struct WorkRateRows: View {
 
     private func likes(_ r: WorkRating, _ g: FavCore.WorkGroup?) -> some View {
         let l = TakeStore.shared.data.likes(r.keys)
-        return PickRow(title: "وش عجبك؟", items: LikeChoice.all(tags: g?.tg ?? [], had: l), on: Set(l)) { x in
+        var items = LikeChoice.all(tags: g?.tg ?? [], had: l)
+        var item: WatchItem?
+        // بعد المشاهدة من الإضافات: نفس الكلمات اللي كانت هنا من أول، وتنكتب على العمل زي ما كانت
+        if place == .player, case .item(let i) = target {
+            item = i
+            for w in ["كيمياء", "إثارة", "إضاءة"] where !items.contains(where: { $0.title == w }) { items.append((id: "#" + w, title: w)) }
+        }
+        return PickRow(title: "وش عجبك؟", items: items, on: Set(l)) { x in
             touched(); TakeStore.shared.edit { $0.toggleLike(r.keys, x, now: nowMs()) }
+            if let item {
+                let old = ["perf": "أداء", "story": "قصة", "photo": "تصوير"]
+                WatchLink.tags(item, model, TakeStore.shared.data.likes(r.keys).compactMap { $0.hasPrefix("#") ? String($0.dropFirst()) : old[$0] })
+            }
         }
     }
     /// ما يغيّر تقييمها هي.

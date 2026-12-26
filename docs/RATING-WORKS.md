@@ -47,3 +47,26 @@ Every press is saved at once; «تراجع» in the sheet. `SheetHost.present` s
 - Not in: widget, notifications, year story and its picture, `DiagLog` (the route is only «section»), «آخر ما فتحت», the library snapshot, `smart` lists. The backup has it like everything else.
 - TV: off until الإعدادات، الخصوصية والقفل، «خلّصت عليه، هنا بعد» (asks the PIN, if there is one). Off = not asked, not shown, not in `feat`, so the phone doesn't send it. Turning it off hides what is there and keeps it on the disk of the app.
 - Pictures of CI: invented works and marks only.
+
+# Part 2: what he thinks beside the stars (R4-R12)
+All optional, one press each. Lines of the sheet, in order: stars، متى شفته؟، خلّصت عليه؟، يستاهل أعيده؟ ‖ «أكثر» (stays open if he leaves it open): كم يثيرك، وش عجبك؟، من اللي عجبتك فيه؟، [phone, sheet: note].
+
+One store on both devices, `takes` (FavCore/Takes.swift = tv data/Takes.kt, same tests): work key → field → [value, stamp], per field the newer stamp wins.
+
+| Field | Meaning | Who uses it |
+|---|---|---|
+| `redo` "1"/"0" | يستاهل أعيده؟ | yes: shelf «يستاهل تعيدها» in المشاهدة after 45 days unseen, filter in الأعمال. no: never in the shelves of works to watch again |
+| `heat` 0.5…5 | كم يثيرك — **private** | order and filter «4 وفوق» of the private page, filter in الأعمال behind the lock |
+| `like` | هي، الأداء، القصة، التصوير، up to 3 tags | small plus in the taste |
+| `her` | the one he liked, with 2+ performers | small plus for her; her own rating is never touched |
+| `hist` | every rating with its time (12) | «لسا على رأيك؟» |
+| `keep` | when he was asked; key `ask` = the last question of all | at most one question in 7 days on both devices together |
+| `skip` | skipped in «قيّم القديم» | goes to the end of the line |
+| `at:<when>` "sec\|key" — **private** | second of the mark `when` and what was playing | «لحظة النهاية»: work page, private page, panel of the players |
+| `min:<when>` — **private** | minutes really played in that sitting until then | «كم أخذ منك» in the private page; only from a player |
+
+- «الأقوى عليك»: share of the works he saw that have the mark, pulled to his own share while there is little; at least 3 seen and 2 marks. Only in the private page. It gives the suggestions a small lean; the reason on the screen never says so.
+- The lean (`TakeRules.bonus`) is capped: 0.3 a key, 0.4 with «الأقوى عليك». On the TV it counts only while the private mark is on there.
+- «لسا على رأيك؟»: rated 6 months ago or more, 4.5+ or 2 and less, one line over الأعمال. Rated before the times were kept: the day he watched it stands for it. Permission: `DoubtAsk.take` (both apps), to be connected to the shared budget `AskCenter.shared.take()` / `Asks.take()`.
+- «قيّم القديم»: seen, no stars. Phone: تقييم سريع has two tabs; TV: الأعمال، المزيد، بانتظار تقييمي، «قيّمها وحدة وحدة».
+- The words after a video from the add-ons (كيمياء، إثارة، إضاءة…) are in «وش عجبك؟» of the player's card now, and are still written to `wt`.

@@ -341,3 +341,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - `fx` lives in `FxStore` / `Fx`; anything that shows it goes inside `FxGate` (phone) or checks `Fx.on` (TV).
 - Before: rating in «في مكتبتك» or on the «خلصته» card marked the work as seen today. Not any more.
 - Not tested on a device, with a real TV, with Face ID / a PIN, or on his data.
+## 2026-12-26 — Claude (worker R): takes beside the stars, R4-R12 (branch work/v5-rating)
+- Meaning, fields and rules: docs/RATING-WORKS.md part 2; wire: SYNC.md `takes`. Pure rules in FavCore/Takes.swift = tv data/Takes.kt, same tests: change both.
+- UI: phone `App/WorkTakes.swift` (rows, player lines, «قيّم القديم», `DoubtCard`), page in `FxPrivate.swift`; TV `ui/menus/RateDialog.kt` (rows), `ui/screens/TakesScreens.kt` (`rememberLean`, `playEnd`, `EndButton`, `RateOldScreen`, `DoubtLine`), `FxScreen.kt`, `PlayTools.kt`.
+- To connect when the parts are merged: `DoubtAsk.take` on both to the shared question budget of the watch part.
+- Suggestions read the lean once a visit (TV) or from `TakesDriver` in the background (phone): answering never moves the list he is in.
+- Not tested: devices, a real TV with a paired phone, Face ID, his data; the iPhone screens only as far as CI pictures exist.

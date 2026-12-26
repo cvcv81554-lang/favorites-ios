@@ -154,7 +154,7 @@ private fun Page(nav: AppNav) {
 private fun Numbers(p: FxPage) {
     val s = p.stats
     fun top(l: List<Pair<String, Int>>, name: (String) -> String = { it }) = l.take(3).joinToString("، ") { "${name(it.first)} ${it.second}" }
-    Column(Modifier.padding(start = Dims.start - Dims.ring), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.padding(start = Dims.start - Dims.ring, top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(48.dp)) {
             Figure(s.total.toString(), "مرة")
             Figure(s.works.toString(), "عمل")

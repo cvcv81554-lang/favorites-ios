@@ -384,6 +384,7 @@ final class FavoritesUITests: XCTestCase {
         sleep(1); shot("60-rate-sheet")
         if old.exists { old.tap(); sleep(1); XCTAssertTrue(app.staticTexts["شفته من زمان"].firstMatch.waitForExistence(timeout: 5)) }
         app.buttons["rate.fx"].firstMatch.tap(); sleep(1); shot("60-rate-answered")
+        app.buttons["rate.more"].firstMatch.tap(); sleep(1); app.swipeUp(); sleep(1); shot("60-rate-more")
         app.buttons["rate.done"].firstMatch.tap(); sleep(2)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.75)).tap(); sleep(4); app.swipeUp(); sleep(1); shot("60-work-page")
     }
