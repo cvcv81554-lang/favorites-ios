@@ -13,9 +13,14 @@ public struct SocialCandidate: Sendable {
     /// معرّف صاحب المقطع في الإشارات (ممثلتك أو «soc:x:اسم») — عليه يُبنى ميلك.
     public let whoId: String
     public let inLibrary: Bool, fav: Bool
-    public init(clip: SocialClip, whoId: String, inLibrary: Bool = false, fav: Bool = false) {
-        self.clip = clip; self.whoId = whoId; self.inLibrary = inLibrary; self.fav = fav
+    /// ميل صغير لصاحبته من تقييم أعمالها (``OneTaste/works(_:)``).
+    public let taste: Double
+    /// نفس الفيديو من حسابات ثانية: شافه أو أخفاه هناك = هنا بعد.
+    public var copies: [SocialClip] = []
+    public init(clip: SocialClip, whoId: String, inLibrary: Bool = false, fav: Bool = false, taste: Double = 0) {
+        self.clip = clip; self.whoId = whoId; self.inLibrary = inLibrary; self.fav = fav; self.taste = taste
     }
+    var keys: [String] { [clip.key] + copies.map(\.key) }
 }
 
 public struct RankedSocial: Sendable {
@@ -28,7 +33,8 @@ public struct RankedSocial: Sendable {
 /// توقّع التفاعل (مثل «المرتِّب الثقيل» لكن بإشارات مفهومة) + سبب الظهور.
 public func socialScore(_ c: SocialCandidate, sig: ReelSignals, now: Double) -> (score: Double, why: String, seen: Bool) {
     let k = c.clip
-    let m = sig.clips[k.key] ?? [:]
+    var m = sig.clips[k.key] ?? [:]
+    for x in c.copies { if let o = sig.clips[x.key] { m.merge(o) { max($0, $1) } } }
     let ageH = k.ts > 0 ? max(0, now - k.ts) / 3600 : 72
     let fresh = exp(-ageH / 36)                                        // نصف العمر ~ يوم
     let pop = min(1, log10(1 + Double(k.likes)) / 5)                  // 100 ألف إعجاب ≈ 1
@@ -38,6 +44,7 @@ public func socialScore(_ c: SocialCandidate, sig: ReelSignals, now: Double) -> 
     if k.following == true { s += 0.5 }
     if c.inLibrary { s += 0.6 }
     if c.fav { s += 0.4 }
+    s += c.taste
     // الإرهاق: ما رأيته يتأخر، وما أكملته بلا إعجاب أكثر، وما رأيته اليوم كثيرًا
     let n = m["n"] ?? 0, w = m["w"] ?? 0, liked = m["l"] == 1, saved = m["s"] == 1
     let seen = n > 0
@@ -65,7 +72,7 @@ public func socialScore(_ c: SocialCandidate, sig: ReelSignals, now: Double) -> 
 public func rankSocial(_ cands: [SocialCandidate], sig: ReelSignals, now: Double = Date().timeIntervalSince1970, seed: UInt64 = 0, n: Int = 400,
                        explore: Double = 0.15) -> [RankedSocial] {
     var scored: [RankedSocial] = []
-    for c in cands where (sig.clips[c.clip.key]?["h"] ?? 0) != 1 && (sig.aff["pf:\(c.whoId)"] ?? 0) > -1.99 {
+    for c in cands where !c.keys.contains(where: { sig.clips[$0]?["h"] == 1 }) && (sig.aff["pf:\(c.whoId)"] ?? 0) > -1.99 {
         let x = socialScore(c, sig: sig, now: now)
         scored.append(RankedSocial(cand: c, score: x.score, why: x.why, seen: x.seen))
     }
@@ -106,23 +113,19 @@ public func rankSocial(_ cands: [SocialCandidate], sig: ReelSignals, now: Double
 
 // MARK: حذف المكرر بين المنصات، الكلمات المخفية، وصف «الجديد»
 
-/// نفس الفيديو على أكثر من منصة (بصمة الصورة المصغّرة dHash متقاربة ≤ 4 بت، والمدة متقاربة إن عُرفت) ⇒ يبقى واحد:
-/// الأولوية لصاحبة من مكتبتك، ثم من تتابعه، ثم MP4 (يُحفظ ويُحمَّل مسبقًا) على HLS، ثم الأكثر إعجابًا.
+/// نفس الفيديو من أكثر من حساب أو منصة ⇒ واحد، والباقي تحته في `copies` (القواعد في ``ClipDupes``).
 public func dedupeSocial(_ cands: [SocialCandidate], hashes: [String: UInt64]) -> [SocialCandidate] {
-    func rank(_ c: SocialCandidate) -> (Int, Int, Int, Int) {
-        (c.inLibrary ? 1 : 0, c.clip.following == true ? 1 : 0, c.clip.video.lowercased().contains(".m3u8") ? 0 : 1, c.clip.likes)
+    let by = Dictionary(cands.map { ($0.clip.key, $0) }, uniquingKeysWith: { a, _ in a })
+    var once = Set<String>()
+    let l = cands.filter { once.insert($0.clip.key).inserted }
+    let copies = l.map { c in
+        ClipDupes.Copy(ClipFacts(c.clip, who: [c.whoId], hash: hashes[c.clip.key]), video: c.clip.video, inLibrary: c.inLibrary, following: c.clip.following == true, likes: c.clip.likes)
     }
-    var kept: [SocialCandidate] = []
-    var keptHash: [(UInt64, Double, Int)] = []   // (بصمة، مدة، موضع في kept)
-    for c in cands.sorted(by: { rank($0) > rank($1) }) {
-        guard let h = hashes[c.clip.key] else { kept.append(c); continue }
-        let dup = keptHash.first { k in
-            (k.0 ^ h).nonzeroBitCount <= 4 && (k.1 <= 0 || c.clip.dur <= 0 || abs(k.1 - c.clip.dur) <= 1.5)
-        }
-        if dup != nil { continue }
-        keptHash.append((h, c.clip.dur, kept.count)); kept.append(c)
+    return ClipDupes.groups(copies).compactMap { g in
+        guard var lead = by[g[0].facts.key] else { return nil }
+        lead.copies = g.dropFirst().compactMap { by[$0.facts.key]?.clip }
+        return lead
     }
-    return kept
 }
 
 /// يخفي المقاطع التي فيها كلمة من كلماتك المخفية (في الوصف أو اسم الحساب)، بلا حساسية لحالة الأحرف.
@@ -139,7 +142,7 @@ public struct SocialStory: Sendable, Identifiable {
 }
 public func socialStories(_ cands: [SocialCandidate], sig: ReelSignals, limit: Int = 20) -> [SocialStory] {
     var by: [String: (SocialCandidate, Int, Double)] = [:]
-    for c in cands where sig.clips[c.clip.key]?["n"] == nil && (sig.clips[c.clip.key]?["h"] ?? 0) != 1 {
+    for c in cands where !c.keys.contains(where: { sig.clips[$0]?["n"] != nil || sig.clips[$0]?["h"] == 1 }) {
         let cur = by[c.whoId]
         by[c.whoId] = (cur?.0 ?? c, (cur?.1 ?? 0) + 1, max(cur?.2 ?? 0, c.clip.ts))
     }
