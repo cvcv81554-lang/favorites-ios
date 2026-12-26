@@ -5,11 +5,9 @@ import com.favlib.tv.ui.menus.MenuLine
 import com.favlib.tv.ui.menus.MenuPanel
 import com.favlib.tv.ui.menus.MenuRow
 import com.favlib.tv.ui.components.follow
-import com.favlib.tv.ui.components.StageFollower
 import com.favlib.tv.ui.components.StageFocus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
@@ -42,15 +40,12 @@ import com.favlib.tv.sites.SitePlay
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
-import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.MediaCard
-import com.favlib.tv.ui.components.ScreenTitle
 import com.favlib.tv.ui.components.Shelf
 import com.favlib.tv.ui.components.TimeBadge
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.focusKey
-import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.moments
 import com.favlib.tv.ui.watch.fmtTime
@@ -96,31 +91,25 @@ fun MomentsRow(nav: AppNav, mem: FocusMemory?) {
     }
 }
 
+/** «اللحظات» of «محفوظاتي». [who]: one performer, null = all. */
 @Composable
-fun MomentsScreen(nav: AppNav) {
-    val l = rememberMoments()
-    val mem = rememberFocusMemory()
-    val first = remember { FocusRequester() }
-    val stage = remember { StageFocus() }
+internal fun MomentsBody(nav: AppNav, who: String?, mem: FocusMemory, first: FocusRequester, auto: Boolean, stage: StageFocus) {
+    val l = rememberMoments()?.filter { who == null || who in it.item.performerIds }
     var menu by remember { mutableStateOf<MomentAt?>(null) }
-    InitialFocus(mem, first, ready = l != null)
+    InitialFocus(mem, if (auto) first else null, ready = l != null)
     menu?.let { MomentMenu(it, nav) { menu = null; first.tryFocus() } }
-    StageFollower(stage, l?.firstOrNull()?.item?.poster?.let(::httpsRef).orEmpty())
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle("لحظاتي", subtitle = l?.size?.takeIf { it > 0 }?.let { Fmt.count(it.toLong(), "لحظة وحدة", "لحظتين", "لحظات", "لحظة") })
-        when {
-            l == null -> Unit
-            l.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                EmptyState(Icons.Filled.Bookmarks, "ما حفظت لحظات للحين", "وأنت تتفرج اضغط ▲ واختر «احفظ هذي اللحظة»، وترجع لها من هنا أو من جوالك.",
-                    actionLabel = "رجوع", onAction = { nav.back() }, actionFocus = first)
-            }
-            else -> LazyVerticalGrid(
-                GridCells.Adaptive(Dims.workW), Modifier.fillMaxSize(), contentPadding = Dims.cards(18.dp, 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(l, key = ::id) { m ->
-                    MomentCard(m, nav, { menu = it }, (if (m === l.first()) Modifier.focusRequester(first) else Modifier).fillMaxWidth().focusKey(mem, "mo:" + id(m)).follow(stage, httpsRef(m.item.poster)), null)
-                }
+    when {
+        l == null -> Unit
+        l.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState(Icons.Filled.Bookmarks, if (who == null) "ما حفظت لحظات للحين" else "ما لها لحظات", "وأنت تتفرج اضغط ▲ واختر «احفظ هذي اللحظة»، وترجع لها من هنا أو من جوالك.",
+                actionLabel = "رجوع", onAction = { nav.back() }, actionFocus = first)
+        }
+        else -> LazyVerticalGrid(
+            GridCells.Adaptive(Dims.workW), Modifier.fillMaxSize(), contentPadding = Dims.cards(18.dp, 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(l, key = ::id) { m ->
+                MomentCard(m, nav, { menu = it }, (if (m === l.first()) Modifier.focusRequester(first) else Modifier).fillMaxWidth().focusKey(mem, "mo:" + id(m)).follow(stage, httpsRef(m.item.poster)), null)
             }
         }
     }

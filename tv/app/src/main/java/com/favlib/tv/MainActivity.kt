@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
             Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = demo, pos = 40.0, len = 100.0,
                 streamURL = "http://127.0.0.1:8000/demo.mp4"))
             runCatching { com.favlib.tv.sites.SiteMarks.adopt(DemoData.siteWorks()) }
+            runCatching { DemoData.watchPlus(intent?.getBooleanExtra("ask", false) == true) }
             DemoLaunch.route = intent?.getStringExtra("route")
             intent?.getStringExtra("tab")?.let { com.favlib.tv.watch.WatchLocalPrefs.lastTab = it }   // a tab of the watch section
             intent?.getStringExtra("palette")?.let { com.favlib.tv.ui.theme.FavLook.preview(it) }
@@ -74,6 +75,6 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = com.favlib.tv.ui.saver.Saver.key(e) || com.favlib.tv.player.Blackout.key(e) || super.dispatchKeyEvent(e)
 
-    override fun onStart() { super.onStart(); com.favlib.tv.ui.settings.Updater.opened(); com.favlib.tv.diag.DiagMonitor.foreground = true; DataModule.onForeground(this) }
-    override fun onStop() { com.favlib.tv.player.Blackout.hide(resume = false); com.favlib.tv.diag.DiagMonitor.foreground = false; DataModule.onBackground(this); super.onStop() }
+    override fun onStart() { super.onStart(); com.favlib.tv.ui.settings.Updater.opened(); com.favlib.tv.diag.DiagMonitor.foreground = true; com.favlib.tv.ui.watch.Asks.foreground(); DataModule.onForeground(this) }
+    override fun onStop() { com.favlib.tv.player.Blackout.hide(resume = false); com.favlib.tv.diag.DiagMonitor.foreground = false; com.favlib.tv.ui.watch.Asks.background(); DataModule.onBackground(this); super.onStop() }
 }

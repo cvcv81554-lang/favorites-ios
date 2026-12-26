@@ -23,12 +23,14 @@ struct SavedHubPage: View {
     /// اللي لهن شي هنا، الأكثر أول.
     private var people: [(id: String, name: String)] {
         var n: [String: Int] = [:]
-        for g in model.works where g.q && !g.seen || !g.ls.isEmpty { for p in g.who { n[p.id, default: 0] += 1 } }
+        for g in model.works where (g.q && !g.seen) || !g.ls.isEmpty { for p in g.who { n[p.id, default: 0] += 1 } }
         for x in queue.items { for p in x.performerIds { n[p, default: 0] += 1 } }
         for k in marks.marks.saved { for p in k.who { n[p, default: 0] += 1 } }
         for r in moments.rows(model) { for p in r.item.performerIds { n[p, default: 0] += 1 } }
-        return n.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-            .compactMap { k, _ in model.performer(k).flatMap { $0.isMinor ? nil : (id: k, name: $0.name) } }.prefix(40).map { $0 }
+        let ids = n.sorted { a, b in a.value != b.value ? a.value > b.value : a.key < b.key }.map(\.key)
+        var out: [(id: String, name: String)] = []
+        for id in ids where out.count < 40 { if let p = model.performer(id), !p.isMinor { out.append((id: id, name: p.name)) } }
+        return out
     }
 
     var body: some View {
@@ -75,9 +77,11 @@ private struct SavedToWatch: View {
 
     private var shown: [BrowseEntry] {
         let nq = norm(filter.q)
-        return (all ?? []).filter { e in
+        return (all ?? []).filter { (e: BrowseEntry) -> Bool in
             if let w = filter.who, !e.performerIds.contains(w) { return false }
-            return nq.isEmpty || ([e.title, e.studio] + e.performerIds.compactMap { model.performer($0)?.name }).contains { norm($0).contains(nq) }
+            if nq.isEmpty { return true }
+            let names = e.performerIds.compactMap { model.performer($0)?.name }
+            return ([e.title, e.studio] + names).contains { norm($0).contains(nq) }
         }
     }
     var body: some View {

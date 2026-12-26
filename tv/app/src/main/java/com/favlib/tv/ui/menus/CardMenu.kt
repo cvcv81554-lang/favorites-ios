@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkRemove
@@ -164,7 +166,7 @@ fun rememberCardMenu(nav: AppNav, onGone: () -> Unit = {}): CardMenu {
     return m
 }
 
-private enum class Page { MAIN, SOURCES, WHO, RATE }
+private enum class Page { MAIN, SOURCES, COPIES, WHO, RATE }
 
 @Composable
 internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested: Boolean, opensPage: Boolean, onGone: () -> Unit = {}, close: () -> Unit) {
@@ -182,7 +184,8 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
             StarPickerDialog("تقييمك للعمل", sp.stars(e), step = if (work == null) 0.5 else 1.0, onDismiss = { page = Page.MAIN }, onSave = { v -> sp.rate(e, v); close() })
             return
         }
-        Page.SOURCES -> { SourcesPage(e, sp, back = { page = Page.MAIN }, close = close); return }
+        Page.SOURCES -> { SourcesPage(e, sp, frames = { page = Page.COPIES }, back = { page = Page.MAIN }, close = close); return }
+        Page.COPIES -> { com.favlib.tv.ui.sites.CopyFrames(e, back = { page = Page.SOURCES }) { all, h -> close(); sp.choose(all.first(), h) }; return }
         Page.WHO -> {
             MenuPanel("ممثلاته", { page = Page.MAIN }, again = page) { first ->
                 people.forEachIndexed { i, p -> MenuRow(p.name, Icons.Filled.Person, if (i == 0) Modifier.focusRequester(first) else Modifier) { close(); sp.performer(p.id) } }
@@ -194,7 +197,7 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
     val site = e.siteHit
     val groups = cardMenu(CardFacts(
         work = e.workKey != null || (e.itemKey != null && e.page == null), site = site != null, upcoming = upcoming, seen = e.seen, rateable = sp.canRate(e), sitePage = site != null && pageKey != null,
-        performers = people.size, studio = e.studio.isNotBlank(), opensPage = opensPage, suggested = suggested,
+        performers = people.size, studio = e.studio.isNotBlank(), opensPage = opensPage, suggested = suggested, upgraded = com.favlib.tv.sites.Upgrades.canUndo(e.page),
     ))
     val focusOn = if (groups.any { last in it }) last else groups.first().first()
     MenuPanel(e.title.ifBlank { "بدون عنوان" }, close, note = e.why.replace(" · ", "، "), again = page) { first ->
@@ -215,6 +218,7 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
                 CardAct.CHANNEL -> MenuRow("تابع القناة", Icons.Filled.Subscriptions, at(a)) { close(); site?.let(sp::follow) }
                 CardAct.WHAT -> MenuRow("وش هذا الفيديو؟", Icons.Filled.ImageSearch, at(a)) { close(); site?.let { WhatIsThis.open(it.page, it.title, e.performerIds) } }
                 CardAct.PAGE -> MenuRow("صفحة العمل", Icons.Filled.Info, at(a)) { close(); if (pageKey != null) sp.openWork(pageKey) else sp.openPage(e, null) }
+                CardAct.OLD_COPY -> MenuRow("رجّع النسخة القديمة", Icons.AutoMirrored.Filled.Undo, at(a)) { close(); e.page?.let { com.favlib.tv.sites.Upgrades.undo(it) }; sp.say("رجّعت القديمة، وما راح أبدّلها") }
                 CardAct.NOT_SUGGEST -> MenuRow("لا تقترح لي هذا", Icons.Filled.NotInterested, at(a)) {
                     close(); SiteMarks.ignore(Ignored.key(e), true, e.title); sp.say(TURNED_AWAY); onGone()
                 }
@@ -231,7 +235,7 @@ private const val TURNED_AWAY = "ما عاد يطلع لك في الاقتراح
 
 /** «كل المصادر»: his files, Real-Debrid and the add-ons, every copy on the sites. */
 @Composable
-private fun SourcesPage(e: BrowseEntry, sp: SmartPlay, back: () -> Unit, close: () -> Unit) {
+private fun SourcesPage(e: BrowseEntry, sp: SmartPlay, frames: () -> Unit, back: () -> Unit, close: () -> Unit) {
     val copies = remember(e.page, e.siteHit) {
         e.siteHit?.let { SitePlay.note(listOf(it)) }
         e.page?.let { SitePlay.options(it) }.orEmpty()
@@ -246,6 +250,7 @@ private fun SourcesPage(e: BrowseEntry, sp: SmartPlay, back: () -> Unit, close: 
         if (addons) MenuRow("ريل ديبريد والإضافات", Icons.Filled.Bolt, at(), sub = "كل الروابط واختر بنفسك") { close(); sp.addons(e) }
         if (copies.size > 1) {
             if (cloud || addons) MenuLine()
+            MenuRow("قارنها بالصور", Icons.Filled.Compare, at(), sub = "لقطة من كل نسخة وحجمها", onClick = frames)
             for ((i, h) in copies.withIndex()) {
                 val px = SourceChoice.quality(h)
                 MenuRow(h.site.name, Icons.Filled.Language, at(), sub = listOf(if (i == 0) "المقترح" else "", if (px > 0) "${px}p" else "", Fmt.duration(h.durSec)).filter { it.isNotEmpty() }.joinToString("   ")) {

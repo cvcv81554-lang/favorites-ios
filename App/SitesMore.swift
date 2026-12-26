@@ -432,7 +432,7 @@ struct SiteChannelView: View {
         if !b.thumb.isEmpty { e.item.poster = b.thumb }
         e.item.studio = b.siteName
         if b.durSec > 0 { e.len = Double(b.durSec) }
-        if let had = WatchHistory.shared.entry(e.item.key) { e.updated = max(e.updated, had.updated + 1) }   // كان مشال من هنا («رجّع القديمة»)
+        if let had = WatchHistory.shared.entry(e.item.key), !had.done, had.pos < 20 { e.updated = max(e.updated, had.updated + 1) }   // كان مشال من هنا («رجّع القديمة»)
         WatchHistory.shared.mergeRemote([e])
         WatchHistory.shared.remove("site:" + old)
     }

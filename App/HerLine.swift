@@ -44,9 +44,11 @@ import FavCore
     func next(_ pid: String, _ line: [FavCore.WorkGroup]) -> Int? {
         guard let r = data.runs[pid], r.on else { return nil }
         let day = todayStr(Date(timeIntervalSince1970: Double(r.ts) / 1000))
-        return SeriesRuns.next(line, r) { g in
+        return SeriesRuns.next(line, r) { (g: FavCore.WorkGroup) -> Int64 in
+            let at: Int64 = PlayStore.shared.history(g).times.first?.at ?? 0
             // «علّمه شفته» بيده بعد ما بدأ يقدّمه بعد
-            max(PlayStore.shared.history(g).times.first?.at ?? 0, g.seen && g.wd >= day && !g.wd.isEmpty ? r.ts + 1 : 0)
+            if g.seen, !g.wd.isEmpty, g.wd >= day { return max(at, r.ts + 1) }
+            return at
         }
     }
 
@@ -98,7 +100,7 @@ struct HerLineView: View {
         let n = at ?? 0, done = n >= line.count, undated = line.filter { $0.d.isEmpty && $0.y.isEmpty }.count
         VStack(alignment: .leading, spacing: Space.m) {
             Text(p.name).font(Theme.display(TextSize.title)).foregroundStyle(Theme.text)
-            Text(at == nil ? "\(line.count) عمل، من أول ما بدت" : done ? "خلصتها كلها: \(line.count) عمل" : "وصلت \(n) من \(line.count)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            Text(state(line.count, at)).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             if at != nil { ProgressView(value: Double(min(n, line.count)), total: Double(line.count)).tint(Theme.gold) }
             HStack(spacing: Space.m) {
                 Button { runs.play(done ? 0 : n, line, p, smart, model) } label: { PrimaryLabel(text: at == nil ? "ابدأ من أولها" : done ? "من أولها" : "كمّل", icon: "play.fill") }
@@ -109,12 +111,22 @@ struct HerLineView: View {
         }
     }
 
+    private func state(_ all: Int, _ at: Int?) -> String {
+        guard let at else { return "\(all) عمل، من أول ما بدت" }
+        return at >= all ? "خلصتها كلها: \(all) عمل" : "وصلت \(at) من \(all)"
+    }
+    private func date(_ g: FavCore.WorkGroup, next: Bool) -> String {
+        if next { return "الجاي" }
+        if g.d.isEmpty && g.y.isEmpty { return "بلا تاريخ" }
+        return workDateLabel(g)
+    }
+
     private func row(_ p: Performer, _ line: [FavCore.WorkGroup], _ i: Int, _ g: FavCore.WorkGroup, next: Bool) -> some View {
         Button { runs.play(i, line, p, smart, model) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: Space.s) {
                     Text("\(i + 1)").monospacedDigit().foregroundStyle(next ? Theme.gold : Theme.muted)
-                    Text(next ? "الجاي" : g.d.isEmpty && g.y.isEmpty ? "بلا تاريخ" : g.d.isEmpty ? g.y : workDateLabel(g)).foregroundStyle(next ? Theme.text : Theme.muted)
+                    Text(date(g, next: next)).foregroundStyle(next ? Theme.text : Theme.muted)
                     if smart.busy == "w:" + g.key { ProgressView().controlSize(.small) }
                 }.font(Theme.font(TextSize.small, next ? .semibold : .regular))
                 WorkRow(g: g)

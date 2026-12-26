@@ -151,8 +151,11 @@ struct QuickExitCard: View {
 
     func list(_ m: AppModel) -> [WatchProgress] {
         let e = WatchHistory.shared.entries, blocked = Set(m.unverified.map(\.id))
-        return StaleRules.stale(e.values.map { .init(key: $0.item.key, pos: $0.pos, len: $0.len, done: $0.done, updated: Int64($0.updated * 1000)) }, now: nowMs())
-            .compactMap { e[$0] }.filter { p in !p.item.performerIds.contains(where: blocked.contains) && (p.item.sitePage == nil || SiteGate.allows(p.item.title)) }
+        let all = e.values.map { (p: WatchProgress) -> StaleRules.Item in StaleRules.Item(key: p.item.key, pos: p.pos, len: p.len, done: p.done, updated: Int64(p.updated * 1000)) }
+        return StaleRules.stale(all, now: nowMs()).compactMap { e[$0] }.filter { (p: WatchProgress) -> Bool in
+            if p.item.performerIds.contains(where: blocked.contains) { return false }
+            return p.item.sitePage == nil || SiteGate.allows(p.item.title)
+        }
     }
     /// مع فتح «المشاهدة»: تطلع أو ما تطلع من أولها، فما تنزّل القائمة تحت يده.
     func offer(_ m: AppModel) {
@@ -168,14 +171,20 @@ struct QuickExitCard: View {
         for p in l { WatchHistory.shared.remove(p.item.key) }
         if l.contains(where: { $0.item.key == card }) { close() }
         m.flash(l.count == 1 ? "شلته من «كمّل»" : "شلت \(l.count) من «كمّل»") {
-            WatchHistory.shared.mergeRemote(l.map { p in var x = p; x.updated = max(Date().timeIntervalSince1970, (WatchHistory.shared.entry(p.item.key)?.updated ?? 0) + 1); return x })
+            let back = l.map { (p: WatchProgress) -> WatchProgress in
+                var x = p
+                x.updated = (WatchHistory.shared.entry(p.item.key)?.updated ?? p.updated) + 1
+                return x
+            }
+            WatchHistory.shared.mergeRemote(back)
             TVLiveNote.post()
         }
     }
     static func line(_ p: WatchProgress) -> String {
-        let days = max(1, Int((Date().timeIntervalSince1970 - p.updated) / 86_400))
-        let months = days / 30
-        return "وقفت عند \(fmtTime(p.pos)) قبل " + (days < 60 ? "\(days) يوم" : months == 2 ? "شهرين" : months <= 10 ? "\(months) شهور" : "\(months) شهر")
+        let days = max(1, Int((Date().timeIntervalSince1970 - p.updated) / 86_400)), months = days / 30
+        let ago: String
+        if days < 60 { ago = "\(days) يوم" } else if months == 2 { ago = "شهرين" } else { ago = months <= 10 ? "\(months) شهور" : "\(months) شهر" }
+        return "وقفت عند \(fmtTime(p.pos)) قبل \(ago)"
     }
 }
 
@@ -288,9 +297,10 @@ extension BrowseMaker {
     func session(_ news: SiteNews) -> [(entry: BrowseEntry, item: SessionPlan.Item)] {
         let found = shelves([], news).flatMap(\.entries)
         let all = WatchBrowse.merge([found, saved(), entries(.watchlist, picked: []), entries(.forYou, picked: []), entries(.performers, picked: [])])
-        return all.compactMap { e in
+        return all.compactMap { (e: BrowseEntry) -> (entry: BrowseEntry, item: SessionPlan.Item)? in
             guard !e.seen, e.durSec > 0, e.note != SiteRescue.gone, !i.ignored.hides(e) else { return nil }
-            let ready = e.cached || e.siteHit != nil || e.page != nil || (e.workKey.map { (i.quality[$0] ?? 0) > 0 } ?? false)
+            let link = e.workKey.flatMap { i.quality[$0] } ?? 0
+            let ready = e.cached || e.siteHit != nil || e.page != nil || link > 0
             return (e, .init(id: e.id, minutes: (e.durSec + 30) / 60, score: like(e), ready: ready, who: e.performerIds))
         }
     }
@@ -330,15 +340,23 @@ struct SessionSheet: View {
         }
         .presentationDetents([.medium, .large])
     }
+    private var summary: String {
+        let t = total
+        return t < time.minutes * 2 / 3 ? "ما لقيت شي يكمّل الوقت: \(t) دقيقة" : "\(line.count) أعمال، \(t) دقيقة. تشتغل ورا بعض."
+    }
+    private func facts(_ e: BrowseEntry) -> String {
+        let who = e.performerIds.prefix(2).compactMap { names[$0] }.joined(separator: "، ")
+        return [who, "\((e.durSec + 30) / 60) د"].facts()
+    }
     private var list: some View {
         ThemedList {
-            Text(total < time.minutes * 2 / 3 ? "ما لقيت شي يكمّل الوقت: \(total) دقيقة" : "\(line.count) أعمال، \(total) دقيقة. تشتغل ورا بعض.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            Text(summary).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             ForEach(line) { e in
                 HStack(spacing: Space.m) {
                     CardImage(ratio: 16 / 9, width: 116) { PhotoView(ref: e.poster, trusted: true) }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(e.title).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text).lineLimit(2)
-                        Text([e.performerIds.prefix(2).compactMap { names[$0] }.joined(separator: "، "), "\((e.durSec + 30) / 60) د"].facts()).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
+                        Text(facts(e)).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }.accessibilityElement(children: .combine)

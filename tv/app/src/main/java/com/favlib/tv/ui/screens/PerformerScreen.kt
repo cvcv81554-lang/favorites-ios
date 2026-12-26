@@ -52,6 +52,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FormatListNumbered
+import com.favlib.tv.ui.herLine
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -207,6 +209,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
                         )
                         if (p.photos.isNotEmpty()) FavButton("ألبومها", { nav.album(p.id, photoIndex) }, Modifier.focusKey(mem, "album"), icon = Icons.Filled.PhotoLibrary)
                         FavButton("شغّل قناتها", { nav.channel(com.favlib.tv.player.Channel.PERSON, p.id) }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, brief = true)
+                        if ((w?.total ?: 0) >= 3) FavButton("أعمالها بالترتيب", { nav.herLine(p.id) }, Modifier.focusKey(mem, "line"), icon = Icons.Filled.FormatListNumbered, brief = true)
                         PinButton(MyRow(RowKind.PERFORMER.id, p.id, p.name), Modifier.focusKey(mem, "pin"), brief = true)
                     }
                 }

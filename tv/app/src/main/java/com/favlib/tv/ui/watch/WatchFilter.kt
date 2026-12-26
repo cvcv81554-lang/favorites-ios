@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Language
@@ -101,6 +104,8 @@ import kotlinx.coroutines.withContext
 
 private fun icon(p: Place): ImageVector = when (p) {
     Place.CHANNEL -> Icons.Filled.LiveTv
+    Place.TIME -> Icons.Filled.Schedule
+    Place.SAVED -> Icons.Filled.CollectionsBookmark
     Place.GLIMPSES -> Icons.Filled.Slideshow
     Place.MOMENTS -> Icons.Filled.Bookmarks
     Place.FOLLOWS -> Icons.Filled.Subscriptions
@@ -111,21 +116,26 @@ private fun icon(p: Place): ImageVector = when (p) {
 /** Without sites there are no glimpses to show. */
 internal fun places(sites: Boolean) = Place.entries.filter { sites || it != Place.GLIMPSES }
 
-/** The places as one quiet shelf at the top of «لك». */
+/** The places as one quiet shelf at the top of «لك»: two lines of four, so none is more than three presses away. */
 @Composable
 internal fun PlacesShelf(sites: Boolean, mem: FocusMemory, go: (Place) -> Unit) {
-    val start = rememberRowStart()
-    Row(Modifier.fillMaxWidth().padding(horizontal = Dims.ring).padding(bottom = Space.s).enterAtStart(start), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-        places(sites).forEachIndexed { i, p ->
-            PlainCard(
-                { go(p) },
-                Modifier.weight(1f).height(52.dp).background(Fav.glass, CardShape).then(if (i == 0) Modifier.rowStart(start) else Modifier).focusKey(mem, "place:" + p.id),
-            ) {
-                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon(p), contentDescription = null, tint = Fav.muted, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(p.title, style = FavType.cardTitle, color = Fav.text, maxLines = 1)
+    Column(Modifier.fillMaxWidth().padding(horizontal = Dims.ring).padding(bottom = Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+        for (l in places(sites).chunked(4)) {
+            val start = rememberRowStart()
+            Row(Modifier.fillMaxWidth().enterAtStart(start), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+                l.forEachIndexed { i, p ->
+                    PlainCard(
+                        { go(p) },
+                        Modifier.weight(1f).height(44.dp).background(Fav.glass, CardShape).then(if (i == 0) Modifier.rowStart(start) else Modifier).focusKey(mem, "place:" + p.id),
+                    ) {
+                        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(icon(p), contentDescription = null, tint = Fav.muted, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(p.title, style = FavType.cardTitle, color = Fav.text, maxLines = 1)
+                        }
+                    }
                 }
+                repeat(4 - l.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

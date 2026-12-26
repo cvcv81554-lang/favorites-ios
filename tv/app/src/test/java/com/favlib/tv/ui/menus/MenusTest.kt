@@ -15,7 +15,7 @@ class MenusTest {
         assertEquals(listOf("لك", "كمّل", "من المواقع", "للمشاهدة", "ممثلاتي", "استديوهات", "ثنائيات"), BrowseTab.entries.map { it.title })
         // stored ids stay
         assertEquals(setOf("foryou", "continue", "performers", "studios", "duos", "sites", "watchlist"), BrowseTab.entries.map { it.id }.toSet())
-        assertEquals(listOf("قناتك", "لمحات", "لحظاتي", "القنوات", "قوائمي", "صفوفي"), Place.entries.map { it.title })
+        assertEquals(listOf("قناتك", "على قد وقتك", "محفوظاتي", "لمحات", "لحظاتي", "القنوات", "قوائمي", "صفوفي"), Place.entries.map { it.title })
         assertEquals(listOf("التشغيل", "الصوت والترجمة", "الصورة", "لحظاتي", "هذا العمل"), PanelPart.entries.map { it.title })
         assertTrue(WorkShelf.entries.count { !it.more } <= 7)
         // the ones behind «المزيد» are the last
@@ -38,6 +38,11 @@ class MenusTest {
             assertEquals(m.flatten().sortedBy { it.ordinal }, m.flatten())
             assertTrue(m.all { it.size in 1..6 })
         }
+    }
+
+    @Test fun theOldCopyComesBackBeforeTheDangerousOnes() {
+        assertEquals(listOf(listOf(CardAct.OLD_COPY), listOf(CardAct.HIDE)), cardMenu(CardFacts(site = true, upgraded = true)).takeLast(2))
+        assertFalse(CardAct.OLD_COPY in cardMenu(CardFacts(site = true)).flatten())
     }
 
     @Test fun aWorkThatIsNotOutYet() {

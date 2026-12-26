@@ -28,7 +28,8 @@ public enum SessionPlan {
     private static func pick(_ items: [Item], _ target: Int) -> [String] {
         let top = target + target / 10
         var ids = Set<String>(), hers: [String: Int] = [:], l: [Item] = []
-        let ranked = items.filter { $0.minutes >= 3 && $0.minutes <= top }.sorted { $0.worth != $1.worth ? $0.worth > $1.worth : $0.id < $1.id }
+        let fits = items.filter { $0.minutes >= 3 && $0.minutes <= top }
+        let ranked = fits.sorted { (a: Item, b: Item) -> Bool in a.worth != b.worth ? a.worth > b.worth : a.id < b.id }
         for x in ranked where l.count < pool {
             let her = x.who.first ?? ""
             if !her.isEmpty, (hers[her] ?? 0) >= perHer { continue }
@@ -143,14 +144,20 @@ public enum UpgradeRules {
     public static let undo: Int64 = day, note: Int64 = 14 * day
 
     public static func low(_ q: Int) -> Bool { q > 0 && q < good }
-    static func due(_ m: UpgradeMark?, now: Int64) -> Bool { m.map { now - $0.at >= gaps[min(max($0.tries, 1), gaps.count) - 1] * day } ?? true }
+    static func due(_ m: UpgradeMark?, now: Int64) -> Bool {
+        guard let m else { return true }
+        let step = min(max(m.tries, 1), gaps.count) - 1
+        return now - m.at >= gaps[step] * day
+    }
     /// أول واحد جا دوره: اللي ما دوّرنا له، ثم الأقدم.
     public static func next(_ pages: [String], _ marks: [String: UpgradeMark], now: Int64) -> String? {
         if marks.values.filter({ $0.at / day == now / day }).count >= perDay { return nil }
-        return pages.enumerated().filter { due(marks[$0.element], now: now) }.min { a, b in
-            let p = marks[a.element]?.at ?? 0, q = marks[b.element]?.at ?? 0
-            return p != q ? p < q : a.offset < b.offset
-        }?.element
+        var best: (page: String, at: Int64)?
+        for p in pages where due(marks[p], now: now) {
+            let at = marks[p]?.at ?? 0
+            if best == nil || at < best!.at { best = (p, at) }
+        }
+        return best?.page
     }
 
     static func slack(_ sec: Int) -> Int { max(2, sec / 200) }
@@ -163,7 +170,7 @@ public enum UpgradeRules {
         let all = hits.flatMap(\.copies).filter { seen.insert($0.page).inserted }
         let noise = HitRules.noise(all), key = HitRules.Key(have, noise: noise, picture: false)
         let round = have.durSec % 60 == 0 || have.durSec % 60 == 30
-        let ok = all.filter { h in
+        let ok = all.filter { (h: SiteHit) -> Bool in
             let q = SiteChoice.quality(h)
             if h.page == have.page || q < good || q <= SiteChoice.quality(have) || dead(h.page) { return false }
             if h.durSec <= 0 || abs(h.durSec - have.durSec) > slack(have.durSec) || HitRules.mix(h.title) || !hers(h) { return false }
@@ -172,14 +179,18 @@ public enum UpgradeRules {
             guard RescueRules.sameTitle(key, k), !round || key.words.intersection(k.words).count >= 3 else { return false }
             return work.map { HitRules.certain(h, $0) } ?? true
         }
-        return Array(ok.sorted {
-            let x = SiteChoice.quality($0), y = SiteChoice.quality($1)
-            return x != y ? x > y : $0.score != $1.score ? $0.score > $1.score : $0.page < $1.page
-        }.prefix(3)).map { var h = $0; h.others = []; return h }
+        let best = ok.sorted { (a: SiteHit, b: SiteHit) -> Bool in
+            let x = SiteChoice.quality(a), y = SiteChoice.quality(b)
+            if x != y { return x > y }
+            return a.score != b.score ? a.score > b.score : a.page < b.page
+        }
+        return best.prefix(3).map { (h: SiteHit) -> SiteHit in var x = h; x.others = []; return x }
     }
     /// اللي قالته صفحة النسخة نفسها: الشارة على البطاقة ما تكفي.
     public static func proven(_ have: SiteHit, _ f: SiteFact, hers: ([String]) -> Bool) -> Bool {
-        f.h >= good && (f.d == 0 || abs(f.d - have.durSec) <= slack(have.durSec)) && f.d >= 0 && (f.cast.isEmpty || hers(f.cast))
+        guard f.h >= good, f.d >= 0 else { return false }
+        if f.d > 0, abs(f.d - have.durSec) > slack(have.durSec) { return false }
+        return f.cast.isEmpty || hers(f.cast)
     }
 }
 
@@ -264,9 +275,16 @@ public enum Timeline {
     }
     /// أعمالها اللي نزلت، من أول عمل لآخر عمل.
     public static func line(_ works: [WorkGroup], pid: String, now: Date = Date()) -> [WorkGroup] {
-        works.filter { g in g.who.contains { $0.id == pid } && !g.isUpcoming(now: now) && !g.who.contains(where: \.isMinor) }
-            .map { (g: $0, o: order(day: $0.d, year: $0.y)) }
-            .sorted { $0.o != $1.o ? $0.o < $1.o : $0.g.t != $1.g.t ? $0.g.t < $1.g.t : $0.g.key < $1.g.key }.map(\.g)
+        struct Placed { let g: WorkGroup, o: String }
+        var l: [Placed] = []
+        for g in works where g.who.contains(where: { $0.id == pid }) && !g.who.contains(where: \.isMinor) && !g.isUpcoming(now: now) {
+            l.append(Placed(g: g, o: order(day: g.d, year: g.y)))
+        }
+        l.sort { a, b in
+            if a.o != b.o { return a.o < b.o }
+            return a.g.t != b.g.t ? a.g.t < b.g.t : a.g.key < b.g.key
+        }
+        return l.map(\.g)
     }
 }
 

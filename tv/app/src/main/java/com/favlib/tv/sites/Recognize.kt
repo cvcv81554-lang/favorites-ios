@@ -129,6 +129,23 @@ internal object Recognize {
 
     // ── frames ──
 
+    /** One picture of a copy for «كل المصادر», its real height (0 = not known) and the size of the file (0 = not known). */
+    class Shot(val image: Bitmap?, val height: Int, val bytes: Long)
+
+    /** A third into the video, small. One at a time (the caller's part), never beside a video. null = no link or no picture. */
+    suspend fun shot(page: String): Shot? {
+        if (DiagMonitor.tooFullForWebView()) return null
+        val m = Extract.quick(page, 10_000).media ?: return null
+        return Probe.lock.withLock {
+            withContext(Dispatchers.Main) { HeroPlayback.releaseAll() }
+            withTimeoutOrNull(25_000) {
+                runInterruptible(Dispatchers.IO) {
+                    try { Frames(m, true) {}.shot() } catch (e: IOException) { null } catch (e: RuntimeException) { null } catch (e: OutOfMemoryError) { null }
+                }
+            }
+        }
+    }
+
     /** Reads the pictures of one video. Blocking; an interrupt ends it at the next read. */
     private class Frames(private val m: SiteMedia, private val quiet: Boolean, private val step: (Int) -> Unit) {
         private val until = SystemClock.elapsedRealtime() + MAX_MS
@@ -149,6 +166,40 @@ internal object Recognize {
         }
 
         fun print(): Pair<Long, Int>? = if (m.hls || m.url.substringBefore('?').lowercase().endsWith(".m3u8")) hls() else file()
+
+        fun shot(): Shot {
+            if (m.hls || m.url.substringBefore('?').lowercase().endsWith(".m3u8")) {
+                var url = m.url
+                var text = String(whole(url))
+                HlsParts.variant(text, url)?.let { url = it; text = String(whole(url)) }
+                val p = HlsParts.read(text, url) ?: return Shot(null, m.quality, 0)
+                val init = p.init?.let { whole(it) } ?: ByteArray(0)
+                val part = p.at(p.sec * 0.33)
+                val r = MediaMetadataRetriever()
+                return try {
+                    r.setDataSource(Bytes(init + whole(part.url)))
+                    Shot(small(r, if (init.isEmpty()) 0 else (p.sec * 330).toLong()), m.quality, 0)
+                } finally { runCatching { r.release() } }
+            }
+            val r = MediaMetadataRetriever()
+            val src = NetFile(this, m.url)
+            return try {
+                r.setDataSource(src)
+                val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                fun n(k: Int) = r.extractMetadata(k)?.toIntOrNull() ?: 0
+                val lines = minOf(n(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH), n(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT))
+                Shot(small(r, ms / 3), if (lines > 0) lines else m.quality, src.size)
+            } finally { runCatching { r.release() }; src.close() }
+        }
+        /** A key frame at card size, two bytes a pixel. */
+        private fun small(r: MediaMetadataRetriever, ms: Long): Bitmap? {
+            spent(0)
+            val b = (if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 270)
+                else r.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { f -> Bitmap.createScaledBitmap(f, 480, 270, true).also { if (it !== f) f.recycle() } }) ?: return null
+            val lean = b.copy(Bitmap.Config.RGB_565, false) ?: return b
+            b.recycle()
+            return lean
+        }
 
         private fun file(): Pair<Long, Int>? {
             val r = MediaMetadataRetriever()

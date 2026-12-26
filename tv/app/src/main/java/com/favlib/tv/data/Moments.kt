@@ -132,6 +132,21 @@ object Moments {
         RemoteBus.touch()
     }
 
+    /** The same video is on another page now ([com.favlib.tv.sites.Upgrades]): its moments go with it. */
+    @Synchronized fun move(from: String, to: String, poster: String) {
+        val x = _all.value[from] ?: return
+        val item = x.i.copy(key = to, poster = poster.ifEmpty { x.i.poster })
+        val on = x.m.filterValues { it.on }
+        if (on.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val had = _all.value[to]?.m.orEmpty()
+        _all.value = MomentRules.merge(_all.value, mapOf(
+            to to MomentItem(item, on.mapValues { (s, v) -> v.copy(ts = maxOf(now, (had[s]?.ts ?: 0) + 1)) }),
+            from to MomentItem(x.i, on.mapValues { (_, v) -> v.copy(on = false, ts = maxOf(now, v.ts + 1)) })))
+        saver?.schedule()
+        RemoteBus.touch()
+    }
+
     @Synchronized fun played(key: String, now: Long = System.currentTimeMillis()) {
         if (key.isBlank()) return
         val next = PlayRules.merge(_plays.value, mapOf(key to listOf(now)))

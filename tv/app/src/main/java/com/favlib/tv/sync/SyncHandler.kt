@@ -213,6 +213,9 @@ class SyncHandler(
             plays = quiet("plays") {
                 com.favlib.tv.data.Moments.exchangePlays(req.plays?.let { DataJson.json.decodeFromJsonElement(MapSerializer(String.serializer(), ListSerializer(Long.serializer())), it) })
             },
+            runs = quiet("runs") {
+                com.favlib.tv.data.SeriesRuns.exchange(req.runs?.let { DataJson.json.decodeFromJsonElement(MapSerializer(String.serializer(), com.favlib.tv.watch.SeriesRun.serializer()), it) })
+            },
             alerts = quiet("alerts") { Alerts.current(library.snapshot.value) }?.ifEmpty { null },
         )
         pairing.onStateDone()
