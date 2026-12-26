@@ -284,6 +284,6 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 
 ## 2026-12-26 — Claude (lead): v3 joined and released
 - `work/v3` = features (T, P, S), two independent reviews (`v3-fix-tv`, `v3-fix-ios`) and the new look (`docs/DESIGN-V3.md`, both apps). Two views were called `SimilarView`: the one for site videos is `SiteSimilarView`.
-- The UI tour no longer runs `sample`: it left the app suspended on slow Macs, which looked like a hang of the app.
+- **Open: home hangs under accessibility.** Scrolling the home page while XCUITest reads the screen can block the main thread for good (b15e5b9, 462d1e0, e681d44, and side branches `work/hang-a` / `work/hang-b`). The same fast scrolling without XCTest: 6 launches x 80 s on each branch, no hang. So VoiceOver users may meet it, the owner should not. `HStack` instead of `LazyHStack` in the shelves did not cure it. `work/hang-b` (HangCatcher) writes the main thread's own stack during the hang: read it next. `sample` was not the cause (its call graph is empty during the hang) but stays out of the tour.
 - **Public pictures**: CI screenshots must never show a real site. `DemoWall` guards both apps; keep it that way for every new client. Three old run artifacts (51434831714, 51438078265, 51475698756) hold real thumbnails or titles until March 2027 unless the owner deletes them.
 - Open: the switch «تمويه الصور» (iPhone, privacy) has had no effect since before v3; owner to decide. `Similar.next` is not used by a player yet.
