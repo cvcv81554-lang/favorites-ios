@@ -52,7 +52,7 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
         WatchFiles.write(Self.syncFile, pending)
         if tv == nil { TVLiveNote.post() }
     }
-    private func edit(_ f: (inout SiteData) -> Set<String>) { let k = f(&data); if !k.isEmpty { changed(k, from: nil) } }
+    func edit(_ f: (inout SiteData) -> Set<String>) { let k = f(&data); if !k.isEmpty { changed(k, from: nil) } }
 
     func isSaved(_ page: String) -> Bool { marks.savedPages.contains(page) }
     func toggleSaved(_ h: SiteHit, who: [String]) { let on = !isSaved(h.page); edit { $0.setSaved(h, on, who: who, now: nowMs()) } }

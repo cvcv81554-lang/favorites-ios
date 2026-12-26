@@ -13,7 +13,7 @@ import FavCore
     private var open = 0
     var playing: Bool { open > 0 || Blackout.shared.on }
     func enter() { open += 1 }
-    func leave() { open = max(0, open - 1) }
+    func leave() { open = max(0, open - 1); if open == 0 { QuickExits.shared.closed() } }
 }
 extension View {
     /// شاشة فيديو: وهي مفتوحة ما يتجهز شي من المواقع بالخلفية.
@@ -85,6 +85,7 @@ extension NetworkWatch {
         defer { stepDone = true }
         if await SiteFollows.shared.look(m, max: 1) { return true }
         if await SiteRescue.shared.step(m) { return true }
+        if await SiteUpgrader.shared.step(m) { return true }
         let store = SiteNewsStore.shared
         let favs = m.performers.filter { ($0.fav || $0.rating >= 4) && !$0.isMinor }
         let ready = Set(WatchAvail.shared.map.keys), works = m.works, news = store.news

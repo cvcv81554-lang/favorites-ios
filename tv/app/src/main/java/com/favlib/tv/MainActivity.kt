@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
                 com.favlib.tv.data.PlayQueue.fill(works.drop(3).take(4).map { com.favlib.tv.data.LineStore.of(it) }, "على قد وقتك")
                 for (w in works.drop(9).take(2)) com.favlib.tv.data.Tonight.add(com.favlib.tv.data.LineStore.of(w))
             }
+            runCatching { DemoData.watchPlus(intent?.getBooleanExtra("ask", false) == true) }
             DemoLaunch.route = intent?.getStringExtra("route")
             intent?.getStringExtra("tab")?.let { com.favlib.tv.watch.WatchLocalPrefs.lastTab = it }   // a tab of the watch section
             intent?.getStringExtra("palette")?.let { com.favlib.tv.ui.theme.FavLook.preview(it) }
@@ -79,6 +80,6 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean = com.favlib.tv.ui.saver.Saver.key(e) || com.favlib.tv.player.Blackout.key(e) || super.dispatchKeyEvent(e)
 
-    override fun onStart() { super.onStart(); com.favlib.tv.ui.settings.Updater.opened(); com.favlib.tv.diag.DiagMonitor.foreground = true; DataModule.onForeground(this) }
-    override fun onStop() { com.favlib.tv.player.Blackout.hide(resume = false); com.favlib.tv.diag.DiagMonitor.foreground = false; DataModule.onBackground(this); super.onStop() }
+    override fun onStart() { super.onStart(); com.favlib.tv.ui.settings.Updater.opened(); com.favlib.tv.diag.DiagMonitor.foreground = true; com.favlib.tv.ui.watch.Asks.foreground(); DataModule.onForeground(this) }
+    override fun onStop() { com.favlib.tv.player.Blackout.hide(resume = false); com.favlib.tv.diag.DiagMonitor.foreground = false; com.favlib.tv.ui.watch.Asks.background(); DataModule.onBackground(this); super.onStop() }
 }

@@ -26,6 +26,7 @@ struct RootView: View {
         }
         .tint(Theme.gold)   // التبويب المختار بس
         .sensoryFeedback(.selection, trigger: tab)
+        .overlay(alignment: .bottom) { QuickExitCard() }
         .overlay(alignment: .bottom) { if DemoData.enabled { PerfOverlay().padding(.bottom, 92).padding(.horizontal, 60) } }
         .background(DerivedDriver())
         .onAppear { if !ids.contains(tab) && tab != "more" { tab = ids.first ?? "home" }; QuickLaunch.install(); handleQuick() }

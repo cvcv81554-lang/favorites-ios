@@ -205,6 +205,8 @@ object DiagRules {
         "album" -> "ألبوم الصور"
         "channel" -> "قناتك"
         "moments" -> "لحظاتي"
+        "saved" -> "محفوظاتي"
+        "line" -> "أعمالها بالترتيب"
         "games" -> "الألعاب"
         "" -> ""
         else -> base

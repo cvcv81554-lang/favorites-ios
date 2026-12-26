@@ -23,6 +23,7 @@ import com.favlib.tv.ui.settingsAt
 import androidx.compose.material.icons.filled.MoreHoriz
 import com.favlib.tv.ui.moments
 import com.favlib.tv.ui.queue
+import com.favlib.tv.ui.saved
 import com.favlib.tv.ui.channel
 import android.app.Activity
 import android.content.Context
@@ -234,13 +235,16 @@ fun WatchBrowseScreen(nav: AppNav) {
     var more by remember { mutableStateOf(false) }
     var kindPick by remember { mutableStateOf(false) }
     var sortPick by remember { mutableStateOf(false) }
+    var timing by remember { mutableStateOf(false) }
+    var staleFor by remember { mutableStateOf<BrowseEntry?>(null) }
     fun go(p: Place) { when (p) {
         Place.NEXT -> nav.queue()
         Place.CHANNEL -> nav.channel()
+        Place.TIME -> timing = true
+        Place.SAVED -> nav.saved("")
         Place.GLIMPSES -> nav.glimpses()
         Place.MOMENTS -> nav.moments()
         Place.FOLLOWS -> nav.follows()
-        Place.LISTS -> nav.lists()
         Place.ROWS -> rowsOpen = true
     } }
     if (more) PlacesMenu(enabled.isNotEmpty(), ::go, creators = { creators = true }, settings = { nav.settingsAt(SetCat.SITES.id) }) { more = false }
@@ -326,9 +330,20 @@ fun WatchBrowseScreen(nav: AppNav) {
         }
         BrowseFetch.shelves = value
     }
+    // «واقفة من زمان» and the performers he goes through in order: small shelves behind the first one
+    val staleKeys = remember(history) { Asks.staleOf(history) }
+    val runs by com.favlib.tv.data.SeriesRuns.all.collectAsState()
+    val plays by com.favlib.tv.data.Moments.plays.collectAsState()
+    val full2 by com.favlib.tv.sites.SiteWorks.full.collectAsState()
+    val extra by produceState(initialValue = BrowseFetch.extra, data, staleKeys, runs, plays, full2) {
+        val source = data?.takeIf { it.lib === lib } ?: return@produceState
+        value = withContext(Dispatchers.Default) { listOfNotNull(source.stale(staleKeys)) + source.runs(full2.works, runs, plays) }
+        BrowseFetch.extra = value
+    }
     val plain = f == Browse.defaultFilter(tab)
     val liveShelves = when {
-        plain && tab == BrowseTab.ForYou -> allShelves
+        plain && tab == BrowseTab.ForYou -> allShelves.take(1) + extra + allShelves.drop(1)
+        plain && tab == BrowseTab.Continue -> extra
         plain && tab == BrowseTab.Sites && siteKind == "full" -> allShelves.filter { it.id == "sitenews" || it.id == "found" || it.id == "sitechannels" }
         else -> emptyList()
     }
@@ -361,6 +376,14 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     val sp = rememberSmartPlay(nav)
     val queueKeys = remember(queue) { queue.items.map { it.key }.toHashSet() }
+    staleFor?.let { e ->
+        val item = e.itemKey?.let { history[it]?.item }
+        StaleMenu(e, staleKeys, resume = { if (item != null) sp.resume(item) }, restart = { if (item != null) sp.resume(item, fromStart = true) }) { staleFor = null }
+    }
+    if (timing) SessionPanel({
+        val src = data ?: return@SessionPanel emptyList()
+        src.session(plan, BrowseFetch.addon.toMap(), BrowseFetch.sites.toMap(), favIds, listOfNotNull(src.found(news.found)).flatMap { it.entries })
+    }, { l, min -> sp.run(l, "جلسة $min دقيقة") }) { timing = false }
     SmartPlayDialogs(sp, suggested = tab == BrowseTab.ForYou || liveShelves.isNotEmpty()) { e -> e.queued || (e.itemKey != null && e.itemKey in queueKeys) }
 
     // focus: back on the card you left, else the current tab
@@ -430,7 +453,9 @@ fun WatchBrowseScreen(nav: AppNav) {
     val before = (if (placesOn) 1 else 0) + shelves.size + (if (notice) 1 else 0) + (if (shelves.isEmpty()) 0 else 1)
     val placeOf by rememberUpdatedState { id: String -> shown.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(before) }
     val cardFocus = remember { FocusRequester() }
-    val onTop by rememberUpdatedState(shelves.joinToString(",") { it.id } + "|" + (shelves.firstOrNull()?.entries ?: shown).firstOrNull()?.id.orEmpty())
+    // the first press of OK on this page plays something: never a question's shelf
+    val lead = shelves.firstOrNull { it.id != STALE && !it.id.startsWith(RUN) }
+    val onTop by rememberUpdatedState(shelves.joinToString(",") { it.id } + "|" + (lead?.entries ?: shown).firstOrNull()?.id.orEmpty())
     LaunchedEffect(Unit) {
         withFrameNanos { }
         if (mem.restoreKey != null) {
@@ -579,7 +604,11 @@ fun WatchBrowseScreen(nav: AppNav) {
             ) {
                 if (placesOn) item(key = "places", span = { GridItemSpan(maxLineSpan) }, contentType = "places") { PlacesShelf(enabled.isNotEmpty(), mem, ::go) }
                 for (s in shelves) item(key = "shelf:" + s.id, span = { GridItemSpan(maxLineSpan) }, contentType = "shelf") {
-                    ShelfRow(s, sp, mem, stage, first = cardFocus.takeIf { s === shelves.first() })
+                    ShelfRow(s, sp, mem, stage, first = cardFocus.takeIf { s === lead }, pick = when {
+                        s.id == STALE -> ({ e: BrowseEntry -> staleFor = e })
+                        s.id.startsWith(RUN) -> ({ e: BrowseEntry -> sp.line(s.id.removePrefix(RUN), e, full2.works) })
+                        else -> null
+                    })
                 }
                 // until he closes it: how to add add-ons (Settings says it too)
                 if (notice) item(key = "notice", span = { GridItemSpan(maxLineSpan) }, contentType = "notice") {
@@ -589,7 +618,7 @@ fun WatchBrowseScreen(nav: AppNav) {
                     }
                 }
                 if (shelves.isNotEmpty()) item(key = "shelf:rest", span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
-                    SectionHeader("كل المقترح لك", Modifier.padding(top = Space.s), pad = Dims.ring)
+                    SectionHeader(if (tab == BrowseTab.Continue) "وقفت في نصها" else "كل المقترح لك", Modifier.padding(top = Space.s), pad = Dims.ring)
                 }
                 items(shown, key = { it.id }, contentType = { "card" }) { e ->
                     BrowseCard(
@@ -597,7 +626,7 @@ fun WatchBrowseScreen(nav: AppNav) {
                         onClick = { lineUp(e, shown); sp.play(e) },
                         onMenu = { lineUp(e, shown); sp.menu = e },
                         busy = sp.busy == e.id,
-                        modifier = (if (shelves.isEmpty() && e === shown.first()) Modifier.focusRequester(cardFocus) else Modifier).focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)),
+                        modifier = (if (lead == null && e === shown.first()) Modifier.focusRequester(cardFocus) else Modifier).focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)),
                     )
                 }
             }
@@ -661,7 +690,7 @@ private fun emptyInfo(tab: BrowseTab, f: BrowseFilter, siteBusy: Boolean): Empty
 
 // ── entries (built on Dispatchers.Default) ──────────────────────────────────────────────────────────
 
-private class BrowseData(
+internal class BrowseData(
     val lib: LibrarySnapshot,
     val history: Map<String, WatchProgress>,
     val queue: List<WatchItem>,
@@ -816,6 +845,39 @@ private class BrowseData(
         r.works.map { w -> work(w).copy(why = r.why[w.key].orEmpty()) }.filterNot(::off).takeIf { it.isNotEmpty() }?.let { Shelf(id, r.title, r.sub, it) }
     }
 
+    /** In the middle and not touched for three weeks. */
+    fun stale(keys: List<String>): Shelf? {
+        val e = keys.mapNotNull { history[it] }.filter { okItem(it.item) && !it.done }.take(20).map { p ->
+            val days = ((System.currentTimeMillis() / 1000.0 - p.updated) / 86_400).toInt().coerceAtLeast(1)
+            // its own id: the same video can stand in the grid under it
+            item(p.item).let { x -> x.copy(id = "stale:" + x.id, why = "عند ${fmtTime(p.pos)}، قبل " + if (days < 60) "$days يوم" else Fmt.count((days / 30).toLong(), "شهر", "شهرين", "شهور", "شهر")) }
+        }
+        return if (e.isEmpty()) null else Shelf(STALE, "واقفة من زمان", "كمّلها، أو شيلها من «كمّل». تطلع لك مرة في الأسبوع", e)
+    }
+
+    /** «أعمالها بالترتيب» while one is running: the next ones of the line. */
+    fun runs(all: List<Work>, runs: Map<String, com.favlib.tv.watch.SeriesRun>, plays: Map<String, List<Long>>): List<Shelf> =
+        com.favlib.tv.watch.SeriesRules.running(runs).filter { (id, _) -> id !in minors }.take(3).mapNotNull { (id, _) ->
+            val name = lib.performers.firstOrNull { it.id == id }?.name ?: return@mapNotNull null
+            val l = com.favlib.tv.data.SeriesRuns.line(id, all.filter { w -> w.who.none { it in minors } }, todayS, runs, plays)
+            val at = l.next?.takeIf { it < l.works.size } ?: return@mapNotNull null
+            Shelf(RUN + id, "أعمال $name بالترتيب", "وصلت $at من ${l.works.size}. OK يشغّل من هنا", l.works.drop(at).take(12).mapIndexed { i, w ->
+                com.favlib.tv.ui.menus.entryOf(w).copy(id = "run:$id:" + w.key, poster = w.p, why = "${at + i + 1}" + if (w.date.isNotEmpty()) "، " + Fmt.shortDate(w.date) else "")
+            })
+        }
+
+    /** What can be in a session («على قد وقتك»): not seen, its length known, not turned away. */
+    fun session(plan: List<HomeRowSpec>, addon: Map<String, List<WatchItem>>, sites: Map<String, List<SiteHit>>, favIds: List<String>, found: List<BrowseEntry>): List<Pair<BrowseEntry, com.favlib.tv.watch.SessionPlan.Item>> {
+        val all = Browse.merge(listOf(found, saved(), entries(BrowseTab.Watchlist, plan, addon, sites, emptyList(), favIds), entries(BrowseTab.ForYou, plan, addon, sites, emptyList(), favIds),
+            shelves(plan).flatMap { it.entries }, entries(BrowseTab.Performers, plan, addon, sites, emptyList(), favIds)))
+        val mine = com.favlib.tv.cloud.Cloud.state.value.works
+        val anySite = Sites.all.firstOrNull() ?: return emptyList()
+        return all.filter { !it.seen && it.durSec > 0 && it.note != com.favlib.tv.sites.Rescue.GONE && !off(it) }.map { e ->
+            val like = taste.of(e.siteHit ?: SiteHit(anySite, e.studio, "", durSec = e.durSec), e.performerIds, e.tags).first
+            e to com.favlib.tv.watch.SessionPlan.Item(e.id, (e.durSec + 30) / 60, (like + 1) / 2, e.cached || e.page != null || e.quality > 0 || e.workKey in mine, e.performerIds)
+        }
+    }
+
     /** «لا تقترح لي هذا». */
     private fun off(e: BrowseEntry) = Ignored.entry(e, marks.ignored)
 
@@ -904,12 +966,48 @@ private class BrowseData(
 
 // ── card ────────────────────────────────────────────────────────────────────────────────────────────
 
+private const val STALE = "stale"
+private const val RUN = "run:"
+
+/** «للمشاهدة» inside «محفوظاتي»: the same cards as its tab here. [who]: one performer, null = all. */
+@Composable
+internal fun SavedToWatch(nav: AppNav, who: String?, mem: com.favlib.tv.ui.components.FocusMemory, first: FocusRequester, auto: Boolean, stage: StageFocus) {
+    val lib by Graph.library.snapshot.collectAsState()
+    val history by Graph.watch.history.collectAsState()
+    val queue by Graph.watch.queue.collectAsState()
+    val ready by Prefetch.readyKeys.collectAsState()
+    val marks by com.favlib.tv.sites.SiteMarks.state.collectAsState()
+    val all by produceState<List<BrowseEntry>?>(null, lib, history, queue, ready, marks) {
+        value = withContext(Dispatchers.Default) {
+            BrowseData(lib, history, queue.items, WatchFeed.items.value, ready, LocalDate.now(), marks).entries(BrowseTab.Watchlist, emptyList(), emptyMap(), emptyMap(), emptyList(), emptyList())
+        }
+    }
+    val sp = rememberSmartPlay(nav)
+    SmartPlayDialogs(sp) { it.queued }
+    val l = all?.filter { who == null || who in it.performerIds }
+    com.favlib.tv.ui.components.InitialFocus(mem, if (auto) first else null, ready = l != null)
+    KeepFocus(mem, remember(l) { l.orEmpty().map { "e:" + it.id } })
+    when {
+        l == null -> Unit
+        l.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState(Icons.Filled.BookmarkAdd, if (who == null) "«للمشاهدة» فاضية" else "ما لها شي هنا", "اضغط مطوّل على أي عمل وأضفه.", actionLabel = "رجوع", onAction = { nav.back() }, actionFocus = first)
+        }
+        else -> LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize(), contentPadding = Dims.cards(18.dp, 48.dp), horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+            items(l, key = { it.id }) { e ->
+                BrowseCard(e, onClick = { lineUp(e, l); sp.play(e) }, onMenu = { lineUp(e, l); sp.menu = e }, busy = sp.busy == e.id,
+                    modifier = (if (e === l.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)))
+            }
+        }
+    }
+}
+
 /** One shelf above the «لك» grid. */
 internal class Shelf(val id: String, val title: String, val sub: String, val entries: List<BrowseEntry>)
 
 /** Title and a sideways row of cards as wide as the grid's; each card says why it is here. */
 @Composable
-private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.FocusMemory, stage: StageFocus, /** For its first card. */ first: FocusRequester?) {
+private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.FocusMemory, stage: StageFocus, /** For its first card. */ first: FocusRequester?,
+                     /** What OK does here, if not «شغّل». */ pick: ((BrowseEntry) -> Unit)? = null) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cell = (maxWidth - Dims.gap * 3) / 4 - Dims.ring * 2
         // its title comes into view with it
@@ -924,7 +1022,7 @@ private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.F
             ) {
                 items(s.entries, key = { it.id }) { e ->
                     BrowseCard(
-                        e, onClick = { lineUp(e, s.entries); sp.play(e) }, onMenu = { lineUp(e, s.entries); sp.menu = e }, busy = sp.busy == e.id,
+                        e, onClick = { if (pick != null) pick(e) else { lineUp(e, s.entries); sp.play(e) } }, onMenu = { lineUp(e, s.entries); sp.menu = e }, busy = sp.busy == e.id,
                         modifier = (if (first != null && e === s.entries.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "s:" + s.id + ":" + e.id).follow(stage, httpsRef(e.poster)), width = cell, showWhy = true,
                     )
                 }
@@ -1073,6 +1171,8 @@ internal fun rebuildSiteLists() = BrowseFetch.again()
 
 private object BrowseFetch {
     private val siteScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** The small shelves of the last time, so he comes back to his card. */
+    var extra: List<Shelf> = emptyList()
     private var selection: Set<String>? = null
     private var namesKey: Int? = null
     private var generation = 0

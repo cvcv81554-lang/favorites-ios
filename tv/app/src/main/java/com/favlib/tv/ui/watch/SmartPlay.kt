@@ -245,6 +245,41 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         }
     }
 
+    /** A card as something «التالي» can hold. */
+    private fun queueItem(e: BrowseEntry): WatchItem? {
+        e.itemKey?.let { k -> WatchCache.get(k)?.let { return it } }
+        (e.workKey ?: e.link)?.let { k -> Graph.library.work(k)?.let { return com.favlib.tv.data.LineStore.of(it) } }
+        val h = e.siteHit ?: return null
+        return WatchItem("site:" + h.page, com.favlib.tv.sites.HitRules.display(h.title), poster = h.thumb, performerIds = e.performerIds, studio = h.site.name)
+    }
+    /** Plays the first; the rest stands before everything else in «التالي». */
+    fun run(l: List<BrowseEntry>, title: String) {
+        val first = l.firstOrNull() ?: return
+        for (e in l) e.siteHit?.let { com.favlib.tv.sites.SitePlay.note(listOf(it)); com.favlib.tv.sites.SitePlay.setWho(it.page, e.performerIds) }
+        com.favlib.tv.data.PlayQueue.fill(l.drop(1).mapNotNull(::queueItem), title)
+        auto(first)
+    }
+    /** «أعمالها بالترتيب» from the work [e]: the ones after it wait in «التالي». [works]: his library with the site works. */
+    fun line(pid: String, e: BrowseEntry, works: List<com.favlib.tv.data.Work>) {
+        val l = com.favlib.tv.data.SeriesRuns.line(pid, works, com.favlib.tv.ui.components.Fmt.today()).works
+        val i = l.indexOfFirst { it.key == e.workKey || (it.fromSite && it.page == e.page) }
+        if (i < 0) { auto(e); return }
+        com.favlib.tv.data.SeriesRuns.start(pid, l.getOrNull(i - 1))
+        val next = l.drop(i + 1).take(10)
+        for (w in next) if (w.fromSite) com.favlib.tv.sites.SiteWorks.offer(w)
+        com.favlib.tv.data.PlayQueue.fill(next.map { com.favlib.tv.data.LineStore.of(it) }, "أعمال ${Graph.library.performer(pid)?.name.orEmpty()} بالترتيب")
+        auto(e)
+    }
+    /** From where he stopped, or from its start. */
+    fun resume(x: WatchItem, fromStart: Boolean = false) {
+        val page = com.favlib.tv.sites.SitePlay.pageOf(x.key)
+        if (page != null) {
+            if (fromStart) com.favlib.tv.player.StartAt.ask(page, 0.0)
+            if (x.performerIds.isNotEmpty()) com.favlib.tv.sites.SitePlay.setWho(page, x.performerIds)
+            nav.web(page, x.title)
+        } else { WatchCache.put(x); nav.play(PlayRequest(itemKey = x.key, startAt = if (fromStart) 0.0 else -1.0)) }
+    }
+
     fun toggleSeen(e: BrowseEntry) {
         val wk = e.workKey
         val item = e.itemKey?.let { WatchCache.get(it) }

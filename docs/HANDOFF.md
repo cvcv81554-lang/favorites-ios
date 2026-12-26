@@ -346,3 +346,10 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Clips to the TV: `playClip` with the next 30 clips. The clips screen takes them from `ClipSession.takeLine`; `ClipFeed.withStart(line =)` puts them behind the first through the same 18+ gate.
 - Seek pictures: both site players had them already (page and capture way). The phone's main player got the same bar with the time over the finger, no pictures: add-ons give none, and frames would mean a second download.
 - Not tested on a device, with a real TV pairing, or with real links.
+## 2026-12-26 — Claude (worker S): time, better copies, order, محفوظاتي (branch work/v5-watch, items 2 6 13 14 15 16 18 of PLAN-V5)
+- Rules: `FavCore/WatchPlus.swift` = `tv/.../watch/WatchPlus.kt`, same tests: change both. Wire: `tv/SYNC.md` «v6». Places: `docs/MENUS.md`.
+- Any new question to him must ask `AskCenter.shared.take()` (phone) / `Asks.take()` (TV) first: one budget for the whole app (3 a day, one per visit).
+- A better copy replaces only when `UpgradeRules.better` (certain match, same length) and `proven` (its own page says 1080 or more) agree; two looks a day, only from `SitePrep`. The TV looks when there is one, the phone learns it from the sync.
+- A new way of saving something belongs in محفوظاتي (`App/SavedHub.swift`, `ui/screens/SavedScreen.kt`) as a tab, not a new place.
+- Frames of the copies: phone `CopyFrames` in `App/SiteUpgrade.swift`, TV `ui/sites/CopyFrames.kt` (one decoder, `Probe.lock`). Streams of add-ons have none; HLS on the phone shows the site's picture.
+- Not tested on a device, with a real TV, with real sites or on his data.

@@ -50,6 +50,10 @@ public struct SiteMarks: Sendable {
     public var follows: [Follow] = []
     /// اللي قيّمه من فيديوهات المواقع (الذوق يتعلم منه).
     public var rated: [(title: String, who: [String], stars: Double)] = []
+    /// الصفحات اللي صارت بجودة أحسن (WatchPlus.swift).
+    public var upgraded: [String: SiteUpgrade] = [:]
+    /// عناوين قال «لا تقترح» أو «مو ذوقي».
+    public var refused: [String] = []
     public init() {}
 }
 
@@ -72,9 +76,11 @@ public struct SiteData: Codable, Equatable, Sendable {
         public var wkAt: Int64?
         public var mine: SiteMine?
         public var r: Double?
+        /// saved / works: الجودة اللي صار عليها لمن بدّلناه بنسخة أحسن؛ ‎-1‎ = رجّع القديمة، فما نبدّله (WatchPlus.swift).
+        public var up: Int?
         public init(on: Bool, ts: Int64, title: String? = nil) { self.on = on; self.ts = ts; self.title = title }
 
-        private enum K: String, CodingKey { case on, ts, title, site, thumb, dur, q, who, was, at, also, wk, wkAt, mine, r }
+        private enum K: String, CodingKey { case on, ts, title, site, thumb, dur, q, who, was, at, also, wk, wkAt, mine, r, up }
         /// متسامحة: حقل غريب أو ناقص من نسخة ثانية ما يضيّع الباقي.
         public init(from d: Decoder) throws {
             let c = try d.container(keyedBy: K.self)
@@ -94,6 +100,7 @@ public struct SiteData: Codable, Equatable, Sendable {
             wkAt = n(.wkAt).flatMap { Int64(exactly: $0.rounded()) }.flatMap { $0 > 0 ? $0 : nil }
             mine = try? c.decodeIfPresent(SiteMine.self, forKey: .mine)
             r = n(.r).map(halfStar).flatMap { $0 > 0 ? $0 : nil }
+            up = n(.up).flatMap { Int(exactly: $0.rounded()) }.flatMap { $0 != 0 ? $0 : nil }
         }
         /// الأحدث يفوز، والتعادل يبقى مفتوح.
         func beats(_ o: Mark) -> Bool { ts != o.ts ? ts > o.ts : on && !o.on }
@@ -338,6 +345,8 @@ public struct SiteData: Codable, Equatable, Sendable {
             if let t = v.title, !t.isEmpty, m.wrong[pid]?.contains(t) != true, (m.wrong[pid]?.count ?? 0) < 80 { m.wrong[pid, default: []].append(t) }
         }
         m.ignored = Set(ignored.filter { $0.value.on }.keys)
+        m.refused = ignored.filter { $0.value.on && $0.key.hasPrefix("w:") }.sorted { ($0.value.ts, $1.key) > ($1.value.ts, $0.key) }.prefix(300).compactMap(\.value.title).filter { !$0.isEmpty }
+        m.upgraded = upgrades
         m.played = played.sorted { $0.at < $1.at }
         return m
     }

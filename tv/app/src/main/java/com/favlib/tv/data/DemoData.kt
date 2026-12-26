@@ -82,6 +82,24 @@ object DemoData {
         return d
     }
 
+    /** Works stopped weeks ago, a performer half way through in order, a kept video that got a better copy, and with [ask] the question after a quick exit. */
+    fun watchPlus(ask: Boolean, now: Long = System.currentTimeMillis()) {
+        val works = Graph.library.snapshot.value.works
+        val old = works.filter { !it.seen && !it.upc }.drop(20).take(4).mapIndexed { i, w ->
+            WatchProgress(WatchItem("local:old$i", w.t, w.d, w.p, w.who, workKey = w.key, studio = w.s), pos = 400.0 + i * 170, len = w.du.toDouble(), updated = now / 1000.0 - (26 + i * 19) * 86_400.0)
+        }
+        for (p in old) Graph.watch.moveProgress("", p)
+        val line = com.favlib.tv.watch.Timeline.line(works, "demo-p5", java.time.LocalDate.now().toString())
+        if (line.size > 3) SeriesRuns.start("demo-p5", line[1])
+        val sites = com.favlib.tv.sites.Sites
+        val low = com.favlib.tv.sites.SiteHit(sites.byId("eporner") ?: return, "Mira Storm Harbor Lights", "https://demo.invalid/saved/1", "https://picsum.photos/seed/favharbor/800/450", 1911, q = 480)
+        val high = low.copy(site = sites.byId("xvideos") ?: return, page = "https://demo.invalid/saved/1-hd", q = 1080)
+        val merge = com.favlib.tv.sites.SiteMerge
+        val kept = com.favlib.tv.sites.SiteData(saved = mapOf(low.page to com.favlib.tv.sites.SavedMark(true, now - 5 * 86_400_000L, low.site.id, low.title, low.thumb, low.durSec, 480, listOf("demo-p1"))))
+        com.favlib.tv.sites.SiteMarks.adopt(merge.upgrade(kept, low, listOf("demo-p1"), high, 1080, now - 3_600_000L))
+        if (ask) com.favlib.tv.ui.watch.Asks.show(com.favlib.tv.ui.watch.Asks.Exit(old.first().item) {})
+    }
+
     /** Invented stories (no feed is asked in demo mode). */
     fun news(now: Long = System.currentTimeMillis()): List<com.favlib.tv.ui.news.NewsItem> = listOf(
         "Alina Vale Wins Performer of the Year at the Annual Awards" to "She thanked her team on stage and said a new series with Studio North starts in spring.",

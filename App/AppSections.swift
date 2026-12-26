@@ -87,6 +87,7 @@ struct AppSection: Identifiable {
         .init("race", "سباق السنة", "flag.checkered", keys: "سباق انتاج الاكثر اعمال هالسنة", route: .race),
         // المشاهدة والمقاطع
         .init("watch", "المشاهدة", "play.tv", keys: "مشاهدة نوفيو nuvio stremio ستريميو ريل ديبريد real debrid افلام تشغيل", route: .watch),
+        .init("saved", "للمشاهدة", "bookmark", keys: "محفوظاتي محفوظات محفوظة لاحقا بعدين قائمة الليلة للمشاهدة", view: { AnyView(SavedHubPage(start: "saved")) }),
         .init("addlink", "الصق رابط", "doc.on.clipboard", keys: "رابط لصق سفاري مشاركة اضافة فيديو موقع stashdb", view: { AnyView(AddLinkPage()) }),
         .init("tvremote", "ريموت التلفزيون", "appletvremote.gen4", keys: "ريموت تحكم تلفزيون شاشة اسهم كيبورد", view: { AnyView(TVRemoteView()) }),
         .init("reels", "المقاطع", "play.rectangle.on.rectangle", keys: "ريلز فيديو مقاطع", route: .reels),

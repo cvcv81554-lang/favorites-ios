@@ -186,15 +186,40 @@ struct WishListView: View {
 struct WorkListsManager: View {
     @Environment(AppModel.self) private var model
     @State private var newName = ""
+    /// داخل «محفوظاتي»: القوائم اللي اسمها أو أعمالها تطابق فلترها، وتحتها باقي قوائمه.
+    var filter: SavedFilter? = nil
+
+    private func members(_ id: String) -> [FavCore.WorkGroup] {
+        let all = filter == nil ? model.works : model.allWorks
+        return all.filter { g in g.ls.contains(id) && (filter?.who.map { w in g.who.contains { $0.id == w } } ?? true) }
+    }
+    private var shown: [Int] {
+        guard let f = filter, f.on else { return Array(model.wlists.indices) }
+        let nq = norm(f.q)
+        return model.wlists.indices.filter { i in
+            let l = members(model.wlists[i]["id"]?.string ?? "")
+            if f.who != nil && l.isEmpty { return false }
+            return nq.isEmpty || norm(model.wlists[i]["name"]?.text ?? "").contains(nq) || l.contains { norm($0.t).contains(nq) }
+        }
+    }
     var body: some View {
+        let rows = shown
         ThemedList {
             HStack { TextField("قائمة أعمال جديدة", text: $newName).fieldFace(); Button("إضافة") { model.setWLists(model.wlists + [["id": .string("W" + UUID().uuidString.prefix(8)), "name": .string(newName)]]); newName = "" }.disabled(newName.isEmpty) }
             if model.wlists.isEmpty { EmptyNote(icon: "film.stack", title: "ما عندك قوائم أعمال للحين", message: "سمّ قائمة فوق، وأضف لها من صفحة أي عمل.") }
-            ForEach(model.wlists.indices, id: \.self) { i in
-                let id = model.wlists[i]["id"]?.string ?? ""
-                NavigationLink { FilteredWorksView(title: model.wlists[i]["name"]?.text ?? "", filter: { $0.ls.contains(id) }) } label: { HStack { Text(model.wlists[i]["name"]?.text ?? id); Spacer(); Text("\(model.works.filter { $0.ls.contains(id) }.count)").foregroundStyle(Theme.muted) } }
-            }.onDelete { idx in model.setWLists(model.wlists.enumerated().filter { !idx.contains($0.offset) }.map(\.element)) }
+            else if rows.isEmpty { EmptyNote(icon: "magnifyingglass", title: "ما فيه قائمة تطابق") }
+            ForEach(rows, id: \.self) { i in row(i) }
+                .onDelete { idx in let gone = Set(idx.map { rows[$0] }); model.setWLists(model.wlists.enumerated().filter { !gone.contains($0.offset) }.map(\.element)) }
+            if filter != nil {
+                PageSection("قوائم ثانية") { ForEach(["lists", "smartlists", "wishlist"].compactMap { AppSection.byId[$0] }) { $0.link } }
+            }
         }.pageTitle("قوائم الأعمال")
+    }
+    private func row(_ i: Int) -> some View {
+        let id = model.wlists[i]["id"]?.string ?? "", name = model.wlists[i]["name"]?.text ?? id, who = filter?.who
+        return NavigationLink { FilteredWorksView(title: name, filter: { g in g.ls.contains(id) && (who.map { w in g.who.contains { $0.id == w } } ?? true) }) } label: {
+            HStack { Text(name); Spacer(); Text("\(members(id).count)").foregroundStyle(Theme.muted) }
+        }
     }
 }
 

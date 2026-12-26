@@ -174,6 +174,7 @@ struct WatchHomeView: View {
     @State private var moments = MomentStore.shared
     @State private var momentSite: MomentsView.Start?
     @State private var momentItem: MomentsView.Start?
+    @State private var session: SessionTime?
 
     var tab: BrowseTab { BrowseTab.of(tabId) }
     var filter: BrowseFilter { filters[tab.rawValue] ?? WatchBrowse.defaultFilter(tab) }
@@ -324,7 +325,7 @@ struct WatchHomeView: View {
                 SwiftUI.Section {
                     tabPicker
                     if tab == .forYou { forYouExtras }
-                    if tab == .resume { TVNowPlayingBanner() }
+                    if tab == .resume { TVNowPlayingBanner(); StaleCard(restart: restart); RunRows() }
                     ForEach(visibleShelves) { s in BrowseShelfRow(shelf: s, names: names, smart: smart) }
                     if !visibleShelves.isEmpty && !gridEntries.isEmpty { SectionHeader(title: tab == .forYou ? "كل المقترح لك" : "كل النتايج").padding(.horizontal, Space.page) }
                     statusLine
@@ -385,6 +386,10 @@ struct WatchHomeView: View {
         .watchSmartPlay(smart)
         .fullScreenCover(item: $momentSite) { s in MomentPlayer(item: s.item, at: s.at) }
         .navigationDestination(item: $momentItem) { s in MomentPlayer(item: s.item, at: s.at).themedScreen() }
+        .onAppear { StaleCenter.shared.offer(model) }
+        .sheet(item: $session) { t in
+            NavigationStack { SessionSheet(time: t, inputs: inputs(), names: names) { smart.run($0, title: "جلسة \(t.minutes) دقيقة", model) } }.environment(model)
+        }
     }
 
     // MARK: المتصفح
@@ -500,9 +505,12 @@ struct WatchHomeView: View {
 
     /// «لك»: الترشيح الأول، الجديد من الفحص، لحظاتك وملخص الأسبوع (الباقي صار تبويبات وفلاتر).
     @ViewBuilder var forYouExtras: some View {
+        StaleCard(restart: restart)
         if let t = shelves.tonight { TonightHero(pick: t).padding(.horizontal, Space.page) }
         else if (!ready || laterShelves != nil) && !store.entries.isEmpty { SkeletonHero().padding(.horizontal, Space.page) }
         WatchPlaces(style: .shelf, views: views, active: activeView, open: openView, remove: removeView)
+        SessionStrip { session = $0 }
+        RunRows()
         freshBanner
         momentsRow
         statsCard
@@ -658,7 +666,7 @@ struct WatchHomeView: View {
         i.marks = marks.marks; i.marksRev = marks.rev
         i.stats = prefs.stats
         i.sitesOn = Set(prefs.enabled.map(\.id))
-        i.notes = SiteRescue.shared.notes
+        i.notes = SiteRescue.shared.notes.merging(SiteUpgrader.notes) { a, _ in a }
         return i
     }
 
@@ -799,6 +807,8 @@ struct WatchHomeView: View {
         }
     }
 
+    /// «من البداية» فعلًا، مو من مكانه المعتاد.
+    private func restart(_ it: WatchItem) { if it.sitePage == nil { UsualStarts.skipOnce = true }; openMoment(it, 0) }
     private func openMoment(_ it: WatchItem, _ at: Double) {
         let s = MomentsView.Start(item: it, at: at)
         if it.key.hasPrefix("site:") { momentSite = s } else { momentItem = s }
@@ -856,11 +866,12 @@ struct WatchHomeView: View {
 struct WatchPlaces: View {
     enum Style { case shelf, menu }
     enum Place: String, CaseIterable, Identifiable {
-        case next = "التالي", glimpse = "لمحات", moments = "لحظاتي", channels = "القنوات", lists = "قوائمي", rows = "عروضي"
+        case next = "التالي", saved = "محفوظاتي", glimpse = "لمحات", moments = "لحظاتي", channels = "القنوات", lists = "قوائمي", rows = "عروضي"
         var id: String { rawValue }
         var icon: String {
             switch self {
             case .next: "text.line.first.and.arrowtriangle.forward"
+            case .saved: "bookmark.circle"
             case .glimpse: "rectangle.stack"
             case .moments: "mappin.and.ellipse"
             case .channels: "play.rectangle.on.rectangle"
@@ -885,7 +896,9 @@ struct WatchPlaces: View {
         Group {
             switch style {
             case .shelf:
-                HStack(alignment: .top, spacing: 0) { ForEach(Place.allCases) { p in place(p) { face(p) }.buttonStyle(PressScale()) } }.padding(.horizontal, Space.m)
+                ScrollView(.horizontal, showsIndicators: false) {   // خمسة ونص تبان: يعرف إن فيه غيرها
+                    HStack(alignment: .top, spacing: 0) { ForEach(Place.allCases) { p in place(p) { face(p).frame(width: 70) }.buttonStyle(PressScale()) } }.padding(.horizontal, Space.m)
+                }
             case .menu:
                 Menu { ForEach(Place.allCases) { p in place(p) { Label(name(p), systemImage: p.icon) } } } label: { MenuChip(text: active ?? "المزيد", on: active != nil) }
                     .accessibilityIdentifier("watch.places")
@@ -900,6 +913,7 @@ struct WatchPlaces: View {
         switch p {
         case .next: Button { queueOpen = true } label: { f() }.accessibilityIdentifier("watch.queue")
         case .glimpse: Button { glimpse = true } label: { f() }
+        case .saved: NavigationLink(value: Route.section("saved")) { f() }
         case .moments: NavigationLink(value: Route.section("moments")) { f() }
         case .lists: NavigationLink(value: Route.section("worklists")) { f() }
         case .channels, .rows: Button { sheet = p } label: { f() }

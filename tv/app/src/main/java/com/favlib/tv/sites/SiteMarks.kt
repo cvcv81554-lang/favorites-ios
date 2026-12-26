@@ -44,6 +44,8 @@ object SiteMarks {
                      /** `w:` / `p:` / `s:` keys: not in suggestions */ val ignored: Set<String> = emptySet(),
                      @kotlinx.serialization.Transient val follows: List<Follow> = emptyList(),
                      @kotlinx.serialization.Transient val rated: List<SiteRated> = emptyList(),
+                     /** Page → the worse copy it took the place of ([Upgrades]). */ @kotlinx.serialization.Transient val upgraded: Map<String, SiteUpgrade> = emptyMap(),
+                     /** Titles of what he doesn't want suggested: the taste learns from them. */ @kotlinx.serialization.Transient val refused: List<String> = emptyList(),
                      /** Grows with every change, those included the lists above don't show ([SiteWorks] listens). */ @kotlinx.serialization.Transient val rev: Long = 0)
 
     /** site_data.json. [oldWrong] / [oldTitles]: titles learned before the entries carried their own. */
@@ -106,6 +108,7 @@ object SiteMarks {
             d.played, on(d.ignored).mapTo(LinkedHashSet()) { it.key },
             on(d.follows).sortedByDescending { it.value.ts }.map { (k, v) -> Follow(k, k.substringBefore('|'), k.substringAfter('|'), v.title, v.thumb, v.ts) }.toList(),
             on(d.rated).mapNotNull { (p, v) -> d.works[p]?.let { SiteRated(it.title, it.who, v.r) } }.toList(),
+            SiteMerge.upgrades(d), on(d.ignored).filter { it.key.startsWith("w:") && it.value.title.isNotBlank() }.sortedByDescending { it.value.ts }.take(300).map { it.value.title }.toList(),
         )
     }
 
@@ -173,6 +176,10 @@ object SiteMarks {
 
     /** [Rescue]: [h] is the same video as the dead page [old]. */
     internal fun replace(old: String, h: SiteHit) = edit { SiteMerge.replace(it, old, h.page, SavedMark(true, 0, h.site.id, h.title, h.thumb, h.durSec, SourceChoice.quality(h)), System.currentTimeMillis()) }
+
+    /** [Upgrades]: [h] is [old] in a better picture. */
+    internal fun upgrade(old: SiteHit, who: List<String>, h: SiteHit, q: Int) = edit { SiteMerge.upgrade(it, old, who, h, q, System.currentTimeMillis()) }
+    internal fun undoUpgrade(page: String) = edit { SiteMerge.undoUpgrade(it, page, System.currentTimeMillis()) }
 
     /** Added up over one day's visits to the same video. */
     fun played(h: SiteHit, watched: Int, dur: Int, who: List<String>) {

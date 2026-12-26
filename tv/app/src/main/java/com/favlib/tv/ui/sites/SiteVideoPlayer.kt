@@ -226,6 +226,7 @@ internal fun SiteVideoPlayer(
             onPosition(player.currentPosition / 1000.0, if (player.duration > 0) player.duration / 1000.0 else 0.0)
             player.removeListener(l)
             player.release()
+            com.favlib.tv.ui.watch.Asks.closed()
         }
     }
 
@@ -248,6 +249,9 @@ internal fun SiteVideoPlayer(
         onDispose { lifecycle.lifecycle.removeObserver(obs) }
     }
 
+    val asItem = remember(asked) {
+        com.favlib.tv.data.WatchItem("site:$asked", title, poster = com.favlib.tv.sites.SitePlay.hit(asked)?.thumb.orEmpty(), performerIds = com.favlib.tv.sites.SitePlay.who(asked))
+    }
     LaunchedEffect(player) {
         delay(80)
         focus.tryFocus()
@@ -268,6 +272,7 @@ internal fun SiteVideoPlayer(
                 com.favlib.tv.data.Moments.played(h?.work?.takeIf { h.sure && h.durSec >= com.favlib.tv.sites.HitRules.FULL_SEC } ?: "site:$asked")
                 com.favlib.tv.sites.SiteWorks.watched(asked, title, dur.toInt())
             }
+            if (player.isPlaying) com.favlib.tv.ui.watch.Asks.tick(asItem, t, dur) { com.favlib.tv.sites.Sites.byHost(siteHost(page))?.let { com.favlib.tv.sites.SourceChoice.record(it.id, false, 0, 0) } }
             if (SleepTimer.tick()) { SleepTimer.set(0); stop("مؤقت النوم") }
             if (player.isPlaying && StillWatching.due()) { play(false); StillWatching.ask(onYes = { play(true) }, onNo = { stop("ما رد أحد") }) }
             // sound without a picture: a kind of video this TV can't show. Another link or copy is looked for

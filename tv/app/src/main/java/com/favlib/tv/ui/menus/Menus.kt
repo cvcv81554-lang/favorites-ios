@@ -8,8 +8,8 @@ val RAIL = listOf("home", "watch", "library", "works", "discover", "clips", "new
 
 /** Places to go from the watch section: a shelf at the top of «لك», behind «المزيد» on the other tabs. Never among the filters. */
 enum class Place(val id: String, val title: String) {
-    NEXT("queue", "التالي"), CHANNEL("channel", "قناتك"), GLIMPSES("glimpses", "لمحات"), MOMENTS("moments", "لحظاتي"),
-    FOLLOWS("follows", "القنوات"), LISTS("lists", "قوائمي"), ROWS("myRows", "صفوفي"),
+    NEXT("queue", "التالي"), TIME("time", "على قد وقتك"), CHANNEL("channel", "قناتك"), SAVED("saved", "محفوظاتي"), GLIMPSES("glimpses", "لمحات"), MOMENTS("moments", "لحظاتي"),
+    FOLLOWS("follows", "القنوات"), ROWS("myRows", "صفوفي"),
 }
 
 /** The words of an action are the same wherever it is offered. */
@@ -27,7 +27,8 @@ enum class CardAct(val group: Int) {
     PLAY(0), NEXT(0), SOURCES(0),
     QUEUE(1), SEEN(1), RATE(1),
     PAGE(2), SIMILAR(2), WHO(2), STUDIO(2), CHANNEL(2), WHAT(2),
-    NOT_SUGGEST(3), NOT_HER(3), HIDE(3),
+    OLD_COPY(3),
+    NOT_SUGGEST(4), NOT_HER(4), HIDE(4),
 }
 
 /** What is true of a card: decides which lines its menu has, never their order. */
@@ -48,6 +49,8 @@ data class CardFacts(
     val opensPage: Boolean = false,
     /** The card is a suggestion: it can be turned away. */
     val suggested: Boolean = false,
+    /** A better copy took its place less than a day ago. */
+    val upgraded: Boolean = false,
 )
 
 fun cardMenu(f: CardFacts): List<List<CardAct>> = CardAct.entries.filter {
@@ -61,6 +64,7 @@ fun cardMenu(f: CardFacts): List<List<CardAct>> = CardAct.entries.filter {
         CardAct.STUDIO -> f.studio
         CardAct.CHANNEL, CardAct.WHAT, CardAct.HIDE -> f.site
         CardAct.PAGE -> (f.work || f.sitePage) && !f.opensPage
+        CardAct.OLD_COPY -> f.upgraded
         CardAct.NOT_SUGGEST -> f.suggested
         CardAct.NOT_HER -> f.site && f.performers > 0
     }

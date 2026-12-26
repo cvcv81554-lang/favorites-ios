@@ -426,6 +426,7 @@ struct ListsManager: View {
                 }
                 .onDelete { idx in model.setLists(model.lists.enumerated().filter { !idx.contains($0.offset) }.map(\.element)) }
             }
+            if pushed { PageSection("قوائم الأعمال") { NavigationLink(value: Route.section("worklists")) { SectionRowFace(title: "قوائم الأعمال", icon: "list.and.film", note: "في «محفوظاتي»") } } }
         }
         .pageTitle("القوائم").toolbar { if !pushed { Button("تم") { dismiss() } } }
     }

@@ -205,6 +205,9 @@ class FavNav(private val nc: NavHostController) : AppNav {
     fun list(id: String) = nc.navigate("list/${enc(id)}")
     fun channel(kind: String, ref: String) = nc.navigate("channel/$kind/${enc(ref)}") { launchSingleTop = true }
     fun moments() = nc.navigate("moments") { launchSingleTop = true }
+    /** «محفوظاتي» at one of its tabs, "" = the first. */
+    fun saved(tab: String) = nc.navigate("saved?tab=$tab") { launchSingleTop = true }
+    fun herLine(id: String) = nc.navigate("line/${enc(id)}") { launchSingleTop = true }
     fun games(which: String) = nc.navigate("games/${enc(which)}") { launchSingleTop = true }
     /** The channel's next video in place of the one that is open; from where he left it, without a question. */
     internal fun channelPlay(v: com.favlib.tv.player.ChannelVideo) {
@@ -286,6 +289,9 @@ fun AppNav.upNext(n: com.favlib.tv.data.WatchItem, after: String, queued: Boolea
 internal fun AppNav.playFound(f: com.favlib.tv.ui.watch.SmartPlay.Found) { if (this is FavNav) playFound(f) }
 /** «التالي». */
 fun AppNav.queue() { if (this is FavNav) queue() }
+fun AppNav.saved(tab: String = "") { if (this is FavNav) saved(tab) }
+/** «أعمالها بالترتيب». */
+fun AppNav.herLine(id: String) { if (this is FavNav) herLine(id) }
 fun AppNav.moments() { if (this is FavNav) moments() }
 fun AppNav.games(which: String = "") { if (this is FavNav) games(which) }
 internal fun AppNav.channelPlay(v: com.favlib.tv.player.ChannelVideo) { if (this is FavNav) channelPlay(v) }
@@ -503,7 +509,14 @@ private fun MainShell() {
             }
             composable("glimpses") { com.favlib.tv.ui.sites.GlimpseScreen(nav) }
             composable("follows") { com.favlib.tv.ui.sites.FollowsScreen(nav) }
-            composable("lists") { com.favlib.tv.ui.screens.ListsScreen(nav) }
+            composable("saved?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "" })) { e ->
+                com.favlib.tv.ui.screens.SavedScreen(nav, e.arguments?.getString("tab").orEmpty())
+            }
+            // the old doors of two of its tabs
+            composable("lists") { com.favlib.tv.ui.screens.SavedScreen(nav, "lists") }
+            composable("line/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                com.favlib.tv.ui.screens.HerLineScreen(e.arguments?.getString("id").orEmpty(), nav)
+            }
             composable("list/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                 com.favlib.tv.ui.screens.ListScreen(e.arguments?.getString("id").orEmpty(), nav)
             }
@@ -513,7 +526,7 @@ private fun MainShell() {
             ) { e -> com.favlib.tv.ui.screens.AlbumScreen(e.arguments?.getString("id").orEmpty(), e.arguments?.getInt("at") ?: 0, nav) }
             composable("queue") { com.favlib.tv.ui.screens.QueueScreen(nav) }
             composable("upnext") { com.favlib.tv.ui.screens.NextScreen(nav) }
-            composable("moments") { com.favlib.tv.ui.screens.MomentsScreen(nav) }
+            composable("moments") { com.favlib.tv.ui.screens.SavedScreen(nav, "moments") }
             composable("games/{which}", arguments = listOf(navArgument("which") { type = NavType.StringType })) { e ->
                 com.favlib.tv.ui.games.GamesScreen(e.arguments?.getString("which").orEmpty().trim(), nav)
             }
@@ -594,6 +607,8 @@ private fun MainShell() {
             )
         }
     }
+
+    com.favlib.tv.ui.watch.QuickExitHost(quiet = windowFocused && base !in setOf(Routes.PLAYER, Routes.CLIPS, "web", "glimpses", "album"))
 
     // Requests from the phone / the Android TV home row, run once the shell is up (after the PIN lock).
     val pending by PendingPlay.req.collectAsState()

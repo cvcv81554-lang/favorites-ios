@@ -125,6 +125,15 @@ enum DemoData {
             let item = WatchItem(key: "demo:\(g.key)", title: g.t, date: g.d, poster: g.p, performerIds: g.who.map(\.id), metas: [], workKey: g.key, studio: g.s)
             WatchHistory.shared.progress(item, pos: Double(400 + i * 330), len: Double(max(20, g.du) * 60), stream: nil)
         }
+        // واقفة من زمان («كمّلها لي»)، ومشي في أعمال وحدة بالترتيب
+        let old = m.works.filter { !$0.seen && !$0.isUpcoming() && !$0.p.isEmpty }.dropFirst(9).prefix(4).enumerated().map { i, g in
+            WatchProgress(item: WatchItem(key: "demo-old:\(g.key)", title: g.t, date: g.d, poster: g.p, performerIds: g.who.map(\.id), metas: [], workKey: g.key, studio: g.s),
+                          pos: Double(500 + i * 200), len: Double(max(20, g.du) * 60), updated: Date().timeIntervalSince1970 - Double(26 + i * 19) * 86_400)
+        }
+        WatchHistory.shared.mergeRemote(Array(old))
+        let line = Timeline.line(m.works, pid: "demo-5")
+        if line.count > 6 { SeriesRunStore.shared.start("demo-5", after: line[5]) }
+        if ProcessInfo.processInfo.arguments.contains("-UITestQuickExit"), let p = old.first { QuickExits.shared.show(.init(item: p.item)) }
         seedSites(m)
         let next = m.works.filter { !$0.seen && !$0.isUpcoming() && !$0.p.isEmpty }.dropFirst(6).prefix(4).map { WatchItem(work: $0) }
         PlayQueue.shared.clear(); PlayQueue.tonight.clear()
@@ -143,6 +152,11 @@ enum DemoData {
             if i != 5 { _ = d.setWatched(h.page, true, at: at, now: at) }
             if i % 2 == 0 || i == 5 { _ = d.rate(h.page, 3.5 + Double(i % 4) / 2, now: at) }
         }
+        // محفوظ كان 480 وصار 1080: «رجّع النسخة القديمة» في قائمته
+        let who = "demo-10", low = SiteHit(siteId: SiteDemo.sites[0], title: "\(m.performer(who)?.name ?? "") Harbor Lights", page: "https://demo.invalid/saved/1", thumb: "file:demo-w-9.jpg", durSec: 1911, q: 480)
+        let high = SiteHit(siteId: SiteDemo.sites[1], title: low.title, page: "https://demo.invalid/saved/1-hd", thumb: low.thumb, durSec: 1911, q: 1080), real = nowMs()
+        _ = d.setSaved(low, true, who: [who], now: real - 5 * day)
+        _ = d.upgrade(low, who: [who], with: high, q: 1080, now: real - 3_600_000)
         SiteStore.shared.adopt(d)
     }
 

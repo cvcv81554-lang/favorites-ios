@@ -38,6 +38,7 @@ import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
 import com.favlib.tv.ui.components.FavImage
+import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.PerformerCard
@@ -56,24 +57,19 @@ private class ListCard(val list: SmartList, val covers: List<String>)
 
 private fun countLine(l: SmartList): String = maxOf(l.count, l.ids.size).let { if (l.people) Fmt.count(it.toLong(), "ممثلة وحدة", "ممثلتين", "ممثلات", "ممثلة") else Fmt.works(it) }
 
-/** «قوائمي»: his smart, saved and hand-made lists from the phone. */
+/** «القوائم» of «محفوظاتي»: his smart, saved and hand-made lists from the phone. [who]: only those with her or a work of hers. */
 @Composable
-fun ListsScreen(nav: AppNav) {
+internal fun ListsBody(nav: AppNav, who: String?, mem: FocusMemory, first: FocusRequester, auto: Boolean, stage: StageFocus) {
     val snap by rememberSnapshot()
-    val lists by rememberDerived(snap) { x ->
+    val lists by rememberDerived(snap, who) { x ->
         val works = x.snap.works.associateBy { it.key }
-        SmartLists.of(x.snap).map { l ->
+        SmartLists.of(x.snap).filter { l -> who == null || (if (l.people) who in l.ids else l.ids.any { k -> works[k]?.who?.contains(who) == true }) }.map { l ->
             ListCard(l, l.ids.asSequence().mapNotNull { if (l.people) x.byId[it]?.cover else works[it]?.p }.filter { it.isNotEmpty() }.take(3).toList())
         }
     }
-    val mem = rememberFocusMemory()
-    val first = remember { FocusRequester() }
-    val stage = remember { StageFocus() }
     val l = lists
-    InitialFocus(mem, first, ready = l != null)
-    StageFollower(stage, l?.firstOrNull()?.covers?.firstOrNull().orEmpty())
+    InitialFocus(mem, if (auto) first else null, ready = l != null)
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("قوائمي", subtitle = l?.size?.takeIf { it > 0 }?.let { Fmt.count(it.toLong(), "قائمة وحدة", "قائمتين", "قوائم", "قائمة") })
         when {
             l == null -> Unit
             l.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -41,7 +41,7 @@ public enum Backup {
     /// القوائم الذكية، إعجابات المقاطع ومحفوظاتها، وتعلّم «اكتشف». تُدمج عنصر عنصر، والموجود على الجهاز يبقى.
     static let ownerKeys: [String] = ["my_studios", "watch_fix", "watch_moments", "watch_prog", "watch_goal", "watch_skip", "smart_lists",
                                       "saved_folders", "social_saved", "reels_sig", "taste_ignore", "rec_fb", "rec_hidden", "rec_saved",
-                                      "intel_answers", "intel_excluded", "intel_memory", "ignored", "alerts_cfg", "chg_ok", "rep_no", "plays", "reminders", "covers_cfg"]
+                                      "intel_answers", "intel_excluded", "intel_memory", "ignored", "alerts_cfg", "chg_ok", "rep_no", "plays", "reminders", "covers_cfg", "series_runs"]
 
     /// صور الإضافات وخادم Stash ممكن يكون في رابطها مفتاح: تنشال من نسخة سجل المشاهدة (المفاتيح لا تُصدَّر أبدًا).
     static func exportable(_ k: String, _ v: JSONValue) -> JSONValue {

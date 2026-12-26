@@ -408,3 +408,19 @@ Everything is optional; an older peer ignores it. New words in `feat` of `/v1/he
 ### `POST /v1/play`, kind `"clip"` with `line`
 `{"kind":"clip","clip":Clip,"startAt":12.5,"line":[Clip, …]}`: the clips after it on the phone, in order, at most 30; sent only to a TV with `feat` `playClip`. The TV plays `clip` from `startAt`, then `line`, then its own feed. Each clip of `line` passes the TV's gate for clips
 by itself; one that doesn't is left out. The clips screen takes it from `ClipSession.takeLine(id)`.
+## v6 — her works in order, better copies (Dec 2026)
+
+Optional like the rest. New words in `feat` of `/v1/hello`: `"runs"`, `"upgrade"`.
+
+### `runs` in `/v1/state`, request and response
+`{"<performer id>": {"on": true, "ts": 0, "k": "<work key>", "o": "2020-05-01"}}`: «أعمالها بالترتيب», how far he is with her.
+- `k` = the last work before the one he is at, `o` = its place (day, else `YYYY-MM-99`, `YYYY-99`, `9999` without a date), so the place is found when that work is gone. Both are left out at the first work.
+- What he plays or marks as seen after `ts` moves the place on; each side works that out from `plays` and the works, it is not sent.
+- Merge per performer: larger `ts`, a tie keeps `on: true`, then the larger `k`. At most 100, newest first. Sent and answered like `moments`; a phone that leaves the field out gets nothing.
+
+### `up` in `siteData.saved` and `siteData.works`
+- `up` > 0 with `was` (now also on `works`): this page took the place of `was` because it is the same video in a better picture; `up` = its height. Unlike a rescue the old page still works. The old entry is turned off, the new one has
+  the old page in `also` and the old entry's place, stars and marks.
+- `up: -1`: he took the old one back. Neither side replaces it again. A side that doesn't know `up` drops it and shows the video as usual.
+- One device looks: the phone leaves it to a paired TV with `upgrade` in its `feat` that it synced with in the last three days. Which videos were looked at, and when, stays on the device.
+- Taste: the titles of `ignored` entries `w:…` («لا تقترح لي هذا», and «مو ذوقي» after a video closed at once) now count as half a dislike each, on both sides.

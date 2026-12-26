@@ -81,7 +81,7 @@ object RescueRules {
     }
 
     /** Stricter than [HitRules.sameVideo]: at least two words of its own and three quarters of them. */
-    private fun sameTitle(a: HitRules.Key, b: HitRules.Key): Boolean {
+    internal fun sameTitle(a: HitRules.Key, b: HitRules.Key): Boolean {
         val least = minOf(a.words.size, b.words.size)
         val shared = a.words.count { it in b.words }
         return a.numbers == b.numbers && least >= 2 && shared * 4 >= least * 3
@@ -113,7 +113,7 @@ object Rescue {
     fun note(page: String, now: Long = System.currentTimeMillis()): String = when {
         (_state.value.marks[page]?.lost ?: 0) > 0 -> GONE
         (_state.value.fresh[page]?.let { now - it < 30 * 24 * 3600_000L } == true) -> FOUND
-        else -> ""
+        else -> Upgrades.note(page, now)
     }
     fun lost(page: String): Boolean = (_state.value.marks[page]?.lost ?: 0) > 0
     const val GONE = "انحذف من الموقع"
@@ -145,7 +145,7 @@ object Rescue {
         if (tries >= TRIES) return false
         val all = waiting()
         // replaced on the phone and synced: said here too
-        val told = SiteMarks.state.value.saved.filter { it.was.isNotEmpty() && it.page !in _state.value.fresh }
+        val told = SiteMarks.state.value.saved.filter { it.was.isNotEmpty() && it.page !in _state.value.fresh && it.page !in SiteMarks.state.value.upgraded }
         if (told.isNotEmpty()) save(_state.value.let { s -> s.copy(fresh = s.fresh + told.associate { it.page to now }) })
         val page = RescueRules.next(all.filter { it.value.site.id in Sites.enabled.value && !Sites.recentlyFailed(it.value.site.id) }.keys.toList(), _state.value.marks, now) ?: return false
         val h = all.getValue(page)
@@ -161,11 +161,7 @@ object Rescue {
     /** Looks for another copy now («دوّر له نسخة»). null = none that is surely the same video. */
     suspend fun search(h: SiteHit): SiteHit? {
         val lib = Graph.library.snapshot.value
-        val saved = SiteMarks.state.value.saved.firstOrNull { it.page == h.page }
-        val ids = saved?.who.orEmpty().ifEmpty { SitePlay.who(h.page) }
-            .ifEmpty { withContext(Dispatchers.Default) { SiteGate(lib.performers).who(h) }.orEmpty() }
-        val people = ids.mapNotNull { id -> lib.performers.firstOrNull { it.id == id } }
-        if (people.isEmpty() || people.size != ids.size || people.any { isMinorBirth(it.birth) }) return give(h, null)
+        val people = people(h) ?: return give(h, null)
         val hers = people.map { AliasGuard.of(it, lib.performers) }
         val hits = withTimeoutOrNull(70_000) { Sites.searchAll(SiteQuery(HitRules.display(h.title), people.take(2).map { it.name }, durSec = h.durSec)) } ?: return null
         // no site answered: the network is down, that says nothing about the video
@@ -181,6 +177,15 @@ object Rescue {
         return give(h, best)
     }
 
+    /** His performers in it. null = not known, or one is not a confirmed adult: nothing is looked for then. */
+    internal suspend fun people(h: SiteHit): List<com.favlib.tv.data.Performer>? {
+        val lib = Graph.library.snapshot.value
+        val ids = SiteMarks.state.value.saved.firstOrNull { it.page == h.page }?.who.orEmpty().ifEmpty { SitePlay.who(h.page) }.ifEmpty { SiteMarks.data.works[h.page]?.who.orEmpty() }
+            .ifEmpty { withContext(Dispatchers.Default) { SiteGate(lib.performers).who(h) }.orEmpty() }
+        val people = ids.mapNotNull { id -> lib.performers.firstOrNull { it.id == id } }
+        return people.takeIf { it.isNotEmpty() && it.size == ids.size && it.none { p -> isMinorBirth(p.birth) } }
+    }
+
     private suspend fun give(h: SiteHit, best: SiteHit?): SiteHit? {
         val now = System.currentTimeMillis()
         if (best == null) { mark(h.page, (_state.value.marks[h.page] ?: RescueMark()).copy(at = now, lost = now, dead = _state.value.marks[h.page]?.dead?.takeIf { it > 0 } ?: now)); return null }
@@ -191,11 +196,13 @@ object Rescue {
     }
 
     /** «كمّل»: the new copy goes on from the same second, in the same place. */
-    private fun moveProgress(old: String, new: SiteHit) {
+    internal fun moveProgress(old: String, new: SiteHit) {
         Sites.position(old).takeIf { it > 0 && Sites.position(new.page) <= 0 }?.let { Sites.savePosition(new.page, it) }
         runCatching {
             val p = Graph.watch.history.value[SitePlay.historyKey(old)] ?: return
-            Graph.watch.moveProgress(SitePlay.historyKey(old), p.copy(item = p.item.copy(key = SitePlay.historyKey(new.page), poster = new.thumb.ifBlank { p.item.poster }, studio = new.site.name),
+            // «رجّع القديمة»: the entry it goes back to was turned off later than this one was written
+            val had = Graph.watch.history.value[SitePlay.historyKey(new.page)]?.takeIf { !it.done && it.pos < 20 }?.updated ?: 0.0
+            Graph.watch.moveProgress(SitePlay.historyKey(old), p.copy(updated = maxOf(p.updated, had + 1), item = p.item.copy(key = SitePlay.historyKey(new.page), poster = new.thumb.ifBlank { p.item.poster }, studio = new.site.name),
                 len = if (new.durSec > 0) new.durSec.toDouble() else p.len))
         }
     }

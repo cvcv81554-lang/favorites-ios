@@ -353,6 +353,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         if (released) return
         save()
         released = true
+        com.favlib.tv.ui.watch.Asks.closed()
         StillWatching.cancel()
         RemoteBus.nowPlaying.value = null
         resumeGate?.cancel()
@@ -1114,6 +1115,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         if (playedOK && player.isPlaying && StillWatching.due()) { askStill(); return }
         if (playedOK && player.isPlaying) { watchedSec += 1; countPlay(ended = false) }
         if (playedOK && player.isPlaying) tickStart(pos / 1000.0)
+        if (playedOK && player.isPlaying) item?.let { w -> val sig = cands.getOrNull(index)?.sig; com.favlib.tv.ui.watch.Asks.tick(w, pos / 1000.0, durationMs / 1000.0) { LinkMemory.fail(sig) } }
         checkFinish(force = false)
         tickUpNext(pos)
     }

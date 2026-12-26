@@ -17,7 +17,9 @@ data class SiteMark(override val on: Boolean = true, override val ts: Long = 0,
 @Serializable
 data class SavedMark(override val on: Boolean = true, override val ts: Long = 0, val site: String = "", val title: String = "", val thumb: String = "",
                      val dur: Int = 0, val q: Int = 0, val who: List<String> = emptyList(),
-                     /** The dead page this one took the place of ([Rescue]). */ @EncodeDefault(EncodeDefault.Mode.NEVER) val was: String = "") : Stamped
+                     /** The dead page this one took the place of ([Rescue]). */ @EncodeDefault(EncodeDefault.Mode.NEVER) val was: String = "",
+                     /** The height it got when it took the place of a worse copy that still plays ([Upgrades]); -1 = he took the old one back: never again. */
+                     @EncodeDefault(EncodeDefault.Mode.NEVER) val up: Int = 0) : Stamped
 
 /**
  * A site video he watched or rated, as a work ([SiteWorkRules]). [at]: last watched. [also]: the same video on other pages. [wk]: the library
@@ -27,7 +29,10 @@ data class SavedMark(override val on: Boolean = true, override val ts: Long = 0,
 data class WorkMark(override val on: Boolean = true, override val ts: Long = 0, val title: String = "", val site: String = "", val thumb: String = "", val dur: Int = 0,
                     val who: List<String> = emptyList(), @EncodeDefault(EncodeDefault.Mode.NEVER) val also: List<String> = emptyList(),
                     @EncodeDefault(EncodeDefault.Mode.NEVER) val at: Long = 0, @EncodeDefault(EncodeDefault.Mode.NEVER) val wk: String = "",
-                    @EncodeDefault(EncodeDefault.Mode.NEVER) val wkAt: Long = 0) : Stamped
+                    @EncodeDefault(EncodeDefault.Mode.NEVER) val wkAt: Long = 0,
+                    /** As in [SavedMark]. */ @EncodeDefault(EncodeDefault.Mode.NEVER) val was: String = "", @EncodeDefault(EncodeDefault.Mode.NEVER) val up: Int = 0) : Stamped
+/** A video that got a better copy: [page] in place of [was], [q] pixels, since [at]. */
+data class SiteUpgrade(val page: String, val was: String, val q: Int, val at: Long)
 /** His stars for a site video. */
 @Serializable
 data class RateMark(override val on: Boolean = true, override val ts: Long = 0, @EncodeDefault(EncodeDefault.Mode.NEVER) val r: Double = 0.0) : Stamped
@@ -107,6 +112,56 @@ object SiteMerge {
         }
         val done = d.copy(saved = saved, seen = if (seen == null) d.seen else d.seen + (page to SiteMark(true, maxOf(now, (d.seen[page]?.ts ?: 0) + 1))))
         return SiteWorkRules.replace(done, old, page, new, now)
+    }
+
+    // ── a better copy ([com.favlib.tv.watch.UpgradeRules]) ──
+
+    /**
+     * [old] still plays and [new] is the same video in a better picture: it takes the place, the stars and the marks; the old page stays one
+     * of its pages (`also`), for the other device and for the way back.
+     */
+    fun upgrade(d: SiteData, old: SiteHit, who: List<String>, new: SiteHit, q: Int, now: Long): SiteData {
+        val r = replace(SiteWorkRules.setWork(d, old, who, 0, null, now), old.page, new.page, SavedMark(true, 0, new.site.id, new.title, new.thumb, new.durSec, q), now)
+        val saved = r.saved[new.page]?.takeIf { it.on && it.was == old.page }?.let { r.saved + (new.page to it.copy(up = q)) } ?: r.saved
+        val works = r.works[new.page]?.takeIf { it.on }?.let { m ->
+            // the record was on another page of it: the way back needs one for the old page itself
+            val back = if (old.page in r.works) emptyMap() else mapOf(old.page to WorkMark(false, now, old.title, old.site.id, old.thumb, old.durSec))
+            r.works + (new.page to m.copy(up = q, was = old.page)) + back
+        } ?: r.works
+        return r.copy(saved = saved, works = works)
+    }
+    /** Is this page a better copy the app put in? */
+    fun upgraded(d: SiteData, page: String): SiteUpgrade? {
+        val w = d.works[page]; val v = d.saved[page]
+        val (was, q) = when {
+            w != null && w.on && w.up > 0 && w.was.isNotEmpty() -> w.was to w.up
+            v != null && v.on && v.up > 0 && v.was.isNotEmpty() -> v.was to v.up
+            else -> return null
+        }
+        val at = maxOf(d.works[was]?.takeIf { !it.on }?.ts ?: 0L, d.saved[was]?.takeIf { !it.on }?.ts ?: 0L)
+        return if (at > 0) SiteUpgrade(page, was, q, at) else null
+    }
+    fun upgrades(d: SiteData): Map<String, SiteUpgrade> =
+        (d.works.filterValues { it.on && it.up > 0 }.keys + d.saved.filterValues { it.on && it.up > 0 }.keys).mapNotNull { upgraded(d, it) }.associateBy { it.page }
+    /** Not to be replaced: he took the old one back once. */
+    fun keepsOld(d: SiteData, page: String) = d.works[page]?.up == -1 || d.saved[page]?.up == -1
+
+    /** «رجّع القديمة»: the old page takes its place back and is never replaced again. */
+    fun undoUpgrade(d: SiteData, page: String, now: Long): SiteData {
+        val u = upgraded(d, page) ?: return d
+        val n = d.saved[page]?.takeIf { it.on }
+        val o = d.saved[u.was]
+        val saved = if (n == null || o == null) d.saved else
+            d.saved + (page to n.copy(on = false, ts = maxOf(now, n.ts + 1), up = 0)) + (u.was to o.copy(on = true, ts = maxOf(now, o.ts + 1), up = -1))
+        val works = d.works[page]?.takeIf { it.on }?.let { w ->
+            val off = w.copy(on = false, ts = maxOf(now, w.ts + 1), up = 0)
+            val src = d.works[u.was]
+            val back = w.copy(title = src?.title ?: o?.title ?: w.title, site = src?.site ?: o?.site ?: w.site, thumb = src?.thumb ?: o?.thumb ?: w.thumb, dur = src?.dur ?: o?.dur ?: w.dur,
+                was = "", up = -1, also = (SiteWorkRules.family(d, listOf(page)) - u.was).sorted(), ts = maxOf(off.ts, (src?.ts ?: 0L) + 1))
+            d.works + (page to off) + (u.was to back)
+        } ?: d.works
+        val seen = if (d.seen[page]?.on == true && d.seen[u.was]?.on != true) d.seen + (u.was to SiteMark(true, maxOf(now, (d.seen[u.was]?.ts ?: 0L) + 1))) else d.seen
+        return d.copy(saved = saved, works = works, seen = seen)
     }
 
     /** The newest [max] by `ts` (the key decides between equal stamps, so both sides keep the same ones). */
