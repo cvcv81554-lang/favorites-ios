@@ -409,7 +409,7 @@ struct HomeView: View {
         let items = model.derived.topNews
         if !items.isEmpty {
             Block {
-                SectionHeader("آخر الأخبار") { NavigationLink(value: Route.news) { MoreLabel() } }
+                SectionHeader("الأخبار") { NavigationLink(value: Route.news) { MoreLabel() } }
                 NavigationLink(value: Route.news) {
                     VStack(alignment: .leading, spacing: Space.l) {
                         ForEach(items) { n in

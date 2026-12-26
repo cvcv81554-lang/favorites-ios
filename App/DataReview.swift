@@ -259,7 +259,7 @@ struct DataReviewView: View {
                 }
             }
             Section {
-                NavigationLink(value: Route.section("changes")) { HStack { Text("تغيّرات المصادر"); Spacer(); if changes > 0 { Text("\(changes)").foregroundStyle(Theme.muted) } } }
+                NavigationLink(value: Route.section("changes")) { HStack { Text("فروق المصادر"); Spacer(); if changes > 0 { Text("\(changes)").foregroundStyle(Theme.muted) } } }
             } footer: { Text("وين بياناتك تختلف عن StashDB وThePornDB والمواقع.").font(Theme.font(TextSize.note)) }
             let dups = duplicateGroups(model.performers).count
             if dups > 0 {

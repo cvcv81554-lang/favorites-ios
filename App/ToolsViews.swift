@@ -156,7 +156,7 @@ struct OnThisDayView: View {
         let b = upcomingBirthdays(model.performers, days: 0)
         ThemedList {
             if !b.isEmpty { PageSection("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in NavigationLink(value: Route.performer(x.0.id)) { HStack(spacing: 14) { Avatar(p: x.0, size: 52); Text(x.0.name).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: Space.s); Text("تكمل \(x.2)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.accessibilityElement(children: .combine) } } } }
-            PageSection("شاهدته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("ما شفت شي في هاليوم من السنين اللي راحت").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
+            PageSection("شفته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("ما شفت شي في هاليوم من السنين اللي راحت").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
             PageSection("صدر في مثل هذا اليوم") { ForEach(d.released.prefix(30)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
         }.pageTitle("في مثل هذا اليوم")
     }

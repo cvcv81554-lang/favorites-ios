@@ -297,8 +297,8 @@ struct BrowseMaker {
     }
 
     func hide(_ e: BrowseEntry, _ m: AppModel) { guard let h = e.siteHit else { return }; SiteStore.shared.hide(h); m.flash("أخفيته") { SiteStore.shared.bringBack(h, pid: nil) } }
-    func notHer(_ e: BrowseEntry, _ m: AppModel) {
-        guard let h = e.siteHit, let pid = e.performerIds.first else { return }
+    func notHer(_ e: BrowseEntry, _ m: AppModel, _ pid: String) {
+        guard let h = e.siteHit else { return }
         SiteStore.shared.notHer(h, pid: pid)
         m.flash("شلته من نتايجها، وأنتبه للي مثله") { SiteStore.shared.bringBack(h, pid: pid) }
     }
@@ -659,7 +659,7 @@ struct BrowseFilterSheet: View {
                 quality
                 SwiftUI.Section {
                     Picker("المدة", selection: $filter.dur) { ForEach(BrowseDur.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    Picker("نزل", selection: $filter.date) { ForEach(BrowseDate.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    Picker("التاريخ", selection: $filter.date) { ForEach(BrowseDate.allCases, id: \.self) { Text($0.title).tag($0) } }
                     if !studios.isEmpty {
                         Picker("الاستديو", selection: $filter.studio) {
                             Text("الكل").tag("")
@@ -776,7 +776,7 @@ struct WatchSearchAllView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            WordTabs(selection: $src, items: [(0, "الإضافات"), (1, "المكتبة"), (2, "المواقع")]).padding(.horizontal, Space.page).padding(.vertical, 8)
+            WordTabs(selection: $src, items: [(1, "المكتبة"), (2, "المواقع"), (0, "الإضافات")]).padding(.horizontal, Space.page).padding(.vertical, 8)
             switch src {
             case 0: WatchResultsView(query: query)
             case 1: library

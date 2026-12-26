@@ -39,7 +39,7 @@ struct NetworkView: View {
                 TextField("العنوان، مثل 192.168.1.10:9999", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField("API Key (إن كان للخادم كلمة مرور)", text: $key)
                 Button("حفظ واختبار") { Task { await testStash() } }
-                Toggle("إظهار مقاطعه في «مقاطع»", isOn: Binding(get: { cfg.server }, set: { cfg.server = $0; saveCfg() }))
+                Toggle("إظهار مقاطعه في «المقاطع»", isOn: Binding(get: { cfg.server }, set: { cfg.server = $0; saveCfg() }))
                 if !stashMsg.isEmpty { Text(stashMsg).font(Theme.font(TextSize.note)).foregroundStyle(stashMsg.hasPrefix("متصل") ? Theme.ok : Theme.gold) }
                 Text("ثبّت Stash على حاسوبك وأضف مجلد فيديوهاتك ← اربط ممثلاتك بـ StashDB داخله ← انسخ العنوان والـ API Key من Settings ← Security. يعمل والجوال على نفس شبكة المنزل.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
@@ -74,7 +74,7 @@ struct NetworkView: View {
             let v = try await StashServer.test(url: url, key: key)
             Keychain.set(APIKeyName.stashURL.rawValue, StashServer.normalize(url)); Keychain.set(APIKeyName.stashKey.rawValue, key)
             try? model.store.setKV("stash_local_map", .object([:]))
-            stashMsg = "متصل ✓ — Stash \(v). افتح «مقاطع» أو «مكتبة Stash»."
+            stashMsg = "متصل ✓ — Stash \(v). افتح «المقاطع» أو «مكتبة ستاش»."
         } catch { stashMsg = error.localizedDescription }
     }
     /// جلب فيديوهات المفضلات من مواقع التضمين المفعّلة (بوابة +18 قبل أي طلب) إلى ذاكرة محلية.

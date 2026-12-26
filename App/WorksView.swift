@@ -738,7 +738,7 @@ struct WorkSheetView: View {
                             Text("\(p.n)").font(Theme.display(20)).foregroundStyle(p.g.key == g.key ? Theme.gold : Theme.muted).frame(minWidth: 26, alignment: .leading)
                             Text(p.g.key == g.key ? "هذا العمل" : p.g.t).lineLimit(1).foregroundStyle(p.g.key == g.key ? Theme.muted : Theme.text)
                             Spacer()
-                            if p.g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).accessibilityLabel("شاهدته") }
+                            if p.g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).accessibilityLabel("شفته") }
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(p.g.key == g.key)
                 }
@@ -763,7 +763,7 @@ struct WorkSheetView: View {
         Block("حالتي") {
             Card {
                 // شاهدته / للمشاهدة / مفضّل أزرار فوق (quickSection)
-                if g.seen, !g.wd.isEmpty { Text("شاهدته \(workDateLabel(g.wd).isEmpty ? g.wd : workDateLabel(g.wd))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                if g.seen, !g.wd.isEmpty { Text("شفته \(workDateLabel(g.wd).isEmpty ? g.wd : workDateLabel(g.wd))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 if !model.wlists.isEmpty { listsSection(g) }
                 HStack(spacing: Space.m) {
                     TextField("ملاحظتك", text: $note, axis: .vertical).frame(minHeight: 44)

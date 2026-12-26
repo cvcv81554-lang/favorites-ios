@@ -205,7 +205,7 @@ struct WorkCard: View {
         .contentShape(Rectangle())
         .workMenu(g)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([g.t, meta, durationOnImage ? "\(g.du) دقيقة" : "", g.stars > 0 ? "التقييم \(g.stars.formatted()) من 5" : "", g.seen ? "شاهدته" : "", caption].facts())
+        .accessibilityLabel([g.t, meta, durationOnImage ? "\(g.du) دقيقة" : "", g.stars > 0 ? "التقييم \(g.stars.formatted()) من 5" : "", g.seen ? "شفته" : "", caption].facts())
     }
 }
 

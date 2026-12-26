@@ -226,7 +226,7 @@ struct WorkRow: View {
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 6) {
                 if g.stars > 0 { HStack(spacing: 3) { Image(systemName: "star.fill").font(.system(size: 10)); Text(g.stars.formatted()).font(Theme.font(12, .semibold)) }.foregroundStyle(Theme.gold).accessibilityElement(children: .ignore).accessibilityLabel("التقييم \(g.stars.formatted()) من 5") }
-                if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).accessibilityLabel("شاهدته") } else if g.q { Image(systemName: "bookmark.fill").foregroundStyle(Theme.muted).accessibilityLabel("للمشاهدة") }
+                if g.seen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).accessibilityLabel("شفته") } else if g.q { Image(systemName: "bookmark.fill").foregroundStyle(Theme.muted).accessibilityLabel("للمشاهدة") }
                 if g.isUpcoming(), let d = daysUntil(g.d), d >= 0 { Text(countdownLabel(d)).font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).lineLimit(1) }
             }
         }

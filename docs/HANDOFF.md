@@ -302,3 +302,7 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Rows of «المزيد» must be value links (`Route.hub`): a page pushed by a view link was popped when «آخر ما فتحت» changed under it.
 - A new section: add it to `AppSection.all` and to one shelf of `SectionMap` (max 6 rows under a heading).
 - Not tested on a device; the players' panels, the TV rows (remote, pairing with a TV) and menus of add-on items are not in the UI tour (they need a TV or add-ons).
+## 2026-12-26 — Claude (reviewer of the menus, branch work/v4-fix-menus)
+- Compared every control, route, stored key and section id with the released version, both apps. Nothing is missing. Fixed on the phone: «علّمه شفته» on a site video in «كمّل» added it to her official works (now a mark of the video, as everywhere); the same row on a library work he watches again offered «ما شفته» and took its old date; «مو هي» with several names took the first one only (now asks which); a site video in «كمّل» can be rated once it is a work; hints that named old places; one spelling «استديو» and one word «شفته».
+- Search in المشاهدة has the TV's order (المكتبة، المواقع، الإضافات); the work's page is «صفحة العمل» and the date filter «التاريخ» in both apps.
+- Not tested on a device.

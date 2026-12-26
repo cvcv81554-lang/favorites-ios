@@ -466,7 +466,7 @@ struct PlayerView: View {
     var overlay: some View {
         VStack {
             HStack(spacing: 10) {
-                circleBtn("xmark") { close() }
+                circleBtn("xmark") { close() }.accessibilityLabel("إغلاق")
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title).font(Theme.font(14, .semibold)).lineLimit(1)
                     if tried > 0 { Text("رابط بديل \(tried)").font(Theme.font(10.5)).foregroundStyle(.white.opacity(0.6)) }
@@ -480,7 +480,7 @@ struct PlayerView: View {
                     let was = c.playing
                     Blackout.shared.show(pause: { c.pause() }, resume: { if was { c.play() }; autoHide() })
                 }.accessibilityLabel("تعتيم")
-                circleBtn("lock") { withAnimation { locked = true; controls = false } }
+                circleBtn("lock") { withAnimation { locked = true; controls = false } }.accessibilityLabel("قفل اللمس")
                 Menu { panel } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }.accessibilityLabel("خيارات")
             }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
             Spacer()
@@ -592,7 +592,7 @@ struct PlayerView: View {
     var rateCard: some View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 38)).foregroundStyle(Theme.ok)
-            Text("خلصته، وانسجّل شاهدته").font(Theme.display(19)).multilineTextAlignment(.center)
+            Text("خلصته، وتعلّم شفته").font(Theme.display(19)).multilineTextAlignment(.center)
             Text(item.title).font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center)
             RateStars(value: stars, set: { v in
                 stars = v; countdown = 0

@@ -164,7 +164,7 @@ struct MonthRecapView: View {
                     }
                 }
                 if !added.isEmpty { PerformerShelf(title: "أضفت هذا الشهر", items: added).padding(.horizontal, -Space.page) }
-                if added.isEmpty && watched.isEmpty { EmptyStateView(icon: "calendar", title: "لا نشاط مسجّل", message: "أضف ممثلات أو علّم أعمالًا «شاهدته» ليظهر ملخصك.").frame(height: 260) }
+                if added.isEmpty && watched.isEmpty { EmptyStateView(icon: "calendar", title: "لا نشاط مسجّل", message: "أضف ممثلات أو علّم أعمالًا «شفته» ليظهر ملخصك.").frame(height: 260) }
             }.padding(Space.page)
         }
         .background(Theme.bg).pageTitle("ملخص الشهر")

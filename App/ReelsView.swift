@@ -253,8 +253,8 @@ final class ReelsState {
             if !feed.isEmpty { msg = "فحص المقاطع…"; await probeAhead(m, from: nil, n: 8) }
             guard gen == g0 else { return false }
             msg = visible.isEmpty ? (SocialCfg(m.store.kv("social_cfg")).on
-                ? "لا مقاطع بعد — سجّل الدخول من ⋯ ← «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)» (وراجع إعدادات العرض هناك)، ثم اسحب للأسفل للتحديث."
-                : "مقاطع X وانستقرام متوقفة — شغّلها من ⋯ ← «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)».") : ""
+                ? "لا مقاطع بعد — سجّل الدخول من ⋯ ← «إعدادات المقاطع» (وراجع إعدادات العرض هناك)، ثم اسحب للأسفل للتحديث."
+                : "مقاطع X وانستقرام متوقفة — شغّلها من ⋯ ← «إعدادات المقاطع».") : ""
             prefetch(m, feed.prefix(15).map(\.url))
             return true
         }
@@ -314,7 +314,7 @@ final class ReelsState {
         let now = Date().timeIntervalSince1970 * 1000
         let blocked = hosts.filter { $0.value["ok"]?.bool == false && !hostStale($0.value.object, now: now) }.map(\.key).sorted()
         let blockedNote = blocked.isEmpty ? "" : "\n\(blocked.count) مصدر محجوب على شبكتك الحالية (\(blocked.prefix(3).joined(separator: "، "))) — يُعاد فحصها تلقائيًا عند تغيّر الشبكة أو بعد 6 ساعات."
-        msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash، أو سجّل الدخول في «مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)»." + blockedNote : ""
+        msg = visible.isEmpty ? "لا مقاطع بعد — حدّث أعمال مفضلاتك من المصدرين، أو اضبط خادم Stash، أو سجّل الدخول من ⋯ ← «إعدادات المقاطع»." + blockedNote : ""
         // تبويب «لك»: إعلانات مرشحات تطابق ذوقك تُدمج بعد أول المقاطع (واحد كل 5)
         if !favs && focus == nil && suggest {
             Task { @MainActor in

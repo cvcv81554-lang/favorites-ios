@@ -56,7 +56,7 @@ public func libraryRecords(_ lib: [Performer], groups: [WorkGroup], now: Date = 
     var studios: [String: Set<String>] = [:]
     for d in ps { for w in d.works { let s = norm(w["s"]?.text ?? ""); if !s.isEmpty { studios[d.id, default: []].insert(s) } } }
     if let m = studios.max(by: { $0.value.count < $1.value.count }), let p = ps.first(where: { $0.id == m.key }) {
-        out.append(.init(id: "studios", title: "أكثر تنقلًا بين الاستوديوهات", value: "\(m.value.count) استوديو", icon: "building.2", p: p))
+        out.append(.init(id: "studios", title: "أكثر تنقلًا بين الاستديوهات", value: "\(m.value.count) استديو", icon: "building.2", p: p))
     }
     return out
 }
@@ -168,7 +168,7 @@ public func weeklyChallenges(_ lib: [Performer], groups: [WorkGroup], now: Date 
         .init(id: "fav", title: "شاهد عملين لمفضلاتك", icon: "heart", goal: 2, done: watched.filter { $0.who.contains { $0.fav } }.count),
         .init(id: "new", title: "أضف ممثلة جديدة لمكتبتك", icon: "person.badge.plus", goal: 1, done: added.count),
         .init(id: "rate", title: "قيّم 3 أعمال شاهدتها", icon: "star", goal: 3, done: watched.filter { $0.r > 0 }.count),
-        .init(id: "studio", title: "شاهد من 3 استوديوهات مختلفة", icon: "building.2", goal: 3, done: Set(watched.map { norm($0.s) }.filter { !$0.isEmpty }).count),
+        .init(id: "studio", title: "شاهد من 3 استديوهات مختلفة", icon: "building.2", goal: 3, done: Set(watched.map { norm($0.s) }.filter { !$0.isEmpty }).count),
     ]
     return Array(pool.shuffled(using: &rng).prefix(3))
 }

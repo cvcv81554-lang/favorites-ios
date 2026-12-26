@@ -34,7 +34,7 @@ struct YearStoriesView: View {
     var body: some View {
         let ws = model.allWorks
         Computed(key: model.tasteRevision) { storyYears(ws) } content: { years in
-            if years.isEmpty { EmptyStateView(icon: "sparkles.rectangle.stack", title: "ما فيه سنة نحكيها للحين", message: "علّم أعمالك «شاهدته» بتاريخها، وتطلع لك قصة كل سنة هنا.") }
+            if years.isEmpty { EmptyStateView(icon: "sparkles.rectangle.stack", title: "ما فيه سنة نحكيها للحين", message: "علّم أعمالك «شفته» بتاريخها، وتطلع لك قصة كل سنة هنا.") }
             else {
                 ThemedList {
                     ForEach(years, id: \.self) { y in

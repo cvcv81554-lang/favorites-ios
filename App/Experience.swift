@@ -268,9 +268,9 @@ enum SectionMemory {
     var pending: String?
     static func install() {
         UIApplication.shared.shortcutItems = [
-            UIApplicationShortcutItem(type: "route.watch", localizedTitle: "أكمل المشاهدة", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "play.tv"), userInfo: nil),
-            UIApplicationShortcutItem(type: "route.find", localizedTitle: "بحث في كل شي", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "magnifyingglass"), userInfo: nil),
-            UIApplicationShortcutItem(type: "route.reels", localizedTitle: "مقاطع", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "play.rectangle.on.rectangle"), userInfo: nil),
+            UIApplicationShortcutItem(type: "route.watch", localizedTitle: "المشاهدة", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "play.tv"), userInfo: nil),
+            UIApplicationShortcutItem(type: "route.find", localizedTitle: "بحث شامل", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "magnifyingglass"), userInfo: nil),
+            UIApplicationShortcutItem(type: "route.reels", localizedTitle: "المقاطع", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "play.rectangle.on.rectangle"), userInfo: nil),
             UIApplicationShortcutItem(type: "tab.discover", localizedTitle: "اكتشف", localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: "binoculars"), userInfo: nil),
         ]
     }

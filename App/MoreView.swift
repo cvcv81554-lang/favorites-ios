@@ -317,7 +317,7 @@ struct ImportView: View {
                 let r = try store.apply(p)
                 await MainActor.run { report = r; plan = nil; busy = nil; model.reload() }
             } catch {
-                await MainActor.run { self.error = "تعذّر الاستيراد: \(error.localizedDescription) — يمكنك التراجع من «المزيد»."; busy = nil; model.reload() }
+                await MainActor.run { self.error = "تعذّر الاستيراد: \(error.localizedDescription) — تقدر ترجع من «التراجع عن الاستيراد»."; busy = nil; model.reload() }
             }
         }
     }
@@ -413,7 +413,7 @@ struct LibraryCareView: View {
         FormList {
             Section("صور المكتبة") {
                 Text(report)
-                NavigationLink(value: Route.section("covers")) { Label("أفضل غلاف، والصور الضعيفة", systemImage: "photo.badge.checkmark") }
+                NavigationLink(value: Route.section("covers")) { Label("أغلفة وصور ضعيفة", systemImage: "photo.badge.checkmark") }
             }
             Section("المحذوفات على هالجهاز") {
                 Text("الاسترجاع يرجّع السجل بدون ما يستبدل سجل موجود. المحذوفات ما تدخل في النسخ الجديدة.")

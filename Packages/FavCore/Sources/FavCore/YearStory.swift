@@ -52,7 +52,7 @@ public func yearExtras(_ works: [WorkGroup], plays: Plays, year: Int, linked: [S
     badge(months.count == 12, "calendar", "ولا شهر فاتك")
     badge(rated >= 20, "star.fill", "قيّمت \(rated) عمل")
     badge(o.bestDayCount >= 4, "bolt.fill", "\(o.bestDayCount) \(o.bestDayCount <= 10 ? "أعمال" : "عمل") في يوم واحد")
-    badge(studios >= 15, "building.2.fill", "\(studios) استوديو مختلف")
+    badge(studios >= 15, "building.2.fill", "\(studios) استديو مختلف")
     badge(o.repeated.count >= 3, "repeat", "وفي للي يعجبك")
     return o
 }

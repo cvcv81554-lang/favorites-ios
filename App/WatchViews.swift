@@ -692,7 +692,7 @@ struct WatchHomeView: View {
                 HStack {
                     WatchHeader(title: "نزل جديد لممثلاتك", sub: "\(fresh.count) عمل لقيته في الفحص اليومي")
                     Spacer()
-                    Button { withAnimation { scan.dismissFresh() } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }.padding(.trailing, Space.page)
+                    Button { withAnimation { scan.dismissFresh() } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }.accessibilityLabel("أخف الجديد").padding(.trailing, Space.page)
                 }
                 CardsScroller(items: fresh)
             }
@@ -1653,7 +1653,7 @@ struct WatchItemView: View {
                 Button {
                     Haptic.tap()
                     if seen { hist.markDone(item, false); WatchLink.unmark(item, model) } else { hist.markDone(item); WatchLink.markSeen(item, model) }
-                } label: { Label(seen ? "شفته" : "سجّله شاهدته", systemImage: seen ? "checkmark.circle.fill" : "circle") }
+                } label: { Label(seen ? "شفته" : "علّمه شفته", systemImage: seen ? "checkmark.circle.fill" : "circle") }
                     .buttonStyle(.quiet)
                 Spacer()
                 RateStars(value: g?.r ?? 0) { v in Haptic.success(); hist.markDone(item); WatchLink.rate(item, model, v) }

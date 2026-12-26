@@ -113,10 +113,17 @@ struct WatchItemActions: View {
     /// فيديو من المواقع وقف في نصه: ما له إضافات ولا ربط.
     private func siteRows(_ page: String) -> [CardAction: AnyView] {
         var r = CardRows()
-        let g = WatchLink.work(item), done = WatchHistory.shared.entry(item.key)?.done == true
+        let g = WatchLink.work(item) ?? model.work(item.key), hist = WatchHistory.shared
+        let done = hist.entry(item.key)?.done == true
         r.add(.play) { NavigationLink(value: Route.watchItem(item)) { Label("شغّل", systemImage: "play.fill") } }
         if TVSync.shared.tvPlaysSites != nil { r.add(.tv) { TVSiteButton(page: page, title: item.title, thumb: item.poster, who: item.performerIds) } }
-        r.seen(done) { toggleSeen(done) }
+        r.seen(done) {   // علامة فيديو الموقع، مو عمل جديد في سجلها الرسمي
+            hist.markDone(item, !done)
+            guard !WatchPrefs.incognito else { return }
+            let h = SitePlayQueue.hit(page) ?? SiteHit(siteId: SiteCatalog.byHost(URL(string: page)?.host ?? "")?.id ?? "", title: item.title, page: page, thumb: item.poster)
+            SiteStore.shared.setSeen(h, !done, who: item.performerIds, work: PlayStore.shared.linked(page))
+        }
+        if let g { r.add(.rate) { StarsMenu(value: g.stars) { QuickEdit.rateWork(model, g, $0) } } }
         r.plays(PlayStore.shared.history(page: page, work: g), ["site:" + page] + (g.map(playKeys) ?? []))
         r.links(.people, "ممثلاته", "person.2", who) { .performer($0) }
         r.add(.remind) { RemindMenu(page: page, title: item.title, thumb: item.poster) }
@@ -127,7 +134,8 @@ struct WatchItemActions: View {
     private var rows: [CardAction: AnyView] {
         var r = CardRows()
         let g = WatchLink.work(item), queue = WatchQueue.shared, hist = WatchHistory.shared
-        let done = g?.seen == true || hist.entry(item.key)?.done == true
+        // في «كمّل»: عمل شافه قبل ويعيده يبقى له «علّمه شفته»، وما تنشال علامته القديمة
+        let done = (!resume && g?.seen == true) || hist.entry(item.key)?.done == true
         if !onPage {
             r.add(.play) { NavigationLink(value: Route.watchItem(item)) { Label("شغّل", systemImage: "play.fill") } }
             if let q = SitesQuery.forWatch(item, model: model) { r.add(.sources) { NavigationLink(value: Route.sites(q)) { Label("كل المصادر", systemImage: "list.bullet") } } }
@@ -150,7 +158,7 @@ struct WatchItemActions: View {
             Menu {
                 if item.workKey == nil { Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { Label("أضفه لمكتبتي", systemImage: "tray.and.arrow.down") } }
                 Button { WatchUI.shared.linking = item } label: { Label("اربطه بعمل عندي…", systemImage: "link") }
-            } label: { Label(item.workKey == nil ? "مو في مكتبتك" : "ربطه بمكتبتك", systemImage: "wrench.adjustable") }
+            } label: { Label("ربطه بمكتبتك", systemImage: "wrench.adjustable") }
         }
         r.choices(.notHer, "مو هي", "person.slash", who) { pid in Task { for m in item.metas { await WatchIndex.shared.setFix(m.id, model) { $0.exclude.append(pid) } } } }
         if resume { r.button(.hide, "شيله من «كمّل»", "xmark", role: .destructive) { hist.remove(item.key) } }
@@ -180,7 +188,7 @@ struct BrowseCardMenu: View {
         r.seen(e.seen) { smart.toggleSeen(e, model) }
         if work != nil || e.siteHit != nil || e.itemKey.map({ model.work($0) != nil }) == true { r.add(.rate) { RateMenu(e: e) } }
         if e.workKey != nil || e.link != nil || e.itemKey != nil || e.siteHit.map({ model.work(SiteWorks.key($0.page)) != nil }) == true {
-            r.button(.page, "صفحته", "info.circle") { smart.openPage(e, nil, model) }
+            r.button(.page, "صفحة العمل", "info.circle") { smart.openPage(e, nil, model) }
         }
         if e.siteHit != nil || (e.workKey != nil && !e.performerIds.isEmpty) || e.itemKey?.hasPrefix("site:") == true { r.button(.similar, "مثل هذا", "sparkles") { smart.similar = e } }
         let who = e.performerIds.distinct.compactMap { id in names[id].map { (id: id, name: $0) } }
@@ -196,7 +204,7 @@ struct BrowseCardMenu: View {
         }
         if let h = e.siteHit {
             r.button(.maker, "تابع القناة", "play.rectangle.on.rectangle") { Task { await SiteFollows.shared.fromVideo(h, model) } }
-            if !who.isEmpty { r.button(.notHer, "مو هي", "person.slash") { smart.notHer(e, model) } }
+            r.choices(.notHer, "مو هي", "person.slash", who) { smart.notHer(e, model, $0) }
             r.button(.hide, "أخفه", "eye.slash", role: .destructive) { smart.hide(e, model) }
         } else if !e.studio.isEmpty { r.button(.maker, "الاستديو", "building.2") { smart.pushRoute = .studio(e.studio) } }
         r.add(.dontSuggest) { DontSuggestButton(key: Ignored.card(e), title: e.title) }

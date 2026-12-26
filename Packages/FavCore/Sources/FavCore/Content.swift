@@ -295,7 +295,7 @@ public func freshInLibrary(_ groups: [WorkGroup], followedStudios: Set<String> =
         let score = Double(favs.count) * 2 + best / 2 + (follow ? 1.5 : 0) + Double(g.who.count) * 0.2 + exp(-Double(t - d) / 7)
         var why: [String] = []
         if favs.count >= 2 { why.append("\(favs.count) من مفضلاتك") } else if let f = favs.first { why.append("\(f.name) من مفضلاتك") }
-        if follow { why.append("استوديو تتابعه") }
+        if follow { why.append("استديو تتابعه") }
         if why.isEmpty, let p = g.who.max(by: { $0.rating < $1.rating }) { why.append(p.name) }
         out.append(FreshWork(g: g, score: score, why: why.joined(separator: "، ")))
     }

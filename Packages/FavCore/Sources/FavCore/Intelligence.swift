@@ -259,7 +259,7 @@ public struct Shift: Identifiable, Sendable {
     public let key: String; public let recent, before: Double; public let nRecent, nBefore: Int
     public var id: String { key }
     public var delta: Double { recent - before }
-    public var label: String { key.hasPrefix("st:") ? "استوديو \(key.dropFirst(3))" : key.hasPrefix("tg:") ? "وسم \(key.dropFirst(3))" : traitLabel(key) }
+    public var label: String { key.hasPrefix("st:") ? "استديو \(key.dropFirst(3))" : key.hasPrefix("tg:") ? "وسم \(key.dropFirst(3))" : traitLabel(key) }
 }
 
 /// يقارن آخر [days] يومًا بما قبلها: نسبة الخاصية بين من أضفتهن (مفضلة أو 4+)، ونسبة الاستوديو/الوسم بين ما شاهدته.
@@ -300,7 +300,7 @@ public func hiddenPatterns(_ works: [WorkGroup]) -> [Pattern] {
     var by: [String: [FavCore.WorkGroup]] = [:]
     for g in rated {
         let tags = Array(Set(g.tg.prefix(6))).sorted()
-        for t in tags where !g.s.isEmpty { by["الاستوديو \(g.s) مع وسم «\(t)»", default: []].append(g) }
+        for t in tags where !g.s.isEmpty { by["الاستديو \(g.s) مع وسم «\(t)»", default: []].append(g) }
         for i in 0..<tags.count { for j in (i + 1)..<max(i + 1, tags.count) where j < tags.count { by["الوسمان «\(tags[i])» و«\(tags[j])» معًا", default: []].append(g) } }
     }
     return by.compactMap { k, l -> Pattern? in
@@ -337,7 +337,7 @@ public func insights(dna: TasteDNA, shifts: (rising: [Shift], falling: [Shift], 
         out.append(Insight(id: "emerge:\(e.key)", title: "نمط جديد يظهر: \(e.label)", explanation: "لم يكن موجودًا قبل الفترة الأخيرة.", evidence: "\(Int((e.recent * 100).rounded()))٪ مؤخرًا (من \(e.nRecent))", confidence: min(1, Double(e.nRecent) / 10), related: []))
     }
     if let st = workTaste.top("st:", k: 1).first, st.avgR >= 4, st.n >= 3 {
-        out.append(Insight(id: "studio:\(st.key)", title: "استوديو يتفوق في تقييماتك: \(st.label)", explanation: "متوسط تقييمك لأعماله مرتفع باستمرار.", evidence: "\(st.n) أعمال، متوسط \(String(format: "%.1f", st.avgR))", confidence: min(1, Double(st.n) / 8), related: []))
+        out.append(Insight(id: "studio:\(st.key)", title: "استديو يتفوق في تقييماتك: \(st.label)", explanation: "متوسط تقييمك لأعماله مرتفع باستمرار.", evidence: "\(st.n) أعمال، متوسط \(String(format: "%.1f", st.avgR))", confidence: min(1, Double(st.n) / 8), related: []))
     }
     // مفضلات أهملتها مؤخرًا: لها أعمال لم تشاهدها، ولم تشاهد لها شيئًا منذ 90 يومًا
     let cut = todayStr(Date().addingTimeInterval(-90 * 86400))
@@ -486,7 +486,7 @@ public struct KnowledgeGraph: Sendable {
         var score: [String: (Double, String)] = [:]
         for w in edges["p:\(id)"] ?? [] where w.hasPrefix("w:") {
             for x in edges[w] ?? [] where x.hasPrefix("p:") && x != "p:\(id)" { score[x] = ((score[x]?.0 ?? 0) + 1, "عمل مشترك: \(labels[w] ?? "")") }
-            for s in edges[w] ?? [] where s.hasPrefix("s:") { for w2 in edges[s] ?? [] { for x in edges[w2] ?? [] where x.hasPrefix("p:") && x != "p:\(id)" { if score[x] == nil || score[x]!.0 < 0.2 { score[x] = ((score[x]?.0 ?? 0) + 0.05, "نفس الاستوديو: \(labels[s] ?? "")") } } } }
+            for s in edges[w] ?? [] where s.hasPrefix("s:") { for w2 in edges[s] ?? [] { for x in edges[w2] ?? [] where x.hasPrefix("p:") && x != "p:\(id)" { if score[x] == nil || score[x]!.0 < 0.2 { score[x] = ((score[x]?.0 ?? 0) + 0.05, "نفس الاستديو: \(labels[s] ?? "")") } } } }
         }
         return score.sorted { $0.value.0 > $1.value.0 }.prefix(k).map { (String($0.key.dropFirst(2)), $0.value.0, $0.value.1) }
     }
@@ -619,7 +619,7 @@ public func analyze(_ question: String, _ c: AnalystContext, now: Date = Date())
         let rated = c.works.filter { $0.r > 0 }
         let hi = rated.filter { $0.r >= 4 }, lo = rated.filter { $0.r <= 2 }
         func top(_ l: [FavCore.WorkGroup]) -> String { var m: [String: Int] = [:]; for g in l { if !g.s.isEmpty { m[g.s, default: 0] += 1 } }; return m.sorted { $0.value > $1.value }.prefix(3).map { "\($0.key) (\($0.value))" }.joined(separator: "، ") }
-        return AnalystAnswer(text: "أعمال قيّمتها عاليًا (\(hi.count)) أكثرها من: \(top(hi)).\nأعمال قيّمتها منخفضًا (\(lo.count)) أكثرها من: \(top(lo)).", refs: [], uncertainty: "الاستوديو مؤشر واحد فقط.")
+        return AnalystAnswer(text: "أعمال قيّمتها عاليًا (\(hi.count)) أكثرها من: \(top(hi)).\nأعمال قيّمتها منخفضًا (\(lo.count)) أكثرها من: \(top(lo)).", refs: [], uncertainty: "الاستديو مؤشر واحد فقط.")
     }
     if has("خارج", "outside") {
         return AnalystAnswer(text: "افتح «اكتشف» ← مسار «أرض جديدة»: مرشحات بعيدة عن نمطك المعتاد لكن بثقة كافية.", refs: [], uncertainty: "")
