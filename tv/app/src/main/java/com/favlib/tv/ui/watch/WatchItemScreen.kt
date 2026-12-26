@@ -200,9 +200,9 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
         )
     }
 
-    fun play(startAt: Double, streamId: String? = null) {
+    fun play(startAt: Double, streamId: String? = null, fromTop: Boolean = false) {
         WatchCache.put(item)
-        nav.play(PlayRequest(itemKey = item.key, startAt = startAt, streamId = streamId))
+        nav.play(PlayRequest(itemKey = item.key, startAt = startAt, streamId = streamId, fromTop = fromTop))
     }
 
     Box(
@@ -273,7 +273,7 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (resumable) FavButton("من البداية", { play(0.0) }, icon = Icons.Filled.Replay, enabled = canStartAll, dense = true)
+                        if (resumable) FavButton("من البداية", { play(0.0, fromTop = true) }, icon = Icons.Filled.Replay, enabled = canStartAll, dense = true)
                         FavButton(
                             com.favlib.tv.ui.menus.Say.queue(inQueue),
                             { Graph.watch.toggleQueue(item) },

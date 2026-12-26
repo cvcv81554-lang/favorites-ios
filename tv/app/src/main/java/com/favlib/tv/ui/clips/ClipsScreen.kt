@@ -216,6 +216,7 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
             tab = tab, failed = ClipSession.failed, seed = ClipSession.seed,
         )
         val extra = if (first) ClipSession.takeExtra(startId) else null
+        val sent = if (first && extra != null) ClipSession.takeLine(extra.id) else null
         val resume = ClipSession.resume
         val built = withContext(Dispatchers.Default) {
             var list = ClipFeed.build(input)
@@ -234,7 +235,8 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
                     if (i >= 0) { start = i; pos = resume.posMs }
                 }
             }
-            if (first) list = ClipFeed.withStart(list, startId, extra, input.performers)
+            if (first) list = ClipFeed.withStart(list, startId, extra, input.performers, line = sent?.rest.orEmpty())
+            if (sent != null && list.firstOrNull()?.id == sent.first.id) pos = sent.posMs
             Built(list, start, pos)
         }
         controller.setFeed(built.list, tab, built.start, built.posMs)
@@ -248,7 +250,10 @@ fun ClipsScreen(startId: String?, nav: AppNav) {
             if (c != null) {
                 ClipSession.jump.value = null
                 val byId = Graph.library.snapshot.value.performers.associateBy { it.id }
-                if (ClipFeed.allowed(c, byId, LocalDate.now())) controller.jumpTo(c)
+                val sent = ClipSession.takeLine(c.id)
+                if (!ClipFeed.allowed(c, byId, LocalDate.now())) return@collect
+                if (sent == null) controller.jumpTo(c)
+                else controller.setFeed(ClipFeed.withStart(controller.feed, null, c, byId.values.toList(), line = sent.rest), controller.tab, 0, sent.posMs)
             }
         }
     }

@@ -384,3 +384,27 @@ finds none simply works them out from `seen`, `played`, `plays` and the history,
 - The snapshot (`/v1/library`) never holds site works: `works`, her official number, `smart` lists and `suggestions` are as before.
 - The TV shows a site work only when every id in `who` is in its library (confirmed adults only) and the title passes the rule for results nobody asked a name for.
 - Only on the phone and never sent: favourite, note, lists and the criteria of a site work (`mine` in its own file).
+
+
+## v6 — «التالي», tonight, a clip with its line (Dec 2026)
+
+Everything is optional; an older peer ignores it. New words in `feat` of `/v1/hello`: `"queue"` (both lists below) and `"playClip"`. A mistake inside a list never fails the round: that part (or that entry) is skipped.
+
+### `playQueue` and `tonight` in `/v1/state`, request and response
+`playQueue` is «التالي»: what he chose to play after the current video. (`queue` is and stays the older «للمشاهدة» list of v1, a different thing.) `tonight` is «موعد الليلة». Same shape:
+```json
+{ "<key>": {"on": true, "ts": 0, "pos": 1.0, "i": WatchItem, "from": "على قد وقتك"} }
+```
+- `<key>`: the item key of an add-on item, `site:<page>` for a site video, `work:<workKey>` for a library work whose link is looked for when its turn comes. No clips. `i` has no stream address or header.
+- Order: smaller `pos` first (then the smaller key). Moving one changes only that one; when no room is left between two, all are numbered again.
+- Every entry has its own `ts` (ms, always later than the entry it replaces). Merge per key: larger `ts` wins, a tie keeps `on: true`, then the smaller `pos`. So both sides can edit at once.
+- Taken out = `"on": false` with a newer `ts` and without `i`. An item leaves `playQueue` when it **starts** playing on either side (with every entry of the same `workKey`), or when it doesn't play. It leaves `tonight` once it was watched (the rule of `plays`) or finished, and is not shown any more 12 h after its `ts`.
+- `from`: the name of the session that filled the list, left out for what he added himself. A new session replaces the entries of the old one and goes before his own.
+- Caps after a merge: 100 that are on, 200 that are off, newest `ts` first (then the smaller key).
+- The phone sends both lists whole to a TV with `feat` `queue`; the TV answers with the entries the phone lacks or holds another copy of, and leaves the field out when there are none.
+- 18+: each side shows and plays only entries that pass its own gate (TV: every id in `performerIds` a confirmed adult of its library; phone: nobody unverified, and the title of a site video passes `SiteGate`). An entry that doesn't pass stays in the data, unseen.
+- Order after a video, both apps, both players: `playQueue` → what was running before it (list of site results, channel) → the app's own pick. The sleep timer («نهاية الفيديو») and «لسا تتفرج؟» come before all of them.
+
+### `POST /v1/play`, kind `"clip"` with `line`
+`{"kind":"clip","clip":Clip,"startAt":12.5,"line":[Clip, …]}`: the clips after it on the phone, in order, at most 30; sent only to a TV with `feat` `playClip`. The TV plays `clip` from `startAt`, then `line`, then its own feed. Each clip of `line` passes the TV's gate for clips
+by itself; one that doesn't is left out. The clips screen takes it from `ClipSession.takeLine(id)`.

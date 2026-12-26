@@ -10,4 +10,6 @@ data class PlayRequest(
     val startAt: Double = -1.0,
     /** optional: a specific stream id chosen by the user in WatchItemScreen */
     val streamId: String? = null,
+    /** «من البداية»: really from the start, not from his usual place. */
+    val fromTop: Boolean = false,
 )

@@ -213,11 +213,19 @@ class SyncHandler(
             plays = quiet("plays") {
                 com.favlib.tv.data.Moments.exchangePlays(req.plays?.let { DataJson.json.decodeFromJsonElement(MapSerializer(String.serializer(), ListSerializer(Long.serializer())), it) })
             },
+            playQueue = quiet("playQueue") { com.favlib.tv.data.PlayQueue.exchange(lineOf(req.playQueue)) },
+            tonight = quiet("tonight") { com.favlib.tv.data.Tonight.exchange(lineOf(req.tonight)) },
             alerts = quiet("alerts") { Alerts.current(library.snapshot.value) }?.ifEmpty { null },
         )
         pairing.onStateDone()
         return encode(StateResponse.serializer(), resp)
     }
+
+    /** One entry that can't be read is skipped, not the list. */
+    private fun lineOf(j: kotlinx.serialization.json.JsonElement?): Map<String, com.favlib.tv.data.LineEntry>? =
+        (j as? kotlinx.serialization.json.JsonObject)?.mapNotNull { (k, v) ->
+            try { k to DataJson.json.decodeFromJsonElement(com.favlib.tv.data.LineEntry.serializer(), v) } catch (e: IllegalArgumentException) { null }
+        }?.toMap()
 
     /** The v3 parts are extras: one that fails is left out, the round goes on. */
     private fun <T> quiet(name: String, block: () -> T): T? = try { block() } catch (e: Exception) {

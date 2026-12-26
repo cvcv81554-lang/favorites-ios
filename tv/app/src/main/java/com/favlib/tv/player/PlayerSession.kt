@@ -272,6 +272,17 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     var hold = false
     /** The channel goes on after this video (true = it does). */
     var goOn: () -> Boolean = { false }
+    /** Plays something this player can't: another player takes its place. */
+    var hop: (WatchItem, queued: Boolean) -> Unit = { _, _ -> }
+    /** [next] is from «التالي»: it plays by itself even with «شغّل التالي لحاله» off. */
+    var nextQueued = false
+        private set
+    /** Started at his usual place (seconds): the line «من البداية» shows for a few seconds. */
+    var usualAt by mutableIntStateOf(0)
+        private set
+    private var usualTicks = 0
+    private var usualDue = false
+    private var startWatch: StartWatch? = null
     /** Seconds of this work really watched, for the count of plays. */
     private var watchedSec = 0
     private var counted = false
@@ -285,11 +296,11 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     fun start() {
         player.addListener(this)
         SleepTimer.opened()
-        StillWatching.touched()
+        StillWatching.opened()
         val w = item
         if (w != null && (w.metas.isNotEmpty() || w.key.startsWith("local:"))) {
             WatchCache.put(w)
-            prepareFor(w, request.startAt, request.streamId)
+            prepareFor(w, request.startAt, request.streamId, request.fromTop)
         } else {
             // a bare key (Android TV «Play Next» at app start): wait a moment for the history to load
             scope.launch {
@@ -305,7 +316,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
                 if (use == null) { phase = Phase.Missing; return@launch }
                 item = use
                 WatchCache.put(use)
-                prepareFor(use, request.startAt, request.streamId)
+                prepareFor(use, request.startAt, request.streamId, request.fromTop)
             }
         }
         ticker = scope.launch {
@@ -357,7 +368,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
 
     // ---------- streams ----------
 
-    private fun prepareFor(w: WatchItem, startAt: Double, streamId: String?) {
+    private fun prepareFor(w: WatchItem, startAt: Double, streamId: String?, fromTop: Boolean = false) {
         val hist = Graph.watch.history.value[w.key]
         val frac = if (hist != null && hist.len > 0) hist.pos / hist.len else 0.0
         val resumable = hist != null && !hist.done && hist.pos >= 20 && (hist.len <= 0 || (hist.remaining > 30 && frac < 0.95))
@@ -370,6 +381,9 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
             resumable && hist != null -> (resumeAt(hist.pos) * 1000).toLong()
             else -> 0L
         }
+        usualDue = startMs == 0L && !fromTop
+        usualAt = 0
+        startWatch = null
         cands.clear()
         index = -1
         nextIdx = 0
@@ -406,6 +420,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
                 askResume = 0.0
                 if (!resume) {
                     startMs = 0L
+                    usualDue = false
                     // the saved link is still a good link, from the start
                 }
             }
@@ -792,6 +807,27 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         StillWatching.ask(onYes = { applyPlaybackCommand(true) }, onNo = { sleepNow("ما رد أحد") })
     }
 
+    /** From his list, else what was running, else the app's own pick. */
+    private suspend fun choose(w: WatchItem): WatchItem? =
+        QueueRun.next(w.key, w.workKey)?.also { nextQueued = true } ?: QueueRun.line(w.key)?.let { QueueRun.item(it) } ?: WatchFeed.pickNext(w)
+    /** His list can change while this one plays, from the phone too. */
+    private fun refreshNext(w: WatchItem) {
+        val mine = QueueRun.next(w.key, w.workKey)
+        if (mine != null) { if (next?.key != mine.key) next = mine; nextQueued = true }
+        else if (nextQueued) { next = null; nextQueued = false; nextAsked = false; upNext = false; upNextLeft = 0 }
+    }
+
+    /** «من البداية» in the first seconds after starting at his usual place. */
+    fun fromTop() { if (usualAt > 0) { usualAt = 0; seekTo(0) } }
+
+    private var speedBefore = 0f
+    /** ▶ held: twice as fast until he lets go. */
+    fun hurry(on: Boolean) {
+        if (on == (speedBefore > 0f)) return
+        if (on) { speedBefore = speed; applyPlaybackCommand(true); changeSpeed(if (speed >= 2f) 3f else 2f) } else { changeSpeed(speedBefore); speedBefore = 0f }
+    }
+    val hurrying: Boolean get() = speedBefore > 0f
+
     /** Any key after the sleep timer stopped playback. */
     fun wake() { slept = false }
 
@@ -907,9 +943,10 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         stars = w?.workKey?.let { k -> try { Graph.library.work(k)?.r } catch (e: Exception) { null } } ?: 0
         phase = Phase.Rating
         if (w != null) scope.launch {
-            val n = next ?: WatchFeed.pickNext(w)
+            refreshNext(w)
+            val n = next ?: choose(w)
             next = n
-            if (n != null && phase == Phase.Rating && Graph.watch.prefs.value.autonext && !upNextDismissed && countdown == 0 && stars == 0) countdown = 10
+            if (n != null && phase == Phase.Rating && (Graph.watch.prefs.value.autonext || nextQueued) && !upNextDismissed && countdown == 0 && stars == 0) countdown = 10
         }
     }
 
@@ -917,6 +954,8 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         if (released) return
         StillWatching.next()
         SoftStart.next()
+        if (nextQueued || n.key.startsWith("site:") || (n.metas.isEmpty() && !n.key.startsWith("local:"))) { hop(n, nextQueued); return }
+        QueueRun.off()
         watchedSec = 0
         counted = false
         countdown = 0
@@ -1074,8 +1113,22 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         }
         if (playedOK && player.isPlaying && StillWatching.due()) { askStill(); return }
         if (playedOK && player.isPlaying) { watchedSec += 1; countPlay(ended = false) }
+        if (playedOK && player.isPlaying) tickStart(pos / 1000.0)
         checkFinish(force = false)
         tickUpNext(pos)
+    }
+
+    /** His usual place at the start of this studio's videos, and learning it. */
+    private fun tickStart(sec: Double) {
+        val studio = item?.studio.orEmpty()
+        if (usualDue && durationMs > 0) {
+            usualDue = false
+            val at = UsualStarts.start(studio = studio, length = durationMs / 1000.0)
+            startWatch = StartWatch(if (at > 0) at.toDouble() else sec, at > 0)
+            if (at > 0) { seekTo(at * 1000L); usualAt = at; usualTicks = 0; return }
+        }
+        if (usualAt > 0 && ++usualTicks >= 8) usualAt = 0
+        startWatch?.tick(sec)?.let { UsualStarts.note(studio = studio, sec = it) }
     }
 
     private fun countPlay(ended: Boolean) {
@@ -1083,6 +1136,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         if (counted || !com.favlib.tv.data.PlayRules.counts(watchedSec, (durationMs / 1000).toInt(), ended)) return
         counted = true
         com.favlib.tv.data.Moments.played(w.workKey ?: w.key)
+        com.favlib.tv.data.Tonight.started(w.key, w.workKey)
     }
 
     /** Near the end (last 25 s, 40 s on long videos for the credits): «التالي» with a 10 s countdown. */
@@ -1091,14 +1145,15 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         val d = durationMs
         if (!playedOK || d <= 120_000) return
         val left = d - pos
+        if (left <= 120_000) refreshNext(w)
         val autonext = try { Graph.watch.prefs.value.autonext } catch (e: Exception) { true }
-        if (!autonext || upNextDismissed || sleepMode == 2 || hold) {
+        if ((!autonext && !nextQueued) || upNextDismissed || sleepMode == 2 || hold) {
             if (upNext) { upNext = false; upNextLeft = 0 }
             return
         }
         if (left <= 120_000 && next == null && !nextAsked) {
             nextAsked = true
-            scope.launch { if (next == null) next = WatchFeed.pickNext(w) }
+            scope.launch { if (next == null) next = choose(w) }
         }
         val credits = if (d >= 40 * 60_000L) 40_000L else 25_000L
         if (!upNext && left in 1..credits && next != null) {
@@ -1116,6 +1171,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         playedOK = true
         caching = false
         AddonHealth.play(playAddon, true)
+        item?.let { com.favlib.tv.data.PlayQueue.started(it.key, it.workKey) }
         save()
     }
 
@@ -1155,7 +1211,8 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
                 w.workKey?.let { k -> Graph.library.setWorkSeen(k, true) }
                 if (Graph.watch.queue.value.items.any { q -> q.key == w.key }) Graph.watch.toggleQueue(w)
             } catch (e: Exception) { }
-            scope.launch { if (next == null) next = WatchFeed.pickNext(w) }
+            com.favlib.tv.data.Tonight.started(w.key, w.workKey)
+            scope.launch { if (next == null) next = choose(w) }
         }
     }
 

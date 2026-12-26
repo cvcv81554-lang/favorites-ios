@@ -1,5 +1,6 @@
 package com.favlib.tv.sites
 
+import com.favlib.tv.player.started
 import com.favlib.tv.data.EditLogic
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.LibrarySnapshot
@@ -335,6 +336,7 @@ object SiteWorks {
 
     /** Really watched in the player (60 %, or its end). Called again and again while it plays: one watch in six hours is one. */
     fun watched(page: String, title: String, sec: Int, now: Long = System.currentTimeMillis()) {
+        com.favlib.tv.data.Tonight.started("site:$page", SitePlay.hit(page)?.work)
         val d = SiteMarks.data
         if (d.seen[page]?.on == true && (d.works[page]?.at ?: 0L) > now - PlayRules.GAP) return
         val h = hitOf(page, title, sec)

@@ -15,7 +15,7 @@ class MenusTest {
         assertEquals(listOf("لك", "كمّل", "من المواقع", "للمشاهدة", "ممثلاتي", "استديوهات", "ثنائيات"), BrowseTab.entries.map { it.title })
         // stored ids stay
         assertEquals(setOf("foryou", "continue", "performers", "studios", "duos", "sites", "watchlist"), BrowseTab.entries.map { it.id }.toSet())
-        assertEquals(listOf("قناتك", "لمحات", "لحظاتي", "القنوات", "قوائمي", "صفوفي"), Place.entries.map { it.title })
+        assertEquals(listOf("التالي", "قناتك", "لمحات", "لحظاتي", "القنوات", "قوائمي", "صفوفي"), Place.entries.map { it.title })
         assertEquals(listOf("التشغيل", "الصوت والترجمة", "الصورة", "لحظاتي", "هذا العمل"), PanelPart.entries.map { it.title })
         assertTrue(WorkShelf.entries.count { !it.more } <= 7)
         // the ones behind «المزيد» are the last
@@ -25,12 +25,12 @@ class MenusTest {
     @Test fun cardMenuKeepsOneOrder() {
         val site = cardMenu(CardFacts(site = true, performers = 2, suggested = true))
         assertEquals(listOf(
-            listOf(CardAct.PLAY, CardAct.SOURCES), listOf(CardAct.QUEUE, CardAct.SEEN), listOf(CardAct.SIMILAR, CardAct.WHO, CardAct.CHANNEL, CardAct.WHAT),
+            listOf(CardAct.PLAY, CardAct.NEXT, CardAct.SOURCES), listOf(CardAct.QUEUE, CardAct.SEEN), listOf(CardAct.SIMILAR, CardAct.WHO, CardAct.CHANNEL, CardAct.WHAT),
             listOf(CardAct.NOT_SUGGEST, CardAct.NOT_HER, CardAct.HIDE),
         ), site)
         val work = cardMenu(CardFacts(work = true, rateable = true, performers = 1, studio = true, opensPage = true))
         assertEquals(listOf(
-            listOf(CardAct.PLAY, CardAct.SOURCES), listOf(CardAct.QUEUE, CardAct.SEEN, CardAct.RATE), listOf(CardAct.SIMILAR, CardAct.WHO, CardAct.STUDIO),
+            listOf(CardAct.PLAY, CardAct.NEXT, CardAct.SOURCES), listOf(CardAct.QUEUE, CardAct.SEEN, CardAct.RATE), listOf(CardAct.SIMILAR, CardAct.WHO, CardAct.STUDIO),
         ), work)
         for (bits in 0 until 256) {
             fun b(i: Int) = bits shr i and 1 == 1
@@ -42,7 +42,7 @@ class MenusTest {
 
     @Test fun aWorkThatIsNotOutYet() {
         val l = cardMenu(CardFacts(work = true, upcoming = true, performers = 1, rateable = true)).flatten()
-        assertFalse(CardAct.PLAY in l || CardAct.SOURCES in l || CardAct.SEEN in l)
+        assertFalse(CardAct.PLAY in l || CardAct.NEXT in l || CardAct.SOURCES in l || CardAct.SEEN in l)
         assertEquals(CardAct.QUEUE, l.first())
         assertTrue(CardAct.SEEN in cardMenu(CardFacts(work = true, upcoming = true, seen = true)).flatten())
     }

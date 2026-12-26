@@ -62,6 +62,8 @@ import androidx.tv.material3.Text
 import com.favlib.tv.player.BarMarks
 import com.favlib.tv.player.Blackout
 import com.favlib.tv.player.Channel
+import com.favlib.tv.player.FastMark
+import com.favlib.tv.player.FromStartLine
 import com.favlib.tv.player.HeroPlayback
 import com.favlib.tv.player.PauseCard
 import com.favlib.tv.player.PauseInfo
@@ -122,6 +124,11 @@ internal fun SiteVideoPlayer(
     startAt: Double? = null,
     /** The channel plays this: skip it ([auto] = false) or turn it down; null = no channel. */
     channel: ChannelKeys? = null,
+    /** The next video now (⏭): his list, else the channel; null = nothing is waiting. */
+    skip: (() -> Unit)? = channel?.next,
+    /** «التالي», and one of it chosen in the panel. */
+    queue: List<com.favlib.tv.data.WatchItem> = emptyList(),
+    onPick: (com.favlib.tv.data.WatchItem) -> Unit = {},
     /** Leave the player, then do this. */
     leave: (AppNav.() -> Unit) -> Unit = {},
 ) {
@@ -142,6 +149,10 @@ internal fun SiteVideoPlayer(
     var asking by remember(player) { mutableStateOf(false) }       // «وش هذا الفيديو؟»
     var slept by remember(player) { mutableStateOf("") }           // why it stopped by itself, "" = it didn't
     var speed by remember(player) { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    var hurry by remember(player) { mutableStateOf(false) }       // ▶ held: twice as fast
+    val siteId = remember(page) { Sites.byHost(siteHost(page))?.id }
+    var usualAt by remember(player) { androidx.compose.runtime.mutableIntStateOf(0) }
+    val starts = remember(player) { arrayOfNulls<com.favlib.tv.player.StartWatch>(1) }
     val pause = remember(player) { PauseClock() }
     val tools = rememberPlayTools(
         com.favlib.tv.data.WatchItem("site:$asked", title, poster = com.favlib.tv.sites.SitePlay.hit(asked)?.thumb.orEmpty(), performerIds = who,
@@ -187,6 +198,11 @@ internal fun SiteVideoPlayer(
                     val at = Sites.position(page)
                     if (startAt != null) { if (startAt > 0 && (d == C.TIME_UNSET || startAt * 1000 < d - 5_000)) player.seekTo((startAt * 1000).toLong()) }
                     else if (at > 30 && (d == C.TIME_UNSET || at * 1000 < d - 60_000)) player.seekTo((resumeAt(at) * 1000).toLong())
+                    else if (d != C.TIME_UNSET) {
+                        usualAt = com.favlib.tv.player.UsualStarts.start(site = siteId, length = d / 1000.0)
+                        if (usualAt > 0) player.seekTo(usualAt * 1000L)
+                        starts[0] = com.favlib.tv.player.StartWatch(usualAt.toDouble(), usualAt > 0)
+                    }
                 }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -241,7 +257,11 @@ internal fun SiteVideoPlayer(
             if (!ready && ticks >= 25) fail("stall")       // never got ready (a link that hangs)
             t = player.currentPosition / 1000.0
             dur = if (player.duration > 0) player.duration / 1000.0 else 0.0
-            if (player.isPlaying) watched.intValue++
+            if (player.isPlaying) {
+                watched.intValue++
+                starts[0]?.tick(t)?.let { com.favlib.tv.player.UsualStarts.note(site = siteId, sec = it) }
+                if (usualAt > 0 && watched.intValue > 8) usualAt = 0
+            }
             if (!told && com.favlib.tv.data.PlayRules.counts(watched.intValue, dur.toInt(), player.playbackState == Player.STATE_ENDED)) {
                 told = true
                 val h = com.favlib.tv.sites.SitePlay.hit(asked)
@@ -327,8 +347,8 @@ internal fun SiteVideoPlayer(
                     if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) closeOne()
                     return@onPreviewKeyEvent true
                 }
-                if (channel != null && (k.keyCode == AKeyEvent.KEYCODE_MEDIA_NEXT || k.keyCode == AKeyEvent.KEYCODE_CHANNEL_UP)) {
-                    if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) channel.next()
+                if (skip != null && (k.keyCode == AKeyEvent.KEYCODE_MEDIA_NEXT || k.keyCode == AKeyEvent.KEYCODE_CHANNEL_UP)) {
+                    if (e.type == KeyEventType.KeyDown && k.repeatCount == 0) skip()
                     return@onPreviewKeyEvent true
                 }
                 val okKey = k.keyCode == AKeyEvent.KEYCODE_DPAD_CENTER || k.keyCode == AKeyEvent.KEYCODE_ENTER
@@ -343,7 +363,17 @@ internal fun SiteVideoPlayer(
                     AKeyEvent.KEYCODE_DPAD_RIGHT, AKeyEvent.KEYCODE_DPAD_UP, AKeyEvent.KEYCODE_DPAD_DOWN, AKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
                     AKeyEvent.KEYCODE_MEDIA_PLAY, AKeyEvent.KEYCODE_MEDIA_PAUSE, AKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AKeyEvent.KEYCODE_MEDIA_REWIND)
                 if (!ours) return@onPreviewKeyEvent false
-                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
+                val playKey = k.keyCode == AKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k.keyCode == AKeyEvent.KEYCODE_MEDIA_PLAY
+                if (e.type != KeyEventType.KeyDown) {
+                    if (hurry && playKey) { hurry = false; player.setPlaybackSpeed(speed) }
+                    return@onPreviewKeyEvent true
+                }
+                if (playKey && k.repeatCount > 0) {
+                    // the press itself has just turned play around: holding plays again
+                    if (k.repeatCount == 1 && ready) { hurry = true; play(true); player.setPlaybackSpeed(if (speed >= 2f) 3f else 2f) }
+                    return@onPreviewKeyEvent true
+                }
+                if (usualAt > 0 && k.keyCode == AKeyEvent.KEYCODE_DPAD_LEFT && k.repeatCount == 0) { usualAt = 0; player.seekTo(0); return@onPreviewKeyEvent true }
                 val seen = show
                 overlayAt = System.currentTimeMillis()
                 val step = if (k.repeatCount > 8) 60 else if (k.repeatCount > 2) 30 else 10
@@ -370,6 +400,8 @@ internal fun SiteVideoPlayer(
     ) {
         VideoSurface(player, keepOn = slept.isEmpty(), watch = watch)
         InfoLine(watch, Modifier.align(Alignment.TopEnd))
+        if (hurry) FastMark(if (speed >= 2f) 3f else 2f)
+        if (usualAt > 0 && !panel) FromStartLine()
         if (buffering && t < 1) {
             Text("يجهّز الفيديو…", style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
@@ -409,7 +441,7 @@ internal fun SiteVideoPlayer(
             }
         }
         if (!panel) ToolNote(tools)
-        if (panel) SitePanel(watch, tools, channel, { panel = false }, page, copies, speed,
+        if (panel) SitePanel(watch, tools, channel, { panel = false }, page, copies, speed, queue, onPick,
             onCopy = { c -> panel = false; if (c.page != page) onCopy(c, player.currentPosition / 1000.0) },
             onSpeed = { speed = it; player.setPlaybackSpeed(it) },
             onSleep = { SleepTimer.set(it) },

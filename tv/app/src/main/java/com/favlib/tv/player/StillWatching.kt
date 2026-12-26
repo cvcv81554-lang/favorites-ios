@@ -48,6 +48,8 @@ object StillWatching {
     /** Another sign of life than a button: a command from the phone. */
     fun touched() { touchedAt = now(); if (asking) answer(true) }
     fun next() { nextAt = now(); rule.next(nextAt, lastKey()) }
+    /** The next one took a while to be found: still the one [next] told of. */
+    fun found() { if (now() - nextAt < 90_000) nextAt = now() }
     /** A video was opened: by him, unless it is the next one that [next] just told of. */
     fun opened() { if (now() - nextAt > 3_000) touched() }
     /** Asked every second while something plays. */

@@ -54,6 +54,14 @@ object ClipSession {
         return e
     }
 
+    /** `playClip` (tv/SYNC.md v6): what plays after [first] and from where in it (ms). Taken once by the clips screen. */
+    class Line(val first: Clip, val rest: List<Clip>, val posMs: Long)
+    @Volatile private var line: Line? = null
+    fun putLine(first: Clip, rest: List<Clip>, startAt: Double) {
+        line = Line(first, rest.filter { it.id.isNotEmpty() && it.id != first.id && ClipFeed.isHttps(it.url) }.distinctBy { it.id }.take(30), if (startAt > 0) (startAt * 1000).toLong() else 0L)
+    }
+    fun takeLine(id: String?): Line? = line?.takeIf { id == null || it.first.id == id }?.also { line = null }
+
     /** A clip request for an already open clips screen (it jumps to it at once). */
     val jump = MutableStateFlow<Clip?>(null)
 }

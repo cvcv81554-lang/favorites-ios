@@ -30,7 +30,10 @@ import androidx.compose.material.icons.filled.NotInterested
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistRemove
+import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.RemoveDone
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subscriptions
@@ -52,11 +55,14 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import com.favlib.tv.cloud.Cloud
 import com.favlib.tv.data.Graph
+import com.favlib.tv.data.LineStore
 import com.favlib.tv.data.Performer
+import com.favlib.tv.data.PlayQueue
 import com.favlib.tv.data.Suggestion
 import com.favlib.tv.data.WatchItem
 import com.favlib.tv.data.Work
 import com.favlib.tv.player.Channel
+import com.favlib.tv.sites.HitRules
 import com.favlib.tv.sites.Rescue
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.sites.SiteMarks
@@ -164,7 +170,7 @@ fun rememberCardMenu(nav: AppNav, onGone: () -> Unit = {}): CardMenu {
     return m
 }
 
-private enum class Page { MAIN, SOURCES, WHO, RATE }
+private enum class Page { MAIN, NEXT, SOURCES, WHO, RATE }
 
 @Composable
 internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested: Boolean, opensPage: Boolean, onGone: () -> Unit = {}, close: () -> Unit) {
@@ -183,6 +189,14 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
             return
         }
         Page.SOURCES -> { SourcesPage(e, sp, back = { page = Page.MAIN }, close = close); return }
+        Page.NEXT -> {
+            val x = nextItem(e)
+            MenuPanel("شغّله بعده", { page = Page.MAIN }, note = e.title, again = page) { first ->
+                MenuRow("بعد الحالي على طول", Icons.Filled.QueuePlayNext, Modifier.focusRequester(first), primary = true) { close(); if (x != null) sp.playNext(x, first = true) }
+                MenuRow("آخر القائمة", Icons.AutoMirrored.Filled.PlaylistAdd, sub = "فيها ${PlayQueue.items.size}") { close(); if (x != null) sp.playNext(x, first = false) }
+            }
+            return
+        }
         Page.WHO -> {
             MenuPanel("ممثلاته", { page = Page.MAIN }, again = page) { first ->
                 people.forEachIndexed { i, p -> MenuRow(p.name, Icons.Filled.Person, if (i == 0) Modifier.focusRequester(first) else Modifier) { close(); sp.performer(p.id) } }
@@ -203,6 +217,13 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
             if (i > 0) MenuLine()
             for (a in acts) when (a) {
                 CardAct.PLAY -> MenuRow("شغّل", Icons.Filled.PlayArrow, at(a), primary = true) { close(); if (opensPage) sp.say("أدوّر على أفضل مصدر…"); sp.auto(e) }
+                CardAct.NEXT -> {
+                    val x = nextItem(e)
+                    if (x != null && PlayQueue.contains(x.key)) MenuRow("شيله من «التالي»", Icons.Filled.PlaylistRemove, at(a)) { close(); PlayQueue.remove(x.key) }
+                    else MenuRow("شغّله بعده", Icons.Filled.QueuePlayNext, at(a)) {
+                        if (x == null) close() else if (PlayQueue.items.isEmpty()) { close(); sp.playNext(x, first = true) } else { last = a; page = Page.NEXT }
+                    }
+                }
                 CardAct.SOURCES -> MenuRow("كل المصادر", Icons.Filled.VideoLibrary, at(a)) { last = a; page = Page.SOURCES }
                 CardAct.QUEUE -> MenuRow(Say.queue(queued), if (queued) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd, at(a)) { close(); sp.toggleQueue(e.copy(queued = queued)) }
                 CardAct.SEEN -> MenuRow(Say.seen(e.seen), if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, at(a)) { close(); sp.toggleSeen(e) }
@@ -225,6 +246,15 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
             }
         }
     }
+}
+
+/** What a card is as one of «التالي». */
+private fun nextItem(e: BrowseEntry): WatchItem? {
+    val page = e.page ?: e.siteHit?.page
+    if (page != null && e.workKey == null)
+        return WatchItem(SitePlay.historyKey(page), HitRules.display(e.title), e.date, e.siteHit?.thumb?.ifEmpty { null } ?: e.poster, e.performerIds, studio = e.siteHit?.site?.name ?: e.siteName)
+    e.itemKey?.let { k -> WatchCache.get(k) }?.let { return it }
+    return e.workKey?.let { Graph.library.work(it) }?.let { LineStore.of(it) }
 }
 
 private const val TURNED_AWAY = "ما عاد يطلع لك في الاقتراحات. ترجّعه من الإعدادات"

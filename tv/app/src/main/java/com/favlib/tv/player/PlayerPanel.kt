@@ -38,6 +38,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.favlib.tv.ui.screens.queueRows
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.menus.PanelPart
 import kotlinx.coroutines.delay
@@ -119,15 +120,18 @@ private fun InfoBlock(lines: List<Pair<String, String>>) {
 
 /** ▲ in the main player. */
 @Composable
-internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, tools: PlayTools, onChannel: Boolean, onNext: () -> Unit, onDark: () -> Unit, onClose: () -> Unit) {
+internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, tools: PlayTools, onChannel: Boolean, queue: List<com.favlib.tv.data.WatchItem>, onPick: (com.favlib.tv.data.WatchItem) -> Unit, onNext: () -> Unit, onDark: () -> Unit, onClose: () -> Unit) {
     // read when the panel opens (formats are known by then), and once more a little later
     var info by remember { mutableStateOf(s.info()) }
     LaunchedEffect(Unit) { delay(1_500); info = s.info() }
+    var pick by remember { mutableStateOf<com.favlib.tv.data.WatchItem?>(null) }
+    pick?.let { x -> com.favlib.tv.ui.screens.QueueItemMenu(x, queue, com.favlib.tv.data.PlayQueue, onPick) { pick = null } }
     PanelShell { part, first ->
         when (part) {
             PanelPart.PLAY -> {
                 if (onChannel) channelSection(first, onNext, { Channel.turnDown(); onNext() }) { Channel.stop(); onClose() }
                 playRows(if (onChannel) Modifier else first, s.speed, { s.changeSpeed(it) }, { s.setSleep(it) })
+                queueRows(queue) { pick = it }
                 item(key = "h-more") { PanelHeader("أدوات") }
                 item(key = "next-link") { PanelRow("الرابط التالي", false, onClick = { s.nextLink(); onClose() }, icon = Icons.Filled.SkipNext, sub = "لو الصورة أو الصوت فيهم مشكلة") }
                 darkRow(onDark)

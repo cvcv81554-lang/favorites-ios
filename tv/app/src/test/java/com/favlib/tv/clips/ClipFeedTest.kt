@@ -160,6 +160,13 @@ class ClipFeedTest {
     }
 
     @Test
+    fun theLineFromThePhoneFollowsTheClip() {
+        val feed = listOf(clip("1", "fav"), clip("2", "mid"), clip("3", "low"))
+        val line = listOf(clip("3", "low"), clip("teen", "teen"), clip("n", "fav"), clip("x", "mid"))
+        assertEquals(listOf("x", "3", "n", "1", "2"), ClipFeed.withStart(feed, "x", clip("x", "mid"), performers, today, line).map { it.id })
+    }
+
+    @Test
     fun allowedChecksEveryPerformer() {
         val byId = performers.associateBy { it.id }
         assertFalse(ClipFeed.allowed(Clip(id = "g", url = "https://a.example.com/g.mp4", who = listOf("fav", "teen")), byId, today))

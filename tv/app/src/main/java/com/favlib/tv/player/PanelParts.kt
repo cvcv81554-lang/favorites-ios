@@ -176,3 +176,13 @@ private fun Step(name: String, v: Int, min: Int, set: (Int) -> Unit) {
 
 @Composable
 private fun Note(t: String) = Text(t, style = MaterialTheme.typography.bodyMedium, color = Fav.muted, modifier = Modifier.padding(start = 8.dp))
+
+/** Playing fast while the button is held. */
+@Composable
+internal fun BoxScope.FastMark(speed: Float) = Text("\u2066" + speedLabel(speed) + " ▶▶\u2069", style = MaterialTheme.typography.titleLarge, color = Color.White,
+    modifier = Modifier.align(Alignment.TopCenter).padding(top = 36.dp).background(Fav.badgeBg, androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 22.dp, vertical = 8.dp))
+
+/** Started at his usual place: ◀ goes back to the start. */
+@Composable
+internal fun BoxScope.FromStartLine() = Text("بدا من مكانك المعتاد     ◀ من البداية", style = com.favlib.tv.ui.theme.FavType.meta, color = Color.White,
+    modifier = Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 112.dp).background(Fav.badgeBg, androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 8.dp))
