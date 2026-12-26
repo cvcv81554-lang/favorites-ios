@@ -21,26 +21,26 @@ class WatchPlusTest {
     private val t = 1000 * day
 
     // ── «على قد وقتك» ──
-    private fun it(id: String, min: Int, score: Double = 0.5, ready: Boolean = true, who: List<String> = emptyList()) = SessionPlan.Item(id, min, score, ready, who)
+    private fun piece(id: String, min: Int, score: Double = 0.5, ready: Boolean = true, who: List<String> = emptyList()) = SessionPlan.Item(id, min, score, ready, who)
 
     @Test fun sessionEndsNearTheTime() {
-        val l = listOf(it("a", 31), it("b", 22), it("c", 19), it("d", 12), it("e", 45))
+        val l = listOf(piece("a", 31), piece("b", 22), piece("c", 19), piece("d", 12), piece("e", 45))
         fun sum(m: Int) = SessionPlan.build(l, m).sumOf { id -> l.first { it.id == id }.minutes }
         assertEquals(62, sum(60)); assertEquals(listOf("b"), SessionPlan.build(l, 20))
         for (m in SessionPlan.CHOICES) assertTrue("$m: ${sum(m)}", sum(m) in m * 3 / 4..m + m / 10)
     }
     @Test fun readyFirstThenTaste() {
-        assertEquals(listOf("near"), SessionPlan.build(listOf(it("far", 20, 1.0, false), it("near", 20, 0.1)), 20))
-        assertEquals(listOf("b"), SessionPlan.build(listOf(it("a", 20, 0.2), it("b", 20, 0.9)), 20))
-        assertEquals(listOf("b", "a"), SessionPlan.build(listOf(it("a", 20, 0.2), it("b", 20, 0.9)), 40))
+        assertEquals(listOf("near"), SessionPlan.build(listOf(piece("far", 20, 1.0, false), piece("near", 20, 0.1)), 20))
+        assertEquals(listOf("b"), SessionPlan.build(listOf(piece("a", 20, 0.2), piece("b", 20, 0.9)), 20))
+        assertEquals(listOf("b", "a"), SessionPlan.build(listOf(piece("a", 20, 0.2), piece("b", 20, 0.9)), 40))
     }
     @Test fun anotherSessionAndLimits() {
-        val l = listOf(it("a", 20, 0.9), it("b", 20, 0.5))
+        val l = listOf(piece("a", 20, 0.9), piece("b", 20, 0.5))
         assertEquals(listOf("b"), SessionPlan.build(l, 20, setOf("a"))); assertEquals("nothing else", listOf("a"), SessionPlan.build(l, 20, setOf("a", "b")))
-        assertTrue(SessionPlan.build(listOf(it("long", 120)), 40).isEmpty()); assertTrue(SessionPlan.build(emptyList(), 40).isEmpty())
-        assertEquals("two of one performer", 2, SessionPlan.build((0..5).map { it("h$it", 10, who = listOf("p")) }, 60).size)
-        assertTrue(SessionPlan.build((0..39).map { it("s$it", 5) }, 90).size <= SessionPlan.MOST)
-        assertEquals(listOf("a"), SessionPlan.build(listOf(it("a", 20), it("a", 20)), 40))
+        assertTrue(SessionPlan.build(listOf(piece("long", 120)), 40).isEmpty()); assertTrue(SessionPlan.build(emptyList(), 40).isEmpty())
+        assertEquals("two of one performer", 2, SessionPlan.build((0..5).map { piece("h$it", 10, who = listOf("p")) }, 60).size)
+        assertTrue(SessionPlan.build((0..39).map { piece("s$it", 5) }, 90).size <= SessionPlan.MOST)
+        assertEquals(listOf("a"), SessionPlan.build(listOf(piece("a", 20), piece("a", 20)), 40))
     }
 
     // ── questions ──
