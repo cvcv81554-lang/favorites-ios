@@ -111,6 +111,8 @@ internal fun SiteVideoPlayer(
     onSlept: () -> Unit = {},
     /** Seconds really watched, once, when the player goes. */
     onWatched: (sec: Int, dur: Int) -> Unit = { _, _ -> },
+    /** The same count while it goes on. */
+    onSpent: (sec: Int) -> Unit = {},
     /** The same video on other sites, this one included, for the panel. */
     copies: List<SiteCopy> = emptyList(),
     onCopy: (SiteCopy, atSec: Double) -> Unit = { _, _ -> },
@@ -146,7 +148,7 @@ internal fun SiteVideoPlayer(
     val tools = rememberPlayTools(
         com.favlib.tv.data.WatchItem("site:$asked", title, poster = com.favlib.tv.sites.SitePlay.hit(asked)?.thumb.orEmpty(), performerIds = who,
             studio = com.favlib.tv.sites.SitePlay.hit(asked)?.site?.name ?: siteHost(asked)),
-        { player.currentPosition }, { player.duration.coerceAtLeast(0) }) { player.seekTo(it.coerceAtLeast(0)); overlayAt = System.currentTimeMillis() }
+        { player.currentPosition }, { player.duration.coerceAtLeast(0) }, { watched.intValue }) { player.seekTo(it.coerceAtLeast(0)); overlayAt = System.currentTimeMillis() }
     fun fail(why: String) {
         if (failed) return
         failed = true
@@ -241,7 +243,7 @@ internal fun SiteVideoPlayer(
             if (!ready && ticks >= 25) fail("stall")       // never got ready (a link that hangs)
             t = player.currentPosition / 1000.0
             dur = if (player.duration > 0) player.duration / 1000.0 else 0.0
-            if (player.isPlaying) watched.intValue++
+            if (player.isPlaying) { watched.intValue++; onSpent(watched.intValue) }
             if (!told && com.favlib.tv.data.PlayRules.counts(watched.intValue, dur.toInt(), player.playbackState == Player.STATE_ENDED)) {
                 told = true
                 val h = com.favlib.tv.sites.SitePlay.hit(asked)

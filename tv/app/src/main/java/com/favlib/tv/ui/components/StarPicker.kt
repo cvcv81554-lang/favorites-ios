@@ -40,7 +40,7 @@ import com.favlib.tv.ui.theme.Fav
 
 /** The stars themselves, as a line of any dialog: ◀ ▶ change them (direction follows RTL), number keys jump. */
 @Composable
-fun StarsRow(value: Double, step: Double, modifier: Modifier = Modifier, onOk: () -> Unit = {}, onChange: (Double) -> Unit) {
+fun StarsRow(value: Double, step: Double, modifier: Modifier = Modifier, onOk: () -> Unit = {}, none: String = "بدون تقييم", onChange: (Double) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     fun change(delta: Double) = onChange((value + delta).coerceIn(0.0, 5.0))
@@ -68,7 +68,7 @@ fun StarsRow(value: Double, step: Double, modifier: Modifier = Modifier, onOk: (
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.Center,
         ) { Stars(value, 40.dp) }
-        Text(if (value <= 0.0) "بدون تقييم" else Fmt.one(value), style = FavType.number, color = if (value > 0) Fav.text else Fav.muted)
+        if (value > 0 || none.isNotEmpty()) Text(if (value <= 0.0) none else Fmt.one(value), style = FavType.number, color = if (value > 0) Fav.text else Fav.muted)
     }
 }
 

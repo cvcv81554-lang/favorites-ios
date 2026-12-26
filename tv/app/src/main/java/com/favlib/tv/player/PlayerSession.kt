@@ -274,6 +274,9 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     var goOn: () -> Boolean = { false }
     /** Seconds of this work really watched, for the count of plays. */
     private var watchedSec = 0
+    fun spent(): Int = watchedSec
+    /** Where it is, for the private mark on the card at the end. */
+    fun spot() = com.favlib.tv.data.PlaySpot((player.currentPosition / 1000).toInt(), (watchedSec + 59) / 60, item?.key.orEmpty())
     private var counted = false
     /** Candidate whose expired RD link was already refreshed once in this session. */
     private var refreshedKey: String? = null

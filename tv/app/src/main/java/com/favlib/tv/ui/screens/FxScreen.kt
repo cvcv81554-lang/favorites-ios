@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +37,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Fx
 import com.favlib.tv.data.FxRules
+import com.favlib.tv.data.Strong
+import com.favlib.tv.data.TakeRules
+import com.favlib.tv.data.Takes
 import com.favlib.tv.sites.SiteWorks
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
@@ -49,13 +54,14 @@ import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.lock.PinPad
 import com.favlib.tv.ui.lock.PinStore
+import com.favlib.tv.ui.menus.RateOn
 import com.favlib.tv.ui.menus.rememberCardMenu
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.rememberWorks
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
 
-private class FxPage(val rows: List<com.favlib.tv.data.FxRow>, val stats: FxRules.Stats, val names: Map<String, String>)
+private class FxPage(val rows: List<com.favlib.tv.data.FxRow>, val stats: FxRules.Stats, val names: Map<String, String>, val strong: List<Strong>, val minutes: TakeRules.Minutes?)
 
 /**
  * «خلّصت عليها»: only while it is on (الخصوصية والقفل), and behind the PIN each time the page is opened or the app comes back to it.
@@ -92,10 +98,15 @@ fun FxScreen(nav: AppNav) {
 private fun Page(nav: AppNav) {
     val snap by rememberWorks()
     val marks by Fx.all.collectAsState()
-    val page by rememberDerived(snap, marks) { x ->
+    val takes by Takes.all.collectAsState()
+    val page by rememberDerived(snap, marks, takes) { x ->
         val rows = FxRules.rows(x.snap.works, marks, SiteWorks::linked)
-        FxPage(rows, FxRules.stats(rows, x.snap.works.count { it.seen }, System.currentTimeMillis()), x.snap.performers.associate { it.id to it.name })
+        val said = takeRows(x.snap.works)
+        FxPage(TakeRules.heatRows(rows, said, takes), FxRules.stats(rows, x.snap.works.count { it.seen }, System.currentTimeMillis()), x.snap.performers.associate { it.id to it.name },
+            Strong.of(x.snap.works, rows, said.associate { it.w.key to TakeRules.her(takes, it.keys) }), TakeRules.minutesStats(rows, takes, RateOn::keysOf))
     }
+    var strong by rememberSaveable { mutableStateOf(false) }
+    var held by remember { mutableStateOf<com.favlib.tv.data.FxRow?>(null) }
     var sort by rememberSaveable { mutableStateOf(FxRules.Sort.MOST) }
     val mem = rememberFocusMemory()
     val first = remember { FocusRequester() }
@@ -109,7 +120,15 @@ private fun Page(nav: AppNav) {
         }
         return
     }
-    val rows = remember(p, sort) { FxRules.sorted(p.rows, sort) }
+    // a work he only said «كم يثيرك» about stands in that order alone
+    val rows = remember(p, sort, strong) { FxRules.sorted(p.rows.filter { if (strong) it.heat >= 4 else if (sort == FxRules.Sort.HEAT) it.heat > 0 else it.times.isNotEmpty() }, sort) }
+    held?.let { r ->
+        val spot = remember(r) { TakeRules.lastSpot(takes, RateOn.keysOf(r.w), r.times) }
+        com.favlib.tv.ui.menus.MenuPanel(r.w.t, { held = null }) { f ->
+            if (spot != null) com.favlib.tv.ui.menus.MenuRow("شغّل من لحظة النهاية", Icons.Filled.PlayArrow, Modifier.focusRequester(f), primary = true) { held = null; playEnd(nav, r.w, spot) }
+            com.favlib.tv.ui.menus.MenuRow("خيارات العمل", Icons.Filled.MoreHoriz, if (spot == null) Modifier.focusRequester(f) else Modifier) { held = null; menu.work(r.w) }
+        }
+    }
     LazyVerticalGrid(
         GridCells.Adaptive(Dims.workW), Modifier.fillMaxSize(), contentPadding = Dims.cards(0.dp, 48.dp),
         horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -120,12 +139,13 @@ private fun Page(nav: AppNav) {
                 Numbers(p)
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (s in FxRules.Sort.entries) FavButton(s.title, { sort = s }, (if (s == FxRules.Sort.MOST) Modifier.focusRequester(first) else Modifier).focusKey(mem, "s:" + s.name), primary = s == sort, dense = true)
+                    FavButton("يثيرني 4 وفوق", { strong = !strong }, Modifier.focusKey(mem, "strong"), primary = strong, dense = true)
                 }
             }
         }
         items(rows, key = { it.w.key }) { r ->
-            WorkCard(r.w, { nav.work(r.w.key) }, Modifier.focusKey(mem, r.w.key), width = null, today = Fmt.today(), cast = FxRules.count(r.times.size) + r.w.who.firstOrNull()?.let { p.names[it] }?.let { "، $it" }.orEmpty(),
-                onLongClick = { menu.work(r.w) })
+            WorkCard(r.w, { nav.work(r.w.key) }, Modifier.focusKey(mem, r.w.key), width = null, today = Fmt.today(), cast = (if (sort == FxRules.Sort.HEAT || r.times.isEmpty()) "يثيرك ${Fmt.one(r.heat)}" else FxRules.count(r.times.size)) + r.w.who.firstOrNull()?.let { p.names[it] }?.let { "، $it" }.orEmpty(),
+                onLongClick = { held = r })
         }
     }
 }
@@ -143,5 +163,10 @@ private fun Numbers(p: FxPage) {
         }
         for ((t, l) in listOf("الممثلات" to top(s.performers) { p.names[it].orEmpty() }, "الوسوم" to top(s.tags), "الاستديوهات" to top(s.studios)))
             if (l.isNotEmpty()) Text("$t: $l", style = FavType.meta, color = Fav.muted, maxLines = 1)
+        p.minutes?.takeIf { it.count >= 2 }?.let { Text("كم أخذ منك: ${it.average} د بالمتوسط، من ${it.least} إلى ${it.most}", style = FavType.meta, color = Fav.text, maxLines = 1) }
+        for ((t, k) in listOf("الأقوى عليك" to Strong.Kind.PERFORMER, "أقوى الوسوم" to Strong.Kind.TAG, "أقوى الاستديوهات" to Strong.Kind.STUDIO)) {
+            val l = p.strong.filter { it.kind == k }.take(4)
+            if (l.isNotEmpty()) Text("$t: " + l.joinToString("، ") { "${if (k == Strong.Kind.PERFORMER) p.names[it.id].orEmpty() else it.id} ${it.hits} من ${it.seen}" }, style = FavType.meta, color = Fav.text, maxLines = 1)
+        }
     }
 }

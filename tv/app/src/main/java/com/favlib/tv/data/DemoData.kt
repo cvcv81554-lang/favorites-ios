@@ -91,6 +91,20 @@ object DemoData {
         return m
     }
 
+    /** Invented takes: worth another time, how much, what he liked, and where two of the marks were. */
+    fun takes(fx: FxMap, now: Long = System.currentTimeMillis()): TakeMap {
+        var m: TakeMap = emptyMap()
+        for ((i, k) in fx.keys.withIndex()) {
+            m = TakeRules.set(m, listOf(k), TakeRules.HEAT, (3.0 + (i % 5) / 2.0).toString(), now)
+            for ((j, t) in FxRules.times(fx, listOf(k)).filter(FxRules::dated).withIndex()) {
+                m = TakeRules.set(m, listOf(k), TakeRules.spot(t), "${600 + i * 130 + j * 40}|w:$k", now)
+                m = TakeRules.set(m, listOf(k), TakeRules.minutes(t), (9 + i * 3 + j).toString(), now)
+            }
+        }
+        for (i in listOf(3, 6, 12, 15)) m = TakeRules.set(m, listOf("demo-w$i"), TakeRules.REDO, "1", now)
+        return m
+    }
+
     /** Invented stories (no feed is asked in demo mode). */
     fun news(now: Long = System.currentTimeMillis()): List<com.favlib.tv.ui.news.NewsItem> = listOf(
         "Alina Vale Wins Performer of the Year at the Annual Awards" to "She thanked her team on stage and said a new series with Studio North starts in spring.",

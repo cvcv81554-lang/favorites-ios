@@ -96,6 +96,7 @@ import com.favlib.tv.ui.components.returning
 import com.favlib.tv.ui.watch.among
 import com.favlib.tv.ui.watch.rememberAmong
 import com.favlib.tv.ui.components.tryFocus
+import com.favlib.tv.ui.rateOld
 import com.favlib.tv.ui.rememberDerived
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
@@ -103,6 +104,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val PAGE = 60
+
+/** «رأيك» in the filter: what he said of a work. */
+internal enum class Mine(val title: String, /** Only while the private mark is on here, and with the PIN. */ val private: Boolean) {
+    ALL("الكل", false), REDO("يستاهل أعيدها", false), DONE("خلّصت عليها", true), HEAT("يثيرني 4 وفوق", true);
+
+    fun keys(works: List<com.favlib.tv.data.Work>, fx: com.favlib.tv.data.FxMap, takes: com.favlib.tv.data.TakeMap): Set<String> {
+        fun of(w: com.favlib.tv.data.Work) = com.favlib.tv.ui.menus.RateOn.keysOf(w)
+        return when (this) {
+            ALL -> emptySet()
+            DONE -> com.favlib.tv.data.FxRules.rows(works, fx, com.favlib.tv.sites.SiteWorks::linked).mapTo(HashSet()) { it.w.key }
+            REDO -> works.filter { com.favlib.tv.data.TakeRules.redo(takes, of(it)) == true }.mapTo(HashSet()) { it.key }
+            HEAT -> works.filter { com.favlib.tv.data.TakeRules.heat(takes, of(it)) >= 4 }.mapTo(HashSet()) { it.key }
+        }
+    }
+}
 
 /** One option of a pick dialog. */
 internal class Choice(val id: String, val label: String)
@@ -136,19 +152,19 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
     var picking by remember { mutableStateOf<String?>(null) }
     var sheet by rememberSaveable { mutableStateOf(false) }
 
-    // «خلّصت عليها»: only while it is on here, and with the PIN
-    var fxOnly by rememberSaveable { mutableStateOf(false) }
-    var askPin by remember { mutableStateOf(false) }
+    // «رأيك»: those he finished on and those that move him only while that is on here, and with the PIN
+    var mineName by rememberSaveable { mutableStateOf(Mine.ALL.name) }
+    val mine = Mine.valueOf(mineName)
+    var askPin by remember { mutableStateOf<Mine?>(null) }
     val fxOn by com.favlib.tv.data.Fx.on.collectAsState()
     val fxMarks by com.favlib.tv.data.Fx.all.collectAsState()
-    val fxKeys = remember(fxOnly, fxOn, fxMarks, snap) {
-        if (fxOnly && fxOn) com.favlib.tv.data.FxRules.rows(snap.works, fxMarks, com.favlib.tv.sites.SiteWorks::linked).mapTo(HashSet<String>()) { it.w.key } else null
-    }
+    val takes by com.favlib.tv.data.Takes.all.collectAsState()
+    val mineKeys = remember(mine, fxOn, fxMarks, takes, snap) { if (mine == Mine.ALL || (mine.private && !fxOn)) null else mine.keys(snap.works, fxMarks, takes) }
     val pinStore = LocalContext.current.applicationContext.let { c -> remember { com.favlib.tv.ui.lock.PinStore(c) } }
     val f = WorkFilter(
         shelf = shelf, query = query, studio = studio, performerId = performerId, tag = tag,
         length = WorkLength.entries[lengthIx], sort = WorkSort.entries[sortIx], grouping = WorkGrouping.entries[groupIx],
-        age = com.favlib.tv.watch.AgeThen.entries[ageIx], source = com.favlib.tv.ui.WorkSource.entries[sourceIx], mine = fxKeys,
+        age = com.favlib.tv.watch.AgeThen.entries[ageIx], source = com.favlib.tv.ui.WorkSource.entries[sourceIx], mine = mineKeys,
     )
     val browser by rememberDerived(snap) { x -> WorkBrowser.of(x) }
     val b = browser
@@ -185,7 +201,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
     InitialFocus(mem, tabFocus, ready = r != null)
 
     fun toTop() { scope.launch { grid.scrollToItem(0) } }
-    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; sourceIx = 0; fxOnly = false; query = "" }
+    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; sourceIx = 0; mineName = Mine.ALL.name; query = "" }
 
     val menu = rememberCardMenu(nav)
     var tabsHave by remember { mutableStateOf(true) }
@@ -240,9 +256,11 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
                 },
                 Modifier.focusKey(mem, "group"), icon = Icons.Filled.CalendarMonth, dense = true,
             )
+            if (shelf == WorkShelf.TO_RATE) FavButton("قيّمها وحدة وحدة", { nav.rateOld() }, Modifier.focusKey(mem, "rateold"), icon = Icons.Filled.StarBorder, dense = true)
             Spacer(Modifier.weight(1f))
             r?.let { Text(Fmt.works(it.items.size) + if (it.minutes >= 60) "، ${it.minutes / 60} ساعة" else "", style = FavType.meta, color = Fav.muted, maxLines = 1) }
         }
+        DoubtLine(tabFocus)
         ask?.let { a -> com.favlib.tv.ui.AskChips(a) { k -> dropped += k + "\n"; toTop() } }
         Row(Modifier.fillMaxSize().padding(top = 10.dp)) {
             if (searching) {
@@ -289,9 +307,10 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
     if (sheet) WorksSheet(
         f, performerLabel, studioLabel, tagLabel, r?.items?.size ?: 0, pick = { picking = it },
         withSites = f.source != WorkSource.ALL || b?.works?.lastOrNull()?.fromSite == true, onSource = { sourceIx = it.ordinal; toTop() }, onLength = { lengthIx = it.ordinal; toTop() }, onAge = { ageIx = it.ordinal; toTop() }, onClear = { clearFacets(); toTop() }, onClose = { sheet = false },
-        fx = if (fxOn && com.favlib.tv.data.FxRules.used(fxMarks)) fxOnly else null, onFx = { if (!fxOnly && pinStore.isSet()) askPin = true else { fxOnly = !fxOnly; toTop() } },
+        mine = if (mine == Mine.ALL || (mine.private && !fxOn)) null else mine, offer = Mine.entries.filter { it != Mine.ALL && (fxOn || !it.private) },
+        onMine = { m -> if (m == mine) { mineName = Mine.ALL.name; toTop() } else if (m.private && pinStore.isSet()) askPin = m else { mineName = m.name; toTop() } },
     )
-    if (askPin) com.favlib.tv.ui.lock.PinVerifyDialog(pinStore, "دخّل الرمز", onDismiss = { askPin = false }) { askPin = false; fxOnly = true; toTop() }
+    askPin?.let { m -> com.favlib.tv.ui.lock.PinVerifyDialog(pinStore, "دخّل الرمز", onDismiss = { askPin = null }) { askPin = null; mineName = m.name; toTop() } }
     when (val k = picking) {
         null -> Unit
         "shelf" -> ChoiceDialog(
@@ -334,7 +353,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
 private fun WorksSheet(
     f: WorkFilter, performer: String, studio: String, tag: String, count: Int, pick: (String) -> Unit,
     /** He has watched site videos: there is a choice. */ withSites: Boolean, onSource: (WorkSource) -> Unit, onLength: (WorkLength) -> Unit, onAge: (com.favlib.tv.watch.AgeThen) -> Unit, onClear: () -> Unit, onClose: () -> Unit,
-    /** null = not offered. */ fx: Boolean?, onFx: () -> Unit,
+    mine: Mine?, offer: List<Mine>, onMine: (Mine) -> Unit,
 ) {
     val first = remember { FocusRequester() }
     SideSheet("فلترة الأعمال", first, onClose, footer = {
@@ -344,7 +363,7 @@ private fun WorksSheet(
         item(key = "who") { SheetSection("الممثلة", f.performerId.isNotEmpty()) { FavChip(performer.ifEmpty { "كل الممثلات" }, f.performerId.isNotEmpty(), { pick("performer") }, Modifier.focusRequester(first), dense = true) } }
         item(key = "studio") { SheetSection("الاستديو", f.studio.isNotEmpty()) { FavChip(studio.ifEmpty { "كل الاستديوهات" }, f.studio.isNotEmpty(), { pick("studio") }, dense = true) } }
         item(key = "tag") { SheetSection("الوسم", f.tag.isNotEmpty()) { FavChip(if (tag.isEmpty()) "كل الوسوم" else "#$tag", f.tag.isNotEmpty(), { pick("tag") }, dense = true) } }
-        if (fx != null) item(key = "fx") { SheetSection("خلّصت عليها", fx) { FavChip("بس هذي", fx, onFx, dense = true) } }
+        item(key = "mine") { SheetSection("رأيك", mine != null) { for (m in offer) FavChip(m.title, m == mine, { onMine(m) }, dense = true) } }
         if (withSites) item(key = "source") { SheetSection("المصدر", f.source != WorkSource.ALL) { for (o in WorkSource.entries) FavChip(o.title, f.source == o, { onSource(o) }, dense = true) } }
         item(key = "length") { SheetSection("المدة", f.length != WorkLength.ANY) { for (l in WorkLength.entries) FavChip(l.title, f.length == l, { onLength(l) }, dense = true) } }
         item(key = "age") {

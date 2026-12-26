@@ -32,6 +32,7 @@ struct WorksView: View {
     @State private var facetSheet: FacetKind?
     /// «خلّصت عليها» بس (App/FxPrivate.swift): ينفتح بالقفل، وينطفي لمن يطلع من التطبيق.
     @State private var fxOnly: Set<String>?
+    @State private var mineKind = MineKind.all
     @State private var filtering = false
 
     static let page = 300
@@ -86,6 +87,7 @@ struct WorksView: View {
                 facetsRow
                 if !model.allWorks.isEmpty && hasSummary { summary(result) }
             }
+            if showsList, query.isEmpty, !selecting { DoubtCard() }
             content
         }
         .themedScreen()
@@ -127,8 +129,8 @@ struct WorksView: View {
         }
         .onChange(of: filter) { _, _ in limit = Self.page }
         .onChange(of: tabRaw) { _, _ in selected = [] }
-        .onChange(of: fxOnly != nil) { _, on in model.privacy.held += on ? 1 : -1 }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in if model.privacy.hasPin { fxOnly = nil } }
+        .onChange(of: mineKind.locked) { _, on in model.privacy.held += on ? 1 : -1 }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in if model.privacy.hasPin, mineKind.locked { setMine(.all) } }
     }
 
     // MARK: الأقسام والفلاتر
@@ -186,7 +188,9 @@ struct WorksView: View {
                     Picker("المدة", selection: $length) { ForEach(WorkLength.allCases, id: \.self) { Text($0.title).tag($0) } }
                     Picker("عمرها وقتها", selection: $ageThen) { ForEach(AgeThen.allCases, id: \.self) { Text($0.title).tag($0) } }
                     if !model.siteWorks.isEmpty { Picker("المصدر", selection: $source) { ForEach(WorkSource.allCases, id: \.self) { Text($0.title).tag($0) } } }
-                    if FxStore.shared.used { Toggle("خلّصت عليها بس", isOn: Binding(get: { fxOnly != nil }, set: { setFxOnly($0) })) }
+                    if FxStore.shared.shown || !TakeStore.shared.data.all.isEmpty {
+                        Picker("رأيك", selection: Binding(get: { mineKind }, set: { setMine($0) })) { ForEach(MineKind.allCases.filter { !$0.locked || FxStore.shared.shown }, id: \.self) { Text($0.title).tag($0) } }
+                    }
                 }
             }
             .themedScreen()
@@ -323,11 +327,25 @@ struct WorksView: View {
             }
         }.padding(.horizontal, Space.page)
     }
-    func setFxOnly(_ on: Bool) {
-        guard on else { fxOnly = nil; return }
-        FxSheet.unlock(model) { Task { fxOnly = Set(await FxStore.shared.rows(model).map(\.id)) } }
+    /// اللي عن رأيه هو. الخاصة منها ورا القفل.
+    enum MineKind: CaseIterable {
+        case all, done, heat, redo
+        var title: String { switch self { case .all: "الكل"; case .done: "خلّصت عليها"; case .heat: "يثيرني 4 وفوق"; case .redo: "يستاهل أعيدها" } }
+        var locked: Bool { self == .done || self == .heat }
     }
-    func clearFacets() { fxOnly = nil; studio = ""; performerId = ""; tag = ""; length = .any; ageThen = .any; source = .all }
+    func setMine(_ k: MineKind) {
+        guard k != .all else { fxOnly = nil; mineKind = .all; return }
+        func load() {
+            Task {
+                let t = TakeStore.shared.data
+                let l: [String] = k == .done ? await FxStore.shared.rows(model).map(\.id)
+                    : await TakeStore.shared.rows(model).filter { k == .heat ? t.heat($0.keys) >= 4 : t.redo($0.keys) == true }.map(\.g.key)
+                fxOnly = Set(l); mineKind = k
+            }
+        }
+        if k.locked { FxSheet.unlock(model) { load() } } else { load() }
+    }
+    func clearFacets() { fxOnly = nil; mineKind = .all; studio = ""; performerId = ""; tag = ""; length = .any; ageThen = .any; source = .all }
 
     @ViewBuilder func row(_ g: FavCore.WorkGroup) -> some View {
         if selecting {
@@ -418,9 +436,9 @@ struct FilterValueRow: View {
 struct ForYouList: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let ws = model.works, all = model.allWorks, played = model.sitePlayed(), ig = model.ignored
-        Computed(key: model.tasteRevision) { () -> (WorkTaste, [WorkPick]) in
-            let t = buildWorkTaste(all, played: playedBonus(played))
+        let ws = model.works, all = model.allWorks, played = model.sitePlayed(), ig = model.ignored, lean = TakeStore.shared.lean
+        Computed(key: "\(model.tasteRevision)|\(lean.n)") { () -> (WorkTaste, [WorkPick]) in
+            let t = buildWorkTaste(all, played: playedBonus(played), extra: lean.extra)
             return (t, recommendWorks(ws.filter { !ig.hides($0) }, t, limit: 80))
         } content: { r in list(r.0, r.1) }
     }
@@ -821,8 +839,8 @@ struct EveningView: View {
     @State private var minutes = 0
     @State private var seed: UInt64 = UInt64(Date().timeIntervalSince1970)
     var body: some View {
-        let ws = model.works, md = mood, mins = minutes, sd = seed, played = model.sitePlayed(), ig = model.ignored
-        Computed(key: "\(model.tasteRevision)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws.filter { !ig.hides($0) }, buildWorkTaste(ws, played: playedBonus(played)), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
+        let ws = model.works, md = mood, mins = minutes, sd = seed, played = model.sitePlayed(), ig = model.ignored, lean = TakeStore.shared.lean
+        Computed(key: "\(model.tasteRevision)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws.filter { !ig.hides($0) }, buildWorkTaste(ws, played: playedBonus(played), extra: lean.extra), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
             .pageTitle("سهرة الليلة")
     }
     func list(_ picks: [WorkPick]) -> some View {

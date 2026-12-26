@@ -122,25 +122,34 @@ public struct FxRow: Identifiable, Sendable {
     public let g: WorkGroup
     /// الأقدم أول.
     public let times: [Int64]
+    /// «كم يثيرك»، 0 = ما قال.
+    public var heat = 0.0
     public var id: String { g.key }
     public var last: Int64 { times.last ?? 0 }
 }
 
 public enum FxSort: String, CaseIterable, Sendable {
-    case most, newest, best
+    case most, newest, best, heat
     public var title: String {
         switch self {
         case .most: return "الأكثر"
         case .newest: return "الأحدث"
         case .best: return "الأقوى"
+        case .heat: return "كم يثيرك"
         }
     }
 }
 
 /// أعماله اللي عليها علامة. كل علامة لعمل واحد، والعمل صف واحد مهما كان عدد ممثلاته. [linked]: صفحات مواقع هي أعمال في المكتبة.
 public func fxRows(_ works: [WorkGroup], _ marks: FxMarks, linked: [String: [String]] = [:]) -> [FxRow] {
-    var left = Set(marks.marks.keys)
-    if left.isEmpty { return [] }
+    let keys = ownersOf(Set(marks.marks.keys), works, linked: linked)
+    return works.compactMap { g in keys[g.key].map { FxRow(g: g, times: marks.times($0)) } }.filter { !$0.times.isEmpty }
+}
+
+/// كل مفتاح محفوظ ← العمل اللي هو له: عمل ← مفاتيحه الموجودة.
+func ownersOf(_ stored: Set<String>, _ works: [WorkGroup], linked: [String: [String]]) -> [String: [String]] {
+    var left = stored
+    if left.isEmpty { return [:] }
     let shown = works.filter { !$0.who.contains(where: \.isMinor) }
     var keys: [String: [String]] = [:]   // عمل ← مفاتيحه الموجودة
     func claim(_ g: WorkGroup, _ l: [String]) { for k in l where left.remove(k) != nil { keys[g.key, default: []].append(k) } }
@@ -151,16 +160,17 @@ public func fxRows(_ works: [WorkGroup], _ marks: FxMarks, linked: [String: [Str
     // الباقي انكتب بمفتاح ثاني للعمل: نفتح السجلات. المعرّفات أول، والعنوان آخر شي (ممكن عملين بنفس العنوان)
     if !left.isEmpty { for g in shown where g.site == nil { claim(g, playKeys(g)) } }
     if !left.isEmpty { for g in shown where g.site == nil { claim(g, fxKeys(g)) } }
-    return shown.compactMap { g in keys[g.key].map { FxRow(g: g, times: marks.times($0)) } }.filter { !$0.times.isEmpty }
+    return keys
 }
 
 public func fxSorted(_ l: [FxRow], _ s: FxSort) -> [FxRow] {
     l.sorted { a, b in
+        if s == .heat, a.heat != b.heat { return a.heat > b.heat }
         let n = a.times.count != b.times.count, d = a.last != b.last, r = a.g.stars != b.g.stars
         switch s {
         case .most: if n { return a.times.count > b.times.count }; if d { return a.last > b.last }
         case .newest: if d { return a.last > b.last }; if n { return a.times.count > b.times.count }
-        case .best: if r { return a.g.stars > b.g.stars }; if n { return a.times.count > b.times.count }; if d { return a.last > b.last }
+        case .best, .heat: if r { return a.g.stars > b.g.stars }; if n { return a.times.count > b.times.count }; if d { return a.last > b.last }
         }
         return a.g.key < b.g.key
     }
@@ -180,6 +190,7 @@ public struct FxStats: Sendable {
 /// اللي بدون وقت يدخل في المجموع، وما يدخل في أي شهر.
 public func fxStats(_ rows: [FxRow], seen: Int, now: Date = Date(), calendar: Calendar = .current, top: Int = 8) -> FxStats {
     var o = FxStats()
+    let rows = rows.filter { !$0.times.isEmpty }
     var byP: [String: (Performer, Int)] = [:], byT: [String: Int] = [:], byS: [String: Int] = [:], byM: [String: Int] = [:], unseen = 0
     for r in rows {
         let n = r.times.count

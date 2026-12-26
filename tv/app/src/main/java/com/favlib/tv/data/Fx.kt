@@ -15,7 +15,7 @@ import kotlin.math.abs
 typealias FxMap = Map<String, Map<String, Long>>
 
 /** A work with its times, oldest first. */
-class FxRow(val w: Work, val times: List<Long>) { val last: Long get() = times.lastOrNull() ?: 0 }
+class FxRow(val w: Work, val times: List<Long>, /** «كم يثيرك» (Takes.kt), 0 = he didn't say. */ val heat: Double = 0.0) { val last: Long get() = times.lastOrNull() ?: 0 }
 
 /**
  * `fx` of tv/SYNC.md v5: a private mark he puts on a work beside the stars, more than once, each with its time. Pure; the phone's
@@ -100,7 +100,7 @@ object FxRules {
     fun rows(works: List<Work>, m: FxMap, linked: (String) -> List<String>): List<FxRow> =
         if (m.isEmpty()) emptyList() else works.mapNotNull { w -> times(m, keys(w, if (w.fromSite) emptyList() else linked(w.key))).ifEmpty { null }?.let { FxRow(w, it) } }
 
-    enum class Sort(val title: String) { MOST("الأكثر"), NEWEST("الأحدث"), BEST("الأقوى") }
+    enum class Sort(val title: String) { MOST("الأكثر"), NEWEST("الأحدث"), BEST("الأقوى"), HEAT("كم يثيرك") }
     fun sorted(l: List<FxRow>, s: Sort): List<FxRow> {
         val most = compareByDescending<FxRow> { it.times.size }
         val newest = compareByDescending<FxRow> { it.last }
@@ -108,6 +108,7 @@ object FxRules {
             Sort.MOST -> most.then(newest)
             Sort.NEWEST -> newest.then(most)
             Sort.BEST -> compareByDescending<FxRow> { it.w.rated }.then(most).then(newest)
+            Sort.HEAT -> compareByDescending<FxRow> { it.heat }.then(most).then(newest)
         }.thenBy { it.w.key })
     }
 
@@ -129,6 +130,9 @@ object FxRules {
     }
     fun count(n: Int): String = when (n) { 1 -> "مرة"; 2 -> "مرتين"; in 3..10 -> "$n مرات"; else -> "$n مرة" }
 }
+
+/** Where a player was when he pressed: its second, the minutes really played in this sitting, and the key of what was playing. */
+class PlaySpot(val sec: Int, val minutes: Int, val key: String)
 
 /** The marks on this TV. Nothing of it is shown, asked or synced while [on] is off (الخصوصية والقفل). */
 object Fx {
@@ -164,13 +168,24 @@ object Fx {
     }
     fun times(keys: List<String>): List<Long> = FxRules.times(_all.value, keys)
     /** The time it was written with, null = counted a moment ago. */
-    fun add(keys: List<String>, wo: String): Long? {
+    fun add(keys: List<String>, wo: String, spot: PlaySpot? = null): Long? {
         val now = System.currentTimeMillis()
         val t = FxRules.whenFor(wo, times(keys), now)
-        return if (keys.isNotEmpty() && edit { FxRules.add(it, keys.first(), t, keys, now) }) t else null
+        if (keys.isEmpty() || !edit { FxRules.add(it, keys.first(), t, keys, now) }) return null
+        if (spot != null && spot.sec > 0) Takes.edit { m, n ->
+            val at = TakeRules.set(m, keys, TakeRules.spot(t), "${spot.sec}|${spot.key}", n)
+            if (spot.minutes > 0) TakeRules.set(at, keys, TakeRules.minutes(t), spot.minutes.toString(), n) else at
+        }
+        return t
     }
-    fun remove(keys: List<String>, t: Long) { edit { FxRules.remove(it, keys, t, System.currentTimeMillis()) } }
-    fun move(keys: List<String>, from: Long, to: Long) { edit { FxRules.move(it, keys, from, to, System.currentTimeMillis()) } }
+    fun remove(keys: List<String>, t: Long) {
+        edit { FxRules.remove(it, keys, t, System.currentTimeMillis()) }
+        Takes.edit { m, now -> TakeRules.set(TakeRules.set(m, keys, TakeRules.spot(t), "", now), keys, TakeRules.minutes(t), "", now) }
+    }
+    fun move(keys: List<String>, from: Long, to: Long) {
+        edit { FxRules.move(it, keys, from, to, System.currentTimeMillis()) }
+        Takes.edit { m, now -> TakeRules.move(m, keys, from, to, now) }
+    }
 
     /** SyncHandler: null in = a phone that doesn't speak it, null out = nothing to tell. */
     @Synchronized fun exchange(theirs: FxMap?): FxMap? {

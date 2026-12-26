@@ -350,6 +350,7 @@ private struct TVStateOut: Encodable {
     var plays: JSONValue?
     /// v5: بس لو التلفزيون قال `fx` في feat (شغّلها هو هناك).
     var fx: JSONValue?
+    var takes: JSONValue?
 }
 
 /// عنصر يُتجاهل لو ما انقرأ (بدل ما يرفض الرد كله).
@@ -410,7 +411,8 @@ private struct TVStateIn: Decodable {
     var plays: JSONValue?
     /// v5: بس لو التلفزيون قال `fx` في feat (شغّلها هو هناك).
     var fx: JSONValue?
-    private enum K: String, CodingKey { case moments, plays, fx, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
+    var takes: JSONValue?
+    private enum K: String, CodingKey { case moments, plays, fx, takes, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         history = ((try? c.decodeIfPresent([TVLossy<WatchProgress>].self, forKey: .history)) ?? []).compactMap(\.value)
@@ -432,6 +434,7 @@ private struct TVStateIn: Decodable {
         moments = (try? c.decodeIfPresent(JSONValue.self, forKey: .moments)) ?? nil
         plays = (try? c.decodeIfPresent(JSONValue.self, forKey: .plays)) ?? nil
         fx = (try? c.decodeIfPresent(JSONValue.self, forKey: .fx)) ?? nil
+        takes = (try? c.decodeIfPresent(JSONValue.self, forKey: .takes)) ?? nil
     }
 }
 
@@ -946,7 +949,9 @@ private enum TVBuild {
         if h.libraryRev == 0 { momentsSent[p.id] = nil; playsSent[p.id] = nil }   // تلفزيون بدا من الصفر
         let momentsRev = MomentStore.shared.rev, playsRev = PlayStore.shared.rev
         if h.feat.contains("moments"), momentsSent[p.id] != momentsRev { out.moments = MomentStore.shared.data.wire }
-        if h.feat.contains("fx") { out.fx = await FxStore.shared.wire(m) }   // شغّلها على التلفزيون بنفسه
+        let hisMarks = h.feat.contains("fx")   // شغّلها على التلفزيون بنفسه
+        if hisMarks { out.fx = await FxStore.shared.wire(m) }
+        if h.feat.contains("takes") { out.takes = hisMarks ? TakeStore.shared.data.json : TakeStore.shared.data.open.json }
         if h.feat.contains("plays"), playsSent[p.id] != playsRev { out.plays = PlayStore.shared.data.wire }
         let d = try await TVWire.post(p, ep, "/v1/state", JSONEncoder().encode(out))
         let res = try JSONDecoder().decode(TVStateIn.self, from: d)
@@ -1021,6 +1026,7 @@ private enum TVBuild {
             if same { playsSent[tv] = PlayStore.shared.rev }
         }
         if feat.contains("fx"), let v = r.fx { FxStore.shared.merge(FxMarks(v)) }
+        if feat.contains("takes"), let v = r.takes { TakeStore.shared.merge(Takes(v)) }
     }
 
     private func sendLibrary(_ p: TVPair, _ ep: TVWire.Endpoint, _ built: TVLibraryBuilt) async throws {

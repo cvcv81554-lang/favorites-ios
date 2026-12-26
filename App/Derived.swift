@@ -161,7 +161,7 @@ struct DerivedDriver: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .onChange(of: Derived.key(model), initial: true) { _, _ in model.derived.refresh(model) }
-            .background { SiteWorksDriver() }
+            .background { SiteWorksDriver(); TakesDriver() }
     }
 }
 

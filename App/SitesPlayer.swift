@@ -71,7 +71,7 @@ struct SitePlayerView: View {
             }
             if mode != .native { topBar }
             if !note.isEmpty { noteChip }
-            if over { SiteNextUp(hit: nextUp, title: main.title, target: rateTarget, go: { if let n = nextUp { playNext(n) } }, stop: { over = false; nextUp = nil }) }
+            if over { SiteNextUp(hit: nextUp, title: main.title, target: rateTarget, spot: { PlaySpot(sec: safeInt(meter.m.last), minutes: safeInt((meter.m.watched / 60).rounded(.up)), key: "site:" + main.page) }, go: { if let n = nextUp { playNext(n) } }, stop: { over = false; nextUp = nil }) }
         }
         .preferredColorScheme(.dark)
         .playerScreen()
@@ -328,6 +328,7 @@ struct SiteNextUp: View {
     let hit: SiteHit?
     let title: String
     let target: RateTarget
+    let spot: () -> PlaySpot
     let go: () -> Void
     let stop: () -> Void
     @State private var left = 10
@@ -352,7 +353,7 @@ struct SiteNextUp: View {
         VStack(spacing: Space.xs) {
             Text("خلصته، كم تعطيه؟").font(Theme.display(TextSize.title)).foregroundStyle(.white)
             Text(title).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center)
-            WorkRateRows(target: target, place: .player) { left = 10 }.foregroundStyle(.white)   // يقيّم: العدّاد يبدأ من جديد
+            WorkRateRows(target: target, place: .player, touched: { left = 10 }, spot: spot).foregroundStyle(.white)   // يقيّم: العدّاد يبدأ من جديد
         }
     }
     @ViewBuilder private func next(_ hit: SiteHit) -> some View {
@@ -621,6 +622,7 @@ struct SiteNativePlayer: View {
         if let moment {
             SwiftUI.Section {
                 MomentJumpMenu(key: moment.key) { e.seek($0); autoHide() }
+                FxPlayerItems(item: moment, who: who, spot: { PlaySpot(sec: safeInt(e.time), minutes: (e.watched + 59) / 60, key: moment.key) }, say: { note = $0 }) { e.seek($0); autoHide() }
                 if TVSync.shared.canPlayOnTV { Button { toTV(moment) } label: { Label("كمّل على التلفزيون", systemImage: "tv") } }
             }
         }

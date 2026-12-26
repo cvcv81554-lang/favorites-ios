@@ -82,7 +82,10 @@ private extension Array { var nonEmpty: Self? { isEmpty ? nil : self } }
 /// يعرف متى تنحسب المرة: وصل 60٪ (أو خلص) وهو يتفرج فعلًا، وما كان مكمّل من بعد 60٪ (هذيك انحسبت المرة الأولى).
 public struct PlayMeter: Sendable {
     private var first: Double?
-    private var last = 0.0, watched = 0.0
+    /// آخر موضع.
+    public private(set) var last = 0.0
+    /// ثواني انشغلت فعلًا في هالجلسة.
+    public private(set) var watched = 0.0
     private var done = false
     public init() {}
     /// ينادى مع كل موضع جديد. true مرة وحدة: سجّلها.

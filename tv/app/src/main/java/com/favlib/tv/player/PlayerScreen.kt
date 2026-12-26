@@ -121,7 +121,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     }
     val watch = rememberPlayWatch(session.player)
     val item = session.item ?: com.favlib.tv.data.WatchItem(request.itemKey)
-    val tools = rememberPlayTools(item, { session.player.currentPosition }, { session.durationMs }) { session.seekTo(it) }
+    val tools = rememberPlayTools(item, { session.player.currentPosition }, { session.durationMs }, { session.spent() }) { session.seekTo(it) }
     LaunchedEffect(watch, item.key, item.studio) { watch.tune(item.key, Zoom.studio(item.studio)) }
     val onChannel = Channel.playing(item.key)
     session.hold = onChannel || tools.loop != PartLoop()

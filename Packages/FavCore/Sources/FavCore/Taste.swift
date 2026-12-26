@@ -191,7 +191,8 @@ func workKeys(_ g: WorkGroup) -> [(String, String)] {
 }
 
 /// [played]: ميل صغير لكل ممثلة من اللي شغّله من المواقع (playedBonus) — يضاف لمن لها إشارة أو بدون.
-public func buildWorkTaste(_ all: [WorkGroup], played: [String: Double] = [:]) -> WorkTaste {
+/// [extra]: ميل صغير من رأيه في الأعمال (TakeRules.bonus)، بنفس المفاتيح.
+public func buildWorkTaste(_ all: [WorkGroup], played: [String: Double] = [:], extra: [String: Double] = [:]) -> WorkTaste {
     var sum: [String: Double] = [:], n: [String: Int] = [:], label: [String: String] = [:], rSum: [String: Int] = [:], rN: [String: Int] = [:]
     var signals = 0
     for g in all {
@@ -205,6 +206,10 @@ public func buildWorkTaste(_ all: [WorkGroup], played: [String: Double] = [:]) -
     if !played.isEmpty {
         for g in all { for p in g.who { let k = "pf:\(p.id)"; if played[p.id] != nil, label[k] == nil { label[k] = p.name } } }
         for (id, b) in played { let k = "pf:\(id)"; guard label[k] != nil else { continue }; let c = n[k, default: 0]; n[k] = c; sum[k, default: 0] += b * Double(c + 2) }
+    }
+    if !extra.isEmpty {
+        for g in all { for (k, l) in workKeys(g) where extra[k] != nil && label[k] == nil { label[k] = l } }
+        for (k, b) in extra where label[k] != nil { let c = n[k, default: 0]; n[k] = c; sum[k, default: 0] += b * Double(c + 2) }
     }
     var keys: [String: KeyStat] = [:]
     for (k, v) in sum { keys[k] = KeyStat(key: k, label: label[k]!, sum: v, n: n[k]!, avgR: (rN[k] ?? 0) == 0 ? 0 : Double(rSum[k]!) / Double(rN[k]!)) }

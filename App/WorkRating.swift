@@ -52,6 +52,8 @@ enum RateTarget {
     }
 
     func rate(_ v: Double) {
+        let was = stars, k = keys, now = nowMs()
+        if v != was { TakeStore.shared.edit { $0.rated(k, v, was: was, now: now) } }
         if let g { QuickEdit.rateWork(m, g, v > 0 ? v : nil); return }
         switch t {
         case .work: return
@@ -59,7 +61,6 @@ enum RateTarget {
             Haptic.tap(); m.flash("انضاف لمكتبتك بتقييم \(v.formatted()) ★")
             Task { await WatchLink.addNew(i, m, rating: v) }
         case .site(let h, let who, let k):
-            let was = stars
             SiteStore.shared.rate(h, who: who, work: k, v)
             Haptic.tap(); m.flash(v > 0 ? "التقييم \(v.formatted()) ★" : "أُزيل التقييم") { SiteStore.shared.rate(h, who: who, work: k, was) }
         }
@@ -146,6 +147,9 @@ struct WorkRateRows: View {
     var place = RatePlace.sheet
     /// لمس شي: العدّاد في المشغّل يوقف.
     var touched: () -> Void = {}
+    /// من المشغّل: وين كان لمن ضغط «خلّصت عليه».
+    var spot: (() -> PlaySpot)? = nil
+    @AppStorage("rate_more") private var more = false
     @State private var picked: Double?
     /// علامة انضافت من هالشاشة: يقدر يشيلها، ولو قال «من زمان» بعدها يتغيّر وقتها.
     @State private var mine: Int64?
@@ -155,14 +159,22 @@ struct WorkRateRows: View {
     var body: some View {
         let r = WorkRating(t: target, m: model), g = r.g
         VStack(alignment: .leading, spacing: Space.m) {
-            ForEach(RateRow.shown(place, seen: r.seen, rated: (picked ?? r.stars) > 0, hasWork: g != nil)) { row in
+            ForEach(RateRow.shown(place, seen: r.seen, rated: (picked ?? r.stars) > 0, hasWork: g != nil, cast: g?.who.count ?? 1, more: more)) { row in
                 switch row {
                 case .stars: line("التقييم") { StarPicker(value: picked ?? r.stars) { v in touched(); picked = v; r.rate(v) } }
                 case .when: when(r, g)
                 case .fx: fx(r, g)
+                case .redo: RedoRow(keys: r.keys, touched: touched)
+                case .heat: HeatRow(keys: r.keys, touched: touched)
+                case .like: likes(r, g)
+                case .her: her(r, g)
                 case .note: noteRow(r, g)
                 }
             }
+            Button { Haptic.select(); touched(); withAnimation(.snappy) { more.toggle() } } label: {
+                HStack(spacing: Space.xs) { Text(more ? "أقل" : "أكثر"); Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(more ? 180 : 0)).accessibilityHidden(true) }
+                    .font(Theme.font(TextSize.note, .semibold)).frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("rate.more")
         }
         .onChange(of: g?.stars) { _, _ in picked = nil }   // «تراجع»، أو انحفظ
         .onChange(of: g?.key) { _, k in if let k { FxStore.shared.copy(r.keys + own, to: k) } }
@@ -206,12 +218,26 @@ struct WorkRateRows: View {
             Button {
                 touched(); Haptic.tap()
                 if let t = mine { FxStore.shared.remove(r.keys, t); mine = nil; return }
-                mine = FxStore.shared.add(r.keys, wo: place != .player && g?.isOldWatch == true ? g?.wo ?? "" : "")
+                mine = FxStore.shared.add(r.keys, wo: place != .player && g?.isOldWatch == true ? g?.wo ?? "" : "", spot: spot?())
                 if mine == nil { model.flash("انحسبت قبل شوي") }
                 // من الإضافات وما هو في مكتبته: لازم يكون عمل عشان يطلع في قائمته
                 if g == nil, place != .player, case .item(let i) = target { Task { await WatchLink.addNew(i, model) } }
             } label: { Label("نعم", systemImage: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Theme.gold : Theme.text) }
                 .buttonStyle(.quiet).controlSize(.small).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("rate.fx")
+        }
+    }
+
+    private func likes(_ r: WorkRating, _ g: FavCore.WorkGroup?) -> some View {
+        let l = TakeStore.shared.data.likes(r.keys)
+        return PickRow(title: "وش عجبك؟", items: LikeChoice.all(tags: g?.tg ?? [], had: l), on: Set(l)) { x in
+            touched(); TakeStore.shared.edit { $0.toggleLike(r.keys, x, now: nowMs()) }
+        }
+    }
+    /// ما يغيّر تقييمها هي.
+    @ViewBuilder private func her(_ r: WorkRating, _ g: FavCore.WorkGroup?) -> some View {
+        let who = g?.who ?? [], on = TakeStore.shared.data.her(r.keys)
+        PickRow(title: "من اللي عجبتك فيه؟", items: who.map { (id: $0.id, title: $0.name) }, on: [on]) { x in
+            touched(); TakeStore.shared.set(r.keys, Takes.Field.her, x == on ? "" : x)
         }
     }
 

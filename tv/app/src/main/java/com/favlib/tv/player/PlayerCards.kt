@@ -204,7 +204,7 @@ internal fun BoxScope.RateCard(s: PlayerSession, onClose: () -> Unit) {
         if (w?.workKey != null) {
             val key = w.workKey
             val on = remember(key) { com.favlib.tv.data.Graph.library.work(key)?.let { com.favlib.tv.ui.menus.RateOn.of(it) } }
-            if (on != null) com.favlib.tv.ui.menus.RateLines(on, com.favlib.tv.ui.menus.RatePlace.PLAYER, touched = { s.rating() })
+            if (on != null) com.favlib.tv.ui.menus.RateLines(on, com.favlib.tv.ui.menus.RatePlace.PLAYER, touched = { s.rating() }, spot = { s.spot() })
         }
         if (next != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

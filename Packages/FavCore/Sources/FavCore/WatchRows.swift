@@ -97,8 +97,8 @@ public enum WatchRows {
         return (0..<n).map { l[(s + $0) % l.count] }
     }
 
-    /// [works]: بدون اللي فيها ممثلة مو مؤكد عمرها.
-    public static func plan(performers: [Performer], works all: [WorkGroup], past: [WatchPast], studios: [String], now: Date = Date()) -> [WatchShelfPlan] {
+    /// [works]: بدون اللي فيها ممثلة مو مؤكد عمرها. [redo]: «يستاهل أعيده» وجا وقته (TakeRules.redo)، [never]: قال ما يستاهل، [lean]: ميل صغير (TakeRules.bonus).
+    public static func plan(performers: [Performer], works all: [WorkGroup], past: [WatchPast], studios: [String], redo: [String] = [], never: Set<String> = [], lean: [String: Double] = [:], now: Date = Date()) -> [WatchShelfPlan] {
         let t = ymd(now), today = epochDay(t.0, t.1, t.2), todayS = todayStr(now)
         let minors = Set(performers.filter(\.isMinor).map(\.id))
         let works = all.filter { g in !g.who.contains { $0.isMinor || minors.contains($0.id) } }
@@ -132,6 +132,10 @@ public enum WatchRows {
             for id in h.performerIds where !minors.contains(id) { pw[id, default: 0] += 1.5 }
             if !h.studio.isEmpty { sw[norm(h.studio), default: 0] += 1 }
         }
+        for (k, v) in lean {
+            let id = String(k.dropFirst(3)), b = v * 2.5
+            switch k.prefix(3) { case "pf:": if !minors.contains(id) { pw[id, default: 0] += b }; case "st:": sw[id, default: 0] += b; case "tg:": tw[id, default: 0] += b; default: break }
+        }
         let followed = Set(studios.map(norm).filter { !$0.isEmpty })
         for s in followed { sw[s, default: 0] += 1 }
         let maxTag = max(1, tw.values.max() ?? 1)
@@ -161,7 +165,8 @@ public enum WatchRows {
         let tonight = evening(Array(ranked.prefix(60)), today: today)
 
         // «ارجع لها»: عجبته وشافها، وصار له فترة
-        let liked = works.filter { w in seen(w) && (w.r >= 4 || w.fav) && (lastWork[w.key].map { $0 <= today - againDays } ?? true) }
+        let mineAgain = Set(redo)
+        let liked = works.filter { w in seen(w) && !never.contains(w.key) && !mineAgain.contains(w.key) && (w.r >= 4 || w.fav) && (lastWork[w.key].map { $0 <= today - againDays } ?? true) }
             .sorted { a, b in
                 if a.r != b.r { return a.r > b.r }
                 if a.fav != b.fav { return a.fav }
@@ -205,6 +210,11 @@ public enum WatchRows {
         }
         if forgotten.count >= minItems {
             out.append(WatchShelfPlan(id: "forgotten", title: "نسيتها", sub: "بديتها وما كملتها، أو من مفضلاتك اللي ما شفت لهن من فترة", works: forgotten.map(\.key), why: forgotWhy))
+        }
+        let worth = redo.compactMap { byKey[$0] }.prefix(perRow)
+        if !worth.isEmpty {
+            out.append(WatchShelfPlan(id: "redo", title: "يستاهل تعيدها", sub: "قلت إنها تستاهل، وصار لك فترة عنها", works: worth.map(\.key),
+                                      why: Dictionary(worth.map { w in (w.key, lastWork[w.key].map { "آخر مرة " + ago($0, today) } ?? (w.isOldWatch ? w.seenLabel : "قلت إنه يستاهل")) }, uniquingKeysWith: { a, _ in a })))
         }
         if again.count >= minItems {
             out.append(WatchShelfPlan(id: "again", title: "ارجع لها", sub: "أعمال عجبتك وصار لك فترة عنها", works: again.map(\.key), why: againWhy))

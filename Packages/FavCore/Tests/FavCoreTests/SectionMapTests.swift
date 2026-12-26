@@ -60,11 +60,15 @@ final class SectionMapTests: XCTestCase {
 
     /// سطور التقييم. نفسها في التلفزيون (MenusTest.ratingLines).
     func testRatingLines() {
-        XCTAssertEqual(RateRow.shown(.sheet, seen: false, rated: false, hasWork: true), [.stars, .when, .fx, .note])
-        XCTAssertEqual(RateRow.shown(.sheet, seen: true, rated: true, hasWork: false), [.stars, .when, .fx])
-        XCTAssertEqual(RateRow.shown(.player, seen: true, rated: false, hasWork: true), [.stars, .fx])   // المشغّل علّمه اليوم
-        XCTAssertEqual(RateRow.shown(.page, seen: false, rated: true, hasWork: true), [.stars, .when, .fx])
-        XCTAssertEqual(RateRow.shown(.page, seen: true, rated: true, hasWork: true), [.stars, .fx])
+        XCTAssertEqual(RateRow.shown(.sheet, seen: false, rated: false, hasWork: true), [.stars, .when, .fx, .redo])
+        XCTAssertEqual(RateRow.shown(.sheet, seen: true, rated: true, hasWork: true), [.stars, .fx, .redo])
+        XCTAssertEqual(RateRow.shown(.sheet, seen: true, rated: true, hasWork: true, cast: 2, more: true), RateRow.allCases)
+        XCTAssertEqual(RateRow.shown(.sheet, seen: true, rated: true, hasWork: false, more: true), [.stars, .when, .fx, .redo, .heat, .like])
+        XCTAssertEqual(RateRow.shown(.player, seen: true, rated: false, hasWork: true), [.stars, .fx, .redo])   // المشغّل علّمه اليوم
+        XCTAssertEqual(RateRow.shown(.player, seen: true, rated: false, hasWork: true, cast: 3, more: true), [.stars, .fx, .redo, .heat, .like, .her])
+        XCTAssertEqual(RateRow.shown(.page, seen: false, rated: true, hasWork: true), [.stars, .when, .fx, .redo])
+        XCTAssertEqual(RateRow.shown(.session, seen: true, rated: false, hasWork: true), [.stars, .fx, .redo])
+        XCTAssertEqual(LikeChoice.all(tags: ["A", "B", "C", "D"], had: ["#D", "her"]).map(\.id), ["her", "perf", "story", "photo", "#A", "#B", "#C", "#D"])
     }
 
     func testReorderShownKeepsHiddenPlaces() {

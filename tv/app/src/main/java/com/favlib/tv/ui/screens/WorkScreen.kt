@@ -274,6 +274,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                             Modifier.focusKey(mem, "rate"),
                             icon = Icons.Filled.Star,
                         )
+                        EndButton(w, nav, Modifier.focusKey(mem, "end"))
                         if (w.fromSite) FavButton("مثل هذا", { com.favlib.tv.sites.SiteWorks.offer(w); nav.similar(w.page) }, Modifier.focusKey(mem, "like"), icon = Icons.Filled.AutoAwesome, brief = true)
                     }
                     when (val s = play) {

@@ -206,6 +206,7 @@ class FavNav(private val nc: NavHostController) : AppNav {
     fun channel(kind: String, ref: String) = nc.navigate("channel/$kind/${enc(ref)}") { launchSingleTop = true }
     fun moments() = nc.navigate("moments") { launchSingleTop = true }
     fun fx() = nc.navigate("fx") { launchSingleTop = true }
+    fun rateOld() = nc.navigate("rateold") { launchSingleTop = true }
     fun games(which: String) = nc.navigate("games/${enc(which)}") { launchSingleTop = true }
     /** The channel's next video in place of the one that is open; from where he left it, without a question. */
     internal fun channelPlay(v: com.favlib.tv.player.ChannelVideo) {
@@ -270,6 +271,8 @@ fun AppNav.list(id: String) { if (this is FavNav) list(id) }
 fun AppNav.channel(kind: String = com.favlib.tv.player.Channel.MINE, ref: String = "") { if (this is FavNav) channel(kind, ref) }
 fun AppNav.moments() { if (this is FavNav) moments() }
 fun AppNav.fx() { if (this is FavNav) fx() }
+/** «قيّم القديم». */
+fun AppNav.rateOld() { if (this is FavNav) rateOld() }
 fun AppNav.games(which: String = "") { if (this is FavNav) games(which) }
 internal fun AppNav.channelPlay(v: com.favlib.tv.player.ChannelVideo) { if (this is FavNav) channelPlay(v) }
 /** Leaves the open player, then goes elsewhere: never a screen on top of a running video. */
@@ -496,6 +499,7 @@ private fun MainShell() {
             ) { e -> com.favlib.tv.ui.screens.AlbumScreen(e.arguments?.getString("id").orEmpty(), e.arguments?.getInt("at") ?: 0, nav) }
             composable("moments") { com.favlib.tv.ui.screens.MomentsScreen(nav) }
             composable("fx") { com.favlib.tv.ui.screens.FxScreen(nav) }
+            composable("rateold") { com.favlib.tv.ui.screens.RateOldScreen(nav) }
             composable("games/{which}", arguments = listOf(navArgument("which") { type = NavType.StringType })) { e ->
                 com.favlib.tv.ui.games.GamesScreen(e.arguments?.getString("which").orEmpty().trim(), nav)
             }

@@ -1,6 +1,11 @@
 package com.favlib.tv.ui.menus
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,12 +42,16 @@ import com.favlib.tv.data.FxRules
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.LibraryStore
 import com.favlib.tv.data.OldWatch
+import com.favlib.tv.data.PlaySpot
+import com.favlib.tv.data.TakeRules
+import com.favlib.tv.data.Takes
 import com.favlib.tv.data.Work
 import com.favlib.tv.sites.SiteMarks
 import com.favlib.tv.sites.SiteWorkRules
 import com.favlib.tv.sites.SiteWorks
 import com.favlib.tv.sites.WorkMark
 import com.favlib.tv.ui.components.FavButton
+import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.StarsRow
 import com.favlib.tv.ui.components.freshPress
@@ -106,9 +115,15 @@ private fun YearPick(onDismiss: () -> Unit, pick: (String) -> Unit) =
 /** What was before the first press here, for «تراجع». */
 private class Was(val stars: Double, val work: Work?, val site: WorkMark?)
 
-/** The lines themselves, in the dialog and on the players' «خلصته» cards. Every press is kept at once. */
+/**
+ * The lines themselves, in the dialog, on the players' «خلصته» cards and in «قيّم القديم». Every press is kept at once.
+ * [spot]: where the player was, for the private mark.
+ */
 @Composable
-fun RateLines(t: RateOn, place: RatePlace, modifier: Modifier = Modifier, first: FocusRequester? = null, touched: () -> Unit = {}, onOk: () -> Unit = {}) {
+fun RateLines(t: RateOn, place: RatePlace, modifier: Modifier = Modifier, first: FocusRequester? = null, touched: () -> Unit = {}, spot: (() -> PlaySpot)? = null, onOk: () -> Unit = {}) {
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("display_options", 0)
+    var more by remember { mutableStateOf(prefs.getBoolean("rate_more", false)) }
+    val takes by Takes.all.collectAsState()
     // read again after every change: what it writes comes back through these
     val lib by SiteWorks.full.collectAsState()
     val marks by Fx.all.collectAsState()
@@ -120,7 +135,12 @@ fun RateLines(t: RateOn, place: RatePlace, modifier: Modifier = Modifier, first:
     var mine by remember(t) { mutableStateOf<Long?>(null) }
     var moved by remember(t) { mutableStateOf(false) }
     var years by remember { mutableStateOf(false) }
-    fun keep() { if (value != kept[0]) { kept[0] = value; t.rate(value) } }
+    fun keep() {
+        if (value == kept[0]) return
+        val before = kept[0]
+        kept[0] = value; t.rate(value)
+        Takes.edit { m, now -> TakeRules.rated(m, t.keys(), value, before, now) }
+    }
     LaunchedEffect(value) { delay(350); keep() }
     DisposableEffect(t) { onDispose { keep() } }
     fun see(wo: String) {
@@ -135,8 +155,10 @@ fun RateLines(t: RateOn, place: RatePlace, modifier: Modifier = Modifier, first:
         mine?.let { Fx.remove(t.keys(), it) }; mine = null
         if (moved) { moved = false; back(t, was) }
     }
-    val rows = RateRow.shown(place, true, fxOn)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val rows = RateRow.shown(place, true, fxOn, seen = w?.seen == true && !moved, cast = w?.who?.size ?: 1, more = more)
+    // on a player's card the rest scrolls: the next video and its buttons stay on the screen
+    val scroll = if (place == RatePlace.PLAYER && more) Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState()) else Modifier
+    Column(modifier.then(scroll).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         for (r in rows) when (r) {
             RateRow.STARS -> StarsRow(value, if (t.half) 0.5 else 1.0, first?.let { Modifier.focusRequester(it) } ?: Modifier, onOk = { keep(); onOk() }) { touched(); value = it }
             RateRow.WHEN -> Line(w?.let(::seenLabel)?.ifEmpty { null } ?: "متى شفته؟") {
@@ -152,10 +174,32 @@ fun RateLines(t: RateOn, place: RatePlace, modifier: Modifier = Modifier, first:
                     touched()
                     val m = mine
                     if (m != null) { Fx.remove(t.keys(), m); mine = null }
-                    else mine = Fx.add(t.keys(), if (place != RatePlace.PLAYER && w?.isOldWatch == true) w.wo else "")
+                    else mine = Fx.add(t.keys(), if (place != RatePlace.PLAYER && w?.isOldWatch == true) w.wo else "", spot?.invoke())
                 }, icon = if (on) Icons.Filled.CheckCircle else Icons.Outlined.Circle, iconTint = if (on) Fav.gold else null, dense = true)
             }
+            RateRow.REDO -> Line("يستاهل أعيده؟") {
+                val v = TakeRules.redo(takes, t.keys())
+                for ((label, x) in listOf("نعم" to true, "لا" to false)) FavButton(label, { touched(); Takes.set(t.keys(), TakeRules.REDO, if (v == x) "" else if (x) "1" else "0") },
+                    icon = if (v == x) Icons.Filled.CheckCircle else Icons.Outlined.Circle, iconTint = if (v == x) Fav.gold else null, dense = true)
+            }
+            RateRow.HEAT -> Line("كم يثيرك") {
+                // behind a PIN: what he said before is not shown here
+                var heat by remember(t) { mutableDoubleStateOf(if (com.favlib.tv.ui.lock.Private.locked()) 0.0 else TakeRules.heat(Takes.all.value, t.keys())) }
+                var set by remember(t) { mutableStateOf(false) }
+                LaunchedEffect(heat) { if (set) { delay(350); Takes.set(t.keys(), TakeRules.HEAT, if (heat > 0) heat.toString() else "") } }
+                DisposableEffect(t) { onDispose { if (set) Takes.set(t.keys(), TakeRules.HEAT, if (heat > 0) heat.toString() else "") } }
+                StarsRow(heat, 0.5, none = "") { touched(); set = true; heat = it }
+            }
+            RateRow.LIKE -> {
+                val on = TakeRules.likes(takes, t.keys())
+                Picks("وش عجبك؟", LikeChoice.all(w?.tg.orEmpty(), on), on) { x -> touched(); Takes.edit { m, now -> TakeRules.toggleLike(m, t.keys(), x, now) } }
+            }
+            RateRow.HER -> {
+                val on = TakeRules.her(takes, t.keys())
+                Picks("من اللي عجبتك فيه؟", w?.who.orEmpty().mapNotNull { id -> Graph.library.performer(id)?.let { id to it.name } }, listOf(on)) { x -> touched(); Takes.set(t.keys(), TakeRules.HER, if (x == on) "" else x) }
+            }
         }
+        FavButton(if (more) "أقل" else "أكثر", { touched(); more = !more; prefs.edit().putBoolean("rate_more", more).apply() }, dense = true)
         if (value != was.stars || mine != null || moved) FavButton("تراجع", ::undo, icon = Icons.AutoMirrored.Filled.Undo, dense = true)
     }
     if (years) YearPick({ years = false }) { years = false; see(it) }
@@ -180,12 +224,21 @@ private fun Line(text: String, content: @Composable () -> Unit) = Row(Modifier.f
     content()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Picks(title: String, items: List<Pair<String, String>>, on: List<String>, tap: (String) -> Unit) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(title, style = FavType.cardTitle, color = Fav.text)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((id, label) in items) FavChip(label, id in on, { tap(id) }, dense = true)
+    }
+}
+
 /** The one rating dialog of a work: from a card's menu, its page, a player. */
 @Composable
 fun RateDialog(t: RateOn, onDismiss: () -> Unit) {
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.freshPress().panel(560.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.freshPress().heightIn(max = 510.dp).panel(600.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(t.title.ifBlank { "بدون عنوان" }, style = FavType.section, color = Fav.text, maxLines = 2)
             RateLines(t, RatePlace.SHEET, Modifier.padding(vertical = 16.dp), first, onOk = onDismiss)
             FavButton("تم", onDismiss, primary = true)

@@ -41,10 +41,14 @@ class MenusTest {
     }
 
     @Test fun ratingLines() {
-        assertEquals(listOf(RateRow.STARS, RateRow.WHEN, RateRow.FX), RateRow.shown(RatePlace.SHEET, true, true))
-        assertEquals(listOf(RateRow.STARS, RateRow.WHEN), RateRow.shown(RatePlace.SHEET, true, false))   // off here: not a word of it
-        assertEquals(listOf(RateRow.STARS, RateRow.FX), RateRow.shown(RatePlace.PLAYER, true, true))     // the player marked it as seen today
+        assertEquals(listOf(RateRow.STARS, RateRow.WHEN, RateRow.FX, RateRow.REDO), RateRow.shown(RatePlace.SHEET, true, true))
+        assertEquals(listOf(RateRow.STARS, RateRow.FX, RateRow.REDO), RateRow.shown(RatePlace.SHEET, true, true, seen = true))
+        assertEquals(RateRow.entries.toList(), RateRow.shown(RatePlace.SHEET, true, true, seen = true, cast = 2, more = true))
+        // the private lines are off here: not a word of them
+        assertEquals(listOf(RateRow.STARS, RateRow.REDO, RateRow.LIKE), RateRow.shown(RatePlace.PLAYER, true, false, more = true))
+        assertEquals(listOf(RateRow.STARS, RateRow.FX, RateRow.REDO), RateRow.shown(RatePlace.PLAYER, true, true))     // the player marked it as seen today
         assertEquals(emptyList<RateRow>(), RateRow.shown(RatePlace.PLAYER, false, true))
+        assertEquals(listOf("her", "perf", "story", "photo", "#A", "#B", "#C", "#D"), LikeChoice.all(listOf("A", "B", "C", "D"), listOf("#D", "her")).map { it.first })
     }
 
     @Test fun aWorkThatIsNotOutYet() {

@@ -18,8 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkRemove
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -34,7 +36,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.favlib.tv.data.Fx
+import com.favlib.tv.data.FxRules
+import com.favlib.tv.data.Graph
 import com.favlib.tv.data.Moments
+import com.favlib.tv.data.PlaySpot
+import com.favlib.tv.data.TakeRules
+import com.favlib.tv.data.Takes
 import com.favlib.tv.data.WatchItem
 import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.theme.Fav
@@ -62,7 +70,7 @@ internal data class PartLoop(val from: Long = -1, val to: Long = -1) {
 }
 
 /** What both players can do with a place in the video: a repeated part and his moments. One per open video. */
-internal class PlayTools(item: WatchItem, private val pos: () -> Long, private val len: () -> Long, private val seek: (Long) -> Unit) {
+internal class PlayTools(item: WatchItem, private val pos: () -> Long, private val len: () -> Long, /** Seconds really watched in this sitting. */ private val spent: () -> Int = { 0 }, private val seek: (Long) -> Unit) {
     /** The same video, but its title and performers can come a moment after the player. */
     var item = item; internal set
     var loop by mutableStateOf(PartLoop()); private set
@@ -89,14 +97,32 @@ internal class PlayTools(item: WatchItem, private val pos: () -> Long, private v
         note = if (old == null) "حفظت اللحظة ${clock(pos())}" else "شلت اللحظة"
     }
     fun go(sec: Int) = seek(sec * 1000L)
+
+    // ── the private mark (only while it is on here) ──
+    /** null = nothing of his: an add-on item without a work. */
+    fun on(): com.favlib.tv.ui.menus.RateOn? = com.favlib.tv.sites.SitePlay.pageOf(item.key)?.let { com.favlib.tv.ui.menus.RateOn.of(it, item.title) }
+        ?: item.workKey?.let { Graph.library.work(it) }?.let { com.favlib.tv.ui.menus.RateOn.of(it) }
+    fun spot() = PlaySpot(sec(), (spent() + 59) / 60, item.key)
+    fun markFx(t: com.favlib.tv.ui.menus.RateOn) {
+        if (Fx.add(t.keys(), "", spot()) == null) { note = "انحسبت قبل شوي"; return }
+        note = "انحفظت"
+        // he is watching it: seen now, whatever it was before
+        val page = com.favlib.tv.sites.SitePlay.pageOf(item.key)
+        if (page != null) com.favlib.tv.sites.SiteWorks.watched(page, item.title, 0)
+        else t.work()?.let { w -> if (!w.seen || w.isOldWatch) Graph.library.setWorkSeen(w.key, true) }
+    }
+    fun toEnd(t: com.favlib.tv.ui.menus.RateOn) {
+        val at = TakeRules.lastSpot(Takes.all.value, t.keys(), Fx.times(t.keys()))
+        if (at == null) note = "ما فيه لحظة محفوظة هنا" else seek((at.first - 5).coerceAtLeast(0) * 1000L)
+    }
     fun said() { note = "" }
     private fun sec() = (pos() / 1000).toInt()
     private fun clock(ms: Long) = fmtTime(ms / 1000.0)
 }
 
 @Composable
-internal fun rememberPlayTools(item: WatchItem, pos: () -> Long, len: () -> Long, seek: (Long) -> Unit): PlayTools {
-    val t = remember(item.key) { PlayTools(item, pos, len, seek) }
+internal fun rememberPlayTools(item: WatchItem, pos: () -> Long, len: () -> Long, spent: () -> Int, seek: (Long) -> Unit): PlayTools {
+    val t = remember(item.key) { PlayTools(item, pos, len, spent, seek) }
     androidx.compose.runtime.SideEffect { t.item = item }
     LaunchedEffect(t, t.loop.on) { while (t.loop.on) { delay(200); t.tick() } }
     LaunchedEffect(t, t.note) { if (t.note.isNotEmpty()) { delay(2_600); t.said() } }
@@ -116,6 +142,23 @@ internal fun LazyListScope.toolSection(t: PlayTools, first: Modifier, close: () 
         val list = remember(all, t) { Moments.of(t.item.key) }
         if (list.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
             items(list, key = { it }) { s -> FavChip(fmtTime(s.toDouble()), false, { t.go(s); close() }, icon = Icons.Filled.PlayArrow) }
+        }
+    }
+    item(key = "fx") {
+        val on by Fx.on.collectAsState()
+        val all by Fx.all.collectAsState()
+        val rate = remember(t, t.item) { t.on() }
+        if (on && rate != null) androidx.compose.foundation.layout.Column {
+            PanelRow("خلّصت عليه الحين", false, { t.markFx(rate); close() }, icon = Icons.Filled.CheckCircle)
+            // behind a PIN the line says nothing by being there: it asks first
+            val locked = com.favlib.tv.ui.lock.Private.locked()
+            var ask by remember { mutableStateOf(false) }
+            val there = remember(all, locked) { if (locked) FxRules.used(all) else TakeRules.lastSpot(Takes.all.value, rate.keys(), Fx.times(rate.keys())) != null }
+            if (there) PanelRow("روح للحظة النهاية", false, { if (locked) ask = true else { t.toEnd(rate); close() } }, icon = Icons.Filled.SkipNext)
+            if (ask) {
+                val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+                com.favlib.tv.ui.lock.PinVerifyDialog(remember { com.favlib.tv.ui.lock.PinStore(app) }, "دخّل الرمز", { ask = false }) { ask = false; t.toEnd(rate); close() }
+            }
         }
     }
     item(key = "loop") {

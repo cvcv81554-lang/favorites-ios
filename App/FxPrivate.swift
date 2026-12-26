@@ -36,29 +36,43 @@ import FavCore
 
     /// استعملها ولو مرة: قبلها ما ينعرض لها قسم ولا فلتر ولا رقم.
     var used: Bool { data.used }
+    /// الصفحة الخاصة: علامة، أو «كم يثيرك».
+    var shown: Bool { data.used || TakeStore.shared.data.all.values.contains { $0[Takes.Field.heat].map { !$0.v.isEmpty } ?? false } }
     /// مفتاح العنوان ممكن يكون لعمل ثاني بنفس الاسم: ما ناخذ علامته.
     static func keys(_ g: FavCore.WorkGroup, _ m: AppModel) -> [String] {
         fxKeys(g, linked: m.siteLinked[g.key] ?? []).filter { k in k == g.key || m.work(k).map { $0.key == g.key } ?? true }
     }
     func times(_ keys: [String]) -> [Int64] { data.times(keys) }
     /// وقتها، أو nil = انحسبت قبل شوي.
-    func add(_ keys: [String], wo: String) -> Int64? {
+    func add(_ keys: [String], wo: String, spot: PlaySpot? = nil) -> Int64? {
         guard let k = keys.first else { return nil }
         let now = nowMs(), t = FxMarks.when(old: wo, had: times(keys), now: now)
-        return edit { _ = $0.add(k, t, also: keys, now: now) } ? t : nil
+        guard edit({ _ = $0.add(k, t, also: keys, now: now) }) else { return nil }
+        if let s = spot, s.sec > 0 {
+            TakeStore.shared.edit { d in
+                d.set(keys, Takes.Field.spot(t), "\(s.sec)|\(s.key)", now: now)
+                if s.minutes > 0 { d.set(keys, Takes.Field.minutes(t), "\(s.minutes)", now: now) }
+            }
+        }
+        return t
     }
-    func remove(_ keys: [String], _ t: Int64) { edit { _ = $0.remove(keys, t, now: nowMs()) } }
+    func remove(_ keys: [String], _ t: Int64) {
+        edit { _ = $0.remove(keys, t, now: nowMs()) }
+        TakeStore.shared.edit { d in for f in [Takes.Field.spot(t), Takes.Field.minutes(t)] { d.set(keys, f, "", now: nowMs()) } }
+    }
     func move(_ keys: [String], from t: Int64, wo: String) -> Int64 {
         let now = nowMs(), new = FxMarks.when(old: wo, had: times(keys).filter { $0 != t }, now: now)
         edit { $0.move(keys, from: t, to: new, now: now) }
+        TakeStore.shared.edit { $0.move(keys, from: t, to: new, now: now) }
         return new
     }
-    func copy(_ keys: [String], to k: String) { edit { _ = $0.copy(keys.filter { $0 != k }, to: k, now: nowMs()) } }
+    func copy(_ keys: [String], to k: String) { TakeStore.shared.edit { $0.copy(keys, to: k) }; edit { _ = $0.copy(keys.filter { $0 != k }, to: k, now: nowMs()) } }
     /// عمل اندمج في عمل. يرجّع اللي انضاف، للتراجع.
-    func adopt(_ keys: [String], to k: String) -> [Int64] { var l: [Int64] = []; edit { l = $0.copy(keys, to: k, now: nowMs()) }; return l }
+    func adopt(_ keys: [String], to k: String) -> [Int64] { var l: [Int64] = []; TakeStore.shared.edit { $0.copy(keys, to: k) }; edit { l = $0.copy(keys, to: k, now: nowMs()) }; return l }
     func merge(_ o: FxMarks) { edit(remote: true) { _ = $0.merge(o) } }
     /// التلفزيون يعرف مفتاح العمل الحالي بس: العلامات القديمة بمفتاح ثاني تنكتب به بعد.
     func settle(_ rows: [FxRow]) {
+        TakeStore.shared.edit(remote: true) { t in for r in rows { t.copy(FxStore.keysOf(r), to: r.g.key) } }
         edit(remote: true) { d in for r in rows where d.times([r.g.key]) != r.times { _ = d.copy(FxStore.keysOf(r), to: r.g.key, now: nowMs()) } }
     }
     /// للتلفزيون.
@@ -134,8 +148,19 @@ struct FxWorkLine: View {
 private struct FxTimes: View {
     @Environment(AppModel.self) private var model
     @State private var store = FxStore.shared
+    @State private var takes = TakeStore.shared
+    @State private var playing: End?
     let key: String
     let close: () -> Void
+    private struct End: Identifiable { let item: WatchItem, at: Double; var id: String { "\(item.key)|\(at)" } }
+    /// النسخة اللي كانت شغّالة، وإلا اللي تنشغل لهالعمل الحين.
+    private func play(_ g: FavCore.WorkGroup, _ s: (sec: Int, key: String)) {
+        let at = Double(max(0, s.sec - 5)), who = g.who.map(\.id)
+        if let page = SiteWorks.page(s.key) ?? g.site?.page {
+            playing = End(item: WatchItem(key: SiteWorks.key(page), title: g.t, date: g.d, poster: g.p, performerIds: who, metas: [], workKey: nil, studio: g.s), at: at)
+        } else if let it = WatchHistory.shared.entry(s.key)?.item ?? WatchAvail.shared.map[g.key]?.item { playing = End(item: it, at: at) }
+        else { model.flash("ما عاد له رابط محفوظ. شغّله من صفحته") }
+    }
     var body: some View {
         if let g = model.work(key) {
             let keys = FxStore.keys(g, model), l = store.times(keys)
@@ -149,8 +174,15 @@ private struct FxTimes: View {
                     Text(g.t).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2)
                     ForEach(l.reversed(), id: \.self) { t in
                         HStack {
-                            Text(fxDay(t))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(fxDay(t))
+                                let min = takes.data.minutes(keys, t)
+                                if min > 0 { Text("بعد \(min) د من المشاهدة").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                            }
                             Spacer()
+                            if let s = takes.data.spot(keys, t) {
+                                Button { play(g, s) } label: { LinkChip(text: fmtTime(Double(s.sec)), icon: "play.fill") }.buttonStyle(PressScale()).accessibilityLabel("شغّل من لحظة النهاية")
+                            }
                             Button { store.remove(keys, t); Haptic.tap() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted).frame(width: 44, height: 44) }
                                 .buttonStyle(.borderless).accessibilityLabel("احذف هذي المرة")
                         }
@@ -159,6 +191,10 @@ private struct FxTimes: View {
                 }.padding(Space.xl)
             }
             .overlay(alignment: .bottom) { if let t = model.toast { ToastBar(text: t).id(t).padding(.bottom, Space.l) } }
+            .fullScreenCover(item: $playing) { e in
+                if e.item.key.hasPrefix("site:") { MomentPlayer(item: e.item, at: e.at) }
+                else { NavigationStack { MomentPlayer(item: e.item, at: e.at).themedScreen().routes().toolbar { ToolbarItem(placement: .cancellationAction) { Button("إغلاق") { playing = nil } } } } }
+            }
         }
     }
 }
@@ -181,6 +217,8 @@ private struct FxList: View {
     @AppStorage("fx_order") private var orderRaw = FxSort.most.rawValue
     @State private var tab = 0
     @State private var rows: [FxRow]?
+    @State private var takes: [TakeRow] = []
+    @State private var strongOnly = false
     @State private var limit = 100
     var body: some View {
         VStack(spacing: 0) {
@@ -191,14 +229,20 @@ private struct FxList: View {
                 else if tab == 0 { list(rows) } else { numbers(rows) }
             } else { ScrollView { LoadingRows(count: 5) } }
         }
-        .task(id: "\(model.revision)|\(store.rev)") { let l = await store.rows(model); if !Task.isCancelled { rows = l } }
+        .task(id: "\(model.revision)|\(store.rev)|\(TakeStore.shared.rev)") {
+            let r = await store.rows(model), t = await TakeStore.shared.rows(model), d = TakeStore.shared.data
+            if !Task.isCancelled { takes = t; rows = fxHeat(r, t, d) }
+        }
     }
     private func list(_ all: [FxRow]) -> some View {
-        let l = fxSorted(all, FxSort(rawValue: orderRaw) ?? .most)
+        let sort = FxSort(rawValue: orderRaw) ?? .most
+        // «كم يثيرك» بدون علامة: يطلع في ترتيبه بس
+        let l = fxSorted(all.filter { strongOnly ? $0.heat >= 4 : sort == .heat ? $0.heat > 0 : !$0.times.isEmpty }, sort)
         return ThemedList {
             HStack {
                 Text("\(l.count) عمل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 Spacer()
+                Button { Haptic.select(); strongOnly.toggle() } label: { MenuChip(text: "يثيرني 4 وفوق", on: strongOnly, chevron: false) }.buttonStyle(PressScale())
                 Menu {
                     Picker("الترتيب", selection: $orderRaw) { ForEach(FxSort.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }
                 } label: { MenuChip(text: (FxSort(rawValue: orderRaw) ?? .most).title, icon: "arrow.up.arrow.down") }
@@ -206,22 +250,30 @@ private struct FxList: View {
             ForEach(l.prefix(limit)) { r in
                 VStack(alignment: .leading, spacing: 2) {
                     NavigationLink(value: Route.work(r.g.key)) { WorkRow(g: r.g) }
-                    Text([fxCount(r.times.count), r.times.last.map { "آخرها \(fxDay($0))" } ?? ""].facts()).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                    Text([r.times.isEmpty ? "" : fxCount(r.times.count), r.times.last.map { "آخرها \(fxDay($0))" } ?? "", r.heat > 0 ? "يثيرك \(r.heat.formatted()) من 5" : ""].facts()).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
             }
             if l.count > limit { Color.clear.frame(height: 1).onAppear { limit += 100 } }
         }
     }
     private func numbers(_ rows: [FxRow]) -> some View {
-        let seen = model.allWorks.filter(\.seen).count
+        let ws = model.allWorks, l = takes, t = TakeStore.shared.data
         return ScrollView {
-            Computed(key: "\(model.revision)|\(store.rev)|\(rows.count)") { fxStats(rows, seen: seen) } content: { FxNumbers(s: $0) }.padding(Space.page)
+            Computed(key: "\(model.revision)|\(store.rev)|\(TakeStore.shared.rev)|\(rows.count)") { () -> FxFigures in
+                let marked = rows.filter { !$0.times.isEmpty }
+                return FxFigures(s: fxStats(marked, seen: ws.filter(\.seen).count), minutes: fxMinutes(marked, l, t),
+                                 strong: fxStrongest(ws, marked, her: Dictionary(l.map { ($0.g.key, t.her($0.keys)) }, uniquingKeysWith: { a, _ in a })))
+            } content: { FxNumbers(f: $0) }.padding(Space.page)
         }
     }
 }
 
+private struct FxFigures: Sendable { let s: FxStats; let minutes: (average: Int, least: Int, most: Int, count: Int)?; let strong: [FxStrong] }
+
 private struct FxNumbers: View {
-    let s: FxStats
+    @Environment(AppModel.self) private var model
+    let f: FxFigures
+    private var s: FxStats { f.s }
     var body: some View {
         VStack(alignment: .leading, spacing: Space.section) {
             StatStrip([("\(s.total)", "مرة"), ("\(s.works)", "عمل"), ("\(s.month)", "هالشهر"), ("\(Int((s.share * 100).rounded()))٪", "من اللي شفته")])
@@ -239,14 +291,33 @@ private struct FxNumbers: View {
                     }.frame(height: 130, alignment: .bottom)
                 }
             }
+            if let m = f.minutes, m.count >= 2 {
+                Block("كم أخذ منك") {
+                    StatStrip([("\(m.average) د", "المتوسط"), ("\(m.least) د", "الأقصر"), ("\(m.most) د", "الأطول")])
+                    Text("دقايق المشاهدة الفعلية لين ضغطت، من \(m.count) مرات في المشغّل.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                }
+            }
+            strongest
             if !s.performers.isEmpty {
-                Block("مين") {
+                Block("الأكثر عددًا") {
                     ForEach(Array(s.performers.enumerated()), id: \.element.p.id) { i, x in
                         NavigationLink(value: Route.performer(x.p.id)) { RankRow(rank: i + 1, p: x.p, value: fxCount(x.count)) }.buttonStyle(PressScale())
                     }
                 }
             }
             bars("الوسوم", s.tags); bars("الاستديوهات", s.studios)
+        }
+    }
+    /// العدد من اللي شافه، مو العدد لحاله.
+    @ViewBuilder private var strongest: some View {
+        let l = f.strong
+        if !l.isEmpty {
+            Block("الأقوى عليك") {
+                ForEach(l.filter { $0.kind == .performer }.prefix(5)) { x in
+                    if let p = model.performer(x.id) { NavigationLink(value: Route.performer(p.id)) { RankRow(rank: (l.firstIndex { $0.id == x.id } ?? 0) + 1, p: p, value: "\(x.hits) من \(x.seen)") }.buttonStyle(PressScale()) }
+                }
+                ForEach(l.filter { $0.kind != .performer }.prefix(8), id: \.name) { x in BarRow(label: x.name, value: Double(x.hits), max: Double(x.seen), text: "\(x.hits) من \(x.seen)") }
+            }
         }
     }
     @ViewBuilder private func bars(_ t: String, _ l: [(name: String, count: Int)]) -> some View {

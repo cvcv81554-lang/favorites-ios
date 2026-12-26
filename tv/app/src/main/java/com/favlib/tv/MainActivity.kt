@@ -39,7 +39,8 @@ class MainActivity : ComponentActivity() {
             Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = demo, pos = 40.0, len = 100.0,
                 streamURL = "http://127.0.0.1:8000/demo.mp4"))
             runCatching { com.favlib.tv.sites.SiteMarks.adopt(DemoData.siteWorks()) }
-            if (intent?.getBooleanExtra("fx", false) == true) com.favlib.tv.data.Fx.put(DemoData.fx(), true)   // invented marks, for the pictures
+            if (intent?.getBooleanExtra("fx", false) == true) DemoData.fx().let { com.favlib.tv.data.Fx.put(it, true); com.favlib.tv.data.Takes.put(DemoData.takes(it)) }   // invented marks, for the pictures
+            getSharedPreferences("display_options", 0).edit().putBoolean("rate_more", intent?.getBooleanExtra("more", false) == true).apply()
             DemoLaunch.route = intent?.getStringExtra("route")
             intent?.getStringExtra("tab")?.let { com.favlib.tv.watch.WatchLocalPrefs.lastTab = it }   // a tab of the watch section
             intent?.getStringExtra("palette")?.let { com.favlib.tv.ui.theme.FavLook.preview(it) }

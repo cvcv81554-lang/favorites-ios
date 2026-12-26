@@ -608,12 +608,14 @@ struct WatchHomeView: View {
         if !now { try? await Task.sleep(nanoseconds: 300_000_000) }
         guard !Task.isCancelled else { return }
         let i = inputs(), news = siteNews.news, studios = (model.store.kv("my_studios")?.array ?? []).compactMap(\.string)
+        let lean = TakeStore.shared.lean, blocked = Set(model.unverified.map(\.id))
+        let redo = lean.redo.filter { k in model.work(k).map { !$0.who.contains { blocked.contains($0.id) } } ?? false }
         let past = hist.entries.values.map { e in
             WatchPast(workKey: e.item.workKey, performerIds: e.item.performerIds, studio: e.item.studio, pos: e.pos, len: e.len, done: e.done, updated: e.updated)
         }
         let r = await Task.detached(priority: .userInitiated) { () -> ([BrowseShelf], [BrowseEntry]) in
             let m = BrowseMaker(i)
-            return (m.shelves(WatchRows.plan(performers: i.performers, works: i.works, past: past, studios: studios), news), m.saved())
+            return (m.shelves(WatchRows.plan(performers: i.performers, works: i.works, past: past, studios: studios, redo: redo, never: lean.never, lean: lean.extra), news), m.saved())
         }.value
         guard !Task.isCancelled else { return }
         savedSites = r.1

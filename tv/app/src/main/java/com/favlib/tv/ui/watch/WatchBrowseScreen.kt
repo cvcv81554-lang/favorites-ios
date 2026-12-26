@@ -262,7 +262,8 @@ fun WatchBrowseScreen(nav: AppNav) {
 
     // the «لك» order comes from the old home planning (relevance; cached per library / history / day / visit)
     val visit = rememberSaveable { BrowseVisits.n++ }
-    val input = remember(lib, history, visit) { HomeInput(lib, history, today, visit) }
+    val lean = com.favlib.tv.ui.screens.rememberLean(visit)
+    val input = remember(lib, history, visit, lean) { HomeInput(lib, history, today, visit, lean.redo, lean.never, lean.extra) }
     val plan by produceState(initialValue = HomeRows.cached(input) ?: emptyList(), input) {
         value = withContext(Dispatchers.Default) { HomeRows.planCached(input) }
     }

@@ -51,6 +51,8 @@ class HomeInput(
     val today: LocalDate,
     /** Visit counter: rotates which performers get a row. */
     val visit: Int,
+    /** «يستاهل أعيده» whose time has come ([com.favlib.tv.data.TakeRules.redoNow]), those he said no to, and a small lean of the taste. */
+    val redo: List<String> = emptyList(), val never: Set<String> = emptySet(), val lean: Map<String, Double> = emptyMap(),
 )
 
 object HomeRows {
@@ -59,7 +61,7 @@ object HomeRows {
     const val PER_ROW = 20
     const val PERFORMER_ROWS = 7
     /** The rows the watch screen shows as shelves above its «لك» grid, in this order. */
-    val SHELVES = listOf("tonight", "forgotten", "again")
+    val SHELVES = listOf("tonight", "forgotten", "redo", "again")
     private const val NEW_DAYS = 60L
     /** «ارجع لها»: liked works not watched for this long. */
     private const val AGAIN_DAYS = 45L
@@ -85,20 +87,21 @@ object HomeRows {
 
     // ---- cache: one plan per (library, history, day, visit) ----
 
-    private class Key(val lib: LibrarySnapshot, val history: Map<String, WatchProgress>, val day: LocalDate, val visit: Int)
+    private class Key(val lib: LibrarySnapshot, val history: Map<String, WatchProgress>, val day: LocalDate, val visit: Int, val redo: List<String>, val never: Set<String>, val lean: Map<String, Double>)
     @Volatile private var cacheKey: Key? = null
     @Volatile private var cacheVal: List<HomeRowSpec> = emptyList()
 
     fun cached(input: HomeInput): List<HomeRowSpec>? {
         val k = cacheKey ?: return null
-        return if (k.lib === input.lib && k.history === input.history && k.day == input.today && k.visit == input.visit) cacheVal else null
+        return if (k.lib === input.lib && k.history === input.history && k.day == input.today && k.visit == input.visit &&
+            k.redo == input.redo && k.never == input.never && k.lean == input.lean) cacheVal else null
     }
 
     fun planCached(input: HomeInput): List<HomeRowSpec> {
         cached(input)?.let { return it }
         val v = plan(input)
         cacheVal = v
-        cacheKey = Key(input.lib, input.history, input.today, input.visit)
+        cacheKey = Key(input.lib, input.history, input.today, input.visit, input.redo, input.never, input.lean)
         return v
     }
 
@@ -198,6 +201,11 @@ object HomeRows {
             for (id in h.item.performerIds) if (id !in minors) pw[id] = (pw[id] ?: 0.0) + 1.5
             if (h.item.studio.isNotEmpty()) { val k = norm(h.item.studio); sw[k] = (sw[k] ?: 0.0) + 1.0 }
         }
+        for ((k, v) in input.lean) {
+            val id = k.drop(3)
+            val m = when (k.take(3)) { "pf:" -> pw.takeIf { id !in minors }; "st:" -> sw; "tg:" -> tw; else -> null } ?: continue
+            m[id] = (m[id] ?: 0.0) + v * 2.5
+        }
         val followed = lib.studios.map { norm(it) }.filter { it.isNotEmpty() }.toHashSet()
         for (s in followed) sw[s] = (sw[s] ?: 0.0) + 1.0
         val maxTag = (tw.values.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
@@ -242,7 +250,7 @@ object HomeRows {
 
         // ---- «ارجع لها»: liked, watched, and not for a while ----
         val again = works.filter { w ->
-            seen(w) && (w.r >= 4 || w.fav) && lastWork[w.key]?.let { it <= today.minusDays(AGAIN_DAYS) } != false
+            seen(w) && w.key !in input.never && w.key !in input.redo && (w.r >= 4 || w.fav) && lastWork[w.key]?.let { it <= today.minusDays(AGAIN_DAYS) } != false
         }.sortedWith(compareByDescending<Work> { it.r }.thenByDescending { it.fav }.thenBy { lastWork[it.key] ?: LocalDate.MIN }.thenBy { it.key })
             .let { rotate(it.take(60), (today.toEpochDay() % 1000).toInt(), PER_ROW) }
         val againWhy = again.associate { w ->
@@ -361,6 +369,9 @@ object HomeRows {
             out.add(HomeRowSpec.Works("suggested", "مقترحة لك", "على ذوقك: ممثلاتك واستديوهاتك وتقييماتك", suggested, setOf(HomeCat.ForYou), suggested.associate { it.key to tasteWhy(it) }))
         }
         out.add(HomeRowSpec.Fixed("feed", setOf(HomeCat.ForYou)))
+        val worth = input.redo.mapNotNull { worksByKey[it] }.take(PER_ROW)
+        if (worth.isNotEmpty()) out.add(HomeRowSpec.Works("redo", "يستاهل تعيدها", "قلت إنها تستاهل، وصار لك فترة عنها", worth, setOf(HomeCat.ForYou),
+            worth.associate { w -> w.key to (lastWork[w.key]?.let { "آخر مرة " + ago(it, today) } ?: if (w.isOldWatch) com.favlib.tv.data.OldWatch.label(w.wo) else "قلت إنه يستاهل") }))
         if (again.size >= MIN_ITEMS) out.add(HomeRowSpec.Works("again", "ارجع لها", "أعمال عجبتك وصار لك فترة عنها", again, setOf(HomeCat.ForYou), againWhy))
         if (forgotten.size >= MIN_ITEMS) out.add(HomeRowSpec.Works("forgotten", "نسيتها", "بديتها وما كملتها، أو من مفضلاتك اللي ما شفت لهن من فترة", forgotten, setOf(HomeCat.ForYou), forgotWhy))
         // interleave performers, studios, duos and top rated so no one kind fills the screen

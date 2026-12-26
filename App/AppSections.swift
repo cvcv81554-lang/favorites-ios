@@ -135,7 +135,7 @@ struct AppSection: Identifiable {
 
     /// المتاح الآن («التراجع عن آخر استيراد» يظهر فقط إذا فيه نقطة رجوع، و«الريموت» إذا التلفزيون يدعمه).
     @MainActor static func catalog(_ m: AppModel) -> [AppSection] {
-        all.filter { ($0.id != "rollback" || m.store.hasRollbackPoint) && ($0.id != "tvremote" || TVSync.shared.remotePair != nil) && ($0.id != "fx" || FxStore.shared.used) }
+        all.filter { ($0.id != "rollback" || m.store.hasRollbackPoint) && ($0.id != "tvremote" || TVSync.shared.remotePair != nil) && ($0.id != "fx" || FxStore.shared.shown) }
     }
 }
 

@@ -261,9 +261,9 @@ final class ReelsState {
         @Sendable func inFocus(_ g: FavCore.WorkGroup) -> Bool { focus.map { reelFocusMatch(g, kind: $0.0, value: $0.1) } ?? true }
         let fav = favs && focus == nil
         // الذوق والترتيب على كل الأعمال خارج خيط الواجهة (كان فتح «مقاطع» يعلّق، ويسأل القرص لكل عمل)
-        let ws = m.works, sig = m.reelSig, hosts0 = hosts, quality0 = quality, hq0 = cfg.hqOnly
+        let ws = m.works, sig = m.reelSig, lean = TakeStore.shared.lean, hosts0 = hosts, quality0 = quality, hq0 = cfg.hqOnly
         let (taste, trailers) = await Task.detached(priority: .userInitiated) { () -> (WorkTaste, [Reel]) in
-            let taste = buildWorkTaste(ws), have = ClipCache.names()
+            let taste = buildWorkTaste(ws, extra: lean.extra), have = ClipCache.names()
             // جودة المضيف تُحسب مرة لكل مضيف (كانت تمر على كل السجل لكل عمل)
             var stat: [String: (n: Int, bad: Int)] = [:]
             if hq0 { for (u, q) in quality0 { let h = hostOf(u); stat[h, default: (0, 0)].n += 1; if isPreviewClip(q) { stat[h]!.bad += 1 } } }
