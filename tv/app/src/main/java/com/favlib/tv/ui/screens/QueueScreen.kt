@@ -153,7 +153,7 @@ fun QueueScreen(nav: AppNav) {
     var had by remember { mutableStateOf(false) }
     val empty = items.isEmpty() && night.isEmpty()
     LaunchedEffect(empty) { delay(if (empty && !had) 400 else 60); had = true; first.tryFocus() }
-    pick?.let { (x, s) -> QueueItemMenu(x, if (s === PlayQueue) items else night, s, { nav.upNext(it, "") }) { pick = null; first.tryFocus() } }
+    pick?.let { (x, s) -> QueueItemMenu(x, if (s === PlayQueue) items else night, s, { nav.upNext(it, "") }) { pick = null; if (!s.contains(x.key)) first.tryFocus() } }   // moved: he stays on it
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("التالي", subtitle = PlayQueue.title.ifEmpty { if (items.isNotEmpty()) Fmt.works(items.size) else null })
         if (empty) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

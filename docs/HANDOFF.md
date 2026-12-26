@@ -385,3 +385,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - To connect when the parts are merged: `DoubtAsk.take` on both to the shared question budget of the watch part.
 - Suggestions read the lean once a visit (TV) or from `TakesDriver` in the background (phone): answering never moves the list he is in.
 - Not tested: devices, a real TV with a paired phone, Face ID, his data; the iPhone screens only as far as CI pictures exist.
+## 2026-12-27 — Claude (independent review of v5: players, queue, clips, menus, branch work/v5-rev-b)
+- `QueueRun.asked` (both apps) = the key an item has in «التالي» itself; a library work plays under another key. Take an item out with `took`, not only with `remove(<what plays>)`, or a work whose site page fails is tried for ever.
+- A site video without a place of its own on this device starts from the place in the watch history (stopped on the other device), before «مكانك المعتاد».
+- TV clips: after cutting the rows anew call `settle()`: `met` must be the end of a row.
+- Not tested on a device; nothing here was compiled by the reviewer.

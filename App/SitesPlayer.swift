@@ -84,6 +84,7 @@ struct SitePlayer: View {
             if over { SiteNextUp(next: nextUp, title: main.title, target: rateTarget, spot: { PlaySpot(sec: safeInt(meter.m.last), minutes: safeInt((meter.m.watched / 60).rounded(.up)), key: "site:" + main.page) }, go: goNext, stop: { over = false; nextUp = nil; nextHit = nil }) }
         }
         .onChange(of: line.rev) { if over { pickNext() } }
+        .onChange(of: PlaySleep.shared.atEnd) { if over { pickNext() } }   // مؤقت النوم خلص والعدّاد ماشي
         .task(id: taskKey) {
             if !started {
                 started = true
@@ -197,7 +198,7 @@ struct SitePlayer: View {
             fail = f; mode = .failed
             // من «التالي»: نقول له ونروح للي بعده
             guard QueueRun.playing(key) else { return }
-            QueueRun.bad(key); PlayQueue.shared.remove(key)
+            QueueRun.bad(key); PlayQueue.shared.remove(key); QueueRun.took(key)
             if let n = QueueRun.next(after: key) { hop(n, after: key, queued: true, note: "«\(main.title)» ما اشتغل، شلته من التالي") }
         }
     }
@@ -268,7 +269,13 @@ struct SitePlayer: View {
 
     // MARK: اللي انشغل
 
-    func lastSpot(_ main: SitePlayItem, _ current: SitePlayItem) -> Double { max(SitesPrefs.shared.position(current.page), SitesPrefs.shared.position(main.page)) }
+    func lastSpot(_ main: SitePlayItem, _ current: SitePlayItem) -> Double {
+        let here = max(SitesPrefs.shared.position(current.page), SitesPrefs.shared.position(main.page))
+        if here > 30 { return here }
+        // وقف فيه على التلفزيون: مكانه في السجل بس
+        guard let e = WatchHistory.shared.entry("site:" + main.page), !e.done else { return here }
+        return max(here, e.pos)
+    }
     /// الفيديو كعنصر مشاهدة: «كمّل المشاهدة»، اللحظات، والتلفزيون (المفتاح site:<الصفحة>).
     func watchItem(_ main: SitePlayItem) -> WatchItem {
         let old = WatchHistory.shared.entry("site:" + main.page)?.item, hit = SitePlayQueue.hit(main.page)
@@ -279,6 +286,7 @@ struct SitePlayer: View {
 
     func didStart(_ main: SitePlayItem, _ current: SitePlayItem, _ height: Int, _ length: Double) {
         PlayQueue.shared.started("site:" + main.page, work: PlayStore.shared.linked(main.page))
+        QueueRun.took("site:" + main.page)
         poor = nil   // الأحسن اشتغل فعلًا: الضعيفة ما عاد لها داعي
         mark(true, height: height)
         NetworkWatch.everUsedVPN = NetworkWatch.vpnActive()   // المواقع تفتح له كذا

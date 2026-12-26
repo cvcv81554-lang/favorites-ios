@@ -184,7 +184,8 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
         com.favlib.tv.sites.SourceChoice.record(id, ok, android.os.SystemClock.elapsedRealtime() - attemptStart, height)
     }
     fun savePos(t: Double, d: Double) {
-        if (d > 60 && t > 20) Sites.savePosition(cur.first, if (t > d - 45) 0.0 else t)
+        // the page he opened too, when another site's copy plays (as on the phone)
+        if (d > 60 && t > 20) for (p in setOf(cur.first, page)) Sites.savePosition(p, if (t > d - 45) 0.0 else t)
         // Site plays also go to watch history (key "site:<page>") so they show in «كمّل المشاهدة» and sync to the phone.
         val now = System.currentTimeMillis()
         if (d > 60 && t > 20 && now - lastHist > 10_000) {
@@ -230,7 +231,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                 fail = f
                 if (order.playing(me)) {
                     // from «التالي»: he is told, and the next one goes on
-                    order.bad(me); com.favlib.tv.data.PlayQueue.remove(me)
+                    order.bad(me); com.favlib.tv.data.PlayQueue.remove(me); order.took(me)
                     val n = order.next(me)
                     if (n != null || onChannel) android.widget.Toast.makeText(ctx.applicationContext, "«$title» ما اشتغل، شلته من التالي", android.widget.Toast.LENGTH_LONG).show()
                     if (n != null) hop(n) else if (onChannel) channelGo(true) else mode = SiteMode.Failed
@@ -281,7 +282,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
             if (m != null) Box(Modifier.fillMaxSize()) {
                 key(m.url) {
                     SiteVideoPlayer(m, cur.first, cur.second,
-                        onStarted = { startAt = null; mark(true, it); com.favlib.tv.player.Channel.started(page); com.favlib.tv.data.PlayQueue.started(me, SitePlay.hit(page)?.work) },
+                        onStarted = { startAt = null; mark(true, it); com.favlib.tv.player.Channel.started(page); com.favlib.tv.data.PlayQueue.started(me, SitePlay.hit(page)?.work); order.took(me) },
                         asked = page, startAt = startAt, channel = channelKeys, skip = queued?.let { n -> { hop(n) } } ?: channelKeys?.next,
                         queue = list.filter { it.key != me }, onPick = { hop(it) }, leave = { go -> nav.instead(go) },
                         onFail = { why ->

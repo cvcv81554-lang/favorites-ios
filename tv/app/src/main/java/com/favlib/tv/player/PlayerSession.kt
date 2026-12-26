@@ -783,6 +783,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         player.seekTo(t)
         positionMs = t
         lastMoveAt = now()
+        usualAt = 0   // he moved: ◀ is ten seconds again
         // seeking back before the end card: it may come again
         if (upNext) { upNext = false; upNextLeft = 0 }
     }
@@ -798,6 +799,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     private fun sleepNow(why: String = "مؤقت النوم") {
         SleepTimer.set(0)
         upNext = false
+        countdown = 0
         save()
         player.pause()
         pause.paused(now())
@@ -1171,7 +1173,7 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         playedOK = true
         caching = false
         AddonHealth.play(playAddon, true)
-        item?.let { com.favlib.tv.data.PlayQueue.started(it.key, it.workKey) }
+        item?.let { com.favlib.tv.data.PlayQueue.started(it.key, it.workKey); QueueRun.took(it.key) }
         save()
     }
 

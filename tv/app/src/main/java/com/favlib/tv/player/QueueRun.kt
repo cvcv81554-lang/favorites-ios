@@ -15,6 +15,8 @@ object QueueRun {
     /** The item from the list that plays or is being looked for. */
     var key = ""; private set
     private var from = ""
+    /** What it is called in the list itself: a library work plays under another key ([became]). */
+    private var asked = ""
     /** Didn't play in this sitting: not tried again. */
     private val failed = HashSet<String>()
     /** Handed to the page that finds its link ([com.favlib.tv.ui.screens.NextScreen]). */
@@ -31,13 +33,16 @@ object QueueRun {
         if (after.isEmpty()) failed.clear()
         from = if (after.isEmpty() || !queued) "" else base(after)
         key = if (queued) n.key else ""
+        asked = key
         pending = n
     }
     /** A library work got a link: it plays under that key. */
     fun became(id: String) { if (key.isNotEmpty()) key = id }
     /** Something he chose himself. */
-    fun off() { key = ""; from = ""; pending = null; failed.clear() }
-    fun bad(id: String) { failed += id }
+    fun off() { key = ""; from = ""; asked = ""; pending = null; failed.clear() }
+    fun bad(id: String) { failed += id; if (playing(id)) failed += asked }
+    /** It plays, or it can't: out of the list under the key it was put there with. */
+    fun took(id: String) { if (playing(id)) PlayQueue.remove(asked) }
 
     fun next(after: String, work: String? = null): WatchItem? = PlayLine.next(PlayQueue.items, after, work) { it.key !in failed }
     /** The next one of the site list that was running before. */

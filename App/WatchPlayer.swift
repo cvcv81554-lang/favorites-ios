@@ -221,7 +221,7 @@ struct WatchPlayer: View {
             playedOK = true; caching = false; rdWait = nil
             AddonHealth.shared.play(item.addon, ok: true)
             if !playingHash.isEmpty { RealDebrid.shared.markPlayed(playingHash) }
-            if let w { PlayQueue.shared.started(w.key, work: w.workKey) }
+            if let w { PlayQueue.shared.started(w.key, work: w.workKey); QueueRun.took(w.key) }
             identify()
         }
         // الطول معروف: من مكانه المعتاد لو يبدأ من الأول
@@ -419,6 +419,7 @@ struct WatchPlayer: View {
         if w != nil { openRate() }
     }
     func openRate() {
+        if fast { hold(false) }   // خلص وإصبعه عليه: السرعة ما تبقى للي بعده
         c.pause()
         if let w { pickNext(after: w) }
         if next != nil, WatchPrefs.autoNext || nextQueued, !sleep.atEnd { countdown = 12 }
@@ -434,7 +435,7 @@ struct WatchPlayer: View {
         if mine == nil, !nextQueued, next != nil { return }
         nextQueued = mine != nil
         next = mine ?? QueueRun.line(after: w.key).map { WatchItem(site: $0, who: SitePlayQueue.who($0.page)) } ?? automatic(after: w)
-        if next == nil { countdown = 0 }
+        if next == nil || (!nextQueued && !WatchPrefs.autoNext) { countdown = 0 }
     }
     private func automatic(after w: WatchItem) -> WatchItem? {
         if let q = WatchQueue.shared.next(after: w.key), q.key != w.key { return q }
@@ -451,7 +452,7 @@ struct WatchPlayer: View {
         guard let w, QueueRun.playing(w.key) else { return }
         QueueRun.bad(w.key)
         guard let n = QueueRun.next(after: w.key, work: w.workKey) else { return }
-        if later { PlayQueue.shared.add(w) } else { PlayQueue.shared.started(w.key, work: w.workKey) }
+        if later { PlayQueue.shared.add(w) } else { PlayQueue.shared.started(w.key, work: w.workKey); QueueRun.took(w.key) }
         hop(n, after: w.key, queued: true, note: later ? "«\(w.title)» ينزّل على الديبريد، خليته آخر القائمة" : "«\(w.title)» ما اشتغل، شلته من التالي")
     }
 

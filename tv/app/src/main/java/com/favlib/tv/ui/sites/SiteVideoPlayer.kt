@@ -197,7 +197,9 @@ internal fun SiteVideoPlayer(
                         fail("preview"); return
                     }
                     if (strict && d != C.TIME_UNSET && d > 0 && expected >= 300 && d < expected * 500L) { fail("short"); return }
-                    val at = Sites.position(page)
+                    // stopped on the phone, or in another copy: only the history knows the place
+                    val at = Sites.position(page).takeIf { it > 30 }
+                        ?: com.favlib.tv.data.Graph.watch.history.value["site:$asked"]?.takeIf { !it.done }?.pos ?: 0.0
                     if (startAt != null) { if (startAt > 0 && (d == C.TIME_UNSET || startAt * 1000 < d - 5_000)) player.seekTo((startAt * 1000).toLong()) }
                     else if (at > 30 && (d == C.TIME_UNSET || at * 1000 < d - 60_000)) player.seekTo((resumeAt(at) * 1000).toLong())
                     else if (d != C.TIME_UNSET) {
@@ -290,7 +292,7 @@ internal fun SiteVideoPlayer(
         if (d > 0) to = to.coerceAtMost(d - 1_000)
         target = to.coerceAtLeast(0)
     }
-    fun land() { if (target >= 0) { player.seekTo(target); t = target / 1000.0; target = -1L } }
+    fun land() { if (target >= 0) { player.seekTo(target); t = target / 1000.0; target = -1L; usualAt = 0 } }
     LaunchedEffect(target) { if (target >= 0) { delay(600); land() } }
     fun dark(was: Boolean) {
         play(false)
@@ -380,7 +382,7 @@ internal fun SiteVideoPlayer(
                     if (k.repeatCount == 1 && ready) { hurry = true; play(true); player.setPlaybackSpeed(if (speed >= 2f) 3f else 2f) }
                     return@onPreviewKeyEvent true
                 }
-                if (usualAt > 0 && k.keyCode == AKeyEvent.KEYCODE_DPAD_LEFT && k.repeatCount == 0) { usualAt = 0; player.seekTo(0); return@onPreviewKeyEvent true }
+                if (usualAt > 0 && target < 0 && k.keyCode == AKeyEvent.KEYCODE_DPAD_LEFT && k.repeatCount == 0) { usualAt = 0; player.seekTo(0); return@onPreviewKeyEvent true }
                 val seen = show
                 overlayAt = System.currentTimeMillis()
                 val step = if (k.repeatCount > 8) 60 else if (k.repeatCount > 2) 30 else 10

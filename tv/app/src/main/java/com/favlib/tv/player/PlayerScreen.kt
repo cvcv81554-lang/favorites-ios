@@ -160,7 +160,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
             QueueRun.bad(item.key)
             val later = session.phase == Phase.RdWaiting
             val n = QueueRun.next(item.key, item.workKey)
-            if (!later) com.favlib.tv.data.PlayQueue.started(item.key, item.workKey) else if (n != null) com.favlib.tv.data.PlayQueue.add(item)
+            if (!later) { com.favlib.tv.data.PlayQueue.started(item.key, item.workKey); QueueRun.took(item.key) } else if (n != null) com.favlib.tv.data.PlayQueue.add(item)
             if (n != null || onChannel) android.widget.Toast.makeText(ctx.applicationContext,
                 "«${item.title}» " + if (later) "ينزّل على الديبريد، خليته آخر القائمة" else "ما اشتغل، شلته من التالي", android.widget.Toast.LENGTH_LONG).show()
             if (n != null) hop(n, true) else if (onChannel) channelGo(auto = true)
@@ -320,7 +320,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
         if (phase != Phase.Playing || panel || upNext) return false
         // the pause screen has the arrows and OK; ▲, ▼ and OK held do what they always do
         if (about != null && (code == AndroidKeyEvent.KEYCODE_DPAD_LEFT || code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT || (code in OK_KEYS && ev.nativeKeyEvent.repeatCount == 0))) return false
-        if (session.usualAt > 0 && code == AndroidKeyEvent.KEYCODE_DPAD_LEFT && ev.nativeKeyEvent.repeatCount == 0) { session.fromTop(); swallowUp = code; return true }
+        if (session.usualAt > 0 && scrubTarget < 0 && code == AndroidKeyEvent.KEYCODE_DPAD_LEFT && ev.nativeKeyEvent.repeatCount == 0) { session.fromTop(); swallowUp = code; return true }
         return when (code) {
             AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
                 val sign = if (code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1

@@ -279,6 +279,19 @@ final class FavoritesUITests: XCTestCase {
         return false
     }
 
+    /// ورقة أو قائمة ما نزلت بعد تغطي الصفحة: ننزّلها لين يبان العنصر في مكانه.
+    private func uncover(_ e: XCUIElement) -> Bool {
+        for _ in 0..<4 {
+            if reveal(e), e.isHittable { return true }
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)), low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+            if app.navigationBars["كل المصادر"].exists {
+                app.navigationBars["كل المصادر"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 0.05, thenDragTo: low)
+            } else { top.tap() }
+            sleep(2)
+        }
+        return reveal(e)
+    }
+
     /// الوسوم، القنوات، «مثل هذا»، و«لمحات» (نتايج مخترعة بلا شبكة).
     private func sitesMore() {
         pickKind("كاملة")
@@ -314,8 +327,9 @@ final class FavoritesUITests: XCTestCase {
 
     private func pickKind(_ name: String) {
         let menu = app.buttons["sites.kind"].firstMatch
-        guard menu.waitForExistence(timeout: 5), reveal(menu) else { return XCTFail("sites: no kind menu") }
-        menu.tap(); sleep(1)
+        guard menu.waitForExistence(timeout: 5), uncover(menu) else { return XCTFail("sites: no kind menu") }
+        // بالمكان: `tap()` يفشّل الاختبار لو العنصر تحت شي يتحرك
+        menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1)
         let kind = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).allElementsBoundByIndex.last
         if let kind, kind.exists { kind.tap(); sleep(2) } else { closeMenu() }
     }
