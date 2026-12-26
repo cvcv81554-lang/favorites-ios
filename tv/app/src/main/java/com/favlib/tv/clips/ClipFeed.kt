@@ -16,7 +16,14 @@ object ClipTab {
     const val FAVS = 1
     const val SOCIAL = 2
     const val SAVED = 3
-    val labels = listOf("الكل", "مفضلاتي", "الحسابات", "المحفوظة")
+    /** Its own page with its own rules (ui/sites/GlimpseScreen.kt). */
+    const val LOOKS = 4
+    const val WEEK = 5
+    /** The switch over the clips, in this order; the numbers above are kept in the settings. */
+    val order = listOf(ALL, SOCIAL, LOOKS, FAVS, SAVED)
+    fun label(tab: Int): String = when (tab) {
+        ALL -> "الكل"; FAVS -> "مفضلاتي"; SOCIAL -> "الحسابات"; SAVED -> "المحفوظة"; LOOKS -> "لمحات"; else -> "خلاصة الأسبوع"
+    }
 }
 
 /** Everything the feed is built from (pure data, so the ranking is testable on the JVM). */
@@ -30,6 +37,13 @@ data class FeedInput(
     val seed: Long = 0L,
     val today: LocalDate = LocalDate.now(),
     val limit: Int = 300,
+    /** «جلسة»: only these. */
+    val focus: ClipFocus? = null,
+    /** What the clips he saw said ([ClipTaste]), and his ratings of works ([OneTaste.works]), by performer. */
+    val signs: Map<String, Double> = emptyMap(),
+    val rated: Map<String, Double> = emptyMap(),
+    /** The kept fingerprint of a picture. */
+    val pics: (String) -> Long? = { null },
 )
 
 /**
@@ -42,6 +56,9 @@ data class FeedInput(
 object ClipFeed {
     const val TRAILER = "trailer"
     const val STASH = "stash"
+    /** A look at a site's video («لمحات») and one of his moments: made on the TV, never sent or marked. */
+    const val GLIMPSE = "glimpse"
+    const val MOMENT = "moment"
 
     // ---------- sources ----------
 
@@ -142,9 +159,11 @@ object ClipFeed {
     }
 
     /** Playable and allowed: https, not a Japanese source, no performer under 18 (today or at the clip's date). */
-    fun allowed(c: Clip, byId: Map<String, Performer>, today: LocalDate): Boolean {
-        if (c.who.isEmpty() || !isHttps(c.url)) return false
-        if (isJapaneseSource(c)) return false
+    fun allowed(c: Clip, byId: Map<String, Performer>, today: LocalDate): Boolean = isHttps(c.url) && fine(c, byId, today)
+
+    /** The same without the look at the address: for what this TV puts together itself. */
+    fun fine(c: Clip, byId: Map<String, Performer>, today: LocalDate): Boolean {
+        if (c.who.isEmpty() || isJapaneseSource(c)) return false
         val clipDay = parseDate(c.date)
         for (id in c.who) {
             val p = byId[id] ?: return false
@@ -176,6 +195,7 @@ object ClipFeed {
         aff: Map<String, Double>,
         workRating: Map<String, Int>,
         today: LocalDate,
+        rated: Map<String, Double> = emptyMap(),
     ): Double {
         // Best performer counts fully, the others a quarter (a group clip should not win only by size).
         var best = 0.0
@@ -191,7 +211,9 @@ object ClipFeed {
             if (s > best) best = s
         }
         var score = best + (sum - best) * 0.25
-        c.workKey?.let { k -> score += (workRating[k] ?: 0).coerceIn(0, 5) * 0.15 }
+        // his stars for this very work, else what his stars for her works say: never both
+        val own = c.workKey?.let { workRating[it] } ?: 0
+        if (own > 0) score += own.coerceAtMost(5) * 0.15 else c.who.mapNotNull { rated[it] }.maxOrNull()?.let { score += it }
         val d = parseDate(c.date)
         if (d != null) {
             val days = ChronoUnit.DAYS.between(d, today)
@@ -245,13 +267,30 @@ object ClipFeed {
         return out
     }
 
+    /** The accounts and the library take turns ([ClipMix]). */
+    private fun inTurns(l: List<Clip>): List<Clip> {
+        val at = l.associateBy { it.id }
+        return ClipMix.order(l.groupBy({ ClipDeck.lane(it) }) { ClipMix.Card(it.id, ClipDeck.lane(it), varietyKeys(it)) }).mapNotNull { at[it.key] }
+    }
+
     // ---------- the feed ----------
+
+    /** The other copies of the clips of the feed ([ClipDeck.once]), for «نسخة ثانية». */
+    fun copies(input: FeedInput): Map<String, List<Clip>> {
+        val byId = input.performers.associateBy { it.id }
+        return ClipDeck.once(input.phone.filter { it.id !in input.failed && allowed(it, byId, input.today) }, input.pics).copies
+    }
 
     fun build(input: FeedInput): List<Clip> {
         val byId = input.performers.associateBy { it.id }
         val all = merged(input.works, input.phone)
-        val ok = all.filter { it.id !in input.failed && allowed(it, byId, input.today) }
-        val marks = input.marks
+        val fine = all.filter { it.id !in input.failed && allowed(it, byId, input.today) }
+        val once = if (input.tab == ClipTab.SAVED) ClipDeck.Once(fine, emptyMap()) else ClipDeck.once(fine, input.pics)
+        val marks = ClipDeck.together(input.marks, once.copies)
+        val works = input.works.associateBy { it.key }
+        val ok = input.focus.let { f ->
+            if (f == null) once.clips else once.clips.filter { f.fits(ClipDeck.facts(it, it.workKey?.let(works::get), input.pics), ClipDeck.names(it.who, byId)) }
+        }
 
         if (input.tab == ClipTab.SAVED) {
             return ok.filter { marks[it.id]?.save == true }
@@ -265,18 +304,19 @@ object ClipFeed {
         }
         if (inTab.isEmpty()) return emptyList()
 
-        val aff = affinity(all, marks)
+        val aff = ClipTaste.sum(affinity(all, input.marks), input.signs)
         val workRating = HashMap<String, Int>()
         for (w in input.works) if (w.r > 0) workRating[w.key] = w.r
         val scored = inTab.map { c ->
-            c to (score(c, byId, marks, aff, workRating, input.today) + jitter(input.seed, c.id))
+            c to (score(c, byId, marks, aff, workRating, input.today, input.rated) + jitter(input.seed, c.id))
         }
         val unseen = scored.filter { (marks[it.first.id]?.seen ?: 0L) <= 0L }.sortedByDescending { it.second }.map { it.first }
         // Seen clips come after, least recently seen first.
         val seen = scored.filter { (marks[it.first.id]?.seen ?: 0L) > 0L }
             .sortedWith(compareBy<Pair<Clip, Double>> { marks[it.first.id]?.seen ?: 0L }.thenByDescending { it.second })
             .map { it.first }
-        return (diversify(unseen) + diversify(seen)).take(input.limit)
+        val first = if (input.tab == ClipTab.ALL) inTurns(unseen) else diversify(unseen)
+        return (first + diversify(seen)).take(input.limit)
     }
 
     /**
@@ -306,6 +346,8 @@ object ClipFeed {
     /** Short Arabic label for a clip source. */
     fun sourceLabel(src: String): String = when (src.lowercase()) {
         TRAILER -> "إعلان"
+        GLIMPSE -> "لمحة"
+        MOMENT -> "من لحظاتك"
         STASH -> "Stash"
         "x", "twitter" -> "X"
         "instagram" -> "إنستقرام"

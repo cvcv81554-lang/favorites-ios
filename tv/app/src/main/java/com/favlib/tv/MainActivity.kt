@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
             Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = demo, pos = 40.0, len = 100.0,
                 streamURL = "http://127.0.0.1:8000/demo.mp4"))
             runCatching { com.favlib.tv.sites.SiteMarks.adopt(DemoData.siteWorks()) }
+            DemoLaunch.day = intent?.getStringExtra("day")?.let { runCatching { java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.valueOf(it))).atTime(20, 0) }.getOrNull() }
             DemoLaunch.route = intent?.getStringExtra("route")
             intent?.getStringExtra("tab")?.let { com.favlib.tv.watch.WatchLocalPrefs.lastTab = it }   // a tab of the watch section
             intent?.getStringExtra("palette")?.let { com.favlib.tv.ui.theme.FavLook.preview(it) }

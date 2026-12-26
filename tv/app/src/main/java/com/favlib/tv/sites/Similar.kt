@@ -119,7 +119,7 @@ object Similar {
         if (sites.isEmpty()) return@withContext Answer(emptyList(), "المواقع كلها مقفّلة. شغّلها من «إدارة المواقع»")
         var s = asked
         val marks = SiteMarks.state.value
-        val taste = Taste.of(lib, marks)
+        val taste = Taste.of(lib, marks, com.favlib.tv.clips.ClipTaste.forWatch(lib))
         val cands = ArrayList<SimilarRules.Cand>()
         var answered = 0; var failed = 0
         fun answer(done: Boolean): Answer {

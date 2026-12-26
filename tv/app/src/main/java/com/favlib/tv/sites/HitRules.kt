@@ -183,8 +183,11 @@ object HitRules {
     internal class Key(val h: SiteHit, noise: Set<String>, val picture: Boolean = h.thumb.isNotEmpty()) {
         private val bare = YEAR.replace(QUALITY.replace(h.title, " "), " ")
         val words: Set<String> = Match.words(bare).filterTo(HashSet()) { it !in noise && !it.all { c -> c.isDigit() } }
-        val numbers: Set<String> = NUMBER.scan(bare).map { it.value.trimStart('0') }.toSet()
+        val numbers: Set<String> = HitRules.numbers(h.title)
     }
+
+    /** The numbers of a title that say which part it is (no year, no quality). */
+    fun numbers(title: String): Set<String> = NUMBER.scan(YEAR.replace(QUALITY.replace(title, " "), " ")).map { it.value.trimStart('0') }.toSet()
 
     internal fun sameVideo(a: Key, b: Key): Boolean {
         val x = a.h; val y = b.h

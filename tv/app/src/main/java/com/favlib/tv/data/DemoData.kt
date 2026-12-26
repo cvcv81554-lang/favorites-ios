@@ -112,5 +112,7 @@ object DemoLaunch {
     val emulator: Boolean get() = android.os.Build.HARDWARE in setOf("ranchu", "goldfish")
     @Volatile var active = false
     @Volatile var waves = false
+    /** The day the demo pretends it is, for what only comes on a certain day. */
+    @Volatile var day: java.time.LocalDateTime? = null
     @Volatile var route: String? = null
 }

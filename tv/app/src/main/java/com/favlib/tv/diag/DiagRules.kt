@@ -186,7 +186,7 @@ object DiagRules {
         "library" -> "المكتبة"
         "works" -> "الأعمال"
         "watch" -> "المشاهدة"
-        "clips" -> "المقاطع"
+        "clips", "glimpses" -> "المقاطع"
         "discover" -> "اكتشف"
         "news" -> "الأخبار"
         "stats" -> "الإحصائيات"
