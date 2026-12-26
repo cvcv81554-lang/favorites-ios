@@ -298,7 +298,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
             if (line != null) {
                 // the gate of the feed for every clip of it, wherever the line came from
                 val back = ClipSession.lineAt(line.id)
-                val l = (back?.clips ?: line.clips).filter { ClipFeed.fine(it, known, today) }.distinctBy { it.id }
+                val l = (back?.clips ?: line.clips).filter { ClipFeed.allowed(it, known, today) }.distinctBy { it.id }
                 if (back != null) return@withContext Built(l, back.index, back.posMs, emptyMap())
                 return@withContext Built(ClipWall.arrange(if (l.isEmpty() && line.focus != null) ClipFeed.build(input) else l), 0, line.startMs, emptyMap())
             }
@@ -333,7 +333,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
         delay(1_500)
         if (com.favlib.tv.diag.Perf.prepare) {
             val next = controller.feed.drop(controller.met + 1).filter { it.thumb.startsWith("https://") && ClipDeck.lane(it) == com.favlib.tv.clips.ClipLane.ACCOUNTS }.take(60)
-            if (PicHash.fill(next.map { it.thumb })) {
+            if (withContext(Dispatchers.IO) { PicHash.fill(next.map { it.thumb }) }) {
                 val once = withContext(Dispatchers.Default) { ClipDeck.once(controller.feed) }
                 if (once.copies.isNotEmpty()) { copies = copies + once.copies; controller.drop(once.copies.values.flatten().mapTo(HashSet()) { it.id }) }
             }
