@@ -56,8 +56,43 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     func isSaved(_ page: String) -> Bool { marks.savedPages.contains(page) }
     func toggleSaved(_ h: SiteHit, who: [String]) { let on = !isSaved(h.page); edit { $0.setSaved(h, on, who: who, now: nowMs()) } }
-    func setSeen(_ h: SiteHit, _ on: Bool) { edit { $0.setSeen(h.copies.map(\.page), on, now: nowMs()) } }
-    func seen(page: String) { guard !WatchPrefs.incognito else { return }; edit { $0.setSeen([page], true, now: nowMs()) } }
+    /// «علّمه شفته» / «ما شفته»: يصير له سجل كعمل (SiteWorks.swift). [work]: عمل المكتبة اللي هو، لو عرفناه.
+    func setSeen(_ h: SiteHit, _ on: Bool, who: [String] = [], work: String? = nil) {
+        let now = nowMs()
+        edit { d in
+            var k = on ? d.setWork(h, who: who, at: now, work: work, now: now) : []
+            k.formUnion(d.setWatched(h.page, on, at: on ? now : 0, now: now))
+            return k.union(d.setSeen(h.copies.map(\.page), on, now: now))
+        }
+    }
+    /// شافه في المشغّل.
+    func watched(_ h: SiteHit, who: [String], work: String?) {
+        guard !WatchPrefs.incognito else { return }
+        setSeen(h, true, who: who.isEmpty ? self.who(h.page) : who, work: work)
+    }
+    /// ممثلات الفيديو من أي مكان انحفظ فيه.
+    func who(_ page: String) -> [String] {
+        [data.works[page]?.who, data.saved[page]?.who, data.played.last { $0.page == page }?.who].compactMap { $0 }.first { !$0.isEmpty } ?? []
+    }
+    func rate(_ h: SiteHit, who: [String], work: String? = nil, _ stars: Double) {
+        let now = nowMs()
+        edit { d in d.setWork(h, who: who, work: work, now: now).union(d.rate(h.page, stars, now: now)) }
+    }
+    func edit(_ a: FavCore.WorkGroup, _ b: FavCore.WorkGroup) -> SiteData.Before? {
+        guard let page = a.site?.page else { return nil }
+        let before = data.before(page)
+        edit { $0.apply(a, b, now: nowMs()) }
+        return before
+    }
+    func putBack(_ b: SiteData.Before) { edit { $0.putBack(b, now: nowMs()) } }
+    /// اللي شافه قبل ما تصير فيديوهات المواقع أعمال، أو على تلفزيون قديم.
+    func adopt(_ old: SiteData) { edit { $0.merge(old) } }
+    func link(_ l: [SiteWorkOutput.Join]) {
+        let now = nowMs()
+        edit { d in l.reduce(into: Set<String>()) { $0.formUnion(d.linkWork($1.pages, $1.key, now: now)) } }
+    }
+    /// «ما شفته» على عمل المكتبة: بطاقات فيديوهاته في المواقع ما تبقى «شفته».
+    func unseen(_ pages: [String]) { edit { d in pages.reduce(into: Set<String>()) { if d.seen[$1]?.on == true { $0.formUnion(d.setWatched($1, false, at: 0, now: nowMs())) } } } }
     func hide(_ h: SiteHit) { edit { $0.hide(h, now: nowMs()) } }
     func notHer(_ h: SiteHit, pid: String) { edit { $0.notHer(h, pid: pid, now: nowMs()) } }
     func bringBack(_ h: SiteHit, pid: String?) { edit { $0.bringBack(h, pid: pid, now: nowMs()) } }

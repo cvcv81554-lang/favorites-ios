@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.RemoveDone
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.runtime.Composable
@@ -96,6 +97,18 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         private set
     var ask by mutableStateOf<BrowseEntry?>(null)
     var menu by mutableStateOf<BrowseEntry?>(null)
+    /** «قيّمه» asked for this card. */
+    var rating by mutableStateOf<BrowseEntry?>(null)
+    /** The library work a card is, or the site video itself: only those can be rated. */
+    fun canRate(e: BrowseEntry) = workOf(e) != null || e.siteHit != null
+    private fun workOf(e: BrowseEntry) = e.workKey ?: e.link?.takeIf { e.full }
+    fun stars(e: BrowseEntry): Double = workOf(e)?.let { Graph.library.work(it)?.rated } ?: e.siteHit?.let { com.favlib.tv.sites.SiteWorks.stars(it.page) } ?: 0.0
+    fun rate(e: BrowseEntry, v: Double) {
+        val wk = workOf(e)
+        val h = e.siteHit
+        if (wk != null) Graph.library.rateWork(wk, Math.round(v).toInt()) else if (h != null) com.favlib.tv.sites.SiteMarks.rate(h, e.performerIds, v)
+        toast(if (v > 0) "انحفظ تقييمك" else "شلت التقييم")
+    }
 
     fun play(e: BrowseEntry) {
         if (WatchLocalPrefs.askSource.value) { ask = e; return }
@@ -241,7 +254,7 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
             wk != null -> Graph.library.setWorkSeen(wk, !e.seen)
             item != null -> Graph.watch.markDone(item, !e.seen)
             e.siteHit != null -> {
-                com.favlib.tv.sites.SiteMarks.setSeen(e.siteHit, !e.seen)
+                com.favlib.tv.sites.SiteMarks.setSeen(e.siteHit, !e.seen, e.performerIds, e.link?.takeIf { e.full })
                 e.link?.let { if (e.full) Graph.library.setWorkSeen(it, !e.seen) }   // the whole library work, not a clip of it
             }
             else -> Unit
@@ -269,6 +282,9 @@ fun SmartPlayDialogs(sp: SmartPlay, /** The cards are suggestions: the menu can 
         )
     }
     sp.menu?.let { e -> EntryMenu(e, sp, inQueue(e), suggested) }
+    sp.rating?.let { e ->
+        com.favlib.tv.ui.components.StarPickerDialog(e.title.ifBlank { "تقييمك للعمل" }, sp.stars(e), { sp.rating = null }, { v -> sp.rating = null; sp.rate(e, v) }, step = if (e.workKey == null && e.siteHit != null) 0.5 else 1.0)
+    }
     com.favlib.tv.ui.sites.WhatIsDialog()
 }
 
@@ -316,6 +332,7 @@ private fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested:
                     icon = if (queued) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd, dense = true)
                 FavButton(if (e.seen) "ما شفته" else "علّمه شفته", { close(); sp.toggleSeen(e) }, w,
                     icon = if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, dense = true)
+                if (sp.canRate(e)) FavButton(if (sp.stars(e) > 0) "غيّر التقييم" else "قيّمه", { close(); sp.rating = e }, w, icon = Icons.Filled.Star, dense = true)
             }
             e.siteHit?.let { h ->
                 FavButton("تابع القناة", { close(); sp.follow(h) }, w, icon = Icons.Filled.Subscriptions, dense = true)

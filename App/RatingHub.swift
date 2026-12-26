@@ -792,7 +792,7 @@ struct RatingProfileCards: View {
             }
         }
         .task(id: "\(p.id)|\(model.revision)") {
-            let pp = p, ws = model.works, ps = model.performers
+            let pp = p, ws = model.allWorks, ps = model.performers
             conf = await model.ratingConfidenceAsync(pp)
             let r = await Task.detached(priority: .utility) { (worksAnalytics(pp.id, worksByPerformer(ws)[pp.id] ?? []), similarByRatings(pp, ps)) }.value
             a = r.0; sim = r.1

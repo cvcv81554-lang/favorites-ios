@@ -56,6 +56,7 @@ class App : Application(), ImageLoaderFactory {
         com.favlib.tv.sites.Sites.init(this)
         com.favlib.tv.watch.WatchLocalPrefs.attach(this)
         com.favlib.tv.data.Moments.init(filesDir)
+        com.favlib.tv.sites.SiteWorks.start(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default))
         com.favlib.tv.player.Levels.init(filesDir)
         com.favlib.tv.player.Channel.init(filesDir)
         com.favlib.tv.ui.games.Games.init(filesDir)

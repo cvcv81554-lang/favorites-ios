@@ -56,7 +56,6 @@ import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.libraryFilter
 import com.favlib.tv.ui.rememberDerived
-import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
 import com.favlib.tv.ui.worksTab
@@ -72,6 +71,8 @@ private class StatsData(
     val works: Int,
     val released: Int,
     val seen: Int,
+    /** Of [seen]: watched on sites, not part of [works]. */
+    val sites: Int,
     val queued: Int,
     val upcoming: Int,
     val ratingBuckets: List<Pair<String, Int>>,
@@ -97,16 +98,18 @@ private fun computeStats(x: LibIndex): StatsData {
     val watchers = s.performers
         .map { p -> Watcher(p, x.worksOf(p.id).count { it.seen }) }
         .filter { it.seen > 0 }.sortedByDescending { it.seen }.take(20)
-    val released = s.works.count { x.released(it) }
+    val official = s.works.filter { !it.fromSite }
+    val released = official.count { x.released(it) }
     return StatsData(
         performers = s.performers.size,
         favs = s.performers.count { it.fav },
         rated = rated.size,
-        works = s.works.size,
+        works = official.size,
         released = released,
         seen = s.works.count { it.seen },
+        sites = s.works.count { it.seen && it.fromSite },
         queued = s.works.count { it.q },
-        upcoming = s.works.size - released,
+        upcoming = official.size - released,
         ratingBuckets = buckets,
         studios = studios,
         watchers = watchers,
@@ -118,7 +121,7 @@ private fun n(v: Int) = String.format(Locale.US, "%,d", v)
 
 @Composable
 fun StatsScreen(nav: AppNav) {
-    val snap by rememberSnapshot()
+    val snap by com.favlib.tv.ui.rememberWorks()
     val data by rememberDerived(snap) { computeStats(it) }
     val history by Graph.watch.history.collectAsState()
     // Watch time from the player history (seconds; iOS-style timestamps in seconds).
@@ -137,7 +140,7 @@ fun StatsScreen(nav: AppNav) {
     if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
     StageFollower(stage, d?.watchers?.firstOrNull()?.p?.cover.orEmpty())
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
-        item(key = "title") { ScreenTitle("الإحصائيات", subtitle = "من مكتبتك وسجل المشاهدة على التلفزيون") }
+        item(key = "title") { ScreenTitle("الإحصائيات", subtitle = if ((d?.sites ?: 0) > 0) "من مكتبتك وسجل المشاهدة، وغيرها شفت ${Fmt.works(d!!.sites)} من المواقع" else "من مكتبتك وسجل المشاهدة على التلفزيون") }
         if (d == null) return@LazyColumn
         item(key = "tiles") {
             // numbers on the page itself; each opens what it counts
@@ -145,7 +148,7 @@ fun StatsScreen(nav: AppNav) {
                 Number(n(d.performers), if (d.performers in 3..10) "ممثلات" else "ممثلة", "${d.rated} مقيّمة", Modifier.weight(1f).focusRequester(first).focusKey(mem, "t1")) { nav.library() }
                 Number(n(d.favs), if (d.favs in 3..10) "مفضلات" else "مفضلة", Fmt.percent(d.favs, d.performers) + " من المكتبة", Modifier.weight(1f).focusKey(mem, "t2")) { nav.libraryFilter(LibFilter.FAV) }
                 Number(n(d.works), if (d.works in 3..10) "أعمال" else "عمل", "${d.upcoming} قادم، ${d.queued} للمشاهدة", Modifier.weight(1.2f).focusKey(mem, "t3")) { nav.works() }
-                Number(Fmt.percent(d.seen, d.released), "شفتها", "${n(d.seen)} من ${n(d.released)}", Modifier.weight(1f).focusKey(mem, "t4"), color = Fav.gold) { nav.worksTab(WorksTab.SEEN) }
+                Number(Fmt.percent(d.seen - d.sites, d.released), "شفتها", "${n(d.seen - d.sites)} من ${n(d.released)}", Modifier.weight(1f).focusKey(mem, "t4"), color = Fav.gold) { nav.worksTab(WorksTab.SEEN) }
                 Number(Fmt.hours(watch.first).substringBefore(' '), Fmt.hours(watch.first).substringAfter(' ') + " هنا", "${Fmt.hours(watch.second)} هالشهر", Modifier.weight(1f).focusKey(mem, "t5")) { nav.watchHome() }
             }
         }

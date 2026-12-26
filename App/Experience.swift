@@ -29,6 +29,7 @@ extension Haptic {
     /// (مو السجل كامل — عشان ما يمسح تحديث صار بنفس اللحظة).
     static func work(_ m: AppModel, _ g: FavCore.WorkGroup, _ msg: String, _ fn: (inout JSONObject) -> Void) {
         let cur = m.work(g.key) ?? g
+        if cur.fromSite { let undo = m.editSite(cur, fn); Haptic.tap(); m.flash(msg, undo: undo); return }
         let lib = Dictionary(m.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var olds: [String: [Int: (id: String, vals: [String: JSONValue?])]] = [:]   // ممثلة → رقم العمل → (هويته، القيم القديمة)
         for r in cur.refs {
@@ -67,7 +68,7 @@ extension Haptic {
     }
 
     static func toggleSeen(_ m: AppModel, _ g: FavCore.WorkGroup) {
-        if g.seen { work(m, g, "أُلغيت المشاهدة") { $0["w"] = nil; $0["wd"] = nil } }
+        if g.seen { work(m, g, "أُلغيت المشاهدة") { $0["w"] = nil; $0["wd"] = nil }; if let p = m.siteLinked[g.key] { SiteStore.shared.unseen(p) } }
         else { work(m, g, "عُلّم «شاهدته»") { $0["w"] = 1; $0["wd"] = .string(todayStr()); $0["q"] = nil } }
     }
     static func toggleQueue(_ m: AppModel, _ g: FavCore.WorkGroup) {
@@ -154,7 +155,7 @@ struct WorkQuickMenu: View {
             ForEach([5, 4.5, 4, 3.5, 3, 2.5, 2, 1], id: \.self) { (v: Double) in Button("\(v.formatted()) ★") { QuickEdit.rateWork(model, cur, v) } }
             if cur.r > 0 { Button("بلا تقييم", role: .destructive) { QuickEdit.rateWork(model, cur, nil) } }
         } label: { Label("قيّم العمل", systemImage: "star") }
-        RemindMenu(work: cur)
+        if let s = cur.site { RemindMenu(page: s.page, title: cur.t, thumb: cur.p) } else { RemindMenu(work: cur) }
         Button { UIPasteboard.general.string = cur.t; model.flash("نُسخ العنوان") } label: { Label("انسخ العنوان", systemImage: "doc.on.doc") }
         DontSuggestButton(key: Ignored.work(cur.key), title: cur.t)
     }

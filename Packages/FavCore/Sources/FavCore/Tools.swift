@@ -115,6 +115,8 @@ public struct MonthReview: Sendable {
     public let topStudios, topTags: [(String, Int)]
     public let firstTime: [Performer]
     public let bestDay: String; public let bestDayCount: Int
+    /// كم من [watched] من المواقع.
+    public var sites = 0
     public var delta: Int { watched - prevWatched }
 }
 
@@ -140,7 +142,7 @@ public func monthReview(_ works: [WorkGroup], _ lib: [Performer], year: Int, mon
     return MonthReview(year: year, month: month, watched: seen.count, prevWatched: prev, added: added, rated: rated.count, activeDays: byDay.count,
                        avgRating: rated.isEmpty ? 0 : Double(rated.reduce(0) { $0 + $1.r }) / Double(rated.count),
                        topPerformers: Array(byP.values.sorted { $0.1 > $1.1 }.prefix(5)), topStudios: top(bySt, 5), topTags: top(byTg, 6),
-                       firstTime: first, bestDay: best?.key ?? "", bestDayCount: best?.value ?? 0)
+                       firstTime: first, bestDay: best?.key ?? "", bestDayCount: best?.value ?? 0, sites: seen.filter(\.fromSite).count)
 }
 
 /// تقويم المشاهدة: عدد ما شاهدته في كل يوم لآخر [days] يومًا.
@@ -174,7 +176,7 @@ public func streaks(_ days: [String], now: Date = Date()) -> (best: Int, current
 /// مراحل: أعمالها المنشورة التي شاهدتها من مجموعها — للمفضلات اللاتي لهن [minTotal] أعمال فأكثر، الأقرب للاكتمال أولًا.
 public func performerMilestones(_ works: [WorkGroup], _ lib: [Performer], minTotal: Int = 5, now: Date = Date()) -> [(p: Performer, seen: Int, total: Int)] {
     var byP: [String: (Int, Int)] = [:]
-    for g in works where !g.isUpcoming(now: now) { for p in g.who { let x = byP[p.id] ?? (0, 0); byP[p.id] = (x.0 + (g.seen ? 1 : 0), x.1 + 1) } }
+    for g in works where !g.isUpcoming(now: now) && !g.fromSite { for p in g.who { let x = byP[p.id] ?? (0, 0); byP[p.id] = (x.0 + (g.seen ? 1 : 0), x.1 + 1) } }
     return lib.compactMap { p in
         guard p.fav || p.rating >= 4, let x = byP[p.id], x.1 >= minTotal else { return nil }
         return (p, x.0, x.1)

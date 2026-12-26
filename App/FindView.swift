@@ -114,7 +114,7 @@ struct FindView: View {
         .task(id: key) {
             if foundKey == key { return }
             if foundKey != nil { do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return } }   // كتابة سريعة ⇒ بحث واحد
-            let ps = model.performers, ws = model.works, feats = model.feats, clips = clipIndex, query = nl
+            let ps = model.performers, ws = model.allWorks, feats = model.feats, clips = clipIndex, query = nl
             let r = await Task.detached(priority: .userInitiated) { Self.search(nq, query, ps, ws, feats, clips) }.value
             if !Task.isCancelled { found = r; foundKey = key }
         }

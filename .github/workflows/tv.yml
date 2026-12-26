@@ -195,6 +195,13 @@ jobs:
             adb shell input keyevent 19 ; sleep 2 ; for k in 20 20 20 20 20 20 20 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb exec-out screencap -p > shots/v3-panel-zoom.png ; for k in 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb shell input keyevent 4 ; sleep 1 ; adb exec-out screencap -p > shots/v3-zoomed.png
             # the site player's pause screen
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "web/http%3A%2F%2F127.0.0.1%3A8000%2Fdemo.mp4/Demo" ; sleep 14 ; adb shell input keyevent 23 ; sleep 9 ; adb exec-out screencap -p > shots/v3-pause-site.png
+            # watched site videos as works: the seen shelf, a page, its stars, her page, the statistics
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "works?tab=3" ; sleep 12 ; adb exec-out screencap -p > shots/site-works-seen.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "work/site%3Ahttps%3A%2F%2Fdemo.invalid%2Fwatched%2F0" ; sleep 12 ; adb exec-out screencap -p > shots/site-work.png
+            for k in 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/site-work-rate.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "performer/demo-p0" ; sleep 12 ; for k in 20 20 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/site-work-hers.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "stats" ; sleep 12 ; adb exec-out screencap -p > shots/site-works-stats.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "watch" ; sleep 14 ; for k in 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb shell input keyevent 82 ; sleep 2 ; adb exec-out screencap -p > shots/site-card-menu.png
             adb logcat -d -s AndroidRuntime:E FavSync:* FavSites:* FavClips:* ExoPlayerImpl:E MediaCodec:E > shots/logcat.txt || true
       - name: The list he is in did not move
         run: grep -q '^result 0' shots/steady.txt

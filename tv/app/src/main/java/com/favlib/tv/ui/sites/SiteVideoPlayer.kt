@@ -246,6 +246,7 @@ internal fun SiteVideoPlayer(
                 told = true
                 val h = com.favlib.tv.sites.SitePlay.hit(asked)
                 com.favlib.tv.data.Moments.played(h?.work?.takeIf { h.sure && h.durSec >= com.favlib.tv.sites.HitRules.FULL_SEC } ?: "site:$asked")
+                com.favlib.tv.sites.SiteWorks.watched(asked, title, dur.toInt())
             }
             if (SleepTimer.tick()) { SleepTimer.set(0); stop("مؤقت النوم") }
             if (player.isPlaying && StillWatching.due()) { play(false); StillWatching.ask(onYes = { play(true) }, onNo = { stop("ما رد أحد") }) }

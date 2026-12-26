@@ -48,6 +48,8 @@ public struct SiteMarks: Sendable {
     public var ignored: Set<String> = []
     public var played: [SiteData.Played] = []
     public var follows: [Follow] = []
+    /// اللي قيّمه من فيديوهات المواقع (الذوق يتعلم منه).
+    public var rated: [(title: String, who: [String], stars: Double)] = []
     public init() {}
 }
 
@@ -63,9 +65,16 @@ public struct SiteData: Codable, Equatable, Sendable {
         public var who: [String]?
         /// الصفحة المحذوفة اللي حل محلها.
         public var was: String?
+        // works: متى شافه، صفحاته الثانية، عمل المكتبة اللي هو ومتى انربط، واللي يكتبه عليه (على الجوال). rated: النجوم.
+        public var at: Int64?
+        public var also: [String]?
+        public var wk: String?
+        public var wkAt: Int64?
+        public var mine: SiteMine?
+        public var r: Double?
         public init(on: Bool, ts: Int64, title: String? = nil) { self.on = on; self.ts = ts; self.title = title }
 
-        private enum K: String, CodingKey { case on, ts, title, site, thumb, dur, q, who, was }
+        private enum K: String, CodingKey { case on, ts, title, site, thumb, dur, q, who, was, at, also, wk, wkAt, mine, r }
         /// متسامحة: حقل غريب أو ناقص من نسخة ثانية ما يضيّع الباقي.
         public init(from d: Decoder) throws {
             let c = try d.container(keyedBy: K.self)
@@ -79,6 +88,12 @@ public struct SiteData: Codable, Equatable, Sendable {
             q = n(.q).flatMap { Int(exactly: $0.rounded()) }
             who = try? c.decodeIfPresent([String].self, forKey: .who)
             was = (try? c.decodeIfPresent(String.self, forKey: .was)).flatMap { $0.isEmpty ? nil : $0 }
+            at = n(.at).flatMap { Int64(exactly: $0.rounded()) }.flatMap { $0 > 0 ? $0 : nil }
+            also = (try? c.decodeIfPresent([String].self, forKey: .also)).flatMap { $0.isEmpty ? nil : $0 }
+            wk = (try? c.decodeIfPresent(String.self, forKey: .wk)).flatMap { $0.isEmpty ? nil : $0 }
+            wkAt = n(.wkAt).flatMap { Int64(exactly: $0.rounded()) }.flatMap { $0 > 0 ? $0 : nil }
+            mine = try? c.decodeIfPresent(SiteMine.self, forKey: .mine)
+            r = n(.r).map(halfStar).flatMap { $0 > 0 ? $0 : nil }
         }
         /// الأحدث يفوز، والتعادل يبقى مفتوح.
         func beats(_ o: Mark) -> Bool { ts != o.ts ? ts > o.ts : on && !o.on }
@@ -117,9 +132,12 @@ public struct SiteData: Codable, Equatable, Sendable {
     public var played: [Played] = []
     /// ‎`<site id>|<channel page>`‎
     public var follows: [String: Mark] = [:]
+    /// الفيديوهات اللي شافها كأعمال، وتقييمها (SiteWorks.swift).
+    public var works: [String: Mark] = [:]
+    public var rated: [String: Mark] = [:]
     public init() {}
 
-    private enum K: String, CodingKey { case saved, seen, hidden, notHer, ignored, played, follows }
+    private enum K: String, CodingKey { case saved, seen, hidden, notHer, ignored, played, follows, works, rated }
     private struct Lossy<T: Decodable>: Decodable {
         let v: T?
         init(from d: Decoder) throws { v = try? d.singleValueContainer().decode(T.self) }
@@ -127,7 +145,7 @@ public struct SiteData: Codable, Equatable, Sendable {
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         func m(_ k: K) -> [String: Mark] { ((try? c.decodeIfPresent([String: Lossy<Mark>].self, forKey: k)) ?? nil)?.compactMapValues(\.v) ?? [:] }
-        saved = m(.saved); seen = m(.seen); hidden = m(.hidden); notHer = m(.notHer); ignored = m(.ignored); follows = m(.follows)
+        saved = m(.saved); seen = m(.seen); hidden = m(.hidden); notHer = m(.notHer); ignored = m(.ignored); follows = m(.follows); works = m(.works); rated = m(.rated)
         played = ((try? c.decodeIfPresent([Lossy<Played>].self, forKey: .played)) ?? nil)?.compactMap(\.v) ?? []
     }
 
@@ -135,7 +153,8 @@ public struct SiteData: Codable, Equatable, Sendable {
 
     /// الخرائط وحد كل وحدة، ورمزها في قائمة اللي ينتظر المزامنة.
     static let maps: [(id: String, path: WritableKeyPath<SiteData, [String: Mark]>, cap: Int)] = [
-        ("v", \.saved, 500), ("s", \.seen, 6000), ("h", \.hidden, 2000), ("n", \.notHer, 2000), ("i", \.ignored, 2000), ("f", \.follows, 200)]
+        ("v", \.saved, 500), ("s", \.seen, 6000), ("h", \.hidden, 2000), ("n", \.notHer, 2000), ("i", \.ignored, 2000), ("f", \.follows, 200),
+        ("w", \.works, SiteWorks.cap), ("r", \.rated, SiteWorks.cap)]
     public static let playedCap = 1000
 
     // MARK: التعديل (يرجّع مفاتيح اللي تغيّر)
@@ -201,6 +220,18 @@ public struct SiteData: Codable, Equatable, Sendable {
             }
         }
         if seen[old]?.on == true { out.insert(put("s", h.page, true, now)) }
+        // سجله كعمل: الصفحة الجديدة تاخذ مكان القديمة، والقديمة تبقى من صفحاته (تقييمه ومراته عليها)
+        let fam = family([old]), was = home(old, fam)
+        if var m = works[was], m.on, was != h.page {
+            var n = m
+            n.title = h.title; n.site = h.siteId; n.also = fam.subtracting([h.page]).sorted()
+            if !h.thumb.isEmpty { n.thumb = h.thumb }
+            if h.durSec > 0 { n.dur = h.durSec }
+            m.on = false; m.ts = max(now, m.ts + 1)
+            n.ts = max(now, m.ts, (works[h.page]?.ts ?? 0) + 1)
+            works[was] = m; works[h.page] = n
+            out.formUnion(["w:" + was, "w:" + h.page])
+        }
         cap()
         return out
     }
@@ -245,6 +276,13 @@ public struct SiteData: Codable, Equatable, Sendable {
                 // «رجّعه» توصل بدون العنوان: نبقي اللي نعرفه
                 if (m.title ?? "").isEmpty { m.title = mine.title }
                 if (m.site ?? "").isEmpty { m.site = mine.site; m.thumb = m.thumb ?? mine.thumb; m.dur = m.dur ?? mine.dur; m.q = m.q ?? mine.q; m.who = m.who ?? mine.who }
+                if id == "w" {   // اللي يعرفه جهاز وما يعرفه الثاني ما يضيع
+                    m.at = [m.at, mine.at].compactMap { $0 }.max()
+                    let also = Set((m.also ?? []) + (mine.also ?? [])).subtracting([k])
+                    m.also = also.isEmpty ? nil : also.sorted()
+                    if m.wk == nil || m.wk == mine.wk { m.wk = mine.wk; m.wkAt = [m.wkAt, mine.wkAt].compactMap { $0 }.max() }
+                    m.mine = m.mine ?? mine.mine; m.dur = m.dur ?? mine.dur; m.thumb = m.thumb ?? mine.thumb; m.who = m.who ?? mine.who
+                }
                 self[keyPath: path][k] = m
                 out.insert(id + ":" + k)
             }
@@ -271,7 +309,7 @@ public struct SiteData: Codable, Equatable, Sendable {
     public func only(_ keys: Set<String>) -> SiteData {
         var out = SiteData()
         for (id, path, _) in Self.maps {
-            for k in keys where k.hasPrefix(id + ":") { let key = String(k.dropFirst(2)); if let m = self[keyPath: path][key] { out[keyPath: path][key] = m } }
+            for k in keys where k.hasPrefix(id + ":") { let key = String(k.dropFirst(2)); if var m = self[keyPath: path][key] { m.mine = nil; out[keyPath: path][key] = m } }
         }
         out.played = played.filter { keys.contains("p:" + $0.key) }
         return out
@@ -288,6 +326,7 @@ public struct SiteData: Codable, Equatable, Sendable {
             let bar = k.firstIndex(of: "|") ?? k.endIndex
             return Follow(key: k, site: String(k[..<bar]), page: bar == k.endIndex ? "" : String(k[k.index(after: bar)...]), title: v.title ?? "", thumb: v.thumb ?? "", at: v.ts)
         }
+        m.rated = rated.filter { $0.value.on }.sorted { $0.key < $1.key }.compactMap { p, v in works[p].flatMap { w in v.r.map { (title: w.title ?? "", who: w.who ?? [], stars: $0) } } }
         m.savedPages = Set(m.saved.map(\.page))
         m.seen = Set(seen.filter { $0.value.on }.keys)
         let hid = hidden.filter { $0.value.on }

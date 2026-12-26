@@ -206,11 +206,12 @@ struct WorkRow: View {
     private var names: String { g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، ") }
     /// [short]: بدون الاستوديو، لو ما كفّى السطر (التاريخ ما ينقص منه شي).
     private func meta(short: Bool) -> String {
-        [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", short ? "" : g.s].facts("  ")
+        let from = g.site.map { "من \($0.siteName)" } ?? (short ? "" : g.s)
+        return [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", from].facts("  ")
     }
     var body: some View {
         HStack(spacing: 14) {
-            PhotoView(ref: g.p, whole: true).frame(width: 132, height: 74).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            PhotoView(ref: g.p, whole: true, trusted: g.fromSite).frame(width: 132, height: 74).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 if !names.isEmpty { Text(names).font(Theme.font(TextSize.note)).foregroundStyle(Theme.text.opacity(0.8)).lineLimit(1) }

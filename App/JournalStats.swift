@@ -28,7 +28,7 @@ struct JournalView: View {
     }
 
     @ViewBuilder var monthTab: some View {
-        let y = month.year!, m = month.month!, ws = model.works, ps = model.performers
+        let y = month.year!, m = month.month!, ws = model.allWorks, ps = model.performers
         Computed(key: "\(model.revision)|\(y)-\(m)") { monthReview(ws, ps, year: y, month: m) } content: { monthBody($0, y, m) }
     }
     func monthBody(_ r: MonthReview, _ y: Int, _ m: Int) -> some View {
@@ -55,8 +55,9 @@ struct JournalView: View {
     }
     static func monthLine(_ r: MonthReview) -> String {
         if r.watched == 0 { return "ما سجّلت مشاهدة هالشهر" }
-        if r.delta == 0 { return "عمل شفته، مثل الشهر اللي قبله" }
-        return "عمل شفته، " + (r.delta > 0 ? "أكثر" : "أقل") + " من الشهر اللي قبله بـ\(abs(r.delta))"
+        let web = StatsView.sitesLine(r.sites)
+        if r.delta == 0 { return "عمل شفته، مثل الشهر اللي قبله" + web }
+        return "عمل شفته، " + (r.delta > 0 ? "أكثر" : "أقل") + " من الشهر اللي قبله بـ\(abs(r.delta))" + web
     }
     func shift(_ d: Int) { var m = month.month! + d, y = month.year!; if m < 1 { m = 12; y -= 1 }; if m > 12 { m = 1; y += 1 }; month = DateComponents(year: y, month: m) }
     func goalBar(_ cur: Int) -> some View {
@@ -65,7 +66,7 @@ struct JournalView: View {
 
     struct Goals { let total, cur: Int; let streak: (best: Int, current: Int); let rows: [(p: Performer, seen: Int, total: Int)] }
     @ViewBuilder var goalsTab: some View {
-        let ws = model.works, ps = model.performers
+        let ws = model.allWorks, ps = model.performers
         Computed(key: model.revision) { () -> Goals in
             let seen = ws.filter(\.seen), now = Calendar.current.dateComponents([.year, .month], from: Date())
             return Goals(total: seen.count, cur: monthReview(ws, ps, year: now.year!, month: now.month!).watched, streak: streaks(seen.map(\.wd)),
@@ -96,7 +97,7 @@ struct JournalView: View {
 
     var calendarTab: some View {
         let weeks = 26
-        let hm = watchHeatmap(model.works, days: weeks * 7)
+        let hm = watchHeatmap(model.allWorks, days: weeks * 7)
         let maxV = max(1, hm.values.max() ?? 1)
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
@@ -125,7 +126,7 @@ struct JournalView: View {
 struct StatsView: View {
     @Environment(AppModel.self) private var model
     @State private var year = Calendar.current.component(.year, from: Date())
-    struct Data: Sendable { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double; let top: [(p: Performer, minutes: Int)] }
+    struct Data: Sendable { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double; let top: [(p: Performer, minutes: Int)]; var sites = 0 }
     nonisolated static func data(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ year: Int) -> Data {
         let seenYear = ws.filter { $0.seen && $0.wd.hasPrefix("\(year)") }
         var byMonth = [Int](repeating: 0, count: 12); for g in seenYear { if let m = Int(g.wd.dropFirst(5).prefix(2)), (1...12).contains(m) { byMonth[m - 1] += 1 } }
@@ -139,10 +140,10 @@ struct StatsView: View {
         let byId = Dictionary(ps.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let top = mins.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(5).compactMap { m in byId[m.key].map { (p: $0, minutes: m.value) } }
         return Data(seen: seenYear.count, minutes: minutes, byMonth: byMonth, hof: hof, cc: cc, ages: ages, ratings: Dictionary(rated.map { ($0, 1) }, uniquingKeysWith: +),
-                    favs: ps.filter(\.fav).count, avg: rated.isEmpty ? 0 : rated.reduce(0, +) / Double(rated.count), top: top)
+                    favs: ps.filter(\.fav).count, avg: rated.isEmpty ? 0 : rated.reduce(0, +) / Double(rated.count), top: top, sites: seenYear.filter(\.fromSite).count)
     }
     var body: some View {
-        let ps = model.performers, ws = model.works, y = year
+        let ps = model.performers, ws = model.allWorks, y = year
         Computed(key: "\(model.tasteRevision)|\(y)") { Self.data(ps, ws, y) } content: { page($0) }
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle("سنتك")
     }
@@ -195,8 +196,10 @@ struct StatsView: View {
     }
     static func yearLine(_ d: Data) -> String {
         guard d.seen > 0, let best = d.byMonth.indices.max(by: { d.byMonth[$0] < d.byMonth[$1] }) else { return "ما سجّلت مشاهدة هالسنة" }
-        return "ساعة مشاهدة في \(d.seen) عمل، وأكثر شهر عندك \(arMonths[best])"
+        return "ساعة مشاهدة في \(d.seen) عمل، وأكثر شهر عندك \(arMonths[best])" + sitesLine(d.sites)
     }
+    /// «منها ٣ من المواقع» لو فيه.
+    static func sitesLine(_ n: Int) -> String { n > 0 ? "، منها \(n) من المواقع" : "" }
     /// أعمدة الشهور من يناير لديسمبر، والأعلى بلون التمييز.
     func monthChart(_ byMonth: [Int]) -> some View {
         let top = max(1, byMonth.max() ?? 1), best = byMonth.firstIndex(of: top)

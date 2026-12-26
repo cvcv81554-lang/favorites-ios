@@ -86,7 +86,42 @@ enum Keychain {
 final class AppModel {
     let store: Store
     private(set) var performers: [Performer] = []
+    /// أعمال ممثلاته من سجلاتهن الرسمية بس: للمصادر والمطابقة والاقتراح والمزامنة.
     private(set) var works: [FavCore.WorkGroup] = []
+    /// اللي شافه أو قيّمه من المواقع (App/SiteWorks.swift)، وعمل المكتبة ← صفحات فيديوهاته.
+    private(set) var siteWorks: [FavCore.WorkGroup] = []
+    private(set) var siteLinked: [String: [String]] = [:]
+    @ObservationIgnored private var siteLoose: [String: FavCore.WorkGroup] = [:]
+    @ObservationIgnored private var siteIndex: (rev: Int, at: [String: Int]) = (-1, [:])
+    @ObservationIgnored private var joined: (rev: Int, list: [FavCore.WorkGroup]) = (-1, [])
+    /// كل شي عنه هو (شافه، قيّمه، الإحصائيات، اليوميات): الرسمية واللي من المواقع.
+    var allWorks: [FavCore.WorkGroup] {
+        let w = works, s = siteWorks, rev = revision
+        if s.isEmpty { return w }
+        if joined.rev != rev || joined.list.count != w.count + s.count { joined = (rev, w + s) }
+        return joined.list
+    }
+    @MainActor func setSiteWorks(_ l: [FavCore.WorkGroup], linked: [String: [String]]) {
+        siteWorks = l; siteLinked = linked
+        siteLoose = siteLoose.count > 40 ? [:] : siteLoose.filter { k, _ in !l.contains { $0.key == k } }
+        touch()
+    }
+    /// تعديل واحد يظهر قبل ما ينبني كل شي. اللي طلع من القوائم تبقى صفحته المفتوحة تعرفه.
+    @MainActor func showSite(_ g: FavCore.WorkGroup) {
+        let listed = g.seen || g.rx > 0, at = siteWorks.firstIndex { $0.key == g.key }
+        if listed { siteLoose[g.key] = nil; if let at { siteWorks[at] = g } else { siteWorks.insert(g, at: 0) } }
+        else { siteLoose[g.key] = g; if let at { siteWorks.remove(at: at) } }
+        touch()
+    }
+    private func siteWork(_ key: String) -> FavCore.WorkGroup? {
+        let l = siteWorks, rev = revision
+        if siteIndex.rev != rev {
+            var m: [String: Int] = [:]
+            for (i, g) in l.enumerated() { for p in g.site?.pages ?? [] { m[SiteWorks.key(p)] = i } }
+            siteIndex = (rev, m)
+        }
+        return siteIndex.at[key].flatMap { $0 < l.count ? l[$0] : nil } ?? siteLoose[key]
+    }
     private(set) var lists: [JSONObject] = []
     private(set) var wlists: [JSONObject] = []
     /// خصائص الممثلات الموثّقة (من المصادر، بصيغة StashDB) — مفتاحها معرّف الممثلة في مكتبتك.
@@ -297,7 +332,7 @@ final class AppModel {
             workIndex = m; workIndexRev = revision
         }
         if let i = workIndex[key], i < ws.count, ws[i].key == key { return ws[i] }
-        return nil
+        return key.hasPrefix(SiteWorks.prefix) ? siteWork(key) : nil
     }
     /// تغيّر إعداد يؤثر في التحليل (kv) بلا تغيير في السجلات: تُعاد المشتقات فقط، بلا إعادة قراءة القاعدة كلها.
     func touch() { revision += 1; tasteRevision += 1 }

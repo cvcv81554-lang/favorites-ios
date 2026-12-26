@@ -28,7 +28,7 @@ struct RecordsView: View {
             } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
         .navigationTitle("الأرقام القياسية")
-        .task { let lib = model.performers, ws = model.works; recs = await Task.detached { libraryRecords(lib, groups: ws) }.value }
+        .task { let lib = model.performers, ws = model.allWorks; recs = await Task.detached { libraryRecords(lib, groups: ws) }.value }
     }
 }
 

@@ -86,7 +86,6 @@ import com.favlib.tv.ui.watch.among
 import com.favlib.tv.ui.watch.rememberAmong
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.rememberDerived
-import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.delay
@@ -104,7 +103,7 @@ internal class Choice(val id: String, val label: String)
  */
 @Composable
 fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
-    val snap by rememberSnapshot()
+    val snap by com.favlib.tv.ui.rememberWorks()
     val prefs = LocalContext.current.getSharedPreferences("display_options", 0)
     var shelfName by rememberSaveable {
         mutableStateOf((WorkShelf.fromTab(initialTab) ?: WorkShelf.LATEST).name)
@@ -114,6 +113,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     var groupIx by rememberSaveable { mutableIntStateOf(prefs.getInt("works_group", 0).coerceIn(0, WorkGrouping.entries.size - 1)) }
     var lengthIx by rememberSaveable { mutableIntStateOf(0) }
     var ageIx by rememberSaveable { mutableIntStateOf(0) }
+    var sourceIx by rememberSaveable { mutableIntStateOf(0) }
     var studio by rememberSaveable { mutableStateOf("") }
     var studioLabel by rememberSaveable { mutableStateOf("") }
     var performerId by rememberSaveable { mutableStateOf("") }
@@ -127,7 +127,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     val f = WorkFilter(
         shelf = shelf, query = query, studio = studio, performerId = performerId, tag = tag,
         length = WorkLength.entries[lengthIx], sort = WorkSort.entries[sortIx], grouping = WorkGrouping.entries[groupIx],
-        age = com.favlib.tv.watch.AgeThen.entries[ageIx],
+        age = com.favlib.tv.watch.AgeThen.entries[ageIx], source = com.favlib.tv.ui.WorkSource.entries[sourceIx],
     )
     val browser by rememberDerived(snap) { x -> WorkBrowser.of(x) }
     val b = browser
@@ -164,7 +164,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
     InitialFocus(mem, tabFocus, ready = r != null)
 
     fun toTop() { scope.launch { grid.scrollToItem(0) } }
-    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; query = "" }
+    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; sourceIx = 0; query = "" }
 
     BackHandler(enabled = searching) {
         searching = false
@@ -211,6 +211,10 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1) {
             FavChip(
                 com.favlib.tv.watch.AgeThen.entries[ageIx].let { if (ageIx == 0) "عمرها وقتها" else "عمرها ${it.title}" }, ageIx != 0,
                 onClick = { picking = "age" }, dense = true,
+            )
+            if (sourceIx != 0 || b?.works?.lastOrNull()?.fromSite == true) FavChip(
+                com.favlib.tv.ui.WorkSource.entries[sourceIx].let { if (sourceIx == 0) "المصدر" else it.title }, sourceIx != 0,
+                onClick = { sourceIx = (sourceIx + 1) % com.favlib.tv.ui.WorkSource.entries.size; toTop() }, dense = true,
             )
             FavChip(WorkSort.entries[sortIx].title, sortIx != 0, onClick = { picking = "sort" }, icon = Icons.AutoMirrored.Filled.Sort, dense = true)
             if (f.canGroup) {

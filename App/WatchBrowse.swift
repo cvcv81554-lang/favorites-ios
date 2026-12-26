@@ -366,8 +366,9 @@ struct BrowseMaker {
         if let q = siteQuery(e, m) { pushSites = q } else { m.flash("ما أدوّر في المواقع لعمل ممثلاته مو مؤكد عمرهن") }
     }
 
-    func openPage(_ e: BrowseEntry, _ it: WatchItem?) {
+    func openPage(_ e: BrowseEntry, _ it: WatchItem?, _ m: AppModel? = nil) {
         if let wk = e.workKey ?? e.link { pushWork = wk }
+        else if let g = (e.siteHit.map { SiteWorks.key($0.page) } ?? e.itemKey).flatMap({ m?.work($0) }) { pushWork = g.key }
         else if let it { pushLinks = it }
         else if let k = e.itemKey, let it = known(k) { pushLinks = it }
         else if e.page != nil { open(e) }
@@ -391,7 +392,7 @@ struct BrowseMaker {
 
     func toggleSeen(_ e: BrowseEntry, _ m: AppModel) {
         if e.workKey == nil, let h = e.siteHit {
-            SiteStore.shared.setSeen(h, !e.seen)
+            SiteStore.shared.setSeen(h, !e.seen, who: e.performerIds, work: e.full ? e.link : nil)
             // العمل كامل من مكتبته، مو مقطع منه
             if e.full, let g = work(e.link, m), g.seen == e.seen { QuickEdit.toggleSeen(m, g) }
         } else if let g = work(e.workKey, m) { QuickEdit.toggleSeen(m, g) }
@@ -531,8 +532,9 @@ struct BrowseCell: View {
         SwiftUI.Section {
             Button { smart.toggleQueue(e, model) } label: { Label(e.queued ? "شيله من «للمشاهدة»" : "أضفه لـ«للمشاهدة»", systemImage: e.queued ? "bookmark.slash" : "bookmark") }
             Button { smart.toggleSeen(e, model) } label: { Label(e.seen ? "ما شفته" : "علّمه شفته", systemImage: e.seen ? "eye.slash" : "checkmark.circle") }
-            if e.workKey != nil || e.link != nil || e.itemKey != nil {
-                Button { smart.openPage(e, nil) } label: { Label("صفحة العمل", systemImage: "info.circle") }
+            RateMenu(e: e)
+            if e.workKey != nil || e.link != nil || e.itemKey != nil || e.siteHit.map({ model.work(SiteWorks.key($0.page)) != nil }) == true {
+                Button { smart.openPage(e, nil, model) } label: { Label("صفحة العمل", systemImage: "info.circle") }
             }
             DontSuggestButton(key: Ignored.card(e), title: e.title)
         }
