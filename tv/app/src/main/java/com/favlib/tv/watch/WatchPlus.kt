@@ -220,4 +220,11 @@ object SeriesRules {
         while (i < line.size && played(line[i]) > r.ts) i++
         return i
     }
+    /** He marked the next one «من زمان» (it has no time, [next] can't feel it): the last one it passes. null = the place stays. */
+    fun passed(line: List<Work>, r: SeriesRun, marked: Set<String>, played: (Work) -> Long): Work? {
+        val from = next(line, r, played)
+        var i = from
+        while (i < line.size && line[i].key in marked) i++
+        return if (i > from) line[i - 1] else null
+    }
 }

@@ -182,6 +182,9 @@ final class WatchPlusTests: XCTestCase {
         XCTAssertEqual(next(["d": 150]), 0, "قفز لواحد بعيد ما يغيّر المكان"); XCTAssertEqual(next(["a": 150, "b": 150, "c": 150, "d": 150]), 4)
         r.start("p", after: l[1], now: 200); XCTAssertEqual(next(), 2)
         XCTAssertEqual(SeriesRuns.next([l[0], l[3]], r.runs["p"]!) { _ in 0 }, 1, "راح من المكتبة: بعد تاريخه")
+        // «من زمان» على الجاي يعدّيه، وعلى واحد بعيد لا
+        func passed(_ m: Set<String>) -> String? { SeriesRuns.passed(l, r.runs["p"]!, marked: m) { _ in 0 }?.key }
+        XCTAssertEqual(passed(["c"]), "c"); XCTAssertEqual(passed(["c", "d"]), "d"); XCTAssertNil(passed(["d"])); XCTAssertNil(passed([]))
         XCTAssertEqual(r.running.map(\.pid), ["p"]); r.stop("p", now: 150); XCTAssertTrue(r.running.isEmpty); XCTAssertEqual(r.runs["p"]?.ts, 201)
     }
     func testRunsMergeTheSameBothWays() {

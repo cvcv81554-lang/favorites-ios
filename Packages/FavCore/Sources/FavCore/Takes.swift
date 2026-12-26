@@ -60,6 +60,10 @@ public struct Takes: Equatable, Sendable {
     public mutating func copy(_ keys: [String], to k: String) {
         for x in keys where x != k { for (f, v) in all[x] ?? [:] where Self.wins(v, all[k]?[f]) { all[k, default: [:]][f] = v } }
     }
+    /// تراجع عن [copy]: اللي جا معها يرجع مثل ما كان، واللي غيّره بعدها يبقى.
+    public mutating func putBack(_ k: String, before: [String: Val], after: [String: Val], now: Int64) {
+        for (f, v) in after where before[f] != v && all[k]?[f] == v { set([k], f, before[f]?.v ?? "", now: now) }
+    }
     /// العلامة تغيّر وقتها: ثانيتها ودقايقها معها.
     public mutating func move(_ keys: [String], from old: Int64, to new: Int64, now: Int64) {
         guard old != new else { return }

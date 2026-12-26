@@ -410,6 +410,25 @@ extension WatchFix {
         store[key] = e; persist()
         TVLiveNote.post()
     }
+    /// «من زمان» على عمل: سطوره في السجل تنقفل (القاعدة في OldWatch.closes). يرجّع التراجع.
+    @discardableResult func close(_ g: FavCore.WorkGroup, _ m: AppModel) -> () -> Void {
+        let who = Set(g.who.map(\.id)), pages = Set((g.site?.pages ?? m.siteLinked[g.key] ?? []).map(SiteWorks.key))
+        var had: [WatchProgress] = []
+        for e in store.values where OldWatch.closes(pos: e.pos, len: e.len, done: e.done) {
+            let mine: Bool
+            if e.item.key.hasPrefix("site:") { mine = pages.contains(e.item.key) }
+            else if let k = e.item.workKey { mine = k == g.key }
+            else { mine = e.item.performerIds.contains(where: who.contains) && WatchLink.work(e.item)?.key == g.key }
+            if mine { had.append(e) }
+        }
+        for e in had { notRecent(e.item.key) }
+        return {
+            let hist = WatchHistory.shared
+            var l: [WatchProgress] = []
+            for e in had { var x = e; x.updated = max(e.updated, (hist.entry(e.item.key)?.updated ?? 0) + 0.001); l.append(x) }
+            if !l.isEmpty { hist.mergeRemote(l); TVLiveNote.post() }
+        }
+    }
     /// «شيله من القائمة»: ما ينحذف المفتاح (السجل يتزامن مع التلفزيون كاتحاد، فالمحذوف يرجع منه) —
     /// يصير الموضع 0 بتاريخ جديد، فيختفي من «أكمل المشاهدة» (pos < 20) على الجهازين. مثل WatchStore.removeProgress في التلفزيون.
     func remove(_ key: String) {
@@ -491,6 +510,7 @@ extension WatchFix {
         guard !WatchPrefs.incognito else { return }
         let today = todayStr()
         if let g = work(item) {
+            if when != .today { SeriesRunStore.shared.passed([g.key], m) }
             apply(g, m) { w in
                 if when == .today { OldWatch.played(&w, today: today) } else { OldWatch.write(&w, when, today: today) }
             }

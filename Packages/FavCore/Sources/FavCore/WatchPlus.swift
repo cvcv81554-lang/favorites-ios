@@ -352,4 +352,11 @@ public struct SeriesRuns: Equatable, Sendable {
         while i < line.count, played(line[i]) > r.ts { i += 1 }
         return i
     }
+    /// علّم الجاي «من زمان» (ما له وقت، فـ[next] ما يحس فيه): آخر واحد يعدّيه. nil = المكان نفسه.
+    public static func passed(_ line: [WorkGroup], _ r: Run, marked: Set<String>, played: (WorkGroup) -> Int64) -> WorkGroup? {
+        let from = next(line, r, played: played)
+        var i = from
+        while i < line.count, marked.contains(line[i].key) { i += 1 }
+        return i > from ? line[i - 1] : nil
+    }
 }

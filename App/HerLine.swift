@@ -43,13 +43,29 @@ import FavCore
     @ObservationIgnored private var made: [String: (rev: Int, line: [FavCore.WorkGroup])] = [:]
     func next(_ pid: String, _ line: [FavCore.WorkGroup]) -> Int? {
         guard let r = data.runs[pid], r.on else { return nil }
+        return SeriesRuns.next(line, r, played: played(r))
+    }
+    private func played(_ r: SeriesRuns.Run) -> (FavCore.WorkGroup) -> Int64 {
         let day = todayStr(Date(timeIntervalSince1970: Double(r.ts) / 1000))
-        return SeriesRuns.next(line, r) { (g: FavCore.WorkGroup) -> Int64 in
+        return { (g: FavCore.WorkGroup) -> Int64 in
             let at: Int64 = PlayStore.shared.history(g).times.first?.at ?? 0
             // «علّمه شفته» بيده بعد ما بدأ يقدّمه بعد
             if g.seen, !g.wd.isEmpty, g.wd >= day { return max(at, r.ts + 1) }
             return at
         }
+    }
+    /// علّم أعمال «من زمان»: لو الجاي منها، يمشي بعده. يرجّع التراجع. وقت البداية يبقى (زيادة 1 بس)، فاللي شافه بعدها ينحسب.
+    @discardableResult func passed(_ keys: Set<String>, _ m: AppModel) -> () -> Void {
+        read()
+        var back: [(pid: String, after: FavCore.WorkGroup?)] = []
+        for x in data.running {
+            let l = line(x.pid, m), at = played(x.run)
+            guard let last = SeriesRuns.passed(l, x.run, marked: keys, played: at) else { continue }
+            let i = SeriesRuns.next(l, x.run, played: at)
+            back.append((pid: x.pid, after: i > 0 ? l[i - 1] : nil))
+            edit { $0.start(x.pid, after: last, now: 0) }
+        }
+        return { for b in back { SeriesRunStore.shared.edit { $0.start(b.pid, after: b.after, now: 0) } } }
     }
 
     /// يشغّل من [i]، واللي بعده بالدور في «التالي».

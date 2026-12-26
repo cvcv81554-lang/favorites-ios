@@ -62,6 +62,7 @@ import com.favlib.tv.ui.screens.ChoiceDialog
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** «شفته 3 مايو 2026», «شفته من زمان», «شفته 2019», "" when he hasn't. */
 fun seenLabel(w: Work): String = when {
@@ -93,7 +94,20 @@ class RateOn(
             return RateOn(title, true, ::now, { SiteWorks.stars(page) }, { SiteWorks.rate(page, title, it) },
                 { wo -> now()?.let { mark(it.key, wo) } }, { now()?.let { keysOf(it) } ?: listOf(SiteWorkRules.PREFIX + page) })
         }
-        fun mark(key: String, wo: String?) = when (wo) { null -> Graph.library.setWorkSeen(key, false); "" -> Graph.library.setWorkSeen(key, true); else -> Graph.library.setWorkOld(key, wo) }
+        fun mark(key: String, wo: String?) = when (wo) { null -> Graph.library.setWorkSeen(key, false); "" -> Graph.library.setWorkSeen(key, true); else -> { val works = SiteWorks.full.value.works; Graph.library.setWorkOld(key, wo); closeHistory(key); goOn(key, works) } }
+
+        /** «من زمان» is not one of the things he watched lately ([OldWatch.closes]). */
+        private fun closeHistory(key: String) {
+            val pages = (Graph.library.work(key)?.pages.orEmpty() + SiteWorks.linked(key)).mapTo(HashSet()) { SiteWorkRules.PREFIX + it }
+            for (h in Graph.watch.history.value.values.toList()) {
+                if (h.item.workKey != key && h.item.key !in pages || !OldWatch.closes(h.pos, h.len, h.done)) continue
+                if (h.done) Graph.watch.markDone(h.item, false)
+                Graph.watch.removeProgress(h.item.key)
+            }
+        }
+        /** «أعمالها بالترتيب» doesn't wait at a work he marked «من زمان». [works]: as they were before it. */
+        fun goOn(key: String, works: List<Work>) { aside.launch { com.favlib.tv.data.SeriesRuns.passed(key, works, Fmt.today()) } }
+        private val aside = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     }
 }
 

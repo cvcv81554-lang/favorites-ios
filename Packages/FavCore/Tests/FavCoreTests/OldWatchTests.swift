@@ -42,6 +42,11 @@ final class OldWatchTests: XCTestCase {
         XCTAssertNil(w["w"]); XCTAssertNil(w["wd"]); XCTAssertNil(w["wo"])
     }
 
+    func testWhichHistoryEntriesClose() {
+        XCTAssertTrue(OldWatch.closes(pos: 300, len: 1800, done: false)); XCTAssertTrue(OldWatch.closes(pos: 0, len: 0, done: true))
+        XCTAssertFalse(OldWatch.closes(pos: 0, len: 1800, done: true)); XCTAssertFalse(OldWatch.closes(pos: 0, len: 1800, done: false))
+    }
+
     // MARK: السجلات
 
     func testGroupsAndTheDayWins() {

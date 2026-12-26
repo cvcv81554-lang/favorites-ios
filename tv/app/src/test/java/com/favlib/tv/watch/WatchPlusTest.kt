@@ -163,6 +163,9 @@ class WatchPlusTest {
         assertEquals("a far one doesn't move the place", 0, next("d" to 150)); assertEquals(4, next("a" to 150, "b" to 150, "c" to 150, "d" to 150))
         r = SeriesRules.start(r, "p", l[1], 200); assertEquals(2, next())
         assertEquals("gone from the library: after its date", 1, SeriesRules.next(listOf(l[0], l[3]), r.getValue("p")) { 0 })
+        // «من زمان» on the next one passes it, on a far one it doesn't
+        fun passed(vararg m: String) = SeriesRules.passed(l, r.getValue("p"), m.toSet()) { 0L }?.key
+        assertEquals("c", passed("c")); assertEquals("d", passed("c", "d")); assertEquals(null, passed("d")); assertEquals(null, passed())
         assertEquals(listOf("p"), SeriesRules.running(r).map { it.first }); r = SeriesRules.stop(r, "p", 150); assertTrue(SeriesRules.running(r).isEmpty()); assertEquals(201L, r["p"]?.ts)
     }
     @Test fun runsMergeTheSameBothWays() {

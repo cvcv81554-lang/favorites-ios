@@ -67,8 +67,18 @@ import FavCore
         return new
     }
     func copy(_ keys: [String], to k: String) { TakeStore.shared.edit { $0.copy(keys, to: k) }; edit { _ = $0.copy(keys.filter { $0 != k }, to: k, now: nowMs()) } }
-    /// عمل اندمج في عمل. يرجّع اللي انضاف، للتراجع.
-    func adopt(_ keys: [String], to k: String) -> [Int64] { var l: [Int64] = []; TakeStore.shared.edit { $0.copy(keys, to: k) }; edit { l = $0.copy(keys, to: k, now: nowMs()) }; return l }
+    /// عمل اندمج في عمل: علاماته ورأيه معه. يرجّع التراجع.
+    func adopt(_ keys: [String], to k: String) -> () -> Void {
+        let takes = TakeStore.shared, before = takes.data.all[k] ?? [:]
+        var l: [Int64] = []
+        takes.edit { $0.copy(keys, to: k) }
+        let after = takes.data.all[k] ?? [:]
+        edit { l = $0.copy(keys, to: k, now: nowMs()) }
+        return {
+            for t in l { FxStore.shared.remove([k], t) }
+            TakeStore.shared.edit { $0.putBack(k, before: before, after: after, now: nowMs()) }
+        }
+    }
     func merge(_ o: FxMarks) { edit(remote: true) { _ = $0.merge(o) } }
     /// التلفزيون يعرف مفتاح العمل الحالي بس: العلامات القديمة بمفتاح ثاني تنكتب به بعد.
     func settle(_ rows: [FxRow]) {

@@ -125,4 +125,18 @@ final class TakesTests: XCTestCase {
         XCTAssertGreaterThan(s[0].lift, 0.1); XCTAssertLessThanOrEqual(TakeRules.bonus([], Takes(), strong: s)["pf:a"] ?? 1, 0.4)
         XCTAssertTrue(fxStrongest(Array(ws.prefix(3)), fxRows(ws, m)).isEmpty)
     }
+
+    func testUndoOfAMergeGivesTheOpinionsBack() {
+        let t: Int64 = 1_780_000_000_000
+        var d = Takes()
+        d.set(["a"], Takes.Field.redo, "1", now: t); d.set(["b"], Takes.Field.redo, "0", now: t + 10); d.set(["b"], Takes.Field.her, "p", now: t); d.set(["b"], Takes.Field.like, "perf", now: t)
+        let before = d.all["a"]!
+        d.copy(["b"], to: "a")
+        let after = d.all["a"]!
+        XCTAssertEqual(d.redo(["a"]), false); XCTAssertEqual(d.her(["a"]), "p")
+        d.set(["a"], Takes.Field.like, "story", now: t + 20)   // غيّره بعد الدمج: يبقى
+        d.putBack("a", before: before, after: after, now: t + 30)
+        XCTAssertEqual(d.redo(["a"]), true); XCTAssertEqual(d.her(["a"]), ""); XCTAssertEqual(d.likes(["a"]), ["story"])
+        XCTAssertEqual(d.redo(["b"]), false); XCTAssertEqual(d.her(["b"]), "p")
+    }
 }

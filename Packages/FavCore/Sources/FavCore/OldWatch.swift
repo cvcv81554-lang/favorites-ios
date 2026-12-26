@@ -59,6 +59,8 @@ public enum OldWatch {
         w["w"] = 1; w["q"] = nil
         if (w["wd"]?.text ?? "").isEmpty { w["wd"] = .string(today) }
     }
+    /// سطر في سجل المشاهدة لعمل قال عنه «من زمان»: ينشال؟ وقف في نصه، أو خلص بعلامة بيده. اللي خلص في المشغّل (له طول) مشاهدة صدق بيومها: يبقى.
+    public static func closes(pos: Double, len: Double, done: Bool) -> Bool { done ? len <= 0 : pos > 0 }
     public static func clear(_ w: inout JSONObject) { w["w"] = nil; w["wd"] = nil; w["wo"] = nil }
 
     /// «شفته من زمان» / «شفته 2019» / "".

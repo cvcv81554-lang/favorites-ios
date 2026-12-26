@@ -49,6 +49,11 @@ class OldWatchTest {
         assertEquals(w, apply(w, EditLogic.workOld("k", "someday", t0)))
     }
 
+    @Test fun whichHistoryEntriesClose() {
+        assertTrue(OldWatch.closes(300.0, 1800.0, false)); assertTrue(OldWatch.closes(0.0, 0.0, true))
+        assertEquals(false, OldWatch.closes(0.0, 1800.0, true)); assertEquals(false, OldWatch.closes(0.0, 1800.0, false))
+    }
+
     /** An older phone reads `seen` as «today»: an old watch never carries it, and a later answer takes the place of an earlier one. */
     @Test fun editForAnOlderPhone() {
         val e = EditLogic.workOld("k", "old", t0)

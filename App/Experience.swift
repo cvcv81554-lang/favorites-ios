@@ -73,7 +73,13 @@ extension Haptic {
     }
     /// «علّمه شفته»: اليوم، من زمان، أو بسنة. وعمل له يوم يتغيّر يومه.
     static func setSeen(_ m: AppModel, _ g: FavCore.WorkGroup, _ when: SeenWhen) {
-        work(m, g, when == .today ? "علّمته شفته" : OldWatch.label(when.wo)) { OldWatch.write(&$0, when, today: todayStr()) }
+        let old = when != .today
+        // قبل ما يتغيّر: مكانه في «أعمالها بالترتيب»
+        let run: () -> Void = old ? SeriesRunStore.shared.passed([g.key], m) : {}
+        work(m, g, old ? OldWatch.label(when.wo) : "علّمته شفته") { OldWatch.write(&$0, when, today: todayStr()) }
+        guard old else { return }
+        let hist = WatchHistory.shared.close(g, m)
+        if let undo = m.undoAction { m.undoAction = { undo(); hist(); run() } }
     }
     static func toggleQueue(_ m: AppModel, _ g: FavCore.WorkGroup) {
         work(m, g, g.q ? "شلته من «للمشاهدة»" : "أضفته للمشاهدة") { $0["q"] = g.q ? nil : .int(1) }

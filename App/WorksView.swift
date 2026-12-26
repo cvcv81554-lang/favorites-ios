@@ -361,9 +361,9 @@ struct WorksView: View {
     var bulkBar: some View {
         HStack(spacing: 14) {
             Text("\(selected.count)").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold)
-            Menu("شفتها") { WhenChoices { w in bulk(w == .today ? "علّمت \(selected.count) شفتها" : "\(selected.count): \(OldWatch.label(w.wo))") { OldWatch.write(&$0, w, today: todayStr()) } } }
+            Menu("شفتها") { WhenChoices { w in bulk(w == .today ? "علّمت \(selected.count) شفتها" : "\(selected.count): \(OldWatch.label(w.wo))", old: w != .today) { OldWatch.write(&$0, w, today: todayStr()) } } }
             Button("للمشاهدة") { bulk("أضفت \(selected.count) للمشاهدة") { $0["q"] = 1 } }
-            Menu("تقييم") { ForEach(1...5, id: \.self) { r in Button("\(r) ★") { bulk("قيّمت \(selected.count)") { $0["r"] = .int(Int64(r)) } } } }
+            Menu("تقييم") { ForEach(1...5, id: \.self) { r in Button("\(r) ★") { bulk("قيّمت \(selected.count)", stars: Double(r)) { $0["r"] = .int(Int64(r)) } } } }
             Spacer()
             Menu {
                 Button("مفضّلة") { bulk("أضفت \(selected.count) للمفضّلة") { $0["fav"] = 1 } }
@@ -374,7 +374,14 @@ struct WorksView: View {
     }
 
     /// تعديل جماعي: كل نسخ العمل عند كل ممثلاته، بحفظ واحد.
-    func bulk(_ msg: String, _ fn: @escaping (inout JSONObject) -> Void) {
+    /// [stars]: تقييم، ينكتب بوقته مثل شيت التقييم. [old]: «من زمان».
+    func bulk(_ msg: String, stars: Double? = nil, old: Bool = false, _ fn: @escaping (inout JSONObject) -> Void) {
+        let picked = stars != nil || old ? model.allWorks.filter { selected.contains($0.key) } : []
+        if let stars {
+            let now = nowMs(), l = picked.filter { $0.stars != stars }.map { (keys: FxStore.keys($0, model), was: $0.stars) }
+            TakeStore.shared.edit { d in for x in l { d.rated(x.keys, stars, was: x.was, now: now) } }
+        }
+        if old { SeriesRunStore.shared.passed(selected, model); for g in picked { WatchHistory.shared.close(g, model) } }
         var lib = Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var changed = Set<String>(), seen: [String] = []
         for g in model.siteWorks where selected.contains(g.key) { model.editSite(g, fn) }

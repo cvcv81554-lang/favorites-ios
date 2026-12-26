@@ -49,13 +49,23 @@ object SeriesRuns {
     fun line(pid: String, works: List<Work>, today: String, runs: Map<String, SeriesRun> = _all.value, plays: Map<String, List<Long>> = Moments.plays.value): Line {
         val l = Timeline.line(works, pid, today)
         val r = runs[pid]?.takeIf { it.on } ?: return Line(pid, l, null)
+        return Line(pid, l, SeriesRules.next(l, r, played(r, plays)))
+    }
+    /** He marked [key] «من زمان»: a line that stands at it goes on. The time it began stays (one more), so what he watched since still counts. */
+    fun passed(key: String, works: List<Work>, today: String) {
+        val now = _all.value
+        for ((pid, r) in SeriesRules.running(now)) {
+            val last = SeriesRules.passed(Timeline.line(works, pid, today), r, setOf(key), played(r, Moments.plays.value)) ?: continue
+            synchronized(this) { if (_all.value[pid] == r) edit(SeriesRules.start(_all.value, pid, last, 0)) }
+        }
+    }
+    private fun played(r: SeriesRun, plays: Map<String, List<Long>>): (Work) -> Long {
         val day = EditLogic.day(r.ts, java.util.TimeZone.getDefault())
-        fun played(w: Work): Long {
+        return { w ->
             val keys = if (w.fromSite) w.pages.map { "site:$it" } else listOf(w.key) + com.favlib.tv.sites.SiteWorks.linked(w.key).map { "site:$it" }
             val at = keys.maxOfOrNull { plays[it]?.lastOrNull() ?: 0L } ?: 0L
             // «علّمه شفته» by hand after he began moves it on too
-            return maxOf(at, if (w.seen && w.wd.isNotEmpty() && w.wd >= day) r.ts + 1 else 0L)
+            maxOf(at, if (w.seen && w.wd.isNotEmpty() && w.wd >= day) r.ts + 1 else 0L)
         }
-        return Line(pid, l, SeriesRules.next(l, r, ::played))
     }
 }

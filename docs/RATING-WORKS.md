@@ -34,7 +34,7 @@
 | سنتك قصة, السنة, best of the year, studio years, taste by year watched | **does not count**, also not in the story of 2019 for «شفته 2019» |
 | مثل هذا اليوم | not (no day) |
 | «كم مرة» / أكثر شي تعيده (`plays`) | not a play; the label says «شفته من زمان» |
-| Watch history, «آخر ما شفت», «كمّل», watch time | not written; an entry there that was «done» or half way is taken out |
+| Watch history, «آخر ما شفت», «كمّل», watch time | not written; an entry there that is half way, or was finished by a mark of his hand, is taken out (`OldWatch.closes`); one that ended in a player is a real watch with its day and stays. «أعمالها بالترتيب» goes on past it |
 | «أعد المشاهدة» (home rows), last watched per performer | no day, so it says nothing about lately |
 
 ## The sheet

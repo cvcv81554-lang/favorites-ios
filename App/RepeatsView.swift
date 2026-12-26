@@ -35,10 +35,10 @@ extension AppModel {
         guard let out = mergeWorkGroups(a, b, in: lib), save(out) else { flash("ما ينفع دمجهم: المصدر يقول إنهم عملين"); return }
         Haptic.success()
         let before = lib.values.map { ($0.id, $0.raw["works"] ?? .null) }, after = Dictionary(out.map { ($0.id, $0.raw["works"]) }, uniquingKeysWith: { x, _ in x })
-        let marks = FxStore.shared.adopt(hisB, to: a.key)   // مفتاح العمل الثاني راح
+        let marksBack = FxStore.shared.adopt(hisB, to: a.key)   // مفتاح العمل الثاني راح
         flash("اندمجوا في «\(a.t.prefix(40))»") { [weak self] in
             guard let self else { return }
-            for t in marks { FxStore.shared.remove([a.key], t) }
+            marksBack()
             // تعدّلت أعمالها بعد الدمج؟ ما نمسح الأحدث
             self.save(before.compactMap { id, w in self.performer(id).flatMap { $0.raw["works"] == after[id] ?? nil ? $0.with(["works": w]) : nil } }, by: .undo)
         }

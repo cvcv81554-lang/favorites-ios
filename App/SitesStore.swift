@@ -68,6 +68,7 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
     /// «شفته من زمان» أو بسنة: عمل من أعماله بدون يوم.
     func setOld(_ h: SiteHit, who: [String] = [], work: String? = nil, _ wo: String) {
         let now = nowMs()
+        if let m = AppModel.shared { SeriesRunStore.shared.passed([m.work(SiteWorks.key(h.page))?.key ?? work ?? ""], m) }
         edit { d in
             var k = d.setWork(h, who: who, work: work, now: now)
             k.formUnion(d.setOld(h.page, wo, now: now))

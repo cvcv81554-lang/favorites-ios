@@ -297,7 +297,10 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
                 else if (had != null) { if (had.done) Graph.watch.markDone(had.item, false); Graph.watch.removeProgress(had.item.key) }
                 val full = e.link?.takeIf { e.full }
                 if (wo.isNullOrEmpty()) com.favlib.tv.sites.SiteMarks.setSeen(e.siteHit, wo != null, e.performerIds, full)
-                else com.favlib.tv.sites.SiteMarks.setOld(e.siteHit, e.performerIds, full, wo)
+                else {
+                    com.favlib.tv.sites.SiteMarks.setOld(e.siteHit, e.performerIds, full, wo)
+                    com.favlib.tv.sites.SiteWorks.work(com.favlib.tv.sites.SiteWorkRules.PREFIX + e.siteHit.page)?.let { com.favlib.tv.ui.menus.RateOn.goOn(it.key, com.favlib.tv.sites.SiteWorks.full.value.works) }
+                }
                 if (full != null) com.favlib.tv.ui.menus.RateOn.mark(full, wo)   // the whole library work, not a clip of it
             }
             item != null -> Graph.watch.markDone(item, wo != null)

@@ -394,3 +394,4 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - A site video without a place of its own on this device starts from the place in the watch history (stopped on the other device), before «مكانك المعتاد».
 - TV clips: after cutting the rows anew call `settle()`: `met` must be the end of a row.
 - Not tested on a device; nothing here was compiled by the reviewer.
+- After the join: «من زمان» goes through `QuickEdit.setSeen` (phone) / `RateOn.mark` (TV), which also moves «أعمالها بالترتيب» on (`passed`) and closes entries of the watch history (`OldWatch.closes`: never one that ended in a player). Bulk stars are in the rating history; undoing a merge of works gives the opinions back.
