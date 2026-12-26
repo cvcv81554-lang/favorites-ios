@@ -279,7 +279,7 @@ object UserSites {
     /** Opening the watch section: stopped sites get another try once a day. */
     fun tick() {
         if (com.favlib.tv.ui.sites.DemoSites.waves) scope.launch {   // CI: sites that join by themselves while he looks through the list
-            for (id in (Sites.optional - Sites.dead).sorted().filter { it !in Sites.enabled.value }.take(4)) { delay(8_000); Sites.setEnabled(id, true, his = false) }
+            for (id in (Sites.optional - Sites.dead).sorted().filter { it !in Sites.enabled.value }.take(9)) { delay(12_000); Sites.setEnabled(id, true, his = false) }
         }
         val now = System.currentTimeMillis()
         SiteHealth.tick()

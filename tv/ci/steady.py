@@ -5,8 +5,8 @@ import xml.etree.ElementTree as ET
 
 
 def words(n):
-    """What a card says, without how many copies it has: another site's copy may join a card that is on screen."""
-    return re.sub(r" \+\d+(?=\s|$)", "", " ".join(t for x in n.iter() for t in (x.get("text"), x.get("content-desc")) if t))
+    """What a card says, without its site and how many copies it has: another site's copy may join a card that is on screen."""
+    return re.sub(r" (Eporner|RedTube|XVideos|HQporner)( \+\d+)?(?=\s|$)", "", " ".join(t for x in n.iter() for t in (x.get("text"), x.get("content-desc")) if t))
 
 
 def look(path):
