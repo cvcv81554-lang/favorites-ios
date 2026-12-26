@@ -4,7 +4,7 @@ The contract is the order rules in `docs/PLAN-V4.md`. Phone part: worker MP writ
 
 ## التلفزيون
 
-The order lives in one file: `tv/app/src/main/java/com/favlib/tv/ui/menus/Menus.kt` (rail, tabs of places, card menu, performer menu, panel sections, settings), tested by `MenusTest`. The screens draw what is listed there.
+The order lives in one file: `tv/app/src/main/java/com/favlib/tv/ui/menus/Menus.kt` (rail, places, card menu, performer menu, panel sections, settings), tested by `MenusTest`. The screens draw what is listed there.
 
 ### Rules of the remote
 - A row of controls is entered with ▲ ▼ at its first item, or at the chosen one (`RowStart`). Cards are entered straight down, so the column stays.
@@ -48,7 +48,7 @@ The order lives in one file: `tv/app/src/main/java/com/favlib/tv/ui/menus/Menus.
 | ‹n› موقوف، صحة المواقع | third row, manager, settings | الإعدادات، المواقع، «صحة المواقع» |
 | منصات ممثلاتي | third row | «المزيد» |
 | رجّع المخفي | third row | الإعدادات، المواقع |
-| Notice about add-ons | bar over every list of «لك» and «كمّل» | one line after the shelves of «لك», and الإعدادات، المشاهدة، «شروط الربط» facts |
+| Notice about add-ons | bar over every list of «لك» and «كمّل» | one line after the shelves of «لك», and الإعدادات، المشاهدة، «شروط الروابط» |
 | الأعمال: nine tabs with nine numbers | one cut row | seven tabs, بانتظار تقييمي and المفضّلة behind «المزيد» at their end; the number is in line 2 |
 | الأعمال: الممثلة، الاستديو، الوسم، المدة، عمرها | five chips | فلترة |
 | الأعمال: مسح | chip | «امسح» in فلترة |
@@ -92,3 +92,21 @@ The order lives in one file: `tv/app/src/main/java/com/favlib/tv/ui/menus/Menus.
 | قفل التطبيق | الخصوصية والقفل |
 | only in the players' panel: صوت الليل، نفس علو الصوت، بداية هادية، حركة ناعمة، ألوان الفيديو، حجم الصورة، معلومات التشغيل | there as before, and الصوت والصورة |
 
+### Presses for ten frequent things
+
+Counted from the page as it opens (the rail for the first), OK included.
+
+| | Before | Now |
+|---|---|---|
+| Open المشاهدة from the first button of the home page | 6 | 3 |
+| Play the first suggestion of «لك» | 3 | 1 |
+| Open قناتك from المشاهدة | 7 | 2 |
+| Open لحظاتي from المشاهدة | 8 | 4 |
+| Only what he has not seen, in «لك» | 9 | 5 |
+| One performer in من المواقع (the first face) | 4 | 4 |
+| Open the rating of a work from its card in المشاهدة | 12 | 6 |
+| Mark a work in الأعمال as seen (from its card) | 5, and Back | 5, stays in the list |
+| Speed 1.5 in the main player | 8 or more, by the number of sound tracks and moments | 5 |
+| Open إدارة المواقع, from الإعدادات | not there | 4 |
+
+Longer than before: «كمّل» after opening on «لك» (5 → 6, the focus starts lower; the shelf on the home page is unchanged), the search icon (8 → 9), a saved view (now inside فلترة), the photos of المكتبة standing still (now in الإعدادات).

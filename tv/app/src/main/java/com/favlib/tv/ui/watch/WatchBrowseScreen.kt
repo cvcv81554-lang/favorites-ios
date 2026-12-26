@@ -501,7 +501,7 @@ fun WatchBrowseScreen(nav: AppNav) {
             if (count.isNotEmpty()) Text(count, style = FavType.meta, color = Fav.muted, maxLines = 1)
         }
         // 3: whose cards (her face, a studio, a pair), only on the tabs that ask it
-        WhoRow(tab, f, adults, base.list, mem, ::setFilter)
+        WhoRow(tab, f, adults, base.list, mem, filterStart, ::setFilter)
         LaunchedEffect(hasAddons) { if (hasAddons) WatchLocalPrefs.setNoticeHidden(false) }
         val gridPad = Dims.cards(Space.m, Space.xxxl)
         StageFollower(stage, (shelves.firstOrNull()?.entries ?: shown).firstOrNull()?.let { httpsRef(it.poster) }.orEmpty())

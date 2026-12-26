@@ -132,6 +132,11 @@ fun Modifier.enterAtStart(s: RowStart): Modifier = this.focusProperties {
     enter = { d -> if (s.there > 0 && d != FocusDirection.Enter) s.requester else FocusRequester.Default }
 }.focusGroup()
 
+/** ▲ anywhere in this row goes to [above]'s start: the search by distance sometimes took the row over it. */
+fun Modifier.upTo(above: RowStart): Modifier = onPreviewKeyEvent { e ->
+    e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && above.there > 0 && above.requester.tryFocus()
+}
+
 /** Back inside a page's content goes up to its tabs first, with the list at its top. */
 @Composable
 fun BackToTabs(inside: Boolean, tabs: FocusRequester, toTop: suspend () -> Unit = {}) {

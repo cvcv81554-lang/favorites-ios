@@ -61,7 +61,9 @@ import com.favlib.tv.ui.components.FavChip
 import com.favlib.tv.ui.components.FavImage
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.PlainCard
+import com.favlib.tv.ui.components.RowStart
 import com.favlib.tv.ui.components.ScrollCues
+import com.favlib.tv.ui.components.upTo
 import com.favlib.tv.ui.components.cutFade
 import com.favlib.tv.ui.components.enterAtStart
 import com.favlib.tv.ui.components.focusKey
@@ -146,7 +148,7 @@ internal val BrowseTab.hasPicker get() = this == BrowseTab.Performers || this ==
 
 /** Whose cards show: a row of faces, studios or pairs under the filters. «الكل» first; it is entered at the chosen one. */
 @Composable
-internal fun WhoRow(tab: BrowseTab, f: BrowseFilter, adults: List<Performer>, base: List<BrowseEntry>, mem: FocusMemory, setFilter: (BrowseFilter) -> Unit) {
+internal fun WhoRow(tab: BrowseTab, f: BrowseFilter, adults: List<Performer>, base: List<BrowseEntry>, mem: FocusMemory, above: RowStart, setFilter: (BrowseFilter) -> Unit) {
     if (!tab.hasPicker) return
     val byId = remember(adults) { adults.associateBy { it.id } }
     val studios by produceState(emptyList<Facet>(), tab, base) {
@@ -160,7 +162,7 @@ internal fun WhoRow(tab: BrowseTab, f: BrowseFilter, adults: List<Performer>, ba
     val start = rememberRowStart()
     val pair = f.performers.toSet().takeIf { f.allPerformers }
     val none = if (tab == BrowseTab.Studios) f.studio.isBlank() else f.performers.isEmpty()
-    Box(Modifier.fillMaxWidth().padding(top = Space.s, start = Dims.words, end = Space.free)) {
+    Box(Modifier.fillMaxWidth().upTo(above).padding(top = Space.s, start = Dims.words, end = Space.free)) {
         LazyRow(
             Modifier.fillMaxWidth().cutFade(state).enterAtStart(start), state = state,
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
