@@ -81,7 +81,7 @@ object RescueRules {
     }
 
     /** Stricter than [HitRules.sameVideo]: at least two words of its own and three quarters of them. */
-    private fun sameTitle(a: HitRules.Key, b: HitRules.Key): Boolean {
+    internal fun sameTitle(a: HitRules.Key, b: HitRules.Key): Boolean {
         val least = minOf(a.words.size, b.words.size)
         val shared = a.words.count { it in b.words }
         return a.numbers == b.numbers && least >= 2 && shared * 4 >= least * 3
@@ -145,7 +145,7 @@ object Rescue {
         if (tries >= TRIES) return false
         val all = waiting()
         // replaced on the phone and synced: said here too
-        val told = SiteMarks.state.value.saved.filter { it.was.isNotEmpty() && it.page !in _state.value.fresh }
+        val told = SiteMarks.state.value.saved.filter { it.was.isNotEmpty() && it.page !in _state.value.fresh && it.page !in SiteMarks.state.value.upgraded }
         if (told.isNotEmpty()) save(_state.value.let { s -> s.copy(fresh = s.fresh + told.associate { it.page to now }) })
         val page = RescueRules.next(all.filter { it.value.site.id in Sites.enabled.value && !Sites.recentlyFailed(it.value.site.id) }.keys.toList(), _state.value.marks, now) ?: return false
         val h = all.getValue(page)

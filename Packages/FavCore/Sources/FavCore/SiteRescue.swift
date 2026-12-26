@@ -82,7 +82,7 @@ public enum RescueRules {
         return best
     }
     /// أشد من [HitRules.sameVideo]: كلمتين تخصه على الأقل وثلاثة أرباعها.
-    private static func sameTitle(_ a: HitRules.Key, _ b: HitRules.Key) -> Bool {
+    static func sameTitle(_ a: HitRules.Key, _ b: HitRules.Key) -> Bool {
         let least = min(a.words.count, b.words.count)
         return a.numbers == b.numbers && least >= 2 && a.words.intersection(b.words).count * 4 >= least * 3
     }

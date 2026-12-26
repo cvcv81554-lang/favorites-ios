@@ -56,6 +56,7 @@ class Taste private constructor(private val words: Map<String, Double>, private 
             }
             for (s in m.saved) learn(s.title, emptyList(), 1.0)
             for (t in m.hiddenTitles) learn(t, emptyList(), -0.8)
+            for (t in m.refused) learn(t, emptyList(), -0.5)
             for (x in m.rated) {
                 val v = (x.stars - 3) / 2.5
                 learn(x.title, emptyList(), v)
