@@ -70,8 +70,10 @@ public struct Takes: Equatable, Sendable {
     }
     private mutating func cap() {
         guard all.count > Self.maxKeys else { return }
-        let keep = all.map { ($0.key, $0.value.values.map(\.ts).max() ?? 0) }.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }.prefix(Self.maxKeys)
-        all = Dictionary(uniqueKeysWithValues: keep.map { ($0.0, all[$0.0]!) })
+        var last: [(k: String, ts: Int64)] = []
+        for (k, m) in all { last.append((k: k, ts: m.values.map(\.ts).max() ?? 0)) }
+        last.sort { a, b in a.ts != b.ts ? a.ts > b.ts : a.k < b.k }
+        for x in last.dropFirst(Self.maxKeys) { all[x.k] = nil }
     }
 }
 
@@ -135,8 +137,14 @@ public func takeRows(_ works: [WorkGroup], _ t: Takes, linked: [String: [String]
 public func fxHeat(_ rows: [FxRow], _ l: [TakeRow], _ t: Takes) -> [FxRow] {
     let heat = Dictionary(l.map { ($0.g.key, t.heat($0.keys)) }, uniquingKeysWith: { a, _ in a }).filter { $0.value > 0 }
     let had = Set(rows.map(\.id))
-    return rows.map { r in var x = r; x.heat = heat[r.id] ?? 0; return x }
-        + l.filter { heat[$0.g.key] != nil && !had.contains($0.g.key) && !$0.g.who.contains(where: \.isMinor) }.map { r in var x = FxRow(g: r.g, times: []); x.heat = heat[r.g.key]!; return x }
+    var out = rows
+    for i in out.indices { out[i].heat = heat[out[i].id] ?? 0 }
+    for r in l where !had.contains(r.g.key) && !r.g.who.contains(where: \.isMinor) {
+        guard let h = heat[r.g.key] else { continue }
+        var x = FxRow(g: r.g, times: []); x.heat = h
+        out.append(x)
+    }
+    return out
 }
 
 /// «كم أخذ منك»: من المشغّلات بس. متوسط، والأقصر والأطول، وكم مرة.
@@ -156,9 +164,14 @@ public enum TakeRules {
 
     /// أعمال قال «يستاهل أعيده» وصار له فترة عنها (أو شافها من زمان): الأبعد أول. [last]: آخر مرة شافه، 0 = ما ندري.
     public static func redo(_ l: [TakeRow], _ t: Takes, last: (WorkGroup) -> Int64, now: Int64) -> [WorkGroup] {
-        l.filter { t.redo($0.keys) == true && !$0.g.who.contains(where: \.isMinor) }.map { ($0.g, last($0.g)) }
-            .filter { now - $0.1 >= Int64(redoDays) * day }
-            .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.key < $1.0.key }.map(\.0)
+        let wait = Int64(redoDays) * day
+        var out: [(g: WorkGroup, at: Int64)] = []
+        for r in l where t.redo(r.keys) == true && !r.g.who.contains(where: \.isMinor) {
+            let at = last(r.g)
+            if now - at >= wait { out.append((g: r.g, at: at)) }
+        }
+        out.sort { a, b in a.at != b.at ? a.at < b.at : a.g.key < b.g.key }
+        return out.map(\.g)
     }
 
     /// ميل صغير لذوق الأعمال (نفس مفاتيح `buildWorkTaste`: pf، tg، st)، من «وش عجبك» و«من اللي عجبتك» و«الأقوى عليك». السبب المكتوب ما يقول من وين.
@@ -178,15 +191,15 @@ public enum TakeRules {
 
     /// عمل عجبه كثير أو ما عجبه، وتقييمه قديم: نسأله مرة. nil = ما فيه سؤال هالأسبوع.
     public static func doubt(_ l: [TakeRow], _ t: Takes, now: Int64) -> TakeRow? {
-        if now - t.at(asked, Field.keep) < doubtEvery { return nil }
+        if now - t.at(asked, Takes.Field.keep) < doubtEvery { return nil }
         return l.filter { r in
             guard r.g.stars >= 4.5 || (r.g.stars > 0 && r.g.stars <= 2), !r.g.who.contains(where: \.isMinor) else { return false }
-            if now - t.at(r.keys, Field.keep) < 2 * doubtAge { return false }
+            if now - t.at(r.keys, Takes.Field.keep) < 2 * doubtAge { return false }
             if let last = t.history(r.keys).last(where: { $0.at > 1 }) { return now - last.at >= doubtAge }
             // قيّمه قبل ما نكتب الأوقات: يوم المشاهدة يكفي
             return r.g.isOldWatch || (r.g.wd.count == 10 && r.g.wd <= todayStr(Date(timeIntervalSince1970: Double(now - doubtAge) / 1000)))
         }.min { a, b in
-            let x = t.at(a.keys, Field.keep), y = t.at(b.keys, Field.keep)
+            let x = t.at(a.keys, Takes.Field.keep), y = t.at(b.keys, Takes.Field.keep)
             if x != y { return x < y }
             return a.g.seenOrder != b.g.seenOrder ? a.g.seenOrder < b.g.seenOrder : a.g.key < b.g.key
         }
@@ -196,11 +209,14 @@ public enum TakeRules {
 
     /// «قيّم القديم»: شافها وما قيّمها. اللي تخطّاها آخر شي. الأقرب مشاهدة أول.
     public static func unrated(_ l: [TakeRow], _ t: Takes) -> [TakeRow] {
-        let left = l.filter { $0.g.seen && $0.g.stars == 0 && !$0.g.who.contains(where: \.isMinor) }.map { ($0, t.at($0.keys, Field.skip)) }
-        return left.sorted { a, b in
-            if a.1 != b.1 { return a.1 < b.1 }
-            return a.0.g.seenOrder != b.0.g.seenOrder ? a.0.g.seenOrder > b.0.g.seenOrder : a.0.g.key < b.0.g.key
-        }.map(\.0)
+        var left: [(r: TakeRow, skip: Int64)] = []
+        for r in l where r.g.seen && r.g.stars == 0 && !r.g.who.contains(where: \.isMinor) { left.append((r: r, skip: t.at(r.keys, Takes.Field.skip))) }
+        left.sort { a, b in
+            if a.skip != b.skip { return a.skip < b.skip }
+            let x = a.r.g, y = b.r.g
+            return x.seenOrder != y.seenOrder ? x.seenOrder > y.seenOrder : x.key < y.key
+        }
+        return left.map(\.r)
     }
 }
 
@@ -233,8 +249,17 @@ public func fxStrongest(_ works: [WorkGroup], _ rows: [FxRow], her: [String: Str
         for t in Set(g.tg) { add(.tag, t, t) }
         if !g.s.isEmpty { add(.studio, g.s, g.s) }
     }
-    let l = n.values.filter { $0.seen >= 3 && $0.hits >= 2 }.map { x in
-        FxStrong(kind: x.kind, id: x.id, name: x.name, hits: x.hits, seen: x.seen, lift: max(0, min(1, (Double(x.hits) + x.plus + 4 * base) / Double(x.seen + 4) - base)))
-    }.filter { $0.lift > 0 }.sorted { a, b in a.lift != b.lift ? a.lift > b.lift : a.hits != b.hits ? a.hits > b.hits : a.id < b.id }
-    return FxStrong.Kind.allCases.flatMap { k in l.filter { $0.kind == k }.prefix(top) }
+    var l: [FxStrong] = []
+    for x in n.values where x.seen >= 3 && x.hits >= 2 {
+        let up = Double(x.hits) + x.plus + 4 * base, of = Double(x.seen + 4)
+        let lift = max(0, min(1, up / of - base))
+        if lift > 0 { l.append(FxStrong(kind: x.kind, id: x.id, name: x.name, hits: x.hits, seen: x.seen, lift: lift)) }
+    }
+    l.sort { a, b in
+        if a.lift != b.lift { return a.lift > b.lift }
+        return a.hits != b.hits ? a.hits > b.hits : a.id < b.id
+    }
+    var out: [FxStrong] = []
+    for k in FxStrong.Kind.allCases { out += l.filter { $0.kind == k }.prefix(top) }
+    return out
 }
