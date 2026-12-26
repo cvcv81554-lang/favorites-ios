@@ -165,6 +165,14 @@ extension Reel {
         }
     }
 
+    // MARK: التلفزيون
+
+    /// يكمل هناك من [t]، وبعده اللي بعده هنا.
+    func toTV(_ r: Reel, at t: Double) async -> Bool {
+        let l = visible, i = l.firstIndex { $0.id == r.id }
+        return await TVSync.shared.playReelOnTV(r, line: i.map { Array(l.dropFirst($0 + 1).prefix(60)) } ?? [], at: t.isFinite ? t : -1)
+    }
+
     // MARK: خلاصة الأسبوع
 
     /// من مقاطع الحسابات المرتبة [ranked]. فاضية لو مو وقتها أو شافها أو سكّرها.

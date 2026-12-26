@@ -281,7 +281,8 @@ struct TVClipsBuilt {
     /// مقطع «مقاطع» ⇒ مقطع التلفزيون. الإعلانات: id = «tr:<مفتاح العمل>».
     static func clip(from r: Reel, _ m: AppModel) -> TVClip? {
         let g = r.g
-        guard r.url.hasPrefix("https://"), !g.who.isEmpty, g.who.allSatisfy({ m.performer($0.id) != nil }), !g.who.contains(where: \.isMinor) else { return nil }
+        // اللمحة واللحظة مو مقاطع عند التلفزيون: لحظة برابط فيديوها الكامل ما تنرسل هنا أبدًا (لها playItemOnTV)
+        guard r.lane == .accounts || r.lane == .library, r.url.hasPrefix("https://"), !g.who.isEmpty, g.who.allSatisfy({ m.performer($0.id) != nil }), !g.who.contains(where: \.isMinor) else { return nil }
         let key = g.key
         let isSocial = key.hasPrefix("soc:"), isStash = key.hasPrefix("stash:"), isEmbed = key.hasPrefix("emb:")
         var t = TVClip(id: (isSocial || isStash || isEmbed) ? key : "tr:\(key)", url: r.url)

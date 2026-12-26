@@ -171,6 +171,9 @@ final class ReelsState {
     @ObservationIgnored var ignored = Set<String>()
     @ObservationIgnored var fillGen = -1
     @ObservationIgnored var filledAt = Date.distantPast
+    /// ثانية المقطع الظاهر، واللي انرسل للتلفزيون من القائمة (يوقف هنا).
+    @ObservationIgnored var second = 0.0
+    var sent: String?
     @ObservationIgnored var momentGen = -1
     @ObservationIgnored var triedMoments = Set<String>()
     /// صف «الجديد»: حسابات لها مقاطع لم تشاهدها.
@@ -1003,6 +1006,7 @@ struct ReelPage: View {
             if ph != .active { p.pause() } else if live && !paused { play(p) }
         }
         .onChange(of: muted) { _, m in player?.isMuted = m }
+        .onChange(of: st.sent) { _, s in if s == reel.id { hold(); st.sent = nil } }
         .onChange(of: speed) { _, s in if active && !paused { player?.rate = s } }
     }
 
@@ -1073,11 +1077,8 @@ struct ReelPage: View {
             side("pip.enter", .white, "نافذة") { startPiP() }
         }
     }
-    private func toTV() async -> Bool {
-        let l = st.visible, i = l.firstIndex { $0.id == reel.id }, t = player?.currentTime().seconds ?? 0
-        // الإعلان المقصوص يبدأ من نصه: المكان من المشغّل نفسه
-        return await TVSync.shared.playReelOnTV(reel, line: i.map { Array(l.dropFirst($0 + 1).prefix(60)) } ?? [], at: t.isFinite ? t : -1)
-    }
+    // الإعلان المقصوص يبدأ من نصه: المكان من المشغّل نفسه
+    private func toTV() async -> Bool { await st.toTV(reel, at: player?.currentTime().seconds ?? 0) }
     func nope() { model.reelSig = recordAction(model.reelSig, g, "nope"); model.saveReelSig(); Haptic.tap(); onNope() }
     func dark() { Blackout.shared.show(pause: { player?.pause() }, resume: { if let p = player, live, !paused { play(p) } }) }
     func hold() { player?.pause(); paused = true }
@@ -1144,6 +1145,7 @@ struct ReelPage: View {
     }
     func tick(_ t: CMTime, _ p: AVPlayer) {
         guard player === p else { return }
+        if live { st.second = t.seconds }
         if ratio == 0, let sz = p.currentItem?.presentationSize, sz.width > 0, sz.height > 0 { ratio = sz.width / sz.height }
         if p.currentItem?.status == .failed { fail(p.currentItem?.error?.localizedDescription ?? "") }
         let total = reel.len > 0 ? Double(reel.len) : (p.currentItem?.duration.seconds ?? 0)
@@ -1357,9 +1359,16 @@ struct ReelMenu: View {
     let onRemove: () -> Void
     var body: some View {
         FormList {
-            // الترتيب في docs/MENUS.md. «أرسله للتلفزيون» مكانه بعد «العمل كامل»
+            // الترتيب في docs/MENUS.md
             Section {
                 if st.canFindWhole(reel) { Button { dismiss(); onWhole() } label: { Label("العمل كامل", systemImage: "play.rectangle") }.accessibilityIdentifier("reel.menu.whole") }
+                if TVSync.shared.canPlayOnTV, reel.lane == .accounts || reel.lane == .library, !reel.g.key.hasPrefix("emb:") {
+                    Button {
+                        let t = st.second
+                        dismiss()
+                        Task { let ok = await st.toTV(reel, at: t); if ok { st.sent = reel.id }; TVPlay.report(ok, model) }
+                    } label: { Label("أرسله للتلفزيون", systemImage: "tv") }
+                }
                 sessionMenu
                 copiesMenu
             }

@@ -9,7 +9,7 @@ Phone part: worker MP. TV part: worker MT (below, section «التلفزيون»
 **Places** (never among filters): التالي، على قد وقتك (TV; a strip in «لك» on the phone)، قناتك (TV)، محفوظاتي، لمحات، لحظاتي، القنوات، صفوفي / عروضي. («قوائمي» is a tab of محفوظاتي.)
 **Clips page** (المقاطع, v5; code `App/ReelsView.swift`, TV the same words): on top الكل، الحسابات، لمحات; the TV menu's «لمحات» and the phone's place «لمحات» open the same page on لمحات. فلتر: الكل، الجديد، مفضلاتي فقط، رجعوا، جديد عليها، استديوهاتي ‖ الكل: كل المصادر، إعلانات وستاش ‖ الحسابات: المنصات.
 «⋯» of clips: الصوت، متواصل، جلسة، نظيف، مؤقت، توفير ‖ سجلّي، المقاطع المحفوظة، مكتبة ستاش، إعدادات المقاطع.
-**Clip menu** (long press): العمل كامل، [أرسله للتلفزيون], جلسة من مثل هذا، نسخ ‖ السرعة، نظيف ‖ الحساب ‖ كلمة ‖ أقل مثل هذا ‖ أخفه (red).
+**Clip menu** (long press): العمل كامل، [أرسله للتلفزيون]، جلسة من مثل هذا، نسخ ‖ السرعة، نظيف ‖ الحساب ‖ كلمة ‖ أقل مثل هذا ‖ أخفه (red).
 **Saved clips**: his folders first, then groups by ممثلة، وسم، مزاج.
 
 **Card menu** (works, add-on items, site videos). Code: `CardAction` in `FavCore/SectionMap.swift` (order, tested) + `App/CardMenu.swift` (the one component). A row that has nothing to do is left out, the order never changes.
