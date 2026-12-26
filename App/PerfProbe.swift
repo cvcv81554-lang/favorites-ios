@@ -74,6 +74,7 @@ final class PerfProbe {
         var n = 0
         let t = Timer(timeInterval: 0.5, repeats: true) { _ in n += 1; try? "\(n)".write(toFile: "/tmp/favbeat", atomically: false, encoding: .utf8) }
         RunLoop.main.add(t, forMode: .common); beat = t
+        HangCatcher.start()
         guard ProcessInfo.processInfo.arguments.contains("-UITestHang") else { return }
         try? await Task.sleep(nanoseconds: 8_000_000_000)
         for i in 0..<100 { measure("h\(i)", speed: i % 3 == 2 ? 4000 : 1500); try? await Task.sleep(nanoseconds: 7_000_000_000) }
@@ -136,4 +137,32 @@ final class LinkTarget: NSObject {
     let fn: (CADisplayLink) -> Void
     init(_ fn: @escaping (CADisplayLink) -> Void) { self.fn = fn }
     @objc func tick(_ l: CADisplayLink) { fn(l) }
+}
+
+/// Side branch only: when the main thread is quiet for 8 s, its stack is written to /tmp/favstack-N.txt (10 looks, a second apart).
+enum HangCatcher {
+    nonisolated(unsafe) static var main: pthread_t?
+    nonisolated(unsafe) static var fd: Int32 = -1
+    static func start() {
+        guard main == nil else { return }
+        main = pthread_self()
+        signal(SIGUSR2) { _ in
+            guard HangCatcher.fd >= 0 else { return }
+            withUnsafeTemporaryAllocation(of: UnsafeMutableRawPointer?.self, capacity: 200) { b in
+                let n = backtrace(b.baseAddress!, 200)
+                backtrace_symbols_fd(b.baseAddress!, n, HangCatcher.fd)
+            }
+        }
+        Thread.detachNewThread {
+            var k = 0
+            while k < 10 {
+                sleep(1)
+                guard let d = try? FileManager.default.attributesOfItem(atPath: "/tmp/favbeat")[.modificationDate] as? Date, Date().timeIntervalSince(d) > 8, let m = main else { continue }
+                k += 1
+                fd = open("/tmp/favstack-\(getpid())-\(k).txt", O_CREAT | O_WRONLY | O_TRUNC, 0o644)
+                pthread_kill(m, SIGUSR2); sleep(1)
+                let f = fd; fd = -1; close(f)
+            }
+        }
+    }
 }

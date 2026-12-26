@@ -139,11 +139,11 @@ jobs:
           while [ $n -lt 6 ]; do sleep 2; [ -f /tmp/favbeat ] || continue
             age=$(( $(date +%s) - $(stat -f %m /tmp/favbeat) )); P=$(pgrep -x Favorites | tail -1)
             if [ -n "$P" ] && [ $age -ge 10 ]; then n=$((n+1)); echo "HANG $n age=$age pid=$P $(date +%T) cpu=$(ps -o %cpu= -p $P)" | tee -a logs/launch-check.log
-              sample "$P" 4 -mayDie -file "logs/sample-hang$n.txt" >/dev/null 2>&1; xcrun simctl io "$1" screenshot "logs/crash-hang$n.png" >/dev/null 2>&1; rm -f /tmp/favbeat; fi
+              sudo spindump "$P" 5 -onlyTarget -file "logs/sample-spin$n.txt" >/dev/null 2>&1; xcrun simctl io "$1" screenshot "logs/crash-hang$n.png" >/dev/null 2>&1; rm -f /tmp/favbeat; fi
           done
           E
           bash watch.sh "$UDID" & W=$!; trap 'kill $W 2>/dev/null || true' EXIT
-          for k in 1 2 3 4 5 6; do rm -f /tmp/favbeat; echo "launch $k $(date +%T)" | tee -a logs/launch-check.log
+          for k in 1; do rm -f /tmp/favbeat; echo "launch $k $(date +%T)" | tee -a logs/launch-check.log
             xcrun simctl launch "$UDID" com.favlib.favoritesnative -UITestDemo -UITestHang || true; sleep 80; echo "beats=$(cat /tmp/favbeat 2>/dev/null)" | tee -a logs/launch-check.log; xcrun simctl terminate "$UDID" com.favlib.favoritesnative || true; done
           rm -f /tmp/favbeat
           xcodebuild test-without-building -project Favorites.xcodeproj -scheme Favorites -configuration Release -clonedSourcePackagesDirPath spm \
@@ -151,6 +151,7 @@ jobs:
             -destination "id=$UDID" -derivedDataPath build-sim -resultBundlePath ui.xcresult \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee logs/uitest-full.log | grep -E "error:|Test Case|passed|failed|TEST (SUCCEEDED|FAILED)" | head -80 || true
           cat logs/launch-check.log
+          for f in /tmp/favstack-*.txt; do [ -f "$f" ] && cp "$f" "logs/sample-$(basename $f)" && echo "== $f" && head -70 "$f" | cut -c1-190; done || true
           for f in logs/sample-hang*.txt; do [ -f "$f" ] && grep -vE "^ +0x" "$f" | grep -E "[0-9]+ .*\(in (Favorites|SwiftUI|SwiftUICore|UIKitCore|AttributeGraph)\)|Thread_" | head -150 | cut -c1-200; done || true
       - name: Export screenshots and timings
         if: always()
