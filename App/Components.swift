@@ -293,6 +293,7 @@ enum Route: Hashable {
     case careerStatus, missed, movies, directors, director(String), fresh, taste, race, series, watch, watchSearch(String), watchPerformer(String), watchWork(String), watchItem(WatchItem), records, studioMonth, debuts, worldMap, tvSync
     case sites(SiteQuery)   // «من المواقع» (App/SitesViews.swift)
     case similarWork(String)   // «مثل هذا» لعمل من المكتبة
+    case hub(SectionHub), shelves(SectionHome)   // صفحة من «المزيد»، وأقسام تبويب (بقيمة، فتبقى مفتوحة لو تغيّر «آخر ما فتحت» تحتها)
     case section(String)    // قسم من الفهرس ما له مسار خاص (App/AppSections.swift)
     case rate(String), ratingHub, ratingHistory(String), ratingEras(String)   // نظام التقييم 2.0 (App/RatingStudio.swift، App/RatingHub.swift)
 }
@@ -386,6 +387,8 @@ struct RoutePage: View {
                 else { WatchItemView(item: it) }
             case .sites(let q): SitesResultsView(query: q)   // «من المواقع»
             case .similarWork(let k): SimilarWorkScreen(key: k)
+            case .hub(let h): SectionHubPage(hub: h)
+            case .shelves(let h): SectionShelves(home: h)
             case .section(let id): SectionScreen(id: id)
             case .rate(let id): RatingStudioView(pid: id)
             case .ratingHub: RatingHubView()

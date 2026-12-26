@@ -281,39 +281,48 @@ final class FavoritesUITests: XCTestCase {
         row.tap(); return true
     }
 
+    /// يضغط الزر لو موجود، ويسجّل فشل بدون ما يوقف الجولة.
+    @discardableResult private func press(_ id: String) -> Bool {
+        let b = app.buttons[id].firstMatch
+        guard b.waitForExistence(timeout: 10) else { XCTFail("no button \(id)"); return false }
+        b.tap(); sleep(2); return true
+    }
+
     /// ترتيب القوائم: «المزيد» وصفحاته، فلترة المكتبة والأعمال، والقوائم المطوّلة و«⋯».
     func testMenus() {
         let tabs = app.tabBars.buttons
         guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
         sleep(3)
         tabs["المزيد"].tap(); sleep(3); shot("50-more")
-        for h in ["watch", "stats", "rate", "lists", "tv", "look", "data", "care"] {
-            let row = app.buttons["more.hub.\(h)"].firstMatch
-            guard row.waitForExistence(timeout: 10) else { XCTFail("hub \(h)"); continue }
-            if !row.isHittable { app.swipeUp() }
-            row.tap(); sleep(2); shot("50-hub-\(h)")
+        for (i, h) in ["watch", "stats", "rate", "lists", "tv", "look", "data", "care"].enumerated() {
+            if i == 3 { app.swipeUp(); sleep(1); shot("50-more-end") }
+            guard press("more.hub.\(h)") else { continue }
+            shot("50-hub-\(h)")
             if h == "lists" {
-                app.buttons["section.lists"].firstMatch.tap(); sleep(2); shot("50-lists-page")
-                app.buttons["family.worklists"].firstMatch.tap(); sleep(2); shot("50-lists-works"); back(); sleep(1)
-                app.buttons["section.gallery"].firstMatch.tap()
-                XCTAssertTrue(app.navigationBars["صورك"].waitForExistence(timeout: 20)); back(); sleep(1)
+                if press("section.lists") {
+                    XCTAssertTrue(app.navigationBars["قوائمك"].waitForExistence(timeout: 10), "القوائم رجعت لحالها")
+                    shot("50-lists-page"); if press("family.worklists") { shot("50-lists-works") }
+                    back(); sleep(1)
+                }
+                if press("section.gallery") { XCTAssertTrue(app.navigationBars["صورك"].waitForExistence(timeout: 20)); back(); sleep(1) }
             }
             back(); sleep(1)
         }
         for (t, n, card) in [("المكتبة", "library", 0.55), ("الأعمال", "works", 0.75)] {
             tabs[t].tap(); sleep(4); shot("50-\(n)")
-            app.buttons["\(n).menu"].firstMatch.tap(); sleep(1); shot("50-\(n)-options"); closeMenu()
-            app.buttons["\(n).filter"].firstMatch.tap(); sleep(2); shot("50-\(n)-filter"); app.buttons["تم"].firstMatch.tap(); sleep(1)
-            if n == "works" { app.buttons["sections.open"].firstMatch.tap(); sleep(2); shot("50-works-sections"); app.buttons["إغلاق"].firstMatch.tap(); sleep(1) }
+            if press("\(n).menu") { shot("50-\(n)-options"); closeMenu() }
+            if press("\(n).filter") { shot("50-\(n)-filter"); press("تم") }
+            if n == "works", press("sections.open") { shot("50-works-sections"); press("إغلاق") }
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: card)).press(forDuration: 1.3); sleep(2); shot("50-\(n)-card-menu")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap(); sleep(2)
         }
         tabs["اكتشف"].tap(); sleep(3)
-        app.buttons["sections.open"].firstMatch.tap(); sleep(2); shot("50-discover-sections"); app.buttons["إغلاق"].firstMatch.tap(); sleep(1)
+        if press("sections.open") { shot("50-discover-sections"); press("إغلاق") }
         tabs["المكتبة"].tap(); sleep(2)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.55)).tap()
         if app.scrollViews["performer.screen"].waitForExistence(timeout: 20) {
-            sleep(2); app.navigationBars.buttons["خيارات"].firstMatch.tap(); sleep(1); shot("50-performer-options"); closeMenu()
+            sleep(2); let more = app.navigationBars.buttons["خيارات"].firstMatch
+            if more.exists { more.tap(); sleep(2); shot("50-performer-options"); closeMenu() } else { XCTFail("performer: no menu") }
         } else { XCTFail("performer did not open") }
     }
 

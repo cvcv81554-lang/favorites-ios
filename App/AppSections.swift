@@ -258,8 +258,10 @@ struct SectionFamilyPage: View {
         let on = picked ?? start
         VStack(spacing: 0) {
             Color.clear.frame(height: 1)   // iOS 26: أول صف أفقي ملاصق لشريط البحث ينرسم فاضي
-            ChipRow {
-                ForEach(family.tabs, id: \.id) { t in Chip(text: t.title, on: t.id == on) { picked = t.id }.accessibilityIdentifier("family.\(t.id)") }
+            ScrollViewReader { row in
+                ChipRow {
+                    ForEach(family.tabs, id: \.id) { t in Chip(text: t.title, on: t.id == on) { picked = t.id }.accessibilityIdentifier("family.\(t.id)").id(t.id) }
+                }.onAppear { row.scrollTo(on) }   // آخر تبويب يكون برا الشاشة
             }
             Group { if let s = AppSection.byId[on] { RoutePage(r: s.route) } }
                 .id(on).frame(maxWidth: .infinity, maxHeight: .infinity)

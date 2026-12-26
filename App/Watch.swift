@@ -138,7 +138,7 @@ struct AddonsManagerView: View {
         return parts.joined(separator: "، ")
     }
     var body: some View {
-        List {
+        FormList {
             if !store.entries.isEmpty { mine }
             Section {
                 Button { importing = true } label: { Label("استورد ملف الإضافات (VKTE-addons.json)", systemImage: "square.and.arrow.down") }

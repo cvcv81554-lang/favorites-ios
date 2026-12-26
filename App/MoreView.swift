@@ -27,14 +27,14 @@ struct MoreView: View {
                 if !recent.isEmpty { PageSection("آخر ما فتحت") { recentChips(Array(recent)) } }
                 Section {
                     ForEach(SectionHub.allCases) { h in
-                        NavigationLink { SectionHubPage(hub: h) } label: { SectionRowFace(title: h.title, icon: Self.icon(h), note: Self.note(h)) }.accessibilityIdentifier("more.hub.\(h.rawValue)")
+                        NavigationLink(value: Route.hub(h)) { SectionRowFace(title: h.title, icon: Self.icon(h), note: Self.note(h)) }.accessibilityIdentifier("more.hub.\(h.rawValue)")
                     }
                 } footer: { if awayHomes.isEmpty { footer(pins.isEmpty) } }
                 // تبويب شاله من شريطه: أقسامه ما لها مدخل ثاني
                 if !awayHomes.isEmpty {
                     Section {
                         ForEach(awayHomes) { h in
-                            NavigationLink { SectionShelves(home: h) } label: { SectionRowFace(title: "أقسام \(h.title)", icon: Self.icon(h)) }.accessibilityIdentifier("more.sections.\(h.rawValue)")
+                            NavigationLink(value: Route.shelves(h)) { SectionRowFace(title: "أقسام \(h.title)", icon: Self.icon(h)) }.accessibilityIdentifier("more.sections.\(h.rawValue)")
                         }
                     } footer: { footer(pins.isEmpty) }
                 }

@@ -569,7 +569,7 @@ struct BrowseFilterSheet: View {
         let counts = performerCounts
         let perf: [String] = counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(30).map(\.key)
         NavigationStack {
-            Form {
+            FormList {
                 quality
                 SwiftUI.Section {
                     Picker("المدة", selection: $filter.dur) { ForEach(BrowseDur.allCases, id: \.self) { Text($0.title).tag($0) } }
@@ -588,6 +588,7 @@ struct BrowseFilterSheet: View {
                     Button { dismiss(); save() } label: { Label("احفظ هالعرض", systemImage: "bookmark") }
                 } footer: { Text("يطلع لك في «صفوفي» بنفس التبويب والفلاتر والترتيب.") }
             }
+            .themedScreen()
             .navigationTitle("فلترة «\(tab.title)»").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } }

@@ -289,7 +289,7 @@ struct WatchHomeView: View {
                 }
                 SwiftUI.Section {
                     Toggle(isOn: $askSource) { Label("اسألني من وين أشغّل", systemImage: "questionmark.circle") }
-                    Toggle(isOn: $showAll) { Label("كل الأعمال، مو بس ممثلاتي", systemImage: "person.2.slash") }
+                    Toggle(isOn: $showAll) { Label("اعرض كل الأعمال", systemImage: "person.2.slash") }
                     Toggle(isOn: $incognito) { Label("الوضع الخفي", systemImage: "eye.slash") }
                 }
                 SwiftUI.Section {
@@ -1915,7 +1915,8 @@ struct WatchDownloadsView: View {
     @State private var dls = WatchDownloads.shared
     var body: some View {
         ThemedList {
-            Section { Text("المحمّل: \(ByteCountFormatter.string(fromByteCount: dls.usedBytes, countStyle: .file))").font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+            if dls.list.isEmpty { EmptyNote(icon: "arrow.down.circle", title: "ما حمّلت شي للحين", message: "افتح أي عمل من إضافاتك واضغط «تحميل»، ويشتغل بدون نت.") }
+            else { Section { Text("المحمّل: \(ByteCountFormatter.string(fromByteCount: dls.usedBytes, countStyle: .file))").font(Theme.font(12.5)).foregroundStyle(Theme.muted) } }
             ForEach(dls.list.uniqued) { d in
                 NavigationLink { WatchItemView(item: d.item).themedScreen() } label: {
                     HStack(spacing: 12) {
