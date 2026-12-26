@@ -112,7 +112,8 @@ struct PerformerScreen: View {
         let n = info?.numbers
         var items: [(String, String)] = [(p.age.map(String.init) ?? "—", "سنة")]
         if let h = p.height { items.append(("\(Int(h))", "سم")) } else if let h = heightFact(p) { items.append((h, "سم")) }
-        items += [("\(n?.total ?? p.works.count)", "عمل"), ("\((n?.seen ?? p.watchedCount) + (info?.fromSites ?? 0))", "شفتها")]
+        let seen = (n?.seen ?? p.watchedCount) + (info?.fromSites ?? 0)
+        items += [("\(n?.total ?? p.works.count)", "عمل"), ("\(seen)", "شفتها")]
         if let y = startYear(p) { items.append((y, "البداية")) }
         return StatStrip(items)
     }

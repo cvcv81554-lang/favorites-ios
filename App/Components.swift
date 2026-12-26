@@ -206,7 +206,8 @@ struct WorkRow: View {
     private var names: String { g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، ") }
     /// [short]: بدون الاستوديو، لو ما كفّى السطر (التاريخ ما ينقص منه شي).
     private func meta(short: Bool) -> String {
-        [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", g.site.map { "من \($0.siteName)" } ?? (short ? "" : g.s)].facts("  ")
+        let from = g.site.map { "من \($0.siteName)" } ?? (short ? "" : g.s)
+        return [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", from].facts("  ")
     }
     var body: some View {
         HStack(spacing: 14) {

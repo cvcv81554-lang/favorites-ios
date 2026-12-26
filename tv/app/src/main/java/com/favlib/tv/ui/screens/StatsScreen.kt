@@ -140,7 +140,7 @@ fun StatsScreen(nav: AppNav) {
     if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
     StageFollower(stage, d?.watchers?.firstOrNull()?.p?.cover.orEmpty())
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
-        item(key = "title") { ScreenTitle("الإحصائيات", subtitle = "من مكتبتك وسجل المشاهدة على التلفزيون") }
+        item(key = "title") { ScreenTitle("الإحصائيات", subtitle = if ((d?.sites ?: 0) > 0) "من مكتبتك وسجل المشاهدة، وغيرها شفت ${Fmt.works(d!!.sites)} من المواقع" else "من مكتبتك وسجل المشاهدة على التلفزيون") }
         if (d == null) return@LazyColumn
         item(key = "tiles") {
             // numbers on the page itself; each opens what it counts
@@ -148,7 +148,7 @@ fun StatsScreen(nav: AppNav) {
                 Number(n(d.performers), if (d.performers in 3..10) "ممثلات" else "ممثلة", "${d.rated} مقيّمة", Modifier.weight(1f).focusRequester(first).focusKey(mem, "t1")) { nav.library() }
                 Number(n(d.favs), if (d.favs in 3..10) "مفضلات" else "مفضلة", Fmt.percent(d.favs, d.performers) + " من المكتبة", Modifier.weight(1f).focusKey(mem, "t2")) { nav.libraryFilter(LibFilter.FAV) }
                 Number(n(d.works), if (d.works in 3..10) "أعمال" else "عمل", "${d.upcoming} قادم، ${d.queued} للمشاهدة", Modifier.weight(1.2f).focusKey(mem, "t3")) { nav.works() }
-                Number(Fmt.percent(d.seen - d.sites, d.released), "شفتها", "${n(d.seen - d.sites)} من ${n(d.released)}" + if (d.sites > 0) "، و${n(d.sites)} من المواقع" else "", Modifier.weight(1f).focusKey(mem, "t4"), color = Fav.gold) { nav.worksTab(WorksTab.SEEN) }
+                Number(Fmt.percent(d.seen - d.sites, d.released), "شفتها", "${n(d.seen - d.sites)} من ${n(d.released)}", Modifier.weight(1f).focusKey(mem, "t4"), color = Fav.gold) { nav.worksTab(WorksTab.SEEN) }
                 Number(Fmt.hours(watch.first).substringBefore(' '), Fmt.hours(watch.first).substringAfter(' ') + " هنا", "${Fmt.hours(watch.second)} هالشهر", Modifier.weight(1f).focusKey(mem, "t5")) { nav.watchHome() }
             }
         }

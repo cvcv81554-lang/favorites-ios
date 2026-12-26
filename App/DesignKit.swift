@@ -186,7 +186,8 @@ struct WorkCard: View {
     /// المدة تنزل للسطر إذا الصورة عليها تقييم وعلامة مشاهدة (شارتان كحد أقصى).
     private var durationOnImage: Bool { g.du > 0 && !(g.seen && g.stars > 0) }
     private var meta: String {
-        [g.who.prefix(2).map(\.name).joined(separator: "، "), g.site.map { "من \($0.siteName)" } ?? String(g.date.prefix(10)), g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].facts("  ")
+        let from = g.site.map { "من \($0.siteName)" } ?? String(g.date.prefix(10))
+        return [g.who.prefix(2).map(\.name).joined(separator: "، "), from, g.du > 0 && !durationOnImage ? "\(g.du) د" : ""].facts("  ")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {

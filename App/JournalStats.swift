@@ -126,7 +126,7 @@ struct JournalView: View {
 struct StatsView: View {
     @Environment(AppModel.self) private var model
     @State private var year = Calendar.current.component(.year, from: Date())
-    struct Data: Sendable { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double; let top: [(p: Performer, minutes: Int)]; var sites = 0; var sites = 0 }
+    struct Data: Sendable { let seen, minutes: Int; let byMonth: [Int]; let hof: (performers: [Performer], works: [FavCore.WorkGroup], studios: [(String, Double, Int)]); let cc, ages: [String: Int]; let ratings: [Double: Int]; let favs: Int; let avg: Double; let top: [(p: Performer, minutes: Int)]; var sites = 0 }
     nonisolated static func data(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ year: Int) -> Data {
         let seenYear = ws.filter { $0.seen && $0.wd.hasPrefix("\(year)") }
         var byMonth = [Int](repeating: 0, count: 12); for g in seenYear { if let m = Int(g.wd.dropFirst(5).prefix(2)), (1...12).contains(m) { byMonth[m - 1] += 1 } }
