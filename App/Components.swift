@@ -70,7 +70,7 @@ struct Shelf<Trailing: View, Items: View>: View {
         VStack(alignment: .leading, spacing: Space.m) {
             SectionHeader(title, note: note) { trailing }.padding(.horizontal, Space.page)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: Space.m) { items }.padding(.horizontal, Space.page)
+                HStack(alignment: .top, spacing: Space.m) { items }.padding(.horizontal, Space.page)
             }
         }
     }
