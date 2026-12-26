@@ -52,7 +52,7 @@ struct YearStoriesView: View {
             }
         }
         .themedScreen()
-        .navigationTitle("سنتك قصة").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("سنتك قصة").navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $open) { YearStoryPlayer(year: $0.id) }
     }
 }
@@ -201,8 +201,8 @@ struct StoryPage: View {
                 }.opacity(on ? 1 : 0).offset(x: on ? 0 : 24).animation(still ? nil : .easeOut(duration: 0.4).delay(Double(i) * 0.08), value: on)
             }
         case .studio:
-            title("استوديو سنتك")
-            Text(names ? x.studio?.name ?? "" : "استوديو واحد").font(Theme.display(48)).minimumScaleFactor(0.5).lineLimit(2)
+            title("استديو سنتك")
+            Text(names ? x.studio?.name ?? "" : "استديو واحد").font(Theme.display(48)).minimumScaleFactor(0.5).lineLimit(2)
             Text("\(count(x.studio?.count ?? 0, "عمل")) منه").font(Theme.font(TextSize.title)).foregroundStyle(Theme.muted)
         case .repeated:
             title("اللي ما تمل منه")

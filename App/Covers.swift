@@ -189,7 +189,7 @@ struct CoversView: View {
             Computed(key: "\(model.revision)|\(engine.rev)") { Self.find(ps, facts, no, st) } content: { page($0) }
         }
         .themedScreen()
-        .navigationTitle("أفضل غلاف").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("أفضل غلاف").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(engine.running ? "وقّف" : "افحص") { if engine.running { engine.stop() } else { engine.start(model) } }.font(Theme.font(TextSize.body, .semibold))

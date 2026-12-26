@@ -4,58 +4,6 @@ import FavCore
 
 // «من المواقع» داخل «المشاهدة»: أنواع النتايج، موقع واحد، الرفوف، المعاينة، كل المصادر، البحث الحر، وإدارة المواقع.
 
-// MARK: شريط الأنواع
-
-/// كاملة / مقاطع / الكل / غير مؤكدة / المحفوظة، جودة عالية، موقع واحد، والإدارة.
-struct SiteKindBar: View {
-    @Binding var kind: WatchBrowse.SiteKindFilter
-    @Binding var hd: Bool
-    @Binding var site: String
-    let counts: [WatchBrowse.SiteKindFilter: Int]
-    let sites: [BrowseFacet]
-    let hidden: Int
-    @Binding var filter: BrowseFilter
-    let base: [BrowseEntry]
-    let manage: () -> Void
-    @State private var tagging = false
-    @State private var channels = false
-    @State private var store = SiteStore.shared
-
-    /// وسوم اللي ينعرض بهالاختيار، قبل ما تفلتره الوسوم.
-    private var tagCounts: [(id: String, n: Int)] {
-        var f = filter
-        f.siteTags = []; f.noTags = []
-        let l = WatchBrowse.siteKinds(WatchBrowse.apply(base, f, cap: 3000), hd: hd, site: site)[kind] ?? []
-        return SiteTags.counts(l.map(\.siteTags), chosen: filter.siteTags + filter.noTags)
-    }
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.s) {
-                ForEach(WatchBrowse.SiteKindFilter.allCases, id: \.self) { k in
-                    let n = counts[k] ?? 0
-                    Chip(text: n > 0 ? "\(k.title) \(n)" : k.title, on: kind == k) { kind = k }
-                }
-                let tagged = !filter.siteTags.isEmpty || !filter.noTags.isEmpty
-                Chip(text: tagged ? WatchBrowse.tagLine(filter) : "الوسوم", on: tagged, icon: "tag") { tagging = true }
-                Chip(text: "جودة عالية", on: hd, icon: "sparkles.tv") { hd.toggle() }
-                Menu {
-                    Picker("الموقع", selection: $site) {
-                        Text("كل المواقع").tag("")
-                        ForEach(sites, id: \.value) { Text("\($0.value) (\($0.count))").tag($0.value) }
-                    }
-                } label: { MenuChip(text: site.isEmpty ? "كل المواقع" : site, icon: "globe", on: !site.isEmpty) }
-                GlimpseChip()
-                Chip(text: store.marks.follows.isEmpty ? "القنوات" : "القنوات (\(store.marks.follows.count))", icon: "play.rectangle.on.rectangle") { channels = true }
-                Chip(text: "إدارة المواقع", icon: "slider.horizontal.3", action: manage)
-                if hidden > 0 { Chip(text: "رجّع المخفي (\(hidden))", icon: "arrow.uturn.backward") { SiteStore.shared.showHidden(); SiteFetch.shared.again() } }
-            }.padding(.horizontal, Space.page).padding(.vertical, Space.xs)
-        }
-        .sheet(isPresented: $tagging) { SiteTagSheet(filter: $filter, counts: tagCounts) }
-        .sheet(isPresented: $channels) { NavigationStack { SiteFollowsView() } }
-    }
-}
-
 // MARK: الرفوف
 
 struct BrowseShelfRow: View {
@@ -240,14 +188,14 @@ struct SiteSearchView: View {
         let entries = cards
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.m) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Space.s) {
-                        Chip(text: "كل المواقع", on: site.isEmpty) { site = "" }
-                        ForEach(prefs.enabled) { s in
-                            Chip(text: state[s.id].map { "\(s.name)، \($0.label)" } ?? s.name, on: site == s.id) { site = s.id }
+                ChipRow {
+                    Menu {
+                        Picker("الموقع", selection: $site) {
+                            Text("كل المواقع").tag("")
+                            ForEach(prefs.enabled) { s in Text(state[s.id].map { "\(s.name)، \($0.label)" } ?? s.name).tag(s.id) }
                         }
-                        Chip(text: "إدارة المواقع", icon: "slider.horizontal.3") { managing = true }
-                    }.padding(.horizontal, Space.page).padding(.vertical, Space.xs)
+                        SwiftUI.Section { Button { managing = true } label: { Label("إدارة المواقع", systemImage: "slider.horizontal.3") } }
+                    } label: { MenuChip(text: SiteCatalog.def(site)?.name ?? "كل المواقع", icon: "globe", on: !site.isEmpty) }
                 }
                 if refused {
                     EmptyStateText(icon: "hand.raised", title: "ما أدوّر في المواقع لهالاسم", message: "الممثلة مو مؤكد إنها فوق 18.").padding(Space.xl)
@@ -348,6 +296,9 @@ struct SiteSearchView: View {
 // MARK: إدارة المواقع
 
 struct SitesSettingsView: View {
+    /// من «المزيد»: الرجوع يكفي عن «تم».
+    var pushed = false
+    @State private var store = SiteStore.shared
     @State private var prefs = SitesPrefs.shared
     @State private var user = UserSites.shared
     @State private var text = ""
@@ -367,13 +318,15 @@ struct SitesSettingsView: View {
                     Toggle("جهّز لي الجديد لحالك على الواي فاي", isOn: Binding(get: { prefs.prepare }, set: { prefs.prepare = $0 }))
                     Toggle("شغّل بمشغّل الآيفون", isOn: Binding(get: { prefs.preferNative }, set: { prefs.preferNative = $0 }))
                 } header: { Text("الخيارات") } footer: { Text("مشغّل الآيفون أوضح وبدون إعلانات. لو قفلته تنفتح صفحة الموقع نفسها.") }
+                let hidden = store.marks.hidden.count + store.marks.notHer.count
+                if hidden > 0 { SwiftUI.Section { Button { store.showHidden(); SiteFetch.shared.again() } label: { Label("رجّع المخفي (\(hidden))", systemImage: "arrow.uturn.backward") } } }
                 sites
             }.listRowBackground(Theme.surface)
         }
-        .navigationTitle("إدارة المواقع").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("إدارة المواقع").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } }
-            ToolbarItem(placement: .topBarLeading) { EditButton() }
+            if !pushed { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
+            ToolbarItem(placement: pushed ? .topBarTrailing : .topBarLeading) { EditButton() }
         }
         .themedScreen()
         .onAppear { list = prefs.ordered }

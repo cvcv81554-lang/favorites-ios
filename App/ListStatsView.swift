@@ -38,7 +38,7 @@ struct ListStatsView: View {
                             .quietChart().frame(height: 150)
                     }
                 }
-                bars("البلدان", s.countries); bars("الاستوديوهات", s.studios)
+                bars("البلدان", s.countries); bars("الاستديوهات", s.studios)
                 if !s.tags.isEmpty {
                     Block("أكثر الوسوم") {
                         FlowLayout { ForEach(s.tags) { t in NavigationLink(value: Route.tag(t.label)) { Text("#\(t.label)  \(t.n)").font(Theme.font(TextSize.small)).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }
@@ -93,7 +93,7 @@ struct ListStatsPicker: View {
                 PageSection("قوائم الأعمال") { ForEach(model.wlists, id: \.self) { l in let id = l["id"]?.string ?? "", m = ws.filter { $0.ls.contains(id) }; row(l["name"]?.text ?? id, m.count) { .works(m) } } }
             }
         }
-        .navigationTitle("إحصائيات أي قائمة")
+        .pageTitle("إحصائيات أي قائمة")
     }
     private func smartMembers(_ rule: String) -> [Performer] { let q = parseQuery(rule); return nlSort(q, model.performers.filter { nlMatch(q, $0, model.feats[$0.id] ?? [:]) }) }
     private func row(_ t: String, _ n: Int, _ src: @escaping () -> ListStatsView.Source) -> some View {

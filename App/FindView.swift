@@ -74,7 +74,7 @@ struct FindView: View {
             }
             if !perf.isEmpty { PageSection("الممثلات (\(perf.count))") { ForEach(perf.prefix(60)) { p in NavigationLink(value: Route.performer(p.id)) { PerformerRow(p: p) } } } }
             if !works.isEmpty { PageSection("الأعمال (\(found.worksTotal))") { ForEach(works) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } } }
-            if !studios.isEmpty { PageSection("الاستوديوهات") { ForEach(studios.prefix(20), id: \.self) { s in NavigationLink(value: Route.studio(s)) { Text(s) } } } }
+            if !studios.isEmpty { PageSection("الاستديوهات") { ForEach(studios.prefix(20), id: \.self) { s in NavigationLink(value: Route.studio(s)) { Text(s) } } } }
             if !tags.isEmpty { PageSection("الوسوم") { ForEach(tags.prefix(20), id: \.self) { t in NavigationLink(value: Route.tag(t)) { Text("#\(t)") } } } }
             if !clips.isEmpty {
                 PageSection("مقاطع الحسابات (\(clips.count))") {
@@ -101,12 +101,12 @@ struct FindView: View {
                     Button("مسح السجل", role: .destructive) { history = []; try? model.store.setKV("search_hist", .array([])) }.font(Theme.font(TextSize.note))
                 }
             }
-            if q.isEmpty { Section { Text("اكتب اسمًا أو عملًا أو استوديو أو وسمًا… أو صف ما تريد: «شقراء برازيلية بين 20 و25 تقييمها 4 فما فوق».").foregroundStyle(Theme.muted) } }
+            if q.isEmpty { Section { Text("اكتب اسمًا أو عملًا أو استديو أو وسمًا… أو صف ما تريد: «شقراء برازيلية بين 20 و25 تقييمها 4 فما فوق».").foregroundStyle(Theme.muted) } }
             else if foundKey != key && perf.isEmpty && works.isEmpty { ProgressView().frame(maxWidth: .infinity) }
             else if perf.isEmpty && works.isEmpty && studios.isEmpty && tags.isEmpty && secs.isEmpty && clips.isEmpty { Text("لا نتائج").foregroundStyle(Theme.muted) }
         }
-        .navigationTitle("بحث")
-        .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "اسم، عمل، استوديو… أو وصف")
+        .pageTitle("بحث شامل")
+        .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "اسم، عمل، استديو… أو وصف")
         .onChange(of: q) { _, v in update(v) }
         .onSubmit(of: .search) { remember(q) }
         .onAppear { history = (model.store.kv("search_hist")?.array ?? []).compactMap { $0.string }; }

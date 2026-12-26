@@ -68,11 +68,11 @@ extension Haptic {
     }
 
     static func toggleSeen(_ m: AppModel, _ g: FavCore.WorkGroup) {
-        if g.seen { work(m, g, "أُلغيت المشاهدة") { $0["w"] = nil; $0["wd"] = nil }; if let p = m.siteLinked[g.key] { SiteStore.shared.unseen(p) } }
-        else { work(m, g, "عُلّم «شاهدته»") { $0["w"] = 1; $0["wd"] = .string(todayStr()); $0["q"] = nil } }
+        if g.seen { work(m, g, "شلت علامة «شفته»") { $0["w"] = nil; $0["wd"] = nil }; if let p = m.siteLinked[g.key] { SiteStore.shared.unseen(p) } }
+        else { work(m, g, "علّمته شفته") { $0["w"] = 1; $0["wd"] = .string(todayStr()); $0["q"] = nil } }
     }
     static func toggleQueue(_ m: AppModel, _ g: FavCore.WorkGroup) {
-        work(m, g, g.q ? "أُزيل من «للمشاهدة»" : "أُضيف إلى «للمشاهدة»") { $0["q"] = g.q ? nil : .int(1) }
+        work(m, g, g.q ? "شلته من «للمشاهدة»" : "أضفته للمشاهدة") { $0["q"] = g.q ? nil : .int(1) }
     }
     static func rateWork(_ m: AppModel, _ g: FavCore.WorkGroup, _ v: Double?) {
         work(m, g, v.map { "التقييم \($0.formatted()) ★" } ?? "أُزيل التقييم") { $0["r"] = v.flatMap(workRatingJSON) }
@@ -124,42 +124,7 @@ struct ToastBar: View {
     }
 }
 
-// MARK: - قوائم سريعة (ضغطة مطوّلة)
-
-/// أوامر ممثلة: مفضلة، تقييم، أعمالها في المشاهدة.
-struct PerformerQuickMenu: View {
-    @Environment(AppModel.self) private var model
-    let p: Performer
-    var body: some View {
-        let cur = model.performer(p.id) ?? p
-        Button { QuickEdit.toggleFav(model, cur) } label: { Label(cur.fav ? "إزالة من المفضلة" : "أضف للمفضلة", systemImage: cur.fav ? "heart.slash" : "heart") }
-        Menu {
-            ForEach([5.0, 4.5, 4, 3.5, 3, 2], id: \.self) { v in Button(String(format: "%.1f ★", v)) { QuickEdit.rate(model, cur, v) } }
-            if cur.rating > 0 { Button("بلا تقييم", role: .destructive) { QuickEdit.rate(model, cur, 0) } }
-        } label: { Label(cur.rating > 0 ? "التقييم (\(cur.rating.formatted()) ★)" : "قيّمها", systemImage: "star") }
-        RemindMenu(performer: cur)
-        Button { UIPasteboard.general.string = cur.name; model.flash("نُسخ الاسم") } label: { Label("انسخ الاسم", systemImage: "doc.on.doc") }
-        DontSuggestButton(key: Ignored.performer(cur.id), title: cur.name)
-    }
-}
-
-/// أوامر عمل: شاهدته، للمشاهدة، تقييم.
-struct WorkQuickMenu: View {
-    @Environment(AppModel.self) private var model
-    let g: FavCore.WorkGroup
-    var body: some View {
-        let cur = model.work(g.key) ?? g
-        Button { QuickEdit.toggleSeen(model, cur) } label: { Label(cur.seen ? "إلغاء المشاهدة" : "شاهدته اليوم", systemImage: cur.seen ? "eye.slash" : "checkmark.circle") }
-        if !cur.seen { Button { QuickEdit.toggleQueue(model, cur) } label: { Label(cur.q ? "إزالة من «للمشاهدة»" : "أضف إلى «للمشاهدة»", systemImage: "bookmark") } }
-        Menu {
-            ForEach([5, 4.5, 4, 3.5, 3, 2.5, 2, 1], id: \.self) { (v: Double) in Button("\(v.formatted()) ★") { QuickEdit.rateWork(model, cur, v) } }
-            if cur.r > 0 { Button("بلا تقييم", role: .destructive) { QuickEdit.rateWork(model, cur, nil) } }
-        } label: { Label("قيّم العمل", systemImage: "star") }
-        if let s = cur.site { RemindMenu(page: s.page, title: cur.t, thumb: cur.p) } else { RemindMenu(work: cur) }
-        Button { UIPasteboard.general.string = cur.t; model.flash("نُسخ العنوان") } label: { Label("انسخ العنوان", systemImage: "doc.on.doc") }
-        DontSuggestButton(key: Ignored.work(cur.key), title: cur.t)
-    }
-}
+// MARK: - قوائم سريعة (ضغطة مطوّلة، App/CardMenu.swift)
 
 extension View {
     func performerMenu(_ p: Performer) -> some View { contextMenu { PerformerQuickMenu(p: p) } }
@@ -168,10 +133,10 @@ extension View {
     func workSwipes(_ g: FavCore.WorkGroup, _ m: AppModel) -> some View {
         self
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                Button { QuickEdit.toggleSeen(m, g) } label: { Label(g.seen ? "إلغاء" : "شاهدته", systemImage: g.seen ? "eye.slash" : "checkmark") }.tint(Theme.ok)
+                Button { QuickEdit.toggleSeen(m, g) } label: { Label(g.seen ? "ما شفته" : "شفته", systemImage: g.seen ? "eye.slash" : "checkmark") }.tint(Theme.ok)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if !g.seen { Button { QuickEdit.toggleQueue(m, g) } label: { Label(g.q ? "إزالة" : "للمشاهدة", systemImage: "bookmark") }.tint(Theme.gold) }
+                if !g.seen { Button { QuickEdit.toggleQueue(m, g) } label: { Label(g.q ? "شيله" : "للمشاهدة", systemImage: "bookmark") }.tint(Theme.gold) }
             }
     }
 }
@@ -196,7 +161,7 @@ struct TabChoice: Identifiable, Hashable {
     ]
     /// أقسام لا تصلح كتبويب (شاشة كاملة أو تحتاج معطى).
     static let excluded: Set<String> = ["reels", "compare", "missing", "find", "rollback", "import", "export",
-                                        "evening", "lists", "tabbar", "tvremote"]
+                                        "evening", "lists", "tabbar", "tvremote", "homelayout", "addons", "sitesettings"]
 
     static func ids(_ raw: String) -> [String] {
         let l = raw.split(separator: "|").map(String.init).filter { !$0.isEmpty }
@@ -205,10 +170,7 @@ struct TabChoice: Identifiable, Hashable {
     static func choices(_ m: AppModel) -> [TabChoice] {
         builtIns + AppSection.catalog(m).filter { !excluded.contains($0.id) }.map { .init(id: "sec:" + $0.id, title: short($0.title), icon: $0.icon) }
     }
-    static func short(_ t: String) -> String {
-        let s = t.components(separatedBy: " (").first ?? t
-        return s.count > 12 ? String(s.prefix(12)) : s
-    }
+    static func short(_ t: String) -> String { t.count > 14 ? String(t.prefix(14)) : t }
 }
 
 /// محتوى تبويب حسب اختيارك.
@@ -254,18 +216,26 @@ struct TabsEditorView: View {
                 .onDelete { if picked.count > 1 { picked.remove(atOffsets: $0); save() } }
                 Label("المزيد", systemImage: "ellipsis.circle").foregroundStyle(Theme.muted)
             } header: { Text("في الشريط (\(picked.count) من 4)") } footer: { Text("اسحب لترتيبها، واسحب لليسار للإزالة. «المزيد» يبقى دائمًا.") }
-            Section("أضف") {
-                ForEach(all.filter { !picked.contains($0.id) }) { c in
-                    Button { guard picked.count < 4 else { Haptic.warn(); model.flash("الحد 4 — شيل واحد أول"); return }; Haptic.select(); picked.append(c.id); save() } label: {
+            choices("التبويبات", TabsConfig.builtIns.map(\.id), byId)
+            ForEach([SectionHome.library, .works, .discover]) { h in choices("من «\(h.title)»", SectionMap.shelves(h).flatMap(\.ids).map { "sec:" + $0 }, byId) }
+            ForEach(SectionHub.allCases) { h in choices(h.title, SectionMap.shelves(h).flatMap(\.ids).map { "sec:" + $0 }, byId) }
+            Section { Button("رجّع الافتراضي") { picked = TabsConfig.defaults; save() } }
+        }
+        .environment(\.editMode, .constant(.active))
+        .pageTitle("الشريط السفلي")
+        .onAppear { picked = TabsConfig.ids(raw) }
+    }
+    @ViewBuilder private func choices(_ title: String, _ ids: [String], _ byId: [String: TabChoice]) -> some View {
+        let l = ids.filter { !picked.contains($0) }.compactMap { byId[$0] }
+        if !l.isEmpty {
+            Section(title) {
+                ForEach(l) { c in
+                    Button { guard picked.count < 4 else { Haptic.warn(); model.flash("الحد 4، شيل واحد أول"); return }; Haptic.select(); picked.append(c.id); save() } label: {
                         HStack { Label(c.title, systemImage: c.icon); Spacer(); Image(systemName: "plus.circle.fill").foregroundStyle(picked.count < 4 ? Theme.gold : Theme.muted) }
                     }.foregroundStyle(.primary)
                 }
             }
-            Section { Button("رجّع الافتراضي") { picked = TabsConfig.defaults; save() } }
         }
-        .environment(\.editMode, .constant(.active))
-        .navigationTitle("الشريط السفلي")
-        .onAppear { picked = TabsConfig.ids(raw) }
     }
     func save() { raw = picked.joined(separator: "|") }
 }

@@ -141,7 +141,7 @@ struct StudioView: View {
             if tab == 3 { albums(all) } else { grid(shown) }
         }
         .background(Theme.bg)
-        .navigationTitle("الاستديو")
+        .pageTitle("صورك")
         .toolbar {
             Menu {
                 Button { Task { await st.discover(model) } } label: { Label("البحث عن صور جديدة", systemImage: "sparkle.magnifyingglass") }
@@ -155,7 +155,7 @@ struct StudioView: View {
         .onAppear { if st.imgs.isEmpty { st.load(model.store) } }
         .onDisappear { st.flush(model.store) }
         .onChange(of: phase) { _, p in if p == .background { st.flush(model.store) } }
-        .overlay { if st.imgs.isEmpty && !st.running { EmptyStateView(icon: "photo.stack", title: "الاستديو فارغ", message: "أجيب لك صور مفضلاتك الرسمية من المصادر.", actionTitle: "ابحث عن صور جديدة") { Task { await st.discover(model) } } } }
+        .overlay { if st.imgs.isEmpty && !st.running { EmptyStateView(icon: "photo.stack", title: "ما عندك صور للحين", message: "أجيب لك صور مفضلاتك الرسمية من المصادر.", actionTitle: "ابحث عن صور جديدة") { Task { await st.discover(model) } } } }
     }
 
     @ViewBuilder func cell(_ x: StudioImg, in l: [StudioImg]) -> some View {

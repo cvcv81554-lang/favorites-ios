@@ -15,7 +15,7 @@ public enum StashServer {
 
     public static func q(_ query: String, _ vars: JSONObject = [:], url u: String? = nil, key k: String? = nil) async throws -> JSONObject {
         let base = u.map(normalize) ?? url, apiKey = k ?? key
-        guard !base.isEmpty, let endpoint = URL(string: base + "/graphql") else { throw SourceError("أضف عنوان خادم Stash من «الشبكة والمقاطع»") }
+        guard !base.isEmpty, let endpoint = URL(string: base + "/graphql") else { throw SourceError("أضف عنوان خادم Stash من «إعدادات المقاطع»") }
         var r = URLRequest(url: endpoint); r.httpMethod = "POST"; r.timeoutInterval = 12
         r.setValue("application/json", forHTTPHeaderField: "Content-Type"); if !apiKey.isEmpty { r.setValue(apiKey, forHTTPHeaderField: "ApiKey") }
         r.httpBody = try JSONValue.object(["query": .string(query), "variables": .object(vars)]).encoded()

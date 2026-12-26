@@ -87,7 +87,7 @@ enum DemoData {
         for i in 0..<6 {
             let site = i % 2 == 1, scene = i * 7, key = site ? "site:https://www.eporner.com/video-demo\(i)/" : "w:is:demo-s-\(scene)"
             let item: JSONValue = ["key": .string(key), "title": .string(site ? "لقطة تجريبية \(i)" : "عمل \(scene)"), "date": "", "poster": .string(refs.isEmpty ? "" : refs[i % refs.count]),
-                                   "performerIds": .array([.string("demo-\(i)")]), "metas": .array([]), "studio": .string(site ? "" : "استوديو \(scene % 14)")]
+                                   "performerIds": .array([.string("demo-\(i)")]), "metas": .array([]), "studio": .string(site ? "" : "استديو \(scene % 14)")]
             for k in 0..<3 { moments.add(key, item: item, at: Double(95 + k * 410 + i * 20), label: k == 1 ? "بداية القصة" : "", now: now - Int64(i) * day) }
             for k in 0..<(6 - i) { plays.add("is:demo-s-\(scene)", at: now - Int64(k * 9 + i + 1) * day) }
         }

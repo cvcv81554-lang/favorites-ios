@@ -38,7 +38,7 @@ struct IgnoredView: View {
             group("ممثلات", l.filter { $0.key.hasPrefix("p:") })
             group("مرشحات", l.filter { $0.key.hasPrefix("s:") })
         }
-        .navigationTitle("اللي ما يُقترح عليك")
+        .pageTitle("اللي ما يُقترح عليك")
     }
 
     @ViewBuilder private func group(_ title: String, _ l: [(key: String, entry: Ignored.Entry)]) -> some View {

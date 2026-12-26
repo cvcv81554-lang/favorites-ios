@@ -182,7 +182,7 @@ struct YoungView: View {
                     .overlay { if mine.isEmpty { Text("لا أحد في مكتبتك بين 18 و21 (بتاريخ كامل)").foregroundStyle(Theme.muted) } }
             }
         }
-        .background(Theme.bg).navigationTitle("18–21")
+        .background(Theme.bg).pageTitle("من 18 إلى 21")
         .task { if st.pool.isEmpty { st.load(model.store) }; if Date().timeIntervalSince1970 - st.at > 12 * 3600 && !st.loading { await st.refresh(model) } }
     }
 

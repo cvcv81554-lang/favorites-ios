@@ -184,12 +184,12 @@ public enum WorkShelf: String, CaseIterable, Sendable {
         switch self {
         case .latest: return "الأحدث"
         case .unseen: return "ما شفتها"
-        case .fromFavs: return "جديد مفضلاتي"
+        case .fromFavs: return "مفضلاتي"
         case .upcoming: return "القادمة"
         case .queue: return "للمشاهدة"
         case .top: return "الأعلى تقييمًا"
-        case .seen: return "شاهدتها"
-        case .favorites: return "المفضّلة"
+        case .seen: return "شفتها"
+        case .favorites: return "أعمال مفضّلة"
         case .toRate: return "بانتظار تقييمي"
         }
     }

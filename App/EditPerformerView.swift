@@ -206,7 +206,7 @@ struct SourceSearchView: View {
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
-        .navigationTitle(linkTo == nil ? "إضافة من المصادر" : "ربط بمصدر")
+        .pageTitle(linkTo == nil ? "إضافة من المصادر" : "ربط بمصدر")
         .onAppear { if q.isEmpty { q = initial.isEmpty ? (linkTo.flatMap { model.performer($0)?.name } ?? "") : initial } }
     }
 
@@ -218,7 +218,7 @@ struct SourceSearchView: View {
         let all = (await s) + (await t)
         results = all.filter(\.adult)   // بوابة +18 قبل عرض أي صورة
         let hidden = all.count - results.count
-        msg = results.isEmpty ? "لا نتائج (تأكد من مفاتيح المصادر في «المزيد»)" : "\(results.count) نتيجة" + (hidden > 0 ? "، \(hidden) مستبعدة (أقل من 18 أو تاريخ غير صالح)" : "")
+        msg = results.isEmpty ? "لا نتائج (تأكد من «مفاتيح المصادر»)" : "\(results.count) نتيجة" + (hidden > 0 ? "، \(hidden) مستبعدة (أقل من 18 أو تاريخ غير صالح)" : "")
         busy = false
     }
 
