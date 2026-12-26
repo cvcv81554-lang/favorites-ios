@@ -202,6 +202,13 @@ final class FavoritesUITests: XCTestCase {
         flushNotes()
     }
 
+    /// يقفل «العمل كامل» سواء فتح العمل أو بقى الشيت.
+    private func closeWhole() {
+        let close = app.navigationBars.buttons["إغلاق"].firstMatch
+        if close.exists && close.isHittable { close.tap() } else { app.swipeDown(velocity: .fast) }
+        sleep(2)
+    }
+
     /// المقاطع v5: المصادر الثلاثة، «العمل كامل»، القائمة، «جلسة»، «خلاصة الأسبوع»، والمحفوظة مجموعات (مقاطع مرسومة على المحاكي).
     func testClips() {
         guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
@@ -209,12 +216,21 @@ final class FavoritesUITests: XCTestCase {
         guard press("home.reels") else { return }
         XCTAssertTrue(app.buttons["reels.digest"].firstMatch.waitForExistence(timeout: 90), "ما طلع كرت خلاصة الأسبوع")
         sleep(3); shot("60-clips-all")
+        // أول مقطع يسمّي عمل واستديوه: لازم ينفتح لحاله
+        if press("reel.whole") {
+            let work = app.navigationBars["العمل"].firstMatch
+            XCTAssertTrue(work.waitForExistence(timeout: 30), "العمل كامل ما انفتح"); sleep(3); shot("60-clips-whole")
+            let clip = app.buttons["work.clip"].firstMatch
+            for _ in 0..<4 where !(clip.exists && clip.frame.midY < app.frame.height - 120) { app.swipeUp(velocity: .slow); sleep(1) }
+            XCTAssertTrue(clip.exists, "رف المقاطع حول الصدور"); shot("60-clips-around")
+            closeWhole()
+        }
         for i in 1...5 { app.swipeUp(velocity: .fast); sleep(3); if i >= 4 { shot("60-clips-all-\(i)") } }
         if press("reels.source.accounts") {
             let whole = app.buttons["reel.whole"].firstMatch
             XCTAssertTrue(whole.waitForExistence(timeout: 30)); sleep(2); shot("60-clips-accounts")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 1.2); sleep(2); shot("60-clips-menu"); app.swipeDown(velocity: .fast); sleep(1)
-            if whole.exists { whole.tap(); sleep(6); shot("60-clips-whole"); let close = app.buttons["إغلاق"].allElementsBoundByIndex.last; if app.buttons["whole.near"].exists { app.swipeDown(velocity: .fast) } else { close?.tap() }; sleep(2) }
+            if whole.exists { whole.tap(); sleep(6); shot("60-clips-near"); closeWhole() }
         }
         if press("reels.source.glimpse") { sleep(6); shot("60-clips-glimpse") }
         _ = press("reels.source.all")

@@ -116,9 +116,12 @@ extension Reel {
     func startGlimpses(_ m: AppModel, focus: (String, String)?) {
         let g0 = gen, f = GlimpseFeed.shared
         guard fillGen != g0, !f.dry else { return }
-        if source == .all, !DemoData.enabled, !SitePrep.shared.allowed || SitesPrefs.shared.enabled.isEmpty { return }
+        if source == .all, !DemoData.enabled {   // ما طلبها بنفسه: مرة في الدقيقة بالكثير مهما سحب بسرعة
+            guard SitePrep.shared.allowed, !SitesPrefs.shared.enabled.isEmpty, Date().timeIntervalSince(filledAt) > 60 else { return }
+            filledAt = Date()
+        }
         fillGen = g0
-        let rounds = source == .all ? 2 : Int.max   // ما طلبها بنفسه: ست ممثلات في المرة تكفي
+        let rounds = source == .all ? 2 : Int.max   // ست ممثلات في المرة تكفي
         Task {
             Task { await f.fill(m, rounds: rounds) }
             var n = -1

@@ -170,6 +170,7 @@ final class ReelsState {
     @ObservationIgnored var muted: [String] = []
     @ObservationIgnored var ignored = Set<String>()
     @ObservationIgnored var fillGen = -1
+    @ObservationIgnored var filledAt = Date.distantPast
     @ObservationIgnored var momentGen = -1
     @ObservationIgnored var triedMoments = Set<String>()
     /// صف «الجديد»: حسابات لها مقاطع لم تشاهدها.
@@ -1346,7 +1347,7 @@ struct ReelMenu: View {
     let onRemove: () -> Void
     var body: some View {
         FormList {
-            // الترتيب في docs/MENUS.md. «أرسله للتلفزيون» (العامل Q) مكانه بعد «العمل كامل»
+            // الترتيب في docs/MENUS.md. «أرسله للتلفزيون» مكانه بعد «العمل كامل»
             Section {
                 if st.canFindWhole(reel) { Button { dismiss(); onWhole() } label: { Label("العمل كامل", systemImage: "play.rectangle") }.accessibilityIdentifier("reel.menu.whole") }
                 sessionMenu
