@@ -33,7 +33,8 @@ class ClipExtras(private val prefs: ClipPrefs) {
     suspend fun moment(): Clip? = withContext(Dispatchers.Default) {
         val byId = Graph.library.snapshot.value.performers.associateBy { it.id }
         val all = Moments.all.value
-        val queue = cuts ?: ArrayDeque(MomentClips.pick(all, prefs.moments(), System.currentTimeMillis() / 1000.0) { k -> all[k]?.i?.performerIds.orEmpty().let { it.isNotEmpty() && Moments.adult(it) } }).also { cuts = it }
+        val ignored = com.favlib.tv.sites.SiteMarks.state.value.ignored
+        val queue = cuts ?: ArrayDeque(MomentClips.pick(all, prefs.moments(), System.currentTimeMillis() / 1000.0) { k -> all[k]?.i?.performerIds.orEmpty().let { it.isNotEmpty() && Moments.adult(it) && it.none { id -> "p:$id" in ignored } } }).also { cuts = it }
         var tries = 0
         while (queue.isNotEmpty() && tries < 3) {
             val cut = queue.removeFirst()

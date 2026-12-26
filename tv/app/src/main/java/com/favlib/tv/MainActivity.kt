@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
             intent?.getStringExtra("palette")?.let { com.favlib.tv.ui.theme.FavLook.preview(it) }
             runCatching {
                 val clips = Clips.repo(this)
-                if (clips.phoneClips.value.isEmpty()) clips.replaceFromPhone(DemoData.clips())
+                if (clips.phoneClips.value.isEmpty()) { clips.replaceFromPhone(DemoData.clips()); for (id in DemoData.savedClips) clips.setSave(id, true) }
             }
         }
         // «Play Next» on the Android TV home screen; not again when the activity is only recreated.

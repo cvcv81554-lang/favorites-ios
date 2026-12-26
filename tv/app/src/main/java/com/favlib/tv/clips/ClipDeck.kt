@@ -69,7 +69,7 @@ object ClipDeck {
         val week = ClipDigest.week(now) ?: return null
         val byId = input.performers.associateBy { it.id }
         val hers = input.performers.filter { it.fav || it.rating >= 4 }.mapTo(HashSet()) { it.id }
-        val once = once(input.phone.filter { ClipFeed.allowed(it, byId, input.today) && it.id !in input.failed && lane(it) == ClipLane.ACCOUNTS }, input.pics)
+        val once = once(input.phone.filter { ClipFeed.allowed(it, byId, input.today) && it.id !in input.failed && lane(it) == ClipLane.ACCOUNTS && it.who.none(input.ignored::contains) }, input.pics)
         val marks = together(input.marks, once.copies)
         val aff = ClipTaste.sum(ClipFeed.affinity(input.phone, input.marks), input.signs)
         val items = once.clips.map { ClipDigest.Item(facts(it, pics = input.pics), ClipFeed.score(it, byId, marks, aff, emptyMap(), input.today, input.rated)) }
@@ -86,7 +86,7 @@ object ClipDeck {
     fun saved(input: FeedInput, by: ClipGroups.By): List<Shelf> {
         val works = input.works.associateBy { it.key }
         val byId = input.performers.associateBy { it.id }
-        val l = ClipFeed.build(input.copy(tab = ClipTab.SAVED, focus = null))
+        val l = ClipFeed.build(input.copy(tab = ClipTab.SAVED, focus = null, limit = 1_000))
         val at = l.associateBy { it.id }
         return ClipGroups.make(l.map { facts(it, it.workKey?.let(works::get), input.pics) }, by, names = names(l.flatMap { it.who }.distinct(), byId)).map { g ->
             Shelf(g.id, when {

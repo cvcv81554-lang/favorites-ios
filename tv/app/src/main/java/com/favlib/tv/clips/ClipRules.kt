@@ -6,6 +6,7 @@ import com.favlib.tv.data.Work
 import com.favlib.tv.sites.HitRules
 import com.favlib.tv.sites.Match
 import com.favlib.tv.sites.PicHash
+import com.favlib.tv.sites.SiteGate
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.sites.SiteTags
 import com.favlib.tv.ui.minutes
@@ -146,6 +147,13 @@ object ClipMatch {
         val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
         return (Math.floorDiv(ts.toLong(), 86_400L) - d.toEpochDay()).toInt()
     }
+}
+
+/** What is never shown, the same for every source (his hidden clips and words live on the phone, which doesn't send those). */
+object ClipGate {
+    /** [ignored]: performers he said not to suggest. [focus]: the one whose clips he opened himself. */
+    fun allows(c: ClipFacts, ignored: Set<String> = emptySet(), focus: String? = null): Boolean =
+        !SiteGate.minor(c.text) && c.who.none { it != focus && it in ignored }
 }
 
 /** Where a clip of the feed came from. */

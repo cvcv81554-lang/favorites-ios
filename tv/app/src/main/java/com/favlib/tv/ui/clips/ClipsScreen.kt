@@ -174,7 +174,7 @@ internal fun rememberPhoneClips(): List<Clip> {
 /** Everything the rules ask for; off the main thread. */
 internal fun clipInput(snap: LibrarySnapshot, phone: List<Clip>, marks: Map<String, ClipMark>, tab: Int = ClipTab.ALL, focus: ClipFocus? = null, limit: Int = 300) = FeedInput(
     performers = snap.performers, works = snap.works, phone = phone, marks = marks, tab = tab, failed = ClipSession.failed, seed = ClipSession.seed, limit = limit,
-    focus = focus, signs = ClipTaste.signs(), rated = OneTaste.works(snap.works), pics = PicHash::get,
+    focus = focus, ignored = SiteMarks.state.value.ignored.filter { it.startsWith("p:") }.mapTo(HashSet()) { it.drop(2) }, signs = ClipTaste.signs(), rated = OneTaste.works(snap.works), pics = PicHash::get,
 )
 
 @Composable
@@ -407,6 +407,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
     /** «العمل كامل»: being looked for, or what he may choose from. */
     var looking by remember { mutableStateOf(false) }
     var near by remember { mutableStateOf<List<FullWork.Found>?>(null) }
+    var search by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val smart = rememberSmartPlay(nav)
 
     // a line says what it is; the digest is offered once a week; the key hints come only in the first sessions
@@ -481,7 +482,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
         if (looking) return
         if (c.src == ClipFeed.MOMENT) { playFrom(nav, c); return }
         looking = true
-        scope.launch {
+        search = scope.launch {
             try {
                 val a = FullWork.find(c)
                 val sure = a.sure
@@ -494,7 +495,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
 
     BackHandler {
         when {
-            looking -> looking = false
+            looking -> search?.cancel()
             moreOpen -> { moreOpen = false; moreFocus.tryFocus() }
             overlay && hasFeed -> backToVideo()
             else -> nav.back()
@@ -723,7 +724,7 @@ private fun ClipVideo(controller: ClipsController, clip: Clip, at: Pair<Int, Int
         label = "video",
     )
     // gone in the same frame the clip changes: the last picture never shows in the new place
-    val alpha = if (controller.firstFrame) fade else 0f
+    val shown = if (controller.firstFrame) fade else 0f
     val aspect = if (controller.aspect > 0f) controller.aspect else defaultAspect(clip)
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val room = if (at == null) maxWidth to maxHeight else WallSize.w to WallSize.h
@@ -731,7 +732,7 @@ private fun ClipVideo(controller: ClipsController, clip: Clip, at: Pair<Int, Int
         val near = at != null && aspect in 0.5f..0.64f
         val (vw, vh) = if (near) (if (aspect > room.first / room.second) room.second * aspect to room.second else room.first to room.first / aspect) else fit(room.first, room.second, aspect)
         val m = if (at == null) Modifier.fillMaxSize() else Modifier.offset(x = WallSize.x(at.first, at.second) + shift).size(WallSize.w, WallSize.h).clip(com.favlib.tv.ui.theme.Radius.card)
-        Box(m.graphicsLayer { this.alpha = alpha }.then(if (at == null) Modifier else Modifier.background(Color.Black)), contentAlignment = Alignment.Center) {
+        Box(m.graphicsLayer { alpha = shown }.then(if (at == null) Modifier else Modifier.background(Color.Black)), contentAlignment = Alignment.Center) {
             AndroidView(
                 factory = { c ->
                     TextureView(c).apply {

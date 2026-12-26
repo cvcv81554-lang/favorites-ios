@@ -39,6 +39,8 @@ data class FeedInput(
     val limit: Int = 300,
     /** «جلسة»: only these. */
     val focus: ClipFocus? = null,
+    /** Performers he said not to suggest («لا تقترح لي هذا»); their saved clips stay his. */
+    val ignored: Set<String> = emptySet(),
     /** What the clips he saw said ([ClipTaste]), and his ratings of works ([OneTaste.works]), by performer. */
     val signs: Map<String, Double> = emptyMap(),
     val rated: Map<String, Double> = emptyMap(),
@@ -62,7 +64,8 @@ object ClipFeed {
 
     // ---------- sources ----------
 
-    fun isHttps(url: String): Boolean = url.trim().startsWith("https://", ignoreCase = true)
+    /** The CI's own test server passes in demo mode (an emulator, never a TV). */
+    fun isHttps(url: String): Boolean = url.trim().startsWith("https://", ignoreCase = true) || (com.favlib.tv.data.DemoLaunch.active && url.startsWith("http://127.0.0.1:8000/"))
 
     /** One trailer clip per work with an https `tr`. */
     fun trailers(works: List<Work>): List<Clip> {
@@ -163,7 +166,7 @@ object ClipFeed {
 
     /** The same without the look at the address: for what this TV puts together itself. */
     fun fine(c: Clip, byId: Map<String, Performer>, today: LocalDate): Boolean {
-        if (c.who.isEmpty() || isJapaneseSource(c)) return false
+        if (c.who.isEmpty() || isJapaneseSource(c) || com.favlib.tv.sites.SiteGate.minor(c.title)) return false
         val clipDay = parseDate(c.date)
         for (id in c.who) {
             val p = byId[id] ?: return false
@@ -289,7 +292,8 @@ object ClipFeed {
         val marks = ClipDeck.together(input.marks, once.copies)
         val works = input.works.associateBy { it.key }
         val ok = input.focus.let { f ->
-            if (f == null) once.clips else once.clips.filter { f.fits(ClipDeck.facts(it, it.workKey?.let(works::get), input.pics), ClipDeck.names(it.who, byId)) }
+            val open = if (input.ignored.isEmpty() || input.tab == ClipTab.SAVED) once.clips else once.clips.filter { ClipGate.allows(ClipFacts(it.id, who = it.who), input.ignored, f?.value) }
+            if (f == null) open else open.filter { f.fits(ClipDeck.facts(it, it.workKey?.let(works::get), input.pics), ClipDeck.names(it.who, byId)) }
         }
 
         if (input.tab == ClipTab.SAVED) {
