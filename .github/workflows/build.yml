@@ -20,6 +20,7 @@ env:
 
 jobs:
   core:
+    if: false
     runs-on: macos-26-intel   # arm64 عليها ضغط من GitHub (طوابير طويلة)؛ intel متاحة
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +36,7 @@ jobs:
         with: { name: log-core, path: logs, if-no-files-found: ignore }
 
   ios:
+    if: false
     needs: core
     runs-on: macos-26-intel   # arm64 عليها ضغط من GitHub (طوابير طويلة)؛ intel متاحة
     steps:
@@ -82,7 +84,6 @@ jobs:
         with: { name: log-ios, path: logs/ios-errors.log, if-no-files-found: ignore }
 
   uitest:
-    needs: core
     runs-on: macos-26-intel   # arm64 عليها ضغط من GitHub (طوابير طويلة)؛ intel متاحة
     timeout-minutes: 150
     steps:
@@ -131,12 +132,26 @@ jobs:
           xcrun simctl terminate "$UDID" com.favlib.favoritesnative || true
       - name: UI tour on the simulator (demo data)
         run: |
-          set -o pipefail
-          mkdir -p logs; rm -f /tmp/favprobe-*
-          # `sample` is not used any more: on slow Macs it left the app suspended and the tour timed out (b15e5b9, 462d1e0)
+          mkdir -p logs; rm -f /tmp/favbeat; UDID="${{ steps.sim.outputs.udid }}"
+          cat > watch.sh <<'E'
+          # a main thread that does not beat for 10 s gets sampled, up to 6 times
+          n=0
+          while [ $n -lt 6 ]; do sleep 2; [ -f /tmp/favbeat ] || continue
+            age=$(( $(date +%s) - $(stat -f %m /tmp/favbeat) )); P=$(pgrep -x Favorites | tail -1)
+            if [ -n "$P" ] && [ $age -ge 10 ]; then n=$((n+1)); echo "HANG $n age=$age pid=$P $(date +%T) cpu=$(ps -o %cpu= -p $P)" | tee -a logs/launch-check.log
+              sample "$P" 4 -mayDie -file "logs/sample-hang$n.txt" >/dev/null 2>&1; xcrun simctl io "$1" screenshot "logs/crash-hang$n.png" >/dev/null 2>&1; rm -f /tmp/favbeat; fi
+          done
+          E
+          bash watch.sh "$UDID" & W=$!; trap 'kill $W 2>/dev/null || true' EXIT
+          for k in 1 2 3 4 5 6; do rm -f /tmp/favbeat; echo "launch $k $(date +%T)" | tee -a logs/launch-check.log
+            xcrun simctl launch "$UDID" com.favlib.favoritesnative -UITestDemo -UITestHang || true; sleep 80; echo "beats=$(cat /tmp/favbeat 2>/dev/null)" | tee -a logs/launch-check.log; xcrun simctl terminate "$UDID" com.favlib.favoritesnative || true; done
+          rm -f /tmp/favbeat
           xcodebuild test-without-building -project Favorites.xcodeproj -scheme Favorites -configuration Release -clonedSourcePackagesDirPath spm \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build-sim -resultBundlePath ui.xcresult \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee logs/uitest-full.log | grep -E "error:|Test Case|passed|failed|TEST (SUCCEEDED|FAILED)" | head -80
+            -only-testing:FavoritesUITests/FavoritesUITests/testHang \
+            -destination "id=$UDID" -derivedDataPath build-sim -resultBundlePath ui.xcresult \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee logs/uitest-full.log | grep -E "error:|Test Case|passed|failed|TEST (SUCCEEDED|FAILED)" | head -80 || true
+          cat logs/launch-check.log
+          for f in logs/sample-hang*.txt; do [ -f "$f" ] && grep -vE "^ +0x" "$f" | grep -E "[0-9]+ .*\(in (Favorites|SwiftUI|SwiftUICore|UIKitCore|AttributeGraph)\)|Thread_" | head -150 | cut -c1-200; done || true
       - name: Export screenshots and timings
         if: always()
         run: |

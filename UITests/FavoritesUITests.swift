@@ -31,6 +31,15 @@ final class FavoritesUITests: XCTestCase {
         if b.exists && b.isHittable { b.tap() } else { app.swipeRight() }
     }
 
+    func testHang() {
+        for _ in 0..<5 {
+            guard app.scrollViews["home.scroll"].waitForExistence(timeout: 180) else { return XCTFail("no home") }
+            sleep(6)
+            for _ in 0..<4 { let b = app.buttons["perf.auto"]; guard b.exists else { return XCTFail("frozen") }; b.tap(); sleep(9) }
+            app.terminate(); app.launch()
+        }
+    }
+
     func testTour() {
         let t0 = Date()
         let home = app.scrollViews["home.scroll"]

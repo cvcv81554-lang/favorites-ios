@@ -67,6 +67,17 @@ final class PerfProbe {
         let l = CADisplayLink(target: target, selector: #selector(LinkTarget.tick(_:))); l.add(to: .main, forMode: .common); driver = l
     }
     @ObservationIgnored private var notes: [String] = []
+    /// فحص التعليق (‎-UITestHang): نبضة كل نص ثانية من خيط الواجهة، وتمرير متكرر للرئيسية.
+    @ObservationIgnored private var beat: Timer?
+    @MainActor func hangTest() async {
+        guard beat == nil else { return }
+        var n = 0
+        let t = Timer(timeInterval: 0.5, repeats: true) { _ in n += 1; try? "\(n)".write(toFile: "/tmp/favbeat", atomically: false, encoding: .utf8) }
+        RunLoop.main.add(t, forMode: .common); beat = t
+        guard ProcessInfo.processInfo.arguments.contains("-UITestHang") else { return }
+        try? await Task.sleep(nanoseconds: 8_000_000_000)
+        for i in 0..<100 { measure("h\(i)", speed: i % 3 == 2 ? 4000 : 1500); try? await Task.sleep(nanoseconds: 7_000_000_000) }
+    }
 
     func start(_ k: String) { marks[k] = CACurrentMediaTime() }
     func stop(_ k: String, as name: String) {
@@ -113,7 +124,7 @@ struct PerfOverlay: View {
             Button { PerfProbe.shared.publish() } label: { Text("P").frame(width: 44, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.publish")
             Button { PerfProbe.shared.measure("scroll", speed: 1500) } label: { Text("S").frame(width: 30, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.auto")
             Button { PerfProbe.shared.measure("idle", speed: 0) } label: { Text("I").frame(width: 30, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.idle")
-            Text(PerfProbe.shared.text.isEmpty ? "-" : PerfProbe.shared.text).lineLimit(1).accessibilityIdentifier("perf.label")
+            Text(PerfProbe.shared.text.isEmpty ? "-" : PerfProbe.shared.text).lineLimit(1).accessibilityIdentifier("perf.label").task { await PerfProbe.shared.hangTest() }
         }
         .font(.system(size: 9, design: .monospaced)).foregroundStyle(.white)
         .padding(.horizontal, 6).frame(height: 34).background(.black, in: Capsule())
