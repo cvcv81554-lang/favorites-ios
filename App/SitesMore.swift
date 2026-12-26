@@ -686,12 +686,6 @@ private struct GlimpseClip: UIViewRepresentable {
     }
 }
 
-/// زر «لمحات» لأي شريط.
-struct GlimpseChip: View {
-    @State private var open = false
-    var body: some View { Chip(text: "لمحات", icon: "rectangle.stack") { open = true }.fullScreenCover(isPresented: $open) { GlimpseView() } }
-}
-
 // MARK: فلتر الوسوم
 
 /// ضغطة: لازم يكون فيه. الثانية: ما يكون فيه. الثالثة: عادي.

@@ -14,7 +14,7 @@ struct ToolsView: View {
             ForEach(Self.groups, id: \.0) { g in
                 PageSection(g.0) { ForEach(g.1.compactMap { AppSection.byId[$0] }) { $0.link } }
             }
-        }.navigationTitle("الأدوات")
+        }.pageTitle("الأدوات")
     }
 }
 
@@ -46,7 +46,7 @@ struct DuelView: View {
                 Spacer()
             }
         }
-        .padding(Space.page).background(Theme.bg).navigationTitle("المواجهة")
+        .padding(Space.page).background(Theme.bg).pageTitle("المواجهة")
         .onAppear { if pair == nil { next() } }
     }
     func side(_ w: Performer, _ l: Performer) -> some View {
@@ -83,7 +83,7 @@ struct TiersView: View {
                     }
                 }
             }
-        }.navigationTitle("المستويات")
+        }.pageTitle("المستويات")
     }
 }
 
@@ -101,7 +101,7 @@ struct RatingSessionView: View {
             } else { EmptyStateView(icon: "checkmark.circle", title: "لا ممثلات بلا تقييم", message: "") }
             Spacer()
         }
-        .padding(Space.page).background(Theme.bg).navigationTitle("جلسة تقييم")
+        .padding(Space.page).background(Theme.bg).pageTitle("جلسة تقييم")
         .onAppear { if queue.isEmpty { queue = model.performers.filter { $0.rating == 0 && $0.criteriaValues.isEmpty }.map(\.id).shuffled() } }
     }
 }
@@ -111,7 +111,7 @@ struct AchievementsView: View {
     var body: some View {
         let ps = model.performers, ws = model.works, n = model.lists.count + model.wlists.count
         Computed(key: model.revision) { achievements(ps, ws, lists: n) } content: { list($0) }
-            .navigationTitle("الإنجازات")
+            .pageTitle("الإنجازات")
     }
     func list(_ l: [Achievement]) -> some View {
         ThemedList { ForEach(l, id: \.title) { a in
@@ -135,7 +135,7 @@ struct CompletenessView: View {
         Computed(key: model.revision) { () -> (Int, [(Performer, [(String, Bool)])]) in
             (libraryHealth(ps).score, Array(ps.map { ($0, completeness($0)) }.sorted { $0.1.filter(\.1).count < $1.1.filter(\.1).count }.prefix(40)))
         } content: { list($0.0, $0.1) }
-            .navigationTitle("اكتمال المكتبة")
+            .pageTitle("اكتمال المكتبة")
     }
     func list(_ score: Int, _ least: [(Performer, [(String, Bool)])]) -> some View {
         ThemedList {
@@ -158,7 +158,7 @@ struct OnThisDayView: View {
             if !b.isEmpty { PageSection("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in NavigationLink(value: Route.performer(x.0.id)) { HStack(spacing: 14) { Avatar(p: x.0, size: 52); Text(x.0.name).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: Space.s); Text("تكمل \(x.2)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.accessibilityElement(children: .combine) } } } }
             PageSection("شاهدته في مثل هذا اليوم") { ForEach(d.watched) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } }; if d.watched.isEmpty { Text("ما شفت شي في هاليوم من السنين اللي راحت").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
             PageSection("صدر في مثل هذا اليوم") { ForEach(d.released.prefix(30)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) } } }
-        }.navigationTitle("في مثل هذا اليوم")
+        }.pageTitle("في مثل هذا اليوم")
     }
 }
 
@@ -172,7 +172,7 @@ struct WishListView: View {
             if items.isEmpty { EmptyNote(icon: "sparkles", title: "القائمة فاضية", message: "اكتب اسم وحدة تبغى تضيفها بعدين.") }
             ForEach(items, id: \.self) { n in NavigationLink { SourceSearchView(initial: n, linkTo: nil).themedScreen() } label: { Text(n) } }.onDelete { items.remove(atOffsets: $0); persist() }
         }
-        .navigationTitle("قائمة الأمنيات")
+        .pageTitle("قائمة الأمنيات")
         .onAppear { items = ((try? JSONValue.parse((model.store.kv("prefs")?["vkte_wish"]?.string) ?? "[]"))?.array ?? []).compactMap { $0["n"]?.string ?? $0.string }.filter { n in !model.performers.contains { norm($0.name) == norm(n) } } }
     }
     func add() { if !model.performers.contains(where: { norm($0.name) == norm(name) }) && !items.contains(name) { items.append(name) }; name = ""; persist() }
@@ -194,7 +194,7 @@ struct WorkListsManager: View {
                 let id = model.wlists[i]["id"]?.string ?? ""
                 NavigationLink { FilteredWorksView(title: model.wlists[i]["name"]?.text ?? "", filter: { $0.ls.contains(id) }) } label: { HStack { Text(model.wlists[i]["name"]?.text ?? id); Spacer(); Text("\(model.works.filter { $0.ls.contains(id) }.count)").foregroundStyle(Theme.muted) } }
             }.onDelete { idx in model.setWLists(model.wlists.enumerated().filter { !idx.contains($0.offset) }.map(\.element)) }
-        }.navigationTitle("قوائم الأعمال")
+        }.pageTitle("قوائم الأعمال")
     }
 }
 
@@ -234,7 +234,7 @@ struct SmartListsView: View {
                 }.onDelete { lists.remove(atOffsets: $0); persist() }
             }
         }
-        .navigationTitle("قوائم ذكية")
+        .pageTitle("قوائم ذكية")
         .onAppear { lists = (model.store.kv("smart_lists")?.array ?? []).compactMap { x in x["n"]?.string.map { ($0, x["r"]?.text ?? "") } } }
     }
     func persist() { try? model.store.setKV("smart_lists", .array(lists.map { .object(["n": .string($0.0), "r": .string($0.1)]) })) }
@@ -250,7 +250,7 @@ struct RandomPickView: View {
             if let g = pick { NavigationLink(value: Route.work(g.key)) { FeatureWork(g: g, note: g.s) }.buttonStyle(PressScale()) }
             Button { draw() } label: { Text("اسحب لي عمل ما شفته") }.buttonStyle(.primary)
             Spacer()
-        }.padding(Space.page).navigationTitle("سحب عشوائي")
+        }.padding(Space.page).pageTitle("سحب عشوائي")
     }
     func draw() { pick = model.works.filter { !$0.seen && !$0.isUpcoming() && !model.ignored.hides($0) && (!favOnly || $0.who.contains(where: \.fav)) }.randomElement() }
 }

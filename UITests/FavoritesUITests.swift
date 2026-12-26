@@ -132,20 +132,17 @@ final class FavoritesUITests: XCTestCase {
             if app.buttons["perf.publish"].exists { app.buttons["perf.publish"].tap(); note("app_library_scroll: " + app.staticTexts["perf.label"].label) }
         }
         probe("auto", "library")
-        // «أقسام» في المكتبة ← الاستديو
+        // «أقسام» في المكتبة ← البلدان (صفحة بتبويبين)
         openTab("المكتبة", "08b-library-back")
         for _ in 0..<6 where !app.buttons["sections.open"].firstMatch.exists { app.swipeDown(velocity: .fast) }
         let entry = app.buttons["sections.open"].firstMatch
         if entry.waitForExistence(timeout: 5) {
             entry.tap(); sleep(2); shot("08c-library-sections")
-            let gal = app.buttons["section.gallery"].firstMatch
-            for _ in 0..<3 where !(gal.exists && gal.isHittable) { app.collectionViews.firstMatch.swipeUp() }
-            let t = Date()
-            if gal.exists && gal.isHittable {
-                gal.tap()
-                XCTAssertTrue(app.navigationBars["الاستديو"].waitForExistence(timeout: 20), "قسم من «أقسام» ما انفتح")
-                note("gallery_open_ms=\(ms(t))"); sleep(2); shot("09b-studio"); back(); sleep(1)
-            } else { XCTFail("section.gallery not reachable") }
+            let row = app.buttons["section.countries"].firstMatch
+            if row.waitForExistence(timeout: 5) {
+                row.tap()
+                XCTAssertTrue(app.navigationBars["البلدان"].waitForExistence(timeout: 20), "قسم من «أقسام» ما انفتح"); sleep(1); shot("09b-family"); back(); sleep(1)
+            } else { XCTFail("section.countries not reachable") }
         } else { XCTFail("sections button not found") }
         openTab("الأعمال", "09-works")
         probe("auto", "works")
@@ -157,8 +154,6 @@ final class FavoritesUITests: XCTestCase {
         if app.navigationBars.buttons.count > 0 { app.swipeUp(); sleep(1); shot("09e-work-middle"); app.swipeUp(); app.swipeUp(); sleep(1); shot("09f-work-end"); back(); sleep(1) }
         openTab("المزيد", "09c-more")
         probe("idle", "more"); probe("auto", "more")
-        app.swipeUp(); sleep(1); shot("09d-more-middle")
-        app.swipeUp(); app.swipeUp(); sleep(1); shot("09e-more-end")
         // الأخبار والمقاطع من الرئيسية
         if tabs["الرئيسية"].exists {
             tabs["الرئيسية"].tap()
@@ -210,8 +205,7 @@ final class FavoritesUITests: XCTestCase {
     func watchSites() {
         app.swipeUp(); sleep(2); shot("21-watch-shelves"); app.swipeDown(); app.swipeDown()
         let tab = app.buttons["من المواقع"].firstMatch
-        guard tab.waitForExistence(timeout: 10) else { return XCTFail("tab: sites") }
-        for _ in 0..<4 where !tab.isHittable { app.buttons["ممثلاتي"].firstMatch.swipeLeft(); app.buttons["ممثلاتي"].firstMatch.swipeRight() }
+        guard tab.waitForExistence(timeout: 10), reveal(tab) else { return XCTFail("tab: sites") }
         tab.tap(); sleep(4); shot("21-watch-sites")
         let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'لقطة'")).firstMatch
         guard card.waitForExistence(timeout: 15) else { return XCTFail("sites: no card") }
@@ -219,8 +213,7 @@ final class FavoritesUITests: XCTestCase {
         let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'كل المصادر'")).firstMatch
         if all.exists { all.tap(); sleep(2); shot("21-watch-sources"); app.swipeDown(velocity: .fast) } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }
         sleep(1)
-        let kind = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'غير مؤكدة'")).firstMatch
-        if kind.exists && kind.isHittable { kind.tap(); sleep(2); shot("21-watch-maybe") }
+        pickKind("غير مؤكدة"); shot("21-watch-maybe")
         sitesMore()
     }
 
@@ -240,30 +233,88 @@ final class FavoritesUITests: XCTestCase {
 
     /// الوسوم، القنوات، «مثل هذا»، و«لمحات» (نتايج مخترعة بلا شبكة).
     private func sitesMore() {
-        let full = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'كاملة'")).firstMatch
-        if full.exists, reveal(full) { full.tap(); sleep(1) }
-        let tags = app.buttons["الوسوم"].firstMatch
-        if tags.waitForExistence(timeout: 5) {
-            if reveal(tags) {
+        pickKind("كاملة")
+        let filter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'فلترة'")).firstMatch
+        if filter.waitForExistence(timeout: 5) {
+            filter.tap(); sleep(2); app.swipeUp(); sleep(1); shot("21-watch-filter")
+            let tags = app.buttons["filter.siteTags"].firstMatch
+            if tags.waitForExistence(timeout: 5) {
                 tags.tap(); sleep(2)
                 let t = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'رومانسي'")).firstMatch
                 if t.exists { t.tap(); sleep(1) }
-                shot("21-watch-tags"); app.buttons["تم"].firstMatch.tap(); sleep(2); shot("21-watch-tagged")
-            }
-        }
+                shot("21-watch-tags")
+                for _ in 0..<2 { let done = app.buttons.matching(identifier: "تم").allElementsBoundByIndex.last; if let done, done.exists { done.tap(); sleep(2) } }
+                shot("21-watch-tagged")
+            } else { XCTFail("filter: no site tags"); app.swipeDown(velocity: .fast) }
+        } else { XCTFail("watch: no filter button") }
         let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'لقطة'")).firstMatch
         if card.waitForExistence(timeout: 5), reveal(card) {
             card.press(forDuration: 1.2); sleep(1)
             let like = app.buttons["مثل هذا"].firstMatch
             if like.exists { like.tap(); sleep(3); shot("21-watch-similar"); app.swipeDown(velocity: .fast); sleep(1) }
         }
-        let look = app.buttons["لمحات"].firstMatch
-        if look.exists, reveal(look) {
-            look.tap(); sleep(6); shot("21-glimpse"); app.swipeUp(); sleep(4); shot("21-glimpse-next")
+        if place("لمحات") {
+            sleep(6); shot("21-glimpse"); app.swipeUp(); sleep(4); shot("21-glimpse-next")
             app.buttons["إغلاق"].firstMatch.tap(); sleep(2)
         }
-        let channels = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'القنوات'")).firstMatch
-        if channels.exists, reveal(channels) { channels.tap(); sleep(3); shot("21-watch-channels"); app.buttons["تم"].firstMatch.tap(); sleep(1) }
+        if place("القنوات") { sleep(3); shot("21-watch-channels"); app.buttons["تم"].firstMatch.tap(); sleep(1) }
+        if app.buttons["watch.menu"].firstMatch.exists { app.buttons["watch.menu"].firstMatch.tap(); sleep(1); shot("21-watch-options"); closeMenu() }
+    }
+
+    private func closeMenu() { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap(); sleep(1) }
+
+    private func pickKind(_ name: String) {
+        let menu = app.buttons["sites.kind"].firstMatch
+        guard menu.waitForExistence(timeout: 5), reveal(menu) else { return XCTFail("sites: no kind menu") }
+        menu.tap(); sleep(1)
+        let kind = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).allElementsBoundByIndex.last
+        if let kind, kind.exists { kind.tap(); sleep(2) } else { closeMenu() }
+    }
+
+    /// مكان من زر «المزيد» آخر سطر الفلاتر.
+    private func place(_ name: String) -> Bool {
+        let more = app.buttons["watch.places"].firstMatch
+        guard more.waitForExistence(timeout: 5), reveal(more) else { XCTFail("watch: no places"); return false }
+        more.tap(); sleep(1); if name == "لمحات" { shot("21-watch-places") }
+        let row = app.buttons[name].firstMatch
+        guard row.waitForExistence(timeout: 5) else { XCTFail("place \(name)"); return false }
+        row.tap(); return true
+    }
+
+    /// ترتيب القوائم: «المزيد» وصفحاته، فلترة المكتبة والأعمال، والقوائم المطوّلة و«⋯».
+    func testMenus() {
+        let tabs = app.tabBars.buttons
+        guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
+        sleep(3)
+        tabs["المزيد"].tap(); sleep(3); shot("50-more")
+        for h in ["watch", "stats", "rate", "lists", "tv", "look", "data", "care"] {
+            let row = app.buttons["more.hub.\(h)"].firstMatch
+            guard row.waitForExistence(timeout: 10) else { XCTFail("hub \(h)"); continue }
+            if !row.isHittable { app.swipeUp() }
+            row.tap(); sleep(2); shot("50-hub-\(h)")
+            if h == "lists" {
+                app.buttons["section.lists"].firstMatch.tap(); sleep(2); shot("50-lists-page")
+                app.buttons["family.worklists"].firstMatch.tap(); sleep(2); shot("50-lists-works"); back(); sleep(1)
+                app.buttons["section.gallery"].firstMatch.tap()
+                XCTAssertTrue(app.navigationBars["صورك"].waitForExistence(timeout: 20)); back(); sleep(1)
+            }
+            back(); sleep(1)
+        }
+        for (t, n, card) in [("المكتبة", "library", 0.55), ("الأعمال", "works", 0.75)] {
+            tabs[t].tap(); sleep(4); shot("50-\(n)")
+            app.buttons["\(n).menu"].firstMatch.tap(); sleep(1); shot("50-\(n)-options"); closeMenu()
+            app.buttons["\(n).filter"].firstMatch.tap(); sleep(2); shot("50-\(n)-filter"); app.buttons["تم"].firstMatch.tap(); sleep(1)
+            if n == "works" { app.buttons["sections.open"].firstMatch.tap(); sleep(2); shot("50-works-sections"); app.buttons["إغلاق"].firstMatch.tap(); sleep(1) }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: card)).press(forDuration: 1.3); sleep(2); shot("50-\(n)-card-menu")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap(); sleep(2)
+        }
+        tabs["اكتشف"].tap(); sleep(3)
+        app.buttons["sections.open"].firstMatch.tap(); sleep(2); shot("50-discover-sections"); app.buttons["إغلاق"].firstMatch.tap(); sleep(1)
+        tabs["المكتبة"].tap(); sleep(2)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.55)).tap()
+        if app.scrollViews["performer.screen"].waitForExistence(timeout: 20) {
+            sleep(2); app.navigationBars.buttons["خيارات"].firstMatch.tap(); sleep(1); shot("50-performer-options"); closeMenu()
+        } else { XCTFail("performer did not open") }
     }
 
     /// ما بعد الشاشة الأولى للأقسام الجديدة.
@@ -273,7 +324,7 @@ final class FavoritesUITests: XCTestCase {
         case "starmap":
             at(0.5, 0.45).tap(); sleep(1); shot("40-starmap-tap")
             app.pinch(withScale: 2, velocity: 2); sleep(2); shot("40-starmap-zoom")
-            let list = app.buttons["قائمة"].firstMatch
+            let list = app.buttons["قائمة"].firstMatch   // «القائمة» في صفحة البلدان بس
             if list.exists { list.tap(); sleep(2); shot("40-starmap-list") } else { XCTFail("starmap list") }
         case "covers":
             app.buttons["افحص"].firstMatch.tap(); sleep(25); shot("40-covers-found")
@@ -344,7 +395,8 @@ final class FavoritesUITests: XCTestCase {
                 // لقطة لكل قسم: التصميم ينحكم بالعين
                 let id = String(next.label.dropLast(5))
                 do {
-                    sleep(id == "watch" || id == "taste" ? 4 : 2); shot("20-\(id)")
+                    sleep(id == "watch" || id == "taste" ? 4 : 2)
+                    if id != "sitesettings" { shot("20-\(id)") }   // فيها أسماء مواقع
                     if id == "watch" { _ = app.staticTexts["سهرة الليلة"].waitForExistence(timeout: 45); sleep(2); shot("21-watch-foryou"); watchSites() }
                     additions(id)
                     let stats = app.buttons["الإحصائيات والترتيبات"].firstMatch

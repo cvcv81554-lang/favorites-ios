@@ -192,7 +192,6 @@ struct PerformerScreen: View {
                 }
                 NavigationLink(value: Route.similar(p.id)) { quickWord("أشبهها") }.buttonStyle(.plain)
                 NavigationLink(value: Route.compare([p.id])) { quickWord("قارن") }.buttonStyle(.plain)
-                if p.photos.count > 1 { NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { quickWord("رتّب صورها") }.buttonStyle(.plain) }
             }
         }.scrollClipDisabled()
     }
@@ -302,7 +301,7 @@ struct PerformerScreen: View {
                     BarMark(x: .value("السنة", String(y.year)), y: .value("شاهدت", y.seen)).foregroundStyle(Theme.gold)
                 }.quietChart().frame(height: 170)
                 Text(careerLine(c)).font(Theme.font(TextSize.body))
-                if !c.topStudios.isEmpty { Text("أكثر الاستوديوهات: " + c.topStudios.prefix(3).map { "\($0.0) (\($0.1))" }.joined(separator: "، ")).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                if !c.topStudios.isEmpty { Text("أكثر الاستديوهات: " + c.topStudios.prefix(3).map { "\($0.0) (\($0.1))" }.joined(separator: "، ")).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
             }
         }
     }
@@ -431,7 +430,8 @@ struct PerformerScreen: View {
             }
             FlowLayout(spacing: Space.s) {
                 NavigationLink { LookTimelineView(id: p.id).themedScreen() } label: { LinkChip(text: "شكلها عبر السنين", icon: "clock.arrow.circlepath") }.buttonStyle(PressScale())
-                NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { LinkChip(text: "ترتيب الصور واختيار الغلاف", icon: "photo.stack") }.buttonStyle(PressScale())
+                NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { LinkChip(text: "ترتيب صورها وغلافها", icon: "photo.stack") }.buttonStyle(PressScale())
+                if p.photos.count >= 2 { NavigationLink(value: Route.facesAlbum(p.id)) { LinkChip(text: "فحصها بالوجه", icon: "face.smiling") }.buttonStyle(PressScale()) }
             }
         }
     }
@@ -443,7 +443,7 @@ struct PerformerScreen: View {
         else {
             LazyVStack(alignment: .leading, spacing: Space.m) {   // كسول: مئات الأعمال بصورها ما تنرسم كلها مرة وحدة
                 ChipRow {
-                    ForEach(Array(["الكل", "لم أشاهد", "قادمة", "قيّمتها", "بعمرها"].enumerated()), id: \.offset) { i, t in Chip(text: t, on: workFilter == i) { workFilter = i } }
+                    ForEach(Array(["الكل", "ما شفتها", "قيّمتها", "قادمة", "بعمرها"].enumerated()), id: \.offset) { n, t in let i = [0, 1, 3, 2, 4][n]; Chip(text: t, on: workFilter == i) { workFilter = i } }
                 }.padding(.horizontal, -Space.page)
                 if workFilter != 4 && filterWorks(all).isEmpty { Text("ما فيه أعمال بهالفلتر").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).padding(.vertical, Space.l) }
                 if workFilter == 4 {
@@ -473,30 +473,36 @@ struct PerformerScreen: View {
         }
     }
 
+    @ViewBuilder private func dataRows(_ p: Performer) -> some View {
+        NavigationLink(value: Route.link(p.id)) { Label(p.stashIds.isEmpty && p.pdbIds.isEmpty ? "ربط بمصدر" : "ربط بسجل ثاني", systemImage: "link") }
+        NavigationLink { ChangeWatchView(performerId: p.id).themedScreen() } label: { Label("فروقها عن المصادر", systemImage: "arrow.left.arrow.right.square") }
+        if !p.stashIds.isEmpty && !p.pdbIds.isEmpty {
+            Button { Task { await runDetective(p) } } label: { Label("قارن المصدرين", systemImage: "magnifyingglass.circle") }
+        }
+        NavigationLink { HistoryView(performerId: p.id).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
+        if !p.works.isEmpty { NavigationLink(value: Route.missing(p.id)) { Label("ناقصة من خادمك", systemImage: "rectangle.stack.badge.minus") } }
+    }
+
+    /// تذكير وأرقام، ثم التعديل، ثم الإخفاء، والحذف آخر شي لحاله.
     func menu(_ p: Performer) -> some View {
         Menu {
-            Button { editing = true } label: { Label("تعديل", systemImage: "pencil") }
-            Button { Task { model.toast = await model.refreshFromSources(p) } } label: { Label("تحديث من المصدرين", systemImage: "arrow.triangle.2.circlepath") }
-            NavigationLink(value: Route.link(p.id)) { Label(p.stashIds.isEmpty && p.pdbIds.isEmpty ? "ربط بمصدر" : "ربط بسجل آخر", systemImage: "link") }
-            if !p.stashIds.isEmpty && !p.pdbIds.isEmpty {
-                Button { Task { await runDetective(p) } } label: { Label("محقق البيانات (مقارنة المصدرين)", systemImage: "magnifyingglass.circle") }
+            Section {
+                RemindMenu(performer: p)
+                NavigationLink { ListStatsView(title: p.name, source: .performers([p])) } label: { Label("إحصائياتها", systemImage: "chart.pie") }
+                Menu {
+                    Button("متأكد") { model.save(p.with(["rconf": 3], touch: false)) }
+                    Button("جزئي") { model.save(p.with(["rconf": 2], touch: false)) }
+                    Button("غير متأكد") { model.save(p.with(["rconf": 1], touch: false)) }
+                } label: { Label("ثقة تقييمي", systemImage: "gauge.with.dots.needle.50percent") }
+                Button { UIPasteboard.general.string = p.name; model.flash("نُسخ الاسم") } label: { Label("انسخ الاسم", systemImage: "doc.on.doc") }
             }
-            if !p.works.isEmpty { NavigationLink(value: Route.missing(p.id)) { Label("أعمالها الناقصة في خادمك", systemImage: "rectangle.stack.badge.minus") } }
-            if p.photos.count >= 2 { NavigationLink(value: Route.facesAlbum(p.id)) { Label("فحص صورها بالوجه", systemImage: "face.smiling") } }
-            if !p.photos.isEmpty { NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { Label("ترتيب الصور واختيار الغلاف", systemImage: "photo.stack") } }
-            NavigationLink { HistoryView(performerId: p.id).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
-            NavigationLink { ChangeWatchView(performerId: p.id).themedScreen() } label: { Label("فروقها عن المصادر", systemImage: "arrow.left.arrow.right.square") }
-            NavigationLink { ListStatsView(title: p.name, source: .performers([p])) } label: { Label("إحصائياتها", systemImage: "chart.pie") }
-            RemindMenu(performer: p)
-            NavigationLink { LookTimelineView(id: p.id).themedScreen() } label: { Label("شكلها عبر السنين", systemImage: "clock.arrow.circlepath") }
-            NavigationLink { StarMapView(focus: p.id).themedScreen() } label: { Label("خريطة اللي اشتغلوا معها", systemImage: "point.3.connected.trianglepath.dotted") }
-            DontSuggestButton(key: Ignored.performer(p.id), title: p.name)
-            Menu("ثقة تقييمي") {
-                Button("متأكد") { model.save(p.with(["rconf": 3], touch: false)) }
-                Button("جزئي") { model.save(p.with(["rconf": 2], touch: false)) }
-                Button("غير متأكد") { model.save(p.with(["rconf": 1], touch: false)) }
+            Section {
+                Button { editing = true } label: { Label("تعديل", systemImage: "pencil") }
+                Button { Task { model.toast = await model.refreshFromSources(p) } } label: { Label("تحديث من المصدرين", systemImage: "arrow.triangle.2.circlepath") }
+                Menu { dataRows(p) } label: { Label("بياناتها ومصادرها", systemImage: "link") }
             }
-            Button(role: .destructive) { confirmDelete = true } label: { Label("حذف", systemImage: "trash") }
+            Section { DontSuggestButton(key: Ignored.performer(p.id), title: p.name) }
+            Section { Button(role: .destructive) { confirmDelete = true } label: { Label("حذف", systemImage: "trash") } }
         } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات")
     }
 

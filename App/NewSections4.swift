@@ -153,7 +153,7 @@ struct MonthRecapView: View {
                     }
                 }
                 if !studios.isEmpty {
-                    Block("الاستوديوهات") {
+                    Block("الاستديوهات") {
                         ForEach(Array(studios.prefix(5)), id: \.key) { e in BarRow(label: e.key, value: Double(e.value), max: Double(studios.first?.value ?? 1), text: "\(e.value)") }
                     }
                 }
@@ -167,7 +167,7 @@ struct MonthRecapView: View {
                 if added.isEmpty && watched.isEmpty { EmptyStateView(icon: "calendar", title: "لا نشاط مسجّل", message: "أضف ممثلات أو علّم أعمالًا «شاهدته» ليظهر ملخصك.").frame(height: 260) }
             }.padding(Space.page)
         }
-        .background(Theme.bg).navigationTitle("ملخص \(monthName(offset))")
+        .background(Theme.bg).pageTitle("ملخص الشهر")
     }
 
     /// ما الذي يميّز إضافات الشهر عن مكتبتك (الخصائص الغالبة التي زادت حصتها بوضوح).

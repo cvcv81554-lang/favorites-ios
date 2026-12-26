@@ -96,6 +96,8 @@ enum AddonClient {
 // MARK: إدارة الإضافات
 
 struct AddonsManagerView: View {
+    /// من «المزيد»: الرجوع يكفي عن «تم».
+    var pushed = false
     @Environment(\.dismiss) private var dismiss
     @State private var store = AddonStore.shared
     @State private var paste = ""
@@ -105,7 +107,27 @@ struct AddonsManagerView: View {
     @AppStorage("watch_maxgb") private var maxGB = 0
     @AppStorage("watch_cached") private var cachedFirst = true
     @AppStorage("watch_autonext") private var autoNext = true
-    @AppStorage("watch_incog") private var incognito = false
+    /// إضافاتك وتحديثها.
+    @ViewBuilder private var mine: some View {
+        Section("إضافاتك (\(store.entries.count))") {
+            ForEach(store.entries) { e in
+                HStack(spacing: 10) {
+                    let hs = AddonHealth.shared.state(e.id)
+                    Circle().fill(hs == 2 ? Theme.rose : hs == 1 ? Theme.copper : Theme.ok).frame(width: 8, height: 8)
+                    if let l = store.manifests[e.id]?.logo, !l.isEmpty { PhotoView(ref: httpsRef(l), trusted: true).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)) }
+                    else { Image(systemName: "puzzlepiece.extension").frame(width: 30, height: 30) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.name(e)).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
+                        Text(store.errors[e.id] ?? healthLine(e)).font(Theme.font(TextSize.note)).foregroundStyle(store.errors[e.id] == nil ? Theme.muted : Theme.rose).lineLimit(1)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(get: { e.on }, set: { _ in store.toggle(e) })).labelsHidden()
+                }
+                .swipeActions { Button("حذف", role: .destructive) { store.remove(e) } }
+            }.onMove { store.move($0, $1) }
+        }
+        Section { Button { Task { await store.refresh(force: true) } } label: { HStack { Label("حدّث الإضافات", systemImage: "arrow.clockwise"); if store.loading { Spacer(); ProgressView() } } } }
+    }
     func healthLine(_ e: AddonEntry) -> String {
         var parts = ["\(e.host)، \(store.manifests[e.id]?.catalogs.count ?? 0) كتالوج"]
         if let h = AddonHealth.shared.h[e.id] {
@@ -117,6 +139,7 @@ struct AddonsManagerView: View {
     }
     var body: some View {
         List {
+            if !store.entries.isEmpty { mine }
             Section {
                 Button { importing = true } label: { Label("استورد ملف الإضافات (VKTE-addons.json)", systemImage: "square.and.arrow.down") }
                 HStack {
@@ -125,35 +148,16 @@ struct AddonsManagerView: View {
                 }
                 if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.ok) }
             } footer: { Text("الروابط تحوي مفاتيحك (Real-Debrid وغيره) وتُحفظ في سلسلة المفاتيح على جهازك فقط.").font(Theme.font(TextSize.note)) }
-            Section("إضافاتك (\(store.entries.count))") {
-                ForEach(store.entries) { e in
-                    HStack(spacing: 10) {
-                        let hs = AddonHealth.shared.state(e.id)
-                        Circle().fill(hs == 2 ? Theme.rose : hs == 1 ? Theme.copper : Theme.ok).frame(width: 8, height: 8)
-                        if let l = store.manifests[e.id]?.logo, !l.isEmpty { PhotoView(ref: httpsRef(l), trusted: true).frame(width: 30, height: 30).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)) }
-                        else { Image(systemName: "puzzlepiece.extension").frame(width: 30, height: 30) }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.name(e)).font(Theme.font(TextSize.body, .semibold)).lineLimit(1)
-                            Text(store.errors[e.id] ?? healthLine(e)).font(Theme.font(TextSize.note)).foregroundStyle(store.errors[e.id] == nil ? Theme.muted : Theme.rose).lineLimit(1)
-                        }
-                        Spacer()
-                        Toggle("", isOn: Binding(get: { e.on }, set: { _ in store.toggle(e) })).labelsHidden()
-                    }
-                    .swipeActions { Button("حذف", role: .destructive) { store.remove(e) } }
-                }.onMove { store.move($0, $1) }
-            }
-            Section { Button { Task { await store.refresh(force: true) } } label: { HStack { Label("حدّث الإضافات", systemImage: "arrow.clockwise"); if store.loading { Spacer(); ProgressView() } } } }
-            RealDebridSettings()
             Section {
                 Picker("أعلى جودة", selection: $maxRes) { Text("تلقائي").tag(0); Text("4K").tag(2160); Text("1080p").tag(1080); Text("720p").tag(720) }
                 Picker("أقصى حجم", selection: $maxGB) { Text("بلا حد").tag(0); Text("2 GB").tag(2); Text("5 GB").tag(5); Text("10 GB").tag(10); Text("20 GB").tag(20) }
                 Toggle("الجاهز على الديبريد أولًا", isOn: $cachedFirst)
                 Toggle("شغّل التالي تلقائيًا", isOn: $autoNext)
-                Toggle("الوضع الخفي (ما يتسجل شي)", isOn: $incognito)
             } header: { Text("التشغيل") } footer: { Text("الروابط تترتب حسب هذي الاختيارات، ولو رابط ما اشتغل يجرب اللي بعده لحاله. النقطة الخضراء/البرتقالية/الحمراء جنب الإضافة = صحتها.").font(Theme.font(TextSize.note)) }
+            RealDebridSettings()
         }
-        .navigationTitle("الإضافات")
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("تم") { dismiss() } }; ToolbarItem(placement: .primaryAction) { EditButton() } }
+        .pageTitle("الإضافات")
+        .toolbar { if !pushed { ToolbarItem(placement: .cancellationAction) { Button("تم") { dismiss() } } }; ToolbarItem(placement: .primaryAction) { EditButton() } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .data]) { r in
             guard case .success(let url) = r else { return }
             let ok = url.startAccessingSecurityScopedResource(); defer { if ok { url.stopAccessingSecurityScopedResource() } }

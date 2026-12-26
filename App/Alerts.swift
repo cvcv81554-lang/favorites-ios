@@ -248,7 +248,21 @@ struct NotificationsView: View {
     var body: some View {
         FormList {
             permission
-            versions
+            Section {
+                Toggle("التنبيهات", isOn: $cfg.on)
+            } footer: { if !cfg.on { Text("مقفّلة كلها، وتذكيراتك تبقى توصلك.").font(Theme.font(TextSize.small)) } }
+            if cfg.on {
+                Section("جديدهن") {
+                    ForEach([AlertKind.work, .site, .back, .birthday], id: \.self) { kind($0) }
+                    Toggle("تذكير قبل الإصدار بيوم", isOn: $release)
+                }
+                Section("المشاهدة والتطبيق") { ForEach([AlertKind.watch, .found, .app, .tv], id: \.self) { kind($0) } }
+                Section {
+                    Toggle("بدون تنبيهات بالليل", isOn: $cfg.quiet)
+                    if cfg.quiet { hour("من", $cfg.quietFrom); hour("إلى", $cfg.quietTo) }
+                    Toggle("الأسماء والعناوين في التنبيه", isOn: $cfg.details)
+                } header: { Text("متى وكيف") } footer: { Text(cfg.details ? "الاسم وعنوان العمل يطلعون على شاشة القفل." : "يطلع «عندك جديد في التطبيق» بس.").font(Theme.font(TextSize.small)) }
+            }
             if !center.log.isEmpty {
                 Section {
                     ForEach(center.log.prefix(12)) { i in
@@ -261,26 +275,6 @@ struct NotificationsView: View {
                     }
                 } header: { Text("آخر التنبيهات") }
             }
-            Section("وش يوصلك") {
-                Toggle("التنبيهات", isOn: $cfg.on)
-                if cfg.on {
-                    ForEach(AlertKind.allCases, id: \.self) { k in
-                        Toggle(k.title, isOn: Binding(get: { !cfg.off.contains(k) }, set: { if $0 { cfg.off.remove(k) } else { cfg.off.insert(k) } }))
-                    }
-                    Toggle("تذكير قبل الإصدار بيوم", isOn: $release)
-                }
-            }
-            if cfg.on {
-                Section {
-                    Toggle("الأسماء والعناوين في التنبيه", isOn: $cfg.details)
-                } header: { Text("الخصوصية") } footer: { Text(cfg.details ? "الاسم وعنوان العمل يطلعون على شاشة القفل." : "يطلع «عندك جديد في التطبيق» بس.").font(Theme.font(TextSize.small)) }
-                Section("وقت الهدوء") {
-                    Toggle("بدون تنبيهات بالليل", isOn: $cfg.quiet)
-                    if cfg.quiet {
-                        hour("من", $cfg.quietFrom); hour("إلى", $cfg.quietTo)
-                    }
-                }
-            }
             Section {
                 Button { Task { checking = true; await center.recheckVersions(model.store); let m = await model.refreshAllWorks(); await center.check(model.store, live: model); model.toast = m; checking = false } } label: {
                     HStack { Label("افحص الحين", systemImage: "arrow.triangle.2.circlepath"); if checking { Spacer(); ProgressView() } }
@@ -288,11 +282,16 @@ struct NotificationsView: View {
             } footer: {
                 Text("iOS هو اللي يقرر متى يفحص التطبيق في الخلفية، وكل ما فتحته أكثر فحص أكثر.").font(Theme.font(TextSize.small))
             }
+            versions
         }
-        .navigationTitle("التنبيهات")
+        .pageTitle("التنبيهات")
         .task { cfg = AlertCenter.cfg(model.store); release = AlertCenter.remindsBeforeRelease(model.store); center.load(model.store); await center.readPermission(); loaded = true }
         .onChange(of: cfg) { _, c in if loaded { try? model.store.setKV("alerts_cfg", c.json); reschedule() } }
         .onChange(of: release) { _, v in if loaded { model.setPref("notify_release", .bool(v)); reschedule() } }
+    }
+
+    private func kind(_ k: AlertKind) -> some View {
+        Toggle(k.title, isOn: Binding(get: { !cfg.off.contains(k) }, set: { if $0 { cfg.off.remove(k) } else { cfg.off.insert(k) } }))
     }
 
     private func reschedule() {

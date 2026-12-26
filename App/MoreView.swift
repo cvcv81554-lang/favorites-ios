@@ -2,64 +2,58 @@ import SwiftUI
 import UniformTypeIdentifiers
 import FavCore
 
-/// «المزيد»: أقسامه هو في مجموعات ظاهرة، والمثبّتة فوق، وأقسام بقية التبويبات في صفحة لكل تبويب. كل قسم يظهر مرة واحدة.
+/// «المزيد»: البحث، المثبّتة، آخر ما فتحت، وثمان صفوف كل صف صفحة (`SectionHub`). أقسام المكتبة والأعمال واكتشف في زر «أقسام» داخلها.
 struct MoreView: View {
     @Environment(AppModel.self) private var model
     @State private var q = ""
-    @State private var health: Int?
-    @State private var healthRev = -1
     @AppStorage(SectionMemory.pinsKey) private var pinsRaw = ""
     @AppStorage(SectionMemory.recentKey) private var recentRaw = ""
+    @AppStorage(TabsConfig.key) private var tabsRaw = ""
     var body: some View {
         let all = AppSection.catalog(model)
         let nq = norm(q)
-        let score = health.map { "\($0)٪" }   // تُقرأ هنا حتى يتحدث الصف لما تنحسب
         ThemedList {
             if !nq.isEmpty {
                 let hits = all.filter { $0.matches(nq) }
-                PageSection(hits.isEmpty ? "لا قسم بهذا الاسم" : "الأقسام (\(hits.count))") { ForEach(hits) { $0.link } }
-                Section { NavigationLink(value: Route.find) { Label("ابحث عن «\(q)» في المكتبة والأعمال والمقاطع", systemImage: "magnifyingglass") } }
+                PageSection(hits.isEmpty ? "ما فيه قسم بهالاسم" : "الأقسام (\(hits.count))") { ForEach(hits) { $0.link.accessibilityIdentifier("more.hit.\($0.id)") } }
+                Section { NavigationLink(value: Route.find) { SectionRowFace(title: "ابحث عن «\(q)» في مكتبتك", icon: "magnifyingglass", note: "الممثلات والأعمال والمقاطع") } }
             } else {
                 let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 let pinIds = pinsRaw.split(separator: "|").map(String.init)
                 let pins = pinIds.compactMap { byId[$0] }
                 let recent = recentRaw.split(separator: "|").map(String.init).filter { !pinIds.contains($0) }.compactMap { byId[$0] }.prefix(4)
                 backupReminder
-                if !pins.isEmpty {
-                    Section { ForEach(pins) { row($0, score) } } header: { ListHeader("المثبّتة") }
-                }
+                if !pins.isEmpty { PageSection("المثبّتة") { ForEach(pins) { $0.link.accessibilityIdentifier("more.\($0.id)") } } }
                 if !recent.isEmpty { PageSection("آخر ما فتحت") { recentChips(Array(recent)) } }
                 Section {
-                    ForEach([SectionHome.library, .works, .discover]) { h in
-                        NavigationLink { SectionShelves(home: h) } label: {
-                            HStack {
-                                Label { Text("أقسام \(h.title)").foregroundStyle(Theme.text) } icon: { Image(systemName: Self.icon(h)).foregroundStyle(Theme.muted) }.frame(minHeight: 30)
-                                Spacer()
-                                Text("\(SectionMap.shelves(h).flatMap(\.ids).count)").foregroundStyle(Theme.muted)
-                            }
-                        }.accessibilityIdentifier("more.sections.\(h.rawValue)")
+                    ForEach(SectionHub.allCases) { h in
+                        NavigationLink { SectionHubPage(hub: h) } label: { SectionRowFace(title: h.title, icon: Self.icon(h), note: Self.note(h)) }.accessibilityIdentifier("more.hub.\(h.rawValue)")
                     }
-                } footer: {
-                    if pins.isEmpty { Text("اسحب أي قسم لليمين، أو اضغط عليه مطوّل، عشان تثبّته فوق.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
-                }
-                ForEach(SectionMap.shelves(.more)) { shelf in
-                    let items = shelf.ids.filter { !pinIds.contains($0) }.compactMap { byId[$0] }
-                    if !items.isEmpty { PageSection(shelf.title) { ForEach(items) { row($0, score) } } }
-                }
-                PageSection("عن التطبيق") {
-                    row("بوابة +18", "أي سجل عمره أقل من 18 أو تاريخ ميلاده ناقص بالكامل أو غير صالح يُرفض في الحفظ والاستيراد والعرض والبحث.")
-                    row("بياناتك على جهازك", "لا حسابات ولا خوادم. القاعدة والصور داخل التطبيق وخارج نسخ iCloud.")
-                    row("الإصدار", version)
+                } footer: { if awayHomes.isEmpty { footer(pins.isEmpty) } }
+                // تبويب شاله من شريطه: أقسامه ما لها مدخل ثاني
+                if !awayHomes.isEmpty {
+                    Section {
+                        ForEach(awayHomes) { h in
+                            NavigationLink { SectionShelves(home: h) } label: { SectionRowFace(title: "أقسام \(h.title)", icon: Self.icon(h)) }.accessibilityIdentifier("more.sections.\(h.rawValue)")
+                        }
+                    } footer: { footer(pins.isEmpty) }
                 }
             }
         }
         .themedScreen()
         .navigationTitle("المزيد")
-        .task(id: model.revision) {   // مرة لكل تعديل، لا مع كل حرف في البحث
-            guard healthRev != model.revision else { return }
-            health = LibraryHealth.compute(model).score; healthRev = model.revision
-        }
         .searchable(text: $q, prompt: "ابحث عن قسم أو إعداد")
+    }
+
+    private var awayHomes: [SectionHome] {
+        let ids = TabsConfig.ids(tabsRaw)
+        return [SectionHome.library, .works, .discover].filter { !ids.contains($0.rawValue) }
+    }
+    private func footer(_ hint: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            if hint { Text("اسحب أي قسم لليمين، أو اضغط عليه مطوّل، عشان تثبّته فوق.") }
+            Text("الإصدار \(version)")
+        }.font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).padding(.top, Space.l)
     }
 
     static func icon(_ h: SectionHome) -> String {
@@ -70,17 +64,36 @@ struct MoreView: View {
         case .more: return "ellipsis.circle"
         }
     }
-
-    /// صف قسم؛ «اكتمال مكتبتك» يعرض نسبته.
-    func row(_ s: AppSection, _ score: String?) -> some View {
-        s.linkRow(badge: s.id == "health" ? score : nil).accessibilityIdentifier("more.\(s.id)")
+    static func icon(_ h: SectionHub) -> String {
+        switch h {
+        case .watch: return "play.tv"
+        case .stats: return "chart.bar"
+        case .rate: return "star"
+        case .lists: return "folder"
+        case .tv: return "appletvremote.gen4"
+        case .look: return "paintpalette"
+        case .data: return "lock"
+        case .care: return "wrench.and.screwdriver"
+        }
+    }
+    static func note(_ h: SectionHub) -> String {
+        switch h {
+        case .watch: return "لحظاتك، التحميلات، الإضافات والمواقع"
+        case .stats: return "يومياتك، سنتك قصة، الأرقام القياسية"
+        case .rate: return "الجلسات، ترتيبك، خمّن مين"
+        case .lists: return "قوائمك، ألبومك، الأغلفة"
+        case .tv: return "الريموت والربط"
+        case .look: return "الألوان، الرئيسية، الشريط، تذكيراتك"
+        case .data: return "القفل، المفاتيح، النسخة الاحتياطية"
+        case .care: return "اكتمال البيانات، المكرر، الأعطال"
+        }
     }
 
     /// آخر ما فتحت: رقائق في سطر واحد (اختصار، وليست صفوفًا مكررة).
     func recentChips(_ items: [AppSection]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Space.s) {
-                ForEach(items) { s in NavigationLink(value: s.route) { LinkChip(text: s.shortTitle, icon: s.icon) }.buttonStyle(PressScale()) }
+                ForEach(items) { s in NavigationLink(value: s.route) { LinkChip(text: s.title, icon: s.icon) }.buttonStyle(PressScale()) }
             }
         }
         .scrollClipDisabled()
@@ -110,9 +123,6 @@ struct MoreView: View {
             }
         }
     }
-    func row(_ t: String, _ s: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) { Text(t).font(Theme.font(TextSize.body, .semibold)); Text(s).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineSpacing(3) }
-    }
 }
 
 /// مفاتيح API في سلسلة مفاتيح الجهاز (Keychain) — لا تُصدَّر ولا تُرسل إلا للمصدر نفسه.
@@ -137,7 +147,7 @@ struct KeysView: View {
             Section {
                 Text("المفتاحين يُستخدمون في «اكتشف»، ويُحفظون في سلسلة مفاتيح الجهاز فقط. لو عندك تلفزيون مربوط ينرسلون له مشفّرين مع المزامنة، وما ينحفظون في النسخ الاحتياطية.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
-        }.navigationTitle("المفاتيح")
+        }.pageTitle("المفاتيح")
     }
     @MainActor func test(_ w: String) async {
         msg[w] = "اختبار…"
@@ -171,7 +181,7 @@ struct PrivacySettingsView: View {
                 Toggle("الويدجت بلا صور ولا أسماء", isOn: $pv.widgetPrivate).onChange(of: pv.widgetPrivate) { _, _ in pv.persist(); WidgetBridge.publish(model) }
             }
         }
-        .navigationTitle("القفل والإخفاء")
+        .pageTitle("القفل والإخفاء")
         .alert("رمز جديد (4–8 أرقام)", isPresented: $setting) {
             SecureField("الرمز", text: $newPin).keyboardType(.numberPad)
             Button("حفظ") { let d = newPin.filter { $0.isNumber }; if (4...8).contains(d.count) { pv.setPin(d) }; newPin = "" }
@@ -210,7 +220,7 @@ struct ImportView: View {
             if let error { Section { Text(error).foregroundStyle(Theme.rose) } }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
-        .navigationTitle(initial == nil ? "استيراد" : "استرجاع نسخة")
+        .pageTitle(initial == nil ? "استيراد" : "استرجاع نسخة")
         .onAppear { if let initial, !started { started = true; load(initial) } }
         .sheet(isPresented: $picking) {
             DocumentPicker { url in picking = false; load(url) } onCancel: { picking = false }.ignoresSafeArea()
@@ -324,7 +334,7 @@ struct RollbackView: View {
             else { Button("التراجع عن آخر استيراد", role: .destructive) { confirm = true } }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
-        .navigationTitle("التراجع")
+        .pageTitle("التراجع")
         .confirmationDialog("متأكد؟", isPresented: $confirm) {
             Button("نعم، تراجع", role: .destructive) { try? model.store.rollback(); model.reload(); done = true }
         }
@@ -352,7 +362,7 @@ struct ExportView: View {
             if let error { Text(error).foregroundStyle(Theme.rose) }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
-        .navigationTitle("تصدير")
+        .pageTitle("تصدير")
     }
 
     func make(encrypted: Bool) {
@@ -427,7 +437,7 @@ struct LibraryCareView: View {
                 if !error.isEmpty { Text(error) }
             }
         }
-        .navigationTitle("صيانة المكتبة")
+        .pageTitle("صيانة المكتبة")
         .scrollContentBackground(.hidden).background(Theme.bg)
         .confirmationDialog("تحذف كل السجلات من السلة نهائيًا؟", isPresented: $purge, titleVisibility: .visible) {
             Button("تفريغ السلة", role: .destructive) { update([]) }

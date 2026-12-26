@@ -14,30 +14,6 @@ struct NetworkView: View {
 
     var body: some View {
         FormList {
-            Section {
-                NavigationLink(value: Route.social) { Label("مقاطع الحسابات (X، انستقرام، RedGIFs، Bluesky)", systemImage: "person.crop.square.badge.video") }
-            }
-            Section("المصادر الرسمية") {
-                status("StashDB", srcStatus["s"]); status("ThePornDB", srcStatus["t"])
-                Button("فحص الاتصال") { Task { await check() } }
-                Text("ThePornDB يعمل عبر شبكات Apple (HTTP/3) دون VPN على شبكتك. إن قُطع، يكمل التطبيق بالمصدر الآخر.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-            }
-            Section("خادم Stash الخاص بك") {
-                TextField("العنوان، مثل 192.168.1.10:9999", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("API Key (إن كان للخادم كلمة مرور)", text: $key)
-                Button("حفظ واختبار") { Task { await testStash() } }
-                Toggle("إظهار مقاطعه في «مقاطع»", isOn: Binding(get: { cfg.server }, set: { cfg.server = $0; saveCfg() }))
-                if !stashMsg.isEmpty { Text(stashMsg).font(Theme.font(TextSize.note)).foregroundStyle(stashMsg.hasPrefix("متصل") ? Theme.ok : Theme.gold) }
-                Text("ثبّت Stash على حاسوبك وأضف مجلد فيديوهاتك ← اربط ممثلاتك بـ StashDB داخله ← انسخ العنوان والـ API Key من Settings ← Security. يعمل والجوال على نفس شبكة المنزل.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-            }
-            Section("مواقع التضمين الرسمية (بلا تنزيل)") {
-                ForEach(embedSources, id: \.id) { s in
-                    Toggle(s.name, isOn: Binding(get: { cfg.emb.contains(s.id) }, set: { on in if on { cfg.emb.append(s.id) } else { cfg.emb.removeAll { $0 == s.id } }; saveCfg() }))
-                }
-                Button("جلب فيديوهات مفضلاتك منها") { Task { await fetchEmbeds() } }
-                if !embedMsg.isEmpty { Text(embedMsg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
-                Text("مطابقة بالاسم الكامل فقط، ومشغّل التضمين الرسمي لكل موقع. محجوبة على بعض الشبكات (تعمل مع VPN تشغّله أنت).").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-            }
             Section("الجودة والتشغيل") {
                 Toggle("إعلانات حقيقية فقط (تخطّي المعاينات الصامتة وما دون 480p)", isOn: Binding(get: { cfg.hqOnly }, set: { cfg.hqOnly = $0; saveCfg() }))
                 Toggle("الصوت مفعّل افتراضيًا", isOn: Binding(get: { cfg.sound }, set: { cfg.sound = $0; saveCfg() }))
@@ -51,6 +27,27 @@ struct NetworkView: View {
                 Toggle("تحميل ليلي أثناء الشحن (iOS يقرر التوقيت)", isOn: Binding(get: { cfg.night }, set: { cfg.night = $0; saveCfg() }))
                 Button("تفريغ المقاطع المحفوظة", role: .destructive) { ClipCache.prune(limitGB: 0); cache = ClipCache.stats() }
             }
+            Section("مواقع التضمين الرسمية (بلا تنزيل)") {
+                ForEach(embedSources, id: \.id) { s in
+                    Toggle(s.name, isOn: Binding(get: { cfg.emb.contains(s.id) }, set: { on in if on { cfg.emb.append(s.id) } else { cfg.emb.removeAll { $0 == s.id } }; saveCfg() }))
+                }
+                Button("جلب فيديوهات مفضلاتك منها") { Task { await fetchEmbeds() } }
+                if !embedMsg.isEmpty { Text(embedMsg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+                Text("مطابقة بالاسم الكامل فقط، ومشغّل التضمين الرسمي لكل موقع. محجوبة على بعض الشبكات (تعمل مع VPN تشغّله أنت).").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            }
+            Section("خادم Stash الخاص بك") {
+                TextField("العنوان، مثل 192.168.1.10:9999", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("API Key (إن كان للخادم كلمة مرور)", text: $key)
+                Button("حفظ واختبار") { Task { await testStash() } }
+                Toggle("إظهار مقاطعه في «مقاطع»", isOn: Binding(get: { cfg.server }, set: { cfg.server = $0; saveCfg() }))
+                if !stashMsg.isEmpty { Text(stashMsg).font(Theme.font(TextSize.note)).foregroundStyle(stashMsg.hasPrefix("متصل") ? Theme.ok : Theme.gold) }
+                Text("ثبّت Stash على حاسوبك وأضف مجلد فيديوهاتك ← اربط ممثلاتك بـ StashDB داخله ← انسخ العنوان والـ API Key من Settings ← Security. يعمل والجوال على نفس شبكة المنزل.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            }
+            Section("المصادر الرسمية") {
+                status("StashDB", srcStatus["s"]); status("ThePornDB", srcStatus["t"])
+                Button("فحص الاتصال") { Task { await check() } }
+                Text("ThePornDB يعمل عبر شبكات Apple (HTTP/3) دون VPN على شبكتك. إن قُطع، يكمل التطبيق بالمصدر الآخر.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            }
             Section("الخوادم على شبكتك") {
                 HStack { Text("VPN على الجهاز"); Spacer(); Text(NetworkWatch.vpnActive() ? "يعمل" : "لا يعمل").foregroundStyle(Theme.muted).font(Theme.font(TextSize.note)) }
                 Text("المحجوب يُعاد فحصه تلقائيًا بعد 6 ساعات، وفورًا عند تغيّر الشبكة (واي فاي، جوال، أو تشغيل VPN من تطبيق تختاره أنت).").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
@@ -60,7 +57,7 @@ struct NetworkView: View {
                 if !hosts.isEmpty { Button("إعادة فحص الكل (يُعاد تشغيلها)") { try? model.store.setKV("reel_hosts", .object([:])) } }
             }
         }
-        .navigationTitle("الشبكة والمقاطع")
+        .pageTitle("الشبكة والمقاطع")
         .onAppear { cfg = ReelsCfg(model.store.kv("reels_cfg")); url = Keychain.get(APIKeyName.stashURL.rawValue); key = Keychain.get(APIKeyName.stashKey.rawValue); cache = ClipCache.stats() }
     }
     func status(_ n: String, _ s: String?) -> some View { HStack { Text(n); Spacer(); Text(s ?? "—").font(Theme.font(TextSize.note)).foregroundStyle(s == "يعمل ✓" ? Theme.ok : Theme.muted) } }
@@ -141,10 +138,10 @@ struct StashLibraryView: View {
     var body: some View {
         VStack(spacing: 0) {
             WordTabs(selection: $tab, items: [(0, "الفيديوهات (\(count))"), (1, "الممثلات"), (2, "تابع المشاهدة (\(resume.count))")]).padding()
-            if !StashServer.configured { EmptyStateView(icon: "server.rack", title: "خادم Stash غير مضبوط", message: "أضف عنوانه من «الشبكة والمقاطع».") }
+            if !StashServer.configured { EmptyStateView(icon: "server.rack", title: "ما ربطت خادم ستاش", message: "أضف عنوانه من «إعدادات المقاطع» ← الشبكة والتحميل.") }
             else if tab == 0 { scenes } else if tab == 1 { performersList } else { resumeList }
         }
-        .background(Theme.bg).navigationTitle("مكتبة Stash")
+        .background(Theme.bg).pageTitle("مكتبة Stash")
         .searchable(text: $q, prompt: "ابحث في خادمك…").onSubmit(of: .search) { Task { await reload() } }
         .task { await reload(); await loadResume(); perfs = (try? await StashServer.performers().0) ?? [] }
         .fullScreenCover(item: $playing) { it in FullVideoView(url: it.g.tr, title: it.g.t, stash: it.ex) }
@@ -160,7 +157,9 @@ struct StashLibraryView: View {
             ChipRow {
                 if let p = performer { Chip(text: p.1, on: true, icon: "xmark") { performer = nil; Task { await reload() } } }
                 else { Chip(text: "ممثلاتي فقط", on: mine) { mine.toggle(); Task { await reload() } } }
-                ForEach(sorts, id: \.0) { s in Chip(text: s.1, on: sort == s.0) { sort = s.0; seed += 1; Task { await reload() } } }
+                Menu {
+                    Picker("الترتيب", selection: Binding(get: { sort }, set: { sort = $0; seed += 1; Task { await reload() } })) { ForEach(sorts, id: \.0) { s in Text(s.1).tag(s.0) } }
+                } label: { MenuChip(text: sorts.first { $0.0 == sort }?.1 ?? "الترتيب") }
             }
             if !msg.isEmpty { Text(msg).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).padding(6); Button("جرّب مرة ثانية") { Task { await more() } }.font(Theme.font(TextSize.note)) }
             ScrollView {
@@ -231,11 +230,11 @@ struct MissingView: View {
     var body: some View {
         ThemedList {
             if !msg.isEmpty && rows != nil {
-                EmptyStateView(icon: "server.rack", title: StashServer.configured ? "ما قدرنا نقارن مع خادمك" : "خادم Stash غير مضبوط", message: msg,
+                EmptyStateView(icon: "server.rack", title: StashServer.configured ? "ما قدرنا نقارن مع خادمك" : "ما ربطت خادم ستاش", message: msg,
                                actionTitle: StashServer.configured ? "جرّب مرة ثانية" : nil) { Task { await load() } }
             } else if let rows {
                 if performerId == nil { Text("ينقصك \(rows.reduce(0) { $0 + ($1.linked ? $1.missing.count : 0) }) عملًا لـ\(rows.count) ممثلة").font(Theme.font(TextSize.body, .semibold)) }
-                Text("مقارنة أعمالها في StashDB وThePornDB بما في خادمك (بالمعرّف، وإلا العنوان والاستوديو والتاريخ). القادمة لا تُحسب.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                Text("مقارنة أعمالها في StashDB وThePornDB بما في خادمك (بالمعرّف، وإلا العنوان والاستديو والتاريخ). القادمة لا تُحسب.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 ForEach(rows) { r in
                     DisclosureGroup {
                         ForEach(r.missing.indices, id: \.self) { i in
@@ -250,11 +249,11 @@ struct MissingView: View {
                 }
             } else { HStack { ProgressView(); Text(msg) } }
         }
-        .navigationTitle("الأعمال الناقصة")
+        .pageTitle("الأعمال الناقصة")
         .task { await load() }
     }
     @MainActor func load() async {
-        guard StashServer.configured else { rows = []; msg = "أضف عنوانه من «الشبكة والمقاطع»."; return }
+        guard StashServer.configured else { rows = []; msg = "أضف عنوانه من «إعدادات المقاطع» ← الشبكة والتحميل."; return }
         rows = nil; msg = ""
         let want = model.performers.filter { !$0.isMinor && !$0.works.isEmpty && (performerId == nil ? ($0.fav || $0.rating >= 4) : $0.id == performerId) }
         let links = await model.stashLinks(want) { msg = $0 }

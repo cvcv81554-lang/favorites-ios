@@ -48,7 +48,7 @@ struct JournalView: View {
                 }
             }
             if !r.firstTime.isEmpty { SectionHeader(title: "أول مرة تشوفهن"); FlowLayout { ForEach(r.firstTime) { p in NavigationLink(value: Route.performer(p.id)) { Text(p.name).font(Theme.font(13)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } } }
-            if !r.topStudios.isEmpty { SectionHeader(title: "الاستوديوهات"); ForEach(r.topStudios, id: \.0) { s in BarRow(label: s.0, value: Double(s.1), max: Double(r.topStudios[0].1), text: "\(s.1)") } }
+            if !r.topStudios.isEmpty { SectionHeader(title: "الاستديوهات"); ForEach(r.topStudios, id: \.0) { s in BarRow(label: s.0, value: Double(s.1), max: Double(r.topStudios[0].1), text: "\(s.1)") } }
             if !r.topTags.isEmpty { SectionHeader(title: "الطابع الغالب"); FlowLayout { ForEach(r.topTags, id: \.0) { t in Text("#\(t.0)  \(t.1)").font(Theme.font(TextSize.note)).padding(.horizontal, 14).frame(minHeight: 38).background(Theme.glass, in: Capsule()) } } }
             if r.bestDayCount > 1 { Text("أنشط يوم \(workDateLabel(r.bestDay))، \(r.bestDayCount) أعمال").font(Theme.font(13)).foregroundStyle(Theme.muted) }
         }
@@ -144,7 +144,7 @@ struct StatsView: View {
     var body: some View {
         let ps = model.performers, ws = model.works, y = year
         Computed(key: "\(model.tasteRevision)|\(y)") { Self.data(ps, ws, y) } content: { page($0) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).navigationTitle("سنتك")
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg).pageTitle("سنتك")
     }
     func page(_ d: Data) -> some View {
         let hof = d.hof, cc = d.cc, ages = d.ages, byMonth = d.byMonth
@@ -171,7 +171,7 @@ struct StatsView: View {
                     }.padding(.horizontal, -Space.page)
                 }
                 if !hof.works.isEmpty { Block("أعمال السنة") { ForEach(hof.works.prefix(5)) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.buttonStyle(.plain) } } }
-                if !hof.studios.isEmpty { Block("استوديوهات السنة") { ForEach(hof.studios, id: \.0) { s in BarRow(label: s.0, value: s.1, max: 5, text: String(format: "%.1f", s.1)) } } }
+                if !hof.studios.isEmpty { Block("استديوهات السنة") { ForEach(hof.studios, id: \.0) { s in BarRow(label: s.0, value: s.1, max: 5, text: String(format: "%.1f", s.1)) } } }
                 Block("مكتبتك") {
                     StatStrip([("\(model.performers.count)", "ممثلة"), ("\(d.favs)", "مفضلة"), (String(format: "%.1f", d.avg), "متوسط التقييم")])
                 }

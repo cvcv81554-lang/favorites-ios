@@ -102,7 +102,7 @@ struct TVRemoteView: View {
             }
         }
         .background(Theme.bg)
-        .navigationTitle("الريموت").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("الريموت").navigationBarTitleDisplayMode(.inline)
         .onAppear { if tv.remotePair == nil { tv.resync() } }
         .alert("حدّث «المفضلة TV»", isPresented: $lockNote) { Button("تمام", role: .cancel) {} } message: { Text("القفل من الجوال يحتاج آخر نسخة من تطبيق التلفزيون.") }
     }
@@ -122,8 +122,6 @@ struct TVRemoteView: View {
                 key("القائمة", "line.3.horizontal", .menu)
                 Button { Haptic.tap(); typing.toggle(); field = typing } label: { RemoteKeyFace(text: "كيبورد", icon: "keyboard", on: typing) }.buttonStyle(PressScale())
             }
-            Button { Haptic.tap(); if tv.canLock(p) { out.send(.lock) } else { lockNote = true } } label: { RemoteKeyFace(text: "اقفل التلفزيون", icon: "lock.fill") }
-                .buttonStyle(PressScale()).accessibilityHint("يوقف الفيديو ويعتّم الشاشة ويطلب الرمز")
             if typing {
                 HStack(spacing: Space.s) {
                     TextField("اكتب للتلفزيون", text: $text).focused($field).submitLabel(.send).onSubmit(sendText).autocorrectionDisabled()
@@ -139,6 +137,8 @@ struct TVRemoteView: View {
                     }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
+            Button { Haptic.tap(); if tv.canLock(p) { out.send(.lock) } else { lockNote = true } } label: { RemoteKeyFace(text: "اقفل التلفزيون", icon: "lock.fill") }
+                .buttonStyle(PressScale()).accessibilityHint("يوقف الفيديو ويعتّم الشاشة ويطلب الرمز")
         }
     }
     private func key(_ t: String, _ i: String, _ k: TVRemoteKey) -> some View {

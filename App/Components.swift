@@ -292,6 +292,7 @@ enum Route: Hashable {
     case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics, gallery
     case careerStatus, missed, movies, directors, director(String), fresh, taste, race, series, watch, watchSearch(String), watchPerformer(String), watchWork(String), watchItem(WatchItem), records, studioMonth, debuts, worldMap, tvSync
     case sites(SiteQuery)   // «من المواقع» (App/SitesViews.swift)
+    case similarWork(String)   // «مثل هذا» لعمل من المكتبة
     case section(String)    // قسم من الفهرس ما له مسار خاص (App/AppSections.swift)
     case rate(String), ratingHub, ratingHistory(String), ratingEras(String)   // نظام التقييم 2.0 (App/RatingStudio.swift، App/RatingHub.swift)
 }
@@ -311,8 +312,18 @@ struct RouteDestinations: ViewModifier {
 }
 extension View { func routes() -> some View { modifier(RouteDestinations()) } }
 
-/// شاشة وجهة واحدة (تُستخدم في التنقل وفي التبويبات المخصّصة).
+/// شاشة وجهة واحدة (تُستخدم في التنقل وفي التبويبات المخصّصة). قسم من الفهرس ياخذ اسمه منه، والمتقاربة تنفتح في صفحة وحدة بتبويبات.
 struct RouteView: View {
+    let r: Route
+    var body: some View {
+        if let id = SectionMemory.sectionId(r) {
+            if let f = SectionMap.family(id) { SectionFamilyPage(family: f, start: id) }
+            else { RoutePage(r: r).environment(\.sectionTitle, AppSection.byId[id]?.title) }
+        } else { RoutePage(r: r) }
+    }
+}
+
+struct RoutePage: View {
     let r: Route
     var body: some View {
         switch r {
@@ -374,6 +385,7 @@ struct RouteView: View {
                 if it.key.hasPrefix("site:") { SitePlayerView(item: SitePlayItem(page: String(it.key.dropFirst(5)), title: it.title, thumb: it.poster)) }   // من «كمّل المشاهدة»
                 else { WatchItemView(item: it) }
             case .sites(let q): SitesResultsView(query: q)   // «من المواقع»
+            case .similarWork(let k): SimilarWorkScreen(key: k)
             case .section(let id): SectionScreen(id: id)
             case .rate(let id): RatingStudioView(pid: id)
             case .ratingHub: RatingHubView()

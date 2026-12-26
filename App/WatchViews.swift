@@ -197,30 +197,6 @@ struct WatchHomeView: View {
         return tab == .sites && kind == .full ? browseShelves.filter { ["found", "sitenews", "sitechannels"].contains($0.id) } : []
     }
 
-    /// أكثر الفلاتر استخدامًا بضغطة وحدة (الشيت فيه الكل)
-    private var quickFilters: some View {
-        let f = filter
-        let items: [(String, Bool, () -> BrowseFilter)] = [
-            ("ما شفته", f.unseen, { var x = f; x.unseen.toggle(); return x }),
-            ("جاهز في ريل ديبريد", f.cached, { var x = f; x.cached.toggle(); return x }),
-            ("ريل ديبريد", f.source == .rd, { var x = f; x.source = f.source == .rd ? .all : .rd; return x }),
-            ("المواقع", f.source == .sites, { var x = f; x.source = f.source == .sites ? .all : .sites; return x }),
-            ("1080 وفوق", f.quality >= 1080, { var x = f; x.quality = f.quality >= 1080 ? 0 : 1080; return x }),
-            ("4K", f.quality >= 2160, { var x = f; x.quality = f.quality >= 2160 ? 0 : 2160; return x }),
-            ("قصير", f.dur == .short, { var x = f; x.dur = f.dur == .short ? .any : .short; return x }),
-            ("أكثر من ساعة", f.dur == .xl, { var x = f; x.dur = f.dur == .xl ? .any : .xl; return x }),
-            ("آخر أسبوع", f.date == .week, { var x = f; x.date = f.date == .week ? .any : .week; return x }),
-            ("آخر شهر", f.date == .month, { var x = f; x.date = f.date == .month ? .any : .month; return x }),
-        ]
-        return Group {
-            if tab == .forYou { GlimpseChip() }
-            ForEach(items.indices, id: \.self) { i in
-                let it = items[i]
-                pill(it.0, on: it.1) { setFilter(it.2()) }
-            }
-        }
-    }
-
     // مقسومة ثلاث طبقات: المحتوى، ثم الشاشات اللي تنفتح، ثم الشغل اللي بالخلفية
     var body: some View {
         screens
@@ -265,28 +241,23 @@ struct WatchHomeView: View {
         if !Task.isCancelled { await SitePrep.shared.daily(model) }
     }
 
-    private var kindBar: some View {
-        var n = kinds.mapValues(\.count)
-        n[.saved] = savedSites.count
-        let m = marks.marks
-        return SiteKindBar(kind: Binding(get: { kind }, set: { kindId = $0.rawValue }), hd: $siteHd, site: $oneSite, counts: n,
-                           sites: siteCounts, hidden: m.hidden.count + m.notHer.count, filter: filterBinding, base: base) { sitesManager = true }
+    /// كاملة / مقاطع / الكل / غير مؤكدة / المحفوظة، مع عدد كل نوع.
+    private var kindMenu: some View {
+        let n = kinds.mapValues(\.count).merging([.saved: savedSites.count]) { _, b in b }
+        func label(_ k: WatchBrowse.SiteKindFilter) -> String { (k == .all ? "كل الأنواع" : k.title) + ((n[k] ?? 0) > 0 ? " \(n[k] ?? 0)" : "") }
+        return Menu {
+            Picker("النوع", selection: Binding(get: { kind }, set: { kindId = $0.rawValue })) {
+                ForEach(WatchBrowse.SiteKindFilter.allCases, id: \.self) { Text(label($0)).tag($0) }
+            }
+        } label: { MenuChip(text: label(kind), on: kind != .full) }.accessibilityIdentifier("sites.kind")
     }
 
     private var content: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xl, pinnedViews: [.sectionHeaders]) {
-                if store.entries.isEmpty {
-                    Card {
-                        Text("أضف إضافاتك").font(Theme.display(17))
-                        Text("استورد ملف إضافات Nuvio أو الصق رابط إضافة Stremio. للحين تشوف أعمال مكتبتك والمواقع تحت.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-                        Button { manage = true } label: { Text("إدارة الإضافات والاستيراد") }.buttonStyle(.quiet).padding(.top, Space.xs)
-                    }.padding(.horizontal, Space.page)
-                }
                 if incognito { Label("الوضع الخفي شغّال، ما يتسجل شي", systemImage: "eye.slash").font(Theme.font(12, .semibold)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page) }
                 SwiftUI.Section {
                     tabPicker
-                    if tab == .sites { kindBar }
                     if tab == .forYou { forYouExtras }
                     if tab == .resume { TVNowPlayingBanner() }
                     ForEach(visibleShelves) { s in BrowseShelfRow(shelf: s, names: names, smart: smart) }
@@ -311,23 +282,29 @@ struct WatchHomeView: View {
         .refreshable { if tab == .sites { fetch.again(); fetchSites() } else { await feed.load(store, force: true); await recompute() } }
         .toolbar {
             Menu {
-                Toggle(isOn: $showAll) { Label("اعرض كل الأعمال (مو بس ممثلاتي)", systemImage: "line.3.horizontal.decrease.circle") }
-                Toggle(isOn: $incognito) { Label("الوضع الخفي", systemImage: "eye.slash") }
-                Toggle(isOn: $askSource) { Label("اسألني من وين أشغّل كل مرة", systemImage: "questionmark.circle") }
-                Button { Task { await feed.load(store, force: true); await recompute() } } label: { Label("حدّث", systemImage: "arrow.clockwise") }
-                Button { Task { await scan.run(model, notify: false); await recompute() } } label: { Label("دوّر على جديد ممثلاتك الحين", systemImage: "sparkle.magnifyingglass") }
-                NavigationLink { WatchStatsView().themedScreen() } label: { Label("إحصائيات المشاهدة", systemImage: "chart.bar") }
-                NavigationLink { WatchDownloadsView().themedScreen() } label: { Label("التحميلات", systemImage: "arrow.down.circle") }
-                NavigationLink(value: Route.section("moments")) { Label("لحظاتي", systemImage: "mappin.and.ellipse") }
-                NavigationLink(value: Route.section("mostplayed")) { Label("أكثر شي تعيده", systemImage: "repeat") }
-                Button { LinkInbox.shared.paste() } label: { Label("الصق رابط", systemImage: "doc.on.clipboard") }
-                Button { manage = true } label: { Label("إدارة الإضافات", systemImage: "puzzlepiece.extension") }
-                Button { sitesManager = true } label: { Label("إدارة المواقع", systemImage: "globe") }
-            } label: { Image(systemName: "ellipsis.circle") }
+                SwiftUI.Section {
+                    Button { Task { await feed.load(store, force: true); await recompute() } } label: { Label("حدّث", systemImage: "arrow.clockwise") }
+                    Button { Task { await scan.run(model, notify: false); await recompute() } } label: { Label("دوّر على جديد ممثلاتك", systemImage: "sparkle.magnifyingglass") }
+                    Button { LinkInbox.shared.paste() } label: { Label("الصق رابط", systemImage: "doc.on.clipboard") }
+                }
+                SwiftUI.Section {
+                    Toggle(isOn: $askSource) { Label("اسألني من وين أشغّل", systemImage: "questionmark.circle") }
+                    Toggle(isOn: $showAll) { Label("كل الأعمال، مو بس ممثلاتي", systemImage: "person.2.slash") }
+                    Toggle(isOn: $incognito) { Label("الوضع الخفي", systemImage: "eye.slash") }
+                }
+                SwiftUI.Section {
+                    NavigationLink(value: Route.section("downloads")) { Label("التحميلات", systemImage: "arrow.down.circle") }
+                    Button { manage = true } label: { Label("إدارة الإضافات", systemImage: "puzzlepiece.extension") }
+                    Button { sitesManager = true } label: { Label("إدارة المواقع", systemImage: "globe") }
+                }
+            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات المشاهدة").accessibilityIdentifier("watch.menu")
         }
         .sheet(isPresented: $manage, onDismiss: { Task { await feed.load(store, force: true); await recompute() } }) { NavigationStack { AddonsManagerView().themedScreen() } }
         .sheet(isPresented: $sitesManager) { NavigationStack { SitesSettingsView() } }
-        .sheet(isPresented: $filtering) { BrowseFilterSheet(tab: tab, filter: filterBinding, base: base, names: names) }
+        .sheet(isPresented: $filtering) {
+            BrowseFilterSheet(tab: tab, filter: filterBinding, base: base, names: names,
+                              site: tab == .sites ? SiteFilterExtras(hd: $siteHd, site: $oneSite, kind: kind, sites: siteCounts) : nil, save: saveSoon)
+        }
         .alert("احفظ هالعرض", isPresented: $naming) {
             TextField("الاسم", text: $newName)
             Button("احفظ") {
@@ -337,7 +314,7 @@ struct WatchHomeView: View {
                 activeView = n
             }
             Button("إلغاء", role: .cancel) {}
-        } message: { Text("يطلع لك فوق كزر — بنفس التبويب والفلاتر والترتيب.") }
+        } message: { Text("يطلع لك في «صفوفي» بنفس التبويب والفلاتر والترتيب.") }
         .watchSheets()
         .watchSmartPlay(smart)
         .fullScreenCover(item: $momentSite) { s in MomentPlayer(item: s.item, at: s.at) }
@@ -346,7 +323,7 @@ struct WatchHomeView: View {
 
     // MARK: المتصفح
 
-    /// التبويبات + الفلترة + الترتيب + العروض المحفوظة (يثبت فوق وأنت تنزل).
+    /// السطر الأول وين أنا، والثاني وش أشوف (يثبت فوق وأنت تنزل). باقي الفلاتر داخل «فلترة»، والأماكن في رف «لك» وزر «المزيد».
     var browseBar: some View {
         VStack(alignment: .leading, spacing: 0) {
             ChipRow {
@@ -354,33 +331,44 @@ struct WatchHomeView: View {
                     Chip(text: t.title, on: t == tab) { tabId = t.rawValue; activeView = nil }
                 }
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    let n = filter.activeCount
-                    Button { Haptic.select(); filtering = true } label: { MenuChip(text: n > 0 ? "فلترة (\(n))" : "فلترة", icon: "line.3.horizontal.decrease", on: n > 0, chevron: false) }.buttonStyle(PressScale())
-                    Menu {
-                        Picker("الترتيب", selection: Binding(get: { filter.sort }, set: { var f = filter; f.sort = $0; setFilter(f) })) {
-                            ForEach(BrowseSort.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                    } label: { MenuChip(text: filter.sort.title) }
-                    ForEach(views) { v in
-                        pill(v.name, on: activeView == v.name, icon: "bookmark.fill") {
-                            let t = BrowseTab.of(v.tab); tabId = t.rawValue; filters[t.rawValue] = v.filter; activeView = v.name
-                        }
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                viewsData = WatchBrowse.encode(views.filter { $0.name != v.name }); if activeView == v.name { activeView = nil }
-                            } label: { Label("احذف العرض", systemImage: "trash") }
-                        }
+            ChipRow {
+                let n = sheetCount
+                pill(n > 0 ? "فلترة (\(n))" : "فلترة", on: n > 0, icon: "line.3.horizontal.decrease") { filtering = true }
+                Menu {
+                    Picker("الترتيب", selection: Binding(get: { filter.sort }, set: { var f = filter; f.sort = $0; setFilter(f) })) {
+                        ForEach(BrowseSort.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    // «من المواقع» مكان الفلاتر السريعة أنواع النتايج تحت
-                    if tab == .sites { pill("ما شفته", on: filter.unseen) { var f = filter; f.unseen.toggle(); setFilter(f) } } else { quickFilters }
-                    pill("احفظ العرض", on: false, icon: "bookmark") { newName = WatchBrowse.autoName(tab, filter); naming = true }
-                }.padding(.horizontal, Space.page).padding(.vertical, 5)
+                } label: { MenuChip(text: filter.sort.title) }.accessibilityLabel("الترتيب: \(filter.sort.title)")
+                if tab == .sites { kindMenu }
+                pill("ما شفته", on: filter.unseen) { var f = filter; f.unseen.toggle(); setFilter(f) }
+                if tab != .sites { pill("جاهز", on: filter.cached) { var f = filter; f.cached.toggle(); setFilter(f) } }
+                if tab != .forYou { WatchPlaces(style: .menu, views: views, active: activeView, open: openView, remove: removeView) }
             }
         }
         .padding(.bottom, Space.xs)
         .background(Theme.bg)
+    }
+
+    /// كم اختيار مفعّل داخل «فلترة» (اللي له زر فوق ما ينحسب).
+    private var sheetCount: Int {
+        var n = filter.activeCount
+        if filter.unseen { n -= 1 }
+        if tab != .sites { return filter.cached ? n - 1 : n }
+        if siteHd { n += 1 }
+        return oneSite.isEmpty ? n : n + 1
+    }
+    private func openView(_ v: WatchSavedView) {
+        let t = BrowseTab.of(v.tab)
+        tabId = t.rawValue; filters[t.rawValue] = v.filter; activeView = v.name
+    }
+    private func removeView(_ v: WatchSavedView) {
+        viewsData = WatchBrowse.encode(views.filter { $0.name != v.name })
+        if activeView == v.name { activeView = nil }
+    }
+    /// التسمية تنفتح بعد ما يتقفل شيت الفلترة.
+    private func saveSoon() {
+        newName = WatchBrowse.autoName(tab, filter)
+        Task { try? await Task.sleep(nanoseconds: 600_000_000); naming = true }
     }
 
     func pill(_ t: String, on: Bool, icon: String? = nil, _ act: @escaping () -> Void) -> some View {
@@ -448,6 +436,7 @@ struct WatchHomeView: View {
     @ViewBuilder var forYouExtras: some View {
         if let t = shelves.tonight { TonightHero(pick: t).padding(.horizontal, Space.page) }
         else if !ready && !store.entries.isEmpty { SkeletonHero().padding(.horizontal, Space.page) }
+        WatchPlaces(style: .shelf, views: views, active: activeView, open: openView, remove: removeView)
         freshBanner
         momentsRow
         statsCard
@@ -455,6 +444,10 @@ struct WatchHomeView: View {
             NavigationLink { WatchGridView(title: "مو في مكتبتك", items: shelves.notInLib, note: "أعمال لممثلاتك ما سجلتها — اضغط مطوّل وأضفها لمكتبتك").themedScreen() } label: {
                 NavRowFace(icon: "tray.and.arrow.down", title: "\(shelves.notInLib.count) عمل لممثلاتك", note: "مو في مكتبتك، شفها وأضف اللي تبغى")
             }.buttonStyle(PressScale()).padding(.horizontal, Space.page)
+        }
+        if store.entries.isEmpty {
+            Button { manage = true } label: { NavRowFace(icon: "puzzlepiece.extension", title: "أضف إضافاتك", note: "ملف إضافات Nuvio أو رابط Stremio. للحين تشوف مكتبتك والمواقع") }
+                .buttonStyle(PressScale()).padding(.horizontal, Space.page)
         }
     }
 
@@ -504,7 +497,7 @@ struct WatchHomeView: View {
         if prefs.enabled.isEmpty {
             EmptyStateView(icon: "globe", title: "المواقع مقفّلة", message: "اختر المواقع اللي أدوّر فيها.", actionTitle: "اختر مواقعك") { sitesManager = true }
         } else if kind == .saved {
-            EmptyStateView(icon: "bookmark", title: "ما حفظت شي للحين", message: "اضغط مطوّل على أي فيديو من المواقع واختر «أضفه لـ«للمشاهدة»».", actionTitle: "الأعمال الكاملة") { kindId = "full" }
+            EmptyStateView(icon: "bookmark", title: "ما حفظت شي للحين", message: "اضغط مطوّل على أي فيديو من المواقع واختر «أضفه للمشاهدة».", actionTitle: "الأعمال الكاملة") { kindId = "full" }
         } else if others > 0 {
             EmptyStateView(icon: "line.3.horizontal.decrease", title: fetch.busy ? "أتأكد من النتايج…" : "ما فيه شي هنا بهذا الاختيار",
                            message: "فيه \(others) نتيجة ثانية: قصيرة أو جودتها أقل أو ما تأكدت إنها لها.", actionTitle: "اعرض الكل") {
@@ -784,6 +777,83 @@ struct WatchHomeView: View {
     }
 }
 
+// MARK: أماكن المشاهدة
+
+/// أماكن تروح لها من المشاهدة (مو فلاتر): رف هادي في «لك»، وزر «المزيد» في باقي التبويبات. نفسها في التلفزيون ومعها «قناتك».
+struct WatchPlaces: View {
+    enum Style { case shelf, menu }
+    enum Place: String, CaseIterable, Identifiable {
+        case glimpse = "لمحات", moments = "لحظاتي", channels = "القنوات", lists = "قوائمي", rows = "صفوفي"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .glimpse: "rectangle.stack"
+            case .moments: "mappin.and.ellipse"
+            case .channels: "play.rectangle.on.rectangle"
+            case .lists: "list.and.film"
+            case .rows: "bookmark"
+            }
+        }
+    }
+    let style: Style
+    let views: [WatchSavedView]
+    let active: String?
+    let open: (WatchSavedView) -> Void
+    let remove: (WatchSavedView) -> Void
+    @State private var sheet: Place?
+    @State private var glimpse = false
+
+    var body: some View {
+        Group {
+            switch style {
+            case .shelf:
+                HStack(alignment: .top, spacing: 0) { ForEach(Place.allCases) { p in place(p) { face(p) }.buttonStyle(PressScale()) } }.padding(.horizontal, Space.m)
+            case .menu:
+                Menu { ForEach(Place.allCases) { p in place(p) { Label(p.rawValue, systemImage: p.icon) } } } label: { MenuChip(text: active ?? "المزيد", on: active != nil) }
+                    .accessibilityIdentifier("watch.places")
+            }
+        }
+        .fullScreenCover(isPresented: $glimpse) { GlimpseView() }
+        .sheet(item: $sheet) { p in NavigationStack { if p == .channels { SiteFollowsView() } else { SavedViewsSheet(views: views, open: open, remove: remove) } } }
+    }
+    @ViewBuilder private func place<F: View>(_ p: Place, @ViewBuilder _ f: () -> F) -> some View {
+        switch p {
+        case .glimpse: Button { glimpse = true } label: { f() }
+        case .moments: NavigationLink(value: Route.section("moments")) { f() }
+        case .lists: NavigationLink(value: Route.section("worklists")) { f() }
+        case .channels, .rows: Button { sheet = p } label: { f() }
+        }
+    }
+    private func face(_ p: Place) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: p.icon).font(.system(size: 20)).foregroundStyle(Theme.text).frame(height: 26).accessibilityHidden(true)
+            Text(p.rawValue).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+        }.frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
+    }
+}
+
+/// «صفوفي»: التبويبات اللي حفظها بفلاترها.
+struct SavedViewsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let views: [WatchSavedView]
+    let open: (WatchSavedView) -> Void
+    let remove: (WatchSavedView) -> Void
+    var body: some View {
+        ThemedList {
+            if views.isEmpty { EmptyNote(icon: "bookmark", title: "ما حفظت صفوف للحين", message: "افتح «فلترة» في أي تبويب، واختر اللي تبغى، وبعدها «احفظ هالعرض».") }
+            ForEach(views) { v in
+                Button { dismiss(); open(v) } label: { SectionRowFace(title: v.name, icon: "bookmark", note: BrowseTab.of(v.tab).title) }
+                    .swipeActions { Button("احذف", role: .destructive) { remove(v) } }
+                    .contextMenu { Button(role: .destructive) { remove(v) } label: { Label("احذف العرض", systemImage: "trash") } }
+            }
+        }
+        .themedScreen()
+        .navigationTitle("صفوفي").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 // MARK: عناصر مشتركة
 
 struct WatchHeader: View {
@@ -847,7 +917,7 @@ struct TonightHero: View {
                         Text(pick.reason).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                         HStack(spacing: Space.s) {
                             PrimaryLabel(text: "شغّل", icon: "play.fill")
-                            GlassButton(icon: queue.contains(pick.item) ? "checkmark" : "plus", label: queue.contains(pick.item) ? "شيله من قائمة الليلة" : "أضف لقائمة الليلة") { queue.toggle(pick.item) }
+                            GlassButton(icon: queue.contains(pick.item) ? "checkmark" : "plus", label: queue.contains(pick.item) ? "شيله من «للمشاهدة»" : "أضفه للمشاهدة") { queue.toggle(pick.item) }
                         }.padding(.top, Space.s)
                     }.padding(Space.l)
                 }
@@ -916,10 +986,7 @@ struct ContinueWatchingRow: View {
                                 ContinueCard(e: e)
                             }
                             .buttonStyle(PressScale())
-                            .contextMenu {
-                                Button { WatchHistory.shared.markDone(e.item); WatchLink.markSeen(e.item, model) } label: { Label("خلصته — سجّله شاهدته", systemImage: "checkmark.circle") }
-                                Button(role: .destructive) { WatchHistory.shared.remove(e.item.key) } label: { Label("شيله من القائمة", systemImage: "xmark") }
-                            }
+                            .contextMenu { WatchItemActions(item: e.item, resume: true) }
                         }
                     }.padding(.horizontal, Space.page)
                 }
@@ -999,32 +1066,6 @@ struct WatchCardLink: View {
         NavigationLink(value: Route.watchItem(item)) { WatchCard(item: item, width: width) }
             .buttonStyle(.plain)
             .contextMenu { WatchItemActions(item: item) } preview: { WatchPreview(item: item).environment(model) }
-    }
-}
-
-struct WatchItemActions: View {
-    @Environment(AppModel.self) private var model
-    let item: WatchItem
-    var body: some View {
-        let q = WatchQueue.shared
-        Button { q.toggle(item) } label: { Label(q.contains(item) ? "شيله من قائمة الليلة" : "أضف لقائمة الليلة", systemImage: "list.bullet.rectangle") }
-        Button { WatchHistory.shared.markDone(item); WatchLink.markSeen(item, model) } label: { Label("سجّله شاهدته", systemImage: "checkmark.circle") }
-        if TVSync.shared.canPlayOnTV {
-            Button {
-                Task { let ok = await TVSync.shared.playItemOnTV(item, at: TVPlay.resumePos(item)); TVPlay.report(ok, model) }
-            } label: { Label("شغّل على التلفزيون", systemImage: "tv") }
-        }
-        if let g = WatchLink.work(item) { RemindMenu(work: g) }
-        if item.workKey == nil {
-            Button { Task { await WatchLink.addNew(item, model, seen: false) } } label: { Label("أضفه لمكتبتي (للمشاهدة)", systemImage: "tray.and.arrow.down") }
-        }
-        Menu {
-            ForEach(item.performerIds.distinct, id: \.self) { pid in
-                Button("مو \(WatchIndex.shared.perf(pid)?.name ?? "هي")") { Task { for m in item.metas { await WatchIndex.shared.setFix(m.id, model) { $0.exclude.append(pid) } } } }
-            }
-            Button { WatchUI.shared.linking = item } label: { Label("اربطه بعمل في مكتبتي…", systemImage: "link") }
-            Button(role: .destructive) { Task { for m in item.metas { await WatchIndex.shared.setFix(m.id, model) { $0.hidden = true } } } } label: { Label("اخفه", systemImage: "eye.slash") }
-        } label: { Label("ربط غلط؟", systemImage: "wrench.adjustable") }
     }
 }
 
@@ -1126,6 +1167,7 @@ struct WatchGridView: View {
     @State private var filter = 0
     @State private var sort = 0
     @State private var studio = ""
+    static let states = ["الكل", "ما شفته", "شفته", "مو في مكتبتي"]
     static let sorts = ["الأحدث", "الأقدم", "تقييم الممثلة", "الاسم"]
     var body: some View {
         let studios = Array(Set(items.map(\.studio).filter { !$0.isEmpty })).sorted()
@@ -1135,16 +1177,15 @@ struct WatchGridView: View {
                 if let note { Text(note).font(Theme.font(12)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page) }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        chip("الكل", filter == 0) { filter = 0 }
-                        chip("ما شفته", filter == 1) { filter = 1 }
-                        chip("شفته", filter == 2) { filter = 2 }
-                        chip("مو في مكتبتي", filter == 3) { filter = 3 }
+                        Menu {
+                            Picker("وش أشوف", selection: $filter) { ForEach(Self.states.indices, id: \.self) { i in Text(Self.states[i]).tag(i) } }
+                        } label: { chipLabel(Self.states[filter], icon: "eye", on: filter != 0) }
                         Menu {
                             Picker("الترتيب", selection: $sort) { ForEach(0..<Self.sorts.count, id: \.self) { i in Text(Self.sorts[i]).tag(i) } }
                         } label: { chipLabel(Self.sorts[sort], icon: "arrow.up.arrow.down", on: false) }
                         if !studios.isEmpty {
                             Menu {
-                                Button("كل الاستوديوهات") { studio = "" }
+                                Button("كل الاستديوهات") { studio = "" }
                                 ForEach(studios, id: \.self) { s in Button(s) { studio = s } }
                             } label: { chipLabel(studio.isEmpty ? "الاستديو" : studio, icon: "building.2", on: !studio.isEmpty) }
                         }
@@ -1176,7 +1217,6 @@ struct WatchGridView: View {
         return r
     }
     func rating(_ it: WatchItem) -> Double { it.performerIds.compactMap { index.perf($0)?.rating }.max() ?? 0 }
-    func chip(_ t: String, _ on: Bool, _ a: @escaping () -> Void) -> some View { Button(action: a) { chipLabel(t, icon: nil, on: on) }.buttonStyle(.plain) }
     func chipLabel(_ t: String, icon: String?, on: Bool) -> some View {
         MenuChip(text: t, icon: icon, on: on, chevron: icon != nil)
     }
@@ -1216,7 +1256,7 @@ struct WatchResultsView: View {
                                     WatchCardLink(item: focus).padding(.horizontal, Space.page)
                                 }
                             } else {
-                                Text("ما لقيت «\(w.t)» بالاسم في إضافاتك — هذي أعمالها المتاحة، يمكن يكون بينها باسم ثاني (اضغط مطوّل ← «ربط غلط؟» ← اربطه).").font(Theme.font(12.5)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page)
+                                Text("ما لقيت «\(w.t)» بالاسم في إضافاتك — هذي أعمالها المتاحة، يمكن يكون بينها باسم ثاني (اضغط مطوّل ← «ربطه بمكتبتك» ← اربطه بعمل).").font(Theme.font(12.5)).foregroundStyle(Theme.muted).padding(.horizontal, Space.page)
                             }
                         }
                         if items.isEmpty { Text("ما فيه نتائج").foregroundStyle(Theme.muted).padding(Space.page) }
@@ -1375,7 +1415,7 @@ struct WatchItemView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Menu { WatchItemActions(item: item) } label: { Image(systemName: "ellipsis.circle") }
+            Menu { WatchItemActions(item: item, onPage: true) } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات")
         }
         .watchSheets()
         .fullScreenCover(item: $playing) { p in
@@ -1480,7 +1520,7 @@ struct WatchItemView: View {
             }
             HStack(spacing: 10) {
                 if resumable { smallButton("من البداية", "backward.end.fill") { start(from: 0) }.disabled(best == nil) }
-                smallButton(queue.contains(item) ? "في القائمة" : "قائمة الليلة", queue.contains(item) ? "checkmark" : "plus") { Haptic.tap(); queue.toggle(item) }
+                smallButton(queue.contains(item) ? "بالقائمة" : "للمشاهدة", queue.contains(item) ? "checkmark" : "plus") { Haptic.tap(); queue.toggle(item) }
                 downloadButton(best)
             }
             // يظهر بس لمن فيه تلفزيون مربوط وموصول؛ يكمل من نفس المكان لو فيه تقدّم محفوظ
@@ -1890,7 +1930,7 @@ struct WatchDownloadsView: View {
                 .swipeActions { Button("حذف", role: .destructive) { dls.delete(d.item.key) } }
             }
         }
-        .navigationTitle("التحميلات")
+        .pageTitle("التحميلات")
     }
 }
 
@@ -1954,7 +1994,7 @@ struct WatchStatsView: View {
                 }
             }
         }
-        .navigationTitle("إحصائيات المشاهدة")
+        .pageTitle("إحصائيات المشاهدة")
     }
 }
 

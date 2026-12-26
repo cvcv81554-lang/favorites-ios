@@ -450,7 +450,6 @@ struct ReelsView: View {
     @State private var newCount = 0
     @State private var newDone = false
     @State private var sleepAt: Date?
-    @State private var healthSheet = false
     @State private var showFilters = false
     @State private var resumed = false
     @State private var started = false
@@ -540,7 +539,6 @@ struct ReelsView: View {
             }.presentationDetents([.large])
         }
         .sheet(isPresented: $savedSheet) { SocialSavedView() }
-        .sheet(isPresented: $healthSheet) { NavigationStack { SourceHealthView().themedScreen().routes() } }
         .task(id: sleepAt) {
             guard let at = sleepAt else { return }
             try? await Task.sleep(nanoseconds: UInt64(max(0, at.timeIntervalSinceNow) * 1_000_000_000))
@@ -569,24 +567,20 @@ struct ReelsView: View {
                 }.accessibilityLabel("الفلاتر")
                 Menu {
                     Section {
-                        Button { library = true } label: { Label("سجلّي / المحفوظة / أعجبتني", systemImage: "clock.arrow.circlepath") }
-                        Button { savedSheet = true } label: { Label("المحفوظة على جهازي", systemImage: "arrow.down.circle") }
-                    }
-                    Section {
                         Button { muted.toggle(); var c = ReelsCfg(model.store.kv("reels_cfg")); c.sound = !muted; try? model.store.setKV("reels_cfg", c.json) } label: { Label(muted ? "تشغيل الصوت" : "كتم الصوت", systemImage: muted ? "speaker.wave.2" : "speaker.slash") }
-                        Button { st.cfg.auto.toggle(); try? model.store.setKV("reels_cfg", st.cfg.json) } label: { Label(st.cfg.auto ? "إيقاف العرض المتواصل" : "عرض متواصل (ينتقل تلقائيًا)", systemImage: "play.square.stack") }
+                        Button { st.cfg.auto.toggle(); try? model.store.setKV("reels_cfg", st.cfg.json) } label: { Label(st.cfg.auto ? "وقّف العرض المتواصل" : "عرض متواصل", systemImage: "play.square.stack") }
+                        Button { clean = true } label: { Label("الوضع النظيف", systemImage: "eye.slash") }
                         Menu {
                             ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { sleepAt = Date().addingTimeInterval(Double(m) * 60); showMsg("يتوقف بعد \(m) دقيقة") } }
                             if sleepAt != nil { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil } }
                         } label: { Label(sleepAt == nil ? "مؤقت إيقاف" : "مؤقت: \(Int(max(0, sleepAt!.timeIntervalSinceNow) / 60)) د", systemImage: "moon.zzz") }
-                        Button { plus.saver.toggle(); var x = ReelsPlus.load(model); x.saver = plus.saver; x.save(model) } label: { Label(plus.saver ? "توفير البيانات على الجوال ✓" : "توفير البيانات على الجوال", systemImage: "antenna.radiowaves.left.and.right") }
-                        Button { clean = true } label: { Label("الوضع النظيف", systemImage: "eye.slash") }
+                        Button { plus.saver.toggle(); var x = ReelsPlus.load(model); x.saver = plus.saver; x.save(model) } label: { Label(plus.saver ? "توفير البيانات شغّال" : "توفير البيانات", systemImage: "antenna.radiowaves.left.and.right") }
                     }
                     Section {
-                        Button { healthSheet = true } label: { Label("حالة المصادر", systemImage: "stethoscope") }
-                        NavigationLink(value: Route.stash) { Label("مكتبة Stash", systemImage: "server.rack") }
-                        NavigationLink(value: Route.social) { Label("إعدادات الحسابات", systemImage: "person.crop.square.badge.video") }
-                        NavigationLink(value: Route.network) { Label("الشبكة والمقاطع", systemImage: "network") }
+                        Button { library = true } label: { Label("سجلّي وإعجاباتي", systemImage: "clock.arrow.circlepath") }
+                        Button { savedSheet = true } label: { Label("المحفوظة على جهازي", systemImage: "arrow.down.circle") }
+                        NavigationLink(value: Route.stash) { Label("مكتبة ستاش", systemImage: "server.rack") }
+                        NavigationLink(value: Route.social) { Label("إعدادات المقاطع", systemImage: "gearshape") }   // الحسابات، الشبكة، وحالة المصادر
                     }
                 } label: { glassLabel("ellipsis") }
             }
@@ -1127,29 +1121,37 @@ struct ReelMenu: View {
     let reel: Reel; @Binding var speed: Float; @Binding var clean: Bool; let st: ReelsState; let onRemove: () -> Void
     var body: some View {
         FormList {
-            Picker("السرعة", selection: $speed) { Text("0.5").tag(Float(0.5)); Text("1").tag(Float(1)); Text("1.5").tag(Float(1.5)); Text("2").tag(Float(2)) }.pickerStyle(.segmented)
-            Button { model.reelSig = recordAction(model.reelSig, reel.g, "nope"); model.saveReelSig(); onRemove(); dismiss() } label: { Label("غير مهتم", systemImage: "heart.slash") }
+            Section {
+                Picker("السرعة", selection: $speed) { Text("0.5").tag(Float(0.5)); Text("1").tag(Float(1)); Text("1.5").tag(Float(1.5)); Text("2").tag(Float(2)) }.pickerStyle(.segmented)
+                Toggle("الوضع النظيف", isOn: $clean)
+            }
             if let c = st.socialMeta[reel.g.key], let w = reel.g.who.first {
                 Section("@\(c.handle)") {
-                    Button { nudge(w.id, +1); dismiss() } label: { Label("أكثر من هذا الحساب", systemImage: "hand.thumbsup") }
-                    Button { nudge(w.id, -1); onRemove(); dismiss() } label: { Label("أقل من هذا الحساب", systemImage: "hand.thumbsdown") }
-                    Button(role: .destructive) { model.reelSig = dislikeReel(model.reelSig, performerId: w.id); model.saveReelSig(); onRemove(); dismiss() } label: { Label("إخفاء هذا الحساب", systemImage: "person.fill.xmark") }
                     Button { Task { model.toast = await SocialSaved.toggle(c, model) } } label: {
                         Label(SocialSaved.isSaved(model.store, c.key) ? "إزالة من جهازي" : "حفظ على جهازي", systemImage: "arrow.down.circle")
                     }
+                    Button { nudge(w.id, +1); dismiss() } label: { Label("أكثر من هذا الحساب", systemImage: "hand.thumbsup") }
+                    Button { nudge(w.id, -1); onRemove(); dismiss() } label: { Label("أقل من هذا الحساب", systemImage: "hand.thumbsdown") }
                 }
                 Section("إخفاء كلمة") {
                     HStack {
                         TextField("كلمة أو وسم (مثل #tag)", text: $word).textInputAutocapitalization(.never)
                         Button("إخفاء") { muteWord(c) }.disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
-                    Text("أي مقطع فيه هذه الكلمة (في الوصف أو اسم الحساب) لن يظهر. تديرها من إعدادات «مقاطع الحسابات».").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
+                    Text("أي مقطع فيه هالكلمة ما يطلع. تديرها من «إعدادات المقاطع».").font(Theme.font(11.5)).foregroundStyle(Theme.muted)
                 }
             }
-            if st.socialMeta[reel.g.key] == nil { ForEach(reel.g.who) { p in Button { model.reelSig = dislikeReel(model.reelSig, performerId: p.id); model.saveReelSig(); onRemove(); dismiss() } label: { Label("أقل من \(p.name)", systemImage: "person.fill.xmark") } } }
-            if !reel.g.s.isEmpty { Button { model.reelSig = dislikeReel(model.reelSig, studio: reel.g.s); model.saveReelSig(); onRemove(); dismiss() } label: { Label("أقل من \(reel.g.s)", systemImage: "building.2") } }
-            Button { model.reelSig = dislikeReel(model.reelSig, hideKey: reel.g.key); model.saveReelSig(); onRemove(); dismiss() } label: { Label("إخفاء هذا المقطع", systemImage: "eye.slash") }
-            Toggle("الوضع النظيف", isOn: $clean)
+            Section("أقل مثل هذا") {
+                if st.socialMeta[reel.g.key] == nil { ForEach(reel.g.who) { p in Button { model.reelSig = dislikeReel(model.reelSig, performerId: p.id); model.saveReelSig(); onRemove(); dismiss() } label: { Label("أقل من \(p.name)", systemImage: "hand.thumbsdown") } } }
+                if !reel.g.s.isEmpty { Button { model.reelSig = dislikeReel(model.reelSig, studio: reel.g.s); model.saveReelSig(); onRemove(); dismiss() } label: { Label("أقل من \(reel.g.s)", systemImage: "building.2") } }
+                Button { model.reelSig = recordAction(model.reelSig, reel.g, "nope"); model.saveReelSig(); onRemove(); dismiss() } label: { Label("مو ذوقي", systemImage: "heart.slash") }
+            }
+            Section {
+                Button(role: .destructive) { model.reelSig = dislikeReel(model.reelSig, hideKey: reel.g.key); model.saveReelSig(); onRemove(); dismiss() } label: { Label("أخف هذا المقطع", systemImage: "eye.slash") }
+                if st.socialMeta[reel.g.key] != nil, let w = reel.g.who.first {
+                    Button(role: .destructive) { model.reelSig = dislikeReel(model.reelSig, performerId: w.id); model.saveReelSig(); onRemove(); dismiss() } label: { Label("أخف هذا الحساب", systemImage: "person.fill.xmark") }
+                }
+            }
         }
     }
     @State private var word = ""

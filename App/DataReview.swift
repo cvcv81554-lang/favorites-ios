@@ -268,7 +268,7 @@ struct DataReviewView: View {
                 }
             }
         }
-        .navigationTitle("مراجعة البيانات")
+        .pageTitle("مراجعة البيانات")
         .confirmationDialog("نطبّق \(issues.filter(\.safe).count) إصلاح مؤكد؟", isPresented: $confirmAll, titleVisibility: .visible) {
             Button("صلّح الكل") { fixAll() }
         } message: { Text("نشيل الصور اللي من سجلات مو لها، ونفك ربط السجلات اللي ميلادها مختلف. ما نحذف أي ممثلة، وتقدر تتراجع.") }

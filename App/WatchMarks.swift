@@ -179,7 +179,7 @@ struct MomentsView: View {
                 .searchable(text: $q, prompt: "عنوان، ممثلة، أو اسم اللحظة")
             }
         }
-        .navigationTitle("لحظاتي").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("لحظاتي").navigationBarTitleDisplayMode(.inline)
         .themedScreen()
         .fullScreenCover(item: $site) { s in MomentPlayer(item: s.item, at: s.at) }
         .navigationDestination(item: $addon) { s in MomentPlayer(item: s.item, at: s.at).themedScreen() }

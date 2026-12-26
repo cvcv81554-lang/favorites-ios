@@ -571,16 +571,18 @@ struct SiteNativePlayer: View {
             else { Haptic.warn(); note = TVSync.shared.lastPlayError; if was { e.play() } }
         }
     }
-    @ViewBuilder private func momentMenu(_ item: WatchItem) -> some View {
-        if TVSync.shared.canPlayOnTV { Button { toTV(item) } label: { Label("كمّل على التلفزيون", systemImage: "tv") } }
-        let l = moments.data.seconds(item.key)
-        if !l.isEmpty {
-            Menu {
-                ForEach(l, id: \.self) { s in
-                    let label = moments.data.label(item.key, s)
-                    Button(label.isEmpty ? fmtTime(Double(s)) : "\(fmtTime(Double(s)))، \(label)") { e.seek(Double(s)); autoHide() }
-                }
-            } label: { Label("لحظاتي هنا (\(l.count))", systemImage: "mappin") }
+    /// نفس ترتيب لوحة مشغّل «المشاهدة».
+    @ViewBuilder private var panel: some View {
+        SwiftUI.Section {
+            RateSpeedMenu(rate: e.rate) { e.setRate($0) }
+            Button { fill.toggle() } label: { Label(fill ? "الصورة كاملة" : "املأ الشاشة", systemImage: fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") }
+            if let c = pip.controller { Button { c.startPictureInPicture() } label: { Label("نافذة صغيرة", systemImage: "pip.enter") } }
+        }
+        if let moment {
+            SwiftUI.Section {
+                MomentJumpMenu(key: moment.key) { e.seek($0); autoHide() }
+                if TVSync.shared.canPlayOnTV { Button { toTV(moment) } label: { Label("كمّل على التلفزيون", systemImage: "tv") } }
+            }
         }
     }
 
@@ -601,14 +603,7 @@ struct SiteNativePlayer: View {
                 if let moment { GlassButton(icon: "mappin.and.ellipse", label: "احفظ هاللحظة") { pin(moment) } }
                 GlassButton(icon: "moon.fill", label: "تعتيم", action: dark)
                 AirPlayButton().frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()).accessibilityLabel("AirPlay")
-                Menu {
-                    if let moment { momentMenu(moment) }
-                    Picker("السرعة", selection: Binding(get: { e.rate }, set: { e.setRate($0) })) {
-                        ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { Text($0 == 1 ? "عادي" : "\($0.formatted())×").tag($0) }
-                    }
-                    Button { fill.toggle() } label: { Label(fill ? "الصورة كاملة" : "املأ الشاشة", systemImage: fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") }
-                    if let c = pip.controller { Button { c.startPictureInPicture() } label: { Label("نافذة صغيرة", systemImage: "pip.enter") } }
-                } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }
+                Menu { panel } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }
                     .accessibilityLabel("خيارات")
             }.padding(.horizontal, Space.m).padding(.top, Space.xs)
             Spacer()

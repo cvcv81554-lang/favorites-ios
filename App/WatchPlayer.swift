@@ -475,30 +475,13 @@ struct PlayerView: View {
                 if let w { circleBtn("mappin.and.ellipse") {
                     if moments.add(w, c.time) { Haptic.success(); show("حفظت لحظة عند \(fmtTime(c.time))") } else { Haptic.warn(); show("فيه لحظة محفوظة هنا") }
                 }.accessibilityLabel("احفظ هاللحظة") }
-                circleBtn(c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { c.setFill(!c.fill); autoHide() }
-                if let w {   // «كمّل على التلفزيون»: يرسل المكان الحالي ويوقف الجوال (يظهر بس لمن فيه تلفزيون موصول)
-                    TVPlayButton(title: "كمّل على التلفزيون", style: .glass, send: { await TVSync.shared.playItemOnTV(w, at: c.time) },
-                                 onSent: { save(); c.pause(); dismiss() }, onFail: { show($0) })
-                }
                 AirPlayButton().frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle())
                 circleBtn("moon.fill") {
                     let was = c.playing
                     Blackout.shared.show(pause: { c.pause() }, resume: { if was { c.play() }; autoHide() })
                 }.accessibilityLabel("تعتيم")
                 circleBtn("lock") { withAnimation { locked = true; controls = false } }
-                Menu {
-                    if let w, !moments.data.seconds(w.key).isEmpty {
-                        Section("لحظاتي") { ForEach(moments.data.seconds(w.key), id: \.self) { s in Button([fmtTime(Double(s)), moments.data.label(w.key, s)].filter { !$0.isEmpty }.joined(separator: "، ")) { c.seek(Double(s)); autoHide() } } }
-                    }
-                    Section("السرعة") { ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in Button { c.setRate(Float(r)) } label: { if Float(r) == c.rate { Label(r == 1 ? "عادي" : "\(r.formatted())×", systemImage: "checkmark") } else { Text(r == 1 ? "عادي" : "\(r.formatted())×") } } } }
-                    Section("مؤقت النوم") {
-                        ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { stopAtEnd = false; sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
-                        Button("نهاية هذا العمل") { sleepAt = nil; stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
-                        if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
-                    }
-                    if !c.audio.isEmpty { Section("الصوت") { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } }
-                    if !c.subs.isEmpty { Section("الترجمة") { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } }
-                } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }
+                Menu { panel } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }.accessibilityLabel("خيارات")
             }.padding(.horizontal).padding(.top, 8).foregroundStyle(.white)
             Spacer()
             HStack(spacing: 46) {
@@ -527,6 +510,35 @@ struct PlayerView: View {
             }.environment(\.layoutDirection, .leftToRight).padding(.horizontal, 18).padding(.bottom, 14)
         }
         .background(LinearGradient(colors: [.black.opacity(0.65), .clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
+    }
+
+    /// لوحة المشغّل: نفس ترتيب مشغّل المواقع والتلفزيون (docs/MENUS.md). كل اختيار في قائمته، وقيمته جنب اسمه.
+    @ViewBuilder private var panel: some View {
+        Section {
+            RateSpeedMenu(rate: c.rate) { c.setRate($0) }
+            if !c.audio.isEmpty { Menu { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } label: { Label("الصوت", systemImage: "waveform") } }
+            if !c.subs.isEmpty { Menu { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } label: { Label("الترجمة", systemImage: "captions.bubble") } }
+            Button { c.setFill(!c.fill); autoHide() } label: { Label(c.fill ? "الصورة كاملة" : "املأ الشاشة", systemImage: c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") }
+            Menu {
+                ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { stopAtEnd = false; sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
+                Button("نهاية هذا العمل") { sleepAt = nil; stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
+                if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
+            } label: { Label(sleepAt != nil || stopAtEnd ? "مؤقت النوم شغّال" : "مؤقت النوم", systemImage: "moon.zzz") }
+        }
+        if let w {
+            Section {
+                MomentJumpMenu(key: w.key) { c.seek($0); autoHide() }
+                if TVSync.shared.canPlayOnTV { Button { toTV(w) } label: { Label("كمّل على التلفزيون", systemImage: "tv") } }   // يرسل المكان الحالي ويوقف الجوال
+            }
+        }
+    }
+    private func toTV(_ w: WatchItem) {
+        let at = c.time
+        Task {
+            let ok = await TVSync.shared.playItemOnTV(w, at: at)
+            if ok { save(); c.pause(); dismiss() }
+            TVPlay.report(ok, model, onFail: { show($0) })
+        }
     }
 
     func circleBtn(_ icon: String, _ action: @escaping () -> Void) -> some View {
@@ -615,6 +627,36 @@ struct PlayerView: View {
     }
 
     func autoHide() { hide?.cancel(); hide = Task { try? await Task.sleep(nanoseconds: 4_000_000_000); if !Task.isCancelled, c.playing { withAnimation { controls = false } } } }
+}
+
+/// «السرعة» في لوحة أي مشغّل، والمختارة مكتوبة جنبها.
+struct RateSpeedMenu: View {
+    let rate: Float
+    let set: (Float) -> Void
+    static func label(_ r: Float) -> String { r == 1 ? "عادي" : "\(r.formatted())×" }
+    var body: some View {
+        Menu {
+            Picker("السرعة", selection: Binding(get: { rate }, set: { set($0) })) { ForEach([Float(0.75), 1, 1.25, 1.5, 2], id: \.self) { Text(Self.label($0)).tag($0) } }
+        } label: { Label(rate == 1 ? "السرعة" : "السرعة \(Self.label(rate))", systemImage: "gauge.with.dots.needle.67percent") }
+    }
+}
+
+/// «لحظاتي هنا»: يروح لأي لحظة محفوظة.
+struct MomentJumpMenu: View {
+    @State private var moments = MomentStore.shared
+    let key: String
+    let jump: (Double) -> Void
+    var body: some View {
+        let l = moments.data.seconds(key)
+        if !l.isEmpty {
+            Menu {
+                ForEach(l, id: \.self) { s in
+                    let label = moments.data.label(key, s)
+                    Button(label.isEmpty ? fmtTime(Double(s)) : "\(fmtTime(Double(s)))، \(label)") { jump(Double(s)) }
+                }
+            } label: { Label("لحظاتي هنا (\(l.count))", systemImage: "mappin") }
+        }
+    }
 }
 
 /// شرائح اختيار متعددة تلتف على أكثر من سطر.

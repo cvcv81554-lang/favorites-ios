@@ -8,11 +8,21 @@ struct IntelligenceView: View {
     var body: some View {
         VStack(spacing: 0) {
             ChipRow {
-                ForEach(Array(["المحلل", "Taste DNA", "الأنماط", "التغيّر", "ملاحظات", "استثناءات", "سؤال ذكي", "الذاكرة", "الدقة", "صحة المكتبة", "الرسم المعرفي", "التحكم"].enumerated()), id: \.offset) { i, t in Chip(text: t, on: tab == i) { tab = i } }
+                ForEach([0, 1, 2, 4], id: \.self) { i in Chip(text: Self.names[i], on: tab == i) { tab = i } }
+                Menu {
+                    Section("ذوقك") { ForEach([3, 5, 6, 7], id: \.self) { more($0) } }
+                    Section("التحليل نفسه") { ForEach([8, 9, 10, 11], id: \.self) { more($0) } }
+                } label: { MenuChip(text: [0, 1, 2, 4].contains(tab) ? "المزيد" : Self.names[tab], on: ![0, 1, 2, 4].contains(tab)) }
             }
             ScrollView { VStack(alignment: .leading, spacing: Space.xl) { content }.padding(Space.page) }
         }
-        .background(Theme.bg).navigationTitle("ذكاء المفضلة")
+        .background(Theme.bg).pageTitle("ذكاء المفضلة")
+    }
+
+    /// الأرقام ثابتة لكل تبويب؛ الأكثر استخدام ظاهر والباقي في «المزيد».
+    private static let names = ["المحلل", "بصمة ذوقك", "الأنماط", "التغيّر", "ملاحظات", "استثناءات", "سؤال ذكي", "الذاكرة", "الدقة", "صحة المكتبة", "الرسم المعرفي", "التحكم"]
+    private func more(_ i: Int) -> some View {
+        Button { Haptic.select(); tab = i } label: { if tab == i { Label(Self.names[i], systemImage: "checkmark") } else { Text(Self.names[i]) } }
     }
 
     var excluded: Set<String> { Set((model.store.kv("intel_excluded")?.array ?? []).compactMap { $0.string }) }
@@ -316,12 +326,12 @@ struct GraphView: View {
     }
     func page(_ ps: [Performer], _ kg: KnowledgeGraph) -> some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            Text("ما الذي يربط ممثلتين في مكتبتك؟ (أعمال مشتركة، استوديوهات، وسوم، قوائم — من بياناتك فقط)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            Text("ما الذي يربط ممثلتين في مكتبتك؟ (أعمال مشتركة، استديوهات، وسوم، قوائم — من بياناتك فقط)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             Picker("الأولى", selection: $a) { Text("—").tag(""); ForEach(ps) { Text($0.name).tag($0.id) } }
             Picker("الثانية", selection: $b) { Text("—").tag(""); ForEach(ps) { Text($0.name).tag($0.id) } }
             if !a.isEmpty && !b.isEmpty {
                 if let path = kg.path("p:\(a)", "p:\(b)") {
-                    Block { ForEach(path, id: \.self) { n in Text((n.hasPrefix("p:") ? "ممثلة: " : n.hasPrefix("w:") ? "عمل: " : n.hasPrefix("s:") ? "استوديو: " : n.hasPrefix("t:") ? "وسم: " : "قائمة: ") + (kg.labels[n] ?? n)).font(Theme.font(13)) } }
+                    Block { ForEach(path, id: \.self) { n in Text((n.hasPrefix("p:") ? "ممثلة: " : n.hasPrefix("w:") ? "عمل: " : n.hasPrefix("s:") ? "استديو: " : n.hasPrefix("t:") ? "وسم: " : "قائمة: ") + (kg.labels[n] ?? n)).font(Theme.font(13)) } }
                 } else { Text("لا رابط بينهما في بياناتك.").foregroundStyle(Theme.muted) }
             }
         }
