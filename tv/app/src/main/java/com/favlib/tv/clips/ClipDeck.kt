@@ -107,7 +107,7 @@ object ClipDeck {
         val l = once(ClipFeed.merged(input.works.filter { x -> x.key != w.key && x.who.any { it in w.who } }, input.phone.filter { c -> c.who.any { it in w.who } })
             .filter { it.id !in input.failed && ClipFeed.allowed(it, byId, input.today) }, input.pics).clips
         val at = l.associateBy { it.id }
-        return ClipsAround.shelf(ClipMatch.target(w, input.pics(w.p)), l.map { facts(it, it.workKey?.let(works::get), input.pics) }, names(w.who, byId), limit).mapNotNull { at[it] }
+        return ClipsAround.shelf(ClipMatch.target(w, w.p.ifEmpty { null }?.let(input.pics)), l.map { facts(it, it.workKey?.let(works::get), input.pics) }, names(w.who, byId), limit).mapNotNull { at[it] }
     }
 
     fun today(): LocalDate = LocalDate.now()
