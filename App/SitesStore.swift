@@ -89,8 +89,12 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
     func adopt(_ old: SiteData) { edit { $0.merge(old) } }
     func link(_ l: [SiteWorkOutput.Join]) {
         let now = nowMs()
-        edit { d in l.reduce(into: Set<String>()) { $0.formUnion(d.linkWork($1.pages, $1.key, now: now)) } }
+        edit { d in l.reduce(into: Set<String>()) { $0.formUnion(d.linkWork($1.pages, $1.key, at: $1.at, now: now)) } }
     }
+    /// المكتبة رجعت من نسخة احتياطية.
+    func relink() async { await load(); edit { $0.relink() } }
+    /// سجلات اندمجت في [id].
+    func moveWho(_ old: [String], to id: String) { edit { $0.moveWho(Set(old), to: id, now: nowMs()) } }
     /// «ما شفته» على عمل المكتبة: بطاقات فيديوهاته في المواقع ما تبقى «شفته».
     func unseen(_ pages: [String]) { edit { d in pages.reduce(into: Set<String>()) { if d.seen[$1]?.on == true { $0.formUnion(d.setWatched($1, false, at: 0, now: nowMs())) } } } }
     func hide(_ h: SiteHit) { edit { $0.hide(h, now: nowMs()) } }

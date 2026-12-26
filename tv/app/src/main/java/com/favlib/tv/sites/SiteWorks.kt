@@ -52,7 +52,7 @@ object SiteWorkRules {
         var size = -1
         while (size != out.size) {
             size = out.size
-            for ((p, m) in d.works) if (p in out || m.also.any { it in out }) { out += p; out += m.also }
+            for ((p, m) in d.works) if (m.also.isNotEmpty() && (p in out || m.also.any { it in out })) { out += p; out += m.also }
         }
         return out
     }
@@ -127,6 +127,9 @@ object SiteWorkRules {
 
     /** Records for what he watched and has none yet (and whose title is known somewhere), with the true times. A second run finds nothing. */
     fun harvest(d: SiteData, plays: Map<String, List<Long>>, history: Collection<WatchProgress>): SiteData {
+        // a full store drops the oldest at once: finding it again and again helps nobody
+        val room = SiteMerge.WORKS - d.works.size
+        if (room <= 0) return SiteData()
         val known = HashSet<String>()
         for ((p, m) in d.works) { known += p; known += m.also }
         val at = LinkedHashMap<String, Long>()
@@ -146,12 +149,14 @@ object SiteWorkRules {
             if (seen != null && !seen.on && seen.ts >= t) continue   // «ما شفته» after the last watch
             val v = d.saved[p]; val l = last[p]; val h = past[p]
             val title = listOf(v?.title, l?.title, h?.item?.title).firstOrNull { !it.isNullOrBlank() } ?: continue
-            val day = if (t == 0L && (seen?.ts ?: 0L) < REAL) l?.at ?: h?.let { (it.updated * 1000).toLong() } ?: 0L else t
+            val ts = seen?.ts ?: 0L
+            val day = if (t != 0L) t else if (ts >= REAL) ts else l?.at ?: h?.let { (it.updated * 1000).toLong() } ?: 0L
             out[p] = WorkMark(true, 1, title, listOf(v?.site, l?.site).firstOrNull { !it.isNullOrEmpty() } ?: Sites.byHost(Capture.host(p))?.id.orEmpty(),
                 listOf(v?.thumb, h?.item?.poster).firstOrNull { !it.isNullOrEmpty() }.orEmpty(), listOf(v?.dur, l?.dur, h?.len?.toInt()).firstOrNull { (it ?: 0) > 0 } ?: 0,
                 listOf(v?.who, l?.who, h?.item?.performerIds).firstOrNull { !it.isNullOrEmpty() }.orEmpty(), at = day)
         }
-        return SiteData(works = out)
+        return SiteData(works = if (out.size <= room) out else
+            out.entries.sortedWith(compareByDescending<Map.Entry<String, WorkMark>> { it.value.at }.thenBy { it.key }).take(room).associate { it.key to it.value })
     }
 
     // ── from the store to works ─────────────────────────────────────────────────
@@ -298,7 +303,12 @@ object SiteWorks {
             }
         }
     }
-    @Synchronized private fun publish(lib: LibrarySnapshot) { _full.value = if (built.works.isEmpty()) lib else lib.copy(works = lib.works + built.works) }
+    /** Her videos leave together with her, before the next build. */
+    @Synchronized private fun publish(lib: LibrarySnapshot) {
+        val ids = lib.performers.mapTo(HashSet()) { it.id }
+        val mine = built.works.filter { w -> w.who.all { it in ids } }
+        _full.value = if (mine.isEmpty()) lib else lib.copy(works = lib.works + mine)
+    }
 
     /** The video as the players and «مثل هذا» know it. */
     fun hit(w: Work): SiteHit? {
@@ -318,8 +328,10 @@ object SiteWorks {
         val h = SitePlay.hit(page) ?: SiteHit(SiteMarks.data.works[page]?.let { Sites.byId(it.site) } ?: Sites.byHost(Capture.host(page)) ?: return null, title, page, durSec = sec)
         return if (h.durSec > 0) h else h.copy(durSec = sec)
     }
-    /** The library work a video is as a whole, if known. */
-    private fun workOf(h: SiteHit): String? = h.work?.takeIf { k -> h.sure && Graph.library.work(k)?.let { HitRules.full(h.durSec, if (it.du > 600) it.du else it.du * 60) } == true }
+    /** The library work a video surely is as a whole, if known: it gets «شفته» and stars by itself. */
+    private fun workOf(h: SiteHit): String? = h.work?.takeIf { k ->
+        h.sure && Graph.library.work(k)?.let { w -> HitRules.certain(h, w, w.who.mapNotNull { Graph.library.performer(it)?.name }) } == true
+    }
 
     /** Really watched in the player (60 %, or its end). Called again and again while it plays: one watch in six hours is one. */
     fun watched(page: String, title: String, sec: Int, now: Long = System.currentTimeMillis()) {

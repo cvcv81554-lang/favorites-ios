@@ -372,7 +372,7 @@ finds none simply works them out from `seen`, `played`, `plays` and the history,
   "rated": { "<page>": {"on":true,"ts":0,"r":4.5} } }
 ```
 - `works`: a site video he watched or rated. `at` ms = last watched. `also` = the same video on other pages. `on:false` = another page took its place (rescue; the new entry has the old
-  page in `also`). `wk` = the library work it is, `wkAt` = when the **phone** gave that work the seen date and the stars. The TV may set `wk` (never `wkAt`); it then also sends the usual
+  page in `also`). `wk` = the library work it is, `wkAt` = when the **phone** gave that work the seen date and the stars (never before the newest `at` / `rated.ts` it gave). The TV may set `wk` (never `wkAt`); it then also sends the usual
   `work` edits for that key.
 - `rated`: his stars, 0.5 … 5; `on:false` = no rating.
 - Merge: per key by `ts`, as everywhere in `siteData`. For `works` the winner also takes what only the other one had: empty `title`, `site`, `thumb`, `dur`, `who`; the union of `also`; the

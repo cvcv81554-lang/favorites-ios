@@ -70,7 +70,8 @@ extension SiteData {
         var out = Set(pages), size = -1
         while size != out.count {
             size = out.count
-            for (p, m) in works where !out.isSuperset(of: [p] + (m.also ?? [])) && (out.contains(p) || (m.also ?? []).contains(where: out.contains)) { out.insert(p); out.formUnion(m.also ?? []) }
+            // أغلب السجلات صفحة وحدة: ما تضيف شي
+            for (p, m) in works { if let also = m.also, out.contains(p) || also.contains(where: out.contains) { out.insert(p); out.formUnion(also) } }
         }
         return out
     }
@@ -103,13 +104,31 @@ extension SiteData {
         cap()
         return ["w:" + p]
     }
-    /// صار نفس عمل المكتبة، وأخذ العمل اللي عنده.
-    public mutating func linkWork(_ pages: [String], _ key: String, now: Int64) -> Set<String> {
-        let fam = family(pages), p = home(pages.first ?? "", fam)
-        guard var m = works[p] else { return [] }
-        m.wk = key; m.wkAt = now; m.ts = max(now, m.ts + 1)
+    /// صار نفس عمل المكتبة، وأخذ العمل اللي عنده. [pages] كل صفحاته (Join). [at]: آخر شي وصل للعمل، يمكن من ساعة تلفزيون سابقة.
+    public mutating func linkWork(_ pages: [String], _ key: String, at: Int64 = 0, now: Int64) -> Set<String> {
+        guard let p = pages.first(where: { works[$0]?.on == true }), var m = works[p] else { return [] }
+        m.wk = key; m.wkAt = max(now, at); m.ts = max(now, m.ts + 1)
         works[p] = m
         return ["w:" + p]
+    }
+    /// رجعت المكتبة من نسخة احتياطية: يمكن قبل ما تاخذ أيامها وتقييمها من الفيديوهات، فتنعطى من جديد (واللي عندها يبقى).
+    public mutating func relink() -> Set<String> {
+        let l = works.filter { $0.value.wkAt != nil }.keys
+        for p in l { works[p]!.wkAt = nil }
+        return Set(l.map { "w:" + $0 })
+    }
+    /// سجلات ممثلة وحدة اندمجت في [id]: فيديوهاتها معها.
+    public mutating func moveWho(_ old: Set<String>, to id: String, now: Int64) -> Set<String> {
+        var out = Set<String>()
+        for (p, m) in works {
+            guard let who = m.who, who.contains(where: old.contains) else { continue }
+            var x = m, l: [String] = []
+            for w in who.map({ old.contains($0) ? id : $0 }) where !l.contains(w) { l.append(w) }
+            x.who = l; x.ts = max(now, m.ts + 1)
+            works[p] = x
+            out.insert("w:" + p)
+        }
+        return out
     }
     /// 0 = يشيل التقييم.
     public mutating func rate(_ page: String, _ stars: Double, now: Int64) -> Set<String> {
@@ -186,6 +205,9 @@ extension SiteData {
 
     /// سجلات اللي شافه وما له سجل للحين (وعنوانه معروف من مكان)، بأوقاتها. ما ترجع شي لو انعادت.
     public func harvest(_ history: [Past], _ plays: Plays) -> SiteData {
+        // المخزن مليان: القديم ينشال أول ما يندمج، وما نبي نلقاه مرة ثانية وثالثة
+        let room = SiteWorks.cap - works.count
+        if room <= 0 { return SiteData() }
         var known = Set<String>()
         for (p, m) in works { known.insert(p); known.formUnion(m.also ?? []) }
         var at: [String: Int64] = [:]
@@ -205,9 +227,9 @@ extension SiteData {
             if let m = seen[p], !m.on, m.ts >= t { continue }
             let v = saved[p], l = last[p], h = past[p]
             guard let title = [v?.title, l?.title, h?.title].compactMap({ $0 }).first(where: { !$0.isEmpty }) else { continue }
-            // علامة قديمة بدون وقت: يوم المشاهدة من «انشغل فعلًا» أو السجل
+            // وقت العلامة نفسها، ولو قديمة بدون وقت: من «انشغل فعلًا» أو السجل
             var day = t
-            if day == 0, (seen[p]?.ts ?? 0) < SiteWorks.real { day = l?.at ?? h?.at ?? 0 }
+            if day == 0 { let ts = seen[p]?.ts ?? 0; day = ts >= SiteWorks.real ? ts : l?.at ?? h?.at ?? 0 }
             var m = Mark(on: true, ts: 1, title: title)
             m.site = [v?.site, l?.site].compactMap { $0 }.first { !$0.isEmpty } ?? SiteCatalog.byHost(SiteCapture.host(p))?.id
             m.thumb = [v?.thumb, h?.thumb].compactMap { $0 }.first { !$0.isEmpty }
@@ -215,6 +237,10 @@ extension SiteData {
             m.who = [v?.who, l?.who, h?.who].compactMap { $0 }.first { !$0.isEmpty }
             if day > 0 { m.at = day }
             out.works[p] = m
+        }
+        if out.works.count > room {
+            let keep = out.works.sorted { ($0.value.at ?? 0, $1.key) > ($1.value.at ?? 0, $0.key) }.prefix(room)
+            out.works = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
         }
         return out
     }
@@ -239,7 +265,8 @@ public struct SiteWorkOutput: Sendable {
     /// آخر ما شاف أول.
     public var groups: [WorkGroup] = []
     /// فيديو هو عمل في المكتبة: يعطيه يوم المشاهدة والتقييم لو ما عنده. الاثنين فاضيين = بس اربطه.
-    public struct Join: Sendable { public let pages: [String]; public let key: String; public let day: String?; public let stars: Double }
+    /// [at]: وقت آخر مشاهدة أو تقييم للفيديو، اللي قبله ما يوصل للعمل مرة ثانية.
+    public struct Join: Sendable { public let pages: [String]; public let key: String; public var day: String?; public var stars: Double; public let at: Int64 }
     public var joins: [Join] = []
     /// عمل المكتبة ← صفحات الفيديو اللي هي هو (مراته تنحسب له).
     public var linked: [String: [String]] = [:]
@@ -287,12 +314,21 @@ public actor SiteWorkBuilder {
                 continue
             }
             if let g = find(v, hersNow, lib) {
-                out.joins.append(.init(pages: v.pages, key: g.key, day: seen != nil && !g.seen ? day(seen!, i.calendar) : nil, stars: g.stars == 0 ? stars : 0))
+                // مفتاح العمل تغيّر (انربط بمصدر ثاني): اللي أخذه من قبل ما يرجع ينكتب فوق قراره
+                out.joins.append(join(v, g, seen, rate, stars, i.calendar) ?? .init(pages: v.pages, key: g.key, day: nil, stars: 0, at: 0))
                 continue
             }
             let off = SiteWorks.newest(v.pages.compactMap { i.data.seen[$0] })?.on == false
             guard seen != nil || (stars > 0 && !off) else { continue }
             out.groups.append(group(v, seen, stars, i, lib))
+        }
+        // فيديوهين لنفس العمل: الأحدث يعطيه، والثاني ينربط بس
+        out.joins.sort { $0.at != $1.at ? $0.at > $1.at : $0.pages[0] < $1.pages[0] }
+        var dated = Set<String>(), starred = Set<String>()
+        for n in out.joins.indices {
+            let k = out.joins[n].key
+            if out.joins[n].day != nil, !dated.insert(k).inserted { out.joins[n].day = nil }
+            if out.joins[n].stars > 0, !starred.insert(k).inserted { out.joins[n].stars = 0 }
         }
         out.groups.sort { $0.a != $1.a ? $0.a > $1.a : $0.key < $1.key }
         return out
@@ -335,11 +371,11 @@ public actor SiteWorkBuilder {
         }.sorted { $0.pages[0] < $1.pages[0] }
     }
 
-    /// ممثلاته من المكتبة، أو nil = ما ينعرض.
+    /// ممثلاته من المكتبة، أو nil = ما ينعرض. وحدة ما عادت في المكتبة ما نعرف عمرها: مثل التلفزيون، ما ينعرض.
     private func who(_ v: Video, _ lib: [String: Performer], _ minors: Set<String>, _ notHer: Set<String>) -> [String]? {
-        if v.who.contains(where: minors.contains) { return nil }
+        if v.who.contains(where: { minors.contains($0) || lib[$0] == nil }) { return nil }
         func isHers(_ id: String) -> Bool { !v.pages.contains { notHer.contains(id + "|" + $0) } }
-        let mine = v.who.filter { lib[$0] != nil && isHers($0) }
+        let mine = v.who.filter(isHers)
         let memo = v.hit.title + "|" + mine.joined(separator: ",")
         let named: [String]?
         if let hit = people[memo] { named = hit } else {
@@ -384,8 +420,10 @@ public actor SiteWorkBuilder {
         let new = v.wkAt == 0
         let see = seen.map { (new || $0 > v.wkAt) && !g.seen } ?? false
         let give = stars > 0 && (new ? g.stars == 0 : (rate?.ts ?? 0) > v.wkAt && stars != g.stars)
-        guard new || see || give else { return nil }
-        return .init(pages: v.pages, key: g.key, day: see ? day(seen!, c) : nil, stars: give ? stars : 0)
+        // شي أحدث والعمل عنده مثله: ينحسب واصل، عشان لو غيّر العمل بعدها ما يرجع الفيديو يكتب فوقه
+        let at = max(seen ?? 0, stars > 0 ? rate?.ts ?? 0 : 0)
+        guard new || see || give || at > v.wkAt else { return nil }
+        return .init(pages: v.pages, key: g.key, day: see ? day(seen!, c) : nil, stars: give ? stars : 0, at: at)
     }
 
     private func find(_ v: Video, _ works: [String: [WorkGroup]], _ lib: [String: Performer]) -> WorkGroup? {
@@ -397,7 +435,7 @@ public actor SiteWorkBuilder {
             let memo = v.page + "|\(v.hit.durSec)|" + v.hit.title
             let key: String?
             if let k = hers[id]!.found[memo] { key = k } else { key = hers[id]!.index.find(v.hit); hers[id]!.found[memo] = .some(key) }
-            if let key, let g = l.first(where: { $0.key == key }), HitRules.full(v.hit.durSec, workSeconds(g.du)) { return g }
+            if let key, let g = l.first(where: { $0.key == key }), HitRules.certain(v.hit, g) { return g }
         }
         return nil
     }

@@ -106,6 +106,18 @@ final class AppModel {
         siteLoose = siteLoose.count > 40 ? [:] : siteLoose.filter { k, _ in !l.contains { $0.key == k } }
         touch()
     }
+    /// بوابة +18: اللي انحذفت أو ما عاد عمرها مؤكد تختفي فيديوهاتها على طول، ما تنتظر البناء.
+    private func dropSiteWorks() {
+        let ids = Set(performers.map(\.id))
+        func fits(_ g: FavCore.WorkGroup) -> Bool { g.who.allSatisfy { ids.contains($0.id) } }
+        if !siteWorks.allSatisfy(fits) { siteWorks.removeAll { !fits($0) } }
+        siteLoose = siteLoose.filter { fits($0.value) }
+    }
+    /// «ما شفته» على أعمال المكتبة من أي مكان: فيديوهاتها في المواقع معها.
+    @MainActor func unseenVideos(_ keys: [String]) {
+        let p = keys.filter { work($0)?.seen == false }.flatMap { siteLinked[$0] ?? [] }
+        if !p.isEmpty { SiteStore.shared.unseen(p) }
+    }
     /// تعديل واحد يظهر قبل ما ينبني كل شي. اللي طلع من القوائم تبقى صفحته المفتوحة تعرفه.
     @MainActor func showSite(_ g: FavCore.WorkGroup) {
         let listed = g.seen || g.rx > 0, at = siteWorks.firstIndex { $0.key == g.key }
@@ -209,6 +221,7 @@ final class AppModel {
         unverified = all.filter(\.isMinor)
         SiteGate.set(unverified)
         works = groupWorks(performers)
+        dropSiteWorks()
         lists = (store.kv("lists")?.array ?? []).compactMap { $0.object }
         wlists = (store.kv("wlists")?.array ?? []).compactMap { $0.object }
         let cache = store.kv("attr_cache")?.object ?? [:]
@@ -309,7 +322,7 @@ final class AppModel {
         } catch { toast = "ما تم الحذف، جرّب مرة ثانية"; return }
         let entry = ChangeEntry(at: nowMs(), pid: id, field: "-", old: .int(Int64(record.works.count)), new: .null, source: .me, title: record.name), store = store
         Self.historyQueue.async { try? store.logChanges([entry]) }
-        performers.removeAll { $0.id == id }; works = groupWorks(performers); feats[id] = nil; revision += 1; tasteRevision += 1
+        performers.removeAll { $0.id == id }; works = groupWorks(performers); dropSiteWorks(); feats[id] = nil; revision += 1; tasteRevision += 1
     }
 
     /// بحث بالمعرّف عبر فهرس (بدل المرور على المكتبة كلها في كل استدعاء).

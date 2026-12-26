@@ -290,15 +290,20 @@ struct SitePlayerView: View {
         if h.durSec == 0 { h.durSec = sec }
         return h
     }
+    /// عمل المكتبة اللي هو أكيد، مو مقطع منه ولا نتيجة تشبهه.
+    private func whole(_ page: String, _ h: SiteHit) -> String? {
+        PlayStore.shared.linked(page).flatMap { model.work($0) }.flatMap { HitRules.certain(h, $0) ? $0.key : nil }
+    }
     /// «شفته» مرة وحدة لكل تشغيل: من هنا هو عمل من أعماله.
     private func seen(_ main: SitePlayItem, _ d: Double) {
         guard noted != main.page else { return }
         noted = main.page
-        SiteStore.shared.watched(hit(main, safeInt(d)), who: SitePlayQueue.who(main.page), work: PlayStore.shared.linked(main.page))
+        let h = hit(main, safeInt(d))
+        SiteStore.shared.watched(h, who: SitePlayQueue.who(main.page), work: whole(main.page, h))
     }
     private func rate(_ v: Double) {
         let h = hit(main, 0), who = SitePlayQueue.who(main.page)
-        SiteStore.shared.rate(h, who: who.isEmpty ? SiteStore.shared.who(main.page) : who, work: PlayStore.shared.linked(main.page), v)
+        SiteStore.shared.rate(h, who: who.isEmpty ? SiteStore.shared.who(main.page) : who, work: whole(main.page, h), v)
     }
     func watched(_ main: SitePlayItem, _ current: SitePlayItem, _ sec: Int, _ d: Double) {
         let h = SitePlayQueue.hit(main.page) ?? SiteHit(siteId: SiteCatalog.byHost(URL(string: current.page)?.host ?? "")?.id ?? "", title: main.title, page: main.page, thumb: main.thumb)
@@ -306,7 +311,7 @@ struct SitePlayerView: View {
     }
     func ended() {
         seen(main, 0)
-        stars = PlayStore.shared.linked(main.page).flatMap { model.work($0)?.stars } ?? SiteStore.shared.data.stars(main.page)
+        stars = (whole(main.page, hit(main, 0)) ?? SiteStore.shared.data.works[main.page]?.wk).flatMap { model.work($0)?.stars } ?? SiteStore.shared.data.stars(main.page)
         let n = WatchPrefs.autoNext ? SitePlayQueue.next(main.page) : nil
         guard n != nil || !WatchPrefs.incognito else { return }
         withAnimation { nextUp = n; over = true }

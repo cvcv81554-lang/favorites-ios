@@ -53,7 +53,7 @@ struct DuplicatesView: View {
         guard g.count > 1 else { return }
         var base = g[0]
         for o in g.dropFirst() { guard let m = mergePerformers(base, o) else { model.toast = "تعذّر الدمج (بوابة +18)"; return }; base = m }
-        if model.save(base) { for o in g.dropFirst() { model.delete(o.id) }; Haptic.success(); model.toast = "دُمجت في \(base.name)" }
+        if model.save(base) { SiteStore.shared.moveWho(g.dropFirst().map(\.id), to: base.id); for o in g.dropFirst() { model.delete(o.id) }; Haptic.success(); model.toast = "دُمجت في \(base.name)" }
     }
 }
 

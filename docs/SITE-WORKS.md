@@ -15,9 +15,11 @@ rating all read `WorkGroup`s, and those are built only from the records of the p
 **From store to work** (`FavCore/SiteWorks.swift`, `tv/.../sites/SiteWorks.kt`; pure, same rules, same tests)
 1. Pages that point at each other through `also` are one video; so are two with a performer in common, the same length (1 %) and nearly the same words. Rescue adds the new page to `also`.
 2. Gate: a performer without a confirmed adult age, a title that names one, a hint of a minor, or nobody known + a hint of youth → not a work. Hidden → not a work. «مو هي» → without her.
-   Performers are looked up again on every build: added later, she gets her videos; deleted, they stay without her.
-3. It is a library work when `wk` says so, or when a whole title of hers matches (`HitRules.Works` + `full`, the rule of the cards). Then there is no second work: the library work gets the
-   date and the stars once (it keeps its own if it has them), `wk` + `wkAt` remember it. A later rating or play of the video passes on again. An official record that comes in months later joins by itself.
+   Performers are looked up again on every build: added later, she gets her videos; deleted (an id nobody knows any more has no confirmed age), they are hidden on both devices until
+   she is back. Merged records: the id moves to the one that stays (`moveWho`).
+3. It is a library work when `wk` says so, or when a whole title of hers matches (`HitRules.Works`) **and** `HitRules.certain` says yes: no compilation, no other part, about the same length, or the studio and three words. A badge may be wrong, a date and stars on his record may not; an unsure video stays a work of its own. Then there is no second work: the library work gets the
+   date and the stars once (it keeps its own if it has them), `wk` + `wkAt` remember it
+   (`wkAt` is never before the newest thing the video gave, so a TV clock that runs ahead can't write twice; after a restored backup it is forgotten and given again). A later rating or play of the video passes on again. An official record that comes in months later joins by itself.
 4. Else: a `WorkGroup` / `Work` with key `site:<page>`, without a release date (the site doesn't know it) and without a studio.
 - A rating without a watch is a work too («الأعلى تقييمًا»), until he removes the seen mark: then it leaves the lists, and the stars wait in `rated`.
 
