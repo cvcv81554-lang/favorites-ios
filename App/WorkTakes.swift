@@ -228,6 +228,7 @@ struct DoubtCard: View {
     @Environment(AppModel.self) private var model
     @State private var row: TakeRow?
     @State private var looked = false
+    @MainActor private static var ready: TakeRow?
     var body: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 0)   // بدونه ما فيه شي يشغّل المهمة
@@ -254,7 +255,14 @@ struct DoubtCard: View {
             looked = true
             let store = TakeStore.shared, now = nowMs()
             guard now - store.data.at(TakeRules.asked, Takes.Field.keep) >= TakeRules.doubtEvery else { return }   // أرخص من حساب كل الأعمال
-            guard let r = TakeRules.doubt(await store.rows(model, all: true), store.data, now: now), DoubtAsk.take() else { return }
+            // القائمة ما تنزل تحت إصبعه: لو طلع الجواب متأخر ينحفظ للمرة الجاية
+            var found = Self.ready
+            Self.ready = nil
+            if found == nil {
+                found = TakeRules.doubt(await store.rows(model, all: true), store.data, now: now)
+                if nowMs() - now > 250 { Self.ready = found; return }
+            }
+            guard let r = found, (model.work(r.g.key)?.stars ?? 0) > 0, DoubtAsk.take() else { return }
             store.edit { d in for k in [r.keys, TakeRules.asked] { d.set(k, Takes.Field.keep, "\(now)", now: now) } }
             row = r
         }
