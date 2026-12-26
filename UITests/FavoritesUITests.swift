@@ -32,6 +32,29 @@ final class FavoritesUITests: XCTestCase {
         if b.exists && b.isHittable { b.tap() } else { app.swipeRight() }
     }
 
+    func testHang() {
+        let quiet = "recent,topRated,dreams,myTop,challenge,insight,toRate"
+        let all: [(String, [String])] = [
+            ("base", []),
+            ("cont", ["-home_hidden", quiet + ",continueWatch"]),
+            ("bare", ["-home_hidden", quiet + ",continueWatch,fresh,upcoming,missed,returned,memories,birthdays,suggestions,added,news,because,mixes,studioMonth"]),
+            ("halfA", ["-home_hidden", quiet + ",continueWatch,fresh,upcoming,missed,returned,memories"]),
+            ("halfB", ["-home_hidden", quiet + ",birthdays,suggestions,added,news,because,mixes,studioMonth"]),
+            ("bar", ["-hangBar"]), ("day", ["-hangDay"]), ("still", ["-hangStill"]), ("spot", ["-hangSpot"]),
+        ]
+        for (n, extra) in all {
+            for _ in 0..<2 {
+                app.terminate()
+                app.launchArguments = extra + ["-UITestDemo", "-hangName", n]
+                app.launch()
+                guard app.scrollViews["home.scroll"].waitForExistence(timeout: 120) else { note("\(n): no home"); continue }
+                sleep(6)
+                for _ in 0..<4 { let b = app.buttons["perf.auto"]; guard b.exists else { note("\(n): frozen"); break }; b.tap(); sleep(8) }
+            }
+        }
+        flushNotes()
+    }
+
     func testTour() {
         let t0 = Date()
         let home = app.scrollViews["home.scroll"]

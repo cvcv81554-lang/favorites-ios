@@ -113,7 +113,7 @@ struct PerfOverlay: View {
             Button { PerfProbe.shared.publish() } label: { Text("P").frame(width: 44, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.publish")
             Button { PerfProbe.shared.measure("scroll", speed: 1500) } label: { Text("S").frame(width: 30, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.auto")
             Button { PerfProbe.shared.measure("idle", speed: 0) } label: { Text("I").frame(width: 30, height: 30).background(Color.gray.opacity(0.4)).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityIdentifier("perf.idle")
-            Text(PerfProbe.shared.text.isEmpty ? "-" : PerfProbe.shared.text).lineLimit(1).accessibilityIdentifier("perf.label")
+            Text(PerfProbe.shared.text.isEmpty ? "-" : PerfProbe.shared.text).lineLimit(1).accessibilityIdentifier("perf.label").task { HangCatcher.start() }
         }
         .font(.system(size: 9, design: .monospaced)).foregroundStyle(.white)
         .padding(.horizontal, 6).frame(height: 34).background(.black, in: Capsule())
@@ -125,4 +125,48 @@ final class LinkTarget: NSObject {
     let fn: (CADisplayLink) -> Void
     init(_ fn: @escaping (CADisplayLink) -> Void) { self.fn = fn }
     @objc func tick(_ l: CADisplayLink) { fn(l) }
+}
+
+/// Side branch only. A beat every 0.2 s from the main thread; silent for 2 s = its stack is written four times a second.
+/// /tmp/favgap-<variant>: every silence and how long it was. /tmp/favstack-<variant>-<n>.txt: the looks.
+enum HangCatcher {
+    nonisolated(unsafe) static var main: pthread_t?
+    nonisolated(unsafe) static var fd: Int32 = -1
+    nonisolated(unsafe) static var last: CFTimeInterval = 0
+    static func arg(_ k: String) -> String? { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: k).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
+    static func on(_ k: String) -> Bool { ProcessInfo.processInfo.arguments.contains(k) }
+    static func start() {
+        guard main == nil, let name = arg("-hangName") else { return }
+        main = pthread_self(); last = CACurrentMediaTime()
+        RunLoop.main.add(Timer(timeInterval: 0.2, repeats: true) { _ in last = CACurrentMediaTime() }, forMode: .common)
+        signal(SIGUSR2) { _ in
+            guard HangCatcher.fd >= 0 else { return }
+            withUnsafeTemporaryAllocation(of: UnsafeMutableRawPointer?.self, capacity: 400) { b in
+                let n = backtrace(b.baseAddress!, 400)
+                backtrace_symbols_fd(b.baseAddress!, n, HangCatcher.fd)
+            }
+        }
+        Thread.detachNewThread {
+            var k = 0, from: CFTimeInterval = 0
+            func say(_ s: String) {
+                let f = open("/tmp/favgap-\(name)", O_CREAT | O_WRONLY | O_APPEND, 0o644)
+                _ = s.withCString { write(f, $0, strlen($0)) }; close(f)
+            }
+            say("start\n")
+            while true {
+                usleep(250_000)
+                let gap = CACurrentMediaTime() - last
+                if gap > 2, let m = main {
+                    if from == 0 { from = last }
+                    if k < 60 {
+                        k += 1
+                        fd = open("/tmp/favstack-\(name)-\(k).txt", O_CREAT | O_WRONLY | O_TRUNC, 0o644)
+                        pthread_kill(m, SIGUSR2); usleep(150_000)
+                        let f = fd; fd = -1; close(f)
+                    }
+                    if gap > 60 { say("DEAD\n"); exit(9) }
+                } else if from > 0 { say(String(format: "gap %.1f\n", last - from)); from = 0 }
+            }
+        }
+    }
 }

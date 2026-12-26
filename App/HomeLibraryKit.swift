@@ -72,7 +72,7 @@ struct LivePortrait: View {
 
     var body: some View {
         let list = refs
-        let running = enabled && list.count > 1 && !reduceMotion && !paused && scenePhase == .active
+        let running = !HangCatcher.on("-hangStill") && enabled && list.count > 1 && !reduceMotion && !paused && scenePhase == .active
         GeometryReader { geo in
             let px = ImageLoader.bucket(max(geo.size.width, geo.size.height) * scale, fit: false)
             ZStack {

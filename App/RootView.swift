@@ -114,7 +114,7 @@ struct HomeView: View {
                     let filled = blocks.filter { hasContent($0, t, ps, shelves) }
                     // الغلاف، ثم «يومك»، ثم أول رف فيه شي: ظاهرة من البداية فتُبنى مباشرة. الباقي بترتيبك وكسول.
                     VStack(alignment: .leading, spacing: Space.section) {
-                        if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 240 } action: { pastCover = $0 } }
+                        if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 240 } action: { if !HangCatcher.on("-hangBar") { pastCover = $0 } } }
                         else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320).padding(.top, 60) }
                         AlertsPrompt()
                         YearStoryEntry()
@@ -122,7 +122,7 @@ struct HomeView: View {
                         // لين تجهز الحسابات مكان الرف محجوز، فما يتبدّل أول رف قدّامك
                         if ready { if let first = filled.first { block(first, t, ps, shelves) } } else { shelfSkeleton.shimmer() }
                         todayHeader(t)
-                        HomeSpotlight(shown: $spotKey)
+                        if !HangCatcher.on("-hangSpot") { HomeSpotlight(shown: $spotKey) }
                         shortcuts
                     }
                     ForEach(ready ? filled.dropFirst() : filled[...]) { blk in block(blk, t, ps, shelves) }
@@ -250,7 +250,7 @@ struct HomeView: View {
         ].compactMap { $0 }
         VStack(alignment: .leading, spacing: Space.s) {
             SectionHeader(title: "يومك", note: Date().formatted(.dateTime.weekday(.wide).day().month(.wide)))
-            Text(Self.daySentence(parts))
+            (HangCatcher.on("-hangDay") ? Text(verbatim: String(Self.daySentence(parts).characters)) : Text(Self.daySentence(parts)))
                 .font(Theme.font(17)).foregroundStyle(Theme.muted).tint(Theme.text).lineSpacing(9)
                 .fixedSize(horizontal: false, vertical: true)
                 .environment(\.openURL, OpenURLAction { url in
