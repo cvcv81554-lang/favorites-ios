@@ -516,14 +516,14 @@ struct PlayerView: View {
     @ViewBuilder private var panel: some View {
         Section {
             RateSpeedMenu(rate: c.rate) { c.setRate($0) }
-            if !c.audio.isEmpty { Menu { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } label: { Label("الصوت", systemImage: "waveform") } }
-            if !c.subs.isEmpty { Menu { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } label: { Label("الترجمة", systemImage: "captions.bubble") } }
-            Button { c.setFill(!c.fill); autoHide() } label: { Label(c.fill ? "الصورة كاملة" : "املأ الشاشة", systemImage: c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") }
             Menu {
                 ForEach([15, 30, 60], id: \.self) { m in Button("بعد \(m) دقيقة") { stopAtEnd = false; sleepAt = Date().addingTimeInterval(Double(m) * 60); show("بيتوقف بعد \(m) دقيقة") } }
                 Button("نهاية هذا العمل") { sleepAt = nil; stopAtEnd = true; show("بيتوقف لمن يخلص العمل") }
                 if sleepAt != nil || stopAtEnd { Button("إلغاء المؤقت", role: .destructive) { sleepAt = nil; stopAtEnd = false } }
             } label: { Label(sleepAt != nil || stopAtEnd ? "مؤقت النوم شغّال" : "مؤقت النوم", systemImage: "moon.zzz") }
+            if !c.audio.isEmpty { Menu { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } label: { Label("الصوت", systemImage: "waveform") } }
+            if !c.subs.isEmpty { Menu { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } label: { Label("الترجمة", systemImage: "captions.bubble") } }
+            Button { c.setFill(!c.fill); autoHide() } label: { Label(c.fill ? "الصورة كاملة" : "املأ الشاشة", systemImage: c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") }
         }
         if let w {
             Section {

@@ -43,7 +43,7 @@ struct CardMenu: View {
 }
 
 /// «قيّمه» / «قيّمها»: النجوم في قائمة.
-struct RateMenu: View {
+struct StarsMenu: View {
     var title = "قيّمه"
     let value: Double
     var steps: [Double] = [5, 4.5, 4, 3.5, 3, 2.5, 2, 1]
@@ -80,7 +80,7 @@ struct WorkQuickMenu: View {
         }
         if !cur.seen || cur.q { r.queue(cur.q) { QuickEdit.toggleQueue(model, cur) } }
         if out || cur.seen { r.seen(cur.seen) { QuickEdit.toggleSeen(model, cur) } }
-        r.add(.rate) { RateMenu(value: cur.stars) { QuickEdit.rateWork(model, cur, $0) } }
+        r.add(.rate) { StarsMenu(value: cur.stars) { QuickEdit.rateWork(model, cur, $0) } }
         r.plays(PlayStore.shared.history(cur), playKeys(cur))
         if sites != nil { r.add(.similar) { NavigationLink(value: Route.similarWork(cur.key)) { Label("مثل هذا", systemImage: "sparkles") } } }
         r.links(.people, "ممثلاته", "person.2", cur.who.map { ($0.id, $0.name) }) { .performer($0) }
@@ -133,7 +133,7 @@ struct WatchItemActions: View {
         r.queue(queue.contains(item)) { queue.toggle(item) }
         r.seen(done) { toggleSeen(done) }
         if let g {
-            r.add(.rate) { RateMenu(value: g.stars) { QuickEdit.rateWork(model, g, $0) } }
+            r.add(.rate) { StarsMenu(value: g.stars) { QuickEdit.rateWork(model, g, $0) } }
             r.plays(PlayStore.shared.history(g), playKeys(g))
             if SitesQuery.forWork(g) != nil { r.add(.similar) { NavigationLink(value: Route.similarWork(g.key)) { Label("مثل هذا", systemImage: "sparkles") } } }
             r.add(.remind) { RemindMenu(work: g) }
@@ -173,7 +173,7 @@ struct BrowseCardMenu: View {
         r.add(.sources) { sources }
         r.queue(e.queued) { smart.toggleQueue(e, model) }
         r.seen(e.seen) { smart.toggleSeen(e, model) }
-        if let work { r.add(.rate) { RateMenu(value: work.stars) { QuickEdit.rateWork(model, work, $0) } } }
+        if let work { r.add(.rate) { StarsMenu(value: work.stars) { QuickEdit.rateWork(model, work, $0) } } }
         if e.workKey != nil || e.link != nil || e.itemKey != nil { r.button(.page, "صفحته", "info.circle") { smart.openPage(e, nil) } }
         if e.siteHit != nil || (e.workKey != nil && !e.performerIds.isEmpty) || e.itemKey?.hasPrefix("site:") == true { r.button(.similar, "مثل هذا", "sparkles") { smart.similar = e } }
         let who = e.performerIds.distinct.compactMap { id in names[id].map { (id: id, name: $0) } }
@@ -222,7 +222,7 @@ struct PerformerQuickMenu: View {
         SwiftUI.Section { NavigationLink(value: Route.watchPerformer(cur.id)) { Label("شغّل أعمالها", systemImage: "play.fill") } }
         SwiftUI.Section {
             Button { QuickEdit.toggleFav(model, cur) } label: { Label(cur.fav ? "شيلها من المفضلة" : "أضفها للمفضلة", systemImage: cur.fav ? "heart.slash" : "heart") }
-            RateMenu(title: "قيّمها", value: cur.rating, steps: [5, 4.5, 4, 3.5, 3, 2]) { QuickEdit.rate(model, cur, $0 ?? 0) }
+            StarsMenu(title: "قيّمها", value: cur.rating, steps: [5, 4.5, 4, 3.5, 3, 2]) { QuickEdit.rate(model, cur, $0 ?? 0) }
         }
         SwiftUI.Section {
             NavigationLink(value: Route.similar(cur.id)) { Label("أشبهها", systemImage: "sparkles") }
