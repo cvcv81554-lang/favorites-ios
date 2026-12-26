@@ -23,7 +23,7 @@ struct ListStatsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: Space.s)], spacing: Space.s) {
-                    StatTile(value: "\(s.count)", label: people ? "ممثلة" : "عمل")
+                    StatTile(value: "\(s.count)", label: people ? "ممثلة" : "عمل", sub: s.sites > 0 ? "\(s.sites) من المواقع" : nil)
                     StatTile(value: s.average > 0 ? String(format: "%.1f", s.average) : "—", label: "متوسط تقييمك", sub: "\(s.rated) مقيّمة")
                     if s.averageAge > 0 { StatTile(value: String(format: "%.0f", s.averageAge), label: people ? "متوسط العمر" : "العمر وقت العمل") }
                     if people { StatTile(value: "\(s.works)", label: "أعمالهن") }
@@ -74,7 +74,7 @@ extension View {
 struct ListStatsPicker: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let ps = model.performers, ws = model.works
+        let ps = model.performers, ws = model.allWorks
         let smart = (model.store.kv("smart_lists")?.array ?? []).compactMap { x in x["n"]?.string.map { ($0, x["r"]?.text ?? "") } }
         ThemedList {
             PageSection("المكتبة") {

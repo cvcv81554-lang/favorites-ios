@@ -119,6 +119,21 @@ enum DemoData {
             let item = WatchItem(key: "demo:\(g.key)", title: g.t, date: g.d, poster: g.p, performerIds: g.who.map(\.id), metas: [], workKey: g.key, studio: g.s)
             WatchHistory.shared.progress(item, pos: Double(400 + i * 330), len: Double(max(20, g.du) * 60), stream: nil)
         }
+        seedSites(m)
+    }
+
+    /// فيديوهات مواقع شافها وقيّم بعضها: عشان تبين في الأعمال والإحصائيات وصفحة العمل.
+    @MainActor static func seedSites(_ m: AppModel) {
+        let day: Int64 = 86_400_000, now = Int64(Date().timeIntervalSince1970) / 86_400 * day, titles = ["Rooftop Evening", "Rain on the Window", "Train to the Coast", "Lemon Trees", "Late Checkout", "Empty Theatre", "First Snow"]
+        var d = SiteData()
+        for (i, t) in titles.enumerated() {
+            let id = "demo-\(i * 5)", at = now - Int64(i * 3) * day - 7_200_000, name = m.performer(id)?.name ?? ""
+            let h = SiteHit(siteId: SiteDemo.sites[i % 4], title: i == 6 ? t : "\(name) \(t)", page: "https://demo.invalid/watched/\(i)", thumb: "file:demo-w-\(i * 3 + 1).jpg", durSec: 1300 + i * 260)
+            _ = d.setWork(h, who: i == 6 ? [] : [id], at: i == 5 ? 0 : at, now: at)
+            if i != 5 { _ = d.setWatched(h.page, true, at: at, now: at) }
+            if i % 2 == 0 || i == 5 { _ = d.rate(h.page, 3.5 + Double(i % 4) / 2, now: at) }
+        }
+        SiteStore.shared.adopt(d)
     }
 
     // MARK: مناظر مرسومة (بلا أشخاص): جبال وبحر وصحراء ومدينة، حتى تنحكم اللقطات على شكل قريب من الواقع

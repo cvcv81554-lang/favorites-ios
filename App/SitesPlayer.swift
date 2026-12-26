@@ -36,6 +36,11 @@ struct SitePlayerView: View {
     @State private var tryStart = Date()
     @State private var recorded = false
     @State private var nextUp: SiteHit?
+    /// خلص: النجوم والتالي.
+    @State private var over = false
+    @State private var stars = 0.0
+    /// آخر فيديو انكتب «شفته» في هالمشغّل.
+    @State private var noted = ""
     /// عدّاد «كم مرة» لفيديو واحد: آخر نداء من اللي قبل يجي بعد «التالي».
     @State private var meter = (page: "", m: PlayMeter())
     enum Mode { case resolving, native, failed, web }
@@ -67,7 +72,7 @@ struct SitePlayerView: View {
             }
             if mode != .native { topBar }
             if !note.isEmpty { noteChip }
-            if let nextUp { SiteNextUp(hit: nextUp, go: { playNext(nextUp) }, stop: { self.nextUp = nil }) }
+            if over { SiteNextUp(hit: nextUp, title: main.title, stars: $stars, rate: rate, go: { if let n = nextUp { playNext(n) } }, stop: { over = false; nextUp = nil }) }
         }
         .preferredColorScheme(.dark)
         .playerScreen()
@@ -270,25 +275,44 @@ struct SitePlayerView: View {
     }
     func position(_ main: SitePlayItem, _ current: SitePlayItem, _ t: Double, _ d: Double) {
         if meter.page != main.page { meter = (main.page, PlayMeter()) }
-        if meter.m.tick(pos: t, len: d) { PlayStore.shared.watched(PlayStore.shared.key(page: main.page)) }
+        if meter.m.tick(pos: t, len: d) { PlayStore.shared.watched(PlayStore.shared.key(page: main.page)); seen(main, d) }
         guard d > 60, t > 20 else { return }
         SitesPrefs.shared.savePosition(current.page, t, dur: d)
         if main.page != current.page { SitesPrefs.shared.savePosition(main.page, t, dur: d) }
-        if t > d * 0.85 { SiteStore.shared.seen(page: main.page) }
+        if t > d * 0.85 { seen(main, d) }
         // يطلع في «كمّل المشاهدة» ويتزامن مع التلفزيون (المفتاح site:<الصفحة>)
         let it = watchItem(main)
         if t > d - 45 { WatchHistory.shared.markDone(it) } else { WatchHistory.shared.progress(it, pos: t, len: d, stream: nil) }
+    }
+    /// الفيديو نفسه، حتى لو انفتح من «كمّل» أو لحظة (بدون نتيجة بحث).
+    private func hit(_ main: SitePlayItem, _ sec: Int) -> SiteHit {
+        var h = SitePlayQueue.hit(main.page) ?? SiteHit(siteId: SiteCatalog.byHost(URL(string: main.page)?.host ?? "")?.id ?? "", title: main.title, page: main.page, thumb: main.thumb)
+        if h.durSec == 0 { h.durSec = sec }
+        return h
+    }
+    /// «شفته» مرة وحدة لكل تشغيل: من هنا هو عمل من أعماله.
+    private func seen(_ main: SitePlayItem, _ d: Double) {
+        guard noted != main.page else { return }
+        noted = main.page
+        SiteStore.shared.watched(hit(main, safeInt(d)), who: SitePlayQueue.who(main.page), work: PlayStore.shared.linked(main.page))
+    }
+    private func rate(_ v: Double) {
+        let h = hit(main, 0), who = SitePlayQueue.who(main.page)
+        SiteStore.shared.rate(h, who: who.isEmpty ? SiteStore.shared.who(main.page) : who, work: PlayStore.shared.linked(main.page), v)
     }
     func watched(_ main: SitePlayItem, _ current: SitePlayItem, _ sec: Int, _ d: Double) {
         let h = SitePlayQueue.hit(main.page) ?? SiteHit(siteId: SiteCatalog.byHost(URL(string: current.page)?.host ?? "")?.id ?? "", title: main.title, page: main.page, thumb: main.thumb)
         SiteStore.shared.played(h, watched: sec, dur: safeInt(d), who: SitePlayQueue.who(main.page))
     }
     func ended() {
-        SiteStore.shared.seen(page: main.page)
-        if WatchPrefs.autoNext { withAnimation { nextUp = SitePlayQueue.next(main.page) } }
+        seen(main, 0)
+        stars = PlayStore.shared.linked(main.page).flatMap { model.work($0)?.stars } ?? SiteStore.shared.data.stars(main.page)
+        let n = WatchPrefs.autoNext ? SitePlayQueue.next(main.page) : nil
+        guard n != nil || !WatchPrefs.incognito else { return }
+        withAnimation { nextUp = n; over = true }
     }
     func playNext(_ h: SiteHit) {
-        nextUp = nil
+        nextUp = nil; over = false; noted = ""
         // عنوان ينعرض بدون وسوم الموقع
         root = SitePlayItem(page: h.page, title: HitRules.display(h.title), thumb: h.thumb)
         started = false; idx = 0; tries = []
@@ -296,9 +320,12 @@ struct SitePlayerView: View {
     }
 }
 
-/// خلص الفيديو: التالي لنفس الممثلة بعد عشر ثواني، أو الحين، أو لا.
+/// خلص الفيديو: يقيّمه، والتالي لنفس الممثلة (لو فيه) بعد عشر ثواني، أو الحين، أو لا.
 struct SiteNextUp: View {
-    let hit: SiteHit
+    let hit: SiteHit?
+    let title: String
+    @Binding var stars: Double
+    let rate: (Double) -> Void
     let go: () -> Void
     let stop: () -> Void
     @State private var left = 10
@@ -306,22 +333,33 @@ struct SiteNextUp: View {
         ZStack {
             Color.black.opacity(0.75).ignoresSafeArea()
             VStack(spacing: Space.m) {
-                Text("التالي بعد \(left) ثواني").font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).contentTransition(.numericText())
-                CardImage(ratio: 16 / 9, width: 220) { PhotoView(ref: hit.thumb, trusted: true) }
-                Text(HitRules.display(hit.title)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center)
-                Text(hit.siteName).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold)
-                Button(action: go) { PrimaryLabel(text: "شغّله الحين", icon: "forward.end.fill") }.buttonStyle(PressScale())
-                Button("وقّف", action: stop).font(Theme.font(TextSize.note, .semibold)).tint(.white).frame(minWidth: 88, minHeight: 44)
+                if !WatchPrefs.incognito { rating }
+                if let hit { next(hit) } else { Button(action: stop) { PrimaryLabel(text: "تم") }.buttonStyle(PressScale()) }
             }.padding(Space.xl).frame(maxWidth: 420)
         }
-        .task(id: hit.page) {
-            while left > 0 {
+        .task(id: hit?.page) {
+            while hit != nil, left > 0 {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 if Task.isCancelled { return }
                 if !Blackout.shared.on { withAnimation { left -= 1 } }
             }
-            go()
+            if hit != nil { go() }
         }
+    }
+    private var rating: some View {
+        VStack(spacing: Space.xs) {
+            Text("خلصته، كم تعطيه؟").font(Theme.display(TextSize.title)).foregroundStyle(.white)
+            Text(title).font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).lineLimit(2).multilineTextAlignment(.center)
+            StarPicker(value: stars) { v in stars = v; rate(v); left = 10 }   // يقيّم: العدّاد يبدأ من جديد
+        }
+    }
+    @ViewBuilder private func next(_ hit: SiteHit) -> some View {
+        Text("التالي بعد \(left) ثواني").font(Theme.font(TextSize.note)).foregroundStyle(.white.opacity(0.7)).contentTransition(.numericText())
+        CardImage(ratio: 16 / 9, width: 220) { PhotoView(ref: hit.thumb, trusted: true) }
+        Text(HitRules.display(hit.title)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center)
+        Text(hit.siteName).font(Theme.font(TextSize.small)).foregroundStyle(Theme.gold)
+        Button(action: go) { PrimaryLabel(text: "شغّله الحين", icon: "forward.end.fill") }.buttonStyle(PressScale())
+        Button("وقّف", action: stop).font(Theme.font(TextSize.note, .semibold)).tint(.white).frame(minWidth: 88, minHeight: 44)
     }
 }
 

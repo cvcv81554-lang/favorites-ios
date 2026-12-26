@@ -55,6 +55,9 @@ public struct WorkGroup: Identifiable, Sendable {
     public var rc: [String: Int] = [:]
     public var who: [Performer] = []
     public var refs: [WorkRef] = []
+    /// فيديو من موقع (SiteWorks.swift): بلا سجل رسمي، و[refs] فاضية.
+    public var site: SiteOrigin?
+    public var fromSite: Bool { site != nil }
     public init(key: String) { self.key = key }
 
     public var date: String { !d.isEmpty ? d : (!y.isEmpty ? "\(y)-01-01" : "") }
@@ -230,6 +233,15 @@ public enum WorkLength: Int, CaseIterable, Sendable {
     }
 }
 
+/// «المصدر»: أعمال ممثلاته الرسمية، أو اللي شافها من المواقع.
+public enum WorkSource: Int, CaseIterable, Sendable {
+    case all = 0, library = 1, sites = 2
+    public var title: String {
+        switch self { case .all: return "الكل"; case .library: return "مكتبتك"; case .sites: return "المواقع" }
+    }
+    func fits(_ g: WorkGroup) -> Bool { self == .all || (self == .sites) == g.fromSite }
+}
+
 /// تجميع القائمة حسب الأسبوع أو الشهر.
 public enum WorkGrouping: Int, CaseIterable, Sendable {
     case none = 0, week = 1, month = 2
@@ -249,10 +261,11 @@ public struct WorkFilter: Hashable, Sendable {
     public var length: WorkLength = .any
     /// عمرها وقت العمل (18 وفوق، وبتواريخ كاملة فقط).
     public var ageThen: AgeThen = .any
+    public var source: WorkSource = .all
     public var sort: WorkSort = .smart
     public var grouping: WorkGrouping = .none
     public init() {}
-    public var hasFacets: Bool { !studio.isEmpty || !performerId.isEmpty || !tag.isEmpty || length != .any || ageThen != .any }
+    public var hasFacets: Bool { !studio.isEmpty || !performerId.isEmpty || !tag.isEmpty || length != .any || ageThen != .any || source != .all }
     /// التجميع بالتاريخ له معنى فقط مع ترتيب زمني.
     public var canGroup: Bool {
         switch sort {
@@ -362,6 +375,7 @@ public struct WorkBrowser: Sendable {
         for i in works.indices {
             let g = works[i]
             if !Self.inShelf(g, f.shelf, upcoming: upcoming[i], mine: mine[i]) { continue }
+            if !f.source.fits(g) { continue }
             if !st.isEmpty && studioF[i] != st { continue }
             if !tg.isEmpty && !tagsF[i].contains(tg) { continue }
             if !f.performerId.isEmpty && !g.who.contains(where: { $0.id == f.performerId }) { continue }
@@ -521,18 +535,20 @@ public func studioWorks(_ g: WorkGroup, in all: [WorkGroup], excluding: Set<Stri
         .sorted { $0.date != $1.date ? $0.date > $1.date : $0.key < $1.key }.prefix(limit).map { $0 }
 }
 
-/// عدّاد أعمال كل ممثلة (اللي صدرت): الكل / شاهدت / ما شاهدت.
+/// عدّاد أعمال كل ممثلة (اللي صدرت): الكل / شاهدت / ما شاهدت. [sites]: اللي شافها لها من المواقع، برا العدد الرسمي.
 public struct PerformerWorkCount: Sendable, Identifiable {
     public let id: String
     public let total: Int
     public let seen: Int
+    public var sites = 0
     public var unseen: Int { total - seen }
 }
 public func worksPerPerformer(_ all: [WorkGroup], now: Date = Date()) -> [PerformerWorkCount] {
-    var t: [String: Int] = [:], s: [String: Int] = [:]
+    var t: [String: Int] = [:], s: [String: Int] = [:], web: [String: Int] = [:]
     for g in all where !g.isUpcoming(now: now) {
+        if g.fromSite { if g.seen { for p in g.who { web[p.id, default: 0] += 1 } }; continue }
         for p in g.who { t[p.id, default: 0] += 1; if g.seen { s[p.id, default: 0] += 1 } }
     }
-    return t.map { PerformerWorkCount(id: $0.key, total: $0.value, seen: s[$0.key] ?? 0) }
+    return t.map { PerformerWorkCount(id: $0.key, total: $0.value, seen: s[$0.key] ?? 0, sites: web[$0.key] ?? 0) }
         .sorted { $0.total != $1.total ? $0.total > $1.total : $0.id < $1.id }
 }

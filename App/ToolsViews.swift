@@ -109,7 +109,7 @@ struct RatingSessionView: View {
 struct AchievementsView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let ps = model.performers, ws = model.works, n = model.lists.count + model.wlists.count
+        let ps = model.performers, ws = model.allWorks, n = model.lists.count + model.wlists.count
         Computed(key: model.revision) { achievements(ps, ws, lists: n) } content: { list($0) }
             .navigationTitle("الإنجازات")
     }
@@ -152,7 +152,7 @@ struct CompletenessView: View {
 struct OnThisDayView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let d = onThisDay(model.works)
+        let d = onThisDay(model.allWorks)
         let b = upcomingBirthdays(model.performers, days: 0)
         ThemedList {
             if !b.isEmpty { PageSection("أعياد ميلاد اليوم") { ForEach(b, id: \.0.id) { x in NavigationLink(value: Route.performer(x.0.id)) { HStack(spacing: 14) { Avatar(p: x.0, size: 52); Text(x.0.name).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(1); Spacer(minLength: Space.s); Text("تكمل \(x.2)").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }.accessibilityElement(children: .combine) } } } }

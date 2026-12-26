@@ -310,7 +310,7 @@ extension AppModel {
             TasteWatch(performerIds: $0.item.performerIds, workKey: $0.item.workKey, pos: $0.pos, len: $0.len, done: $0.done, updated: $0.updated)
         }
         let aff = reelSig.aff.filter { !$0.key.hasPrefix("d") }
-        var i = TasteInputs(performers: performers, works: works, feats: feats, history: hist, clipLiked: Set(reelLiked(reelSig)), clipAff: aff)
+        var i = TasteInputs(performers: performers, works: allWorks, feats: feats, history: hist, clipLiked: Set(reelLiked(reelSig)), clipAff: aff)
         i.played = sitePlayed()
         return i
     }
@@ -877,7 +877,7 @@ struct SimulatorView: View {
 struct TasteMapView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let lib = model.performers, ws = model.works, feats = model.feats
+        let lib = model.performers, ws = model.allWorks, feats = model.feats
         Computed(key: model.tasteRevision) { () -> ([Performer], [(Double, Double)], [TasteYear]) in
             let ps = lib.filter { ($0.fav || $0.rating >= 4) && feats[$0.id] != nil }
             return (ps, tasteMap(ps.map { feats[$0.id]! }), tasteOverTime(lib, ws, feats))

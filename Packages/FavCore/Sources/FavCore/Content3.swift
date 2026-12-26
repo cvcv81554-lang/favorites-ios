@@ -48,6 +48,11 @@ public func libraryRecords(_ lib: [Performer], groups: [WorkGroup], now: Date = 
     if let m = partners.max(by: { $0.value.count < $1.value.count }), let p = ps.first(where: { $0.id == m.key }) {
         out.append(.init(id: "partners", title: "أكثر شريكات من مكتبتك", value: "\(m.value.count) ممثلة", icon: "person.3", p: p))
     }
+    var watched: [String: (n: Int, sites: Int)] = [:]
+    for g in groups where g.seen { for p in g.who { watched[p.id, default: (0, 0)].n += 1; if g.fromSite { watched[p.id]!.sites += 1 } } }
+    if let m = watched.max(by: { ($0.value.n, $1.key) < ($1.value.n, $0.key) }), let p = ps.first(where: { $0.id == m.key }) {
+        out.append(.init(id: "watched", title: "أكثر من شفت لها", value: "\(m.value.n) عمل" + (m.value.sites > 0 ? "، \(m.value.sites) من المواقع" : ""), icon: "eye", p: p))
+    }
     var studios: [String: Set<String>] = [:]
     for d in ps { for w in d.works { let s = norm(w["s"]?.text ?? ""); if !s.isEmpty { studios[d.id, default: []].insert(s) } } }
     if let m = studios.max(by: { $0.value.count < $1.value.count }), let p = ps.first(where: { $0.id == m.key }) {

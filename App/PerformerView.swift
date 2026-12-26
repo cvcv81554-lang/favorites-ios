@@ -112,7 +112,7 @@ struct PerformerScreen: View {
         let n = info?.numbers
         var items: [(String, String)] = [(p.age.map(String.init) ?? "—", "سنة")]
         if let h = p.height { items.append(("\(Int(h))", "سم")) } else if let h = heightFact(p) { items.append((h, "سم")) }
-        items += [("\(n?.total ?? p.works.count)", "عمل"), ("\(n?.seen ?? p.watchedCount)", "شفتها")]
+        items += [("\(n?.total ?? p.works.count)", "عمل"), ("\((n?.seen ?? p.watchedCount) + (info?.fromSites ?? 0))", "شفتها")]
         if let y = startYear(p) { items.append((y, "البداية")) }
         return StatStrip(items)
     }
@@ -437,7 +437,7 @@ struct PerformerScreen: View {
     }
 
     @ViewBuilder func worksSection(_ p: Performer) -> some View {
-        let all = info?.works ?? []
+        let all = info?.works ?? [], web = info?.fromSites ?? 0
         if info == nil { LoadingRows(count: 4).padding(-Space.l) }
         else if all.isEmpty { EmptyStateText(icon: "film", title: "ما لها أعمال بعد", message: "حدّثها من المصدرين من القائمة ⋯ فوق.").frame(maxWidth: .infinity).padding(.vertical, Space.xxl) }
         else {
@@ -445,6 +445,7 @@ struct PerformerScreen: View {
                 ChipRow {
                     ForEach(Array(["الكل", "لم أشاهد", "قادمة", "قيّمتها", "بعمرها"].enumerated()), id: \.offset) { i, t in Chip(text: t, on: workFilter == i) { workFilter = i } }
                 }.padding(.horizontal, -Space.page)
+                if web > 0 && workFilter == 0 { Text("منها \(web) شفتها من المواقع، ما تنحسب من أعمالها الرسمية").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 if workFilter != 4 && filterWorks(all).isEmpty { Text("ما فيه أعمال بهالفلتر").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).padding(.vertical, Space.l) }
                 if workFilter == 4 {
                     let b = p.birth
@@ -502,9 +503,9 @@ struct PerformerScreen: View {
 
     /// يحسب البيانات الثقيلة خارج خيط الواجهة من لقطة ثابتة للمكتبة.
     @MainActor func computeInfo() async {
-        let lib = model.performers, works = model.works, lists = model.lists, feats = model.feats, pid = id, rev = model.tasteRevision
+        let lib = model.performers, works = model.works, sites = model.siteWorks, lists = model.lists, feats = model.feats, pid = id, rev = model.tasteRevision
         guard infoRev != rev else { return }   // رجعت من صفحة ثانية بلا تعديل
-        let r = await Task.detached(priority: .userInitiated) { ProfileInfo.compute(id: pid, lib: lib, works: works, lists: lists, feats: feats) }.value
+        let r = await Task.detached(priority: .userInitiated) { ProfileInfo.compute(id: pid, lib: lib, works: works, sites: sites, lists: lists, feats: feats) }.value
         if !Task.isCancelled { info = r; infoRev = rev }
     }
 
@@ -530,13 +531,19 @@ struct ProfileInfo: Sendable {
     var coStars: [(Performer, Int)] = []
     var works: [FavCore.WorkGroup] = []
     var numbers: PerformerNumbers?
+    /// اللي شافها لها من المواقع (برا العدد الرسمي).
+    var fromSites = 0
     var picks: [StartPick] = []
 
-    static func compute(id: String, lib: [Performer], works: [FavCore.WorkGroup], lists: [JSONObject], feats: [String: Features]) -> ProfileInfo {
+    static func compute(id: String, lib: [Performer], works: [FavCore.WorkGroup], sites: [FavCore.WorkGroup] = [], lists: [JSONObject], feats: [String: Features]) -> ProfileInfo {
         var o = ProfileInfo()
         guard let p = lib.first(where: { $0.id == id }) else { return o }
         let mine = works.filter { g in g.who.contains { $0.id == id } }.sorted { $0.date > $1.date }
-        o.works = mine
+        // بدون تاريخ إصدار: مكانها يوم شافها
+        let web = sites.filter { g in g.who.contains { $0.id == id } }
+        func when(_ g: FavCore.WorkGroup) -> String { g.date.isEmpty ? g.wd : g.date }
+        o.works = web.isEmpty ? mine : (mine + web).sorted { when($0) > when($1) }
+        o.fromSites = web.filter(\.seen).count
         o.numbers = performerNumbers(p); o.picks = startHere(id, works)
         let byId = Dictionary(lib.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let kg = KnowledgeGraph(lib: lib, works: works, lists: lists)

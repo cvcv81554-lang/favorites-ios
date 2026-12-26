@@ -59,6 +59,8 @@ final class Derived {
         /// «لا تقترح لي هذا»: ينشال من كل الرفوف والاقتراحات والأخبار.
         var ignored = Ignored()
         /// المكتبة بدون المخفيات (للاقتراح فقط؛ الذوق والإحصاء على الكل).
+        /// سلسلته وتحدياته تنحسب من كل اللي شافه، حتى من المواقع.
+        var sites: [FavCore.WorkGroup] = []
         var suggestable: [Performer] { performers.filter { !ignored.hides($0) } }
     }
     struct Output: Sendable {
@@ -93,6 +95,7 @@ final class Derived {
         inp.tasteIn = m.tasteInputs()
         inp.candExtra = d.candExtra
         inp.ignored = m.ignored
+        inp.sites = m.siteWorks
         job?.cancel()
         let delay: UInt64 = ready ? 200_000_000 : 0   // دمج التغييرات المتتالية
         job = Task { @MainActor [weak self] in
@@ -157,6 +160,7 @@ struct DerivedDriver: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .onChange(of: Derived.key(model), initial: true) { _, _ in model.derived.refresh(model) }
+            .background { SiteWorksDriver() }
     }
 }
 
@@ -219,8 +223,9 @@ struct TodayData: Sendable {
         t.series = FavCore.workSeries(i.works)
         for s in t.series { for part in s.parts { t.seriesOf[part.g.key] = s.id } }
         t.titles = FavCore.performerTitles(lib, groups: i.works, now: now)
-        t.challenges = FavCore.weeklyChallenges(lib, groups: i.works, now: now)
-        t.streak = FavCore.watchStreak(i.works, now: now)
+        let his = i.works.filter { !$0.wd.isEmpty } + i.sites
+        t.challenges = FavCore.weeklyChallenges(lib, groups: his, now: now)
+        t.streak = FavCore.watchStreak(his, now: now)
         t.studioMonth = Array(FavCore.studiosOfMonth(i.works, now: now).prefix(6))
         return t
     }

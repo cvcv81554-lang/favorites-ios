@@ -24,7 +24,7 @@ struct IntelligenceView: View {
         var s: [Sample] { samples(lib, feats, excluded: excluded) }
     }
     func heavy<V, C: View>(_ id: String, _ f: @escaping @Sendable (Snap) -> V, @ViewBuilder content: @escaping (V) -> C) -> some View {
-        let snap = Snap(lib: model.performers, works: model.works, feats: model.feats, excluded: excluded)
+        let snap = Snap(lib: model.performers, works: model.allWorks, feats: model.feats, excluded: excluded)
         return Computed(key: "\(id)|\(model.revision)", compute: { f(snap) }, content: content)
     }
 
@@ -192,7 +192,7 @@ struct ShiftsView: View {
     @Environment(AppModel.self) private var model
     @State private var days = 90
     var body: some View {
-        let lib = model.performers, feats = model.feats, ws = model.works, d = days
+        let lib = model.performers, feats = model.feats, ws = model.allWorks, d = days
         Computed(key: "\(model.tasteRevision)|\(d)") { preferenceShifts(lib: lib, feats: feats, works: ws, days: d) } content: { page($0) }
     }
     func page(_ s: (rising: [Shift], falling: [Shift], emerging: [Shift])) -> some View {
@@ -290,7 +290,7 @@ struct AnalystView: View {
     func ask(_ question: String) {
         guard !question.isEmpty, !busy else { return }
         busy = true
-        let lib = model.performers, ws = model.works, feats = model.feats, log0 = PredictionLog(json: model.store.kv("intel_pred"))
+        let lib = model.performers, ws = model.allWorks, feats = model.feats, log0 = PredictionLog(json: model.store.kv("intel_pred"))
         let run: @Sendable (String) -> AnalystAnswer = { q in
             analyze(q, AnalystContext(lib: lib, works: ws, feats: feats, dna: tasteDNA(samples(lib, feats)), predictions: log0, workTaste: buildWorkTaste(ws)))
         }
