@@ -2,7 +2,10 @@
 
 package com.favlib.tv.ui.screens
 
-import com.favlib.tv.ui.minutes
+import com.favlib.tv.ui.menus.CardMenu
+import com.favlib.tv.ui.menus.Say
+import com.favlib.tv.ui.menus.entryOf
+import com.favlib.tv.ui.menus.rememberCardMenu
 import com.favlib.tv.ui.components.enterAt
 import com.favlib.tv.ui.components.StagePicture
 import com.favlib.tv.ui.components.StageKind
@@ -40,7 +43,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -165,6 +167,7 @@ fun PerformerScreen(id: String, nav: AppNav) {
     val photo = p.photos.getOrNull(photoIndex) ?: p.cover
     val w = works
     val smart = com.favlib.tv.ui.watch.rememberSmartPlay(nav)
+    val menu = rememberCardMenu(nav)
     val latest = w?.unseen?.firstOrNull() ?: w?.newest?.firstOrNull()
     StagePicture(photo, if (atTop) StageKind.PORTRAIT else StageKind.MOOD)
 
@@ -193,17 +196,17 @@ fun PerformerScreen(id: String, nav: AppNav) {
                             { if (smart.busy == null) smart.auto(entryOf(latest)) },
                             Modifier.focusRequester(playFocus).focusKey(mem, "play"), icon = Icons.Filled.PlayArrow, primary = true,
                         )
+                        // play, keep, rate, then about her; the lesser ones are icons that name themselves with the focus
                         FavButton(
-                            if (p.rating > 0) "غيّر التقييم" else "قيّمها", { rating = true },
+                            Say.fav(p.fav), { Graph.library.setFav(p.id, !p.fav) }, Modifier.focusKey(mem, "fav"),
+                            icon = if (p.fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, iconTint = if (p.fav) Fav.rose else null, brief = true,
+                        )
+                        FavButton(
+                            Say.rateHer(p.rating > 0), { rating = true },
                             Modifier.focusRequester(rateFocus).focusKey(mem, "rate"), icon = Icons.Filled.Star, primary = latest == null,
                         )
                         if (p.photos.isNotEmpty()) FavButton("ألبومها", { nav.album(p.id, photoIndex) }, Modifier.focusKey(mem, "album"), icon = Icons.Filled.PhotoLibrary)
-                        FavButton("قناتها", { nav.channel(com.favlib.tv.player.Channel.PERSON, p.id) }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, brief = true)
-                        // The label flips on OK, so the change is visible right away.
-                        FavButton(
-                            if (p.fav) "في المفضلة" else "أضفها للمفضلة", { Graph.library.setFav(p.id, !p.fav) }, Modifier.focusKey(mem, "fav"),
-                            icon = if (p.fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, iconTint = if (p.fav) Fav.rose else null, brief = true,
-                        )
+                        FavButton("شغّل قناتها", { nav.channel(com.favlib.tv.player.Channel.PERSON, p.id) }, Modifier.focusKey(mem, "channel"), icon = Icons.Filled.LiveTv, brief = true)
                         PinButton(MyRow(RowKind.PERFORMER.id, p.id, p.name), Modifier.focusKey(mem, "pin"), brief = true)
                     }
                 }
@@ -217,8 +220,8 @@ fun PerformerScreen(id: String, nav: AppNav) {
                 }
             }
             when (tab) {
-                PerfTab.WORKS -> workRows(w, nav, mem, p)
-                PerfTab.SITES -> item(key = "sites") { com.favlib.tv.ui.sites.SitePerformerRow(p.name, nav, mem, aliases = p.aliases, alone = true) }
+                PerfTab.WORKS -> workRows(w, nav, mem, p, menu)
+                PerfTab.SITES -> item(key = "sites") { com.favlib.tv.ui.sites.SitePerformerRow(p.name, nav, mem, aliases = p.aliases, alone = true, menu = menu, id = p.id) }
                 PerfTab.PHOTOS -> item(key = "photos") {
                     CardRow(Modifier.bringIntoViewOnFocus()) {
                         itemsIndexed(p.photos, key = { i, ref -> "$i:$ref" }) { i, ref ->
@@ -226,12 +229,12 @@ fun PerformerScreen(id: String, nav: AppNav) {
                                 frame = Modifier.size(96.dp, 144.dp), picture = { FavImage(ref, 96.dp, 144.dp, Modifier.fillMaxSize()) })
                         }
                     }
-                    Text("OK يخليها صورة الصفحة، والضغط المطوّل يفتحها كبيرة.", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Dims.start))
+                    Text("OK يخليها صورة الصفحة، ومطوّل يفتحها كبيرة.", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Dims.start))
                 }
                 PerfTab.PARTNERS -> item(key = "partners") {
                     CardRow(Modifier.bringIntoViewOnFocus()) {
                         items(w?.partners.orEmpty(), key = { it.first.id }) { (o, n) ->
-                            PerformerCard(o, { nav.performer(o.id) }, Modifier.focusKey(mem, "with:${o.id}"), width = 84.dp, subtitle = Fmt.works(n))
+                            PerformerCard(o, { nav.performer(o.id) }, Modifier.focusKey(mem, "with:${o.id}"), width = 84.dp, subtitle = Fmt.works(n), onLongClick = { menu.performer(o) })
                         }
                     }
                 }
@@ -254,30 +257,26 @@ fun PerformerScreen(id: String, nav: AppNav) {
 }
 
 /** «أعمالها»: the newest right under the tabs, then what he hasn't seen, what is coming, what he has. */
-private fun LazyListScope.workRows(w: PerfWorks?, nav: AppNav, mem: FocusMemory, p: Performer) {
+private fun LazyListScope.workRows(w: PerfWorks?, nav: AppNav, mem: FocusMemory, p: Performer, menu: CardMenu) {
     if (w == null) return
     if (w.total + w.sites == 0) item(key = "none") {
         Text("ما فيه أعمال لها في مكتبتك. أضفها من جوالك وتوصل مع المزامنة.", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Dims.start, top = 16.dp))
     }
     fun shelf(key: String, title: String, l: List<Work>, note: String? = null) {
         if (l.isNotEmpty()) item(key = key) {
-            Shelf(title, l, { it.key }, subtitle = note) { x -> WorkCard(x, { nav.work(x.key) }, Modifier.focusKey(mem, "$key:${x.key}"), today = w.today) }
+            Shelf(title, l, { it.key }, subtitle = note) { x -> WorkCard(x, { nav.work(x.key) }, Modifier.focusKey(mem, "$key:${x.key}"), today = w.today, onLongClick = { menu.work(x) }) }
         }
     }
     if (w.newest.isNotEmpty()) item(key = "new") {
         CardRow(Modifier.bringIntoViewOnFocus()) {
-            items(w.newest, key = { it.key }) { x -> WorkCard(x, { nav.work(x.key) }, Modifier.focusKey(mem, "new:${x.key}"), today = w.today) }
+            items(w.newest, key = { it.key }) { x -> WorkCard(x, { nav.work(x.key) }, Modifier.focusKey(mem, "new:${x.key}"), today = w.today, onLongClick = { menu.work(x) }) }
         }
     }
     shelf("un", "ما شفتها", w.unseen, Fmt.works(w.unseen.size))
     shelf("up", "القادمة", w.upcoming)
     shelf("seen", "شفتها", w.seen, Fmt.works(w.seen.size) + if (w.sites > 0) "، منها ${w.sites} من المواقع" else "")
-    item(key = "watch") { PerformerWatchRow(p.id, nav, mem) }
+    item(key = "watch") { PerformerWatchRow(p.id, nav, mem, menu) }
 }
-
-private fun entryOf(w: Work) = com.favlib.tv.watch.BrowseEntry(
-    id = "w:" + w.key, title = w.t, date = w.date, durSec = w.minutes * 60, performerIds = w.who, studio = w.s, workKey = w.key,
-)
 
 /** «عنها»: every fact of hers in two plain columns, his notes, and the storage link. */
 @Composable

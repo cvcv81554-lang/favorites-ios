@@ -17,9 +17,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.ui.focus.onFocusChanged
+import com.favlib.tv.ui.components.BackToTabs
+import com.favlib.tv.ui.menus.rememberCardMenu
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
@@ -155,7 +158,6 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var dropped by rememberSaveable(query) { mutableStateOf("") }
     val answer by rememberDerived(snap, filter, sort, query, dropped) { answer(it, filter, sort, query, dropped) }
-    val lists = remember(snap) { com.favlib.tv.data.SmartLists.of(snap).size }
     val mem = rememberFocusMemory()
     val chipFocus = remember { FocusRequester() }
     val searchChipFocus = remember { FocusRequester() }
@@ -167,42 +169,35 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
     val listKey = listOf(filter, sort, query, dropped)
     val among = rememberAmong(listKey, start = mem.returning)
     val list = rememberSteady(answer?.rows, listKey, among, mem, { it.p.id })
-    var rotating by remember { mutableStateOf(settings.getBoolean("library_photos", true)) }
+    // changed in Settings
+    val rotating = remember { settings.getBoolean("library_photos", true) }
+    var sorting by remember { mutableStateOf(false) }
+    val menu = rememberCardMenu(nav)
     val scope = rememberCoroutineScope()
     InitialFocus(mem, chipFocus, ready = list != null)
 
     fun toTop() { scope.launch { grid.scrollToItem(0) } }
 
+    var tabsHave by remember { mutableStateOf(true) }
+    BackToTabs(!tabsHave, chipFocus) { grid.scrollToItem(0) }
     BackHandler(enabled = searching) {
         searching = false
         scope.launch { withFrameNanos { }; searchChipFocus.tryFocus() }
     }
 
+    if (sorting) ChoiceDialog(
+        "الترتيب", sortNames.mapIndexed { i, t -> Choice("$i", t) }, "$sort", allLabel = null,
+        onPick = { c -> sort = c?.id?.toIntOrNull() ?: sort; settings.edit().putInt("library_sort", sort).apply(); sorting = false; toTop() },
+        onDismiss = { sorting = false },
+    )
     StageFollower(stage, list?.firstOrNull()?.p?.cover.orEmpty())
     Column(Modifier.fillMaxSize()) {
-        // One line: whose cards on the reading side (the chosen tab says how many), the view tools at the free side.
-        TopLine(tools = {
-            // OK cycles the order: easy with a remote, and the word always says what is applied.
+        // One line is enough here: whose cards on the reading side, the order and two ways out at the free side.
+        TopLine(Modifier.onFocusChanged { tabsHave = it.hasFocus }, tools = {
+            FavChip(sortNames[sort], selected = false, onClick = { sorting = true }, icon = Icons.AutoMirrored.Filled.Sort, dense = true)
+            FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), icon = Icons.AutoMirrored.Filled.PlaylistPlay, dense = true)
             FavChip(
-                sortNames[sort], selected = false,
-                onClick = {
-                    sort = (sort + 1) % sortNames.size
-                    settings.edit().putInt("library_sort", sort).apply()
-                    toTop()
-                },
-                icon = Icons.AutoMirrored.Filled.Sort, dense = true,
-            )
-            FavChip(
-                if (rotating) "متحركة" else "ثابتة", selected = false,
-                onClick = {
-                    rotating = !rotating
-                    settings.edit().putBoolean("library_photos", rotating).apply()
-                },
-                icon = Icons.Filled.Collections, dense = true,
-            )
-            FavChip(
-                if (query.isEmpty()) "بحث" else "بحث: ${query.take(12)}",
-                selected = searching || query.isNotEmpty(),
+                query.take(12), selected = searching || query.isNotEmpty(),
                 onClick = {
                     searching = !searching
                     if (searching) scope.launch { withFrameNanos { }; padFocus.tryFocus() }
@@ -220,7 +215,6 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                         secondary = if (filter == id) list?.size?.toString() else null, tab = true,
                     )
                 }
-                FavChip("قوائمي", false, { nav.lists() }, Modifier.focusKey(mem, "lists"), secondary = lists.takeIf { it > 0 }?.toString(), tab = true)
             }
         }
         answer?.ask?.let { a -> com.favlib.tv.ui.AskChips(a) { k -> dropped += k + "\n"; toTop() } }
@@ -256,7 +250,7 @@ fun LibraryScreen(nav: AppNav, initialFilter: Int = -1) {
                                     p, { nav.performer(p.id) }, Modifier.focusKey(mem, p.id).follow(stage, p.cover),
                                     subtitle = row.sub,
                                     rotate = rotating && p.photos.size > 1,
-                                    fill = true,
+                                    fill = true, onLongClick = { menu.performer(p) },
                                 )
                             }
                         }

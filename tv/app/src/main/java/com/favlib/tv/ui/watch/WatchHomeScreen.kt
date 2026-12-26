@@ -343,9 +343,9 @@ fun continueList(history: Map<String, WatchProgress>): List<WatchProgress> =
         .distinctBy { it.item.key }
         .take(20)
 
-/** «أكمل المشاهدة»: OK resumes right away, long-press opens the item. Shows nothing when empty. */
+/** «أكمل المشاهدة»: OK resumes right away, held OK opens the card's menu. Shows nothing when empty. */
 @Composable
-fun ContinueWatchingRow(nav: AppNav, mem: FocusMemory? = null, first: FocusRequester? = null) {
+fun ContinueWatchingRow(nav: AppNav, mem: FocusMemory? = null, first: FocusRequester? = null, menu: com.favlib.tv.ui.menus.CardMenu? = null) {
     val history by Graph.watch.history.collectAsState()
     val list = remember(history) { continueList(history) }
     if (list.isEmpty()) return
@@ -357,7 +357,7 @@ fun ContinueWatchingRow(nav: AppNav, mem: FocusMemory? = null, first: FocusReque
                     item = e.item,
                     modifier = Modifier.focusKey(mem, "continue|" + e.item.key),
                     onClick = { WatchCache.put(e.item); nav.play(PlayRequest(itemKey = e.item.key)) },
-                    onLongClick = { WatchCache.put(e.item); nav.watchItem(e.item.key) },
+                    onLongClick = { if (menu != null) menu.item(e.item) else { WatchCache.put(e.item); nav.watchItem(e.item.key) } },
                     progress = e,
                     focusRequester = if (i == 0) first else null,
                 )
@@ -368,7 +368,7 @@ fun ContinueWatchingRow(nav: AppNav, mem: FocusMemory? = null, first: FocusReque
 
 /** Add-on results for one performer (newest first). A fixed-height placeholder while searching; nothing when none. */
 @Composable
-fun PerformerWatchRow(performerId: String, nav: AppNav, mem: FocusMemory? = null) {
+fun PerformerWatchRow(performerId: String, nav: AppNav, mem: FocusMemory? = null, menu: com.favlib.tv.ui.menus.CardMenu? = null) {
     val ctx = LocalContext.current
     val addons by Graph.watch.addons.collectAsState()
     val feed by WatchFeed.items.collectAsState()
@@ -390,5 +390,5 @@ fun PerformerWatchRow(performerId: String, nav: AppNav, mem: FocusMemory? = null
         if (found == null) RowSkeleton()
         return
     }
-    ItemRow("من " + isolate(p.name), list, nav, history = history, mem = mem, rowKey = "p:$performerId")
+    ItemRow("من " + isolate(p.name), list, nav, history = history, mem = mem, rowKey = "p:$performerId", menu = menu)
 }

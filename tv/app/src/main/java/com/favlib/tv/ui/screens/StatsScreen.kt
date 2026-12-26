@@ -132,6 +132,7 @@ fun StatsScreen(nav: AppNav) {
         Triple(all.sumOf { watched(it) }, all.filter { it.updated >= monthAgo }.sumOf { watched(it) }, all.count { it.done })
     }
     val mem = rememberFocusMemory()
+    val menu = com.favlib.tv.ui.menus.rememberCardMenu(nav)
     val first = remember { FocusRequester() }
     val stage = remember { StageFocus() }
     val d = data
@@ -171,12 +172,12 @@ fun StatsScreen(nav: AppNav) {
         }
         if (d.watchers.isNotEmpty()) item(key = "watchers") {
             Shelf("الأكثر مشاهدة", d.watchers, { it.p.id }, subtitle = "حسب الأعمال اللي شفتها") { w ->
-                PerformerCard(w.p, { nav.performer(w.p.id) }, Modifier.focusKey(mem, "w:${w.p.id}").follow(stage, w.p.cover), subtitle = "شفت ${Fmt.works(w.seen)}")
+                PerformerCard(w.p, { nav.performer(w.p.id) }, Modifier.focusKey(mem, "w:${w.p.id}").follow(stage, w.p.cover), subtitle = "شفت ${Fmt.works(w.seen)}", onLongClick = { menu.performer(w.p) })
             }
         }
         // «مراجعة البيانات»: counts only — the fixes are made on the phone.
         if (d.review.total > 0) item(key = "review") {
-            Chart("مراجعة البيانات", "تصلّحها من الجوال: الأدوات، ثم مراجعة البيانات",
+            Chart("مراجعة البيانات", "تصلّحها من الجوال: المزيد، ثم الصيانة",
                 Modifier.bringIntoViewOnFocus().padding(start = Dims.start - INSET, end = Dims.padH - INSET, top = 14.dp).fillMaxWidth().focusKey(mem, "review"), onClick = { }) {
                 val max = maxOf(d.review.photos, d.review.identity, d.review.career, 1)
                 BarRow("الصور", d.review.photos.toFloat() / max, n(d.review.photos), labelWidth = 80, valueWidth = 44)

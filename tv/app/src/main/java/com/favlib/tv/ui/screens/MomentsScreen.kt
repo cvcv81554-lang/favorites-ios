@@ -1,30 +1,26 @@
 package com.favlib.tv.ui.screens
 
-import com.favlib.tv.ui.components.panel
-import com.favlib.tv.ui.components.MenuDialog
+import androidx.compose.material.icons.filled.Info
+import com.favlib.tv.ui.menus.MenuLine
+import com.favlib.tv.ui.menus.MenuPanel
+import com.favlib.tv.ui.menus.MenuRow
 import com.favlib.tv.ui.components.follow
 import com.favlib.tv.ui.components.StageFollower
 import com.favlib.tv.ui.components.StageFocus
-import com.favlib.tv.ui.theme.FavType
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,9 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
 import com.favlib.tv.data.MomentAt
 import com.favlib.tv.data.MomentRules
@@ -49,7 +42,6 @@ import com.favlib.tv.sites.SitePlay
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.components.Dims
 import com.favlib.tv.ui.components.EmptyState
-import com.favlib.tv.ui.components.FavButton
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.InitialFocus
 import com.favlib.tv.ui.components.MediaCard
@@ -58,17 +50,14 @@ import com.favlib.tv.ui.components.Shelf
 import com.favlib.tv.ui.components.TimeBadge
 import com.favlib.tv.ui.components.FocusMemory
 import com.favlib.tv.ui.components.focusKey
-import com.favlib.tv.ui.components.freshPress
 import com.favlib.tv.ui.components.rememberFocusMemory
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.moments
-import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.watch.fmtTime
 import com.favlib.tv.ui.watch.performerNames
 import com.favlib.tv.watch.WatchCache
 import com.favlib.tv.watch.httpsRef
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private fun id(m: MomentAt) = "${m.item.key}@${m.sec}"
@@ -138,17 +127,9 @@ fun MomentsScreen(nav: AppNav) {
 }
 
 @Composable
-private fun MomentMenu(m: MomentAt, nav: AppNav, close: () -> Unit) {
-    val first = remember { FocusRequester() }
-    MenuDialog(close) {
-        Column(
-            Modifier.freshPress().panel(420.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(m.item.title, style = FavType.section, color = Fav.text, maxLines = 2, modifier = Modifier.padding(start = 16.dp, bottom = 6.dp))
-            val w = Modifier.fillMaxWidth()
-            FavButton("شغّل من ${fmtTime(m.sec.toDouble())}", { close(); playMoment(nav, m) }, w.focusRequester(first), icon = Icons.Filled.PlayArrow, primary = true)
-            FavButton("شيل اللحظة", { Moments.set(m.item, m.sec, false); close() }, w, icon = Icons.Filled.BookmarkRemove)
-        }
-        LaunchedEffect(Unit) { delay(60); first.tryFocus() }
-    }
+private fun MomentMenu(m: MomentAt, nav: AppNav, close: () -> Unit) = MenuPanel(m.item.title, close) { first ->
+    MenuRow("شغّل من ${fmtTime(m.sec.toDouble())}", Icons.Filled.PlayArrow, Modifier.focusRequester(first), primary = true) { close(); playMoment(nav, m) }
+    m.item.workKey?.let { k -> MenuRow("صفحة العمل", Icons.Filled.Info) { close(); nav.work(k) } }
+    MenuLine()
+    MenuRow("شيل اللحظة", Icons.Filled.BookmarkRemove, danger = true) { Moments.set(m.item, m.sec, false); close() }
 }

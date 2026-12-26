@@ -41,6 +41,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -242,7 +245,7 @@ fun PictureCard(
     val touch = remember { MutableInteractionSource() }
     val focused by touch.collectIsFocusedAsState()
     Card(
-        onClick = onClick, onLongClick = onLongClick, modifier = modifier, interactionSource = touch,
+        onClick = onClick, onLongClick = onLongClick, modifier = if (onLongClick == null) modifier else modifier.menuKey(onLongClick), interactionSource = touch,
         shape = CardDefaults.shape(androidx.compose.ui.graphics.RectangleShape),
         colors = CardDefaults.colors(
             containerColor = Color.Transparent, contentColor = Fav.text, focusedContainerColor = Color.Transparent, focusedContentColor = Fav.text,
@@ -256,6 +259,13 @@ fun PictureCard(
             text(focused)
         }
     }
+}
+
+/** The remote's menu key does what holding OK does. */
+private fun Modifier.menuKey(open: () -> Unit) = onPreviewKeyEvent { e ->
+    if (e.nativeKeyEvent.keyCode != android.view.KeyEvent.KEYCODE_MENU) return@onPreviewKeyEvent false
+    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) open()
+    true
 }
 
 /** The ring sits outside the picture, in the room [PictureCard] keeps for it. */
@@ -596,6 +606,8 @@ fun FavButton(
     dense: Boolean = false,
     /** Only the icon until it has the focus: for the lesser actions of a row. */
     brief: Boolean = false,
+    /** In a menu: what it is about, quiet at the row's far end. */
+    value: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -624,7 +636,7 @@ fun FavButton(
             focusedBorder = Border.None, pressedBorder = Border.None, disabledBorder = Border.None, focusedDisabledBorder = Border.None,
         ),
         contentPadding = when {
-            row -> PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+            row -> PaddingValues(horizontal = 16.dp, vertical = if (dense) 5.dp else 9.dp)
             words -> PaddingValues(horizontal = 11.dp, vertical = 5.dp)
             dense && text.isEmpty() -> PaddingValues(horizontal = 10.dp, vertical = 6.dp)
             dense -> PaddingValues(horizontal = 16.dp, vertical = 6.dp)
@@ -647,7 +659,10 @@ fun FavButton(
                 Text(sub, style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (row) Spacer(Modifier.weight(1f))
+        if (row) {
+            Spacer(Modifier.width(14.dp).weight(1f))
+            if (!value.isNullOrEmpty()) Text(value, style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 230.dp))
+        }
     }
 }
 

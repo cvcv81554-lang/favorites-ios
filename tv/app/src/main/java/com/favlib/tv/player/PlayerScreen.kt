@@ -5,7 +5,6 @@ import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -373,7 +370,12 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
                 if (a != null && !panel) PauseCard(a, "متوقف عند ${fmtTime(session.positionMs / 1000.0)}" + if (session.durationMs > 0) " من ${fmtTime(session.durationMs / 1000.0)}" else "",
                     onPlay = { session.applyPlaybackCommand(true) }, onPerson = { p -> session.save(); nav.instead { performer(p.id) } })
                 else if ((controls || scrubTarget >= 0) && !panel && !upNext) Controls(session, tools, scrubTarget)
-                if (panel) PlayerPanel(session, watch, tools, onChannel, onNext = { panel = false; channelGo(auto = false) }, onClose = { panel = false })
+                if (panel) PlayerPanel(session, watch, tools, onChannel, onNext = { panel = false; channelGo(auto = false) }, onDark = {
+                    panel = false
+                    val was = session.player.playWhenReady
+                    session.applyPlaybackCommand(false)
+                    Blackout.show { if (was) session.applyPlaybackCommand(true) }
+                }, onClose = { panel = false })
                 else if (!upNext) ToolNote(tools)
                 if (upNext) UpNextCard(session)
             }

@@ -29,13 +29,9 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
@@ -48,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.sites.Match
 import com.favlib.tv.sites.SiteFacts
@@ -507,7 +502,8 @@ internal fun interleave(hits: List<SiteHit>): List<SiteHit> {
 
 /** «<name> من المواقع»: her works found on the video sites; hidden when nothing is found. */
 @Composable
-fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: String = "", /** The only thing under its tab: no title, and it says so when there is nothing. */ alone: Boolean = false) {
+fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: String = "", /** The only thing under its tab: no title, and it says so when there is nothing. */ alone: Boolean = false,
+                     menu: com.favlib.tv.ui.menus.CardMenu? = null, /** Hers, for the menu. */ id: String = "") {
     val enabled by Sites.asked.collectAsState()
     var hits by remember(name, aliases) { mutableStateOf<List<SiteHit>?>(null) }
     // the cards on screen keep their places: what comes later goes after them
@@ -515,7 +511,7 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
     val list = hits.orEmpty()
     if (enabled.isEmpty() || list.isEmpty()) {
         if (alone) Text(
-            if (enabled.isEmpty()) "كل المواقع مقفّلة. تفتحها من المشاهدة، ثم «من المواقع»." else if (hits == null) "أدوّر عليها في المواقع…" else "ما لقيت لها شي في المواقع للحين.",
+            if (enabled.isEmpty()) "كل المواقع مقفّلة. شغّلها من الإعدادات، ثم «المواقع»." else if (hits == null) "أدوّر عليها في المواقع…" else "ما لقيت لها شي في المواقع للحين.",
             style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Dims.start, top = 16.dp))
         return
     }
@@ -523,7 +519,7 @@ fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: Stri
         if (!alone) SectionHeader("$name من المواقع", Modifier.padding(top = 22.dp))
         CardRow {
             items(list, key = { it.page }) { h ->
-                HitCard(h, { SitePlay.line(hits.orEmpty()); nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}"), similar = { nav.similar(h.page) }) { nav.web(it.page, it.title) }
+                HitCard(h, { SitePlay.line(hits.orEmpty()); nav.web(h.page, h.title) }, Modifier.focusKey(mem, "site|$name|${h.page}"), onMenu = menu?.let { m -> { m.site(h, listOf(id).filter { it.isNotEmpty() }) } })
             }
             item(key = "all") {
                 FavButton("كل نتايجها", { nav.sites(SiteQuery(title = "", performers = listOf(name), aliases = aliases)) },
