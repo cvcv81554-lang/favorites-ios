@@ -154,6 +154,8 @@ class ClipFeedTest {
         assertEquals(listOf("3", "1", "2"), ClipFeed.withStart(feed, "3", null, performers, today).map { it.id })
         val extra = clip("x", "mid")
         assertEquals(listOf("x", "1", "2", "3"), ClipFeed.withStart(feed, "x", extra, performers, today).map { it.id })
+        // the clips after it on the phone follow it, each through the gate
+        assertEquals(listOf("x", "2", "z", "1", "3"), ClipFeed.withStart(feed, "x", extra, performers, today, line = listOf(clip("2", "mid"), clip("y", "teen"), clip("z", "fav"))).map { it.id })
         // A clip of a minor sent from the phone is not inserted.
         val bad = clip("y", "teen")
         assertEquals(listOf("1", "2", "3"), ClipFeed.withStart(feed, "y", bad, performers, today).map { it.id })

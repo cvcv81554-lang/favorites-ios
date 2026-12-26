@@ -91,7 +91,7 @@ private const val WEEK = "week"
 @Composable
 private fun DigestCard(d: ClipDeck.Digest, nav: AppNav, modifier: Modifier, width: Dp) = MediaCard(
     d.clips.first().thumb, "خلاصة الأسبوع", listOf(Fmt.count(d.clips.size.toLong(), "مقطع واحد", "مقطعين", "مقاطع", "مقطع"), "لممثلاتك وما شفتها"),
-    { nav.openClipLine(ClipSession.Line(d.clips, "خلاصة الأسبوع", handsFree = true)) }, modifier, width = width,
+    { nav.openClipLine(ClipSession.Strip(d.clips, "خلاصة الأسبوع", handsFree = true)) }, modifier, width = width,
 ) { TimeBadge(com.favlib.tv.ui.watch.fmtTime(d.seconds.toDouble())) }
 
 /** The work page: clips and trailers of its performers from around its release, or that name it. Nothing when there are none. */
@@ -107,7 +107,7 @@ fun WorkClips(work: Work, nav: AppNav, mem: FocusMemory?) {
     if (l.isEmpty()) return
     val byId = remember(snap) { snap.performers.associateBy { it.id } }
     Shelf("مقاطع من وقته", l, { it.id }) { c ->
-        ClipCard(c, byId, { nav.openClipLine(ClipSession.Line(from(l, c), "مقاطع من وقته")) }, Modifier.focusKey(mem, "cl:${c.id}"))
+        ClipCard(c, byId, { nav.openClipLine(ClipSession.Strip(from(l, c), "مقاطع من وقته")) }, Modifier.focusKey(mem, "cl:${c.id}"))
     }
 }
 
@@ -136,7 +136,7 @@ internal fun NearDialog(l: List<FullWork.Found>, byId: Map<String, Performer>, o
 
 @Composable
 fun ClipCard(c: Clip, byId: Map<String, Performer>, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = Dims.card16x9) {
-    val names = c.who.mapNotNull { byId[it]?.name?.takeIf { n -> n.isNotEmpty() } }.take(2).joinToString("، ")
+    val names = namesOf(c, byId, 2)
     MediaCard(
         c.thumb, names.ifEmpty { c.title.ifEmpty { "مقطع" } }, listOf(if (names.isEmpty()) "" else c.title), onClick, modifier, width = width,
     ) {

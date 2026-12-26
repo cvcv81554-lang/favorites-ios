@@ -44,21 +44,21 @@ object ClipSession {
     data class Resume(val tab: Int, val ids: List<String>, val index: Int, val posMs: Long, val at: Long, /** The feed itself while the app lives: looks and moments can't be built again. */ val clips: List<Clip> = emptyList())
     @Volatile var resume: Resume? = null
 
-    /** The line of clips an open or opening screen plays: from the phone («شغّله على التلفزيون» with the clips after it), a shelf, the week's digest, a session. */
-    class Line(val clips: List<Clip>, val title: String = "", val startMs: Long = 0L, val focus: ClipFocus? = null, val handsFree: Boolean = false) { val id = lines.incrementAndGet() }
-    private val lines = java.util.concurrent.atomic.AtomicInteger()
-    /** The last few: a session can be opened from a line. */
-    private val kept = LinkedHashMap<Int, Line>()
-    /** What a line played as it was, and where he left it (Back from a page opened over it). */
-    class LineAt(val clips: List<Clip>, val index: Int, val posMs: Long)
-    private val places = HashMap<Int, LineAt>()
-    fun putLine(l: Line) = synchronized(kept) {
-        kept[l.id] = l
-        while (kept.size > 5) kept.keys.first().let { kept.remove(it); places.remove(it) }
+    /** Clips picked elsewhere that a clips screen plays by themselves: a shelf from one clip on, the week's digest, a session ([focus]). */
+    class Strip(val clips: List<Clip>, val title: String = "", val startMs: Long = 0L, val focus: ClipFocus? = null, val handsFree: Boolean = false) { val id = ids.incrementAndGet() }
+    private val ids = java.util.concurrent.atomic.AtomicInteger()
+    /** The last few: a session can be opened from a strip. */
+    private val strips = LinkedHashMap<Int, Strip>()
+    /** What a strip played as it was, and where he left it (Back from a page opened over it). */
+    class StripAt(val clips: List<Clip>, val index: Int, val posMs: Long)
+    private val places = HashMap<Int, StripAt>()
+    fun putStrip(l: Strip) = synchronized(strips) {
+        strips[l.id] = l
+        while (strips.size > 5) strips.keys.first().let { strips.remove(it); places.remove(it) }
     }
-    fun line(id: Int): Line? = synchronized(kept) { kept[id] }
-    fun lineAt(id: Int): LineAt? = synchronized(kept) { places[id] }
-    fun leaveLine(id: Int, at: LineAt) = synchronized(kept) { if (id in kept) places[id] = at }
+    fun strip(id: Int): Strip? = synchronized(strips) { strips[id] }
+    fun stripAt(id: Int): StripAt? = synchronized(strips) { places[id] }
+    fun leaveStrip(id: Int, at: StripAt) = synchronized(strips) { if (id in strips) places[id] = at }
 
     /** A clip to insert at the top of the feed on the next open (taken once). */
     @Volatile private var extra: Clip? = null
@@ -69,6 +69,14 @@ object ClipSession {
         extra = null
         return e
     }
+
+    /** `playClip` (tv/SYNC.md v6): what plays after [first] and from where in it (ms). Taken once by the clips screen. */
+    class Line(val first: Clip, val rest: List<Clip>, val posMs: Long)
+    @Volatile private var line: Line? = null
+    fun putLine(first: Clip, rest: List<Clip>, startAt: Double) {
+        line = Line(first, rest.filter { it.id.isNotEmpty() && it.id != first.id && ClipFeed.isHttps(it.url) }.distinctBy { it.id }.take(30), if (startAt > 0) (startAt * 1000).toLong() else 0L)
+    }
+    fun takeLine(id: String?): Line? = line?.takeIf { id == null || it.first.id == id }?.also { line = null }
 
     /** A clip request for an already open clips screen (it jumps to it at once). */
     val jump = MutableStateFlow<Clip?>(null)

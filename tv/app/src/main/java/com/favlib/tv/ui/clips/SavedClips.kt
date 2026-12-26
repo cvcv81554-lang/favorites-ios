@@ -23,7 +23,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.favlib.tv.ui.components.tryFocus
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
@@ -59,7 +66,7 @@ import kotlinx.coroutines.withContext
 private object SavedBy { var by = ClipGroups.By.WHO }
 
 /** «المحفوظة»: what he saved, in groups that make themselves; OK plays the group from that clip on. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun SavedClips(nav: AppNav, tabs: @Composable (Modifier, FocusRequester) -> Unit, fromTabs: Boolean, onAll: () -> Unit) {
     val ctx = LocalContext.current
@@ -84,7 +91,10 @@ internal fun SavedClips(nav: AppNav, tabs: @Composable (Modifier, FocusRequester
     StageFollower(stage, l?.firstOrNull()?.clips?.firstOrNull()?.thumb.orEmpty())
     BackToTabs(inside, tabFocus) { list.scrollToItem(0) }
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(top = 27.dp), contentAlignment = Alignment.TopCenter) { tabs(Modifier, tabFocus) }
+        Box(Modifier.fillMaxWidth().padding(top = 27.dp), contentAlignment = Alignment.TopCenter) {
+            // straight down to the kinds: the nearest thing under a tab is a card
+            tabs(Modifier.onPreviewKeyEvent { e -> e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && !l.isNullOrEmpty() && kinds.requester.tryFocus() }, tabFocus)
+        }
         if (l == null) return@Column
         if (l.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -92,7 +102,8 @@ internal fun SavedClips(nav: AppNav, tabs: @Composable (Modifier, FocusRequester
             }
             return@Column
         }
-        Column(Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus }) {
+        // ◀ ▶ at the end of a short shelf stay there
+        Column(Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus }.focusProperties { exit = { d -> if (d == FocusDirection.Left || d == FocusDirection.Right) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup()) {
             Row(Modifier.padding(start = Dims.start, top = 12.dp).enterAtStart(kinds), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (k in ClipGroups.By.entries) FavChip(k.title, k == by, { by = k; SavedBy.by = k }, (if (k == by) Modifier.rowStart(kinds) else Modifier).focusKey(mem, "by:${k.name}"), dense = true)
             }
@@ -101,7 +112,8 @@ internal fun SavedClips(nav: AppNav, tabs: @Composable (Modifier, FocusRequester
                     items(l, key = { by.name + ":" + it.id }) { g ->
                         Shelf(g.title, g.clips, { it.id }, subtitle = Fmt.count(g.clips.size.toLong(), "مقطع واحد", "مقطعين", "مقاطع", "مقطع")) { c ->
                             ClipCard(
-                                c, byId, { nav.openClipLine(ClipSession.Line(from(g.clips, c), g.title)) },
+                                // the shelf has her name already
+                                c, if (by == ClipGroups.By.WHO && g.id.isNotEmpty()) emptyMap() else byId, { nav.openClipLine(ClipSession.Strip(from(g.clips, c), g.title)) },
                                 (if (c === l.first().clips.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "${by.name}:${g.id}:${c.id}").follow(stage, c.thumb),
                             )
                         }

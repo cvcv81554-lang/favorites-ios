@@ -277,7 +277,7 @@ private fun PersonMenu(t: CardMenu.OnPerson, nav: AppNav, onGone: () -> Unit, cl
                 PersonAct.OPEN -> MenuRow(if (p != null) "افتح ملفها" else "افتح", Icons.Filled.Person, Modifier.focusRequester(first), primary = true) { close(); t.open() }
                 PersonAct.CHANNEL -> MenuRow("شغّل قناتها", Icons.Filled.LiveTv) { close(); nav.channel(Channel.PERSON, t.id) }
                 PersonAct.CLIPS -> MenuRow("شغّل مقاطعها", Icons.Filled.Slideshow) {
-                    close(); nav.openClipLine(ClipSession.Line(emptyList(), "جلسة ${t.name}", focus = ClipFocus("pf", t.id, t.name), handsFree = true))
+                    close(); nav.openClipLine(ClipSession.Strip(emptyList(), "جلسة ${t.name}", focus = ClipFocus("pf", t.id, t.name), handsFree = true))
                 }
                 PersonAct.FAV -> { val on = p?.fav == true; MenuRow(Say.fav(on), if (on) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder) { close(); Graph.library.setFav(t.id, !on) } }
                 PersonAct.RATE -> MenuRow(Say.rateHer((p?.rating ?: 0.0) > 0), Icons.Filled.Star) { rating = true }

@@ -115,6 +115,12 @@ class ClipRulesTest {
 
     private fun moments(vararg l: Pair<String, Int>) = l.groupBy({ it.first }) { it.second }.mapValues { (k, s) -> MomentItem(WatchItem(k), s.associate { it.toString() to Moment(ts = 5, t = if (it == 100) "بداية" else "") }) }
 
+    @Test fun theSameDrawAsThePhone() {
+        assertEquals(0x811C9DC5u, MomentClips.mark(""))
+        assertEquals(0xE40C292Cu, MomentClips.mark("a"))
+        assertEquals(0xBF9CF968u, MomentClips.mark("foobar"))
+    }
+
     @Test fun momentClips() {
         val m = moments("x" to 100, "x" to 900, "y" to 2, "z" to 50)
         var l = MomentClips.pick(m, emptyMap(), june)

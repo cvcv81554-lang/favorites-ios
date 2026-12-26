@@ -98,7 +98,7 @@ fun GlimpseScreen(nav: AppNav, /** The switch of «المقاطع» over it. */ 
     val tabFocus = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
         GlimpsePage(nav, toTabs = { tabFocus.tryFocus() }, onAll = onAll)
-        Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent))).padding(top = Space.top, bottom = Space.xxl), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(com.favlib.tv.ui.clips.TOP_SHADE).padding(top = Space.top, bottom = Space.xxl), contentAlignment = Alignment.Center) {
             tabs(Modifier, tabFocus)
         }
     }

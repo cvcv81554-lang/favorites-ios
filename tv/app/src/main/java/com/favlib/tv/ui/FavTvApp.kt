@@ -244,8 +244,8 @@ class FavNav(private val nc: NavHostController) : AppNav {
      * Plays a line of clips over the page he is on (Back returns to it). [replace]: in the place of an open clips screen, for one the
      * phone sends. Every clip passes the gate of the feed there.
      */
-    fun openClipLine(l: ClipSession.Line, replace: Boolean = false) {
-        ClipSession.putLine(l)
+    fun openClipLine(l: ClipSession.Strip, replace: Boolean = false) {
+        ClipSession.putStrip(l)
         if (replace && inClips()) nc.popBackStack()
         nc.navigate("${Routes.CLIPS}?line=${l.id}")
     }
@@ -271,8 +271,8 @@ fun AppNav.settingsAt(cat: String) { if (this is FavNav) settingsAt(cat) else se
 fun AppNav.studioWorks(name: String) { if (this is FavNav) studioWorks(name) else works() }
 /** Opens the clips section, optionally at one clip. */
 fun AppNav.openClips(start: String? = null) { if (this is FavNav) openClips(start) }
-/** [ClipSession.Line]: a shelf from one clip on, a session, the week's digest, or the phone's clip with the ones after it. */
-fun AppNav.openClipLine(l: ClipSession.Line, replace: Boolean = false) { if (this is FavNav) openClipLine(l, replace) }
+/** [ClipSession.Strip]: a shelf from one clip on, a session, the week's digest, or the phone's clip with the ones after it. */
+fun AppNav.openClipLine(l: ClipSession.Strip, replace: Boolean = false) { if (this is FavNav) openClipLine(l, replace) }
 /** Opens «الأداء والأعطال». */
 fun AppNav.diagnostics() { if (this is FavNav) diagnostics() }
 fun AppNav.siteHealth() { if (this is FavNav) siteHealth() }

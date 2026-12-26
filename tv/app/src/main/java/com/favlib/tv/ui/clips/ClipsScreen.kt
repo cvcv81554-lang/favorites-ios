@@ -180,7 +180,7 @@ internal fun clipInput(snap: LibrarySnapshot, phone: List<Clip>, marks: Map<Stri
 @Composable
 fun ClipsScreen(startId: String?, nav: AppNav, lineId: Int = 0, startTab: Int = -1) {
     val ctx = LocalContext.current
-    val line = remember(lineId) { ClipSession.line(lineId) }
+    val line = remember(lineId) { ClipSession.strip(lineId) }
     var tab by rememberSaveable {
         // after the TV killed the app: the place saved on the last exit / background
         if (ClipSession.resume == null) ClipSession.resume = runCatching { ClipPrefs(ctx).loadResume() }.getOrNull()
@@ -195,7 +195,7 @@ fun ClipsScreen(startId: String?, nav: AppNav, lineId: Int = 0, startTab: Int = 
     var fromTabs by remember { mutableStateOf(false) }
     val digest = if (line == null) rememberDigest() else null
     fun pick(t: Int) {
-        if (t == ClipTab.WEEK) digest?.let { d -> ClipPrefs(ctx).week = d.week; nav.openClipLine(ClipSession.Line(d.clips, ClipTab.label(ClipTab.WEEK), handsFree = true)) }
+        if (t == ClipTab.WEEK) digest?.let { d -> ClipPrefs(ctx).week = d.week; nav.openClipLine(ClipSession.Strip(d.clips, ClipTab.label(ClipTab.WEEK), handsFree = true)) }
         else { fromTabs = true; tab = t }
     }
     if (line != null) { ClipsFeedPage(null, nav, ClipTab.ALL, line, null, {}); return }
@@ -206,6 +206,9 @@ fun ClipsScreen(startId: String?, nav: AppNav, lineId: Int = 0, startTab: Int = 
         else -> ClipsFeedPage(startId, nav, tab, null, digest, ::pick)
     }
 }
+
+/** Under words at the top edge of a picture: dark as far as the words go, then gone. */
+internal val TOP_SHADE = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.86f), 0.52f to Color.Black.copy(alpha = 0.78f), 1f to Color.Transparent)
 
 /** The switch over the clips. */
 @Composable
@@ -234,7 +237,7 @@ private class Built(val list: List<Clip>, val start: Int, val posMs: Long, val c
 
 /** The feed of a tab, or a [line] that was made elsewhere. */
 @Composable
-private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSession.Line?, digest: ClipDeck.Digest?, pick: (Int) -> Unit) {
+private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSession.Strip?, digest: ClipDeck.Digest?, pick: (Int) -> Unit) {
     val ctx = LocalContext.current
     val repo = remember { Clips.repo(ctx) }
     val prefs = remember { ClipPrefs(ctx) }
@@ -251,7 +254,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
     fun keepPlace() {
         val f = controller.feed
         if (f.isEmpty() || controller.allFailed) return
-        if (line != null) { ClipSession.leaveLine(line.id, ClipSession.LineAt(f, controller.index, controller.position())); return }
+        if (line != null) { ClipSession.leaveStrip(line.id, ClipSession.StripAt(f, controller.index, controller.position())); return }
         val r = ClipSession.Resume(controller.tab, f.map { it.id }, controller.index, controller.position(), System.currentTimeMillis(), f)
         ClipSession.resume = r
         runCatching { prefs.saveResume(r) }
@@ -290,6 +293,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
         if (builtTab == tab && controller.feed.isNotEmpty()) return@LaunchedEffect
         val first = builtTab == -1
         val extra = if (first && line == null) ClipSession.takeExtra(startId) else null
+        val sent = if (first && extra != null) ClipSession.takeLine(extra.id) else null
         val resume = ClipSession.resume
         val built = withContext(Dispatchers.Default) {
             val today = LocalDate.now()
@@ -297,7 +301,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
             val known = snap.performers.associateBy { it.id }
             if (line != null) {
                 // the gate of the feed for every clip of it, wherever the line came from
-                val back = ClipSession.lineAt(line.id)
+                val back = ClipSession.stripAt(line.id)
                 val l = (back?.clips ?: line.clips).filter { ClipFeed.allowed(it, known, today) }.distinctBy { it.id }
                 if (back != null) return@withContext Built(l, back.index, back.posMs, emptyMap())
                 return@withContext Built(ClipWall.arrange(if (l.isEmpty() && line.focus != null) ClipFeed.build(input) else l), 0, line.startMs, emptyMap())
@@ -316,7 +320,8 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
                     if (i >= 0) { start = i; pos = resume.posMs }
                 }
             }
-            if (first) list = ClipFeed.withStart(list, startId, extra, input.performers)
+            if (first) list = ClipFeed.withStart(list, startId, extra, input.performers, line = sent?.rest.orEmpty())
+            if (sent != null && list.firstOrNull()?.id == sent.first.id) pos = sent.posMs
             Built(list, start, pos, ClipFeed.copies(input))
         }
         copies = built.copies
@@ -361,7 +366,11 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
         ClipSession.jump.collect { c ->
             if (c != null) {
                 ClipSession.jump.value = null
-                if (ClipFeed.allowed(c, Graph.library.snapshot.value.performers.associateBy { it.id }, LocalDate.now())) controller.jumpTo(c)
+                val byId = Graph.library.snapshot.value.performers.associateBy { it.id }
+                val sent = ClipSession.takeLine(c.id)
+                if (!ClipFeed.allowed(c, byId, LocalDate.now())) return@collect
+                if (sent == null) controller.jumpTo(c)
+                else controller.setFeed(ClipFeed.withStart(controller.feed, null, c, byId.values.toList(), line = sent.rest), controller.tab, 0, sent.posMs)
             }
         }
     }
@@ -491,16 +500,18 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
         }
     }
 
-    fun session(f: ClipFocus) = nav.openClipLine(ClipSession.Line(emptyList(), "جلسة ${f.title}", focus = f, handsFree = true))
+    fun session(f: ClipFocus) = nav.openClipLine(ClipSession.Strip(emptyList(), "جلسة ${f.title}", focus = f, handsFree = true))
 
-    BackHandler {
+    fun back() {
         when {
             looking -> search?.cancel()
-            moreOpen -> { moreOpen = false; moreFocus.tryFocus() }
+            moreOpen -> { moreFocus.tryFocus(); moreOpen = false }
             overlay && hasFeed -> backToVideo()
             else -> nav.back()
         }
     }
+    BackHandler { back() }
+    var backDown by remember { mutableStateOf(false) }
 
     val onKey: (KeyEvent) -> Boolean = handler@{ ev ->
         val ne = ev.nativeKeyEvent
@@ -508,6 +519,11 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
         if (controller.slept.isNotEmpty() && ne.keyCode != AndroidKeyEvent.KEYCODE_BACK) {
             // any button brings it back; its release does nothing more
             if (down && ne.repeatCount == 0) { okDown = false; controller.wake(); controller.resume() }
+            return@handler true
+        }
+        // Compose takes the focus out of the panel on the press of Back, before the handler on its release knows where it was
+        if (ne.keyCode == AndroidKeyEvent.KEYCODE_BACK && (backDown || (hasFeed && (overlay || moreOpen || looking)))) {
+            if (down && ne.repeatCount == 0) { backDown = true; back() } else if (!down) backDown = false
             return@handler true
         }
         if (overlay || !hasFeed) return@handler false
@@ -616,7 +632,7 @@ private fun ClipsFeedPage(startId: String?, nav: AppNav, tab: Int, line: ClipSes
 
             if (panelVisible) {
                 // the tabs and the panel stay readable over bright pictures
-                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent))))
+                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(130.dp).background(TOP_SHADE))
                 val siteMarks by SiteMarks.state.collectAsState()
                 val facts = remember(clip.id, snap, copies, marks[clip.id], siteMarks.saved) {
                     val look = clip.src == ClipFeed.GLIMPSE
@@ -788,10 +804,11 @@ internal fun ClipSpinner(size: Dp = 54.dp) {
 }
 
 /** «X  @name  3 من 40» */
-private fun factsLine(c: Clip, controller: ClipsController): String {
+private fun factsLine(c: Clip, controller: ClipsController, narrow: Boolean = false): String {
     val hit = if (c.src == ClipFeed.GLIMPSE) SitePlay.hit(c.page) else null
     return com.favlib.tv.ui.components.Fmt.meta(
-        ClipFeed.sourceLabel(c.src),
+        // the width of one of three: the account says enough about where it is from
+        if (narrow && c.handle.isNotEmpty()) "" else ClipFeed.sourceLabel(c.src),
         // LRM keeps "@" on the left of a Latin handle; Fmt.meta keeps «3 من 5» in Arabic order.
         if (hit != null) ClipDeck.lookFacts(hit) else if (c.handle.isEmpty()) "" else "\u200E" + (if (c.handle.startsWith("@")) c.handle else "@" + c.handle) + "\u200E",
         "${controller.index + 1} من ${controller.feed.size}",
@@ -802,7 +819,7 @@ private fun progress(controller: ClipsController): Float = controller.durationMs
 
 @Composable
 private fun ClipFactsIn(c: Clip, controller: ClipsController, byId: Map<String, Performer>) =
-    WallInfo(namesOf(c, byId, 2), c.title, factsLine(c, controller), progress(controller))
+    WallInfo(namesOf(c, byId, 2), c.title, factsLine(c, controller, narrow = true), progress(controller))
 
 /** Title, performers, source and a slim progress line, small at the bottom. */
 @Composable
@@ -839,7 +856,7 @@ private object ClipHints {
 @Composable
 private fun EmptyClips(
     tab: Int,
-    line: ClipSession.Line?,
+    line: ClipSession.Strip?,
     controller: ClipsController,
     nav: AppNav,
     onAll: () -> Unit,

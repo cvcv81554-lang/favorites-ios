@@ -213,19 +213,22 @@ object MomentClips {
     private const val REST = 5 * 86_400.0
     fun id(item: String, second: Int) = "mom:$item@$second"
 
+    /** FNV-1a over UTF-8, the phone's `SiteNews.mark`: both draw the same moments on the same day. */
+    internal fun mark(s: String): UInt = s.toByteArray(Charsets.UTF_8).fold(2_166_136_261u) { h, x -> (h xor (x.toInt() and 255).toUInt()) * 16_777_619u }
+
     /** One moment of each video, those not met for longest first, the same order all day. [shown]: when each was met last (seconds); within five days none of that video comes back. */
     fun pick(all: Map<String, MomentItem>, shown: Map<String, Double>, now: Double, limit: Int = 12, allowed: (String) -> Boolean = { true }): List<Cut> {
         val day = (now / 86_400).toLong()
         fun met(item: String, s: Int) = shown[id(item, s)] ?: 0.0
-        fun mixed(key: String) = "$day|$key".hashCode().let { (it xor (it ushr 15)) * -0x61c88647 }
+        fun draw(item: String, s: Int): UInt = mark("$day|${id(item, s)}")
         val l = ArrayList<Pair<Cut, Double>>()
         for ((item, e) in all) {
             val secs = MomentRules.on(e)
             if (secs.isEmpty() || !allowed(item) || secs.any { now - met(item, it) < REST }) continue
-            val s = secs.minWith(compareBy<Int> { met(item, it) }.thenBy { mixed(id(item, it)) })
+            val s = secs.minWith(compareBy<Int> { met(item, it) }.thenBy { draw(item, it) }.thenBy { it })
             l += Cut(item, s, maxOf(0, s - 4), SECONDS, e.m[s.toString()]?.t.orEmpty()) to met(item, s)
         }
-        return l.sortedWith(compareBy<Pair<Cut, Double>> { it.second }.thenBy { mixed(it.first.id) }.thenBy { it.first.item }).take(limit).map { it.first }
+        return l.sortedWith(compareBy<Pair<Cut, Double>> { it.second }.thenBy { draw(it.first.item, it.first.second) }).take(limit).map { it.first }
     }
 }
 

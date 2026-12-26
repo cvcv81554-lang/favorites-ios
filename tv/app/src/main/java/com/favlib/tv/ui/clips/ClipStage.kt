@@ -59,6 +59,7 @@ internal object WallSize {
 
 internal fun namesOf(c: Clip, byId: Map<String, Performer>, max: Int = 3): String =
     c.who.mapNotNull { byId[it]?.name?.takeIf { n -> n.isNotEmpty() } }.take(max).joinToString("، ")
+        .let { l -> if (l.any { it in '\u0621'..'\u064A' }) l else l.replace("، ", ", ") }
 
 /**
  * Up to three upright clips as stills; the video is drawn over the [current] one by the screen. Only pictures here: one decoder
