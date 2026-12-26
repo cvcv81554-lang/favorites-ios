@@ -400,4 +400,4 @@ Optional like the rest. New words in `feat` of `/v1/hello`: `"runs"`, `"upgrade"
   the old page in `also` and the old entry's place, stars and marks.
 - `up: -1`: he took the old one back. Neither side replaces it again. A side that doesn't know `up` drops it and shows the video as usual.
 - One device looks: the phone leaves it to a paired TV with `upgrade` in its `feat` that it synced with in the last three days. Which videos were looked at, and when, stays on the device.
-- Taste: a video he closed at once and answered «مو ذوقي» counts as half a dislike on the device where he said it.
+- Taste: the titles of `ignored` entries `w:…` («لا تقترح لي هذا», and «مو ذوقي» after a video closed at once) now count as half a dislike each, on both sides.
