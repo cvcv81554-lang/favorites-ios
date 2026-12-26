@@ -75,7 +75,7 @@ class SitesV3Test {
         assertEquals(setOf("1", "2", "4"), ids(BrowseFilter(noTags = listOf("group"))))
         assertEquals(setOf("1"), ids(BrowseFilter(siteTags = listOf("massage"), noTags = listOf("group"))))
         assertEquals(1, BrowseFilter(siteTags = listOf("massage"), noTags = listOf("group")).activeCount)
-        assertEquals("تدليك · بدون جماعي", Browse.tagLine(BrowseFilter(siteTags = listOf("massage"), noTags = listOf("group"))))
+        assertEquals("تدليك، بدون جماعي", Browse.tagLine(BrowseFilter(siteTags = listOf("massage"), noTags = listOf("group"))))
         assertEquals(listOf("blonde" to 2, "massage" to 2, "group" to 1, "office" to 0), SiteTags.counts(l.map { it.siteTags }, listOf("office")).let { c -> c.sortedWith(compareBy({ -it.second }, { it.first })) })
         // views saved before the tags existed still load
         assertEquals(BrowseFilter(quality = 720), Browse.decodeViews("""[{"name":"v","tab":"sites","filter":{"quality":720}}]""").single().filter)
