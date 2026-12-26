@@ -240,7 +240,9 @@ struct WorkRateRows: View {
             touched(); TakeStore.shared.edit { $0.toggleLike(r.keys, x, now: nowMs()) }
             if let item {
                 let old = ["perf": "أداء", "story": "قصة", "photo": "تصوير"]
-                WatchLink.tags(item, model, TakeStore.shared.data.likes(r.keys).compactMap { $0.hasPrefix("#") ? String($0.dropFirst()) : old[$0] })
+                var words: [String] = []
+                for l in TakeStore.shared.data.likes(r.keys) { if l.hasPrefix("#") { words.append(String(l.dropFirst())) } else if let w = old[l] { words.append(w) } }
+                WatchLink.tags(item, model, words)
             }
         }
     }

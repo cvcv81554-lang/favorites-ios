@@ -61,7 +61,8 @@ final class TakesTests: XCTestCase {
         var t = Takes()
         for x in ["A", "B", "C"] { t.set([key(x)], Takes.Field.redo, "1", now: t0) }
         t.set([key("D")], Takes.Field.redo, "0", now: t0)
-        let last: (WorkGroup) -> Int64 = { ["A": self.t0 - 10 * self.day, "B": self.t0 - 50 * self.day][$0.t] ?? 0 }
+        let days: [String: Int64] = ["A": t0 - 10 * day, "B": t0 - 50 * day]
+        let last: (FavCore.WorkGroup) -> Int64 = { g in days[g.t] ?? 0 }
         XCTAssertEqual(TakeRules.redo(l, t, last: last, now: t0).map(\.t), ["C", "B"])
     }
 

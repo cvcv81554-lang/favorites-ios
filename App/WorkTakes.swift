@@ -47,13 +47,20 @@ import FavCore
         let ws = m.allWorks, linked = m.siteLinked, plays = PlayStore.shared.data, n = lean.n + 1, now = nowMs()
         let r = await Task.detached(priority: .utility) { () -> Lean in
             let l = takeRows(ws, t, linked: linked), rows = fxRows(ws, f, linked: linked)
-            let her = Dictionary(l.map { ($0.g.key, t.her($0.keys)) }, uniquingKeysWith: { a, _ in a })
-            func last(_ g: FavCore.WorkGroup) -> Int64 {
-                let day = g.wd.count == 10 ? (ISO8601DateFormatter().date(from: g.wd + "T12:00:00Z").map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0) : 0
-                return max(day, plays.of(playKeys(g) + (linked[g.key] ?? []).map(SiteWorks.key)).last ?? 0)
+            var her: [String: String] = [:], never: Set<String> = []
+            for r in l {
+                her[r.g.key] = t.her(r.keys)
+                if t.redo(r.keys) == false { never.insert(r.g.key) }
             }
-            return Lean(extra: TakeRules.bonus(l, t, strong: fxStrongest(ws, rows, her: her)), redo: TakeRules.redo(l, t, last: last, now: now).map(\.key),
-                        never: Set(l.filter { t.redo($0.keys) == false }.map(\.g.key)), n: n)
+            func last(_ g: FavCore.WorkGroup) -> Int64 {
+                var day: Int64 = 0
+                if g.wd.count == 10, let d = ISO8601DateFormatter().date(from: g.wd + "T12:00:00Z") { day = Int64(d.timeIntervalSince1970 * 1000) }
+                let keys: [String] = playKeys(g) + (linked[g.key] ?? []).map(SiteWorks.key)
+                return max(day, plays.of(keys).last ?? 0)
+            }
+            let strong = fxStrongest(ws, rows, her: her)
+            let redo = TakeRules.redo(l, t, last: last, now: now).map(\.key)
+            return Lean(extra: TakeRules.bonus(l, t, strong: strong), redo: redo, never: never, n: n)
         }.value
         if !Task.isCancelled { lean = r }
     }
@@ -151,7 +158,10 @@ struct FxPlayerItems: View {
         }
     }
     private var keys: [String] { WorkRating(t: .item(item), m: model).keys }
-    private var last: Int? { let k = keys; return FxStore.shared.times(k).reversed().lazy.compactMap { TakeStore.shared.data.spot(k, $0)?.sec }.first }
+    private var last: Int? { let k = keys; 
+        for t in FxStore.shared.times(k).reversed() { if let s = TakeStore.shared.data.spot(k, t) { return s.sec } }
+        return nil
+    }
     private func mark() {
         let k = keys, s = spot()
         guard FxStore.shared.add(k, wo: "", spot: s) != nil else { say("انحسبت قبل شوي"); return }

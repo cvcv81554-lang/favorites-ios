@@ -237,7 +237,11 @@ private struct FxList: View {
     private func list(_ all: [FxRow]) -> some View {
         let sort = FxSort(rawValue: orderRaw) ?? .most
         // «كم يثيرك» بدون علامة: يطلع في ترتيبه بس
-        let l = fxSorted(all.filter { strongOnly ? $0.heat >= 4 : sort == .heat ? $0.heat > 0 : !$0.times.isEmpty }, sort)
+        let kept = all.filter { r in
+            if strongOnly { return r.heat >= 4 }
+            return sort == .heat ? r.heat > 0 : !r.times.isEmpty
+        }
+        let l = fxSorted(kept, sort)
         return ThemedList {
             HStack {
                 Text("\(l.count) عمل").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
@@ -250,19 +254,27 @@ private struct FxList: View {
             ForEach(l.prefix(limit)) { r in
                 VStack(alignment: .leading, spacing: 2) {
                     NavigationLink(value: Route.work(r.g.key)) { WorkRow(g: r.g) }
-                    Text([r.times.isEmpty ? "" : fxCount(r.times.count), r.times.last.map { "آخرها \(fxDay($0))" } ?? "", r.heat > 0 ? "يثيرك \(r.heat.formatted()) من 5" : ""].facts()).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                    Text(facts(r)).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                 }
             }
             if l.count > limit { Color.clear.frame(height: 1).onAppear { limit += 100 } }
         }
+    }
+    private func facts(_ r: FxRow) -> String {
+        var l: [String] = []
+        if let t = r.times.last { l = [fxCount(r.times.count), "آخرها \(fxDay(t))"] }
+        if r.heat > 0 { l.append("يثيرك \(r.heat.formatted()) من 5") }
+        return l.facts()
     }
     private func numbers(_ rows: [FxRow]) -> some View {
         let ws = model.allWorks, l = takes, t = TakeStore.shared.data
         return ScrollView {
             Computed(key: "\(model.revision)|\(store.rev)|\(TakeStore.shared.rev)|\(rows.count)") { () -> FxFigures in
                 let marked = rows.filter { !$0.times.isEmpty }
-                return FxFigures(s: fxStats(marked, seen: ws.filter(\.seen).count), minutes: fxMinutes(marked, l, t),
-                                 strong: fxStrongest(ws, marked, her: Dictionary(l.map { ($0.g.key, t.her($0.keys)) }, uniquingKeysWith: { a, _ in a })))
+                var her: [String: String] = [:]
+                for r in l { her[r.g.key] = t.her(r.keys) }
+                let stats = fxStats(marked, seen: ws.filter(\.seen).count)
+                return FxFigures(s: stats, minutes: fxMinutes(marked, l, t), strong: fxStrongest(ws, marked, her: her))
             } content: { FxNumbers(f: $0) }.padding(Space.page)
         }
     }
@@ -314,7 +326,10 @@ private struct FxNumbers: View {
         if !l.isEmpty {
             Block("الأقوى عليك") {
                 ForEach(l.filter { $0.kind == .performer }.prefix(5)) { x in
-                    if let p = model.performer(x.id) { NavigationLink(value: Route.performer(p.id)) { RankRow(rank: (l.firstIndex { $0.id == x.id } ?? 0) + 1, p: p, value: "\(x.hits) من \(x.seen)") }.buttonStyle(PressScale()) }
+                    if let p = model.performer(x.id) {
+                        let rank = (l.firstIndex { $0.id == x.id } ?? 0) + 1   // الممثلات أول القائمة
+                        NavigationLink(value: Route.performer(p.id)) { RankRow(rank: rank, p: p, value: "\(x.hits) من \(x.seen)") }.buttonStyle(PressScale())
+                    }
                 }
                 ForEach(l.filter { $0.kind != .performer }.prefix(8), id: \.name) { x in BarRow(label: x.name, value: Double(x.hits), max: Double(x.seen), text: "\(x.hits) من \(x.seen)") }
             }

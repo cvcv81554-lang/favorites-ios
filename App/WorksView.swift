@@ -338,9 +338,10 @@ struct WorksView: View {
         func load() {
             Task {
                 let t = TakeStore.shared.data
-                let l: [String] = k == .done ? await FxStore.shared.rows(model).map(\.id)
-                    : await TakeStore.shared.rows(model).filter { k == .heat ? t.heat($0.keys) >= 4 : t.redo($0.keys) == true }.map(\.g.key)
-                fxOnly = Set(l); mineKind = k
+                var l: Set<String> = []
+                if k == .done { l = Set(await FxStore.shared.rows(model).map(\.id)) }
+                else { for r in await TakeStore.shared.rows(model) where k == .heat ? t.heat(r.keys) >= 4 : t.redo(r.keys) == true { l.insert(r.g.key) } }
+                fxOnly = l; mineKind = k
             }
         }
         if k.locked { FxSheet.unlock(model) { load() } } else { load() }
