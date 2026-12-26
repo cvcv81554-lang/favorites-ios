@@ -28,11 +28,15 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import com.favlib.tv.clips.ClipFeed
+import com.favlib.tv.clips.ClipFocus
 import com.favlib.tv.clips.ClipPrefs
 import com.favlib.tv.clips.ClipSession
+import com.favlib.tv.clips.ClipWall
 import com.favlib.tv.data.Clip
 import com.favlib.tv.data.ClipRepo
 import com.favlib.tv.player.HeroPlayback
+import com.favlib.tv.player.SleepTimer
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -61,6 +65,9 @@ internal object ClipSources {
         val props = c.headers.filterKeys { it.isNotBlank() && it.lowercase() !in NOT_FORWARDED }
         val ds = OkHttpDataSource.Factory(http).setUserAgent(ua).setDefaultRequestProperties(props)
         val b = MediaItem.Builder().setUri(c.url.trim()).setMediaId(c.id)
+        if (c.to > c.from) b.setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder().setStartPositionMs((c.from * 1000).toLong()).setEndPositionMs((c.to * 1000).toLong()).build(),
+        )
         val path = c.url.substringBefore('?').lowercase()
         if (path.endsWith(".m3u8") || path.endsWith(".m3u")) b.setMimeType(MimeTypes.APPLICATION_M3U8)
         return DefaultMediaSourceFactory(ds).createMediaSource(b.build())
@@ -136,6 +143,16 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         private set
     var index by mutableIntStateOf(0)
         private set
+    /** What stands side by side ([ClipWall]); a range of [feed] each. */
+    var rows by mutableStateOf<List<IntRange>>(emptyList())
+        private set
+    var wall by mutableStateOf(prefs.wall)
+        private set
+    /** An upright clip that turned out to be wide: it takes the whole screen while it is the current one. */
+    private var wideId by mutableStateOf("")
+    val row: IntRange get() = rows.firstOrNull { index in it } ?: index..index
+    /** The current clip has the screen for itself. */
+    val solo: Boolean get() = row.first == row.last || current?.id == wideId
     /** +1 when the last move was forward, -1 backward (slide direction). */
     var dir by mutableIntStateOf(1)
         private set
@@ -168,6 +185,21 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     var state by mutableStateOf(ClipState.IDLE)
         private set
 
+    /** «جلسة»، a line that plays by itself: goes on whatever «تشغيل متواصل» says, and nothing stays too long ([ClipFocus.stay]). */
+    var handsFree by mutableStateOf(false)
+        private set
+    /** Why it stopped by itself («مؤقت النوم»), "" = it didn't. */
+    var slept by mutableStateOf("")
+        private set
+    /** Times the current clip came to its end and started again. */
+    private var loops = 0
+    /** The furthest place he has met; what comes after it may still change. */
+    var met = 0
+        private set
+    /** A clip was really shown and left: how far it was seen (0…, more than 1 = again) and for how many seconds. */
+    var onLeft: (Clip, Double, Double) -> Unit = { _, _, _ -> }
+
+    private val goesOn: Boolean get() = autoplay || handsFree
     val current: Clip? get() = feed.getOrNull(index)
 
     private var player: ExoPlayer? = null
@@ -207,9 +239,75 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
 
     // ---------- feed ----------
 
-    fun setFeed(list: List<Clip>, newTab: Int, start: Int = 0, startPosMs: Long = 0L) {
+    private fun lay(list: List<Clip>) {
         feed = list
+        rows = if (wall) ClipWall.rows(list) else ClipWall.singles(list)
+    }
+
+    /** What comes after [met] is new; the rows he has seen stay as they were. */
+    private fun layAfter(tail: List<Clip>) {
+        val from = met + 1
+        val kept = rows.filter { it.last < from }
+        feed = feed.take(from) + tail
+        rows = kept + (if (wall) ClipWall.rows(tail) else ClipWall.singles(tail)).map { it.first + from..it.last + from }
+    }
+
+    /** «ثلاثة جنب بعض» on or off; the clip goes on. */
+    fun toggleWall() {
+        wall = !wall
+        prefs.wall = wall
+        rows = if (wall) ClipWall.rows(feed) else ClipWall.singles(feed)
+    }
+
+    /** More clips after the ones he has met: nothing he has seen moves. */
+    fun mixIn(more: List<Clip>) {
+        if (feed.isEmpty() || closed) return
+        val ids = feed.mapTo(HashSet()) { it.id }
+        val new = more.filter { it.id !in ids }
+        if (new.isNotEmpty()) layAfter(ClipWall.mixIn(feed.drop(met + 1), new, from = 0))
+    }
+
+    /** One clip right after what he has met. */
+    fun insertNext(c: Clip) {
+        if (feed.isEmpty() || closed || feed.any { it.id == c.id }) return
+        layAfter(listOf(c) + feed.drop(met + 1))
+    }
+
+    /** Copies found meanwhile: out of what he has not met yet. */
+    fun drop(ids: Set<String>) {
+        if (closed || feed.drop(met + 1).none { it.id in ids }) return
+        layAfter(feed.drop(met + 1).filter { it.id !in ids })
+    }
+
+    /** «نسخة ثانية» in the place of the clip on the screen. */
+    fun swap(c: Clip) {
+        if (index !in feed.indices) return
+        feed = feed.toMutableList().also { it[index] = c }
+        userPaused = false
+        loadCurrent(0L)
+    }
+
+    /** The timer ran out or nobody answered: it stops where it is, the TV may switch its screen off. */
+    fun sleep(why: String) {
+        if (!userPaused) togglePause()
+        slept = why
+    }
+    fun wake() { slept = "" }
+
+    private fun left() {
+        val c = current ?: return
+        if (!firstFrame || !loaded()) return
+        val pos = position().coerceAtLeast(0L)
+        val secs = (loops * durationMs + pos) / 1000.0
+        if (durationMs > 0) onLeft(c, (loops * durationMs + pos).toDouble() / durationMs, secs)
+    }
+
+    fun setFeed(list: List<Clip>, newTab: Int, start: Int = 0, startPosMs: Long = 0L, byItself: Boolean = false) {
+        lay(list)
         tab = newTab
+        handsFree = byItself
+        slept = ""
+        met = 0
         allFailed = false
         userPaused = false
         failChain = 0
@@ -232,15 +330,16 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
 
     /** Jumps to [clip], inserting it at the current place when it is not in the feed. */
     fun jumpTo(clip: Clip) {
+        left()
         val i = feed.indexOfFirst { it.id == clip.id }
         if (i >= 0) {
             dir = if (i >= index) 1 else -1
             index = i
         } else {
             val l = feed.toMutableList()
-            val at = if (feed.isEmpty()) 0 else (index + 1).coerceAtMost(feed.size)
+            val at = if (feed.isEmpty()) 0 else (row.last + 1).coerceAtMost(feed.size)   // never into the row he is in
             l.add(at, clip)
-            feed = l
+            lay(l)
             dir = 1
             index = at
         }
@@ -265,13 +364,27 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     /** Up / down from the remote. Wraps around at the ends; failed clips are skipped. */
     fun go(step: Int) {
         failChain = 0
+        left()
         move(step)
     }
 
-    private fun move(step: Int) {
+    /** The next or the last row, at its first clip. */
+    fun goRow(step: Int) {
+        failChain = 0
+        left()
+        val r = row
+        val failed = ClipSession.failed
+        if (step > 0) { move(1, from = r.last); return }
+        val i = rows.indexOf(r)
+        val up = rows.getOrNull(if (i > 0) i - 1 else rows.lastIndex)
+        val first = up?.firstOrNull { feed[it].id !in failed }
+        if (first == null) move(-1, from = r.first) else move(-1, to = first)
+    }
+
+    private fun move(step: Int, from: Int = index, to: Int? = null) {
         if (feed.isEmpty() || closed) return
         val failed = ClipSession.failed
-        val n = nextPlayable(index, step, failed)
+        val n = to ?: nextPlayable(from, step, failed)
         if (n < 0) { allFailed = true; stopPlayback(ClipState.FAILED, "all failed"); return }
         if (step > 0 && n <= index && feed.size > 1) toast = "رجعنا لأول المقاطع"
         val now = SystemClock.elapsedRealtime()
@@ -299,7 +412,7 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         val p = ClipSources.player(ctx)
         p.addListener(listener)
         p.volume = if (muted) 0f else 1f
-        p.repeatMode = if (autoplay) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+        p.repeatMode = if (goesOn) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
         texture?.let { p.setVideoTextureView(it) }
         player = p
         ClipLog.note("player created")
@@ -311,6 +424,8 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
      * of Up / Down presses loads only the clip the viewer stops on.
      */
     private fun loadCurrent(startPosMs: Long) {
+        met = maxOf(met, row.last)
+        loops = 0
         if (background || closed) { savedPos = startPosMs; return }
         val c = current ?: return
         generation++
@@ -323,6 +438,7 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         positionMs = startPosMs.coerceAtLeast(0L)
         durationMs = (c.dur * 1000).toLong().coerceAtLeast(0L)
         aspect = if (c.w > 0 && c.h > 0) c.w.toFloat() / c.h.toFloat() else 0f
+        wideId = ""
         moveTo(ClipState.WAITING)
         val delay = if (quickNav) QUICK_LOAD_DELAY_MS else LOAD_DELAY_MS
         handler.postAtTime({ start(ticket, c, startPosMs) }, token, SystemClock.uptimeMillis() + delay)
@@ -333,7 +449,7 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         try {
             val p = ensurePlayer()
             p.volume = if (muted) 0f else 1f
-            p.repeatMode = if (autoplay) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+            p.repeatMode = if (goesOn) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
             p.setMediaSource(ClipSources.source(c), startPosMs.coerceAtLeast(0L))
             loadedGen = ticket
             p.prepare()
@@ -433,11 +549,12 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     fun toggleAutoplay() {
         autoplay = !autoplay
         prefs.autoplay = autoplay
-        player?.repeatMode = if (autoplay) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+        player?.repeatMode = if (goesOn) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
     }
 
     fun toggleLike(): Boolean {
         val c = current ?: return false
+        if (c.src == ClipFeed.GLIMPSE || c.src == ClipFeed.MOMENT) return false
         val on = repo.marks.value[c.id]?.like != true
         repo.setLike(c.id, on)
         return on
@@ -464,12 +581,15 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
         if (len > 0) durationMs = len
         if (c.id !in seenDone && firstFrame) {
             val pos = positionMs
-            if (pos >= 15_000 || (durationMs > 0 && pos >= durationMs * 7 / 10)) {
-                seenDone.add(c.id)
-                repo.markSeen(c.id)
+            when (c.src) {
+                // each has its own memory of what was shown; the marks go to the phone and are for its clips
+                ClipFeed.GLIMPSE -> if (pos >= 1_500) { seenDone.add(c.id); com.favlib.tv.sites.SitePlay.hit(c.page)?.let { h -> io.execute { com.favlib.tv.sites.Glimpse.shown(h) } } }
+                ClipFeed.MOMENT -> if (pos >= 3_000) { seenDone.add(c.id); prefs.momentShown(c.id, System.currentTimeMillis()) }
+                else -> if (pos >= 15_000 || (durationMs > 0 && pos >= durationMs * 7 / 10)) { seenDone.add(c.id); repo.markSeen(c.id) }
             }
         }
         if (!wantPlay()) return
+        if (handsFree && firstFrame && durationMs > 90_000 && positionMs >= ClipFocus.stay(durationMs / 1000.0) * 1000) { left(); move(1); return }
         val limit = if (anyFrame) FIRST_FRAME_MS else COLD_FIRST_FRAME_MS
         if (!firstFrame && now - currentSince > limit) {
             ClipLog.timeout(c, limit, buffering)
@@ -538,7 +658,10 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
             }
             if (playbackState == Player.STATE_ENDED) {
                 val ticket = generation
-                if (autoplay) handler.post { if (ticket == generation && !userPaused && !closed && !background) { failChain = 0; move(1) } }
+                loops++
+                val again = handsFree && durationMs > 0 && loops * durationMs < ClipFocus.stay(durationMs / 1000.0) * 1000 - 200
+                if (SleepTimer.mode == 2) { SleepTimer.set(0); handler.post { if (ticket == generation) sleep("مؤقت النوم") } }
+                else if (goesOn && !again) handler.post { if (ticket == generation && !userPaused && !closed && !background) { failChain = 0; loops--; left(); move(1) } }   // [left] adds the round that just ended
                 else player?.let { it.seekTo(0); it.playWhenReady = wantPlay() }
             }
         }
@@ -554,7 +677,7 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
             val pixelRatio = videoSize.pixelWidthHeightRatio.takeIf { it.isFinite() && it > 0f } ?: 1f
             val raw = videoSize.width.toFloat() * pixelRatio / videoSize.height
             val a = if (videoSize.unappliedRotationDegrees % 180 != 0) 1f / raw else raw
-            if (a.isFinite() && a > 0f) aspect = a
+            if (a.isFinite() && a > 0f) { aspect = a; if (a > 1.05f) current?.let { wideId = it.id } }
         }
 
         override fun onRenderedFirstFrame() {
@@ -608,6 +731,8 @@ internal class ClipsController(context: Context, private val repo: ClipRepo, pri
     }
 
     private companion object {
+        /** Small writes to the disk, one after the other. */
+        val io: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "clips-io").apply { isDaemon = true } }
         const val FIRST_FRAME_MS = 8_000L
         /** The first clip of a visit: DNS / TLS / a cold CDN on a weak TV or emulator. */
         const val COLD_FIRST_FRAME_MS = 15_000L

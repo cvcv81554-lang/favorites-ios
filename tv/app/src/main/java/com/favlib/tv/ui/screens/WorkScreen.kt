@@ -305,6 +305,7 @@ fun WorkScreen(key: String, nav: AppNav) {
                     )
                 }
             }
+            if (!w.fromSite) item(key = "clips") { com.favlib.tv.ui.clips.WorkClips(w, nav, mem) }
             val ex = extras
             if (ex != null && ex.similar.isNotEmpty()) item(key = "similar") {
                 Shelf("أعمال قريبة منه", ex.similar, { it.key }) { o ->

@@ -71,7 +71,7 @@ fun cardMenu(f: CardFacts): List<List<CardAct>> = CardAct.entries.filter {
 }.groupBy { it.group }.values.toList()
 
 /** The menu of a performer's card, same idea. */
-enum class PersonAct(val group: Int) { OPEN(0), CHANNEL(0), FAV(1), RATE(1), ALBUM(2), PIN(2), NOT_SUGGEST(3) }
+enum class PersonAct(val group: Int) { OPEN(0), CHANNEL(0), CLIPS(0), FAV(1), RATE(1), ALBUM(2), PIN(2), NOT_SUGGEST(3) }
 
 fun personMenu(known: Boolean, photos: Boolean, suggested: Boolean): List<List<PersonAct>> = PersonAct.entries.filter {
     when (it) { PersonAct.OPEN -> true; PersonAct.ALBUM -> known && photos; PersonAct.NOT_SUGGEST -> suggested; else -> known }

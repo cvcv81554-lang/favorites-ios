@@ -122,7 +122,7 @@ object RemoteHands {
                 // the player stops by itself and goes on when the picture is back; never a pressed button: it could land on a row of its panel
                 Routes.PLAYER, "web" -> if (RemoteBus.controls.subscriptionCount.value == 0 || !RemoteBus.controls.tryEmit(RemotePlay(kind = "blackoutCurrent"))) Blackout.show()
                 // held OK is a like there
-                Routes.CLIPS -> {
+                Routes.CLIPS, "glimpses" -> {
                     press(KeyEvent.KEYCODE_MEDIA_PAUSE, false)   // before the cover: any button lifts it
                     line.execute { main.post { Blackout.show { press(KeyEvent.KEYCODE_MEDIA_PLAY, false) } } }
                 }

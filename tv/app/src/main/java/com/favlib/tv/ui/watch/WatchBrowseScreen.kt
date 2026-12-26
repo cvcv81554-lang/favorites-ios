@@ -787,7 +787,7 @@ internal class BrowseData(
         )
     }
 
-    private val taste by lazy { Taste.of(lib, marks) }
+    private val taste by lazy { Taste.of(lib, marks, com.favlib.tv.clips.ClipTaste.forWatch(lib)) }
 
     /** Whole copies of his library works that nothing else plays: «لقيت لك». */
     fun found(l: Map<String, com.favlib.tv.sites.KeptHit>): Shelf? {

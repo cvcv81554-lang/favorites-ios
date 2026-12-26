@@ -259,6 +259,10 @@ data class Clip(
     val date: String = "",          // yyyy-mm-dd
     val headers: Map<String, String> = emptyMap(),   // e.g. User-Agent / Referer the host requires
     val handle: String = "",        // account handle for social clips
+    // Only on this TV, never sent: the page of the video a look is of, the watch item a moment is in, and the part of [url] that plays (seconds, [to] 0 = its end).
+    @kotlinx.serialization.Transient val page: String = "",
+    @kotlinx.serialization.Transient val from: Double = 0.0,
+    @kotlinx.serialization.Transient val to: Double = 0.0,
 )
 
 /** Per-clip user state; merged by larger `updated` (ms). */

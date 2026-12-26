@@ -363,3 +363,12 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - New keys: `reels_cfg.src`, kv `clips_digest`, `clips_digest_note`; `weekly_sum_at` is no longer used (the weekly note is now the digest, Friday or Saturday, only with clip notifications on).
 - Demo: `App/DemoClips.swift` draws moving landscapes into small files; captures `60-clips-*` in `testClips`.
 - Not tested on a device, with real accounts, sites or add-ons.
+## 2026-12-26 — Claude (worker CT): TV clips v5 (branch work/v5-clips-tv) — TV only
+- Rules: `clips/ClipRules.kt` = FavCore `ClipRules.swift` with the same tests (`ClipRulesTest`): change both. TV only: `ClipWall` (three beside each other), `ClipDeck` (the app's clips as the rules see them: copies, digest, saved groups, shelf of a work), `FullWork` («العمل كامل»: library, pictures, then one site search), `ClipExtras` (looks and moments between the clips), `ClipTaste` (signs of this TV, `clip_taste.json`, not sent).
+- Screens: `ClipsScreen` (switch, feed, keys), `ClipStage` (the wall), `ClipPanel`, `SavedClips`. **One ExoPlayer and one decoder at every level**; the other two of a row are stills. The video surface moves with the focus and is transparent until the first frame of the new clip.
+- A strip of clips made on the TV (shelf, digest, session): `nav.openClipLine(ClipSession.Strip(clips, title, …))`, route `clips?line=<id>`. The phone's clip with the ones after it (`/v1/play` kind `clip` with `line`): worker Q's `ClipSession.putLine / takeLine` and `ClipFeed.withStart(line =)` are in this branch word for word, `ClipsScreen` takes them; `RemotePlay.line` and the call in `FavTvApp` come with `work/v5-play`.
+- What he has met keeps its place: `ClipsController.met`; looks, moments and dropped copies only change what comes after it.
+- Looks (`gl:`) and moments (`mom:`) never enter `clipMarks`. A moment plays only when its link is at hand (history link of an add-on item, or the site's page read without a WebView); else it is passed over.
+- Watch taste: `Taste.of(lib, marks, ClipTaste.forWatch(lib))`: at most ±0.2 for a performer.
+- CI: `tall.mp4` beside `demo.mp4` on the test server, `--es day FRIDAY`; http://127.0.0.1:8000 passes the clips' https rule in demo mode only.
+- Not tested on the TCL, with his clips, or against real sites.

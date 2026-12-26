@@ -90,13 +90,15 @@ jobs:
         run: |
           sudo apt-get install -y -q ffmpeg >/dev/null
           mkdir -p web && ffmpeg -v error -y -f lavfi -i "mandelbrot=s=640x360:r=24:end_scale=0.0001:end_pts=2000" -f lavfi -i "sine=f=300:r=44100" -t 100 -c:v libx264 -preset veryfast -g 96 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart web/demo.mp4
+          ffmpeg -v error -y -f lavfi -i "mandelbrot=s=360x640:r=24:end_scale=0.0005:end_pts=600" -f lavfi -i "sine=f=220:r=44100" -t 24 -c:v libx264 -preset veryfast -g 48 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart web/tall.mp4
           cat > web/serve.py <<'PY'
           import http.server, os
           class H(http.server.BaseHTTPRequestHandler):
               protocol_version = "HTTP/1.1"
               def log_message(self, *a): pass
               def do_GET(self):
-                  size = os.path.getsize("demo.mp4"); r = self.headers.get("Range"); a, b = 0, size - 1
+                  name = "tall.mp4" if self.path.startswith("/tall") else "demo.mp4"
+                  size = os.path.getsize(name); r = self.headers.get("Range"); a, b = 0, size - 1
                   if r:
                       x, y = r[6:].split("-"); a = int(x); b = min(int(y), b) if y else b
                   self.send_response(206 if r else 200)
@@ -104,7 +106,7 @@ jobs:
                   if r: self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
                   self.end_headers()
                   try:
-                      with open("demo.mp4", "rb") as f:
+                      with open(name, "rb") as f:
                           f.seek(a); self.wfile.write(f.read(b - a + 1))
                   except OSError: pass
           http.server.ThreadingHTTPServer(("127.0.0.1", 8000), H).serve_forever()
@@ -122,6 +124,7 @@ jobs:
           script: |
             adb install -r FavoritesTV.apk
             mkdir -p shots
+            adb reverse tcp:8000 tcp:8000
             adb shell am start -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity ; sleep 12 ; adb exec-out screencap -p > shots/00-welcome.png
             adb shell am force-stop com.favlib.favoritestv
             for r in home library works watch clips discover news stats settings performer/demo-p0 work/demo-w1 ; do n=$(echo $r | tr '/' '-'); adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "$r" ; sleep 14 ; adb exec-out screencap -p > shots/$n.png ; done
@@ -217,6 +220,17 @@ jobs:
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --ez queue true --es route queue ; sleep 12 ; adb exec-out screencap -p > shots/v5-queue.png ; for k in 20 20 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/v5-queue-menu.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --ez queue true ; sleep 14 ; adb exec-out screencap -p > shots/v5-tonight.png ; adb shell input keyevent 82 ; sleep 2 ; adb exec-out screencap -p > shots/v5-tonight-menu.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --ez queue true --es route "player/%7B%22itemKey%22%3A%22local%3Ademo%22%2C%22startAt%22%3A5%7D" ; sleep 14 ; adb shell input keyevent 19 ; sleep 2 ; for k in 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb exec-out screencap -p > shots/v5-player-queue.png ; adb shell input keyevent 23 ; sleep 2 ; adb exec-out screencap -p > shots/v5-player-queue-menu.png
+            # v5 clips: three beside each other, the next one, the next three, pause with its panel, «المزيد», the whole work, further on (looks, a moment)
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route clips ; sleep 14 ; adb exec-out screencap -p > shots/v5-wall.png ; adb shell input keyevent 21 ; sleep 5 ; adb exec-out screencap -p > shots/v5-wall-2.png ; adb shell input keyevent 21 ; sleep 1 ; adb exec-out screencap -p > shots/v5-wall-3-loading.png ; sleep 4 ; adb exec-out screencap -p > shots/v5-wall-3.png
+            adb shell input keyevent 23 ; sleep 2 ; adb exec-out screencap -p > shots/v5-panel.png ; for k in 20 20 20 20 20 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb exec-out screencap -p > shots/v5-panel-more.png ; adb shell input keyevent 4 ; sleep 2 ; adb exec-out screencap -p > shots/v5-panel-back.png ; adb shell input keyevent 19 ; sleep 1 ; adb shell input keyevent 23 ; sleep 14 ; adb exec-out screencap -p > shots/v5-full.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route clips ; sleep 14 ; for k in 20 20 20 ; do adb shell input keyevent $k ; sleep 3 ; done ; adb exec-out screencap -p > shots/v5-row-4.png ; for k in 20 20 20 ; do adb shell input keyevent $k ; sleep 4 ; done ; adb exec-out screencap -p > shots/v5-row-7.png ; for k in 20 20 20 ; do adb shell input keyevent $k ; sleep 4 ; done ; adb exec-out screencap -p > shots/v5-row-10.png ; adb shell input keyevent 23 ; sleep 2 ; adb exec-out screencap -p > shots/v5-row-10-panel.png
+            # the switch: site looks with the tabs over them, the saved ones by performer and by tag, one group played
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route glimpses ; sleep 16 ; adb shell input keyevent 19 ; sleep 2 ; adb exec-out screencap -p > shots/v5-looks-tabs.png ; for k in 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 5 ; adb exec-out screencap -p > shots/v5-saved-tabs.png ; for k in 20 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 3 ; adb exec-out screencap -p > shots/v5-saved-tag.png ; for k in 20 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 7 ; adb exec-out screencap -p > shots/v5-saved-play.png ; adb shell input keyevent 4 ; sleep 3 ; adb exec-out screencap -p > shots/v5-saved-back.png
+            # Friday: the digest over the clips and on the home page; a session from her menu; the shelf of a work's page
+            adb shell pm clear com.favlib.favoritestv
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es day FRIDAY --es route clips ; sleep 11 ; adb exec-out screencap -p > shots/v5-week-hint.png ; adb shell input keyevent 23 ; sleep 1 ; adb shell input keyevent 19 ; for k in 19 19 19 19 19 21 21 21 21 21 ; do adb shell input keyevent $k ; done ; sleep 2 ; adb exec-out screencap -p > shots/v5-week-tab.png ; adb shell input keyevent 23 ; sleep 7 ; adb exec-out screencap -p > shots/v5-week-play.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route library ; sleep 10 ; for k in 20 82 ; do adb shell input keyevent $k ; sleep 1 ; done ; for k in 20 20 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 6 ; adb exec-out screencap -p > shots/v5-session.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "work/demo-w192" ; sleep 10 ; for k in 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/v5-work-clips.png
             adb logcat -d -s AndroidRuntime:E FavSync:* FavSites:* FavClips:* ExoPlayerImpl:E MediaCodec:E > shots/logcat.txt || true
       - name: The list he is in did not move
         run: grep -q '^result 0' shots/steady.txt

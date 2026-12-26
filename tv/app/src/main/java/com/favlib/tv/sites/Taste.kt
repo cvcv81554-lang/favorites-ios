@@ -38,7 +38,8 @@ class Taste private constructor(private val words: Map<String, Double>, private 
             else -> 0.1
         }
 
-        fun of(lib: LibrarySnapshot, m: SiteMarks.State): Taste {
+        /** [clips]: what his clips say about each performer, small ([com.favlib.tv.clips.OneTaste]). */
+        fun of(lib: LibrarySnapshot, m: SiteMarks.State, clips: Map<String, Double> = emptyMap()): Taste {
             val own = lib.performers.flatMap { Match.words(it.name) }.toSet()
             val sum = HashMap<String, Double>(); val n = HashMap<String, Int>()
             val site = HashMap<String, Double>(); val siteN = HashMap<String, Int>()
@@ -71,7 +72,7 @@ class Taste private constructor(private val words: Map<String, Double>, private 
             fun shrink(v: Double, k: Int, by: Double) = v / (k + by)
             val words = (sum.keys + told.keys).associateWith { w -> (sum[w]?.let { shrink(it, n[w]!!, 3.0) * 1.2 } ?: 0.0) + (told[w] ?: 0.0).coerceIn(-0.6, 0.6) }.filterValues { abs(it) >= 0.08 }
             val people = lib.performers.associate { p ->
-                p.id to ((if (p.rating > 0) (p.rating - 3.0) * 0.25 else 0.0) + (if (p.fav) 0.25 else 0.0) + shrink(person[p.id] ?: 0.0, personN[p.id] ?: 0, 3.0) * 0.6)
+                p.id to ((if (p.rating > 0) (p.rating - 3.0) * 0.25 else 0.0) + (if (p.fav) 0.25 else 0.0) + com.favlib.tv.clips.OneTaste.joined(shrink(person[p.id] ?: 0.0, personN[p.id] ?: 0, 3.0) * 0.6, clips[p.id] ?: 0.0))
             }.filterValues { abs(it) > 0.01 }
             return Taste(words, people, site.mapValues { (k, v) -> shrink(v, siteN[k]!!, 5.0) * 0.5 },
                 DoubleArray(5) { shrink(len[it], lenN[it], 5.0) * 0.6 }, own, words.isNotEmpty() || people.isNotEmpty())

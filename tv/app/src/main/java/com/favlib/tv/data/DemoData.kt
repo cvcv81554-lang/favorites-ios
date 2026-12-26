@@ -110,18 +110,23 @@ object DemoData {
         "Atelier X Opens a New Studio by the Sea" to "The studio plans a dozen productions there next year.",
     ).mapIndexed { i, (t, s) -> com.favlib.tv.ui.news.NewsItem(t, "https://demo.invalid/news/$i", now - (i * 9L + 1) * 3_600_000, listOf("Daily Set", "Studio News")[i % 2], s, "https://picsum.photos/seed/favnews$i/800/450") }
 
-    /** A few neutral «accounts» clips (as the phone would send) for the clips screen in CI. */
-    fun clips(): List<Clip> = (0 until 6).map { i ->
+    /** Neutral «accounts» clips (as the phone would send) for the clips screens in CI: upright, two wide ones, one posted by two accounts. */
+    fun clips(): List<Clip> = (0 until 16).map { i ->
+        val wide = i == 4 || i == 9
+        val twin = i == 15
         Clip(
             id = "demo-c$i",
-            url = samples[i % samples.size],
-            thumb = "https://picsum.photos/seed/favtvc$i/450/800",
-            title = listOf("Behind the scenes", "Studio day", "Golden hour", "On set", "Morning", "Q&A")[i],
+            url = if (wide) "http://127.0.0.1:8000/demo.mp4?n=$i" else "http://127.0.0.1:8000/tall.mp4?n=$i",
+            thumb = if (wide) "https://picsum.photos/seed/favtvc$i/640/360" else "https://picsum.photos/seed/favtvc${if (twin) 1 else i}/450/800",
+            title = listOf("City lights evening", "Behind the scenes #outdoor", "Golden hour by the sea", "Studio day #romantic", "Morning coffee", "On the balcony #outdoor", "Weekend plans", "Rain on the window #massage")[i % 8],
             src = listOf("x", "instagram", "bluesky")[i % 3],
-            who = listOf("demo-p${i * 3}"),
+            who = listOf("demo-p${(if (twin) 1 else i) * 3 % 48}"),
             handle = "demo_account$i",
+            w = if (wide) 640 else 360, h = if (wide) 360 else 640, dur = if (wide) 100.0 else 24.0,
+            date = java.time.LocalDate.now().minusDays(i.toLong() * 2 / 3).toString(),
         )
     }
+    val savedClips = listOf("demo-c1", "demo-c3", "demo-c5", "demo-c7", "demo-c8", "tr:demo-w0", "tr:demo-w8", "tr:demo-w48")
 }
 
 /** Launch options passed by the CI screenshot script (ignored in normal use). */
@@ -130,5 +135,7 @@ object DemoLaunch {
     val emulator: Boolean get() = android.os.Build.HARDWARE in setOf("ranchu", "goldfish")
     @Volatile var active = false
     @Volatile var waves = false
+    /** The day the demo pretends it is, for what only comes on a certain day. */
+    @Volatile var day: java.time.LocalDateTime? = null
     @Volatile var route: String? = null
 }

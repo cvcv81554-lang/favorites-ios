@@ -41,8 +41,24 @@ object ClipSession {
     }
 
     /** Where the viewer left the clips screen. */
-    data class Resume(val tab: Int, val ids: List<String>, val index: Int, val posMs: Long, val at: Long)
+    data class Resume(val tab: Int, val ids: List<String>, val index: Int, val posMs: Long, val at: Long, /** The feed itself while the app lives: looks and moments can't be built again. */ val clips: List<Clip> = emptyList())
     @Volatile var resume: Resume? = null
+
+    /** Clips picked elsewhere that a clips screen plays by themselves: a shelf from one clip on, the week's digest, a session ([focus]). */
+    class Strip(val clips: List<Clip>, val title: String = "", val startMs: Long = 0L, val focus: ClipFocus? = null, val handsFree: Boolean = false) { val id = ids.incrementAndGet() }
+    private val ids = java.util.concurrent.atomic.AtomicInteger()
+    /** The last few: a session can be opened from a strip. */
+    private val strips = LinkedHashMap<Int, Strip>()
+    /** What a strip played as it was, and where he left it (Back from a page opened over it). */
+    class StripAt(val clips: List<Clip>, val index: Int, val posMs: Long)
+    private val places = HashMap<Int, StripAt>()
+    fun putStrip(l: Strip) = synchronized(strips) {
+        strips[l.id] = l
+        while (strips.size > 5) strips.keys.first().let { strips.remove(it); places.remove(it) }
+    }
+    fun strip(id: Int): Strip? = synchronized(strips) { strips[id] }
+    fun stripAt(id: Int): StripAt? = synchronized(strips) { places[id] }
+    fun leaveStrip(id: Int, at: StripAt) = synchronized(strips) { if (id in strips) places[id] = at }
 
     /** A clip to insert at the top of the feed on the next open (taken once). */
     @Volatile private var extra: Clip? = null
@@ -76,6 +92,15 @@ class ClipPrefs(context: Context) {
         get() = sp.getBoolean("muted", false)
         set(v) { sp.edit().putBoolean("muted", v).apply() }
 
+    /** The digest he was told about last (its week). */
+    var week: String
+        get() = sp.getString("week", "").orEmpty()
+        set(v) { sp.edit().putString("week", v).apply() }
+    /** «ثلاثة جنب بعض». */
+    var wall: Boolean
+        get() = sp.getBoolean("wall", true)
+        set(v) { sp.edit().putBoolean("wall", v).apply() }
+
     // ---------- dead clips: "<ms>|<id>" entries, newest kept ----------
 
     fun deadIds(now: Long): Set<String> = liveDead(rawDead(), now)
@@ -88,6 +113,16 @@ class ClipPrefs(context: Context) {
     private fun rawDead(): Set<String> = runCatching { sp.getStringSet("dead", emptySet()) }.getOrNull().orEmpty()
 
     fun clearDead() { sp.edit().remove("dead").apply() }
+
+    // ---------- «من لحظاتك»: when each was shown last ----------
+
+    /** Moment id → seconds. */
+    fun moments(): Map<String, Double> = runCatching { sp.getStringSet("moments", emptySet()) }.getOrNull().orEmpty()
+        .mapNotNull { e -> e.substringBefore('|').toDoubleOrNull()?.let { e.substringAfter('|', "") to it } }.toMap()
+    fun momentShown(id: String, nowMs: Long) {
+        val keep = (moments() + (id to nowMs / 1000.0)).entries.sortedByDescending { it.value }.take(400)
+        sp.edit().putStringSet("moments", keep.mapTo(HashSet()) { "${it.value.toLong()}|${it.key}" }).apply()
+    }
 
     // ---------- where the viewer left (survives the TV killing the app) ----------
 

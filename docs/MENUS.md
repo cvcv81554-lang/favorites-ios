@@ -218,8 +218,13 @@ The order lives in one file: `tv/app/src/main/java/com/favlib/tv/ui/menus/Menus.
 - **Card menu**: شغّل، شغّله بعده، كل المصادر ‖ أضفه للمشاهدة، علّمه شفته، قيّمه ‖ صفحة العمل، مثل هذا، ممثلاته، الاستديو، تابع القناة، وش هذا الفيديو؟ ‖ رجّع النسخة القديمة ‖ لا تقترح لي هذا، مو هي، أخفه. What does not apply is left out. The TV has no reminders, so ذكّرني is the phone's only.
 - **كل المصادر**: من ملفاتي في MEGA، ريل ديبريد والإضافات ‖ every copy on the sites ‖ قارنها بالصور (a frame of each copy, two copies or more)، دوّر له نسخة.
 - **Her page**: … ألبومها، قناتها، أعمالها بالترتيب، تثبيت. Routes: `saved?tab=`, `line/{id}`.
-- **Performer menu**: افتح ملفها، شغّل قناتها ‖ أضفها للمفضلة، قيّمها ‖ ألبومها، ثبّته في صفوفي ‖ لا تقترح لي هذا.
+- **Performer menu**: افتح ملفها، شغّل قناتها، شغّل مقاطعها ‖ أضفها للمفضلة، قيّمها ‖ ألبومها، ثبّته في صفوفي ‖ لا تقترح لي هذا.
 - **Panel of both players**: التشغيل (القناة، السرعة، مؤقت النوم، التالي، الرابط التالي، تعتيم)، الصوت والترجمة، الصورة (الحجم، الألوان، الحركة والمعلومات)، لحظاتي، هذا العمل (وش هذا الفيديو؟، المصادر، معلومات). ▲ opens the section he used last.
+- **المقاطع, switch**: الكل، الحسابات، لمحات، مفضلاتي، المحفوظة, and on Friday and Saturday خلاصة الأسبوع. It comes with a pause (▲ from the panel); over لمحات ▲ on the first look, over المحفوظة Back or ▲. The place «لمحات» of المشاهدة opens this page at that part.
+- **المقاطع, panel** (OK): كمّل، أعجبني، احفظ، تعتيم، العمل كامل (a look: شغّله كامل; a moment: كمّل الفيديو)، المزيد. **المزيد**: جلسة ‹her›، جلسة ‹tag› ‖ الصوت، تشغيل متواصل، ثلاثة جنب بعض، مؤقت النوم ‖ نسخة ثانية، أضفه للمشاهدة، صفحة العمل، ‹her›. What does not apply is left out.
+- **المقاطع, buttons**: three beside each other: ◀ ▶ the one beside it, and on to the next three; ▲ ▼ the last / next row. A wide clip: ▲ ▼ last / next, ◀ ▶ five seconds. Held OK = like. ⏪ ⏩ always five seconds, CH± always one clip.
+- **المحفوظة**: الممثلة، الوسم، المزاج; a shelf for each group, the largest first, «غيرها» last. OK plays the group from that clip on.
+- **صفحة العمل** shelves: الممثلات، مقاطع من وقته، أعمال قريبة منه، المزيد من ‹الاستديو›.
 - **Buttons of a page**: play ‖ keep ‖ rate ‖ about.
 
 ### Old place → new place
@@ -267,6 +272,12 @@ The order lives in one file: `tv/app/src/main/java/com/favlib/tv/ui/menus/Menus.
 | بحث المشاهدة: الإضافات، المكتبة، المواقع | | المكتبة، المواقع، الإضافات |
 | Player panel: one list of about 35 lines | | five sections |
 | حدّث in القنوات | «شف الجديد الحين» | «حدّث» |
+
+| المقاطع: الكل، مفضلاتي، الحسابات، المحفوظة | tabs | الكل، الحسابات، لمحات، مفضلاتي، المحفوظة |
+| لمحات | its own page | part of المقاطع (same place in المشاهدة opens it), its own rules and memory |
+| المقاطع: المحفوظة | one feed, newest first | a page of groups; the first card has the focus |
+| المقاطع: افتح العمل | button of the panel | «العمل كامل» plays it; the page is «صفحة العمل» in المزيد |
+| المقاطع: ◀ ▶ on an upright clip | five seconds | the clip beside it; ⏪ ⏩, or «ثلاثة جنب بعض» off, for the seconds |
 
 **Settings** (14 sections on one page → 7 categories):
 

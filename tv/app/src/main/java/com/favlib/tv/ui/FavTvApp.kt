@@ -194,6 +194,7 @@ class FavNav(private val nc: NavHostController) : AppNav {
         nc.navigate("sites/${Uri.encode(navJson.encodeToString(com.favlib.tv.sites.SiteQuery.serializer(), q))}")
     override fun vpn() = nc.navigate("vpn")
     override fun similar(key: String) = nc.navigate("similar/${enc(key)}")
+    /** «لمحات» is a part of «المقاطع»: its page with that part chosen. */
     override fun glimpses() = nc.navigate("glimpses") { launchSingleTop = true }
     override fun follows() = nc.navigate("follows") { launchSingleTop = true }
     /** «الأداء والأعطال» (from Settings). */
@@ -256,6 +257,16 @@ class FavNav(private val nc: NavHostController) : AppNav {
         nc.navigate(route)
     }
 
+    /**
+     * Plays a line of clips over the page he is on (Back returns to it). [replace]: in the place of an open clips screen, for one the
+     * phone sends. Every clip passes the gate of the feed there.
+     */
+    fun openClipLine(l: ClipSession.Strip, replace: Boolean = false) {
+        ClipSession.putStrip(l)
+        if (replace && inClips()) nc.popBackStack()
+        nc.navigate("${Routes.CLIPS}?line=${l.id}")
+    }
+
     /** True when the full-screen work player is open. */
     fun inPlayer(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.PLAYER
     fun inClips(): Boolean = Routes.base(nc.currentDestination?.route) == Routes.CLIPS
@@ -277,6 +288,8 @@ fun AppNav.settingsAt(cat: String) { if (this is FavNav) settingsAt(cat) else se
 fun AppNav.studioWorks(name: String) { if (this is FavNav) studioWorks(name) else works() }
 /** Opens the clips section, optionally at one clip. */
 fun AppNav.openClips(start: String? = null) { if (this is FavNav) openClips(start) }
+/** [ClipSession.Strip]: a shelf from one clip on, a session, the week's digest, or the phone's clip with the ones after it. */
+fun AppNav.openClipLine(l: ClipSession.Strip, replace: Boolean = false) { if (this is FavNav) openClipLine(l, replace) }
 /** Opens «الأداء والأعطال». */
 fun AppNav.diagnostics() { if (this is FavNav) diagnostics() }
 fun AppNav.siteHealth() { if (this is FavNav) siteHealth() }
@@ -428,7 +441,7 @@ private fun MainShell() {
     val entry by nc.currentBackStackEntryAsState()
     val base = Routes.base(entry?.destination?.route)
     val showRail = base in Routes.top
-    SideEffect { com.favlib.tv.cloud.Cloud.playback.value = base in setOf(Routes.PLAYER,Routes.CLIPS,"web","upnext") }
+    SideEffect { com.favlib.tv.cloud.Cloud.playback.value = base in setOf(Routes.PLAYER,Routes.CLIPS,"glimpses","web","upnext") }
     // «الأداء والأعطال»: every event keeps the screen it happened on.
     SideEffect { com.favlib.tv.diag.Diag.screen = com.favlib.tv.diag.DiagRules.screenName(base); RemoteHands.route = base }
     // «ريموت الجوال»: go to a section
@@ -481,9 +494,9 @@ private fun MainShell() {
             ) { e -> BesideRail { WorksScreen(nav, e.arguments?.getInt("tab") ?: -1, e.arguments?.getString("studio").orEmpty().trim()) } }
             composable(Routes.WATCH) { BesideRail { com.favlib.tv.ui.watch.WatchBrowseScreen(nav) } }
             composable(
-                "${Routes.CLIPS}?start={start}",
-                arguments = listOf(navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null }),
-            ) { e -> ClipsScreen(e.arguments?.getString("start")?.ifEmpty { null }, nav) }
+                "${Routes.CLIPS}?start={start}&line={line}",
+                arguments = listOf(navArgument("start") { type = NavType.StringType; nullable = true; defaultValue = null }, navArgument("line") { type = NavType.IntType; defaultValue = 0 }),
+            ) { e -> ClipsScreen(e.arguments?.getString("start")?.ifEmpty { null }, nav, e.arguments?.getInt("line") ?: 0) }
             composable(Routes.DISCOVER) { BesideRail { DiscoverScreen(nav) } }
             composable(Routes.NEWS) { BesideRail { NewsScreen(nav) } }
             composable(Routes.STATS) { BesideRail { StatsScreen(nav) } }
@@ -507,7 +520,7 @@ private fun MainShell() {
             composable("similar/{key}", arguments = listOf(navArgument("key") { type = NavType.StringType })) { e ->
                 com.favlib.tv.ui.sites.SimilarScreen(nav, e.arguments?.getString("key").orEmpty())
             }
-            composable("glimpses") { com.favlib.tv.ui.sites.GlimpseScreen(nav) }
+            composable("glimpses") { ClipsScreen(null, nav, startTab = com.favlib.tv.clips.ClipTab.LOOKS) }
             composable("follows") { com.favlib.tv.ui.sites.FollowsScreen(nav) }
             composable("saved?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "" })) { e ->
                 com.favlib.tv.ui.screens.SavedScreen(nav, e.arguments?.getString("tab").orEmpty())

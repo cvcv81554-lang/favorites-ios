@@ -45,12 +45,13 @@ class MainActivity : ComponentActivity() {
                 for (w in works.drop(9).take(2)) com.favlib.tv.data.Tonight.add(com.favlib.tv.data.LineStore.of(w))
             }
             runCatching { DemoData.watchPlus(intent?.getBooleanExtra("ask", false) == true) }
+            DemoLaunch.day = intent?.getStringExtra("day")?.let { runCatching { java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.valueOf(it))).atTime(20, 0) }.getOrNull() }
             DemoLaunch.route = intent?.getStringExtra("route")
             intent?.getStringExtra("tab")?.let { com.favlib.tv.watch.WatchLocalPrefs.lastTab = it }   // a tab of the watch section
             intent?.getStringExtra("palette")?.let { com.favlib.tv.ui.theme.FavLook.preview(it) }
             runCatching {
                 val clips = Clips.repo(this)
-                if (clips.phoneClips.value.isEmpty()) clips.replaceFromPhone(DemoData.clips())
+                if (clips.phoneClips.value.isEmpty()) { clips.replaceFromPhone(DemoData.clips()); for (id in DemoData.savedClips) clips.setSave(id, true) }
             }
         }
         // «Play Next» on the Android TV home screen; not again when the activity is only recreated.

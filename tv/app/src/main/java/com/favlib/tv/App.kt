@@ -62,6 +62,7 @@ class App : Application(), ImageLoaderFactory {
         com.favlib.tv.data.SeriesRuns.init(filesDir)
         com.favlib.tv.sites.Upgrades.init(filesDir)
         com.favlib.tv.ui.watch.Asks.init(filesDir)
+        com.favlib.tv.clips.ClipTaste.init(filesDir)
         com.favlib.tv.sites.SiteWorks.start(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default))
         com.favlib.tv.player.Levels.init(filesDir)
         com.favlib.tv.player.Channel.init(filesDir)

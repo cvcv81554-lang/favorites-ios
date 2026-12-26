@@ -94,7 +94,18 @@ private object GlimpseVisit {
  * ([HeroPlayback]); the next clip is on the disk before its turn.
  */
 @Composable
-fun GlimpseScreen(nav: AppNav) {
+fun GlimpseScreen(nav: AppNav, /** The switch of «المقاطع» over it. */ tabs: @Composable (Modifier, FocusRequester) -> Unit = { _, _ -> }, onAll: () -> Unit = {}) {
+    val tabFocus = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize()) {
+        GlimpsePage(nav, toTabs = { tabFocus.tryFocus() }, onAll = onAll)
+        Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(com.favlib.tv.ui.clips.TOP_SHADE).padding(top = Space.top, bottom = Space.xxl), contentAlignment = Alignment.Center) {
+            tabs(Modifier, tabFocus)
+        }
+    }
+}
+
+@Composable
+private fun GlimpsePage(nav: AppNav, toTabs: () -> Unit, onAll: () -> Unit) {
     val ctx = LocalContext.current
     remember { Sites.init(ctx); true }
     val marks by SiteMarks.state.collectAsState()
@@ -104,7 +115,9 @@ fun GlimpseScreen(nav: AppNav) {
     var round by remember { mutableIntStateOf(0) }
     val now = items.getOrNull(at)
     val view = LocalView.current
-    DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+    DisposableEffect(Unit) { onDispose { view.keepScreenOn = false } }
+    // looks go round without an end: after ten minutes without a button the TV may show its own screensaver
+    LaunchedEffect(view) { while (true) { view.keepScreenOn = android.os.SystemClock.elapsedRealtime() - com.favlib.tv.player.Blackout.lastKey < 10 * 60_000L; delay(20_000) } }
 
     // more of them before he reaches the end
     LaunchedEffect(round) {
@@ -141,7 +154,9 @@ fun GlimpseScreen(nav: AppNav) {
             val code = e.nativeKeyEvent.keyCode
             if (code != KeyEvent.KEYCODE_DPAD_UP && code != KeyEvent.KEYCODE_DPAD_DOWN && code != KeyEvent.KEYCODE_CHANNEL_UP && code != KeyEvent.KEYCODE_CHANNEL_DOWN) return@onPreviewKeyEvent false
             // a held button moves one at a time
-            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount % 8 == 0) go(if (code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_CHANNEL_DOWN) 1 else -1)
+            val up = code == KeyEvent.KEYCODE_DPAD_UP && at == 0
+            if (up && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) toTabs()
+            else if (!up && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount % 8 == 0) go(if (code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_CHANNEL_DOWN) 1 else -1)
             true
         },
     ) {
@@ -176,6 +191,7 @@ fun GlimpseScreen(nav: AppNav) {
                         if (at > items.size) { at = items.size; GlimpseVisit.at = at }
                         round++
                     }, icon = Icons.Filled.ThumbDown, dense = true)
+                    FavButton("كل المقاطع", onAll, icon = Icons.Filled.Slideshow, dense = true, brief = true)
                     Text("▲ ▼ للي قبله وبعده", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Space.m))
                 }
             }

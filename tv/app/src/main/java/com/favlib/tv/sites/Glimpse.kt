@@ -83,7 +83,7 @@ object Glimpse {
         val lib = Graph.library.snapshot.value
         val marks = SiteMarks.state.value
         val gate = SiteGate(lib.performers)
-        val taste = Taste.of(lib, marks)
+        val taste = Taste.of(lib, marks, com.favlib.tv.clips.ClipTaste.forWatch(lib))
         val played = marks.played.mapTo(HashSet()) { it.page }
         val out = ArrayList<GlimpseRules.Item>()
         fun add(h: SiteHit, pid: String?) {

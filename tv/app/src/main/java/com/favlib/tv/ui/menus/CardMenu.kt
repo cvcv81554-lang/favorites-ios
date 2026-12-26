@@ -97,6 +97,10 @@ import com.favlib.tv.watch.Ignored
 import com.favlib.tv.watch.MyRow
 import com.favlib.tv.watch.RowKind
 import com.favlib.tv.watch.WatchCache
+import com.favlib.tv.ui.openClipLine
+import com.favlib.tv.clips.ClipSession
+import com.favlib.tv.clips.ClipFocus
+import androidx.compose.material.icons.filled.Slideshow
 import kotlinx.coroutines.delay
 
 /** The one frame of every menu: a title, an optional line under it, then rows. [first] goes to the row that takes the focus. */
@@ -307,6 +311,9 @@ private fun PersonMenu(t: CardMenu.OnPerson, nav: AppNav, onGone: () -> Unit, cl
             for (a in acts) when (a) {
                 PersonAct.OPEN -> MenuRow(if (p != null) "افتح ملفها" else "افتح", Icons.Filled.Person, Modifier.focusRequester(first), primary = true) { close(); t.open() }
                 PersonAct.CHANNEL -> MenuRow("شغّل قناتها", Icons.Filled.LiveTv) { close(); nav.channel(Channel.PERSON, t.id) }
+                PersonAct.CLIPS -> MenuRow("شغّل مقاطعها", Icons.Filled.Slideshow) {
+                    close(); nav.openClipLine(ClipSession.Strip(emptyList(), "جلسة ${t.name}", focus = ClipFocus("pf", t.id, t.name), handsFree = true))
+                }
                 PersonAct.FAV -> { val on = p?.fav == true; MenuRow(Say.fav(on), if (on) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder) { close(); Graph.library.setFav(t.id, !on) } }
                 PersonAct.RATE -> MenuRow(Say.rateHer((p?.rating ?: 0.0) > 0), Icons.Filled.Star) { rating = true }
                 PersonAct.ALBUM -> MenuRow("ألبومها", Icons.Filled.PhotoLibrary) { close(); nav.album(t.id, 0) }

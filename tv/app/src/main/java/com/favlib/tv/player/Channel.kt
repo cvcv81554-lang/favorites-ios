@@ -213,7 +213,7 @@ object Channel {
         val list = if (kind == LIST) SmartLists.find(lib, ref) else null
         val keys = list?.takeIf { !it.people }?.ids?.toHashSet()
         val only = when { kind == PERSON -> setOf(ref); list?.people == true -> list.ids.toSet(); else -> null }
-        val taste = Taste.of(lib, marks)
+        val taste = Taste.of(lib, marks, com.favlib.tv.clips.ClipTaste.forWatch(lib))
         val mood = if (kind == MINE) DayRhythm.now() else null
         val out = LinkedHashMap<String, ChannelVideo>()
 
