@@ -823,6 +823,16 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
         else if (nextQueued) { next = null; nextQueued = false; nextAsked = false; upNext = false; upNextLeft = 0 }
     }
 
+    /** The same while the card at the end is up. Taken out of his list: what comes instead is shown and waits for him. */
+    private fun ratingNext(w: WatchItem) {
+        val had = next
+        refreshNext(w)
+        if (had != null && next == null) {
+            countdown = 0
+            scope.launch { val n = choose(w); if (next == null && phase == Phase.Rating && item?.key == w.key) next = n }
+        }
+    }
+
     /** «من البداية» in the first seconds after starting at his usual place. */
     fun fromTop() { if (usualAt > 0) { usualAt = 0; seekTo(0) } }
 
@@ -1074,9 +1084,12 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
             Phase.Playing -> tickPlaying()
             Phase.RdWaiting -> { pollTick += 1; if (pollTick % 5 == 0) pollRD() }
             Phase.Failed -> if (retryIn > 0) { retryIn -= 1; if (retryIn == 0) refetch() }
-            Phase.Rating -> if (countdown > 0) {
-                countdown -= 1
-                if (countdown == 0) next?.let { playNext(it) }
+            Phase.Rating -> {
+                item?.let { ratingNext(it) }
+                if (countdown > 0) {
+                    countdown -= 1
+                    if (countdown == 0) next?.let { playNext(it) }
+                }
             }
             else -> { }
         }

@@ -1521,6 +1521,7 @@ struct WatchItemView: View {
         // «من المواقع» (App/SitesViews.swift): سؤال التشغيل عند زر التشغيل
         .sitesPlayChoice($sitesChoice, query: SitesQuery.forWatch(item, model: model)) { start(from: 0) }
         .fullScreenCover(item: $sitePlay) { p in SitePlayerView(item: p) }
+        .onDisappear { UsualStarts.skipOnce = false }   // «من البداية» وما اشتغل شي: ما تبقى لفيديو ثاني
         .navigationDestination(item: $sitesQ) { q in SitesResultsView(query: q).themedScreen() }
         .task { await load() }
     }

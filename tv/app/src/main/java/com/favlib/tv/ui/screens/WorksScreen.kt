@@ -262,7 +262,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
             Spacer(Modifier.weight(1f))
             r?.let { Text(Fmt.works(it.items.size) + if (it.minutes >= 60) "، ${it.minutes / 60} ساعة" else "", style = FavType.meta, color = Fav.muted, maxLines = 1) }
         }
-        DoubtLine(tabFocus)
+        DoubtLine(tabFocus, drawn = r != null)
         ask?.let { a -> com.favlib.tv.ui.AskChips(a) { k -> dropped += k + "\n"; toTop() } }
         Row(Modifier.fillMaxSize().padding(top = 10.dp)) {
             if (searching) {

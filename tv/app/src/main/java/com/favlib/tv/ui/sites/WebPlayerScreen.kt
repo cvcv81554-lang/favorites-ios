@@ -284,7 +284,7 @@ fun WebPlayerScreen(nav: AppNav, page: String, title: String) {
                     SiteVideoPlayer(m, cur.first, cur.second,
                         onStarted = { startAt = null; mark(true, it); com.favlib.tv.player.Channel.started(page); com.favlib.tv.data.PlayQueue.started(me, SitePlay.hit(page)?.work); order.took(me) },
                         asked = page, startAt = startAt, channel = channelKeys, skip = queued?.let { n -> { hop(n) } } ?: channelKeys?.next,
-                        queue = list.filter { it.key != me }, onPick = { hop(it) }, leave = { go -> nav.instead(go) },
+                        queue = list.filter { it.key != me }, onPick = { hop(it) }, over = ended, leave = { go -> nav.instead(go) },
                         onFail = { why ->
                             playerError = why
                             val rest = queue.drop(1)
