@@ -1,16 +1,18 @@
 """CI: he is among the cards while results go on arriving. Two uiautomator dumps: the focused card and what is around it must be the same, in the same place."""
+import re
 import sys
 import xml.etree.ElementTree as ET
 
 
 def words(n):
-    return " ".join(t for x in n.iter() for t in (x.get("text"), x.get("content-desc")) if t)
+    """What a card says, without how many copies it has: another site's copy may join a card that is on screen."""
+    return re.sub(r" \+\d+(?=\s|$)", "", " ".join(t for x in n.iter() for t in (x.get("text"), x.get("content-desc")) if t))
 
 
 def look(path):
     root = ET.parse(path).getroot()
     focused = [n for n in root.iter("node") if n.get("focused") == "true" and words(n)]
-    cards = {(words(n), n.get("bounds")) for n in root.iter("node") if n.get("clickable") == "true" and "Light" in words(n) or "Garden House" in words(n) and n.get("clickable") == "true"}
+    cards = {(words(n), n.get("bounds")) for n in root.iter("node") if n.get("clickable") == "true" and re.search("Light|Garden House|Blue Room|Golden Hour", words(n))}
     return (words(focused[-1]), focused[-1].get("bounds")) if focused else None, cards
 
 
