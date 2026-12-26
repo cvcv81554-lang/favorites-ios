@@ -36,10 +36,10 @@ enum SimilarFinder {
     @MainActor static func find(_ asked: SimilarSeed, _ m: AppModel, update: @escaping @MainActor (Answer) -> Void = { _ in }) async -> Answer {
         let key = asked.page.isEmpty ? "w:" + asked.title + asked.who.joined() : asked.page
         if let k = kept[key], Date().timeIntervalSince(k.at) < 1800 { return k.answer }
-        let library = m.performers + m.unverified, works = m.works
+        let library = m.performers + m.unverified, works = m.works, clips = OneTaste.clips(m.reelSig)
         await SiteStore.shared.load()
         let marks = SiteStore.shared.marks, on = SitesPrefs.shared.enabled
-        let (gate, taste) = await Task.detached(priority: .userInitiated) { (SiteStranger(library), SiteTaste(performers: library, works: works, marks: marks)) }.value
+        let (gate, taste) = await Task.detached(priority: .userInitiated) { (SiteStranger(library), SiteTaste(performers: library, works: works, marks: marks, clips: clips)) }.value
         if asked.who.contains(where: { !gate.adult($0) }) || asked.hit.map({ gate.who($0) == nil }) == true { return Answer(why: "ما أدوّر لفيديو ممثلته مو مؤكد عمرها") }
         if on.isEmpty { return Answer(why: "المواقع كلها مقفّلة. شغّلها من «إدارة المواقع»") }
         var s = asked, cands: [SimilarRules.Cand] = [], answered = 0, failed = 0
@@ -446,7 +446,7 @@ struct SiteChannelView: View {
 
 // MARK: «لمحات»
 
-/// قائمة «لمحات»: تكمل من مكانها لو طلع ورجع، واللي مر عليه ما يرجع.
+/// قائمة «لمحات» (تنعرض داخل المقاطع، App/ReelsFeed.swift): تكمل من مكانها لو طلع ورجع، واللي مر عليه ما يرجع.
 @MainActor @Observable final class GlimpseFeed {
     static let shared = GlimpseFeed()
     private(set) var items: [GlimpseRules.Item] = []
@@ -460,6 +460,7 @@ struct SiteChannelView: View {
     private init() {}
 
     func again() { items = []; at = nil; asked = []; dry = false }
+    func isMet(_ i: GlimpseRules.Item) -> Bool { shown.contains(GlimpseRules.key(i.hit.page)) }
     func met(_ i: GlimpseRules.Item) { shown = GlimpseRules.met(shown, i.hit); WatchFiles.write(Self.file, shown, delay: 2) }
     func drop(_ i: GlimpseRules.Item) {
         guard let n = items.firstIndex(of: i) else { return }
@@ -469,15 +470,17 @@ struct SiteChannelView: View {
     }
 
     /// يزيد القائمة قبل ما يوصل آخرها: ثلاث ممثلات في المرة، ومع الأولى جديد القنوات والبحث اليومي.
-    func fill(_ m: AppModel) async {
+    func fill(_ m: AppModel, rounds: Int = .max) async {
         guard !busy, !dry else { return }
         busy = true
         defer { busy = false }
         await SiteStore.shared.load(); await SiteNewsStore.shared.load()
         if !loaded { shown = await Task.detached(priority: .utility) { WatchFiles.read(Self.file, [UInt32].self) }.value ?? []; loaded = true }
-        let library = m.performers + m.unverified, works = m.works, marks = SiteStore.shared.marks, on = Set(SitesPrefs.shared.enabled.map(\.id))
+        let library = m.performers + m.unverified, works = m.works, clips = OneTaste.clips(m.reelSig), marks = SiteStore.shared.marks, on = Set(SitesPrefs.shared.enabled.map(\.id))
         let day = Int(nowMs() / 86_400_000)
-        while items.count - (items.firstIndex { $0.id == at } ?? 0) < 5, !Task.isCancelled {
+        var round = 0
+        while items.count - (items.firstIndex { $0.id == at } ?? 0) < 5, round < rounds, !Task.isCancelled {
+            round += 1
             let ok = m.performers.filter { !$0.isMinor && !$0.name.isEmpty && !marks.ignored.contains("p:" + $0.id) }
             let favs = ok.filter { $0.fav || $0.rating >= 4 }
             let turn = Array((favs.isEmpty ? ok : favs).filter { !asked.contains($0.id) }.sorted { SiteNewsKey.of($0.id, day) < SiteNewsKey.of($1.id, day) }.prefix(3))
@@ -493,7 +496,7 @@ struct SiteChannelView: View {
             asked.formUnion(turn.map(\.id))
             let have = Set(items.flatMap { $0.hit.copies.map(\.page) }), met = Set(shown), last = items.last?.who ?? [], all = found, demo = DemoData.enabled
             let more = await Task.detached(priority: .userInitiated) { () -> [GlimpseRules.Item] in
-                let gate = SiteStranger(library), taste = SiteTaste(performers: library, works: works, marks: marks), played = Set(marks.played.map(\.page))
+                let gate = SiteStranger(library), taste = SiteTaste(performers: library, works: works, marks: marks, clips: clips), played = Set(marks.played.map(\.page))
                 func like(_ h: SiteHit, _ who: [String]) -> (score: Double, why: String) { taste.of(h, who: who, tags: h.tags.map { SiteTags.query($0) }) }
                 var out: [GlimpseRules.Item] = []
                 for (h, pid) in all {
@@ -516,91 +519,8 @@ struct SiteChannelView: View {
 /// ترتيب ثابت لليوم، ويتغيّر كل يوم.
 private enum SiteNewsKey { static func of(_ id: String, _ day: Int) -> UInt32 { GlimpseRules.key("\(day)|" + id) } }
 
-/// «لمحات»: ثواني صامتة من كل فيديو تملا الشاشة. تسحب للي بعده، وضغطة تشغّله كامل.
-struct GlimpseView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var feed = GlimpseFeed.shared
-    @State private var store = SiteStore.shared
-    @State private var play: SitePlayItem?
-    @State private var similar: BrowseEntry?
-    @State private var active = true
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()
-            if feed.items.isEmpty { empty } else { pages }
-            HStack {
-                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(width: 44, height: 44).background(.ultraThinMaterial, in: Circle()) }.accessibilityLabel("إغلاق")
-                Spacer()
-                BlackoutButton(pause: { active = false }, resume: { active = true })
-            }.foregroundStyle(.white).padding(.horizontal, Space.page)
-        }
-        .statusBarHidden()
-        .task { await feed.fill(model) }
-        .onChange(of: feed.at) { Task { await feed.fill(model) } }
-        .fullScreenCover(item: $play, onDismiss: { active = true }) { p in SitePlayerView(item: p) }
-        .sheet(item: $similar, onDismiss: { active = true }) { e in NavigationStack { SiteSimilarView(entry: e) } }
-        .playerScreen()
-    }
-
-    @ViewBuilder private var empty: some View {
-        VStack(spacing: Space.page) {
-            Spacer()
-            if feed.dry {
-                EmptyStateView(icon: "rectangle.stack", title: "خلصت اللمحات", message: "شفت كل الجديد لمفضلاتك. تطلع لك غيرها أول ما ينزل شي.", actionTitle: "دوّر مرة ثانية") { feed.again(); Task { await feed.fill(model) } }
-            } else {
-                ProgressView().tint(.white)
-                Text("أجهّز لك لمحات…").foregroundStyle(.white)
-            }
-            Spacer()
-        }.frame(maxWidth: .infinity)
-    }
-
-    private var pages: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(spacing: 0) {
-                ForEach(feed.items) { i in page(i).containerRelativeFrame([.horizontal, .vertical]) }
-            }.scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $feed.at)
-        .ignoresSafeArea()
-    }
-
-    private func page(_ i: GlimpseRules.Item) -> some View {
-        let now = feed.items.firstIndex { $0.id == feed.at } ?? 0, mine = feed.items.firstIndex(of: i) ?? 0
-        return ZStack(alignment: .bottom) {
-            Color.black
-            GlimpseLook(hit: i.hit, on: mine == now && active, near: mine == now || mine == now + 1)
-                .contentShape(Rectangle()).onTapGesture { whole(i) }
-                .accessibilityLabel(HitRules.display(i.hit.title)).accessibilityHint("يشغّله كامل").accessibilityAddTraits(.isButton)
-            GlimpseBar(item: i, names: i.who.compactMap { model.performer($0)?.name }, saved: store.marks.savedPages.contains(i.hit.page),
-                       play: { whole(i) }, save: { store.toggleSaved(i.hit, who: i.who) }, like: { active = false; similar = BrowseEntry.site(i.hit, who: i.who, marks: store.marks) }, no: { dislike(i) })
-        }
-        .clipped()
-        .task(id: mine == now) {
-            guard mine == now else { return }
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
-            if !Task.isCancelled { feed.met(i) }
-        }
-    }
-    private func whole(_ i: GlimpseRules.Item) {
-        SitePlayQueue.note(feed.items.map(\.hit))
-        for x in feed.items { SitePlayQueue.setWho(x.hit.page, x.who) }
-        SitePlayQueue.setLine(Array(feed.items.drop { $0.id != i.id }.map(\.hit)))
-        active = false
-        play = SitePlayItem(page: i.hit.page, title: HitRules.display(i.hit.title), thumb: i.hit.thumb)
-    }
-    private func dislike(_ i: GlimpseRules.Item) {
-        store.hide(i.hit)
-        withAnimation { feed.drop(i) }
-        model.flash("تمام، أقلل اللي مثله") { SiteStore.shared.bringBack(i.hit, pid: nil) }
-        Task { await feed.fill(model) }
-    }
-}
-
-private struct GlimpseBar: View {
+/// أزرار اللمحة (الصفحة نفسها ``GlimpsePage`` داخل المقاطع).
+struct GlimpseBar: View {
     let item: GlimpseRules.Item
     let names: [String]
     let saved: Bool
@@ -626,7 +546,7 @@ private struct GlimpseBar: View {
 }
 
 /// المقطع القصير، وإلا صور الفيديو بالدور. اللي بعده يتحمّل قبل دوره ويبقى واقف.
-private struct GlimpseLook: View {
+struct GlimpseLook: View {
     let hit: SiteHit
     let on: Bool
     let near: Bool

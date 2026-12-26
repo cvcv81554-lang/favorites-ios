@@ -287,18 +287,15 @@ enum SavedFolders {
 // MARK: ملخص الأسبوع
 
 enum WeeklyClipSummary {
-    /// مرة في الأسبوع: «وصلك N مقطع جديد من M من مفضلاتك».
+    /// إشعار «خلاصة الأسبوع» يوم الجمعة أو السبت، مرة، وبس لو إشعارات المقاطع شغّالة (الكرت في المقاطع يطلع بدونه).
     @MainActor static func runIfDue(_ m: AppModel) async {
-        let now = Date().timeIntervalSince1970
-        guard now - (m.store.kv("weekly_sum_at")?.number ?? 0) >= 7 * 86400, SocialCfg(m.store.kv("social_cfg")).on else { return }
-        let cache = m.store.kv("social_cache")?.object ?? [:]
-        var clips = 0, who = Set<String>()
-        for p in m.performers where p.fav && !p.isMinor {
-            let n = (cache[p.id]?.array ?? []).compactMap(SocialClip.init).filter { now - $0.ts < 7 * 86400 }.count
-            if n > 0 { clips += n; who.insert(p.id) }
-        }
-        try? m.store.setKV("weekly_sum_at", .double(now))
-        guard clips > 0 else { return }
-        await Background.notify("ملخص أسبوعك في المقاطع", "وصلك \(clips) مقطع جديد من \(who.count) من مفضلاتك")
+        let cfg = SocialCfg(m.store.kv("social_cfg"))
+        guard cfg.on, cfg.notify, let week = ClipDigest.week(Date()), m.store.kv("clips_digest_note")?.string != week, ClipDigestStore.done(m) != week else { return }
+        let st = ReelsState()
+        await st.learn(m)
+        st.makeDigest(m, from: st.socialReels(m, focus: nil, seed: 0))
+        guard !st.digest.isEmpty else { return }
+        try? m.store.setKV("clips_digest_note", .string(week))
+        await Background.notify("خلاصة الأسبوع", "\(st.digest.count) من أحسن المقاطع اللي فاتتك، جاهزة في «المقاطع»")
     }
 }
