@@ -21,7 +21,7 @@ struct RootView: View {
                 let c = byId[id] ?? TabsConfig.builtIns[0]
                 TabContent(id: id, path: path(id)).tint(Theme.text).tabItem { Label(c.title, systemImage: c.icon) }.tag(id)
             }
-            ZoomRoot { NavigationStack(path: path("more")) { MoreView().routes() } }.tint(Theme.text)
+            ZoomRoot { NavigationStack(path: path("more")) { MoreView().routes() }.environment(\.openRoute) { r in let p = path("more"); p.wrappedValue.append(r) } }.tint(Theme.text)
                 .tabItem { Label("المزيد", systemImage: "ellipsis.circle") }.tag("more")
         }
         .tint(Theme.gold)   // التبويب المختار بس
@@ -112,18 +112,18 @@ struct HomeView: View {
                 if let ps = data {
                     let shelves = workShelves(blocks, t)
                     let filled = blocks.filter { hasContent($0, t, ps, shelves) }
-                    // الغلاف، ثم «يومك»، ثم أول رف فيه شي: ظاهرة من البداية فتُبنى مباشرة. الباقي بترتيبك وكسول.
+                    // الغلاف، أول رف فيه شي، «يومك»، اختيار اليوم، الاختصارات: ظاهرة من البداية فتُبنى مباشرة. الباقي بترتيبك وكسول.
                     VStack(alignment: .leading, spacing: Space.section) {
                         if let star = Self.star(ps.stars, skip: skip) { hero(model.performer(star.id) ?? star).onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 240 } action: { pastCover = $0 } }
                         else { EmptyStateView(icon: "star.circle", title: "مكتبتك فارغة", message: "استورد نسختك الاحتياطية، أو أضف ممثلة من «المكتبة».", actionTitle: "استورد نسخة احتياطية") { importing = true }.frame(height: 320).padding(.top, 60) }
-                        AlertsPrompt()
-                        YearStoryEntry()
                         if blocks.contains(.continueWatch) && !filled.contains(.continueWatch) { TVNowPlayingBanner() }   // «كمّل على الجوال» حتى بدون عمل ناقص
                         // لين تجهز الحسابات مكان الرف محجوز، فما يتبدّل أول رف قدّامك
                         if ready { if let first = filled.first { block(first, t, ps, shelves) } } else { shelfSkeleton.shimmer() }
                         todayHeader(t)
+                        YearStoryEntry()
                         HomeSpotlight(shown: $spotKey)
                         shortcuts
+                        AlertsPrompt()
                     }
                     ForEach(ready ? filled.dropFirst() : filled[...]) { blk in block(blk, t, ps, shelves) }
                     Button { editing = true } label: { LinkChip(text: "رتّب الرئيسية", icon: "slider.horizontal.3") }
@@ -158,7 +158,7 @@ struct HomeView: View {
                 NavigationLink(value: Route.reels) { Image(systemName: "play.rectangle.on.rectangle") }.accessibilityLabel("مقاطع").accessibilityIdentifier("home.reels")
             }
         }
-        .sheet(isPresented: $editing) { HomeLayoutEditor(orderRaw: $orderRaw, hiddenRaw: $hiddenRaw).presentationDetents([.large]) }
+        .sheet(isPresented: $editing) { HomeLayoutEditor().presentationDetents([.large]) }
     }
 
     var hidden: Set<HomeBlock> { HomeBlock.hidden(hiddenRaw) }
@@ -288,7 +288,7 @@ struct HomeView: View {
         case .challenge: ChallengeCard()
         case .studioMonth:
             if let top = t.studioMonth.first {
-                workShelf("استوديو الشهر: \(top.name)", shelves[.studioMonth] ?? [], more: .studioMonth)
+                workShelf("استديو الشهر: \(top.name)", shelves[.studioMonth] ?? [], more: .studioMonth)
             }
         case .news: newsCard
         case .fresh: freshBlock(shelves[.fresh] ?? [])
@@ -506,7 +506,7 @@ struct HomeView: View {
                     link("ملخص الشهر", "calendar.badge.clock", .recap)
                     link("رحلة اكتشاف", "point.topleft.down.to.point.bottomright.curvepath", .journey)
                 } else {
-                    ForEach(Array(pinned)) { sec in link(sec.shortTitle, sec.icon, sec.route) }
+                    ForEach(Array(pinned)) { sec in link(sec.title, sec.icon, sec.route) }
                 }
             }.padding(.horizontal, Space.page)
         }

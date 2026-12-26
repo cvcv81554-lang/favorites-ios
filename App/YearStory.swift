@@ -21,8 +21,8 @@ struct YearStoryData: Sendable {
             }
         }
     }
-    static func make(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ plays: Plays, _ year: Int) -> YearStoryData {
-        YearStoryData(year: year, stats: StatsView.data(ps, ws, year), extras: yearExtras(ws, plays: plays, year: year))
+    static func make(_ ps: [Performer], _ ws: [FavCore.WorkGroup], _ plays: Plays, _ year: Int, linked: [String: [String]] = [:]) -> YearStoryData {
+        YearStoryData(year: year, stats: StatsView.data(ps, ws, year), extras: yearExtras(ws, plays: plays, year: year, linked: linked))
     }
 }
 
@@ -32,7 +32,7 @@ struct YearStoriesView: View {
     @State private var open: Year?
     struct Year: Identifiable { let id: Int }
     var body: some View {
-        let ws = model.works
+        let ws = model.allWorks
         Computed(key: model.tasteRevision) { storyYears(ws) } content: { years in
             if years.isEmpty { EmptyStateView(icon: "sparkles.rectangle.stack", title: "ما فيه سنة نحكيها للحين", message: "علّم أعمالك «شاهدته» بتاريخها، وتطلع لك قصة كل سنة هنا.") }
             else {
@@ -52,7 +52,7 @@ struct YearStoriesView: View {
             }
         }
         .themedScreen()
-        .navigationTitle("سنتك قصة").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("سنتك قصة").navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $open) { YearStoryPlayer(year: $0.id) }
     }
 }
@@ -65,7 +65,7 @@ struct YearStoryEntry: View {
     var body: some View {
         let year = storySeason() ?? 0
         Group {
-            if year > 0, hidden != year, model.works.contains(where: { $0.seen && $0.wd.hasPrefix("\(year)-") }) {
+            if year > 0, hidden != year, model.allWorks.contains(where: { $0.seen && $0.wd.hasPrefix("\(year)-") }) {
                 HStack(spacing: Space.m) {
                     Button { Haptic.tap(); open = true } label: {
                         HStack(spacing: Space.m) {
@@ -110,8 +110,8 @@ struct YearStoryPlayer: View {
         .foregroundStyle(Theme.text)
         .statusBarHidden()
         .task {
-            let ps = model.performers, ws = model.works, plays = PlayStore.shared.data, y = year
-            data = await Task.detached(priority: .userInitiated) { YearStoryData.make(ps, ws, plays, y) }.value
+            let ps = model.performers, ws = model.allWorks, plays = PlayStore.shared.data, y = year, linked = model.siteLinked
+            data = await Task.detached(priority: .userInitiated) { YearStoryData.make(ps, ws, plays, y, linked: linked) }.value
         }
         .sheet(isPresented: $sharing) { if let data { StoryShare(data: data, page: data.pages[min(at, data.pages.count - 1)]) } }
         .accessibilityAction(.escape) { dismiss() }
@@ -201,8 +201,8 @@ struct StoryPage: View {
                 }.opacity(on ? 1 : 0).offset(x: on ? 0 : 24).animation(still ? nil : .easeOut(duration: 0.4).delay(Double(i) * 0.08), value: on)
             }
         case .studio:
-            title("استوديو سنتك")
-            Text(names ? x.studio?.name ?? "" : "استوديو واحد").font(Theme.display(48)).minimumScaleFactor(0.5).lineLimit(2)
+            title("استديو سنتك")
+            Text(names ? x.studio?.name ?? "" : "استديو واحد").font(Theme.display(48)).minimumScaleFactor(0.5).lineLimit(2)
             Text("\(count(x.studio?.count ?? 0, "عمل")) منه").font(Theme.font(TextSize.title)).foregroundStyle(Theme.muted)
         case .repeated:
             title("اللي ما تمل منه")

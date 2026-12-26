@@ -136,7 +136,7 @@ struct BrowseMaker {
 
     /// نتيجة موقع لقيناها لـ[pid]: تنشال لو فيها ممثلة مو مؤكد عمرها أو أخفاها. عمل كامل من مكتبته ياخذ عنوانه وغلافه وتاريخه وتقييمه.
     func site(_ h: SiteHit, _ pid: String?) -> BrowseEntry? {
-        guard let ctx, !i.marks.hidden.contains(h.page), !i.marks.notHer.contains((pid ?? "") + "|" + h.page),
+        guard let ctx, pid.map(i.minors.contains) != true, !i.marks.hidden.contains(h.page), !i.marks.notHer.contains((pid ?? "") + "|" + h.page),
               !ctx.all.matchSite(h.title, h.names + h.weak).contains(where: i.minors.contains) else { return nil }
         let w = h.work.flatMap { worksByKey[$0] }
         let whole = HitRules.full(h.durSec, seconds(w?.du ?? 0)) && (w != nil || !HitRules.mix(h.title))
@@ -257,6 +257,8 @@ struct BrowseMaker {
     var pushLinks: WatchItem?     // صفحة العمل مع كل الروابط
     var pushSites: SiteQuery?
     var pushWork: String?
+    /// صفحة ممثلة أو استديو من قائمة البطاقة.
+    var pushRoute: Route?
     var sitePlay: SitePlayItem?
     /// «كل المصادر»: نسخ الفيديو في المواقع.
     var sources: BrowseEntry?
@@ -366,8 +368,9 @@ struct BrowseMaker {
         if let q = siteQuery(e, m) { pushSites = q } else { m.flash("ما أدوّر في المواقع لعمل ممثلاته مو مؤكد عمرهن") }
     }
 
-    func openPage(_ e: BrowseEntry, _ it: WatchItem?) {
+    func openPage(_ e: BrowseEntry, _ it: WatchItem?, _ m: AppModel? = nil) {
         if let wk = e.workKey ?? e.link { pushWork = wk }
+        else if let g = (e.siteHit.map { SiteWorks.key($0.page) } ?? e.itemKey).flatMap({ m?.work($0) }) { pushWork = g.key }
         else if let it { pushLinks = it }
         else if let k = e.itemKey, let it = known(k) { pushLinks = it }
         else if e.page != nil { open(e) }
@@ -391,7 +394,7 @@ struct BrowseMaker {
 
     func toggleSeen(_ e: BrowseEntry, _ m: AppModel) {
         if e.workKey == nil, let h = e.siteHit {
-            SiteStore.shared.setSeen(h, !e.seen)
+            SiteStore.shared.setSeen(h, !e.seen, who: e.performerIds, work: e.full ? e.link : nil)
             // العمل كامل من مكتبته، مو مقطع منه
             if e.full, let g = work(e.link, m), g.seen == e.seen { QuickEdit.toggleSeen(m, g) }
         } else if let g = work(e.workKey, m) { QuickEdit.toggleSeen(m, g) }
@@ -408,6 +411,7 @@ struct WatchSmartPlayHost: ViewModifier {
             .navigationDestination(item: $smart.pushItem) { it in WatchItemView(item: it, autoplay: true).themedScreen() }
             .navigationDestination(item: $smart.pushLinks) { it in WatchItemView(item: it).themedScreen() }
             .navigationDestination(item: $smart.pushSites) { q in SitesResultsView(query: q).themedScreen() }
+            .navigationDestination(item: $smart.pushRoute) { r in RouteView(r: r).themedScreen() }
             .navigationDestination(item: $smart.pushWork) { k in RouteView(r: .work(k)).themedScreen() }
             .fullScreenCover(item: $smart.sitePlay) { p in SitePlayerView(item: p) }
             .sheet(item: $smart.sources) { e in SiteSourcesSheet(entry: e, play: { h in smart.sources = nil; smart.open(e, h) }, similar: { smart.sources = nil; smart.similarSoon(e) }) }
@@ -497,53 +501,12 @@ struct BrowseCell: View {
             BrowseCard(e: e, names: people(2), busy: smart.busy == e.id, width: width, peeking: peeking, showWhy: showWhy)
         }
         .buttonStyle(PressScale())
-        .contextMenu { menu } preview: { BrowsePreview(e: e, names: people(4)).environment(model) }   // المعاينة برا شجرة الشاشة: بدون النموذج يطيح التطبيق
-    }
-
-    /// «مثل هذا»، و«دوّر له نسخة» لفيديو انحذف.
-    @ViewBuilder private var likeThis: some View {
-        if e.siteHit != nil || (e.workKey != nil && !e.performerIds.isEmpty) || e.itemKey?.hasPrefix("site:") == true {
-            Button { smart.similar = e } label: { Label("مثل هذا", systemImage: "sparkles") }
-        }
-        if let h = e.siteHit, SiteRescue.shared.lost(h.page) {
-            Button { smart.rescue(h, model) } label: { Label("دوّر له نسخة", systemImage: "arrow.triangle.2.circlepath") }
-        }
+        .contextMenu { BrowseCardMenu(e: e, names: names, smart: smart, line: line) } preview: { BrowsePreview(e: e, names: people(4)).environment(model) }   // المعاينة برا شجرة الشاشة: بدون النموذج يطيح التطبيق
     }
 
     private func people(_ n: Int) -> String {
         let l = e.performerIds.compactMap { names[$0] }
         return l.prefix(n).joined(separator: "، ") + (l.count > n ? " +\(l.count - n)" : "")
-    }
-
-    @ViewBuilder private var menu: some View {
-        SwiftUI.Section {
-            Button { smart.line = line; Task { await smart.auto(e, model) } } label: { Label("شغّل أفضل مصدر", systemImage: "play.fill") }
-            if e.workKey != nil || e.itemKey != nil {
-                Button { Task { await smart.links(e, model) } } label: { Label("ريل ديبريد والإضافات", systemImage: "bolt") }
-            }
-            if let n = e.siteHit?.others.count, n > 0 {
-                Button { smart.line = line; smart.sources = e } label: { Label("كل المصادر (\(n + 1))", systemImage: "list.bullet") }
-            } else {
-                Button { smart.line = line; smart.sites(e, model) } label: { Label("من المواقع", systemImage: "globe") }
-            }
-            likeThis
-        } header: { if !e.why.isEmpty { Text("ليش طلع لك: " + e.why) } }
-        SwiftUI.Section {
-            Button { smart.toggleQueue(e, model) } label: { Label(e.queued ? "شيله من «للمشاهدة»" : "أضفه لـ«للمشاهدة»", systemImage: e.queued ? "bookmark.slash" : "bookmark") }
-            Button { smart.toggleSeen(e, model) } label: { Label(e.seen ? "ما شفته" : "علّمه شفته", systemImage: e.seen ? "eye.slash" : "checkmark.circle") }
-            if e.workKey != nil || e.link != nil || e.itemKey != nil {
-                Button { smart.openPage(e, nil) } label: { Label("صفحة العمل", systemImage: "info.circle") }
-            }
-            DontSuggestButton(key: Ignored.card(e), title: e.title)
-        }
-        CardExtras(e: e)   // التلفزيون، ذكّرني، كم مرة (App/SiteActions.swift)
-        if let h = e.siteHit {
-            SwiftUI.Section {
-                Button { Task { await SiteFollows.shared.fromVideo(h, model) } } label: { Label("تابع القناة", systemImage: "play.rectangle.on.rectangle") }
-                if let n = e.performerIds.first.flatMap({ names[$0] }) { Button { smart.notHer(e, model) } label: { Label("مو \(n)", systemImage: "person.slash") } }
-                Button(role: .destructive) { smart.hide(e, model) } label: { Label("أخفه", systemImage: "eye.slash") }
-            }
-        }
     }
 }
 
@@ -571,6 +534,7 @@ struct BrowseGrid: View {
     let entries: [BrowseEntry]
     let names: [String: String]
     let smart: WatchSmartPlay
+    var showWhy = false
     @State private var resting: String?
     @State private var spot = PeekSpot()
 
@@ -578,7 +542,7 @@ struct BrowseGrid: View {
         let peek = SitesPrefs.shared.peek && !UIAccessibility.isReduceMotionEnabled
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: Space.m, alignment: .top)], spacing: Space.l) {
             ForEach(entries.uniqued) { e in
-                BrowseCell(e: e, names: names, smart: smart, line: entries, peeking: resting == e.id)
+                BrowseCell(e: e, names: names, smart: smart, line: entries, peeking: resting == e.id, showWhy: showWhy)
                     .background { if peek, let h = e.siteHit, SitePeek.has(h) { PeekProbe(id: e.id) } }
             }
         }
@@ -586,6 +550,90 @@ struct BrowseGrid: View {
         .onPreferenceChange(PeekKey.self) { m in MainActor.assumeIsolated { spot.moved(m) { resting = $0 } } }
         .onDisappear { spot.stop(); resting = nil }
     }
+}
+
+// MARK: قائمة ما تتحرك
+
+/// هل نزل في الصفحة؟ يقرا من ScrollView النظام نفسه: صف من LazyVStack يختفي ويرجع لحاله، وما ينوثق فيه لهذا.
+struct ScrollWatch: UIViewRepresentable {
+    @Binding var away: Bool
+    /// خلف List: قائمة النظام جنبه مو فوقه.
+    var list = false
+    @MainActor final class Spot: UIView {
+        var said = false
+        var say: (Bool) -> Void = { _ in }
+        var list = false
+        private var token: NSKeyValueObservation?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            token = nil
+            attach(5)
+        }
+        private func attach(_ tries: Int) {
+            guard window != nil, token == nil else { return }
+            guard let v = list ? beside() : above() else {
+                if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.attach(tries - 1) } }
+                return
+            }
+            token = v.observe(\.contentOffset, options: [.initial, .new]) { [weak self] s, _ in MainActor.assumeIsolated { self?.look(s) } }
+        }
+        private func above() -> UIScrollView? {
+            var v = superview
+            while let x = v { if let s = x as? UIScrollView { return s }; v = x.superview }
+            return nil
+        }
+        private func beside() -> UIScrollView? {
+            func find(_ v: UIView, _ depth: Int) -> UIScrollView? {
+                if let c = v as? UICollectionView { return c }
+                if depth > 0 { for x in v.subviews { if let c = find(x, depth - 1) { return c } } }
+                return nil
+            }
+            var v = superview
+            for _ in 0..<5 { guard let x = v else { return nil }; if let c = find(x, 5) { return c }; v = x.superview }
+            return nil
+        }
+        private func look(_ s: UIScrollView) {
+            let now = s.contentOffset.y + s.adjustedContentInset.top > 24
+            guard now != said else { return }
+            said = now
+            DispatchQueue.main.async { [weak self] in if let self { self.say(self.said) } }   // مو وسط رسم الشاشة
+        }
+    }
+    func makeUIView(context: Context) -> Spot { let v = Spot(); v.isUserInteractionEnabled = false; v.list = list; v.said = away; v.say = { away = $0 }; return v }
+    func updateUIView(_ v: Spot, context: Context) { v.say = { away = $0 } }
+}
+
+/// «نتايج جديدة»: وصلت وهو يتصفّح ومكانها فوق. ما يتحرك شي لين يضغطها.
+struct FreshPill: View {
+    let action: () -> Void
+    var body: some View {
+        Button { Haptic.select(); action() } label: {
+            Label("نتايج جديدة", systemImage: "arrow.up").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text)
+                .padding(.horizontal, Space.l).frame(minHeight: 44).background(Theme.surface2, in: Capsule())
+        }.buttonStyle(PressScale()).padding(.bottom, Space.m).accessibilityIdentifier("list.fresh")
+    }
+}
+
+/// شبكة نتايج توصل على دفعات، لصفحات البحث و«مثل هذا»: من نزل فيها ما يتحرك اللي شافه، والجديد بعده ([ListHold]).
+struct SteadyGrid: View {
+    let entries: [BrowseEntry]
+    let key: String
+    let hidden: Set<String>
+    let names: [String: String]
+    let smart: WatchSmartPlay
+    var showWhy = false
+    @State private var hold = ListHold()
+    @State private var away = false
+    @State private var moved = false
+
+    var body: some View {
+        BrowseGrid(entries: hold.key == key ? hold.shown : entries, names: names, smart: smart, showWhy: showWhy)
+            .background(alignment: .top) { ScrollWatch(away: $away).frame(width: 1, height: 1) }
+            .onChange(of: entries, initial: true) { take() }
+            .onChange(of: key) { moved = away; take() }
+            .onChange(of: away) { _, v in if v { moved = true } }
+    }
+    private func take() { hold.take(entries, key: key, moving: moved, hidden: hidden) }
 }
 
 // MARK: الفلترة
@@ -596,76 +644,124 @@ struct BrowseFilterSheet: View {
     @Binding var filter: BrowseFilter
     let base: [BrowseEntry]
     let names: [String: String]
-    @AppStorage("watch_ask_source") private var askSource = false
+    /// «من المواقع»: الموقع والجودة العالية والوسوم.
+    var site: SiteFilterExtras? = nil
+    /// يحفظ هالتبويب بفلاتره في «صفوفي».
+    let save: () -> Void
 
     var body: some View {
         let studios = WatchBrowse.studios(base, max: 30)
         let tags = WatchBrowse.tags(base, max: 30)
-        let counts: [String: Int] = {
-            var c: [String: Int] = [:]
-            for e in base { for p in e.performerIds where names[p] != nil { c[p, default: 0] += 1 } }
-            return c
-        }()
+        let counts = performerCounts
         let perf: [String] = counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(30).map(\.key)
         NavigationStack {
-            Form {
-                SwiftUI.Section("المصدر") {
-                    Picker("المصدر", selection: $filter.source) { ForEach(BrowseSource.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
-                }
-                SwiftUI.Section("الجودة") {
-                    Picker("الجودة", selection: $filter.quality) { ForEach([0, 720, 1080, 2160], id: \.self) { Text(WatchBrowse.qualityLabel($0)).tag($0) } }.pickerStyle(.segmented)
-                }
+            FormList {
+                quality
                 SwiftUI.Section {
                     Picker("المدة", selection: $filter.dur) { ForEach(BrowseDur.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    Picker("التاريخ", selection: $filter.date) { ForEach(BrowseDate.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    Picker("الترتيب", selection: $filter.sort) { ForEach(BrowseSort.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    Toggle("ما شفته بس", isOn: $filter.unseen)
-                    Toggle("جاهز في ريل ديبريد", isOn: $filter.cached)
-                }
-                if !perf.isEmpty {
-                    SwiftUI.Section("الممثلات") {
-                        if filter.performers.count >= 2 { Toggle("كلهن مع بعض في نفس العمل", isOn: $filter.allPerformers) }
-                        ForEach(perf, id: \.self) { id in
-                            let on = filter.performers.contains(id)
-                            let n = counts[id] ?? 0
-                            Button {
-                                if on { filter.performers.removeAll { $0 == id } } else { filter.performers.append(id) }
-                            } label: {
-                                HStack { Text(names[id] ?? id); Spacer(); Text("\(n)").foregroundStyle(Theme.muted); if on { Image(systemName: "checkmark").foregroundStyle(Theme.gold) } }
-                            }.foregroundStyle(.primary)
-                        }
-                    }
-                }
-                if !studios.isEmpty {
-                    SwiftUI.Section("الاستديو") {
+                    Picker("نزل", selection: $filter.date) { ForEach(BrowseDate.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    if !studios.isEmpty {
                         Picker("الاستديو", selection: $filter.studio) {
                             Text("الكل").tag("")
                             ForEach(studios, id: \.value) { Text("\($0.value) (\($0.count))").tag($0.value) }
                         }
                     }
                 }
-                if !tags.isEmpty {
-                    SwiftUI.Section("الوسوم") {
-                        ForEach(tags, id: \.value) { t in
-                            let on = filter.tags.contains { $0.caseInsensitiveCompare(t.value) == .orderedSame }
-                            Button {
-                                if on { filter.tags.removeAll { $0.caseInsensitiveCompare(t.value) == .orderedSame } } else { filter.tags.append(t.value) }
-                            } label: { HStack { Text("#" + t.value); Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Theme.gold) } } }
-                                .foregroundStyle(.primary)
-                        }
-                    }
-                }
+                if let site { SiteFilterRows(filter: $filter, base: base, extras: site) }
+                if !perf.isEmpty { performers(perf, counts) }
+                if !tags.isEmpty { tagRows(tags.map(\.value)) }
                 SwiftUI.Section {
-                    Toggle("اسألني كل مرة", isOn: $askSource)
-                } header: { Text("التشغيل") } footer: { Text("مقفّل: ضغطة وحدة تشغّل أفضل مصدر (رابط جاهز من ريل ديبريد/الإضافات، وإلا أقرب نتيجة من المواقع).") }
+                    Button { dismiss(); save() } label: { Label("احفظ هالعرض", systemImage: "bookmark") }
+                } footer: { Text("يطلع لك في «صفوفي» بنفس التبويب والفلاتر والترتيب.") }
             }
+            .themedScreen()
             .navigationTitle("فلترة «\(tab.title)»").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } }
-                ToolbarItem(placement: .cancellationAction) { Button("امسح") { let s = filter.sort; filter = WatchBrowse.defaultFilter(tab); filter.sort = s } }
+                ToolbarItem(placement: .cancellationAction) { Button("امسح") { clear() } }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func clear() {
+        let s = filter.sort
+        filter = WatchBrowse.defaultFilter(tab); filter.sort = s
+        if let site { site.hd.wrappedValue = false; site.site.wrappedValue = "" }
+    }
+    private var performerCounts: [String: Int] {
+        var c: [String: Int] = [:]
+        for e in base { for p in e.performerIds where names[p] != nil { c[p, default: 0] += 1 } }
+        return c
+    }
+    /// «ما شفته» و«جاهز» والترتيب أزرار فوق الشبكة، فما تتكرر هنا.
+    private var quality: some View {
+        SwiftUI.Section {
+            Picker("المصدر", selection: $filter.source) { ForEach(BrowseSource.allCases, id: \.self) { Text($0.title).tag($0) } }
+            Picker("الجودة", selection: $filter.quality) { ForEach([0, 720, 1080, 2160], id: \.self) { Text(WatchBrowse.qualityLabel($0)).tag($0) } }
+            if let site { Toggle("جودة عالية بس", isOn: site.hd) }
+            if tab == .sites { Toggle("جاهز في ريل ديبريد", isOn: $filter.cached) }
+        }
+    }
+    private func performers(_ perf: [String], _ counts: [String: Int]) -> some View {
+        SwiftUI.Section("الممثلات") {
+            if filter.performers.count >= 2 { Toggle("كلهن مع بعض في نفس العمل", isOn: $filter.allPerformers) }
+            ForEach(perf, id: \.self) { id in
+                let on = filter.performers.contains(id)
+                Button {
+                    if on { filter.performers.removeAll { $0 == id } } else { filter.performers.append(id) }
+                } label: {
+                    HStack { Text(names[id] ?? id); Spacer(); Text("\(counts[id] ?? 0)").foregroundStyle(Theme.muted); if on { Image(systemName: "checkmark").foregroundStyle(Theme.gold) } }
+                }.foregroundStyle(.primary)
+            }
+        }
+    }
+    private func tagRows(_ tags: [String]) -> some View {
+        SwiftUI.Section("الوسوم") {
+            ForEach(tags, id: \.self) { t in
+                let on = filter.tags.contains { $0.caseInsensitiveCompare(t) == .orderedSame }
+                Button {
+                    if on { filter.tags.removeAll { $0.caseInsensitiveCompare(t) == .orderedSame } } else { filter.tags.append(t) }
+                } label: { HStack { Text("#" + t); Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Theme.gold) } } }
+                    .foregroundStyle(.primary)
+            }
+        }
+    }
+}
+
+/// اللي يخص «من المواقع» في شيت الفلترة.
+struct SiteFilterExtras {
+    let hd: Binding<Bool>, site: Binding<String>
+    let kind: WatchBrowse.SiteKindFilter
+    let sites: [BrowseFacet]
+}
+
+/// الموقع ووسوم المواقع.
+struct SiteFilterRows: View {
+    @Binding var filter: BrowseFilter
+    let base: [BrowseEntry]
+    let extras: SiteFilterExtras
+    @State private var tagging = false
+
+    /// وسوم اللي ينعرض بهالاختيار، قبل ما تفلتره الوسوم.
+    private var tagCounts: [(id: String, n: Int)] {
+        var f = filter
+        f.siteTags = []; f.noTags = []
+        let l = WatchBrowse.siteKinds(WatchBrowse.apply(base, f, cap: 3000), hd: extras.hd.wrappedValue, site: extras.site.wrappedValue)[extras.kind] ?? []
+        return SiteTags.counts(l.map(\.siteTags), chosen: filter.siteTags + filter.noTags)
+    }
+    var body: some View {
+        let tagged = !filter.siteTags.isEmpty || !filter.noTags.isEmpty
+        SwiftUI.Section {
+            Picker("الموقع", selection: extras.site) {
+                Text("كل المواقع").tag("")
+                ForEach(extras.sites, id: \.value) { Text("\($0.value) (\($0.count))").tag($0.value) }
+            }
+            Button { tagging = true } label: {
+                HStack { Text("وسوم المواقع").foregroundStyle(Theme.text); Spacer(); Text(tagged ? WatchBrowse.tagLine(filter) : "الكل").foregroundStyle(Theme.muted).lineLimit(1) }.contentShape(Rectangle())
+            }.accessibilityIdentifier("filter.siteTags")
+            .sheet(isPresented: $tagging) { SiteTagSheet(filter: $filter, counts: tagCounts) }
+        }
     }
 }
 
@@ -700,13 +796,7 @@ struct WatchSearchAllView: View {
                 return !words.isEmpty && words.allSatisfy { hay.contains($0) }
             }()
         }.sorted { $0.date > $1.date }.prefix(WatchBrowse.cap)
-        let entries: [BrowseEntry] = ws.map { g in
-            var e = BrowseEntry(id: "w:" + g.key, title: g.t)
-            e.date = g.date; e.durSec = BrowseBuild.seconds(g.du); e.performerIds = g.who.map(\.id); e.studio = g.s; e.tags = g.tg
-            e.rating = g.stars; e.seen = g.seen; e.queued = g.q; e.sources = [.library]; e.poster = g.p; e.workKey = g.key
-            e.quality = WatchAvail.shared.map[g.key]?.q ?? 0
-            return e
-        }
+        let entries: [BrowseEntry] = ws.map { .library($0) }
         let names = Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         return ScrollView {
             if entries.isEmpty { Text("ما لقيت شي في مكتبتك").foregroundStyle(Theme.muted).padding(30) }

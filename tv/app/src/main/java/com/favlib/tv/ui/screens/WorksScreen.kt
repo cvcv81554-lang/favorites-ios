@@ -70,11 +70,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Text
 import com.favlib.tv.ui.AppNav
+import com.favlib.tv.ui.WorkBrowseResult
 import com.favlib.tv.ui.WorkBrowser
 import com.favlib.tv.ui.WorkFilter
 import com.favlib.tv.ui.WorkGrouping
 import com.favlib.tv.ui.WorkLength
 import com.favlib.tv.ui.WorkShelf
+import com.favlib.tv.ui.WorkSource
 import com.favlib.tv.ui.WorkSort
 import com.favlib.tv.ui.clipSections
 import com.favlib.tv.ui.components.Dims
@@ -88,9 +90,12 @@ import com.favlib.tv.ui.components.WorkCard
 import com.favlib.tv.ui.components.enterAt
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.KeepFocus
+import com.favlib.tv.ui.components.returning
+import com.favlib.tv.ui.watch.among
+import com.favlib.tv.ui.watch.rememberAmong
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.rememberDerived
-import com.favlib.tv.ui.rememberSnapshot
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
 import kotlinx.coroutines.delay
@@ -108,7 +113,7 @@ internal class Choice(val id: String, val label: String)
  */
 @Composable
 fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */ ofStudio: String = "") {
-    val snap by rememberSnapshot()
+    val snap by com.favlib.tv.ui.rememberWorks()
     val prefs = LocalContext.current.getSharedPreferences("display_options", 0)
     var shelfName by rememberSaveable {
         mutableStateOf((WorkShelf.fromTab(initialTab) ?: WorkShelf.LATEST).name)
@@ -118,6 +123,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
     var groupIx by rememberSaveable { mutableIntStateOf(prefs.getInt("works_group", 0).coerceIn(0, WorkGrouping.entries.size - 1)) }
     var lengthIx by rememberSaveable { mutableIntStateOf(0) }
     var ageIx by rememberSaveable { mutableIntStateOf(0) }
+    var sourceIx by rememberSaveable { mutableIntStateOf(0) }
     var studio by rememberSaveable { mutableStateOf(ofStudio) }
     var studioLabel by rememberSaveable { mutableStateOf(ofStudio) }
     var performerId by rememberSaveable { mutableStateOf("") }
@@ -132,7 +138,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
     val f = WorkFilter(
         shelf = shelf, query = query, studio = studio, performerId = performerId, tag = tag,
         length = WorkLength.entries[lengthIx], sort = WorkSort.entries[sortIx], grouping = WorkGrouping.entries[groupIx],
-        age = com.favlib.tv.watch.AgeThen.entries[ageIx],
+        age = com.favlib.tv.watch.AgeThen.entries[ageIx], source = com.favlib.tv.ui.WorkSource.entries[sourceIx],
     )
     val browser by rememberDerived(snap) { x -> WorkBrowser.of(x) }
     val b = browser
@@ -146,11 +152,20 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
             else ask to it.run(f.copy(only = com.favlib.tv.ui.askSearch(x.snap).works(ask, Int.MAX_VALUE).mapTo(HashSet()) { w -> w.key }))
         }
     }
-    val r = answer?.second
+    val mem = rememberFocusMemory()
+    // a sync while he is among the works moves none of them
+    val listKey = f to dropped
+    val among = rememberAmong(listKey, start = mem.returning)
+    val last = remember(listKey) { arrayOf<WorkBrowseResult?>(null) }
+    val r = remember(answer, listKey) {
+        val new = answer?.second
+        val old = last[0]
+        (if (new != null && old != null && among.moving) new.steady(old) else new).also { if (it != null) last[0] = it }
+    }
+    KeepFocus(mem, remember(r) { r?.items.orEmpty().map { "${shelf.name}:${it.key}" } })
     val ask = answer?.first
 
     var limit by rememberSaveable(f) { mutableIntStateOf(PAGE) }
-    val mem = rememberFocusMemory()
     val tabFocus = remember { FocusRequester() }
     val searchChip = remember { FocusRequester() }
     val padFocus = remember { FocusRequester() }
@@ -160,7 +175,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
     InitialFocus(mem, tabFocus, ready = r != null)
 
     fun toTop() { scope.launch { grid.scrollToItem(0) } }
-    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; query = "" }
+    fun clearFacets() { studio = ""; studioLabel = ""; performerId = ""; performerLabel = ""; tag = ""; tagLabel = ""; lengthIx = 0; ageIx = 0; sourceIx = 0; query = "" }
 
     val menu = rememberCardMenu(nav)
     var tabsHave by remember { mutableStateOf(true) }
@@ -235,7 +250,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(Dims.gridW),   // the cards share the leftover width, no empty strip at the end
                         state = grid,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().among(among),
                         contentPadding = if (searching) PaddingValues(start = 20.dp, end = Dims.padH - Dims.ring, top = 6.dp, bottom = 40.dp) else Dims.cards(6.dp, 40.dp),
                         horizontalArrangement = Arrangement.spacedBy(Dims.gap),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -263,7 +278,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
 
     if (sheet) WorksSheet(
         f, performerLabel, studioLabel, tagLabel, r?.items?.size ?: 0, pick = { picking = it },
-        onLength = { lengthIx = it.ordinal; toTop() }, onAge = { ageIx = it.ordinal; toTop() }, onClear = { clearFacets(); toTop() }, onClose = { sheet = false },
+        withSites = f.source != WorkSource.ALL || b?.works?.lastOrNull()?.fromSite == true, onSource = { sourceIx = it.ordinal; toTop() }, onLength = { lengthIx = it.ordinal; toTop() }, onAge = { ageIx = it.ordinal; toTop() }, onClear = { clearFacets(); toTop() }, onClose = { sheet = false },
     )
     when (val k = picking) {
         null -> Unit
@@ -306,7 +321,7 @@ fun WorksScreen(nav: AppNav, initialTab: Int = -1, /** Opened for one studio. */
 @Composable
 private fun WorksSheet(
     f: WorkFilter, performer: String, studio: String, tag: String, count: Int, pick: (String) -> Unit,
-    onLength: (WorkLength) -> Unit, onAge: (com.favlib.tv.watch.AgeThen) -> Unit, onClear: () -> Unit, onClose: () -> Unit,
+    /** He has watched site videos: there is a choice. */ withSites: Boolean, onSource: (WorkSource) -> Unit, onLength: (WorkLength) -> Unit, onAge: (com.favlib.tv.watch.AgeThen) -> Unit, onClear: () -> Unit, onClose: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     SideSheet("فلترة الأعمال", first, onClose, footer = {
@@ -316,6 +331,7 @@ private fun WorksSheet(
         item(key = "who") { SheetSection("الممثلة", f.performerId.isNotEmpty()) { FavChip(performer.ifEmpty { "كل الممثلات" }, f.performerId.isNotEmpty(), { pick("performer") }, Modifier.focusRequester(first), dense = true) } }
         item(key = "studio") { SheetSection("الاستديو", f.studio.isNotEmpty()) { FavChip(studio.ifEmpty { "كل الاستديوهات" }, f.studio.isNotEmpty(), { pick("studio") }, dense = true) } }
         item(key = "tag") { SheetSection("الوسم", f.tag.isNotEmpty()) { FavChip(if (tag.isEmpty()) "كل الوسوم" else "#$tag", f.tag.isNotEmpty(), { pick("tag") }, dense = true) } }
+        if (withSites) item(key = "source") { SheetSection("المصدر", f.source != WorkSource.ALL) { for (o in WorkSource.entries) FavChip(o.title, f.source == o, { onSource(o) }, dense = true) } }
         item(key = "length") { SheetSection("المدة", f.length != WorkLength.ANY) { for (l in WorkLength.entries) FavChip(l.title, f.length == l, { onLength(l) }, dense = true) } }
         item(key = "age") {
             SheetSection("عمرها وقت التصوير", f.age != com.favlib.tv.watch.AgeThen.ANY) { for (a in com.favlib.tv.watch.AgeThen.entries) FavChip(a.title, f.age == a, { onAge(a) }, dense = true) }

@@ -31,17 +31,21 @@ class LibIndex(val snap: LibrarySnapshot) {
 }
 
 object LibCache {
-    @Volatile private var last: LibIndex? = null
+    // the phone's library and the one with the site works ([rememberWorks]) take turns from screen to screen
+    @Volatile private var last: List<LibIndex> = emptyList()
 
     fun of(s: LibrarySnapshot): LibIndex {
-        val l = last
-        if (l != null && l.snap === s && l.today == Fmt.today()) return l
-        return LibIndex(s).also { last = it }
+        val today = Fmt.today()
+        last.firstOrNull { it.snap === s && it.today == today }?.let { return it }
+        return LibIndex(s).also { n -> last = listOf(n) + last.filter { it.snap === Graph.library.snapshot.value || it.snap === com.favlib.tv.sites.SiteWorks.full.value }.take(1) }
     }
 }
 
 @Composable
 fun rememberSnapshot(): State<LibrarySnapshot> = Graph.library.snapshot.collectAsState()
+/** With what he watched on sites behind the phone's works: for the screens about what he has seen and rated. */
+@Composable
+fun rememberWorks(): State<LibrarySnapshot> = com.favlib.tv.sites.SiteWorks.full.collectAsState()
 
 /**
  * Computes a value from the library on Dispatchers.Default; null until the first result.

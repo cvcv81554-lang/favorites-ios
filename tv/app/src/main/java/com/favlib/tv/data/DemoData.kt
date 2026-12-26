@@ -63,6 +63,25 @@ object DemoData {
             ))
     }
 
+    /** Site videos he watched and rated, as works (invented titles, neutral pictures). */
+    fun siteWorks(now: Long = System.currentTimeMillis()): com.favlib.tv.sites.SiteData {
+        val names = snapshot(now).performers.associate { it.id to it.name }
+        val day = 86_400_000L
+        var d = com.favlib.tv.sites.SiteData()
+        listOf("Rooftop Evening", "Rain on the Window", "Train to the Coast", "Lemon Trees", "Late Checkout", "Empty Theatre", "First Snow").forEachIndexed { i, t ->
+            val id = "demo-p${if (i < 3) 0 else i * 3}"
+            val at = now / day * day - (i * 3 + 1) * day
+            val page = "https://demo.invalid/watched/$i"
+            val h = com.favlib.tv.sites.SiteHit(com.favlib.tv.sites.Sites.byId(listOf("eporner", "redtube", "xvideos", "hqporner")[i % 4]) ?: return@forEachIndexed,
+                if (i == 6) t else "${names[id]} $t", page, "https://picsum.photos/seed/favsite$i/800/450", 1300 + i * 260)
+            val rules = com.favlib.tv.sites.SiteWorkRules
+            d = rules.setWork(d, h, if (i == 6) emptyList() else listOf(id), if (i == 5) 0 else at, null, at)
+            if (i != 5) d = rules.setWatched(d, page, true, at, at)
+            if (i % 2 == 0 || i == 5) d = rules.rate(d, page, 3.5 + (i % 4) / 2.0, at)
+        }
+        return d
+    }
+
     /** Invented stories (no feed is asked in demo mode). */
     fun news(now: Long = System.currentTimeMillis()): List<com.favlib.tv.ui.news.NewsItem> = listOf(
         "Alina Vale Wins Performer of the Year at the Annual Awards" to "She thanked her team on stage and said a new series with Studio North starts in spring.",
@@ -92,5 +111,6 @@ object DemoLaunch {
     /** Any app may send the demo intent: on a real TV it would put demo data into his library and moments. */
     val emulator: Boolean get() = android.os.Build.HARDWARE in setOf("ranchu", "goldfish")
     @Volatile var active = false
+    @Volatile var waves = false
     @Volatile var route: String? = null
 }

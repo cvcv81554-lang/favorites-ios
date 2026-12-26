@@ -42,6 +42,8 @@ data class CardFacts(
     val rateable: Boolean = false,
     val performers: Int = 0,
     val studio: Boolean = false,
+    /** A site video that has a page of its own: he watched it, or it is a work of his library. */
+    val sitePage: Boolean = false,
     /** OK on the card opens this page already. */
     val opensPage: Boolean = false,
     /** The card is a suggestion: it can be turned away. */
@@ -58,7 +60,7 @@ fun cardMenu(f: CardFacts): List<List<CardAct>> = CardAct.entries.filter {
         CardAct.WHO -> f.performers > 0
         CardAct.STUDIO -> f.studio
         CardAct.CHANNEL, CardAct.WHAT, CardAct.HIDE -> f.site
-        CardAct.PAGE -> f.work && !f.opensPage
+        CardAct.PAGE -> (f.work || f.sitePage) && !f.opensPage
         CardAct.NOT_SUGGEST -> f.suggested
         CardAct.NOT_HER -> f.site && f.performers > 0
     }

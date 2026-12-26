@@ -23,7 +23,7 @@ struct ListStatsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: Space.s)], spacing: Space.s) {
-                    StatTile(value: "\(s.count)", label: people ? "ممثلة" : "عمل")
+                    StatTile(value: "\(s.count)", label: people ? "ممثلة" : "عمل", sub: s.sites > 0 ? "\(s.sites) من المواقع" : nil)
                     StatTile(value: s.average > 0 ? String(format: "%.1f", s.average) : "—", label: "متوسط تقييمك", sub: "\(s.rated) مقيّمة")
                     if s.averageAge > 0 { StatTile(value: String(format: "%.0f", s.averageAge), label: people ? "متوسط العمر" : "العمر وقت العمل") }
                     if people { StatTile(value: "\(s.works)", label: "أعمالهن") }
@@ -38,7 +38,7 @@ struct ListStatsView: View {
                             .quietChart().frame(height: 150)
                     }
                 }
-                bars("البلدان", s.countries); bars("الاستوديوهات", s.studios)
+                bars("البلدان", s.countries); bars("الاستديوهات", s.studios)
                 if !s.tags.isEmpty {
                     Block("أكثر الوسوم") {
                         FlowLayout { ForEach(s.tags) { t in NavigationLink(value: Route.tag(t.label)) { Text("#\(t.label)  \(t.n)").font(Theme.font(TextSize.small)).padding(.horizontal, Space.m).frame(minHeight: 32).background(Theme.glass, in: Capsule()) }.buttonStyle(.plain) } }
@@ -74,7 +74,7 @@ extension View {
 struct ListStatsPicker: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let ps = model.performers, ws = model.works
+        let ps = model.performers, ws = model.allWorks
         let smart = (model.store.kv("smart_lists")?.array ?? []).compactMap { x in x["n"]?.string.map { ($0, x["r"]?.text ?? "") } }
         ThemedList {
             PageSection("المكتبة") {
@@ -93,7 +93,7 @@ struct ListStatsPicker: View {
                 PageSection("قوائم الأعمال") { ForEach(model.wlists, id: \.self) { l in let id = l["id"]?.string ?? "", m = ws.filter { $0.ls.contains(id) }; row(l["name"]?.text ?? id, m.count) { .works(m) } } }
             }
         }
-        .navigationTitle("إحصائيات أي قائمة")
+        .pageTitle("إحصائيات أي قائمة")
     }
     private func smartMembers(_ rule: String) -> [Performer] { let q = parseQuery(rule); return nlSort(q, model.performers.filter { nlMatch(q, $0, model.feats[$0.id] ?? [:]) }) }
     private func row(_ t: String, _ n: Int, _ src: @escaping () -> ListStatsView.Source) -> some View {

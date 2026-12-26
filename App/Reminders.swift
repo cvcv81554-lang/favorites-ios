@@ -135,7 +135,7 @@ struct RemindersView: View {
             }
         }
         .themedScreen()
-        .navigationTitle("تذكيراتي").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("تذكيراتي").navigationBarTitleDisplayMode(.inline)
         .task { await alerts.readPermission() }
     }
     private func row(_ r: Reminder) -> some View {

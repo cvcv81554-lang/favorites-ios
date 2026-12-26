@@ -140,7 +140,7 @@ object SiteFeed {
         first: Boolean = false,
         onUpdate: ((List<SiteHit>) -> Unit)? = null,
     ): List<SiteHit> {
-        if (DemoSites.on) return DemoSites.hits(name).let { l -> if (wide) l else l.filter { it.sure } }.also { onUpdate?.invoke(it) }
+        if (DemoSites.on && !DemoSites.waves) return DemoSites.hits(name).let { l -> if (wide) l else l.filter { it.sure } }.also { onUpdate?.invoke(it) }
         val library = com.favlib.tv.data.Graph.library.snapshot.value.performers
         // the age rule first: a name in the library more than once is searched only when every one of them is a confirmed adult
         if (safeSiteNames(name, "", library).isEmpty()) return emptyList()
@@ -504,9 +504,10 @@ internal fun interleave(hits: List<SiteHit>): List<SiteHit> {
 @Composable
 fun SitePerformerRow(name: String, nav: AppNav, mem: FocusMemory?, aliases: String = "", /** The only thing under its tab: no title, and it says so when there is nothing. */ alone: Boolean = false,
                      menu: com.favlib.tv.ui.menus.CardMenu? = null, /** Hers, for the menu. */ id: String = "") {
-    val enabled by Sites.enabled.collectAsState()
-    var hits by remember(name, aliases, enabled) { mutableStateOf<List<SiteHit>?>(null) }
-    LaunchedEffect(name, aliases, enabled) { SiteFeed.stream(name, aliases = aliases).collect { hits = it } }
+    val enabled by Sites.asked.collectAsState()
+    var hits by remember(name, aliases) { mutableStateOf<List<SiteHit>?>(null) }
+    // the cards on screen keep their places: what comes later goes after them
+    LaunchedEffect(name, aliases, enabled) { SiteFeed.stream(name, aliases = aliases).collect { l -> hits = com.favlib.tv.watch.Steady.order(hits.orEmpty(), l) { it.page } } }
     val list = hits.orEmpty()
     if (enabled.isEmpty() || list.isEmpty()) {
         if (alone) Text(

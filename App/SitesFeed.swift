@@ -356,7 +356,8 @@ enum SiteFeed {
     func want(_ ps: [Performer], wide: Bool, model: AppModel) {
         let s = SitesPrefs.shared.signature + "|" + ps.map { "\($0.name)|\($0.aliases)|\($0.birth)" }.joined(separator: ";")
         if s != sig {
-            if !sig.isEmpty, sig.components(separatedBy: "|").first != s.components(separatedBy: "|").first { hits = [:]; done = [:]; rev &+= 1 }   // المواقع تغيّرت
+            // المواقع تغيّرت: تنسأل من جديد، واللي على الشاشة يبقى إلا نسخ موقع طفّاه
+            if !sig.isEmpty, sig.components(separatedBy: "|").first != s.components(separatedBy: "|").first { done = [:]; dropOff() }
             sig = s
         }
         let key = "\(wide)|" + s
@@ -376,8 +377,13 @@ enum SiteFeed {
         }
     }
     func stop() { job?.cancel(); job = nil; jobKey = ""; if busy { busy = false } }
-    /// رجّع المخفي أو سحب للتحديث.
-    func again() { stop(); hits = [:]; done = [:]; sig = ""; rev &+= 1 }
+    private func dropOff() {
+        let on = Set(SitesPrefs.shared.enabled.map(\.id))
+        let l = hits.mapValues { $0.filter { on.contains($0.siteId) }.map { h in var x = h; x.others = h.others.filter { on.contains($0.siteId) }; return x } }
+        if l != hits { hits = l; rev &+= 1 }
+    }
+    /// رجّع المخفي أو سحب للتحديث: ينسأل كل شي من جديد، والقائمة ما تفضى وهو ينتظر.
+    func again() { stop(); done = [:]; sig = "" }
 
     /// اختبار المحاكي فقط (بلا شبكة): نتايج مخترعة من كل نوع.
     func demo(_ ps: [Performer]) {

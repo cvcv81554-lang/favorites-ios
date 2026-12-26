@@ -78,6 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: tv-apk }
       - name: Enable KVM
@@ -170,6 +171,9 @@ jobs:
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es tab performers --es route "watch" ; sleep 14 ; for k in 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; sleep 2 ; adb exec-out screencap -p > shots/watch-performers.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es tab sites --es route "watch" ; sleep 14 ; for k in 20 20 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; sleep 2 ; adb exec-out screencap -p > shots/watch-sites.png ; adb shell input keyevent 19 ; sleep 1 ; adb exec-out screencap -p > shots/watch-up.png ; for k in 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/watch-kind.png
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es tab sites --es route "watch" ; sleep 14 ; for k in 21 21 21 21 21 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/watch-more.png
+            # what he has seen stays put: the sites answer late and four more join by themselves while he is among the cards
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --ez waves true --es tab sites --es route watch ; sleep 16 ; for k in 20 20 20 20 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/steady-1.png ; adb shell uiautomator dump /sdcard/w.xml >/dev/null ; adb pull /sdcard/w.xml shots/steady-1.xml ; sleep 45 ; adb exec-out screencap -p > shots/steady-2.png ; adb shell uiautomator dump /sdcard/w.xml >/dev/null ; adb pull /sdcard/w.xml shots/steady-2.xml
+            python3 tv/ci/steady.py shots/steady-1.xml shots/steady-2.xml > shots/steady.txt ; echo "result $?" >> shots/steady.txt ; cat shots/steady.txt
             # the site player: its bar, its panel, night sound + information line + a warm picture, then «وش هذا الفيديو؟»
             adb reverse tcp:8000 tcp:8000
             # «لمحات»، القنوات، «مثل هذا» and its card menu, the sites tab and its tags (invented results, no network)
@@ -197,7 +201,16 @@ jobs:
             for k in 19 22 20 21 21 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb exec-out screencap -p > shots/v3-panel-zoom.png ; for k in 23 4 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb exec-out screencap -p > shots/v3-zoomed.png
             # the site player's pause screen
             adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "web/http%3A%2F%2F127.0.0.1%3A8000%2Fdemo.mp4/Demo" ; sleep 14 ; adb shell input keyevent 23 ; sleep 9 ; adb exec-out screencap -p > shots/v3-pause-site.png
+            # watched site videos as works: the seen shelf, a page, its stars, her page, the statistics
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "works?tab=3" ; sleep 12 ; adb exec-out screencap -p > shots/site-works-seen.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "work/site%3Ahttps%3A%2F%2Fdemo.invalid%2Fwatched%2F0" ; sleep 12 ; adb exec-out screencap -p > shots/site-work.png
+            for k in 21 21 21 23 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 1 ; adb exec-out screencap -p > shots/site-work-rate.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "performer/demo-p0" ; sleep 12 ; for k in 20 20 20 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; sleep 2 ; adb exec-out screencap -p > shots/site-work-hers.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "stats" ; sleep 12 ; adb exec-out screencap -p > shots/site-works-stats.png
+            adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "watch" ; sleep 14 ; for k in 20 20 ; do adb shell input keyevent $k ; sleep 1 ; done ; adb shell input keyevent 82 ; sleep 2 ; adb exec-out screencap -p > shots/site-card-menu.png
             adb logcat -d -s AndroidRuntime:E FavSync:* FavSites:* FavClips:* ExoPlayerImpl:E MediaCodec:E > shots/logcat.txt || true
+      - name: The list he is in did not move
+        run: grep -q '^result 0' shots/steady.txt
       - name: Screenshots artifact (per run)
         if: always()
         uses: actions/upload-artifact@v4

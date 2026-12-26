@@ -68,6 +68,11 @@ import com.favlib.tv.ui.components.TimeBadge
 import com.favlib.tv.ui.components.Fmt
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.returning
+import com.favlib.tv.ui.watch.StayFirst
+import com.favlib.tv.ui.watch.among
+import com.favlib.tv.ui.watch.rememberAmong
+import com.favlib.tv.ui.watch.rememberSteady
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import kotlinx.coroutines.flow.map
@@ -78,7 +83,7 @@ import kotlinx.coroutines.delay
 fun SitesScreen(nav: AppNav, q: SiteQuery) {
     val ctx = LocalContext.current
     remember { Sites.init(ctx); true }
-    val enabled by Sites.enabled.collectAsState()
+    val enabled by Sites.asked.collectAsState()
     var round by remember { mutableIntStateOf(0) }
     var hits by remember(q, enabled) { mutableStateOf<List<SiteHit>?>(null) }
     val perSite = remember(q) { mutableStateMapOf<String, SiteResult>() }
@@ -116,6 +121,10 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
         if (!mem.restore()) { if (h.isNotEmpty()) first.tryFocus() else chipsFocus.tryFocus() }
     }
 
+    val listKey = Triple(q, round, enabled)
+    val among = rememberAmong(listKey, start = mem.returning, auto = true)
+    val list = rememberSteady(hits, listKey, among, mem, { it.page }, { "hit:" + it.page })
+    StayFirst(among, list, mem, first, "hit:")
     val active = Sites.all.filter { it.id in enabled }
     if (picking) SitesPick(enabled, state = { s ->
         val r = perSite[s.id] ?: health[s.id]?.takeIf { searching && it.at >= startedAt }
@@ -123,7 +132,7 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
     }) { picking = false }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(Dims.workW),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().among(among),
         contentPadding = Dims.cards(0.dp, 48.dp),
         horizontalArrangement = Arrangement.spacedBy(Dims.gap),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -156,7 +165,6 @@ fun SitesScreen(nav: AppNav, q: SiteQuery) {
                 Spacer(Modifier.height(10.dp))
             }
         }
-        val list = hits
         if (list != null && list.isEmpty() && active.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {

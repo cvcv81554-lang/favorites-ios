@@ -43,6 +43,7 @@ Read this first. It is the shared brief for every AI assistant working on this r
   directly. Keep PRs small and focused; describe what changed and how you checked it. CI must be green.
 - Never edit the same files another agent has an open branch on — check open PRs/branches and `docs/HANDOFF.md` first.
 - After finishing, append a dated entry to `docs/HANDOFF.md` (what, files, status, anything left).
+- Menus: the order of every list, menu, filter row and settings page is `docs/MENUS.md` (rules in `docs/PLAN-V4.md`). iPhone: a new section gets one place in `SectionMap`, a new card action a place in `CardAction`.
 
 ## Hard rules
 1. **Never commit secrets or real user data.** The owner's Real-Debrid key, TPDB key, add-on URLs (they contain keys), Stash API

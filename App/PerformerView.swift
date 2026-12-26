@@ -112,7 +112,8 @@ struct PerformerScreen: View {
         let n = info?.numbers
         var items: [(String, String)] = [(p.age.map(String.init) ?? "—", "سنة")]
         if let h = p.height { items.append(("\(Int(h))", "سم")) } else if let h = heightFact(p) { items.append((h, "سم")) }
-        items += [("\(n?.total ?? p.works.count)", "عمل"), ("\(n?.seen ?? p.watchedCount)", "شفتها")]
+        let seen = (n?.seen ?? p.watchedCount) + (info?.fromSites ?? 0)
+        items += [("\(n?.total ?? p.works.count)", "عمل"), ("\(seen)", "شفتها")]
         if let y = startYear(p) { items.append((y, "البداية")) }
         return StatStrip(items)
     }
@@ -192,7 +193,6 @@ struct PerformerScreen: View {
                 }
                 NavigationLink(value: Route.similar(p.id)) { quickWord("أشبهها") }.buttonStyle(.plain)
                 NavigationLink(value: Route.compare([p.id])) { quickWord("قارن") }.buttonStyle(.plain)
-                if p.photos.count > 1 { NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { quickWord("رتّب صورها") }.buttonStyle(.plain) }
             }
         }.scrollClipDisabled()
     }
@@ -302,7 +302,7 @@ struct PerformerScreen: View {
                     BarMark(x: .value("السنة", String(y.year)), y: .value("شاهدت", y.seen)).foregroundStyle(Theme.gold)
                 }.quietChart().frame(height: 170)
                 Text(careerLine(c)).font(Theme.font(TextSize.body))
-                if !c.topStudios.isEmpty { Text("أكثر الاستوديوهات: " + c.topStudios.prefix(3).map { "\($0.0) (\($0.1))" }.joined(separator: "، ")).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
+                if !c.topStudios.isEmpty { Text("أكثر الاستديوهات: " + c.topStudios.prefix(3).map { "\($0.0) (\($0.1))" }.joined(separator: "، ")).font(Theme.font(12.5)).foregroundStyle(Theme.muted) }
             }
         }
     }
@@ -431,20 +431,22 @@ struct PerformerScreen: View {
             }
             FlowLayout(spacing: Space.s) {
                 NavigationLink { LookTimelineView(id: p.id).themedScreen() } label: { LinkChip(text: "شكلها عبر السنين", icon: "clock.arrow.circlepath") }.buttonStyle(PressScale())
-                NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { LinkChip(text: "ترتيب الصور واختيار الغلاف", icon: "photo.stack") }.buttonStyle(PressScale())
+                NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { LinkChip(text: "ترتيب صورها وغلافها", icon: "photo.stack") }.buttonStyle(PressScale())
+                if p.photos.count >= 2 { NavigationLink(value: Route.facesAlbum(p.id)) { LinkChip(text: "فحصها بالوجه", icon: "face.smiling") }.buttonStyle(PressScale()) }
             }
         }
     }
 
     @ViewBuilder func worksSection(_ p: Performer) -> some View {
-        let all = info?.works ?? []
+        let all = info?.works ?? [], web = info?.fromSites ?? 0
         if info == nil { LoadingRows(count: 4).padding(-Space.l) }
         else if all.isEmpty { EmptyStateText(icon: "film", title: "ما لها أعمال بعد", message: "حدّثها من المصدرين من القائمة ⋯ فوق.").frame(maxWidth: .infinity).padding(.vertical, Space.xxl) }
         else {
             LazyVStack(alignment: .leading, spacing: Space.m) {   // كسول: مئات الأعمال بصورها ما تنرسم كلها مرة وحدة
                 ChipRow {
-                    ForEach(Array(["الكل", "لم أشاهد", "قادمة", "قيّمتها", "بعمرها"].enumerated()), id: \.offset) { i, t in Chip(text: t, on: workFilter == i) { workFilter = i } }
+                    ForEach(Array(["الكل", "ما شفتها", "قيّمتها", "قادمة", "بعمرها"].enumerated()), id: \.offset) { n, t in let i = [0, 1, 3, 2, 4][n]; Chip(text: t, on: workFilter == i) { workFilter = i } }
                 }.padding(.horizontal, -Space.page)
+                if web > 0 && workFilter == 0 { Text("منها \(web) شفتها من المواقع، ما تنحسب من أعمالها الرسمية").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 if workFilter != 4 && filterWorks(all).isEmpty { Text("ما فيه أعمال بهالفلتر").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).padding(.vertical, Space.l) }
                 if workFilter == 4 {
                     let b = p.birth
@@ -473,38 +475,44 @@ struct PerformerScreen: View {
         }
     }
 
+    @ViewBuilder private func dataRows(_ p: Performer) -> some View {
+        NavigationLink(value: Route.link(p.id)) { Label(p.stashIds.isEmpty && p.pdbIds.isEmpty ? "ربط بمصدر" : "ربط بسجل ثاني", systemImage: "link") }
+        NavigationLink { ChangeWatchView(performerId: p.id).themedScreen() } label: { Label("فروقها عن المصادر", systemImage: "arrow.left.arrow.right.square") }
+        if !p.stashIds.isEmpty && !p.pdbIds.isEmpty {
+            Button { Task { await runDetective(p) } } label: { Label("قارن المصدرين", systemImage: "magnifyingglass.circle") }
+        }
+        NavigationLink { HistoryView(performerId: p.id).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
+        if !p.works.isEmpty { NavigationLink(value: Route.missing(p.id)) { Label("ناقصة من خادمك", systemImage: "rectangle.stack.badge.minus") } }
+    }
+
+    /// تذكير وأرقام، ثم التعديل، ثم الإخفاء، والحذف آخر شي لحاله.
     func menu(_ p: Performer) -> some View {
         Menu {
-            Button { editing = true } label: { Label("تعديل", systemImage: "pencil") }
-            Button { Task { model.toast = await model.refreshFromSources(p) } } label: { Label("تحديث من المصدرين", systemImage: "arrow.triangle.2.circlepath") }
-            NavigationLink(value: Route.link(p.id)) { Label(p.stashIds.isEmpty && p.pdbIds.isEmpty ? "ربط بمصدر" : "ربط بسجل آخر", systemImage: "link") }
-            if !p.stashIds.isEmpty && !p.pdbIds.isEmpty {
-                Button { Task { await runDetective(p) } } label: { Label("محقق البيانات (مقارنة المصدرين)", systemImage: "magnifyingglass.circle") }
+            Section {
+                RemindMenu(performer: p)
+                NavigationLink { ListStatsView(title: p.name, source: .performers([p])) } label: { Label("إحصائياتها", systemImage: "chart.pie") }
+                Menu {
+                    Button("متأكد") { model.save(p.with(["rconf": 3], touch: false)) }
+                    Button("جزئي") { model.save(p.with(["rconf": 2], touch: false)) }
+                    Button("غير متأكد") { model.save(p.with(["rconf": 1], touch: false)) }
+                } label: { Label("ثقة تقييمي", systemImage: "gauge.with.dots.needle.50percent") }
+                Button { UIPasteboard.general.string = p.name; model.flash("نُسخ الاسم") } label: { Label("انسخ الاسم", systemImage: "doc.on.doc") }
             }
-            if !p.works.isEmpty { NavigationLink(value: Route.missing(p.id)) { Label("أعمالها الناقصة في خادمك", systemImage: "rectangle.stack.badge.minus") } }
-            if p.photos.count >= 2 { NavigationLink(value: Route.facesAlbum(p.id)) { Label("فحص صورها بالوجه", systemImage: "face.smiling") } }
-            if !p.photos.isEmpty { NavigationLink { PhotoTidyView(id: p.id).themedScreen() } label: { Label("ترتيب الصور واختيار الغلاف", systemImage: "photo.stack") } }
-            NavigationLink { HistoryView(performerId: p.id).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
-            NavigationLink { ChangeWatchView(performerId: p.id).themedScreen() } label: { Label("فروقها عن المصادر", systemImage: "arrow.left.arrow.right.square") }
-            NavigationLink { ListStatsView(title: p.name, source: .performers([p])) } label: { Label("إحصائياتها", systemImage: "chart.pie") }
-            RemindMenu(performer: p)
-            NavigationLink { LookTimelineView(id: p.id).themedScreen() } label: { Label("شكلها عبر السنين", systemImage: "clock.arrow.circlepath") }
-            NavigationLink { StarMapView(focus: p.id).themedScreen() } label: { Label("خريطة اللي اشتغلوا معها", systemImage: "point.3.connected.trianglepath.dotted") }
-            DontSuggestButton(key: Ignored.performer(p.id), title: p.name)
-            Menu("ثقة تقييمي") {
-                Button("متأكد") { model.save(p.with(["rconf": 3], touch: false)) }
-                Button("جزئي") { model.save(p.with(["rconf": 2], touch: false)) }
-                Button("غير متأكد") { model.save(p.with(["rconf": 1], touch: false)) }
+            Section {
+                Button { editing = true } label: { Label("تعديل", systemImage: "pencil") }
+                Button { Task { model.toast = await model.refreshFromSources(p) } } label: { Label("تحديث من المصدرين", systemImage: "arrow.triangle.2.circlepath") }
+                Menu { dataRows(p) } label: { Label("بياناتها ومصادرها", systemImage: "link") }
             }
-            Button(role: .destructive) { confirmDelete = true } label: { Label("حذف", systemImage: "trash") }
+            Section { DontSuggestButton(key: Ignored.performer(p.id), title: p.name) }
+            Section { Button(role: .destructive) { confirmDelete = true } label: { Label("حذف", systemImage: "trash") } }
         } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات")
     }
 
     /// يحسب البيانات الثقيلة خارج خيط الواجهة من لقطة ثابتة للمكتبة.
     @MainActor func computeInfo() async {
-        let lib = model.performers, works = model.works, lists = model.lists, feats = model.feats, pid = id, rev = model.tasteRevision
+        let lib = model.performers, works = model.works, sites = model.siteWorks, lists = model.lists, feats = model.feats, pid = id, rev = model.tasteRevision
         guard infoRev != rev else { return }   // رجعت من صفحة ثانية بلا تعديل
-        let r = await Task.detached(priority: .userInitiated) { ProfileInfo.compute(id: pid, lib: lib, works: works, lists: lists, feats: feats) }.value
+        let r = await Task.detached(priority: .userInitiated) { ProfileInfo.compute(id: pid, lib: lib, works: works, sites: sites, lists: lists, feats: feats) }.value
         if !Task.isCancelled { info = r; infoRev = rev }
     }
 
@@ -530,13 +538,19 @@ struct ProfileInfo: Sendable {
     var coStars: [(Performer, Int)] = []
     var works: [FavCore.WorkGroup] = []
     var numbers: PerformerNumbers?
+    /// اللي شافها لها من المواقع (برا العدد الرسمي).
+    var fromSites = 0
     var picks: [StartPick] = []
 
-    static func compute(id: String, lib: [Performer], works: [FavCore.WorkGroup], lists: [JSONObject], feats: [String: Features]) -> ProfileInfo {
+    static func compute(id: String, lib: [Performer], works: [FavCore.WorkGroup], sites: [FavCore.WorkGroup] = [], lists: [JSONObject], feats: [String: Features]) -> ProfileInfo {
         var o = ProfileInfo()
         guard let p = lib.first(where: { $0.id == id }) else { return o }
         let mine = works.filter { g in g.who.contains { $0.id == id } }.sorted { $0.date > $1.date }
-        o.works = mine
+        // بدون تاريخ إصدار: مكانها يوم شافها
+        let web = sites.filter { g in g.who.contains { $0.id == id } }
+        func when(_ g: FavCore.WorkGroup) -> String { g.date.isEmpty ? g.wd : g.date }
+        o.works = web.isEmpty ? mine : (mine + web).sorted { when($0) > when($1) }
+        o.fromSites = web.filter(\.seen).count
         o.numbers = performerNumbers(p); o.picks = startHere(id, works)
         let byId = Dictionary(lib.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let kg = KnowledgeGraph(lib: lib, works: works, lists: lists)

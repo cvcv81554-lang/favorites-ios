@@ -206,11 +206,12 @@ struct WorkRow: View {
     private var names: String { g.who.prefix(2).map { p in ageAtWork(birth: p.birth, workDate: g.d).map { "\(p.name) (\($0))" } ?? p.name }.joined(separator: "، ") }
     /// [short]: بدون الاستوديو، لو ما كفّى السطر (التاريخ ما ينقص منه شي).
     private func meta(short: Bool) -> String {
-        [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", short ? "" : g.s].facts("  ")
+        let from = g.site.map { "من \($0.siteName)" } ?? (short ? "" : g.s)
+        return [g.date.isEmpty ? "" : fullDate ? workDateLabel(g) : String(g.date.prefix(4)), g.du > 0 ? "\(g.du) د" : "", from].facts("  ")
     }
     var body: some View {
         HStack(spacing: 14) {
-            PhotoView(ref: g.p, whole: true).frame(width: 132, height: 74).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            PhotoView(ref: g.p, whole: true, trusted: g.fromSite).frame(width: 132, height: 74).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 if !names.isEmpty { Text(names).font(Theme.font(TextSize.note)).foregroundStyle(Theme.text.opacity(0.8)).lineLimit(1) }
@@ -292,6 +293,8 @@ enum Route: Hashable {
     case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics, gallery
     case careerStatus, missed, movies, directors, director(String), fresh, taste, race, series, watch, watchSearch(String), watchPerformer(String), watchWork(String), watchItem(WatchItem), records, studioMonth, debuts, worldMap, tvSync
     case sites(SiteQuery)   // «من المواقع» (App/SitesViews.swift)
+    case similarWork(String)   // «مثل هذا» لعمل من المكتبة
+    case hub(SectionHub), shelves(SectionHome)   // صفحة من «المزيد»، وأقسام تبويب (بقيمة، فتبقى مفتوحة لو تغيّر «آخر ما فتحت» تحتها)
     case section(String)    // قسم من الفهرس ما له مسار خاص (App/AppSections.swift)
     case rate(String), ratingHub, ratingHistory(String), ratingEras(String)   // نظام التقييم 2.0 (App/RatingStudio.swift، App/RatingHub.swift)
 }
@@ -311,8 +314,18 @@ struct RouteDestinations: ViewModifier {
 }
 extension View { func routes() -> some View { modifier(RouteDestinations()) } }
 
-/// شاشة وجهة واحدة (تُستخدم في التنقل وفي التبويبات المخصّصة).
+/// شاشة وجهة واحدة (تُستخدم في التنقل وفي التبويبات المخصّصة). قسم من الفهرس ياخذ اسمه منه، والمتقاربة تنفتح في صفحة وحدة بتبويبات.
 struct RouteView: View {
+    let r: Route
+    var body: some View {
+        if let id = SectionMemory.sectionId(r) {
+            if let f = SectionMap.family(id) { SectionFamilyPage(family: f, start: id) }
+            else { RoutePage(r: r).environment(\.sectionTitle, AppSection.byId[id]?.title) }
+        } else { RoutePage(r: r) }
+    }
+}
+
+struct RoutePage: View {
     let r: Route
     var body: some View {
         switch r {
@@ -374,6 +387,9 @@ struct RouteView: View {
                 if it.key.hasPrefix("site:") { SitePlayerView(item: SitePlayItem(page: String(it.key.dropFirst(5)), title: it.title, thumb: it.poster)) }   // من «كمّل المشاهدة»
                 else { WatchItemView(item: it) }
             case .sites(let q): SitesResultsView(query: q)   // «من المواقع»
+            case .similarWork(let k): SimilarWorkScreen(key: k)
+            case .hub(let h): SectionHubPage(hub: h)
+            case .shelves(let h): SectionShelves(home: h)
             case .section(let id): SectionScreen(id: id)
             case .rate(let id): RatingStudioView(pid: id)
             case .ratingHub: RatingHubView()

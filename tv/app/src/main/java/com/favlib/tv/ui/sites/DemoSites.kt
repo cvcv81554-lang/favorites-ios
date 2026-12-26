@@ -9,6 +9,8 @@ import com.favlib.tv.sites.Sites
 /** CI screenshots only (no network, a neutral library): invented results of every kind. */
 internal object DemoSites {
     val on: Boolean get() = DemoLaunch.active
+    /** `--ez waves true`: the real search flow, each site answering late (the proof that a list he is in does not move). */
+    val waves: Boolean get() = DemoLaunch.active && DemoLaunch.waves
     private val sites = listOf("eporner", "redtube", "xvideos", "hqporner")
     private val tags = listOf(listOf("blonde", "outdoor"), listOf("massage", "romantic"), listOf("office", "brunette", "glasses"), listOf("romantic", "natural"), listOf("outdoor", "story"))
     private val names = listOf("Morning Light", "City Lights Weekend", "Golden Hour by the Sea", "Blue Room Afternoon", "Garden House Story")
@@ -17,6 +19,11 @@ internal object DemoSites {
         if (SiteMarks.state.value.follows.isNotEmpty()) return
         for ((id, name) in listOf("redtube" to "Blue Room Studio", "eporner" to "Garden House"))
             Sites.byId(id)?.let { SiteMarks.follow(it, SiteChannel("https://demo.invalid/channels/" + name.lowercase().replace(' ', '-'), name)) }
+    }
+
+    suspend fun answer(site: String, text: String): List<SiteHit> {
+        if (waves) sites.indexOf(site).let { if (it >= 0) kotlinx.coroutines.delay((it + 1) * 2_000L) }
+        return of(site, text)
     }
 
     /** What one site «answers» to a search. */

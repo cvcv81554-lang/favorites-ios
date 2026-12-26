@@ -290,8 +290,23 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 
 ## 2026-12-26 — Claude (worker MT): TV, order of every menu (branch work/v4-menus-tv) — TV only
 - The table and the fixed orders: `docs/MENUS.md`, section «التلفزيون» (the phone's part comes from `work/v4-menus-ios`: keep both). The order in code: `ui/menus/Menus.kt` (pure, `MenusTest`); a new setting must be added to `SetOpt` and a `SetCat`, the test fails otherwise.
-- One card menu: `ui/menus/CardMenu.kt`. `rememberCardMenu(nav)` + `menu.work / item / performer / site`; the watch section reaches the same `EntryMenu` through `SmartPlay.menu`. `SuggestMenu`, `SourcePicker` and the old menu in `SmartPlay.kt` are gone. قيّمه shows for library works; for rated site videos (worker W) change `rateable` and `Page.RATE` in `EntryMenu`.
+- One card menu: `ui/menus/CardMenu.kt`. `rememberCardMenu(nav)` + `menu.work / item / performer / site`; the watch section reaches the same `EntryMenu` through `SmartPlay.menu`. `SuggestMenu`, `SourcePicker` and the old menu in `SmartPlay.kt` are gone. قيّمه is for library works and site videos (`SmartPlay.canRate / stars / rate`); a watched site video has «صفحة العمل».
 - `MenuPanel` / `MenuRow` / `MenuLine` = every menu, `SideSheet` / `SheetSection` = every «فلترة», `PanelShell` = the panel of both players, `SetRow` / `SetSwitch` / `SetChoice` = settings. Routes: `settings?cat=<id>`, `works?studio=<name>`.
 - Remote: `RowStart` (`rowStart` on an item, `enterAtStart` on its row), `BackToTabs`, `upTo`. In `WatchBrowseScreen` the number of items before the cards is `before` (places, shelves, notice, title): anything new above the cards must be counted there.
-- المشاهدة gives the first card the focus once the shelves have been still for 0.8 s. Not on من المواقع / ممثلاتي: a card with the focus holds the list.
+- The focus the page gives by itself does not hold the list (`alone`), his own keys do. المشاهدة gives the first card the focus once the shelves have been still for 0.8 s. Not on من المواقع / ممثلاتي: a card with the focus holds the list.
 - Not tested on the TCL, with a real library, with add-ons (جاهز, حدّث) or with several sound tracks.
+## 2026-12-26 — Claude (worker W): watched site videos are works (branch work/v4-works)
+- Design and rules: `docs/SITE-WORKS.md`; wire: `tv/SYNC.md` «v5». Store = two new maps in `siteData` (`works`, `rated`) on both devices; pure logic `FavCore/SiteWorks.swift` = `sites/SiteWorks.kt`, same tests: change both.
+- `AppModel.works` / `Graph.library.snapshot` stay **official**. `AppModel.allWorks` / `SiteWorks.full` (`rememberWorks()`) add the site works (`WorkGroup.site` / `Work.page`, key `site:<page>`). A new screen about *him* (seen, rated,
+  statistics) reads the second one; anything that searches, matches, suggests, completes or syncs reads the first. `model.work(key)` / `Graph.library.work(key)` know both, by any page of the video.
+- Every edit of a work goes through `QuickEdit.work`, `WorkSheetView.apply`, `WorksView.bulk` (phone) or `Graph.library.setWorkSeen / setWorkQueued / rateWork` (TV): they send a site work to the marks by themselves.
+- Watched is now 60 % (`PlayMeter` / `PlayRules`) for the seen mark of a site video too; the 85 % and the end still count as before.
+- Joins: when a video is a library work (link of the card, or `HitRules.Works` + `full`), the phone writes the day and the stars into the record once (`wkAt`), never overwriting his own.
+- After a site video both players show stars, and the next one only if there is one (before: nothing without a next one).
+- Not tested on a device, with a real TV, or on his real data (the import of years of marks).
+## 2026-12-26 — Claude (worker MP): iPhone, every menu in one order (branch work/v4-menus-ios)
+- The table old place → new place and the fixed orders are in `docs/MENUS.md`. `SectionMap`: 4 homes, 8 hubs for «المزيد», families (sections that share a page with tabs), old titles as search words; 5 new ids (`watchstats`, `downloads`, `addons`, `sitesettings`, `homelayout`). `RouteView` wraps a section of a family in `SectionFamilyPage`; the plain screen of a route is `RoutePage`. Page titles come from the index through `.pageTitle(...)`.
+- `App/CardMenu.swift` is the only place that builds a menu for a work, an add-on item, a site video or a performer; the order is `CardAction` (FavCore, tested).
+- Rows of «المزيد» must be value links (`Route.hub`): a page pushed by a view link was popped when «آخر ما فتحت» changed under it.
+- A new section: add it to `AppSection.all` and to one shelf of `SectionMap` (max 6 rows under a heading).
+- Not tested on a device; the players' panels, the TV rows (remote, pairing with a TV) and menus of add-on items are not in the UI tour (they need a TV or add-ons).

@@ -3,9 +3,9 @@ import Foundation
 // متصفّح «المشاهدة»: قائمة وحدة (أعمال المكتبة، نتايج الإضافات، نتايج المواقع) مع شريط فلترة وترتيب.
 // منطق صافي ومختبر (WatchBrowseTests). نفس قواعد التلفزيون tv/.../watch/Browse.kt — غيّر الاثنين.
 
-/// التبويبات: «لك · كمّل · ممثلاتي · استديوهات · ثنائيات · من المواقع · للمشاهدة».
+/// التبويبات بترتيبها في التطبيقين (docs/MENUS.md).
 public enum BrowseTab: String, CaseIterable, Codable, Sendable, Identifiable {
-    case forYou = "foryou", resume = "continue", performers, studios, duos, sites, watchlist
+    case forYou = "foryou", resume = "continue", sites, watchlist, performers, studios, duos
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -275,20 +275,34 @@ public enum WatchBrowse {
     }
 
     /// [new] وبطاقات [old] في أماكنها، والجديد بعدها: وهو يتصفّح ما يتحرك شي من تحت يده.
-    /// فيديو صار تحت نسخة موقع ثاني يبقى بمعرّف بطاقته.
-    public static func keepPlaces(_ old: [BrowseEntry], _ new: [BrowseEntry]) -> [BrowseEntry] {
-        var at: [String: Int] = [:]
-        for (i, e) in new.enumerated() { for o in e.siteHit?.others ?? [] where at["site:" + o.page] == nil { at["site:" + o.page] = i } }
-        for (i, e) in new.enumerated() { at[e.id] = i }
-        var used = Set<Int>(), ids = Set<String>(), out: [BrowseEntry] = []
-        out.reserveCapacity(new.count)
-        for o in old {
-            guard let i = at[o.id], used.insert(i).inserted, ids.insert(o.id).inserted else { continue }
-            var e = new[i]; e.id = o.id
-            out.append(e)
+    /// فيديو صار تحت نسخة موقع ثاني يبقى بمعرّف بطاقته. [all]: كل اللي ينعرض قبل النوع والفلاتر: بطاقة ما عادت تطابقها تبقى مكانها
+    /// ببياناتها الجديدة. اللي راح من كل مكان (أخفاه، أو طلع مو لها) ياخذ مكانه أول واحد جديد؛ ما فيه جديد = تتقارب.
+    public static func keepPlaces(_ old: [BrowseEntry], _ new: [BrowseEntry], all: [BrowseEntry] = [], hidden: Set<String> = []) -> [BrowseEntry] {
+        let at = places(new)
+        lazy var rest = places(all)
+        var used = Set<Int>(), ids = Set<String>(), slots: [BrowseEntry?] = []
+        slots.reserveCapacity(new.count)
+        for o in old where ids.insert(o.id).inserted {
+            if let i = at[o.id] {
+                if used.insert(i).inserted { var e = new[i]; e.id = o.id; slots.append(e); continue }
+                // بطاقتين شافهم صاروا نفس الفيديو: كل وحدة مكانها لين يرتّب من جديد
+                if !hidden.contains(o.page ?? "") { slots.append(o); continue }
+            } else if !all.isEmpty, let i = rest[o.id] { var e = all[i]; e.id = o.id; slots.append(e); continue }
+            ids.remove(o.id); slots.append(nil)
         }
-        for (i, e) in new.enumerated() where !used.contains(i) && ids.insert(e.id).inserted { out.append(e) }
-        return out
+        var late = new.indices.filter { !used.contains($0) && !ids.contains(new[$0].id) }.map { new[$0] }.makeIterator()
+        var out: [BrowseEntry] = []
+        out.reserveCapacity(new.count)
+        for s in slots { if let e = s ?? late.next() { out.append(e) } }
+        while let e = late.next() { out.append(e) }
+        return out.uniq(\.id)
+    }
+    /// معرّف كل بطاقة ونسخها في المواقع الثانية ← مكانها في القائمة.
+    private static func places(_ l: [BrowseEntry]) -> [String: Int] {
+        var at: [String: Int] = [:]
+        for (i, e) in l.enumerated() { for o in e.siteHit?.others ?? [] where at["site:" + o.page] == nil { at["site:" + o.page] = i } }
+        for (i, e) in l.enumerated() { at[e.id] = i }
+        return at
     }
 
     /// أنواع نتايج «من المواقع».

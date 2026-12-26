@@ -56,8 +56,43 @@ func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     func isSaved(_ page: String) -> Bool { marks.savedPages.contains(page) }
     func toggleSaved(_ h: SiteHit, who: [String]) { let on = !isSaved(h.page); edit { $0.setSaved(h, on, who: who, now: nowMs()) } }
-    func setSeen(_ h: SiteHit, _ on: Bool) { edit { $0.setSeen(h.copies.map(\.page), on, now: nowMs()) } }
-    func seen(page: String) { guard !WatchPrefs.incognito else { return }; edit { $0.setSeen([page], true, now: nowMs()) } }
+    /// «علّمه شفته» / «ما شفته»: يصير له سجل كعمل (SiteWorks.swift). [work]: عمل المكتبة اللي هو، لو عرفناه.
+    func setSeen(_ h: SiteHit, _ on: Bool, who: [String] = [], work: String? = nil) {
+        let now = nowMs()
+        edit { d in
+            var k = on ? d.setWork(h, who: who, at: now, work: work, now: now) : []
+            k.formUnion(d.setWatched(h.page, on, at: on ? now : 0, now: now))
+            return k.union(d.setSeen(h.copies.map(\.page), on, now: now))
+        }
+    }
+    /// شافه في المشغّل.
+    func watched(_ h: SiteHit, who: [String], work: String?) {
+        guard !WatchPrefs.incognito else { return }
+        setSeen(h, true, who: who.isEmpty ? self.who(h.page) : who, work: work)
+    }
+    /// ممثلات الفيديو من أي مكان انحفظ فيه.
+    func who(_ page: String) -> [String] {
+        [data.works[page]?.who, data.saved[page]?.who, data.played.last { $0.page == page }?.who].compactMap { $0 }.first { !$0.isEmpty } ?? []
+    }
+    func rate(_ h: SiteHit, who: [String], work: String? = nil, _ stars: Double) {
+        let now = nowMs()
+        edit { d in d.setWork(h, who: who, work: work, now: now).union(d.rate(h.page, stars, now: now)) }
+    }
+    func edit(_ a: FavCore.WorkGroup, _ b: FavCore.WorkGroup) -> SiteData.Before? {
+        guard let page = a.site?.page else { return nil }
+        let before = data.before(page)
+        edit { $0.apply(a, b, now: nowMs()) }
+        return before
+    }
+    func putBack(_ b: SiteData.Before) { edit { $0.putBack(b, now: nowMs()) } }
+    /// اللي شافه قبل ما تصير فيديوهات المواقع أعمال، أو على تلفزيون قديم.
+    func adopt(_ old: SiteData) { edit { $0.merge(old) } }
+    func link(_ l: [SiteWorkOutput.Join]) {
+        let now = nowMs()
+        edit { d in l.reduce(into: Set<String>()) { $0.formUnion(d.linkWork($1.pages, $1.key, now: now)) } }
+    }
+    /// «ما شفته» على عمل المكتبة: بطاقات فيديوهاته في المواقع ما تبقى «شفته».
+    func unseen(_ pages: [String]) { edit { d in pages.reduce(into: Set<String>()) { if d.seen[$1]?.on == true { $0.formUnion(d.setWatched($1, false, at: 0, now: nowMs())) } } } }
     func hide(_ h: SiteHit) { edit { $0.hide(h, now: nowMs()) } }
     func notHer(_ h: SiteHit, pid: String) { edit { $0.notHer(h, pid: pid, now: nowMs()) } }
     func bringBack(_ h: SiteHit, pid: String?) { edit { $0.bringBack(h, pid: pid, now: nowMs()) } }
@@ -200,7 +235,7 @@ final class SiteFacts: @unchecked Sendable {
     /// «rd» أو «sites» — الاختيار الأخير في سؤال التشغيل.
     var lastChoice: String { didSet { d.set(lastChoice, forKey: "sites_choice") } }
     /// ١٠ دقايق وفوق بس.
-    var fullOnly: Bool { didSet { d.set(fullOnly, forKey: "sites_full") } }
+    var fullOnly: Bool { didSet { d.set(fullOnly, forKey: "sites_full"); adopt() } }
     /// معاينة صامتة لمن تطوّل على بطاقة.
     var peek: Bool { didSet { d.set(peek, forKey: "sites_peek") } }
     /// التجهيز لحاله على الواي فاي.
@@ -209,6 +244,9 @@ final class SiteFacts: @unchecked Sendable {
     var health: [String: SiteResult] = [:]
     /// كم فيديو مختلف عطى كل موقع بهالجلسة.
     @ObservationIgnored private var met: [String: Set<String>] = [:]
+    /// [signature] اللي تمشي عليه الشاشات. موقع شغّله التطبيق أو وقّفه لحاله (UserSites) ما يعيد البحث وهو يتصفّح: ينتظر فتحة «المشاهدة» الجاية.
+    private(set) var asked = ""
+    func adopt() { let s = signature; if asked != s { asked = s } }
 
     private init() {
         off = Set(d.stringArray(forKey: "sites_off") ?? [])
@@ -221,6 +259,7 @@ final class SiteFacts: @unchecked Sendable {
         peek = d.object(forKey: "sites_peek") as? Bool ?? true
         prepare = d.object(forKey: "sites_prepare") as? Bool ?? true
         _ = UserSites.shared   // المواقع المضافة تدخل القائمة قبل أول بحث
+        asked = signature
     }
 
     /// كل المواقع، ترتيبه أول ثم الأحسن هنا.
@@ -229,13 +268,15 @@ final class SiteFacts: @unchecked Sendable {
     /// يتغيّر لمن تتغيّر المواقع اللي ندوّر فيها.
     var signature: String { enabled.map(\.id).sorted().joined(separator: ",") + (fullOnly ? "|f" : "") }
     func isOn(_ id: String) -> Bool { !SiteCatalog.dead.contains(id) && !off.contains(id) && (!SiteCatalog.isOptional(id) || on.contains(id)) }
-    func set(_ id: String, on v: Bool) { select([id: v]) }
-    func select(_ m: [String: Bool]) {
+    /// [his]: هو اللي غيّره بيده.
+    func set(_ id: String, on v: Bool, his: Bool = true) { select([id: v], his: his) }
+    func select(_ m: [String: Bool], his: Bool = true) {
         for (id, v) in m {
             if v { off.remove(id) } else { off.insert(id) }
             if SiteCatalog.isOptional(id) { if v { on.insert(id) } else { on.remove(id) } }
         }
         d.set(off.sorted(), forKey: "sites_off"); d.set(on.sorted(), forKey: "sites_on")
+        if his { adopt() }
     }
     func forget(_ id: String) { off.remove(id); on.remove(id); select([:]) }
     func setOrder(_ ids: [String]) { order = ids; d.set(ids, forKey: "sites_order") }

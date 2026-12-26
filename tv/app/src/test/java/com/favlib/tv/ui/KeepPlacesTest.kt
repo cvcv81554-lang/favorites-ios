@@ -2,7 +2,7 @@ package com.favlib.tv.ui
 
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.sites.Sites
-import com.favlib.tv.ui.watch.keepPlaces
+import com.favlib.tv.watch.keepPlaces
 import com.favlib.tv.watch.BrowseEntry
 import org.junit.Assert.assertEquals
 import org.junit.Test

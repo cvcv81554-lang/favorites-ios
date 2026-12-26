@@ -133,7 +133,7 @@ struct MonthRecapView: View {
         let month = monthKey(offset)
         let start = monthStart(offset), end = monthStart(offset - 1)
         let added = model.performers.filter { Double($0.added) >= start * 1000 && Double($0.added) < end * 1000 }
-        let watched = model.works.filter { $0.seen && $0.wd.hasPrefix(month) }
+        let watched = model.allWorks.filter { $0.seen && $0.wd.hasPrefix(month) }
         let byP = Dictionary(grouping: watched.flatMap { g in g.who.map { ($0.id, g) } }, by: { $0.0 }).mapValues(\.count).sorted { $0.value > $1.value }
         let studios = Dictionary(grouping: watched.filter { !$0.s.isEmpty }, by: { $0.s }).mapValues(\.count).sorted { $0.value > $1.value }
         let rated = watched.filter { $0.r > 0 }
@@ -153,7 +153,7 @@ struct MonthRecapView: View {
                     }
                 }
                 if !studios.isEmpty {
-                    Block("الاستوديوهات") {
+                    Block("الاستديوهات") {
                         ForEach(Array(studios.prefix(5)), id: \.key) { e in BarRow(label: e.key, value: Double(e.value), max: Double(studios.first?.value ?? 1), text: "\(e.value)") }
                     }
                 }
@@ -167,7 +167,7 @@ struct MonthRecapView: View {
                 if added.isEmpty && watched.isEmpty { EmptyStateView(icon: "calendar", title: "لا نشاط مسجّل", message: "أضف ممثلات أو علّم أعمالًا «شاهدته» ليظهر ملخصك.").frame(height: 260) }
             }.padding(Space.page)
         }
-        .background(Theme.bg).navigationTitle("ملخص \(monthName(offset))")
+        .background(Theme.bg).pageTitle("ملخص الشهر")
     }
 
     /// ما الذي يميّز إضافات الشهر عن مكتبتك (الخصائص الغالبة التي زادت حصتها بوضوح).

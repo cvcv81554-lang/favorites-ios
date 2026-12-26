@@ -1,5 +1,6 @@
 package com.favlib.tv.ui
 
+import com.favlib.tv.watch.Steady
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.Work
 import java.time.LocalDate
@@ -38,6 +39,12 @@ enum class WorkLength(val title: String) {
     }
 }
 
+/** «المصدر»: the works of his library, or what he watched on sites. */
+enum class WorkSource(val title: String) {
+    ALL("الكل"), LIBRARY("مكتبتك"), SITES("المواقع");
+    fun fits(w: Work): Boolean = this == ALL || (this == SITES) == w.fromSite
+}
+
 enum class WorkGrouping(val title: String) { NONE("بدون تجميع"), WEEK("حسب الأسبوع"), MONTH("حسب الشهر") }
 
 data class WorkFilter(
@@ -54,9 +61,10 @@ data class WorkFilter(
     val age: com.favlib.tv.watch.AgeThen = com.favlib.tv.watch.AgeThen.ANY,
     /** Works a sentence was answered with ([com.favlib.tv.watch.Ask]); [query] is not read then. */
     val only: Set<String>? = null,
+    val source: WorkSource = WorkSource.ALL,
 ) {
     /** How many of the filters in «فلترة» are on. */
-    val facets: Int get() = listOf(age != com.favlib.tv.watch.AgeThen.ANY, studio.isNotEmpty(), performerId.isNotEmpty(), tag.isNotEmpty(), length != WorkLength.ANY).count { it }
+    val facets: Int get() = listOf(source != WorkSource.ALL, age != com.favlib.tv.watch.AgeThen.ANY, studio.isNotEmpty(), performerId.isNotEmpty(), tag.isNotEmpty(), length != WorkLength.ANY).count { it }
 
     val hasFacets: Boolean get() = facets > 0
 
@@ -78,6 +86,13 @@ data class WorkSection(val id: String, val title: String, val items: List<Work>,
 
 class WorkBrowseResult(val items: List<Work>, val sections: List<WorkSection>, val minutes: Int) {
     companion object { val EMPTY = WorkBrowseResult(emptyList(), emptyList(), 0) }
+
+    /** The same result with the works of [old] in their places and the new ones after them (a sync while he is among them). */
+    fun steady(old: WorkBrowseResult): WorkBrowseResult {
+        val was = old.sections.associateBy { it.id }
+        val secs = sections.map { s -> s.copy(items = Steady.order(was[s.id]?.items.orEmpty(), s.items) { it.key }) }
+        return WorkBrowseResult(Steady.order(old.items, items) { it.key }, Steady.order(old.sections, secs) { it.id }, minutes)
+    }
 }
 
 private fun fold(s: String) = s.trim().lowercase()
@@ -142,6 +157,7 @@ class WorkBrowser(val works: List<Work>, val today: String, private val byId: Ma
             val w = works[i]
             if (!inShelf(w, f.shelf, up[i], mine[i])) continue
             if (f.only != null && w.key !in f.only) continue
+            if (!f.source.fits(w)) continue
             if (st.isNotEmpty() && studioF[i] != st) continue
             if (tg.isNotEmpty() && tg !in tagsF[i]) continue
             if (f.performerId.isNotEmpty() && f.performerId !in w.who) continue

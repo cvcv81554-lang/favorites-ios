@@ -138,7 +138,7 @@ object UserSites {
                 else r.copy(ready = ready, at = System.currentTimeMillis())
             if (ready && old == null && !s.test.searchable) return s   // only the ready sites that work are kept
             put(s)
-            if (s.def() != null && (old == null || !old.test.searchable || old.paused)) Sites.setEnabled(s.id, true)
+            if (s.def() != null && (old == null || !old.test.searchable || old.paused)) Sites.setEnabled(s.id, true, his = false)
             return s
         } catch (e: CancellationException) { throw e } catch (e: Exception) { return null } finally { busy.update { it - host } }
     }
@@ -252,7 +252,7 @@ object UserSites {
         for (n in names.take(2) + names.last()) {
             val hits = quiet { withTimeoutOrNull(22_000) { Sites.searchForTest(d, n) } } ?: return false
             if (hits.count { SiteFinder.relevant(it.title + " " + it.page.replace('/', ' ') + " " + it.names.joinToString(" "), Match.words(n)) } >= 2) {
-                Sites.setEnabled(d.id, true)
+                Sites.setEnabled(d.id, true, his = false)
                 return true
             }
         }
@@ -278,6 +278,9 @@ object UserSites {
 
     /** Opening the watch section: stopped sites get another try once a day. */
     fun tick() {
+        if (com.favlib.tv.ui.sites.DemoSites.waves) scope.launch {   // CI: sites that join by themselves while he looks through the list
+            for (id in (Sites.optional - Sites.dead).sorted().filter { it !in Sites.enabled.value }.take(4)) { delay(8_000); Sites.setEnabled(id, true, his = false) }
+        }
         val now = System.currentTimeMillis()
         SiteHealth.tick()
         for (s in _sites.value) if (s.paused && now - s.at > 24 * 3600_000L && s.host !in busy.value) test(s.host)

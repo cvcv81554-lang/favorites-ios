@@ -4,58 +4,6 @@ import FavCore
 
 // «من المواقع» داخل «المشاهدة»: أنواع النتايج، موقع واحد، الرفوف، المعاينة، كل المصادر، البحث الحر، وإدارة المواقع.
 
-// MARK: شريط الأنواع
-
-/// كاملة / مقاطع / الكل / غير مؤكدة / المحفوظة، جودة عالية، موقع واحد، والإدارة.
-struct SiteKindBar: View {
-    @Binding var kind: WatchBrowse.SiteKindFilter
-    @Binding var hd: Bool
-    @Binding var site: String
-    let counts: [WatchBrowse.SiteKindFilter: Int]
-    let sites: [BrowseFacet]
-    let hidden: Int
-    @Binding var filter: BrowseFilter
-    let base: [BrowseEntry]
-    let manage: () -> Void
-    @State private var tagging = false
-    @State private var channels = false
-    @State private var store = SiteStore.shared
-
-    /// وسوم اللي ينعرض بهالاختيار، قبل ما تفلتره الوسوم.
-    private var tagCounts: [(id: String, n: Int)] {
-        var f = filter
-        f.siteTags = []; f.noTags = []
-        let l = WatchBrowse.siteKinds(WatchBrowse.apply(base, f, cap: 3000), hd: hd, site: site)[kind] ?? []
-        return SiteTags.counts(l.map(\.siteTags), chosen: filter.siteTags + filter.noTags)
-    }
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.s) {
-                ForEach(WatchBrowse.SiteKindFilter.allCases, id: \.self) { k in
-                    let n = counts[k] ?? 0
-                    Chip(text: n > 0 ? "\(k.title) \(n)" : k.title, on: kind == k) { kind = k }
-                }
-                let tagged = !filter.siteTags.isEmpty || !filter.noTags.isEmpty
-                Chip(text: tagged ? WatchBrowse.tagLine(filter) : "الوسوم", on: tagged, icon: "tag") { tagging = true }
-                Chip(text: "جودة عالية", on: hd, icon: "sparkles.tv") { hd.toggle() }
-                Menu {
-                    Picker("الموقع", selection: $site) {
-                        Text("كل المواقع").tag("")
-                        ForEach(sites, id: \.value) { Text("\($0.value) (\($0.count))").tag($0.value) }
-                    }
-                } label: { MenuChip(text: site.isEmpty ? "كل المواقع" : site, icon: "globe", on: !site.isEmpty) }
-                GlimpseChip()
-                Chip(text: store.marks.follows.isEmpty ? "القنوات" : "القنوات (\(store.marks.follows.count))", icon: "play.rectangle.on.rectangle") { channels = true }
-                Chip(text: "إدارة المواقع", icon: "slider.horizontal.3", action: manage)
-                if hidden > 0 { Chip(text: "رجّع المخفي (\(hidden))", icon: "arrow.uturn.backward") { SiteStore.shared.showHidden(); SiteFetch.shared.again() } }
-            }.padding(.horizontal, Space.page).padding(.vertical, Space.xs)
-        }
-        .sheet(isPresented: $tagging) { SiteTagSheet(filter: $filter, counts: tagCounts) }
-        .sheet(isPresented: $channels) { NavigationStack { SiteFollowsView() } }
-    }
-}
-
 // MARK: الرفوف
 
 struct BrowseShelfRow: View {
@@ -233,19 +181,21 @@ struct SiteSearchView: View {
     @State private var round = 0
     @State private var managing = false
     @State private var matcher: PerformerMatcher?
+    /// البحث اللي على الشاشة، وهل خلص: الرجوع من فيديو ما يعيده، وتغيّر المواقع ما يفضّي القائمة.
+    @State private var ran = (key: "", sites: "", done: false)
 
     var body: some View {
         let entries = cards
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.m) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Space.s) {
-                        Chip(text: "كل المواقع", on: site.isEmpty) { site = "" }
-                        ForEach(prefs.enabled) { s in
-                            Chip(text: state[s.id].map { "\(s.name)، \($0.label)" } ?? s.name, on: site == s.id) { site = s.id }
+                ChipRow {
+                    Menu {
+                        Picker("الموقع", selection: $site) {
+                            Text("كل المواقع").tag("")
+                            ForEach(prefs.enabled) { s in Text(state[s.id].map { "\(s.name)، \($0.label)" } ?? s.name).tag(s.id) }
                         }
-                        Chip(text: "إدارة المواقع", icon: "slider.horizontal.3") { managing = true }
-                    }.padding(.horizontal, Space.page).padding(.vertical, Space.xs)
+                        SwiftUI.Section { Button { managing = true } label: { Label("إدارة المواقع", systemImage: "slider.horizontal.3") } }
+                    } label: { MenuChip(text: SiteCatalog.def(site)?.name ?? "كل المواقع", icon: "globe", on: !site.isEmpty) }
                 }
                 if refused {
                     EmptyStateText(icon: "hand.raised", title: "ما أدوّر في المواقع لهالاسم", message: "الممثلة مو مؤكد إنها فوق 18.").padding(Space.xl)
@@ -256,7 +206,7 @@ struct SiteSearchView: View {
                         Spacer()
                         if !busy, state.values.contains(where: \.failed) { Button("أعد المحاولة") { round += 1 }.frame(minHeight: 44) }
                     }.font(Theme.font(TextSize.note)).padding(.horizontal, Space.page)
-                    BrowseGrid(entries: entries, names: names, smart: smart)
+                    SteadyGrid(entries: entries, key: "\(query)|\(site)|\(round)", hidden: store.marks.hidden, names: names, smart: smart)
                     if more && !busy && !entries.isEmpty {
                         Button { Task { await next() } } label: { Text("المزيد").font(Theme.font(TextSize.body, .semibold)).frame(maxWidth: .infinity, minHeight: 44) }
                     }
@@ -264,7 +214,7 @@ struct SiteSearchView: View {
             }.padding(.bottom, Space.xl)
         }
         .sheet(isPresented: $managing) { NavigationStack { SitesSettingsView() } }
-        .task(id: "\(query)|\(site)|\(round)|\(prefs.signature)") { await run() }
+        .task(id: "\(query)|\(site)|\(round)|\(prefs.asked)") { await run() }
     }
 
     private var names: [String: String] { Dictionary(model.performers.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
@@ -273,7 +223,15 @@ struct SiteSearchView: View {
     }
 
     private func run() async {
-        hits = []; who = [:]; state = [:]; page = 1; more = false; refused = false
+        let key = "\(query)|\(site)|\(round)", sites = prefs.asked
+        if ran == (key, sites, true) { return }
+        if ran.key != key { hits = []; who = [:]; state = [:]; refused = false }
+        page = 1; more = false
+        ran = (key, sites, false)
+        await search()
+        if !Task.isCancelled { ran.done = true }
+    }
+    private func search() async {
         let text = SiteSearchRules.text(query), ps = model.performers + model.unverified
         guard !text.isEmpty else { return }
         await SiteStore.shared.load()
@@ -289,14 +247,14 @@ struct SiteSearchView: View {
                 guard let s = SiteFeed.Setup(p.name, depth: d, model: model) else { return }
                 let l = await SiteFeed.hits(s, depth: d) { l in Task { @MainActor in if site.isEmpty, busy { take(SiteChoice.neverShrink(hits, l), p.id) } } }
                 if Task.isCancelled { return }
-                take(l, p.id)
+                take(d == .all ? l : SiteChoice.neverShrink(hits, l), p.id)
             }
             state = prefs.health.filter { prefs.isOn($0.key) }
             return
         }
         if site.isEmpty, !named.isEmpty {
             let q = SiteQuery(title: query, performers: named.map(\.name))
-            let l = await SitesNet.searchAll(q, sites: prefs.enabled, onSite: { state[$0] = $1 }, onPartial: { add($0, replace: true) })
+            let l = await SitesNet.searchAll(q, sites: prefs.enabled, onSite: { state[$0] = $1 }, onPartial: { add($0, replace: true, growing: true) })
             if !Task.isCancelled { add(l, replace: true); SitePlayQueue.offer(q, l) }
             return
         }
@@ -321,7 +279,7 @@ struct SiteSearchView: View {
     }
     private func take(_ l: [SiteHit], _ pid: String) { hits = l; for h in l { who[h.page] = [pid] }; SitePlayQueue.note(l) }
     /// نتايج حرة: اللي فيها ممثلة من المكتبة مو مؤكد عمرها تنشال.
-    private func add(_ l: [SiteHit], replace: Bool = false) {
+    private func add(_ l: [SiteHit], replace: Bool = false, growing: Bool = false) {
         let lib = Dictionary((model.performers + model.unverified).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         guard let m = matcher else { return }
         var out = replace ? [] : hits, pages = Set(out.map(\.page))
@@ -330,7 +288,7 @@ struct SiteSearchView: View {
             who[h.page] = ids
             out.append(h)
         }
-        hits = out
+        hits = growing ? SiteChoice.neverShrink(hits, out) : out
         SitePlayQueue.note(l)
     }
 }
@@ -338,6 +296,9 @@ struct SiteSearchView: View {
 // MARK: إدارة المواقع
 
 struct SitesSettingsView: View {
+    /// من «المزيد»: الرجوع يكفي عن «تم».
+    var pushed = false
+    @State private var store = SiteStore.shared
     @State private var prefs = SitesPrefs.shared
     @State private var user = UserSites.shared
     @State private var text = ""
@@ -357,13 +318,15 @@ struct SitesSettingsView: View {
                     Toggle("جهّز لي الجديد لحالك على الواي فاي", isOn: Binding(get: { prefs.prepare }, set: { prefs.prepare = $0 }))
                     Toggle("شغّل بمشغّل الآيفون", isOn: Binding(get: { prefs.preferNative }, set: { prefs.preferNative = $0 }))
                 } header: { Text("الخيارات") } footer: { Text("مشغّل الآيفون أوضح وبدون إعلانات. لو قفلته تنفتح صفحة الموقع نفسها.") }
+                let hidden = store.marks.hidden.count + store.marks.notHer.count
+                if hidden > 0 { SwiftUI.Section { Button { store.showHidden(); SiteFetch.shared.again() } label: { Label("رجّع المخفي (\(hidden))", systemImage: "arrow.uturn.backward") } } }
                 sites
             }.listRowBackground(Theme.surface)
         }
-        .navigationTitle("إدارة المواقع").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("إدارة المواقع").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } }
-            ToolbarItem(placement: .topBarLeading) { EditButton() }
+            if !pushed { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
+            ToolbarItem(placement: pushed ? .topBarTrailing : .topBarLeading) { EditButton() }
         }
         .themedScreen()
         .onAppear { list = prefs.ordered }

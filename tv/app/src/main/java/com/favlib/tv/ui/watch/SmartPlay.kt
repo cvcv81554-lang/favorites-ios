@@ -53,6 +53,16 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         private set
     var ask by mutableStateOf<BrowseEntry?>(null)
     var menu by mutableStateOf<BrowseEntry?>(null)
+    /** The library work a card is, or the site video itself: only those can be rated. */
+    fun canRate(e: BrowseEntry) = workOf(e) != null || e.siteHit != null
+    private fun workOf(e: BrowseEntry) = e.workKey ?: e.link?.takeIf { e.full }
+    fun stars(e: BrowseEntry): Double = workOf(e)?.let { Graph.library.work(it)?.rated } ?: e.siteHit?.let { com.favlib.tv.sites.SiteWorks.stars(it.page) } ?: 0.0
+    fun rate(e: BrowseEntry, v: Double) {
+        val wk = workOf(e)
+        val h = e.siteHit
+        if (wk != null) Graph.library.rateWork(wk, Math.round(v).toInt()) else if (h != null) com.favlib.tv.sites.SiteMarks.rate(h, e.performerIds, v)
+        toast(if (v > 0) "انحفظ تقييمك" else "شلت التقييم")
+    }
 
     fun play(e: BrowseEntry) {
         if (WatchLocalPrefs.askSource.value) { ask = e; return }
@@ -156,6 +166,7 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
         }
     }
 
+    fun openWork(key: String) = nav.work(key)
     fun performer(id: String) = nav.performer(id)
     fun studio(name: String) = nav.studioWorks(name)
 
@@ -199,7 +210,7 @@ class SmartPlay(private val nav: AppNav, private val scope: CoroutineScope, priv
             wk != null -> Graph.library.setWorkSeen(wk, !e.seen)
             item != null -> Graph.watch.markDone(item, !e.seen)
             e.siteHit != null -> {
-                com.favlib.tv.sites.SiteMarks.setSeen(e.siteHit, !e.seen)
+                com.favlib.tv.sites.SiteMarks.setSeen(e.siteHit, !e.seen, e.performerIds, e.link?.takeIf { e.full })
                 e.link?.let { if (e.full) Graph.library.setWorkSeen(it, !e.seen) }   // the whole library work, not a clip of it
             }
             else -> Unit

@@ -18,8 +18,8 @@ struct LibraryView: View {
         var country: String?
     }
 
-    private var savedFilterMenu: some View {
-        Menu("فلتر محفوظ") {
+    private var savedFilterRows: some View {
+        Section("فلتر محفوظ") {
             Button("احفظ البحث والفلاتر الحالية") {
                 let preset = Preset(query: query, sort: sort.rawValue, favOnly: favOnly, list: list,
                                     smart: smart?.rawValue, quick: quick?.rawValue, reversed: reversed, country: country)
@@ -56,12 +56,13 @@ struct LibraryView: View {
     @State private var selecting = false
     @State private var selected = Set<String>()
     @State private var adding = false
-    @State private var manageLists = false
+    @State private var filtering = false
     @State private var confirmDelete = false
     /// النتيجة والدول محسوبة في الخلفية (البحث يمر على كل الأعمال) — الرسم يقرأ الجاهز فقط.
     @State private var items: [Performer] = []
     @State private var countries: [(String, Int)] = []
     @State private var shownRun: Run?
+    @State private var away = false
 
     /// ما يغيّر النتيجة: الفلاتر، نسخة المكتبة، والمشتقات (للحالات وعدد غير المشاهد والذوق).
     struct Run: Hashable, Sendable {
@@ -188,6 +189,7 @@ struct LibraryView: View {
                     EmptyStateView(icon: "magnifyingglass", title: "ما فيه نتائج", message: "ما فيه أحد يطابق البحث والفلاتر الحالية.", actionTitle: activeFilters > 0 ? "امسح الفلاتر" : nil) { clearFilters() }
                 }
             }.padding(.bottom, 24)
+            .background(alignment: .top) { ScrollWatch(away: $away).frame(width: 1, height: 1) }
         }
         .pausesLivePhotosWhileScrolling()
         .task(id: run) {
@@ -200,31 +202,34 @@ struct LibraryView: View {
             let sameLib = shownRun?.rev == r.rev, had = countries
             let out = await Task.detached(priority: .userInitiated) { (Self.filtered(r, src), sameLib ? had : Self.countries(src.performers)) }.value
             if Task.isCancelled { return }
-            items = out.0; countries = out.1; shownRun = r
+            // تحديث وصل وهو نازل (نفس الفلاتر والترتيب): كل بطاقة مكانها والجديد آخرها
+            var same = shownRun; same?.rev = r.rev; same?.derived = r.derived
+            items = away && same == r ? Steady.order(items, out.0) { $0.id } : out.0
+            countries = out.1; shownRun = r
         }
         .themedScreen()
         .navigationTitle("المكتبة")
         .sectionsEntry(.library)
         .searchable(text: $query, prompt: "اسم، اسم آخر، بلد، وسم، عمل…")
         .toolbar {
-            ToolbarItemGroup(placement: .topBarLeading) {
-                Button { selecting.toggle(); selected = [] } label: { Text(selecting ? "تم" : "تحديد") }
-            }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu {
-                    savedFilterMenu
-                    Toggle("صور متحركة (تتبدّل كل ثانية)", isOn: $livePhotos)
-                    Button(grid ? "عرض قائمة" : "عرض شبكة") { grid.toggle() }
-                    if grid { Button(cols == 2 ? "شبكة أكثف (3 أعمدة)" : "شبكة أكبر (عمودان)") { withAnimation { cols = cols == 2 ? 3 : 2 } } }
-                    Button("القوائم…") { manageLists = true }
-                    NavigationLink { DuplicatesView().themedScreen() } label: { Label("دمج المكرر", systemImage: "person.2.badge.gearshape") }
-                } label: { Image(systemName: "line.3.horizontal.decrease.circle") }.accessibilityLabel("خيارات العرض")
-                Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("أضف ممثلة")
+                if selecting { Button("تم") { selecting = false; selected = [] } }
+                else {
+                    Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("أضف ممثلة")
+                    Menu {
+                        Section { Button { selecting = true; selected = [] } label: { Label("تحديد", systemImage: "checkmark.circle") } }
+                        Section("الشكل") {
+                            Button { withAnimation { grid.toggle() } } label: { Label(grid ? "قائمة" : "شبكة", systemImage: grid ? "list.bullet" : "square.grid.2x2") }
+                            if grid { Button { withAnimation { cols = cols == 2 ? 3 : 2 } } label: { Label(cols == 2 ? "3 أعمدة" : "عمودين", systemImage: cols == 2 ? "square.grid.3x3" : "square.grid.2x2") } }
+                            Toggle(isOn: $livePhotos) { Label("صورهن تتبدّل", systemImage: "photo.stack") }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات المكتبة").accessibilityIdentifier("library.menu")
+                }
             }
         }
         .safeAreaInset(edge: .bottom) { if selecting && !selected.isEmpty { bulkBar } }
         .sheet(isPresented: $adding) { NavigationStack { AddChooser() } }
-        .sheet(isPresented: $manageLists) { NavigationStack { ListsManager() } }
+        .sheet(isPresented: $filtering) { filterSheet }
         .confirmationDialog("حذف \(selected.count) ممثلة؟ لا يمكن التراجع (إلا من نسخة احتياطية).", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("حذف", role: .destructive) { for id in selected { model.delete(id) }; selected = []; selecting = false }
         }
@@ -245,13 +250,12 @@ struct LibraryView: View {
         }.padding(.horizontal, Space.page).shimmer().accessibilityElement(children: .ignore).accessibilityLabel("جاري التحميل")
     }
 
-    /// سطر كلمات (مين تبغى تشوف)، وتحته سطر واحد: العدد والترتيب والفلاتر.
+    /// سطر وين أنا (الكل، المفضلة، قوائمه)، وتحته سطر واحد: العدد والفلترة والترتيب والحالة.
     func filterBar(_ n: Int) -> some View {
         VStack(spacing: 0) {
             ChipRow {
-                Chip(text: "الكل", on: activeFilters == 0) { clearFilters() }
+                Chip(text: "الكل", on: !favOnly && list == nil) { clearFilters() }
                 Chip(text: "المفضلة", on: favOnly) { favOnly.toggle() }
-                ForEach(Quick.allCases) { q in Chip(text: q.rawValue, on: quick == q) { quick = quick == q ? nil : q } }
                 ForEach(model.lists, id: \.self) { l in
                     let id = l["id"]?.string ?? ""
                     Chip(text: l["name"]?.text ?? id, on: list == id) { list = list == id ? nil : id }
@@ -259,30 +263,38 @@ struct LibraryView: View {
             }
             ChipRow {
                 Text("\(n) ممثلة").font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text).contentTransition(.numericText()).padding(.trailing, Space.s)
-                if activeFilters > 0 {
-                    Button { Haptic.select(); clearFilters() } label: { MenuChip(text: "امسح (\(activeFilters))", icon: "xmark", chevron: false) }.buttonStyle(PressScale()).accessibilityIdentifier("library.clear")
-                }
+                let inside = [smart != nil, country != nil].filter { $0 }.count
+                Button { Haptic.select(); filtering = true } label: { MenuChip(text: inside > 0 ? "فلترة (\(inside))" : "فلترة", icon: "line.3.horizontal.decrease", on: inside > 0, chevron: false) }
+                    .buttonStyle(PressScale()).accessibilityIdentifier("library.filter")
                 Menu {
                     Picker("الترتيب", selection: $sort) { ForEach(Sort.allCases) { Text($0.rawValue).tag($0) } }
                     Toggle("بالعكس", isOn: $reversed)
                 } label: {
                     MenuChip(text: sort.rawValue, icon: reversed ? "arrow.up" : "arrow.down", on: sort != .recent || reversed)
                 }.accessibilityLabel("الترتيب: \(sort.rawValue)")
-                Menu { Button("الكل") { smart = nil }; ForEach(Smart.allCases) { s in Button(s.rawValue) { smart = s } } } label: {
-                    MenuChip(text: smart?.rawValue ?? "قوائم ذكية", on: smart != nil)
-                }
-                countryMenu
+                Menu {
+                    Picker("الحالة", selection: $quick) { Text("كل الحالات").tag(Quick?.none); ForEach(Quick.allCases) { Text($0.rawValue).tag(Quick?.some($0)) } }
+                } label: { MenuChip(text: quick?.rawValue ?? "الحالة", on: quick != nil) }
             }
         }
     }
-    @ViewBuilder var countryMenu: some View {
-        let cs = countries
-        if cs.count > 1 {
-            Menu {
-                Button("كل الدول") { country = nil }
-                ForEach(cs, id: \.0) { c in Button("\(countryNameAr(c.0)) (\(c.1))") { country = c.0 } }
-            } label: { MenuChip(text: country.map(countryNameAr) ?? "الدولة", on: country != nil) }
-        }
+
+    private var filterSheet: some View {
+        NavigationStack {
+            FormList {
+                Section {
+                    Picker("البلد", selection: $country) { Text("كل البلدان").tag(String?.none); ForEach(countries, id: \.0) { c in Text("\(countryNameAr(c.0)) (\(c.1))").tag(String?.some(c.0)) } }
+                    Picker("قوائم جاهزة", selection: $smart) { Text("بدون").tag(Smart?.none); ForEach(Smart.allCases) { Text($0.rawValue).tag(Smart?.some($0)) } }
+                }
+                savedFilterRows
+            }
+            .themedScreen()
+            .navigationTitle("فلترة المكتبة").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("تم") { filtering = false } }
+                ToolbarItem(placement: .cancellationAction) { Button("امسح") { clearFilters() }.disabled(activeFilters == 0) }
+            }
+        }.presentationDetents([.medium, .large])
     }
 
     func mergeSelected() {
@@ -296,18 +308,18 @@ struct LibraryView: View {
         HStack(spacing: 14) {
             Text("\(selected.count)").font(Theme.font(TextSize.body, .semibold))
             Button("مفضلة") { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["fav": true]) }); Haptic.success() }
-            Menu("تقييم") { ForEach([5.0, 4.5, 4, 3.5, 3, 2], id: \.self) { v in Button(String(format: "%.1f ★", v)) { model.applyRatingBatch(Array(selected), rating: v); Haptic.success() } } }
-            Menu("المزيد") {
-                Button("تحديث من المصدرين") { let ids = Array(selected); Task { var n = 0; for id in ids { if let p = model.performer(id) { model.busy = "تحديث \(p.name)…"; if await model.refreshFromSources(p).hasPrefix("تم") { n += 1 } } }; model.toast = "حُدّثت \(n) من \(ids.count)" } }
-                if selected.count >= 2 { Button("دمجهن في سجل واحد") { mergeSelected() } }
-                Button("إزالة من المفضلة") { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["fav": false]) }) }
-            }
             Menu("إلى قائمة") { ForEach(model.lists.indices, id: \.self) { i in
                 let id = model.lists[i]["id"]?.string ?? ""
                 Button(model.lists[i]["name"]?.text ?? id) {
                     model.save(selected.compactMap { model.performer($0) }.map { p in p.with(["lists": .array(Array(Set(p.lists + [id])).map { .string($0) })]) })
                 }
             } }
+            Menu("تقييم") { ForEach([5.0, 4.5, 4, 3.5, 3, 2], id: \.self) { v in Button(String(format: "%.1f ★", v)) { model.applyRatingBatch(Array(selected), rating: v); Haptic.success() } } }
+            Menu("المزيد") {
+                Button("تحديث من المصدرين") { let ids = Array(selected); Task { var n = 0; for id in ids { if let p = model.performer(id) { model.busy = "تحديث \(p.name)…"; if await model.refreshFromSources(p).hasPrefix("تم") { n += 1 } } }; model.toast = "حُدّثت \(n) من \(ids.count)" } }
+                if selected.count >= 2 { Button("دمجهن في سجل واحد") { mergeSelected() } }
+                Button("إزالة من المفضلة") { model.save(selected.compactMap { model.performer($0) }.map { $0.with(["fav": false]) }) }
+            }
             Spacer()
             Button("حذف", role: .destructive) { confirmDelete = true }
         }
@@ -393,6 +405,7 @@ struct AddChooser: View {
 
 /// إدارة القوائم: إنشاء، إعادة تسمية، حذف (الأعضاء يبقون).
 struct ListsManager: View {
+    var pushed = false
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var newName = ""
@@ -414,6 +427,6 @@ struct ListsManager: View {
                 .onDelete { idx in model.setLists(model.lists.enumerated().filter { !idx.contains($0.offset) }.map(\.element)) }
             }
         }
-        .navigationTitle("القوائم").toolbar { Button("تم") { dismiss() } }
+        .pageTitle("القوائم").toolbar { if !pushed { Button("تم") { dismiss() } } }
     }
 }

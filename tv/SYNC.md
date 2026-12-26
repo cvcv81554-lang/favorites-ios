@@ -361,3 +361,26 @@ search by a sentence reads them; without them it goes by her tags and the tags o
 
 ### `tvBackup`
 New name `games` (the two games' numbers). `watchLocal` holds more settings (same loudness, soft start, zoom by site, home by the hour, updates by themselves).
+
+
+## v5 — watched site videos are works (Dec 2026)
+
+Two more maps in `siteData` (docs/SITE-WORKS.md), optional like the rest; an older peer ignores them and they are left out while empty. No new endpoint, no `feat` word: a side that
+finds none simply works them out from `seen`, `played`, `plays` and the history, as before the update.
+```json
+{ "works": { "<page>": {"on":true,"ts":0,"title":"…","site":"eporner","thumb":"…","dur":1800,"who":["pid"],"at":0,"also":["<page>"],"wk":"<workKey>","wkAt":0} },
+  "rated": { "<page>": {"on":true,"ts":0,"r":4.5} } }
+```
+- `works`: a site video he watched or rated. `at` ms = last watched. `also` = the same video on other pages. `on:false` = another page took its place (rescue; the new entry has the old
+  page in `also`). `wk` = the library work it is, `wkAt` = when the **phone** gave that work the seen date and the stars. The TV may set `wk` (never `wkAt`); it then also sends the usual
+  `work` edits for that key.
+- `rated`: his stars, 0.5 … 5; `on:false` = no rating.
+- Merge: per key by `ts`, as everywhere in `siteData`. For `works` the winner also takes what only the other one had: empty `title`, `site`, `thumb`, `dur`, `who`; the union of `also`; the
+  later `at`; `wk` / `wkAt` when it has none. Caps: 5000 each, newest `ts`.
+- **Seen** stays in `seen`. A video is watched when the newest `seen` mark of any of its pages (key + `also`) is on, or when a play (`plays["site:<page>"]`) or `at` is later than the mark
+  that turned it off. The day shown is the last play / `at` in the time zone of the device.
+- Entries made from older data have `ts: 1`: any real entry wins over them. Both sides may make the same one.
+- A rating for a video whose `wk` is in the library belongs to the library work: the TV sends a `work` edit, the phone passes a later `rated` on to the work.
+- The snapshot (`/v1/library`) never holds site works: `works`, her official number, `smart` lists and `suggestions` are as before.
+- The TV shows a site work only when every id in `who` is in its library (confirmed adults only) and the title passes the rule for results nobody asked a name for.
+- Only on the phone and never sent: favourite, note, lists and the criteria of a site work (`mine` in its own file).

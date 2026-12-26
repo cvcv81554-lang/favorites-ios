@@ -27,8 +27,8 @@ struct RecordsView: View {
                 }
             } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
-        .navigationTitle("الأرقام القياسية")
-        .task { let lib = model.performers, ws = model.works; recs = await Task.detached { libraryRecords(lib, groups: ws) }.value }
+        .pageTitle("الأرقام القياسية")
+        .task { let lib = model.performers, ws = model.allWorks; recs = await Task.detached { libraryRecords(lib, groups: ws) }.value }
     }
 }
 
@@ -103,7 +103,7 @@ struct StudioMonthView: View {
     @State private var items: [StudioMonth]?
     var body: some View {
         ThemedList {
-            Section { Text("أنشط الاستوديوهات في آخر 30 يومًا بين ممثلات مكتبتك — مفضلاتك أولًا.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            Section { Text("أنشط الاستديوهات في آخر 30 يومًا بين ممثلات مكتبتك — مفضلاتك أولًا.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             if let items {
                 if items.isEmpty { EmptyNote(icon: "building.2", title: "ما نزل شي آخر 30 يوم") }
                 ForEach(Array(items.prefix(20).enumerated()), id: \.1.id) { i, s in
@@ -116,7 +116,7 @@ struct StudioMonthView: View {
                 }
             } else { LoadingRows(count: 5).listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
         }
-        .navigationTitle("استوديو الشهر")
+        .pageTitle("استديو الشهر")
         .task { let ws = model.works; items = await Task.detached { studiosOfMonth(ws) }.value }
     }
 }
@@ -147,7 +147,7 @@ struct DebutsView: View {
             } else { LoadingRows(count: 4) }
         }
         .background(Theme.bg)
-        .navigationTitle("البدايات")
+        .pageTitle("البدايات")
         .task { let ws = model.works; items = await Task.detached { debuts(ws) }.value }
     }
 }
@@ -195,7 +195,7 @@ struct ExceptionsSection: View {
                         HStack { Avatar(p: e.0, size: 48); VStack(alignment: .leading) { Text(e.0.name).font(Theme.font(TextSize.body, .semibold)); Text("قيّمتها \(Int(e.0.rating))★ مع أنها \(Int(e.1 * 100))٪ فقط من ذوقك المعتاد").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) } }
                     }
                 }
-            } header: { ListHeader("استثناءاتك") } footer: { Text("ممثلات أحببتهن رغم أنهن بعيدات عن شكلك المفضل — غالبًا شدّك فيهن الأداء أو الاستوديو أو الشريكات.").font(Theme.font(TextSize.note)) }
+            } header: { ListHeader("استثناءاتك") } footer: { Text("ممثلات أحببتهن رغم أنهن بعيدات عن شكلك المفضل — غالبًا شدّك فيهن الأداء أو الاستديو أو الشريكات.").font(Theme.font(TextSize.note)) }
         }
     }
 }
@@ -232,6 +232,6 @@ struct WorldMapView: View {
                 .padding(14).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18)).padding(12)
             }
         }
-        .navigationTitle("خريطة مكتبتك").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("خريطة مكتبتك").navigationBarTitleDisplayMode(.inline)
     }
 }

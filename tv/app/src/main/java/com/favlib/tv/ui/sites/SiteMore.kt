@@ -80,6 +80,11 @@ import com.favlib.tv.ui.components.SectionHeader
 import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.components.freshPress
 import com.favlib.tv.ui.components.rememberFocusMemory
+import com.favlib.tv.ui.components.returning
+import com.favlib.tv.ui.watch.StayFirst
+import com.favlib.tv.ui.watch.among
+import com.favlib.tv.ui.watch.rememberAmong
+import com.favlib.tv.ui.watch.rememberHeld
 import com.favlib.tv.ui.components.tryFocus
 import com.favlib.tv.ui.theme.Fav
 import com.favlib.tv.ui.theme.FavType
@@ -141,19 +146,22 @@ fun SimilarScreen(nav: AppNav, key: String) {
         answer = null
         answer = Similar.find(s) { a -> answer = a }
     }
-    val list = remember(answer, marks) { answer?.hits.orEmpty().filter { it.hit.page !in marks.hidden }.map { siteEntry(it.hit, it.who, marks, it.why) } }
+    val best = remember(answer, marks) { answer?.hits.orEmpty().filter { it.hit.page !in marks.hidden }.map { siteEntry(it.hit, it.who, marks, it.why) } }
     val sp = rememberSmartPlay(nav)
     SmartPlayDialogs(sp, suggested = true) { it.queued }
     val mem = rememberFocusMemory()
+    val among = rememberAmong(round, start = mem.returning, auto = true)
+    val list = rememberHeld(best, round, among, mem, marks.hidden)
     val first = remember { FocusRequester() }
     InitialFocus(mem, first, ready = list.isNotEmpty())
+    StayFirst(among, list, mem, first, "e:")
     val stage = remember { StageFocus() }
     StageFollower(stage, list.firstOrNull()?.poster?.let(::httpsRef).orEmpty())
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("مثل هذا", subtitle = seed?.title?.let { HitRules.display(it) })
         val a = answer
         when {
-            list.isNotEmpty() -> LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().weight(1f), rememberLazyGridState(), PAD,
+            list.isNotEmpty() -> LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().weight(1f).among(among), rememberLazyGridState(), PAD,
                 horizontalArrangement = Arrangement.spacedBy(Dims.gap), verticalArrangement = Arrangement.spacedBy(Space.m)) {
                 item(key = "count", span = { GridItemSpan(maxLineSpan) }) {
                     Text("${list.size} فيديو" + if (a?.done == true) "" else "، أدوّر على المزيد…", style = FavType.meta, color = Fav.muted, modifier = Modifier.padding(start = Dims.ring))

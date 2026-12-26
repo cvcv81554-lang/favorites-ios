@@ -19,6 +19,8 @@ public struct ListStats: Sendable {
     public var years: [Row] = []
     public var tags: [Row] = []
     public var works = 0, seen = 0, unseen = 0, minutes = 0
+    /// منها من المواقع.
+    public var sites = 0
     public var bestPerformers: [Performer] = []
     public var bestWorks: [WorkGroup] = []
     public init() {}
@@ -40,6 +42,7 @@ private func scores(_ xs: [Double], into s: inout ListStats) {
 private func fill(_ works: [WorkGroup], into s: inout ListStats, now: Date) {
     var st: [String: (String, Int)] = [:], tg: [String: (String, Int)] = [:], yr: [String: Int] = [:]
     for g in works where !g.isUpcoming(now: now) {
+        if g.fromSite { s.sites += 1 }
         s.works += 1; s.minutes += max(0, g.du)
         if g.seen { s.seen += 1 } else { s.unseen += 1 }
         if !g.s.isEmpty { st[norm(g.s)] = (st[norm(g.s)]?.0 ?? g.s, (st[norm(g.s)]?.1 ?? 0) + 1) }
@@ -68,7 +71,7 @@ public func listStats(_ performers: [Performer], works allWorks: [WorkGroup], no
     s.ages = ["18–21", "22–25", "26–30", "31–35", "36+"].compactMap { b in ages[b].map { ListStats.Row(b, $0) } }
     s.countries = top(cc, 10)
     let ids = Set(ps.map(\.id))
-    fill(allWorks.filter { g in g.who.contains { ids.contains($0.id) } }, into: &s, now: now)
+    fill(allWorks.filter { g in !g.fromSite && g.who.contains { ids.contains($0.id) } }, into: &s, now: now)
     s.bestPerformers = Array(ps.filter { $0.rating > 0 }.sorted { $0.rating != $1.rating ? $0.rating > $1.rating : $0.name < $1.name }.prefix(5))
     return s
 }

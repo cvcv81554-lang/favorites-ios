@@ -61,6 +61,8 @@ import com.favlib.tv.sites.Rescue
 import com.favlib.tv.sites.SiteHit
 import com.favlib.tv.sites.SiteMarks
 import com.favlib.tv.sites.SitePlay
+import com.favlib.tv.sites.SiteWorkRules
+import com.favlib.tv.sites.SiteWorks
 import com.favlib.tv.sites.SourceChoice
 import com.favlib.tv.ui.AppNav
 import com.favlib.tv.ui.album
@@ -88,7 +90,6 @@ import com.favlib.tv.watch.MyRow
 import com.favlib.tv.watch.RowKind
 import com.favlib.tv.watch.WatchCache
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
 /** The one frame of every menu: a title, an optional line under it, then rows. [first] goes to the row that takes the focus. */
 @Composable
@@ -119,10 +120,14 @@ fun MenuRow(text: String, icon: ImageVector, modifier: Modifier = Modifier, sub:
     FavButton(text, onClick, (if (sub.isNullOrEmpty()) modifier.height(37.dp) else modifier).fillMaxWidth(), icon = icon, sub = sub, value = value, primary = primary, dense = true, iconTint = if (danger) Fav.rose else null)
 
 /** What a card's menu acts on. */
-fun entryOf(w: Work) = BrowseEntry(
+fun entryOf(w: Work): BrowseEntry {
+    // a watched site video is a work with a page on a site: it plays, is rated and is turned back as the video it is
+    if (w.fromSite) SiteWorks.hit(w)?.let { h -> return siteEntry(h, w.who, SiteMarks.state.value).copy(title = w.t, seen = w.seen, queued = w.q) }
+    return BrowseEntry(
     id = "w:" + w.key, title = w.t, date = w.date, durSec = w.minutes * 60, performerIds = w.who, studio = w.s, tags = w.tg,
     rating = w.r.toDouble(), seen = w.seen, queued = w.q, workKey = w.key,
-)
+    )
+}
 
 /** The same for something of an add-on or a site he is in the middle of. */
 fun entryOf(x: WatchItem): BrowseEntry {
@@ -169,10 +174,12 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
     // the library work this card is: a site video only when it is the whole of it
     val key = e.workKey ?: e.link?.takeIf { e.full }
     val work = remember(key) { key?.let { runCatching { Graph.library.work(it) }.getOrNull() } }
+    val pageKey = remember(e.id) { e.workKey ?: e.link ?: e.page?.let { SiteWorkRules.PREFIX + it }?.takeIf { SiteWorks.work(it) != null } }
     val upcoming = work != null && (work.upc || work.date > Fmt.today())
     when (page) {
-        Page.RATE -> if (work != null) {
-            StarPickerDialog("تقييمك للعمل", work.r.toDouble(), step = 1.0, onDismiss = { page = Page.MAIN }, onSave = { v -> Graph.library.rateWork(work.key, v.roundToInt()); close() })
+        Page.RATE -> {
+            // a library work takes whole stars, a site video halves
+            StarPickerDialog("تقييمك للعمل", sp.stars(e), step = if (work == null) 0.5 else 1.0, onDismiss = { page = Page.MAIN }, onSave = { v -> sp.rate(e, v); close() })
             return
         }
         Page.SOURCES -> { SourcesPage(e, sp, back = { page = Page.MAIN }, close = close); return }
@@ -186,7 +193,7 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
     }
     val site = e.siteHit
     val groups = cardMenu(CardFacts(
-        work = e.workKey != null || (e.itemKey != null && e.page == null), site = site != null, upcoming = upcoming, seen = e.seen, rateable = work != null,
+        work = e.workKey != null || (e.itemKey != null && e.page == null), site = site != null, upcoming = upcoming, seen = e.seen, rateable = sp.canRate(e), sitePage = site != null && pageKey != null,
         performers = people.size, studio = e.studio.isNotBlank(), opensPage = opensPage, suggested = suggested,
     ))
     val focusOn = if (groups.any { last in it }) last else groups.first().first()
@@ -199,7 +206,7 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
                 CardAct.SOURCES -> MenuRow("كل المصادر", Icons.Filled.VideoLibrary, at(a)) { last = a; page = Page.SOURCES }
                 CardAct.QUEUE -> MenuRow(Say.queue(queued), if (queued) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd, at(a)) { close(); sp.toggleQueue(e.copy(queued = queued)) }
                 CardAct.SEEN -> MenuRow(Say.seen(e.seen), if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, at(a)) { close(); sp.toggleSeen(e) }
-                CardAct.RATE -> MenuRow(Say.rate((work?.r ?: 0) > 0), Icons.Filled.Star, at(a)) { last = a; page = Page.RATE }
+                CardAct.RATE -> MenuRow(Say.rate(sp.stars(e) > 0), Icons.Filled.Star, at(a)) { last = a; page = Page.RATE }
                 CardAct.SIMILAR -> MenuRow("مثل هذا", Icons.Filled.AutoAwesome, at(a)) { close(); sp.similar(e) }
                 CardAct.WHO -> MenuRow("ممثلاته", Icons.Filled.Person, at(a), value = people.joinToString(", ") { it.name }) {
                     if (people.size == 1) { close(); sp.performer(people[0].id) } else { last = a; page = Page.WHO }
@@ -207,7 +214,7 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
                 CardAct.STUDIO -> MenuRow("الاستديو", Icons.Filled.Business, at(a), value = e.studio) { close(); sp.studio(e.studio) }
                 CardAct.CHANNEL -> MenuRow("تابع القناة", Icons.Filled.Subscriptions, at(a)) { close(); site?.let(sp::follow) }
                 CardAct.WHAT -> MenuRow("وش هذا الفيديو؟", Icons.Filled.ImageSearch, at(a)) { close(); site?.let { WhatIsThis.open(it.page, it.title, e.performerIds) } }
-                CardAct.PAGE -> MenuRow("صفحة العمل", Icons.Filled.Info, at(a)) { close(); sp.openPage(e, null) }
+                CardAct.PAGE -> MenuRow("صفحة العمل", Icons.Filled.Info, at(a)) { close(); if (pageKey != null) sp.openWork(pageKey) else sp.openPage(e, null) }
                 CardAct.NOT_SUGGEST -> MenuRow("لا تقترح لي هذا", Icons.Filled.NotInterested, at(a)) {
                     close(); SiteMarks.ignore(Ignored.key(e), true, e.title); sp.say(TURNED_AWAY); onGone()
                 }

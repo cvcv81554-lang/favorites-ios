@@ -72,7 +72,16 @@ data class Work(
     val who: List<String> = emptyList(),
     /** Trailer / preview clip URL (https), "" when none. Feeds the clips section and the work page preview. */
     val tr: String = "",
+    // Only on this TV: a site video he watched or rated (sites/SiteWorks.kt), not one of the phone's works.
+    /** The page that plays, every page of the same video, the site's name, and his stars with halves. */
+    @kotlinx.serialization.Transient val page: String = "",
+    @kotlinx.serialization.Transient val pages: List<String> = emptyList(),
+    @kotlinx.serialization.Transient val site: String = "",
+    @kotlinx.serialization.Transient val stars: Double = 0.0,
 ) {
+    val fromSite: Boolean get() = page.isNotEmpty()
+    /** His stars as shown. */
+    val rated: Double get() = if (stars > 0) stars else r.toDouble()
     /** yyyy-mm-dd or yyyy-01-01 or "" */
     val date: String get() = if (d.isNotEmpty()) d else if (y.isNotEmpty()) "$y-01-01" else ""
 }

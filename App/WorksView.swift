@@ -15,23 +15,28 @@ struct WorksView: View {
     @State private var tag = ""
     @State private var length = WorkLength.any
     @State private var ageThen = AgeThen.any
+    @State private var source = WorkSource.all
     @State private var browser: WorkBrowser?
     @State private var built = 0
     @State private var builtKey = ""
     @State private var result = WorkBrowseResult.empty
+    @State private var resultFor: WorkFilter?
+    @State private var away = false
     /// أرقام القائمة الظاهرة (تنفتح من سطر العدد).
     @State private var stats = ListStats()
     @State private var statsOpen = false
     @State private var limit = Self.page
     @State private var selecting = false
     @State private var selected = Set<String>()
-    @State private var evening = false
     @State private var importingWorks = false
     @State private var facetSheet: FacetKind?
+    @State private var filtering = false
 
     static let page = 300
-    static let primary: [WorkShelf] = [.latest, .unseen, .fromFavs, .upcoming, .queue]
-    static let secondary: [WorkShelf] = [.top, .seen, .favorites, .toRate]
+    static let primary: [WorkShelf] = [.latest, .unseen, .seen, .queue, .fromFavs, .upcoming]
+    static let secondary: [WorkShelf] = [.top, .favorites, .toRate]
+    /// «الجديد، فاتتك، السلاسل، الأفلام» صارت في «أقسام» بس؛ تبويب محفوظ منها يبقى ينفتح.
+    static let views: [Extra] = [.forYou, .byPerformer, .studios]
 
     /// صفحات خاصة (مو قائمة مصفّاة) — باقية من قبل في «المزيد».
     enum Extra: String, CaseIterable, Identifiable {
@@ -45,7 +50,7 @@ struct WorksView: View {
             case .series: return "السلاسل"
             case .movies: return "الأفلام"
             case .byPerformer: return "حسب الممثلة"
-            case .studios: return "الاستوديوهات"
+            case .studios: return "الاستديوهات"
             }
         }
     }
@@ -65,7 +70,7 @@ struct WorksView: View {
     var filter: WorkFilter {
         var f = WorkFilter()
         f.shelf = extra == nil ? shelf : .latest
-        f.query = query; f.studio = studio; f.performerId = performerId; f.tag = tag; f.length = length; f.ageThen = ageThen
+        f.query = query; f.studio = studio; f.performerId = performerId; f.tag = tag; f.length = length; f.ageThen = ageThen; f.source = source
         f.sort = WorkSort(rawValue: sortRaw) ?? .smart
         f.grouping = WorkGrouping(rawValue: groupRaw) ?? .none
         return f
@@ -77,32 +82,34 @@ struct WorksView: View {
             shelvesRow
             if showsList {
                 facetsRow
-                if !model.works.isEmpty && hasSummary { summary(result) }
+                if !model.allWorks.isEmpty && hasSummary { summary(result) }
             }
             content
         }
         .themedScreen()
         .navigationTitle("الأعمال")
         .sectionsEntry(.works)
-        .searchable(text: $query, prompt: "عنوان، استوديو، ممثلة، وسم، تاريخ…")
+        .searchable(text: $query, prompt: "عنوان، استديو، ممثلة، وسم، تاريخ…")
         .refreshable { await Task { model.toast = await model.refreshAllWorks(link: true) }.value }   // مهمة مستقلة: ما تنقطع إذا تركت الشاشة
         .toolbar {
-            Button { Task { model.toast = await model.refreshAllWorks(link: true) } } label: {
-                model.worksUpdating ? AnyView(ProgressView()) : AnyView(Image(systemName: "arrow.triangle.2.circlepath"))
-            }.disabled(model.worksUpdating).accessibilityLabel("تحديث الأعمال")
-            Button { evening = true } label: { Image(systemName: "moon.stars.fill") }.accessibilityLabel("سهرة")
-            if showsList { Button(selecting ? "تم" : "تحديد") { selecting.toggle(); selected = [] } }
+            if selecting { Button("تم") { selecting = false; selected = [] } }
+            else {
+                Menu {
+                    if showsList { Button { selecting = true; selected = [] } label: { Label("تحديد", systemImage: "checkmark.circle") } }
+                    Button { Task { model.toast = await model.refreshAllWorks(link: true) } } label: { Label("حدّث الأعمال", systemImage: "arrow.triangle.2.circlepath") }.disabled(model.worksUpdating)
+                } label: { model.worksUpdating ? AnyView(ProgressView()) : AnyView(Image(systemName: "ellipsis.circle")) }.accessibilityLabel("خيارات الأعمال").accessibilityIdentifier("works.menu")
+            }
         }
-        .sheet(isPresented: $evening) { NavigationStack { EveningView() } }
+        .sheet(isPresented: $filtering) { filterSheet }
         .sheet(item: $facetSheet) { k in NavigationStack { facetPicker(k) }.presentationDetents([.medium, .large]) }
         .safeAreaInset(edge: .bottom) { if selecting && !selected.isEmpty { bulkBar } }
         .sheet(isPresented: $importingWorks) { NavigationStack { ImportView().themedScreen() } }
-        .overlay { if model.works.isEmpty { EmptyStateView(icon: "film", title: "لا أعمال بعد", message: "تظهر هنا أعمال ممثلاتك بعد الاستيراد أو التحديث من المصدرين.", actionTitle: model.performers.isEmpty ? "استورد نسخة احتياطية" : nil) { importingWorks = true } } }
+        .overlay { if model.works.isEmpty && model.siteWorks.isEmpty { EmptyStateView(icon: "film", title: "لا أعمال بعد", message: "تظهر هنا أعمال ممثلاتك بعد الاستيراد أو التحديث من المصدرين.", actionTitle: model.performers.isEmpty ? "استورد نسخة احتياطية" : nil) { importingWorks = true } } }
         // الفهرس: مرة لكل تعديل في المكتبة (وكل يوم جديد عشان «القادمة»)، في الخلفية
         .task(id: "\(model.revision)|\(model.works.count)|\(todayStr())") {
             let key = "\(model.revision)|\(model.works.count)|\(todayStr())"
             guard builtKey != key else { return }   // رجعت من صفحة عمل بلا تعديل: الفهرس نفسه
-            let ws = model.works
+            let ws = model.allWorks
             let b = await Task.detached(priority: .userInitiated) { WorkBrowser(ws) }.value
             if Task.isCancelled { return }
             browser = b; built += 1; builtKey = key
@@ -113,7 +120,8 @@ struct WorksView: View {
             if !f.query.isEmpty { try? await Task.sleep(nanoseconds: 120_000_000); if Task.isCancelled { return } }   // كتابة سريعة ⇒ حساب واحد
             let r = await Task.detached(priority: .userInitiated) { () -> (WorkBrowseResult, ListStats) in let x = b.run(f); return (x, ListStats(x.items)) }.value
             if Task.isCancelled { return }
-            result = r.0; stats = r.1
+            result = away && resultFor == f ? r.0.steady(result) : r.0   // تحديث وهو نازل ما يحرّك اللي شافه
+            stats = r.1; resultFor = f
         }
         .onChange(of: filter) { _, _ in limit = Self.page }
         .onChange(of: tabRaw) { _, _ in selected = [] }
@@ -134,7 +142,7 @@ struct WorksView: View {
             ForEach(Self.primary, id: \.self) { s in Chip(text: s.title, on: extra == nil && shelf == s) { tabRaw = s.rawValue }.accessibilityValue("\(browser?.counts[s] ?? 0) عمل") }
             Menu {
                 Section { ForEach(Self.secondary, id: \.self) { s in Button { Haptic.select(); tabRaw = s.rawValue } label: { checked(shelfLabel(s), extra == nil && shelf == s) } } }
-                Section { ForEach(Extra.allCases) { x in Button { Haptic.select(); tabRaw = "x:" + x.rawValue } label: { checked(x.title, extra == x) } } }
+                Section("بشكل ثاني") { ForEach(Self.views) { x in Button { Haptic.select(); tabRaw = "x:" + x.rawValue } label: { checked(x.title, extra == x) } } }
             } label: {
                 let inMore = extra != nil || Self.secondary.contains(shelf)
                 MenuChip(text: extra?.title ?? (inMore ? shelf.title : "المزيد"), on: inMore)
@@ -144,41 +152,55 @@ struct WorksView: View {
 
     var performerName: String? { performerId.isEmpty ? nil : (model.performer(performerId)?.name ?? browser?.performers.first { $0.id == performerId }?.label) }
 
+    /// العدد، ثم أربعة: فلترة، الترتيب، التجميع، الممثلة. الباقي داخل «فلترة».
     var facetsRow: some View {
         let f = filter
+        let inside = [!studio.isEmpty, !tag.isEmpty, length != .any, ageThen != .any, source != .all].filter { $0 }.count
         return ChipRow {
-            if !model.works.isEmpty { countButton }
-            Button { facetSheet = .performer } label: { MenuChip(text: performerName ?? "الممثلة", on: !performerId.isEmpty) }.buttonStyle(PressScale())
-            Button { facetSheet = .studio } label: { MenuChip(text: studio.isEmpty ? "الاستوديو" : studio, on: !studio.isEmpty) }.buttonStyle(PressScale())
-            Button { facetSheet = .tag } label: { MenuChip(text: tag.isEmpty ? "الوسم" : "#\(tag)", on: !tag.isEmpty) }.buttonStyle(PressScale())
-            Menu {
-                Picker("المدة", selection: $length) { ForEach(WorkLength.allCases, id: \.self) { Text($0.title).tag($0) } }
-            } label: { MenuChip(text: length == .any ? "المدة" : length.title, on: length != .any) }
-            Menu {
-                Picker("عمرها وقت العمل", selection: $ageThen) { ForEach(AgeThen.allCases, id: \.self) { Text($0.title).tag($0) } }
-            } label: { MenuChip(text: ageThen == .any ? "عمرها وقتها" : "وقتها \(ageThen.title)", on: ageThen != .any) }
+            if !model.allWorks.isEmpty { countButton }
+            Button { Haptic.select(); filtering = true } label: { MenuChip(text: inside > 0 ? "فلترة (\(inside))" : "فلترة", icon: "line.3.horizontal.decrease", on: inside > 0, chevron: false) }
+                .buttonStyle(PressScale()).accessibilityIdentifier("works.filter")
             Menu {
                 Picker("الترتيب", selection: $sortRaw) { ForEach(WorkSort.allCases, id: \.self) { Text($0.title).tag($0.rawValue) } }
-            } label: { MenuChip(text: f.sort.title, on: f.sort != .smart) }
+            } label: { MenuChip(text: f.sort == .smart ? "الترتيب" : f.sort.title, on: f.sort != .smart) }
             if f.canGroup {
                 Menu {
                     Picker("التجميع", selection: $groupRaw) { ForEach(WorkGrouping.allCases, id: \.self) { Text($0.title).tag($0.rawValue) } }
                 } label: { MenuChip(text: f.grouping == .none ? "تجميع" : f.grouping.title, on: f.grouping != .none) }
             }
-            if f.hasFacets {
-                Button { Haptic.select(); clearFacets() } label: { MenuChip(text: "مسح الفلاتر", icon: "xmark", chevron: false) }.buttonStyle(PressScale())
-            }
+            Button { facetSheet = .performer } label: { MenuChip(text: performerName ?? "الممثلة", on: !performerId.isEmpty) }.buttonStyle(PressScale())
         }
     }
 
-    @ViewBuilder func facetPicker(_ k: FacetKind) -> some View {
+    /// باقي الفلاتر في شيت واحد.
+    private var filterSheet: some View {
+        NavigationStack {
+            FormList {
+                Section {
+                    NavigationLink { facetPicker(.studio, pushed: true) } label: { FilterValueRow(title: "الاستديو", value: studio) }
+                    NavigationLink { facetPicker(.tag, pushed: true) } label: { FilterValueRow(title: "الوسم", value: tag.isEmpty ? "" : "#\(tag)") }
+                    Picker("المدة", selection: $length) { ForEach(WorkLength.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    Picker("عمرها وقتها", selection: $ageThen) { ForEach(AgeThen.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    if !model.siteWorks.isEmpty { Picker("المصدر", selection: $source) { ForEach(WorkSource.allCases, id: \.self) { Text($0.title).tag($0) } } }
+                }
+            }
+            .themedScreen()
+            .navigationTitle("فلترة الأعمال").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("تم") { filtering = false } }
+                ToolbarItem(placement: .cancellationAction) { Button("امسح") { clearFacets() }.disabled(!filter.hasFacets) }
+            }
+        }.presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder func facetPicker(_ k: FacetKind, pushed: Bool = false) -> some View {
         switch k {
         case .studio:
-            WorkFacetPicker(title: "الاستوديو", facets: browser?.studios ?? [], isOn: { $0.id == studio.lowercased().trimmingCharacters(in: .whitespaces) }) { studio = $0?.label ?? "" }
+            WorkFacetPicker(title: "الاستديو", facets: browser?.studios ?? [], isOn: { $0.id == studio.lowercased().trimmingCharacters(in: .whitespaces) }, pushed: pushed) { studio = $0?.label ?? "" }
         case .performer:
             WorkFacetPicker(title: "الممثلة", facets: browser?.performers ?? [], isOn: { $0.id == performerId }, avatars: true) { performerId = $0?.id ?? "" }
         case .tag:
-            WorkFacetPicker(title: "الوسم", facets: browser?.tags ?? [], isOn: { $0.id == tag.lowercased().trimmingCharacters(in: .whitespaces) }) { tag = $0?.label ?? "" }
+            WorkFacetPicker(title: "الوسم", facets: browser?.tags ?? [], isOn: { $0.id == tag.lowercased().trimmingCharacters(in: .whitespaces) }, pushed: pushed) { tag = $0?.label ?? "" }
         }
     }
 
@@ -195,7 +217,7 @@ struct WorksView: View {
             case .byPerformer: ByPerformerList()
             case .studios: StudiosList()
             }
-        } else if browser == nil && !model.works.isEmpty {
+        } else if browser == nil && !model.allWorks.isEmpty {
             ScrollView { LoadingRows(count: 7) }.scrollDisabled(true)
         } else {
             worksList
@@ -224,7 +246,7 @@ struct WorksView: View {
         let r = result, big = lead
         let secs = clipSections(r.sections, to: limit)
         return ThemedList {
-            if r.items.isEmpty && built > 0 && !model.works.isEmpty {
+            if r.items.isEmpty && built > 0 && !model.allWorks.isEmpty {
                 EmptyStateView(icon: "film", title: emptyText, message: "", actionTitle: filter.hasFacets || !query.isEmpty ? "امسح البحث والفلاتر" : nil) { query = ""; clearFacets() }
             }
             if let big {
@@ -253,6 +275,7 @@ struct WorksView: View {
             }
         }
         .contentMargins(.top, 0, for: .scrollContent)   // القائمة تبدأ بعد الفلاتر مباشرة
+        .background { ScrollWatch(away: $away, list: true) }
     }
     static func leadNote(_ g: FavCore.WorkGroup) -> String {
         guard let d = daysUntilDate(g.d) else { return "" }
@@ -295,7 +318,7 @@ struct WorksView: View {
             }
         }.padding(.horizontal, Space.page)
     }
-    func clearFacets() { studio = ""; performerId = ""; tag = ""; length = .any; ageThen = .any }
+    func clearFacets() { studio = ""; performerId = ""; tag = ""; length = .any; ageThen = .any; source = .all }
 
     @ViewBuilder func row(_ g: FavCore.WorkGroup) -> some View {
         if selecting {
@@ -310,14 +333,14 @@ struct WorksView: View {
     var bulkBar: some View {
         HStack(spacing: 14) {
             Text("\(selected.count)").font(Theme.font(15, .bold)).foregroundStyle(Theme.gold)
-            Button("شاهدتها") { bulk("علّمت \(selected.count) شاهدتها") { $0["w"] = 1; $0["wd"] = .string(todayStr()); $0["q"] = nil } }
+            Button("شفتها") { bulk("علّمت \(selected.count) شفتها") { $0["w"] = 1; $0["wd"] = .string(todayStr()); $0["q"] = nil } }
             Button("للمشاهدة") { bulk("أضفت \(selected.count) للمشاهدة") { $0["q"] = 1 } }
             Menu("تقييم") { ForEach(1...5, id: \.self) { r in Button("\(r) ★") { bulk("قيّمت \(selected.count)") { $0["r"] = .int(Int64(r)) } } } }
             Spacer()
             Menu {
                 Button("مفضّلة") { bulk("أضفت \(selected.count) للمفضّلة") { $0["fav"] = 1 } }
                 Button("شيلها من للمشاهدة") { bulk("شلت \(selected.count) من للمشاهدة") { $0["q"] = nil } }
-                Button("إلغاء المشاهدة", role: .destructive) { bulk("ألغيت مشاهدة \(selected.count)") { $0["w"] = nil; $0["wd"] = nil } }
+                Button("ما شفتها", role: .destructive) { bulk("ألغيت مشاهدة \(selected.count)") { $0["w"] = nil; $0["wd"] = nil } }
             } label: { Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("المزيد")
         }.font(Theme.font(14)).padding(.horizontal, Space.page).padding(.vertical, Space.xs).background(.ultraThinMaterial)
     }
@@ -326,10 +349,12 @@ struct WorksView: View {
     func bulk(_ msg: String, _ fn: @escaping (inout JSONObject) -> Void) {
         var lib = Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var changed = Set<String>()
+        for g in model.siteWorks where selected.contains(g.key) { model.editSite(g, fn) }
         for g in model.works where selected.contains(g.key) {
             for p in applyToGroup(g, in: lib, fn) { lib[p.id] = p; changed.insert(p.id) }
         }
-        model.save(changed.compactMap { lib[$0] }); selected = []; selecting = false
+        if !changed.isEmpty { model.save(changed.compactMap { lib[$0] }) }
+        selected = []; selecting = false
         Haptic.tap(); model.toast = msg
     }
 }
@@ -342,6 +367,8 @@ struct WorkFacetPicker: View {
     let facets: [WorkFacet]
     let isOn: (WorkFacet) -> Bool
     var avatars = false
+    /// داخل شيت الفلترة: الرجوع يكفي عن «إغلاق».
+    var pushed = false
     let pick: (WorkFacet?) -> Void
     @State private var q = ""
     var body: some View {
@@ -366,17 +393,23 @@ struct WorkFacetPicker: View {
         .themedScreen()
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "دوّر")
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("إغلاق") { dismiss() } }
+        .toolbar { if !pushed { Button("إغلاق") { dismiss() } } }
     }
+}
+
+/// اسم الفلتر وقيمته في شيت الفلترة.
+struct FilterValueRow: View {
+    let title: String, value: String
+    var body: some View { HStack { Text(title); Spacer(); Text(value.isEmpty ? "الكل" : value).foregroundStyle(Theme.muted).lineLimit(1) } }
 }
 
 /// «لك»: أعمال لم تشاهدها مرتبة بذوقك مع أسبابها، وتقييمك المتوقع.
 struct ForYouList: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        let ws = model.works, played = model.sitePlayed(), ig = model.ignored
+        let ws = model.works, all = model.allWorks, played = model.sitePlayed(), ig = model.ignored
         Computed(key: model.tasteRevision) { () -> (WorkTaste, [WorkPick]) in
-            let t = buildWorkTaste(ws, played: playedBonus(played))
+            let t = buildWorkTaste(all, played: playedBonus(played))
             return (t, recommendWorks(ws.filter { !ig.hides($0) }, t, limit: 80))
         } content: { r in list(r.0, r.1) }
     }
@@ -385,7 +418,7 @@ struct ForYouList: View {
             if !t.sufficient { Text("قيّم أو شاهد 5 أعمال على الأقل ليبدأ «لك» بالتعلم.").foregroundStyle(Theme.muted) }
             if !t.top("st:").isEmpty {
                 PageSection("ذوقك في الأعمال") {
-                    Text("استوديوهات: " + t.top("st:").map(\.label).joined(separator: "، ")).font(Theme.font(13))
+                    Text("استديوهات: " + t.top("st:").map(\.label).joined(separator: "، ")).font(Theme.font(13))
                     if !t.top("tg:").isEmpty { Text("وسوم: " + t.top("tg:").map(\.label).joined(separator: "، ")).font(Theme.font(13)) }
                 }
             }
@@ -478,10 +511,10 @@ struct FilteredWorksView: View {
     @Environment(AppModel.self) private var model
     let title: String; let filter: @Sendable (FavCore.WorkGroup) -> Bool
     var body: some View {
-        let ws = model.works, keep = filter
+        let ws = model.allWorks, keep = filter
         Computed(key: model.tasteRevision) { ws.filter(keep).sorted { $0.date > $1.date } } content: { list($0) }
             .frame(maxWidth: .infinity, maxHeight: .infinity).themedScreen().navigationTitle(title)
-            .statsButton(title) { .works(model.works.filter(filter)) }
+            .statsButton(title) { .works(model.allWorks.filter(filter)) }
     }
     func list(_ l: [FavCore.WorkGroup]) -> some View {
         ThemedList { PageSection("\(l.count) عمل، شاهدت \(l.filter(\.seen).count)") { ForEach(l) { g in NavigationLink(value: Route.work(g.key)) { WorkRow(g: g) }.workSwipes(g, model) } } }
@@ -538,20 +571,23 @@ struct WorkSheetView: View {
             .solidTopBar(pastCover)
             .pageTint(g.p)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .navigationTitle("العمل").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(g.fromSite ? "من المواقع" : "العمل").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { Text(g.t).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).lineLimit(1).opacity(pastCover ? 1 : 0).accessibilityHidden(!pastCover) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        NavigationLink { HistoryView(workKey: g.key).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") }
-                        RemindMenu(work: g)
-                        DontSuggestButton(key: Ignored.work(g.key), title: g.t)
+                        Section {
+                            if let s = g.site { RemindMenu(page: s.page, title: g.t, thumb: g.p) } else { RemindMenu(work: g) }
+                            Button { UIPasteboard.general.string = g.t; model.flash("نُسخ العنوان") } label: { Label("انسخ العنوان", systemImage: "doc.on.doc") }
+                            if g.site == nil { NavigationLink { HistoryView(workKey: g.key).themedScreen() } label: { Label("وش تغيّر", systemImage: "clock.badge.checkmark") } }
+                        }
+                        Section { DontSuggestButton(key: Ignored.work(g.key), title: g.t) }
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات")
                 }
             }
             .onAppear { if !noteLoaded { note = g.n; noteLoaded = true } }   // الرجوع من صفحة ثانية ما يمسح ملاحظة ما انحفظت
             .task(id: "\(key)|\(model.revision)") {
-                let all = model.works, cur = g, rev = model.revision
+                let all = model.works, his = model.allWorks, cur = g, rev = model.revision
                 guard pageRev != rev else { return }
                 let d = await Task.detached(priority: .userInitiated) { () -> WorkPageData in
                     let sim = similarWorks(cur, in: all)
@@ -559,7 +595,7 @@ struct WorkSheetView: View {
                     let ids = Set(cur.who.map(\.id))
                     var c: [String: PerformerWorkCount] = [:]
                     for x in worksPerPerformer(all) where ids.contains(x.id) { c[x.id] = x }
-                    return WorkPageData(similar: sim, studio: st, counts: c, prediction: cur.r == 0 ? predictWork(cur, buildWorkTaste(all)) : nil)
+                    return WorkPageData(similar: sim, studio: st, counts: c, prediction: cur.r == 0 ? predictWork(cur, buildWorkTaste(his)) : nil)
                 }.value
                 if !Task.isCancelled { page = d; pageRev = rev }
             }
@@ -572,7 +608,7 @@ struct WorkSheetView: View {
         ZStack(alignment: .bottomLeading) {
             Group {
                 if !g.tr.isEmpty { InlineTrailer(url: g.tr, poster: g.p) { playing = true } }
-                else { PhotoView(ref: g.p, smart: true) }
+                else { PhotoView(ref: g.p, smart: true, trusted: g.fromSite) }
             }
             .visualEffect { content, proxy in
                 let y = proxy.frame(in: .global).minY
@@ -582,7 +618,7 @@ struct WorkSheetView: View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(g.t.isEmpty ? "بدون عنوان" : g.t).font(Theme.display(28)).foregroundStyle(.white).lineLimit(3).minimumScaleFactor(0.7)
                     .shadow(color: .black.opacity(0.35), radius: 8).accessibilityAddTraits(.isHeader)
-                Text([g.s, workDateLabel(g), g.du > 0 ? "\(g.du) دقيقة" : ""].facts())
+                Text([g.site?.siteName ?? g.s, workDateLabel(g), g.du > 0 ? "\(g.du) دقيقة" : ""].facts())
                     .font(Theme.font(TextSize.body)).foregroundStyle(.white.opacity(0.8)).lineLimit(2)
                 if g.isUpcoming(), let d = daysUntilDate(g.d), d >= 0 { Text(countdownLabel(d)).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.gold) }
             }.padding(.horizontal, Space.page).padding(.bottom, Space.s)
@@ -592,7 +628,10 @@ struct WorkSheetView: View {
     }
 
     /// زر التشغيل الأساسي، وجنبه المواقع والتلفزيون.
-    func playSection(_ g: FavCore.WorkGroup) -> some View {
+    @ViewBuilder func playSection(_ g: FavCore.WorkGroup) -> some View {
+        if let s = g.site { SiteWorkPlay(g: g, site: s) } else { addonPlay(g) }
+    }
+    private func addonPlay(_ g: FavCore.WorkGroup) -> some View {
         VStack(spacing: Space.s) {
             if let av = WatchAvail.shared.map[g.key] {
                 NavigationLink(value: Route.watchItem(av.item)) { playLabel("شغّل الحين" + (WatchAvail.shared.label(g.key).map { $0 == "متاح" ? "" : " \($0)" } ?? "")) }.buttonStyle(PressScale())
@@ -616,7 +655,7 @@ struct WorkSheetView: View {
     func quickSection(_ g: FavCore.WorkGroup) -> some View {
         HStack(spacing: Space.s) {
             if !g.isUpcoming() || g.seen {
-                quick(g.seen ? "شاهدته" : "شاهدته؟", g.seen ? "checkmark.circle.fill" : "checkmark.circle", g.seen, Theme.ok) { QuickEdit.toggleSeen(model, g) }
+                quick(g.seen ? "شفته" : "شفته؟", g.seen ? "checkmark.circle.fill" : "checkmark.circle", g.seen, Theme.ok) { QuickEdit.toggleSeen(model, g) }
             }
             if !g.seen || g.q {
                 quick(g.q ? "بالقائمة" : "للمشاهدة", g.q ? "bookmark.fill" : "bookmark", g.q, Theme.gold) { QuickEdit.toggleQueue(model, g) }
@@ -725,13 +764,13 @@ struct WorkSheetView: View {
             Card {
                 // شاهدته / للمشاهدة / مفضّل أزرار فوق (quickSection)
                 if g.seen, !g.wd.isEmpty { Text("شاهدته \(workDateLabel(g.wd).isEmpty ? g.wd : workDateLabel(g.wd))").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
-                Toggle("قادم", isOn: bind({ $0.upc }) { on, w in w["upc"] = on ? 1 : nil }).frame(minHeight: 44)
-                Toggle("أنصح به", isOn: bind({ $0.rec }) { on, w in w["rec"] = on ? 1 : nil }).frame(minHeight: 44)
                 if !model.wlists.isEmpty { listsSection(g) }
                 HStack(spacing: Space.m) {
                     TextField("ملاحظتك", text: $note, axis: .vertical).frame(minHeight: 44)
                     if note != g.n { Button("حفظ") { apply { $0["n"] = .string(note) }; Haptic.success() }.buttonStyle(.quiet).controlSize(.small) }
                 }
+                Toggle("أنصح به", isOn: bind({ $0.rec }) { on, w in w["rec"] = on ? 1 : nil }).frame(minHeight: 44)
+                if !g.fromSite { Toggle("قادم", isOn: bind({ $0.upc }) { on, w in w["upc"] = on ? 1 : nil }).frame(minHeight: 44) }
             }
         }
     }
@@ -753,6 +792,7 @@ struct WorkSheetView: View {
     /// يطبّق التعديل على كل نسخ العمل عند كل ممثلاته.
     func apply(_ fn: @escaping (inout JSONObject) -> Void) {
         guard let g else { return }
+        if g.fromSite { model.editSite(g, fn); return }
         model.save(applyToGroup(g, in: Dictionary(model.performers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), fn))
     }
 }
@@ -760,14 +800,13 @@ struct WorkSheetView: View {
 /// «سهرة»: مزاج ومدة ⇒ 3 أعمال لم تشاهدها من ممثلات مختلفات، بأسبابها.
 struct EveningView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     @State private var mood = EveningMood.taste
     @State private var minutes = 0
     @State private var seed: UInt64 = UInt64(Date().timeIntervalSince1970)
     var body: some View {
         let ws = model.works, md = mood, mins = minutes, sd = seed, played = model.sitePlayed(), ig = model.ignored
         Computed(key: "\(model.tasteRevision)|\(md.rawValue)|\(mins)|\(sd)") { eveningPicks(ws.filter { !ig.hides($0) }, buildWorkTaste(ws, played: playedBonus(played)), mood: md, maxMinutes: mins, seed: sd) } content: { list($0) }
-            .navigationTitle("سهرة").routes().toolbar { Button("إغلاق") { dismiss() } }
+            .pageTitle("سهرة الليلة")
     }
     func list(_ picks: [WorkPick]) -> some View {
         ThemedList {

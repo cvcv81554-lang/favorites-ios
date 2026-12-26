@@ -86,6 +86,7 @@ import FavCore
     }
 
     func link(_ page: String, _ workKey: String?) { if let workKey { if works.count > 500 { works = [:] }; works[page] = workKey } }
+    func linked(_ page: String) -> String? { works[page] }
     func key(page: String) -> String { works[page] ?? "site:" + page }
     func key(_ item: WatchItem) -> String { item.key.hasPrefix("site:") ? key(page: String(item.key.dropFirst(5))) : item.workKey ?? WatchLink.work(item)?.key ?? item.key }
 
@@ -101,10 +102,11 @@ import FavCore
         m.flash("شلت المرة") { PlayStore.shared.edit { d in for k in hit { d.restore(k, at: t) }; return true } }
     }
 
-    func history(_ g: FavCore.WorkGroup) -> PlayHistory { PlayHistory(data.of(playKeys(g)), seen: g.seen, day: g.wd) }
+    func history(_ g: FavCore.WorkGroup) -> PlayHistory { PlayHistory(data.of(playKeys(g) + (AppModel.shared?.siteLinked[g.key] ?? []).map(SiteWorks.key)), seen: g.seen, day: g.wd) }
     /// فيديو موقع: مراته، ومرات العمل لو عرفناه.
     func history(page: String, work: FavCore.WorkGroup?) -> PlayHistory {
-        PlayHistory(data.of(["site:" + page] + (work.map(playKeys) ?? [])), seen: work?.seen ?? SiteStore.shared.marks.seen.contains(page), day: work?.wd ?? "")
+        let g = work ?? AppModel.shared?.work(SiteWorks.key(page))
+        return PlayHistory(data.of(Array(Set(["site:" + page] + (g.map(playKeys) ?? [])))), seen: g?.seen ?? SiteStore.shared.marks.seen.contains(page), day: g?.wd ?? "")
     }
 }
 
@@ -179,7 +181,7 @@ struct MomentsView: View {
                 .searchable(text: $q, prompt: "عنوان، ممثلة، أو اسم اللحظة")
             }
         }
-        .navigationTitle("لحظاتي").navigationBarTitleDisplayMode(.inline)
+        .pageTitle("لحظاتي").navigationBarTitleDisplayMode(.inline)
         .themedScreen()
         .fullScreenCover(item: $site) { s in MomentPlayer(item: s.item, at: s.at) }
         .navigationDestination(item: $addon) { s in MomentPlayer(item: s.item, at: s.at).themedScreen() }
@@ -244,7 +246,7 @@ struct PlaysSection: View {
                         if !h.times.isEmpty { Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true) }
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(h.times.isEmpty)
-                if open { PlayTimes(history: h, keys: playKeys(g)) }
+                if open { PlayTimes(history: h, keys: playKeys(g) + (model.siteLinked[g.key] ?? []).map(SiteWorks.key)) }
                 Button { if store.again(g.key) { Haptic.success(); model.flash("انكتبت مرة جديدة") } else { model.flash("مسجّلة من قبل شوي") } } label: { Label("شفته مرة ثانية الحين", systemImage: "plus") }.buttonStyle(.quiet).controlSize(.small)
             }
         }
@@ -277,8 +279,8 @@ struct MostPlayedView: View {
     @State private var store = PlayStore.shared
     @State private var site: SitePlayItem?
     var body: some View {
-        let ws = model.works, plays = store.data
-        Computed(key: "\(model.revision)|\(store.rev)") { mostRepeated(ws, plays) } content: { list($0) }
+        let ws = model.allWorks, plays = store.data, linked = model.siteLinked
+        Computed(key: "\(model.revision)|\(store.rev)") { mostRepeated(ws, plays, linked: linked) } content: { list($0) }
             .themedScreen()
             .navigationTitle("أكثر شي تعيده").navigationBarTitleDisplayMode(.inline)
             .fullScreenCover(item: $site) { SitePlayerView(item: $0) }
