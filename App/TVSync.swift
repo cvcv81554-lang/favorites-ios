@@ -346,6 +346,8 @@ private struct TVStateOut: Encodable {
     // v4 (tv/SYNC.md): لحظاته، وكم مرة شاف. تنرسل كاملة لمن يتغيّر شي، والدمج اتحاد.
     var moments: JSONValue?
     var plays: JSONValue?
+    /// «أعمالها بالترتيب»: وين وصل مع كل وحدة.
+    var runs: JSONValue?
 }
 
 /// عنصر يُتجاهل لو ما انقرأ (بدل ما يرفض الرد كله).
@@ -404,7 +406,8 @@ private struct TVStateIn: Decodable {
     // v4
     var moments: JSONValue?
     var plays: JSONValue?
-    private enum K: String, CodingKey { case moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
+    var runs: JSONValue?
+    private enum K: String, CodingKey { case runs, moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         history = ((try? c.decodeIfPresent([TVLossy<WatchProgress>].self, forKey: .history)) ?? []).compactMap(\.value)
@@ -425,6 +428,7 @@ private struct TVStateIn: Decodable {
         alerts = ((try? c.decodeIfPresent(JSONValue.self, forKey: .alerts))?.array ?? []).prefix(60).compactMap(TVAlert.init(json:))
         moments = (try? c.decodeIfPresent(JSONValue.self, forKey: .moments)) ?? nil
         plays = (try? c.decodeIfPresent(JSONValue.self, forKey: .plays)) ?? nil
+        runs = (try? c.decodeIfPresent(JSONValue.self, forKey: .runs)) ?? nil
     }
 }
 
@@ -940,12 +944,14 @@ private enum TVBuild {
         let momentsRev = MomentStore.shared.rev, playsRev = PlayStore.shared.rev
         if h.feat.contains("moments"), momentsSent[p.id] != momentsRev { out.moments = MomentStore.shared.data.wire }
         if h.feat.contains("plays"), playsSent[p.id] != playsRev { out.plays = PlayStore.shared.data.wire }
+        if h.feat.contains("runs") { out.runs = SeriesRunStore.shared.data.wire }
         let d = try await TVWire.post(p, ep, "/v1/state", JSONEncoder().encode(out))
         let res = try JSONDecoder().decode(TVStateIn.self, from: d)
         heard(p.id)
         if let c = res.change { since[p.id] = c }
         if marksSync { SiteStore.shared.received(res.siteData, empty: res.siteDataEmpty, from: p.id) }
         takeMarks(res, p.id, h.feat, momentsRev, playsRev)
+        if let r = res.runs { SeriesRunStore.shared.merge(SeriesRuns(wire: r)) }
         if sendsBackup { wantsBackup.remove(p.id) }
         if let b = res.tvBackup, !res.tvBackupWant { var all = m.store.tvBackups; if all.keep(p.id, b) { try? m.store.setTVBackups(all) } }
         if res.tvBackupWant, !sendsBackup, m.store.tvBackups.newest != nil { wantsBackup.insert(p.id); again = true }   // الجولة الجاية على طول
@@ -1209,7 +1215,7 @@ private enum TVBuild {
         h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
         h.combine(SiteStore.shared.rev)
-        h.combine(MomentStore.shared.rev); h.combine(PlayStore.shared.rev)
+        h.combine(MomentStore.shared.rev); h.combine(PlayStore.shared.rev); h.combine(SeriesRunStore.shared.rev)
         return h.finalize()
     }
 

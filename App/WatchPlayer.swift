@@ -196,6 +196,7 @@ struct PlayerView: View {
         if !Blackout.shared.on, UIApplication.shared.isIdleTimerDisabled != c.playing { UIApplication.shared.isIdleTimerDisabled = c.playing }
         if c.playing && !rating { secsSince += 1; if secsSince >= 10 { if let w { WatchStats.shared.tick(w, secs: secsSince, model) }; secsSince = 0; save() } }
         if playedOK, c.playing, let w, !c.looksLikePlaceholder, meter.tick(pos: c.time, len: c.length) { PlayStore.shared.watched(PlayStore.shared.key(w)) }
+        if playedOK, c.playing, let w { QuickExits.shared.tick(w, pos: c.time, len: c.length, addon: item.addon) }
         if c.time > 3, !playedOK {
             playedOK = true; caching = false; rdWait = nil
             AddonHealth.shared.play(item.addon, ok: true)

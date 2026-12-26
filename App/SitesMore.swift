@@ -343,7 +343,7 @@ struct SiteChannelView: View {
     private var state = Kept()
     @ObservationIgnored private var loaded = false
     nonisolated private static let file = "site_rescue.json"
-    static let gone = "انحذف من الموقع", found = "لقيت له نسخة ثانية"
+    nonisolated static let gone = "انحذف من الموقع", found = "لقيت له نسخة ثانية"
     private init() {}
 
     func load() async {
@@ -380,7 +380,7 @@ struct SiteChannelView: View {
         await load()
         let all = waiting(), now = nowMs()
         // بدّلها الجهاز الثاني ووصلت بالمزامنة: نقولها هنا بعد
-        for k in SiteStore.shared.marks.saved where k.was != nil && state.fresh[k.page] == nil { state.fresh[k.page] = now }
+        for k in SiteStore.shared.marks.saved where k.was != nil && SiteStore.shared.marks.upgraded[k.page] == nil && state.fresh[k.page] == nil { state.fresh[k.page] = now }
         let open = all.filter { !SitesPrefs.shared.recentlyFailed($0.hit.siteId) }.map(\.page)
         guard let page = RescueRules.next(open, state.marks, now: now), let h = all.first(where: { $0.page == page })?.hit else { return false }
         let p = await SitesNet.openPage(h)
@@ -397,13 +397,7 @@ struct SiteChannelView: View {
     /// يدوّر له نسخة الحين («دوّر له نسخة»). nil = ما فيه نسخة أكيدة.
     @discardableResult func search(_ h: SiteHit, _ m: AppModel) async -> SiteHit? {
         await load()
-        let library = m.performers + m.unverified
-        var ids = SiteStore.shared.marks.saved.first { $0.page == h.page }?.who ?? SitePlayQueue.who(h.page)
-        if ids.isEmpty { ids = await Task.detached(priority: .utility) { SiteStranger(library).who(h) }.value ?? [] }
-        let people = ids.compactMap { id in library.first { $0.id == id } }
-        guard !people.isEmpty, people.count == ids.count, !people.contains(where: \.isMinor) else { return await give(h, nil) }
-        var hers: [HitRules.Her] = []
-        for p in people { hers.append(await SiteNames.shared.her(p, library: library, wrong: [])) }
+        guard let (people, hers) = await Self.people(h, m) else { return await give(h, nil) }
         let q = SiteQuery(title: HitRules.display(h.title), performers: people.prefix(2).map(\.name), durSec: h.durSec)
         let hits = await SitesNet.searchAll(q, sites: SitesPrefs.shared.enabled)
         if Task.isCancelled { return nil }
@@ -413,6 +407,34 @@ struct SiteChannelView: View {
         var best = RescueRules.replacement(h, hits, hers: { x in names.contains { $0.isFirm(x.title, x.names) } }, dead: { hidden.contains($0) || (marks[$0]?.dead ?? 0) > 0 })
         if let b = best { let p = await SitesNet.openPage(b); if p.gone || p.fact == nil { best = nil } }
         return await give(h, best)
+    }
+
+    /// ممثلاته من المكتبة وأسماؤهن. nil = ما نعرفهن، أو وحدة مو مؤكد إنها فوق 18: ما ندوّر له.
+    static func people(_ h: SiteHit, _ m: AppModel) async -> (people: [Performer], hers: [HitRules.Her])? {
+        let library = m.performers + m.unverified
+        var ids = SiteStore.shared.marks.saved.first { $0.page == h.page }?.who ?? []
+        if ids.isEmpty { ids = SitePlayQueue.who(h.page) }
+        if ids.isEmpty { ids = SiteStore.shared.who(h.page) }
+        if ids.isEmpty { ids = await Task.detached(priority: .utility) { SiteStranger(library).who(h) }.value ?? [] }
+        let people = ids.compactMap { id in library.first { $0.id == id } }
+        guard !people.isEmpty, people.count == ids.count, !people.contains(where: \.isMinor) else { return nil }
+        var hers: [HitRules.Her] = []
+        for p in people { hers.append(await SiteNames.shared.her(p, library: library, wrong: [])) }
+        return (people, hers)
+    }
+
+    /// مكان الوقوف و«كمّل»: من نفس الثانية وبنفس المكان.
+    static func moveProgress(_ old: String, _ b: SiteHit) {
+        let at = SitesPrefs.shared.position(old)
+        if at > 0 { SitesPrefs.shared.savePosition(b.page, at, dur: Double(max(b.durSec, Int(at) + 60))) }
+        guard var e = WatchHistory.shared.entry("site:" + old), e.done || e.pos >= 20 else { return }
+        e.item.key = "site:" + b.page
+        if !b.thumb.isEmpty { e.item.poster = b.thumb }
+        e.item.studio = b.siteName
+        if b.durSec > 0 { e.len = Double(b.durSec) }
+        if let had = WatchHistory.shared.entry(e.item.key) { e.updated = max(e.updated, had.updated + 1) }   // كان مشال من هنا («رجّع القديمة»)
+        WatchHistory.shared.mergeRemote([e])
+        WatchHistory.shared.remove("site:" + old)
     }
 
     private func give(_ h: SiteHit, _ best: SiteHit?) async -> SiteHit? {
@@ -425,17 +447,7 @@ struct SiteChannelView: View {
             return nil
         }
         SiteStore.shared.replace(h.page, with: b)
-        let at = SitesPrefs.shared.position(h.page)
-        if at > 0 { SitesPrefs.shared.savePosition(b.page, at, dur: Double(max(b.durSec, Int(at) + 60))) }
-        // «كمّل»: من نفس الثانية وبنفس المكان
-        if var e = WatchHistory.shared.entry("site:" + h.page) {
-            e.item.key = "site:" + b.page
-            if !b.thumb.isEmpty { e.item.poster = b.thumb }
-            e.item.studio = b.siteName
-            if b.durSec > 0 { e.len = Double(b.durSec) }
-            WatchHistory.shared.mergeRemote([e])
-            WatchHistory.shared.remove("site:" + h.page)
-        }
+        Self.moveProgress(h.page, b)
         state.marks[h.page] = nil; state.marks[b.page] = RescueMark(at: now)
         state.fresh[b.page] = now
         if state.fresh.count > 600 { state.fresh = Dictionary(uniqueKeysWithValues: state.fresh.sorted { $0.value > $1.value }.prefix(600).map { ($0.key, $0.value) }) }

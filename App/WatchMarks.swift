@@ -142,6 +142,8 @@ struct MomentPlayer: View {
 
 struct MomentsView: View {
     @Environment(AppModel.self) private var model
+    /// داخل «محفوظاتي»: فلترها بدل بحثها.
+    var filter: SavedFilter? = nil
     @State private var store = MomentStore.shared
     @State private var kind = 0
     @State private var q = ""
@@ -153,10 +155,11 @@ struct MomentsView: View {
     struct Start: Identifiable, Hashable { let item: WatchItem, at: Double; var id: String { "\(item.key)|\(at)" } }
 
     private var rows: [MomentStore.Row] {
-        let nq = norm(q)
+        let nq = norm(filter?.q ?? q)
         return store.rows(model).filter { r in
             let isSite = r.item.key.hasPrefix("site:")
             if kind == 1 && isSite || kind == 2 && !isSite { return false }
+            if let w = filter?.who, !r.item.performerIds.contains(w) { return false }
             guard !nq.isEmpty else { return true }
             let names = r.item.performerIds.compactMap { model.performer($0)?.name }
             let labels = r.seconds.map { store.data.label(r.item.key, $0) }
@@ -169,17 +172,7 @@ struct MomentsView: View {
         Group {
             if store.data.count == 0 {
                 EmptyStateView(icon: "mappin.and.ellipse", title: "ما حفظت لحظات للحين", message: "وأنت تتفرج، اضغط زر الدبوس فوق وتنحفظ اللحظة هنا. تشتغل في الإضافات والمواقع، وتوصل للتلفزيون.")
-            } else {
-                ThemedList {
-                    VStack(alignment: .leading, spacing: Space.s) {
-                        WordTabs(selection: $kind, items: [(0, "الكل"), (1, "الإضافات"), (2, "المواقع")])
-                        Text("\(store.data.count) لحظة. اضغط الوقت يشتغل منه، وطوّل عليه تسمّيه أو تحذفه.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
-                    }
-                    if l.isEmpty { EmptyNote(icon: "magnifyingglass", title: "ما فيه شي يطابق") }
-                    ForEach(l) { r in row(r) }
-                }
-                .searchable(text: $q, prompt: "عنوان، ممثلة، أو اسم اللحظة")
-            }
+            } else if filter != nil { list(l) } else { list(l).searchable(text: $q, prompt: "عنوان، ممثلة، أو اسم اللحظة") }
         }
         .pageTitle("لحظاتي").navigationBarTitleDisplayMode(.inline)
         .themedScreen()
@@ -189,6 +182,16 @@ struct MomentsView: View {
             TextField("مثل: البداية الحلوة", text: $name)
             Button("احفظ") { store.rename(n.key, n.second, name); Haptic.tap() }
             Button("إلغاء", role: .cancel) {}
+        }
+    }
+    private func list(_ l: [MomentStore.Row]) -> some View {
+        ThemedList {
+            VStack(alignment: .leading, spacing: Space.s) {
+                WordTabs(selection: $kind, items: [(0, "الكل"), (1, "الإضافات"), (2, "المواقع")])
+                Text("\(store.data.count) لحظة. اضغط الوقت يشتغل منه، وطوّل عليه تسمّيه أو تحذفه.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            }
+            if l.isEmpty { EmptyNote(icon: "magnifyingglass", title: "ما فيه شي يطابق") }
+            ForEach(l) { r in row(r) }
         }
     }
 

@@ -94,6 +94,11 @@ public enum SiteChoice {
         return rows.map { sites[$0.i] }
     }
 
+    /// نسخ فيديو واحد: الأوضح أول، والمتساوية بترتيبها.
+    public static func byPicture(_ l: [SiteHit]) -> [SiteHit] {
+        l.enumerated().sorted { quality($0.element) != quality($1.element) ? quality($0.element) > quality($1.element) : $0.offset < $1.offset }.map(\.element)
+    }
+
     // MARK: ترتيب نتايج ممثلة
 
     /// المؤكدة والكاملة أول، بعدها الجودة: 1080 وفوق، 720 أو مجهولة، أقل.

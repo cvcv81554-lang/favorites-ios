@@ -39,6 +39,11 @@ struct CardMenu: View {
         if l.count == 1 { add(a) { NavigationLink(value: route(first.id)) { Label(title, systemImage: icon) } }; return }
         add(a) { Menu { ForEach(l, id: \.id) { x in NavigationLink(x.name, value: route(x.id)) } } label: { Label(title, systemImage: icon) } }
     }
+    /// «صار 1080» قبل أقل من يوم: القديمة ترجع بضغطة.
+    mutating func oldCopy(_ page: String?, _ m: AppModel) {
+        guard let page, SiteUpgrader.canUndo(page) else { return }
+        button(.oldCopy, "رجّع النسخة القديمة", "arrow.uturn.backward") { SiteUpgrader.undo(page, m) }
+    }
     mutating func plays(_ h: PlayHistory, _ keys: [String]) { if h.count > 0 { add(.plays) { PlaysMenu(history: h, keys: keys) } } }
 }
 
@@ -91,6 +96,7 @@ struct WorkQuickMenu: View {
         r.links(.people, "ممثلاته", "person.2", cur.who.map { ($0.id, $0.name) }) { .performer($0) }
         if !cur.s.isEmpty { r.add(.maker) { NavigationLink(value: Route.studio(cur.s)) { Label("الاستديو", systemImage: "building.2") } } }
         r.add(.remind) { if let s = cur.site { RemindMenu(page: s.page, title: cur.t, thumb: cur.p) } else { RemindMenu(work: cur) } }
+        r.oldCopy(cur.site?.page, model)
         r.add(.dontSuggest) { DontSuggestButton(key: Ignored.work(cur.key), title: cur.t) }
         return r.all
     }
@@ -127,6 +133,7 @@ struct WatchItemActions: View {
         r.plays(PlayStore.shared.history(page: page, work: g), ["site:" + page] + (g.map(playKeys) ?? []))
         r.links(.people, "ممثلاته", "person.2", who) { .performer($0) }
         r.add(.remind) { RemindMenu(page: page, title: item.title, thumb: item.poster) }
+        r.oldCopy(page, model)
         if resume { r.button(.hide, "شيله من «كمّل»", "xmark", role: .destructive) { WatchHistory.shared.remove(item.key) } }
         return r.all
     }
@@ -207,6 +214,7 @@ struct BrowseCardMenu: View {
             r.choices(.notHer, "مو هي", "person.slash", who) { smart.notHer(e, model, $0) }
             r.button(.hide, "أخفه", "eye.slash", role: .destructive) { smart.hide(e, model) }
         } else if !e.studio.isEmpty { r.button(.maker, "الاستديو", "building.2") { smart.pushRoute = .studio(e.studio) } }
+        r.oldCopy(page, model)
         r.add(.dontSuggest) { DontSuggestButton(key: Ignored.card(e), title: e.title) }
         return r.all
     }

@@ -132,31 +132,30 @@ struct SiteSourcesSheet: View {
     let play: (SiteHit) -> Void
     /// «مثل هذا».
     var similar: (() -> Void)?
+    @State private var shots = CopyFrames()
+    /// الأوضح أول، وما يتغيّر الترتيب وهو يشوفها.
+    @State private var copies: [SiteHit] = []
     var body: some View {
         NavigationStack {
-            ThemedList {
-                if let similar { Button(action: similar) { Label("مثل هذا", systemImage: "sparkles") }.tint(Theme.text) }
-                ForEach((entry.siteHit?.copies ?? []).uniqued) { h in
-                    Button { Haptic.tap(); play(h) } label: {
-                        HStack(spacing: Space.m) {
-                            CardImage(ratio: 16 / 9, width: 96) { PhotoView(ref: h.thumb, trusted: true) }
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(h.siteName).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text)
-                                Text(HitRules.display(h.title)).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2)
-                            }
-                            Spacer(minLength: 0)
-                            VStack(alignment: .trailing, spacing: 3) {
-                                let q = SiteChoice.quality(h)
-                                if q > 0 { Text(WatchBrowse.qualityLabel(q)).foregroundStyle(q >= 720 ? Theme.text : Theme.muted) }
-                                if h.durSec > 0 { Text(fmtTime(Double(h.durSec))).foregroundStyle(Theme.muted) }
-                            }.font(Theme.font(TextSize.small, .semibold))
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).sourceActions(h, entry)
-                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.l) {
+                    if let similar { Button(action: similar) { LinkChip(text: "مثل هذا", icon: "sparkles") }.buttonStyle(PressScale()) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Space.m, alignment: .top)], spacing: Space.l) {
+                        ForEach(Array(copies.enumerated()), id: \.element.page) { n, h in
+                            Button { Haptic.tap(); play(h) } label: { CopyFace(h: h, frame: shots.frames[h.page], waits: n < CopyFrames.most) }
+                                .buttonStyle(PressScale()).sourceActions(h, entry)
+                        }
+                    }
+                }.padding(.horizontal, Space.page).padding(.vertical, Space.m)
             }
             .navigationTitle("كل المصادر").navigationBarTitleDisplayMode(.inline)
             .themedScreen()
-        }.presentationDetents([.medium, .large])
+        }
+        .presentationDetents([.medium, .large])
+        .task {
+            if copies.isEmpty { copies = SiteChoice.byPicture((entry.siteHit?.copies ?? []).uniqued) }
+            await shots.load(copies)
+        }
     }
 }
 

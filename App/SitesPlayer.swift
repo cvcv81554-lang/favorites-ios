@@ -276,6 +276,7 @@ struct SitePlayerView: View {
     func position(_ main: SitePlayItem, _ current: SitePlayItem, _ t: Double, _ d: Double) {
         if meter.page != main.page { meter = (main.page, PlayMeter()) }
         if meter.m.tick(pos: t, len: d) { PlayStore.shared.watched(PlayStore.shared.key(page: main.page)); seen(main, d) }
+        QuickExits.shared.tick(watchItem(main), pos: t, len: d, page: current.page)
         guard d > 60, t > 20 else { return }
         SitesPrefs.shared.savePosition(current.page, t, dur: d)
         if main.page != current.page { SitesPrefs.shared.savePosition(main.page, t, dur: d) }

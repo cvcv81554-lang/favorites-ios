@@ -174,6 +174,7 @@ struct WatchHomeView: View {
     @State private var moments = MomentStore.shared
     @State private var momentSite: MomentsView.Start?
     @State private var momentItem: MomentsView.Start?
+    @State private var session: SessionTime?
 
     var tab: BrowseTab { BrowseTab.of(tabId) }
     var filter: BrowseFilter { filters[tab.rawValue] ?? WatchBrowse.defaultFilter(tab) }
@@ -324,7 +325,7 @@ struct WatchHomeView: View {
                 SwiftUI.Section {
                     tabPicker
                     if tab == .forYou { forYouExtras }
-                    if tab == .resume { TVNowPlayingBanner() }
+                    if tab == .resume { TVNowPlayingBanner(); StaleCard { openMoment($0, 0) }; RunRows() }
                     ForEach(visibleShelves) { s in BrowseShelfRow(shelf: s, names: names, smart: smart) }
                     if !visibleShelves.isEmpty && !gridEntries.isEmpty { SectionHeader(title: tab == .forYou ? "كل المقترح لك" : "كل النتايج").padding(.horizontal, Space.page) }
                     statusLine
@@ -385,6 +386,10 @@ struct WatchHomeView: View {
         .watchSmartPlay(smart)
         .fullScreenCover(item: $momentSite) { s in MomentPlayer(item: s.item, at: s.at) }
         .navigationDestination(item: $momentItem) { s in MomentPlayer(item: s.item, at: s.at).themedScreen() }
+        .onAppear { StaleCenter.shared.offer(model) }
+        .sheet(item: $session) { t in
+            NavigationStack { SessionSheet(time: t, inputs: inputs(), names: names) { smart.run($0, title: "جلسة \(t.minutes) دقيقة", model) } }.environment(model)
+        }
     }
 
     // MARK: المتصفح
@@ -500,9 +505,12 @@ struct WatchHomeView: View {
 
     /// «لك»: الترشيح الأول، الجديد من الفحص، لحظاتك وملخص الأسبوع (الباقي صار تبويبات وفلاتر).
     @ViewBuilder var forYouExtras: some View {
+        StaleCard { openMoment($0, 0) }
         if let t = shelves.tonight { TonightHero(pick: t).padding(.horizontal, Space.page) }
         else if (!ready || laterShelves != nil) && !store.entries.isEmpty { SkeletonHero().padding(.horizontal, Space.page) }
         WatchPlaces(style: .shelf, views: views, active: activeView, open: openView, remove: removeView)
+        SessionStrip { session = $0 }
+        RunRows()
         freshBanner
         momentsRow
         statsCard
@@ -658,7 +666,7 @@ struct WatchHomeView: View {
         i.marks = marks.marks; i.marksRev = marks.rev
         i.stats = prefs.stats
         i.sitesOn = Set(prefs.enabled.map(\.id))
-        i.notes = SiteRescue.shared.notes
+        i.notes = SiteRescue.shared.notes.merging(SiteUpgrader.notes) { a, _ in a }
         return i
     }
 
@@ -856,10 +864,11 @@ struct WatchHomeView: View {
 struct WatchPlaces: View {
     enum Style { case shelf, menu }
     enum Place: String, CaseIterable, Identifiable {
-        case glimpse = "لمحات", moments = "لحظاتي", channels = "القنوات", lists = "قوائمي", rows = "عروضي"
+        case saved = "محفوظاتي", glimpse = "لمحات", moments = "لحظاتي", channels = "القنوات", lists = "قوائمي", rows = "عروضي"
         var id: String { rawValue }
         var icon: String {
             switch self {
+            case .saved: "bookmark.circle"
             case .glimpse: "rectangle.stack"
             case .moments: "mappin.and.ellipse"
             case .channels: "play.rectangle.on.rectangle"
@@ -892,6 +901,7 @@ struct WatchPlaces: View {
     @ViewBuilder private func place<F: View>(_ p: Place, @ViewBuilder _ f: () -> F) -> some View {
         switch p {
         case .glimpse: Button { glimpse = true } label: { f() }
+        case .saved: NavigationLink(value: Route.section("saved")) { f() }
         case .moments: NavigationLink(value: Route.section("moments")) { f() }
         case .lists: NavigationLink(value: Route.section("worklists")) { f() }
         case .channels, .rows: Button { sheet = p } label: { f() }
@@ -900,7 +910,7 @@ struct WatchPlaces: View {
     private func face(_ p: Place) -> some View {
         VStack(spacing: 5) {
             Image(systemName: p.icon).font(.system(size: 20)).foregroundStyle(Theme.text).frame(height: 26).accessibilityHidden(true)
-            Text(p.rawValue).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(p.rawValue).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.7)
         }.frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
     }
 }

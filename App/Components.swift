@@ -293,6 +293,7 @@ enum Route: Hashable {
     case news, young, topList, similar(String), compare([String]), bracket, tags, myStudios, appearance, calendar, pairings, countries, cohorts, journey, recap, social, diagnostics, gallery
     case careerStatus, missed, movies, directors, director(String), fresh, taste, race, series, watch, watchSearch(String), watchPerformer(String), watchWork(String), watchItem(WatchItem), records, studioMonth, debuts, worldMap, tvSync
     case sites(SiteQuery)   // «من المواقع» (App/SitesViews.swift)
+    case herLine(String)      // «أعمالها بالترتيب» (App/HerLine.swift)
     case similarWork(String)   // «مثل هذا» لعمل من المكتبة
     case hub(SectionHub), shelves(SectionHome)   // صفحة من «المزيد»، وأقسام تبويب (بقيمة، فتبقى مفتوحة لو تغيّر «آخر ما فتحت» تحتها)
     case section(String)    // قسم من الفهرس ما له مسار خاص (App/AppSections.swift)
@@ -319,7 +320,7 @@ struct RouteView: View {
     let r: Route
     var body: some View {
         if let id = SectionMemory.sectionId(r) {
-            if let f = SectionMap.family(id) { SectionFamilyPage(family: f, start: id) }
+            if let f = SectionMap.family(id) { if f.id == "saved" { SavedHubPage(start: id) } else { SectionFamilyPage(family: f, start: id) } }
             else { RoutePage(r: r).environment(\.sectionTitle, AppSection.byId[id]?.title) }
         } else { RoutePage(r: r) }
     }
@@ -387,6 +388,7 @@ struct RoutePage: View {
                 if it.key.hasPrefix("site:") { SitePlayerView(item: SitePlayItem(page: String(it.key.dropFirst(5)), title: it.title, thumb: it.poster)) }   // من «كمّل المشاهدة»
                 else { WatchItemView(item: it) }
             case .sites(let q): SitesResultsView(query: q)   // «من المواقع»
+            case .herLine(let id): HerLineView(pid: id)
             case .similarWork(let k): SimilarWorkScreen(key: k)
             case .hub(let h): SectionHubPage(hub: h)
             case .shelves(let h): SectionShelves(home: h)

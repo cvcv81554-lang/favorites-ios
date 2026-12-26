@@ -206,6 +206,13 @@ struct BrowseMaker {
         }
     }
 
+    /// قربه من ذوقه 0…1 (نفس ذوق المواقع: ممثلاته، استديوه، وسومه).
+    func like(_ e: BrowseEntry) -> Double {
+        guard let ctx else { return 0.5 }
+        let h = SiteHit(siteId: e.siteHit?.siteId ?? "", title: e.siteHit?.title ?? e.studio, page: e.page ?? "", durSec: e.durSec)
+        return (ctx.taste.of(h, who: e.performerIds, tags: e.tags).score + 1) / 2
+    }
+
     private func ranked(_ l: [BrowseEntry]) -> [BrowseEntry] {
         l.enumerated().map { n, e in var x = e; x.match = max(e.match, 1 - Double(n) / Double(max(1, l.count))); return x }
     }

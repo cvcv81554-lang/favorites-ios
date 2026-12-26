@@ -68,10 +68,11 @@ public enum SectionMap {
         .init(title: "أعمال فاتتك", tabs: [("missed", "ما شفتها"), ("missing", "مو في خادمك")]),
         .init(title: "استديوهاتي", tabs: [("studios", "أتابعها"), ("studioMonth", "استديو الشهر")]),
         .init(title: "وش أشوف", tabs: [("evening", "حسب مزاجك"), ("random", "سحب عشوائي")]),
+        .init(title: "محفوظاتي", tabs: [("saved", "للمشاهدة"), ("worklists", "القوائم"), ("moments", "اللحظات")]),
         .init(title: "إعدادات المقاطع", tabs: [("social", "الحسابات"), ("network", "الشبكة والتحميل"), ("srchealth", "حالة المصادر")]),
         .init(title: "إحصائياتك", tabs: [("stats", "السنة"), ("recap", "الشهر"), ("watchstats", "المشاهدة"), ("records", "أرقام قياسية"), ("achievements", "إنجازات"), ("liststats", "أي قائمة")]),
         .init(title: "رتّبهن", tabs: [("top", "ترتيبي"), ("tiers", "المستويات"), ("duel", "المواجهة"), ("bracket", "البطولة")]),
-        .init(title: "قوائمك", tabs: [("lists", "ممثلات"), ("worklists", "أعمال"), ("smartlists", "ذكية"), ("wishlist", "أمنيات")]),
+        .init(title: "قوائمك", tabs: [("lists", "ممثلات"), ("smartlists", "ذكية"), ("wishlist", "أمنيات")]),
         .init(title: "النسخة الاحتياطية", tabs: [("autobackup", "تلقائية"), ("export", "تصدير"), ("import", "استيراد")]),
         .init(title: "اكتمال مكتبتك", tabs: [("health", "الملخص"), ("completeness", "الأقل اكتمالًا")]),
         .init(title: "مراجعة البيانات", tabs: [("review", "تحتاج نظرة"), ("changes", "فروق المصادر")]),
@@ -85,7 +86,7 @@ public enum SectionMap {
         .init(home: .discover, title: "ذوقك", rows: ["taste", "intel", "journey", "news", "ignored"]),
         .init(home: .discover, title: "دوّر", rows: ["find", "sources", "faces"]),
 
-        .init(.watch, "المشاهدة", ["watch", "moments", "addlink", "downloads"]),
+        .init(.watch, "المشاهدة", ["watch", "saved", "addlink", "downloads"]),
         .init(.watch, "المقاطع", ["reels", "stash", "social"]),
         .init(.watch, "من وين نجيبها", ["addons", "sitesettings"]),
         .init(.stats, "يومياتك", ["journal", "mostplayed"]),
@@ -169,7 +170,7 @@ public enum CardAction: String, CaseIterable, Sendable, Identifiable {
     case play, sources, tv
     case queue, seen, rate, plays
     case page, similar, people, maker, remind
-    case fix
+    case fix, oldCopy
     case dontSuggest, notHer, hide
     public var id: String { rawValue }
 
@@ -178,7 +179,7 @@ public enum CardAction: String, CaseIterable, Sendable, Identifiable {
         [.play, .sources, .tv],
         [.queue, .seen, .rate, .plays],
         [.page, .similar, .people, .maker, .remind],
-        [.fix],
+        [.fix, .oldCopy],
         [.dontSuggest, .notHer, .hide],
     ]
     /// اللي ينعرض من [has]، بنفس الترتيب وبدون مجموعات فاضية.

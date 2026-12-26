@@ -446,6 +446,9 @@ struct PerformerScreen: View {
                 ChipRow {
                     ForEach(Array(["الكل", "ما شفتها", "قيّمتها", "قادمة", "بعمرها"].enumerated()), id: \.offset) { n, t in let i = [0, 1, 3, 2, 4][n]; Chip(text: t, on: workFilter == i) { workFilter = i } }
                 }.padding(.horizontal, -Space.page)
+                if workFilter == 0, all.count >= 3 {
+                    NavigationLink(value: Route.herLine(p.id)) { LinkChip(text: "أعمالها بالترتيب", icon: "list.number") }.buttonStyle(PressScale()).accessibilityIdentifier("performer.line")
+                }
                 if web > 0 && workFilter == 0 { Text("منها \(web) شفتها من المواقع، ما تنحسب من أعمالها الرسمية").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
                 if workFilter != 4 && filterWorks(all).isEmpty { Text("ما فيه أعمال بهالفلتر").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).padding(.vertical, Space.l) }
                 if workFilter == 4 {

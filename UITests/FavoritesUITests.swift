@@ -11,6 +11,7 @@ final class FavoritesUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-UITestDemo"] + (name.contains("testPictureLook") ? ["-palette", "picture"] : []) + (name.contains("testEverySectionOpens") ? ["-UITestSections"] : [])
             + (name.contains("testListStaysPut") ? ["-UITestSections", "-UITestWaves", "-UITestOpen", "watch"] : [])
+            + (name.contains("testWatchPlus") ? ["-UITestQuickExit"] : [])
             + (name.contains("testLargeText") ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] : [])
         app.launch()
     }
@@ -302,7 +303,7 @@ final class FavoritesUITests: XCTestCase {
             if h == "lists" {
                 if press("section.lists") {
                     XCTAssertTrue(app.navigationBars["قوائمك"].waitForExistence(timeout: 10), "القوائم رجعت لحالها")
-                    shot("50-lists-page"); if press("family.worklists") { shot("50-lists-works") }
+                    shot("50-lists-page"); if press("family.smartlists") { shot("50-lists-smart") }
                     back(); sleep(1)
                 }
                 if press("section.gallery") { XCTAssertTrue(app.navigationBars["صورك"].waitForExistence(timeout: 20)); back(); sleep(1) }
@@ -327,6 +328,27 @@ final class FavoritesUITests: XCTestCase {
             sleep(2); let more = app.navigationBars.buttons["خيارات"].firstMatch
             if more.exists { more.tap(); sleep(2); shot("50-performer-options"); closeMenu() } else { XCTFail("performer: no menu") }
         } else { XCTFail("performer did not open") }
+    }
+
+    /// المشاهدة v5: السؤال الصغير، «محفوظاتي»، «كمّلها لي»، «على قد وقتك»، «أعمالها بالترتيب».
+    func testWatchPlus() {
+        guard app.scrollViews["home.scroll"].waitForExistence(timeout: 240) else { return XCTFail("home") }
+        let later = app.buttons["بعدين"].firstMatch
+        if later.waitForExistence(timeout: 30) { sleep(1); shot("60-quick-exit"); later.tap(); sleep(1) } else { XCTFail("no quick question") }
+        app.tabBars.buttons["المزيد"].tap(); sleep(2)
+        guard press("more.hub.watch") else { return }
+        if press("section.saved") {
+            sleep(2); shot("60-saved-watch")
+            if press("family.worklists") { shot("60-saved-lists") }
+            if press("family.moments") { shot("60-saved-moments") }
+            back(); sleep(1)
+        }
+        guard press("section.watch") else { return }
+        if press("stale.all") { shot("60-stale-all"); press("إغلاق") }
+        sleep(2); shot("60-watch-top")
+        app.scrollViews["watch.scroll"].swipeUp(velocity: .slow); sleep(2); shot("60-watch-session")
+        if press("session.40") { sleep(3); shot("60-session"); press("إغلاق") }
+        if press("watch.run") { sleep(2); shot("60-her-line"); back(); sleep(1) }
     }
 
     /// ما بعد الشاشة الأولى للأقسام الجديدة.
