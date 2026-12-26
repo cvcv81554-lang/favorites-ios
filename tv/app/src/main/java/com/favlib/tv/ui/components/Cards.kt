@@ -606,6 +606,8 @@ fun FavButton(
     dense: Boolean = false,
     /** Only the icon until it has the focus: for the lesser actions of a row. */
     brief: Boolean = false,
+    /** In a menu: what it is about, quiet at the row's far end. */
+    value: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -657,7 +659,10 @@ fun FavButton(
                 Text(sub, style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (row) Spacer(Modifier.weight(1f))
+        if (row) {
+            Spacer(Modifier.width(14.dp).weight(1f))
+            if (!value.isNullOrEmpty()) Text(value, style = MaterialTheme.typography.labelSmall, color = LocalContentColor.current.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 230.dp))
+        }
     }
 }
 

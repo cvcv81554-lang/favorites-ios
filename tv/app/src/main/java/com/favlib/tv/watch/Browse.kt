@@ -202,7 +202,7 @@ object Browse {
     /** The tags chip: «شقراء · تدليك · بدون جماعي», cut after three. */
     fun tagLine(f: BrowseFilter): String {
         val l = f.siteTags.map { com.favlib.tv.sites.SiteTags.title(it) } + f.noTags.map { "بدون " + com.favlib.tv.sites.SiteTags.title(it) }
-        return l.take(3).joinToString(" · ") + if (l.size > 3) " +${l.size - 3}" else ""
+        return l.take(3).joinToString("، ") + if (l.size > 3) " +${l.size - 3}" else ""
     }
 
     fun qualityLabel(q: Int): String = when {

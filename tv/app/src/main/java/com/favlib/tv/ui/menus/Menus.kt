@@ -19,7 +19,7 @@ object Say {
     fun rate(on: Boolean) = if (on) "غيّر تقييمه" else "قيّمه"
     fun rateHer(on: Boolean) = if (on) "غيّر تقييمها" else "قيّمها"
     fun fav(on: Boolean) = if (on) "شيلها من المفضلة" else "أضفها للمفضلة"
-    fun pin(on: Boolean) = if (on) "شيله من صفوفي" else "ثبّته في صفوفي"
+    fun pin(on: Boolean, her: Boolean = false) = if (on) (if (her) "شيلها من صفوفي" else "شيله من صفوفي") else if (her) "ثبّتها في صفوفي" else "ثبّته في صفوفي"
 }
 
 /** A line of the card menu, in the one order it always has; [group] = between two dividers. */
@@ -81,7 +81,7 @@ enum class SetOpt(val title: String, vararg val keys: String) {
     LINK("ربط الجوال"), UNLINK("إلغاء الربط"), ARRIVED("اللي وصل من جوالك"),
     ASK("اسألني من وين أشغّل", "ask_source"), PEEK("معاينة على البطاقات", "card_peek"), TRAILER("الإعلان خلف صفحة العمل", "trailer_hero"),
     HISTORY("حد سجل المشاهدة", "history_cap"), CLOUD("التخزين السحابي"), RULES("شروط الروابط"),
-    SITES("إدارة المواقع", "siteEnabled", "siteOrder", "userSites"), HEALTH("صحة المواقع"), FULL("١٠ دقايق وفوق بس", "site_full"),
+    SITES("إدارة المواقع", "siteEnabled", "siteOrder", "userSites"), HEALTH("صحة المواقع"), FULL("10 دقايق وفوق بس", "site_full"),
     NATIVE("شغّل داخل التطبيق", "native"), UNHIDE("رجّع المخفي"),
     NIGHT("صوت الليل", "play_night"), EVEN("نفس علو الصوت", "play_even"), SOFT("بداية هادية للصوت", "play_soft"),
     SMOOTH("حركة ناعمة", "play_smooth"), LOOK("ألوان الفيديو", "play_look"), ZOOM("حجم الصورة", "play_zoom"), INFO("معلومات التشغيل", "play_info"),

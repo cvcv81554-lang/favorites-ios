@@ -96,12 +96,12 @@ fun MenuPanel(title: String, onDismiss: () -> Unit, note: String = "", again: An
     val first = remember { FocusRequester() }
     MenuDialog(onDismiss) {
         Column(
-            Modifier.freshPress().width(440.dp).heightIn(max = 512.dp).background(Fav.surface, Radius.panel).padding(horizontal = 12.dp, vertical = 14.dp)
+            Modifier.freshPress().width(440.dp).heightIn(max = 524.dp).background(Fav.surface, Radius.panel).padding(horizontal = 12.dp, vertical = 10.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
             Text(title, style = FavType.section, color = Fav.text, maxLines = 2, modifier = Modifier.padding(horizontal = 16.dp))
             if (note.isNotBlank()) Text(note, style = FavType.meta, color = Fav.muted, maxLines = 2, modifier = Modifier.padding(horizontal = 16.dp))
-            Box(Modifier.height(8.dp))
+            Box(Modifier.height(6.dp))
             content(first)
         }
         LaunchedEffect(again) { delay(60); first.tryFocus() }
@@ -110,12 +110,13 @@ fun MenuPanel(title: String, onDismiss: () -> Unit, note: String = "", again: An
 
 /** Between two groups of a menu. */
 @Composable
-fun MenuLine() { Box(Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().height(1.dp).background(Fav.line)) }
+fun MenuLine() { Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp).fillMaxWidth().height(1.dp).background(Fav.line)) }
 
 /** One row of a [MenuPanel]. */
 @Composable
-fun MenuRow(text: String, icon: ImageVector, modifier: Modifier = Modifier, sub: String? = null, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
-    FavButton(text, onClick, modifier.fillMaxWidth(), icon = icon, sub = sub, primary = primary, dense = true, iconTint = if (danger) Fav.rose else null)
+fun MenuRow(text: String, icon: ImageVector, modifier: Modifier = Modifier, sub: String? = null, value: String? = null, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
+    // a whole card menu fits the screen without scrolling
+    FavButton(text, onClick, (if (sub.isNullOrEmpty()) modifier.height(37.dp) else modifier).fillMaxWidth(), icon = icon, sub = sub, value = value, primary = primary, dense = true, iconTint = if (danger) Fav.rose else null)
 
 /** What a card's menu acts on. */
 fun entryOf(w: Work) = BrowseEntry(
@@ -200,10 +201,10 @@ internal fun EntryMenu(e: BrowseEntry, sp: SmartPlay, queued: Boolean, suggested
                 CardAct.SEEN -> MenuRow(Say.seen(e.seen), if (e.seen) Icons.Filled.RemoveDone else Icons.Filled.CheckCircle, at(a)) { close(); sp.toggleSeen(e) }
                 CardAct.RATE -> MenuRow(Say.rate((work?.r ?: 0) > 0), Icons.Filled.Star, at(a)) { last = a; page = Page.RATE }
                 CardAct.SIMILAR -> MenuRow("مثل هذا", Icons.Filled.AutoAwesome, at(a)) { close(); sp.similar(e) }
-                CardAct.WHO -> MenuRow("ممثلاته", Icons.Filled.Person, at(a), sub = people.joinToString(", ") { it.name }) {
+                CardAct.WHO -> MenuRow("ممثلاته", Icons.Filled.Person, at(a), value = people.joinToString(", ") { it.name }) {
                     if (people.size == 1) { close(); sp.performer(people[0].id) } else { last = a; page = Page.WHO }
                 }
-                CardAct.STUDIO -> MenuRow("الاستديو", Icons.Filled.Business, at(a), sub = e.studio) { close(); sp.studio(e.studio) }
+                CardAct.STUDIO -> MenuRow("الاستديو", Icons.Filled.Business, at(a), value = e.studio) { close(); sp.studio(e.studio) }
                 CardAct.CHANNEL -> MenuRow("تابع القناة", Icons.Filled.Subscriptions, at(a)) { close(); site?.let(sp::follow) }
                 CardAct.WHAT -> MenuRow("وش هذا الفيديو؟", Icons.Filled.ImageSearch, at(a)) { close(); site?.let { WhatIsThis.open(it.page, it.title, e.performerIds) } }
                 CardAct.PAGE -> MenuRow("صفحة العمل", Icons.Filled.Info, at(a)) { close(); sp.openPage(e, null) }
@@ -267,7 +268,7 @@ private fun PersonMenu(t: CardMenu.OnPerson, nav: AppNav, onGone: () -> Unit, cl
                 PersonAct.FAV -> { val on = p?.fav == true; MenuRow(Say.fav(on), if (on) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder) { close(); Graph.library.setFav(t.id, !on) } }
                 PersonAct.RATE -> MenuRow(Say.rateHer((p?.rating ?: 0.0) > 0), Icons.Filled.Star) { rating = true }
                 PersonAct.ALBUM -> MenuRow("ألبومها", Icons.Filled.PhotoLibrary) { close(); nav.album(t.id, 0) }
-                PersonAct.PIN -> PinButton(MyRow(RowKind.PERFORMER.id, t.id, t.name), Modifier.fillMaxWidth(), dense = true)
+                PersonAct.PIN -> PinButton(MyRow(RowKind.PERFORMER.id, t.id, t.name), Modifier.fillMaxWidth().height(37.dp), dense = true)
                 PersonAct.NOT_SUGGEST -> MenuRow("لا تقترح لي هذا", Icons.Filled.NotInterested) {
                     close(); SiteMarks.ignore(t.key, true, t.name)
                     Toast.makeText(ctx.applicationContext, TURNED_AWAY, Toast.LENGTH_SHORT).show()

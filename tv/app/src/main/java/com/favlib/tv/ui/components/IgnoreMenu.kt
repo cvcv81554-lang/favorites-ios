@@ -38,7 +38,7 @@ fun PinButton(r: MyRow, modifier: Modifier = Modifier, dense: Boolean = false, b
     val rows by MyRows.rows.collectAsState()
     val ctx = LocalContext.current
     val on = rows.any { it.id == r.id }
-    FavButton(com.favlib.tv.ui.menus.Say.pin(on), {
+    FavButton(com.favlib.tv.ui.menus.Say.pin(on, her = r.kind != com.favlib.tv.watch.RowKind.STUDIO.id && r.kind != com.favlib.tv.watch.RowKind.TAG.id), {
         if (!MyRows.toggle(r)) Toast.makeText(ctx.applicationContext, "وصلت الحد (${MyRows.MAX} صف). شيل صف من «صفوفي» أول", Toast.LENGTH_SHORT).show()
     }, modifier, icon = Icons.Filled.PushPin, iconTint = if (on) Fav.gold else null, dense = dense, brief = brief)
 }

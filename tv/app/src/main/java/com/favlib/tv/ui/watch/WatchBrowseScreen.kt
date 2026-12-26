@@ -11,6 +11,7 @@ import com.favlib.tv.ui.components.StageFollower
 import com.favlib.tv.ui.components.StageFocus
 import androidx.compose.runtime.CompositionLocalProvider
 import com.favlib.tv.ui.components.BackToTabs
+import com.favlib.tv.ui.components.bringIntoViewOnFocus
 import com.favlib.tv.ui.components.enterAtStart
 import com.favlib.tv.ui.components.rememberRowStart
 import com.favlib.tv.ui.components.rowStart
@@ -400,6 +401,7 @@ fun WatchBrowseScreen(nav: AppNav) {
     val before = (if (placesOn) 1 else 0) + shelves.size + (if (notice) 1 else 0) + (if (shelves.isEmpty()) 0 else 1)
     val placeOf by rememberUpdatedState { id: String -> shown.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(before) }
     val cardFocus = remember { FocusRequester() }
+    val onTop by rememberUpdatedState(shelves.joinToString(",") { it.id } + "|" + (shelves.firstOrNull()?.entries ?: shown).firstOrNull()?.id.orEmpty())
     LaunchedEffect(Unit) {
         withFrameNanos { }
         if (mem.restoreKey != null) {
@@ -419,9 +421,16 @@ fun WatchBrowseScreen(nav: AppNav) {
         // still stream in: a card with the focus keeps the list as it is
         if (tab == BrowseTab.Sites || tab == BrowseTab.Performers) return@LaunchedEffect
         val since = com.favlib.tv.player.Blackout.lastKey
-        for (n in 0 until 40) {
+        var seen = ""
+        var still = 0
+        for (n in 0 until 80) {
             delay(100)
-            if (com.favlib.tv.player.Blackout.lastKey != since || cardFocus.tryFocus()) break
+            if (com.favlib.tv.player.Blackout.lastKey != since) break
+            // the shelves come in one by one: only once the first of them has settled
+            val now = onTop
+            still = if (now == seen && now.isNotEmpty()) still + 1 else 0
+            seen = now
+            if (still >= 8 && cardFocus.tryFocus()) break
         }
     }
     var tabsHave by remember { mutableStateOf(true) }
@@ -881,7 +890,8 @@ internal class Shelf(val id: String, val title: String, val sub: String, val ent
 private fun ShelfRow(s: Shelf, sp: SmartPlay, mem: com.favlib.tv.ui.components.FocusMemory, stage: StageFocus, /** For its first card. */ first: FocusRequester?) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cell = (maxWidth - Dims.gap * 3) / 4 - Dims.ring * 2
-        Column(Modifier.padding(bottom = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        // its title comes into view with it
+        Column(Modifier.bringIntoViewOnFocus().padding(bottom = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             SectionHeader(s.title, subtitle = s.sub, pad = Dims.ring)
             CompositionLocalProvider(LocalBringIntoViewSpec provides CalmScroll) { LazyRow(
                 state = rememberSaveable(s.id, saver = LazyListState.Saver) { LazyListState() },
