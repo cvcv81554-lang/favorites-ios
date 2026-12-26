@@ -45,7 +45,7 @@ struct SitePlayer: View {
     @State private var nextUp: WatchItem?
     @State private var nextHit: SiteHit?
     @State private var nextQueued = false
-    @State private var queue = PlayQueue.shared
+    @State private var line = PlayQueue.shared
     /// خلص: النجوم والتالي.
     @State private var over = false
     @State private var stars = 0.0
@@ -84,7 +84,7 @@ struct SitePlayer: View {
             if !note.isEmpty { noteChip }
             if over { SiteNextUp(next: nextUp, title: main.title, stars: $stars, rate: rate, go: goNext, stop: { over = false; nextUp = nil; nextHit = nil }) }
         }
-        .onChange(of: queue.rev) { if over { pickNext() } }
+        .onChange(of: line.rev) { if over { pickNext() } }
         .task(id: taskKey) {
             if !started {
                 started = true
