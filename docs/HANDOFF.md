@@ -395,3 +395,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - TV clips: after cutting the rows anew call `settle()`: `met` must be the end of a row.
 - Not tested on a device; nothing here was compiled by the reviewer.
 - After the join: «من زمان» goes through `QuickEdit.setSeen` (phone) / `RateOn.mark` (TV), which also moves «أعمالها بالترتيب» on (`passed`) and closes entries of the watch history (`OldWatch.closes`: never one that ended in a player). Bulk stars are in the rating history; undoing a merge of works gives the opinions back.
+
+## 2026-12-27 — Claude: v5 released (watch, clips, rating; docs/PLAN-V5.md)
+- Five parts joined, two independent reviews applied. TV: unit tests and all pictures good. iPhone: core and device build green; the tour passed except `testWatchPlus` (it opened the last tab, not «لك»; fixed in the test, not rerun) and `testTour` (the known accessibility time-out).
+- «خلّصت عليه» on a site video without a record makes a record seen without a day.
+- Not tested: his phone, his TV, his data, live sites, pairing. TV: «تراجع» after «من زمان» gives back the day, not the closed history entries.

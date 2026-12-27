@@ -405,6 +405,8 @@ final class FavoritesUITests: XCTestCase {
             back(); sleep(1)
         }
         guard press("section.watch") else { return }
+        let mine = app.buttons["لك"].firstMatch   // القسم يفتح على آخر تبويب
+        if mine.waitForExistence(timeout: 10) { mine.tap(); sleep(2) }
         if press("stale.all") { shot("60-stale-all"); press("إغلاق") }
         sleep(2); shot("60-watch-top")
         app.scrollViews["watch.scroll"].swipeUp(velocity: .slow); sleep(2); shot("60-watch-session")
