@@ -27,6 +27,12 @@ final class CaptionsTests: XCTestCase {
         for i in 1..<s.count { XCTAssertLessThanOrEqual(s[i - 1].e, s[i].s + 0.001) }
         XCTAssertTrue(CaptionCut.spread([]).isEmpty)
     }
+    func testPrompt() {
+        XCTAssertTrue(CaptionPrompt.user(["Hi\nthere", "Go"], before: ["Before"]).hasSuffix("Translate these 2 lines:\n1|Hi there\n2|Go\n"))
+        let r = CaptionPrompt.read("<think>1|لا</think>\nSure:\n1|أهلًا\n2. روح | الحين\n٣) نعم\n4|no\n9|زايد", count: 4)
+        XCTAssertEqual(r, [0: "أهلًا", 1: "روح | الحين", 2: "نعم"])
+        XCTAssertTrue(CaptionPrompt.read("", count: 3).isEmpty)
+    }
     func testCut() {
         let w = [CaptionWord("Come", 1, 1.2), CaptionWord(" here.", 1.2, 1.5), CaptionWord(" Oh,", 2, 2.2), CaptionWord(" ah.", 2.3, 2.5), CaptionWord(" Are", 5, 5.2), CaptionWord(" you", 5.2, 5.4), CaptionWord(" ready", 7, 7.4)]
         let c = CaptionCut.cues(w)

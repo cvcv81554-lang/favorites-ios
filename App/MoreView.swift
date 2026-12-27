@@ -144,8 +144,9 @@ struct KeysView: View {
                 if let m = msg["s"] { Text(m).font(Theme.font(TextSize.note)).foregroundStyle(m.hasPrefix("✓") ? Theme.ok : Theme.rose) }
                 Text("من stashdb.org ← حسابك ← API Key.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
+            CaptionCloudSection()
             Section {
-                Text("المفتاحين يُستخدمون في «اكتشف»، ويُحفظون في سلسلة مفاتيح الجهاز فقط. لو عندك تلفزيون مربوط ينرسلون له مشفّرين مع المزامنة، وما ينحفظون في النسخ الاحتياطية.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+                Text("مفتاحين ThePornDB وStashDB يُستخدمون في «اكتشف»، ويُحفظون في سلسلة مفاتيح الجهاز فقط. لو عندك تلفزيون مربوط ينرسلون له مشفّرين مع المزامنة، وما ينحفظون في النسخ الاحتياطية.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
         }.pageTitle("المفاتيح")
     }
