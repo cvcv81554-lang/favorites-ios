@@ -451,3 +451,4 @@ Request `{"key", "len", "cues": [{"s": 1.0, "e": 2.5, "t": "…"}], "heard": [[0
 Reply `{"want": {…}}` = the same object with the position now, or nothing when the TV needs no more: the phone stops.
 - The phone sends when something new is there, and at least every 6 s, to learn the position. It starts at the position and goes to the end, then the part before it. A video its own player is captioning comes first.
 - Both sides keep the lines per `key`; they fit a video whose length differs by at most 3 s. A list with less heard than the TV has is not taken.
+- A finished list (`done: true`) for a video the TV did not ask for is kept: the phone made it ahead («جهّز ترجمته»), and the TV shows it later without the phone.

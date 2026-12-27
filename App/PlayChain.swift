@@ -118,7 +118,7 @@ struct PlayChain: View {
 }
 
 /// بين فيديو وفيديو: يدوّر رابط اللي بعده.
-private struct NextFinding: View {
+struct NextFinding: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     let item: WatchItem

@@ -56,6 +56,7 @@ struct CardMenu: View {
     mutating func next(_ it: WatchItem) {
         add(.next) { PlayNextMenu(item: it) }
         if TonightButton.shown { add(.tonight) { TonightButton(item: it) } }
+        add(.captions) { CaptionPrepButton(item: it) }
     }
     mutating func plays(_ h: PlayHistory, _ keys: [String]) { if h.count > 0 { add(.plays) { PlaysMenu(history: h, keys: keys) } } }
 }

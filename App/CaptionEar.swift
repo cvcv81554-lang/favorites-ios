@@ -56,5 +56,33 @@ final class CaptionEar: @unchecked Sendable {
         mpv_terminate_destroy(m)   // يكتب الباقي ويقفل الملف
         finish(bad: failed)
     }
+    /// طول الفيديو بالثواني، بدون ما يشتغل. nil = ما انفتح.
+    static func length(_ url: String, _ headers: [String: String]) async -> Double? {
+        await withCheckedContinuation { done in
+            Thread.detachNewThread {
+                guard let m = mpv_create() else { return done.resume(returning: nil) }
+                let hs = headers.filter { $0.key.lowercased() != "user-agent" }
+                    .map { "\($0.key): \($0.value.replacingOccurrences(of: ",", with: "\\,"))" }.joined(separator: ",")
+                let ua = headers.first { $0.key.lowercased() == "user-agent" }?.value ?? MPVCore.defaultUA
+                for (k, v) in [("config", "no"), ("vid", "no"), ("sid", "no"), ("ao", "null"), ("pause", "yes"), ("hls-bitrate", "min"), ("network-timeout", "30"), ("user-agent", ua), ("http-header-fields", hs)] { mpv_set_option_string(m, k, v) }
+                mpv_request_log_messages(m, "no")
+                guard mpv_initialize(m) >= 0 else { mpv_terminate_destroy(m); return done.resume(returning: nil) }
+                let args: [String] = ["loadfile", url, "replace"]
+                var c: [UnsafePointer<CChar>?] = args.map { UnsafePointer(strdup($0)) } + [nil]
+                mpv_command(m, &c)
+                for p in c { free(UnsafeMutablePointer(mutating: p)) }
+                var len = 0.0
+                let start = Date()
+                while Date().timeIntervalSince(start) < 45 {
+                    guard let e = mpv_wait_event(m, 0.25)?.pointee else { break }
+                    if e.event_id == MPV_EVENT_END_FILE || e.event_id == MPV_EVENT_SHUTDOWN { break }
+                    mpv_get_property(m, "duration", MPV_FORMAT_DOUBLE, &len)
+                    if len > 1 { break }
+                }
+                mpv_terminate_destroy(m)
+                done.resume(returning: len > 1 ? len : nil)
+            }
+        }
+    }
     deinit { stop(); try? FileManager.default.removeItem(at: file) }
 }

@@ -35,6 +35,10 @@ enum CaptionFiles {
         guard let d = try? Data(contentsOf: file(key)), let t = try? JSONDecoder().decode(CaptionTrack.self, from: d), t.fits(key, len) else { return nil }
         return t
     }
+    static func read(_ key: String) -> CaptionTrack? {
+        guard let d = try? Data(contentsOf: file(key)), let t = try? JSONDecoder().decode(CaptionTrack.self, from: d), t.key == key else { return nil }
+        return t
+    }
     static func write(_ t: CaptionTrack) {
         let u = file(t.key)
         Task.detached(priority: .utility) {
@@ -46,7 +50,7 @@ enum CaptionFiles {
 
 @MainActor @Observable final class CaptionCenter {
     static let shared = CaptionCenter()
-    enum Owner { case player, tv }
+    enum Owner { case player, tv, prep }
     enum Status: Equatable {
         case idle, language, model(Int?), listening, done
         case failed(String)
@@ -97,6 +101,7 @@ enum CaptionFiles {
     /// المشغّل يناديها كل نبضة: تبدا لو ما بدت، وتلحقه لو قدّم.
     func tick(_ s: CaptionSource, at t: Double, owner o: Owner) {
         if o == .tv, owner == .player, job != nil { return }   // جواله أول
+        if o == .prep, owner != .prep, source != nil { return }   // التجهيز آخر واحد
         if o == .player, !on { return }
         at = t; owner = o
         guard s.len > 30, !s.url.isEmpty else { return }
@@ -108,6 +113,8 @@ enum CaptionFiles {
         owner = o; at = t; source = s; shift = 0
         start()
     }
+    /// ما أحد يستخدمه، أو التجهيز نفسه.
+    func free(for key: String) -> Bool { source == nil || (owner == .prep && source?.key == key) }
     func leave(_ o: Owner) { if owner == o { stop() } }
     func again() { restart(clear: false) }
     private func restart(clear: Bool) {
@@ -273,12 +280,13 @@ enum CaptionFiles {
             if await runAuto() { return }
             lang = Self.english   // ما نزل الملف: السماع اللي في النظام
         }
-        guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: lang)) else {
-            return fail("جوالك ما يدعم سماع هاللغة")
-        }
+        var found: Locale?, keyboard = false
+        if SpeechTranscriber.isAvailable { found = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: lang)) }
+        if found == nil { found = await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: lang)); keyboard = true }
+        guard let locale = found else { return fail("جوالك ما يدعم سماع هاللغة") }
         guard let session = await arabic(String(lang.prefix(2))) else { return }
         do {
-            let probe = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+            let probe: any SpeechModule = Hearing(locale, keyboard: keyboard).module
             if let ask = try await AssetInventory.assetInstallationRequest(supporting: [probe]) {
                 status = .model(nil)
                 try await ask.downloadAndInstall()
@@ -291,7 +299,7 @@ enum CaptionFiles {
             status = .listening
             if enough(part.from) { try? await Task.sleep(nanoseconds: 2_000_000_000); continue }
             do {
-                try await listen(s, from: part.from, to: part.to, locale: locale, session: session)
+                try await listen(s, from: part.from, to: part.to, locale: locale, keyboard: keyboard, session: session)
                 bad = 0
             } catch {
                 if Task.isCancelled { return }
@@ -310,10 +318,10 @@ enum CaptionFiles {
 
     /// يسمع جزء ويضيف أسطره أول بأول.
     @available(iOS 26.0, *)
-    private func listen(_ s: CaptionSource, from a: Double, to b: Double, locale: Locale, session: TranslationSession) async throws {
-        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { throw EarError() }
+    private func listen(_ s: CaptionSource, from a: Double, to b: Double, locale: Locale, keyboard: Bool, session: TranslationSession) async throws {
+        let hearing = Hearing(locale, keyboard: keyboard)
+        let analyzer = SpeechAnalyzer(modules: [hearing.module])
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [hearing.module]) else { throw EarError() }
         let float = format.commonFormat == .pcmFormatFloat32
         let ear = CaptionEar(url: s.url, headers: s.headers, from: a, seconds: b - a, rate: Int(format.sampleRate), float: float)
         let (input, put) = AsyncStream.makeStream(of: AnalyzerInput.self)
@@ -329,7 +337,7 @@ enum CaptionFiles {
         try await analyzer.start(inputSequence: input)
         var reached = a, moved = false, held = false
         do {
-            for try await r in transcriber.results {
+            for try await r in hearing.results() {
                 if Task.isCancelled { moved = true; break }
                 var words: [CaptionWord] = []
                 for run in r.text.runs {
@@ -338,15 +346,11 @@ enum CaptionFiles {
                     words.append(CaptionWord(w, a + span.start.seconds, a + span.end.seconds))
                 }
                 let end = min(b, a + max(0, r.range.end.seconds))
-                var cues = CaptionCut.cues(words)
+                var cues = CaptionCut.sentences(words)
                 // آخر كلمة على حد الجزء ممكن تكون مقصوصة: الجزء الجاي يبدأ منها
                 var stop = end
                 if b < s.len - 2, end > b - 0.8, let last = cues.last, last.s > a + 8 { cues.removeLast(); stop = last.s; held = true }
-                if !cues.isEmpty {
-                    let ask = cues.map { TranslationSession.Request(sourceText: $0.t) }
-                    let got = try await session.translations(from: ask)
-                    for i in cues.indices where i < got.count { cues[i].t = got[i].targetText }
-                }
+                cues = try await translated(cues, session)
                 guard source?.key == s.key, stop > reached else { continue }
                 track?.add(cues, from: reached, to: stop)
                 reached = stop
@@ -413,12 +417,148 @@ enum CaptionFiles {
         guard #available(iOS 26.0, *) else { return [] }
         let ar = Locale(identifier: "ar")
         var seen = Set<String>(), out: [(id: String, name: String)] = []
-        for l in await SpeechTranscriber.supportedLocales {
+        for l in await SpeechTranscriber.supportedLocales + DictationTranscriber.supportedLocales {
             guard let code = l.language.languageCode?.identifier, code != "ar", code != "ja", seen.insert(code).inserted else { continue }
             let id = code == "en" ? english : l.identifier(.bcp47)
             out.append((id: id, name: ar.localizedString(forLanguageCode: code) ?? code))
         }
         return [(id: auto, name: "تلقائي")] + out.sorted { $0.name < $1.name }
+    }
+}
+
+/// سماع النظام: الأساسي، أو سماع لوحة المفاتيح للغات اللي ما هي فيه. نفس النتيجة من الاثنين.
+@available(iOS 26.0, *)
+private struct Hearing {
+    struct Phrase: Sendable { let text: AttributedString; let range: CMTimeRange }
+    let module: any SpeechModule
+    private let main: SpeechTranscriber?
+    private let keys: DictationTranscriber?
+    init(_ locale: Locale, keyboard: Bool) {
+        if keyboard {
+            let k = DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation], reportingOptions: [], attributeOptions: [.audioTimeRange])
+            keys = k; main = nil; module = k
+        } else {
+            let s = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+            main = s; keys = nil; module = s
+        }
+    }
+    func results() -> AsyncThrowingStream<Phrase, Error> {
+        let main = main, keys = keys
+        return AsyncThrowingStream { put in
+            let t = Task {
+                do {
+                    if let main { for try await r in main.results { put.yield(Phrase(text: r.text, range: r.range)) } }
+                    if let keys { for try await r in keys.results { put.yield(Phrase(text: r.text, range: r.range)) } }
+                    put.finish()
+                } catch { put.finish(throwing: error) }
+            }
+            put.onTermination = { _ in t.cancel() }
+        }
+    }
+}
+
+// MARK: - قبل ما يفتحه
+
+/// «جهّز ترجمته»: يدوّر رابط العمل ويترجمه كله قبل ما يشغّله. ومن نفسه لـ«التالي» و«موعد الليلة» إذا الترجمة شغالة، على الواي فاي.
+@MainActor @Observable final class CaptionPrep {
+    static let shared = CaptionPrep()
+    private(set) var asked: [WatchItem] = WatchFiles.read("cap_prep.json", [WatchItem].self) ?? []
+    private(set) var now = ""
+    /// وش صار على كل واحد: «جاهزة» أو ليش ما ضبط.
+    private(set) var ended: [String: String] = [:]
+    @ObservationIgnored private var loop: Task<Void, Never>?
+
+    func contains(_ key: String) -> Bool { asked.contains { $0.key == key } }
+    func toggle(_ it: WatchItem) {
+        if contains(it.key) { asked.removeAll { $0.key == it.key } } else { ended[it.key] = nil; asked.append(it); if asked.count > 30 { asked.removeFirst() } }
+        WatchFiles.write("cap_prep.json", asked)
+    }
+    func note(_ key: String) -> String? {
+        if now == key { let c = CaptionCenter.shared; return c.track.map { "تتجهز ترجمته \(Int($0.share * 100))٪" } ?? "تتجهز ترجمته" }
+        if contains(key) { return "ترجمته تنتظر دورها" }
+        return ended[key]
+    }
+    func startAuto() {
+        guard loop == nil, !DemoData.enabled else { return }
+        _ = DataSaver.monitor
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                await self?.step()
+            }
+        }
+    }
+    private func step() async {
+        guard let m = AppModel.shared, UIApplication.shared.applicationState == .active, CaptionCenter.shared.free(for: "") else { return }
+        if let it = asked.first {
+            UIApplication.shared.isIdleTimerDisabled = true   // طلبه بيده: الشاشة تبقى صاحية لين يخلص
+            await make(it, m)
+            UIApplication.shared.isIdleTimerDisabled = false
+            return
+        }
+        guard CaptionCenter.shared.on, !DataSaver.expensive else { return }
+        if let it = (PlayQueue.tonight.items + PlayQueue.shared.items).first(where: { ended[$0.key] == nil }) { await make(it, m) }
+    }
+    private func finish(_ it: WatchItem, _ text: String) {
+        now = ""; ended[it.key] = text
+        if contains(it.key) {
+            asked.removeAll { $0.key == it.key }
+            WatchFiles.write("cap_prep.json", asked)
+            AppModel.shared?.flash("«\(it.title)»: \(text)")
+        }
+    }
+    private func make(_ it: WatchItem, _ m: AppModel) async {
+        now = it.key
+        defer { now = "" }
+        guard let (stage, _) = await NextFinding.resolve(it, m) else { return finish(it, "ما لقيت له رابط أترجم منه") }
+        var key = "", url = "", home = "", headers: [String: String] = [:]
+        switch stage {
+        case .item(let p): key = p.watch?.key ?? it.key; url = p.url; headers = p.headers; home = p.watch?.studio ?? it.studio
+        case .site(let s, _):
+            key = "site:" + s.page
+            guard let media = await SitesNet.resolve(s.page).media else { return finish(it, "رابطه ما يفتح إلا وهو شغّال. شغّله وتطلع الترجمة") }
+            url = media.url.absoluteString; headers = media.headers
+            for (k, v) in HTTPCookie.requestHeaderFields(with: SitesNet.cookies(for: media.url)) where !v.isEmpty { headers[k] = v }
+            home = SiteCatalog.byHost(SiteCapture.host(s.page))?.id ?? ""
+        case .finding: return finish(it, "ما لقيت له رابط أترجم منه")
+        }
+        if url.hasPrefix("/") || url.hasPrefix("file:") { headers = [:] }
+        guard let len = await CaptionEar.length(url, headers), len > 30 else { return finish(it, "رابطه ما انفتح") }
+        let center = CaptionCenter.shared
+        let src = CaptionSource(key: key, url: url, headers: headers, len: len, home: home)
+        guard center.free(for: key) else { return }   // شغّل شي: نرجع له بعدين
+        center.tick(src, at: 0, owner: .prep)
+        while !Task.isCancelled {
+            guard center.free(for: key), center.owner == .prep else { return }
+            switch center.status {
+            case .done:
+                center.leave(.prep)
+                TVCaptions.shared.keep(key)
+                return finish(it, "ترجمته جاهزة")
+            case .failed(let why): center.leave(.prep); return finish(it, why)
+            default: break
+            }
+            if contains(it.key) == false, asked.isEmpty == false { center.leave(.prep); return }   // طلب غيره بيده
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+    }
+}
+
+/// صف «جهّز ترجمته» في قائمة البطاقة.
+struct CaptionPrepButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var prep = CaptionPrep.shared
+    let item: WatchItem
+    var body: some View {
+        Button {
+            Haptic.tap()
+            let was = prep.contains(item.key)
+            prep.toggle(item)
+            if !was { model.flash("أجهّز ترجمته الحين، خلّ التطبيق مفتوح") { prep.toggle(item) } }
+        } label: {
+            Label(prep.contains(item.key) ? "وقّف تجهيز ترجمته" : "جهّز ترجمته", systemImage: "captions.bubble")
+            if let n = prep.note(item.key) { Text(n) }
+        }
     }
 }
 
@@ -544,6 +684,29 @@ private struct TVCaptionReply: Decodable { var want: TVCaptionWant? }
         pair = p.id; working = true
         loop = Task { [weak self] in await self?.serve(w, p) }
     }
+    /// ترجمة جهزت قبل ما يشغّله: تنرسل للتلفزيون أول ما يتصل، فتطلع هناك بدون الجوال.
+    func keep(_ key: String) {
+        var all = (UserDefaults.standard.dictionary(forKey: "cap_send") as? [String: [String]]) ?? [:]
+        for p in TVSync.shared.pairs { all[p.id] = Array(((all[p.id] ?? []).filter { $0 != key } + [key]).suffix(60)) }
+        UserDefaults.standard.set(all, forKey: "cap_send")
+        for p in TVSync.shared.pairs { deliver(p) }
+    }
+    func deliver(_ p: TVPair) {
+        guard !sending, let keys = (UserDefaults.standard.dictionary(forKey: "cap_send") as? [String: [String]])?[p.id], !keys.isEmpty, let ep = TVSync.shared.endpoint(p) else { return }
+        sending = true
+        Task {
+            defer { sending = false }
+            for k in keys {
+                if let t = CaptionFiles.read(k), let body = try? JSONEncoder().encode(TVCaptionOut(key: t.key, len: t.len, cues: t.cues, heard: t.heard, status: "", done: true)) {
+                    guard (try? await TVWire.post(p, ep, "/v1/captions", body, timeout: 15)) != nil else { return }
+                }
+                var all = (UserDefaults.standard.dictionary(forKey: "cap_send") as? [String: [String]]) ?? [:]
+                all[p.id] = (all[p.id] ?? []).filter { $0 != k }
+                UserDefaults.standard.set(all, forKey: "cap_send")
+            }
+        }
+    }
+    @ObservationIgnored private var sending = false
     private func end() { loop?.cancel(); loop = nil; working = false; pair = ""; CaptionCenter.shared.leave(.tv); UIApplication.shared.isIdleTimerDisabled = false }
 
     private func serve(_ first: TVCaptionWant, _ p: TVPair) async {

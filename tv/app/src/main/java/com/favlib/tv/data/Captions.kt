@@ -53,7 +53,7 @@ object Captions {
     var answered by mutableStateOf(false); private set
     @Volatile private var dir: File? = null
 
-    fun attach(ctx: Context) { if (dir == null) dir = File(ctx.applicationContext.filesDir, "captions2")   // 2: the better ear (Dec 2026), older lines are made again }
+    fun attach(ctx: Context) { if (dir == null) dir = File(ctx.applicationContext.filesDir, "captions2") }   // 2: the better ear (Dec 2026), older lines are made again
 
     private fun file(key: String): File? = dir?.let { d ->
         File(d, MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(12).joinToString("") { "%02x".format(java.util.Locale.US, it) } + ".json")
@@ -76,6 +76,9 @@ object Captions {
             status = r.status.take(120)
             answered = true
             if (r.done) want = null
+        } else if (r.done && r.key.isNotEmpty() && r.len > 0 && r.heard.isNotEmpty()) {
+            // made ahead («جهّز ترجمته»): kept until he plays it
+            save(CaptionTrack(r.key, r.len, r.cues.filter { it.t.isNotBlank() && it.e > it.s }.sortedBy { it.s }.take(8000), r.heard.filter { it.size == 2 }))
         }
         return CaptionsResponse(want)
     }

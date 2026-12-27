@@ -37,7 +37,7 @@ struct FavoritesApp: App {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)   // يكبر مع إعدادات الخط لحد يبقى فيه التصميم سليم
                 .tint(Theme.text)   // لون التمييز للمختار والنجوم والتقدّم فقط
                 .toggleStyle(AccentToggleStyle())
-                .task { DiagLog.markLaunch(); TVSync.shared.startAuto(); await model.startup() }
+                .task { DiagLog.markLaunch(); TVSync.shared.startAuto(); CaptionPrep.shared.startAuto(); await model.startup() }
         }
         .onChange(of: phase) { _, p in
             model.privacy.onPhase(p)

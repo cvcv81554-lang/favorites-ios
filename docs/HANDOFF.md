@@ -406,3 +406,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Languages are chosen per studio / site; Arabic and Japanese are left out. Lines are kept per video on both devices.
 - Not tested: nothing of the listening or translating has run (the simulator has neither). First check on his iPhone: does the Arabic download question appear, do lines come, are they in time.
 - Not built: making captions ahead for «التالي» while charging.
+
+## 2026-12-27 — Claude: better captions (work/captions2)
+- `Packages/EarKit`: Parakeet v3 through FluidAudio (25 European languages, finds the language itself, ~470 MB once). «لغة الكلام» = تلقائي by default; a chosen language uses the system's ear (SpeechTranscriber, else DictationTranscriber for more languages). Whole sentences are translated, then spread over lines (`CaptionCut.sentences`, `.spread`).
+- `CaptionPrep`: «جهّز ترجمته» in the card menu; by itself for «التالي» and «موعد الليلة» on Wi-Fi while captions are on. Finished lists go to the TV ahead (`cap_send`).
+- `.github/workflows/ear.yml` really runs the listening on a Mac with system voices.
+- Not covered: a language the system cannot translate to Arabic says so.

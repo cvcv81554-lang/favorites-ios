@@ -13,7 +13,7 @@ Phone part: worker MP. TV part: worker MT (below, section «التلفزيون»
 **Saved clips**: his folders first, then groups by ممثلة، وسم، مزاج.
 
 **Card menu** (works, add-on items, site videos). Code: `CardAction` in `FavCore/SectionMap.swift` (order, tested) + `App/CardMenu.swift` (the one component). A row that has nothing to do is left out, the order never changes.
-1. شغّل، شغّله بعده، كل المصادر، شغّله على التلفزيون، [خلّه لموعد الليلة] (phone, with a paired TV)
+1. شغّل، شغّله بعده، كل المصادر، شغّله على التلفزيون، [خلّه لموعد الليلة] (phone, with a paired TV)، جهّز ترجمته (phone)
 2. أضفه للمشاهدة، علّمه شفته (v5: اليوم، من زمان، سنة…)، قيّمه (v5: opens the one rating sheet)، [شفته ٣ مرات]
 3. [صفحة العمل]، مثل هذا، ممثلاته، الاستديو / تابع القناة، ذكّرني
 4. [ربطه بمكتبتك] (add-on items only)، [رجّع النسخة القديمة] (a site video that got a better copy less than a day ago)

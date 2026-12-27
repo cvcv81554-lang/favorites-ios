@@ -990,6 +990,7 @@ private enum TVBuild {
             }
             if p.id == nowPlayingTV { nowPlayingAt = Date(); TVActivityCenter.shared.follow() }
             TVCaptions.shared.want(res.captions, p)
+            TVCaptions.shared.deliver(p)
             if let marks = res.clipMarks { TVLive.applyMarks(marks, m, social: social) }
             // الإعدادات والإضافات: الأحدث يفوز (التلفزيون يرسلها بس إذا وقته أحدث)
             if let pr = res.prefs, res.prefsUpdated > prefsStamp {
