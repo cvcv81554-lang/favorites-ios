@@ -60,6 +60,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.favlib.tv.player.CaptionText
 import com.favlib.tv.player.BarMarks
 import com.favlib.tv.player.Blackout
 import com.favlib.tv.player.Channel
@@ -412,7 +413,7 @@ internal fun SiteVideoPlayer(
     ) {
         VideoSurface(player, keepOn = slept.isEmpty(), watch = watch)
         InfoLine(watch, Modifier.align(Alignment.TopEnd))
-        if (!panel && !asking && !over) com.favlib.tv.player.CaptionText(nowKey, siteId.orEmpty(), player, lifted = show) { if (ready && !failed) media.url to captionHeaders(media) else "" to emptyMap() }
+        if (!panel && !asking && !over) CaptionText(nowKey, siteId.orEmpty(), player, lifted = show) { if (ready && !failed) media.url to captionHeaders(media) else "" to emptyMap() }
         if (hurry) FastMark(if (speed >= 2f) 3f else 2f)
         if (usualAt > 0 && !panel) FromStartLine()
         if (buffering && t < 1) {

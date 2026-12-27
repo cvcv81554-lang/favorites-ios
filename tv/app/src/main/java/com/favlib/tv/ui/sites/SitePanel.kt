@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.favlib.tv.player.captionRows
 import com.favlib.tv.player.PanelHeader
 import com.favlib.tv.player.PanelRow
 import com.favlib.tv.player.PlayTools
