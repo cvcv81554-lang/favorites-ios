@@ -94,7 +94,12 @@ public enum CaptionCut {
             out.append(CaptionCue(a.s, max(b.e, a.s + 0.4), text))
         }
         for w in words {
-            if let b = now.last, w.s - b.e > gap || letters + w.t.count > maxLetters { close() }
+            if let b = now.last {
+                // المستمع ينسى النقطة أحيانًا: سكتة وبعدها حرف كبير = جملة جديدة
+                let bare = w.t.trimmingCharacters(in: .whitespaces)
+                let capital = bare.first?.isUppercase == true && bare != "I" && !bare.hasPrefix("I'")
+                if w.s - b.e > gap || letters + w.t.count > maxLetters || (capital && w.s - b.e > 0.3) { close() }
+            }
             now.append(w); letters += w.t.count + 1
             if let last = w.t.trimmingCharacters(in: .whitespaces).last, ".?!…".contains(last) { close() }
         }

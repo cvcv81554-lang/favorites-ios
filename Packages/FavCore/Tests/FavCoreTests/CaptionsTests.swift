@@ -20,6 +20,8 @@ final class CaptionsTests: XCTestCase {
     func testSentences() {
         let w = [CaptionWord("Do", 1, 1.2), CaptionWord("you", 1.3, 1.5), CaptionWord("want", 2.5, 2.8), CaptionWord("it?", 2.9, 3), CaptionWord("Oh.", 4, 4.2), CaptionWord("Yes", 6, 6.2)]
         XCTAssertEqual(CaptionCut.sentences(w).map(\.t), ["Do you want it?", "Yes"])
+        let e = [CaptionWord("Good", 0, 0.4), CaptionWord("evening", 0.4, 1), CaptionWord("I", 1.7, 2), CaptionWord("was", 2, 2.3), CaptionWord("late", 2.3, 2.6), CaptionWord("Do", 3, 3.2), CaptionWord("you", 3.2, 3.4)]
+        XCTAssertEqual(CaptionCut.sentences(e).map(\.t), ["Good evening I was late", "Do you"])
         let s = CaptionCut.spread([CaptionCue(0, 10, Array(repeating: "كلمة", count: 20).joined(separator: " ")), CaptionCue(12, 12.5, "نعم")])
         XCTAssertEqual(s.count, 3); XCTAssertEqual(s[0].s, 0); XCTAssertEqual(s[1].s, 5, accuracy: 0.6); XCTAssertEqual(s[2].e, 13.5, accuracy: 0.001)
         for i in 1..<s.count { XCTAssertLessThanOrEqual(s[i - 1].e, s[i].s + 0.001) }
