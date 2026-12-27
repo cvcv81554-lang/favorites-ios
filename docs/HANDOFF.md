@@ -412,3 +412,6 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - `CaptionPrep`: «جهّز ترجمته» in the card menu; by itself for «التالي» and «موعد الليلة» on Wi-Fi while captions are on. Finished lists go to the TV ahead (`cap_send`).
 - `.github/workflows/ear.yml` really runs the listening on a Mac with system voices.
 - Not covered: a language the system cannot translate to Arabic says so.
+
+## 2026-12-28 — Claude: the speech model downloads from release `ear-model`
+- He saw «0٪» for good: the file came from Hugging Face and the download died with the player. Now `EarFiles` gets it from our own release (kept by `ear.yml`), resumes, and one download serves every caller; Hugging Face is the fallback.
