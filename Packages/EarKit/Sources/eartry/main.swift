@@ -2,9 +2,10 @@ import Foundation
 import EarKit
 
 // تجربة على ماك: eartry <ملف خام s16le 16k> …  يطبع الكلمات ووقتها.
-let files = CommandLine.arguments.dropFirst()
+let hf = CommandLine.arguments.contains("--hf")
+let files = CommandLine.arguments.dropFirst().filter { $0 != "--hf" }
 let t0 = Date()
-try await SpeechEar.shared.prepare { _ in }
+try await SpeechEar.shared.prepare(elsewhere: hf) { p in if Int(p * 1000) % 100 == 0 { print("\(Int(p * 100))%") } }
 print("ready in \(Int(Date().timeIntervalSince(t0))) s")
 for f in files {
     let d = try Data(contentsOf: URL(fileURLWithPath: f))

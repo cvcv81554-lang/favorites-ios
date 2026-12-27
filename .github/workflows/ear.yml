@@ -3,6 +3,8 @@ name: Ear
 on:
   push:
     paths: ["Packages/EarKit/**", ".github/workflows/ear.yml"]
+permissions:
+  contents: write
 jobs:
   ear:
     runs-on: macos-26
@@ -21,4 +23,25 @@ jobs:
           one ru ru_RU "Добрый вечер. Я ждала тебя весь день. Хочешь сесть и выпить кофе?"
           one es es_ES "Buenas noches. Te estuve esperando todo el día. ¿Quieres sentarte y tomar un café?"
           one de de_DE "Guten Abend. Ich habe den ganzen Tag auf dich gewartet. Möchtest du dich setzen und einen Kaffee trinken?"
-          ls -l; ../Packages/EarKit/.build/release/eartry *.pcm
+          ls -l; ../Packages/EarKit/.build/release/eartry --hf *.pcm
+      - name: Keep the model in our own release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          D=$(dirname "$(find "$HOME/Library/Application Support/FluidAudio" -name '*.mlmodelc' -maxdepth 4 | head -1)")
+          echo "$D"; (cd "$D" && find . -type f ! -name '.*' ! -name 'ear-files.json' | sort)
+          if ! gh release view ear-model >/dev/null 2>&1; then
+            mkdir up && D="$D" python3 - <<'P'
+          import os, json, shutil
+          d = os.environ["D"]; out = []
+          for r, _, fs in os.walk(d):
+              for f in sorted(fs):
+                  if f.startswith(".") or f == "ear-files.json": continue
+                  p = os.path.join(r, f); rel = os.path.relpath(p, d); a = rel.replace("/", "__").replace(" ", "_")
+                  shutil.copy(p, "up/" + a); out.append({"path": rel, "asset": a, "size": os.path.getsize(p)})
+          json.dump(out, open("up/ear-files.json", "w"))
+          P
+            gh release create ear-model --target "$GITHUB_SHA" --title "Speech model (Parakeet TDT 0.6B v3)" --notes "NVIDIA parakeet-tdt-0.6b-v3, CC-BY-4.0. Core ML conversion by FluidInference, unchanged files. Used by the app to hear speech on the device." --prerelease --latest=false
+            gh release upload ear-model up/* --clobber
+          fi
+          rm -rf "$D"
+          cd s && ../Packages/EarKit/.build/release/eartry en.pcm cs.pcm
