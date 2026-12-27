@@ -59,6 +59,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.favlib.tv.player.BarMarks
 import com.favlib.tv.player.Blackout
 import com.favlib.tv.player.Channel
@@ -411,6 +412,7 @@ internal fun SiteVideoPlayer(
     ) {
         VideoSurface(player, keepOn = slept.isEmpty(), watch = watch)
         InfoLine(watch, Modifier.align(Alignment.TopEnd))
+        if (!panel && !asking && !over) com.favlib.tv.player.CaptionText(nowKey, siteId.orEmpty(), player, lifted = show) { if (ready && !failed) media.url to captionHeaders(media) else "" to emptyMap() }
         if (hurry) FastMark(if (speed >= 2f) 3f else 2f)
         if (usualAt > 0 && !panel) FromStartLine()
         if (buffering && t < 1) {
@@ -463,6 +465,14 @@ internal fun SiteVideoPlayer(
         }
         if (slept.isNotEmpty()) SleptCard(slept)
     }
+}
+
+/** What the phone has to send to read the same address. */
+private fun captionHeaders(media: SiteMedia): Map<String, String> {
+    val all = media.headers.filterKeys { !it.equals("User-Agent", true) } + ("User-Agent" to (media.headers["User-Agent"] ?: Sites.DESKTOP_UA))
+    val url = media.url.toHttpUrlOrNull() ?: return all
+    val jar = runCatching { media.client().cookieJar.loadForRequest(url) }.getOrNull().orEmpty()
+    return if (jar.isEmpty()) all else all.filterKeys { !it.equals("Cookie", true) } + ("Cookie" to jar.joinToString("; ") { "${it.name}=${it.value}" })
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)

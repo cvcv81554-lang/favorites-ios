@@ -170,6 +170,7 @@ struct WatchPlayer: View {
         ZStack {
             Color.black.ignoresSafeArea()
             MPVSurface(c: c).ignoresSafeArea().scaleEffect(zoom).clipped()
+            if let w, !rating, !allFailed { CaptionLayer(source: CaptionSource(key: w.key, url: playedOK ? c.currentURL : "", headers: item.headers, len: c.length, home: w.studio), time: c.time, lifted: controls && !locked) }
             if !locked && !rating { gestureLayer }
             if (c.buffering || caching || checking) && !c.failed && !rating && !allFailed && rdWait == nil {
                 VStack(spacing: 10) {
@@ -579,7 +580,10 @@ struct WatchPlayer: View {
             Text(c.rate == 1 ? "1×" : RateSpeedMenu.label(c.rate)).font(Theme.font(13, .semibold)).frame(minWidth: 44, minHeight: 44).background(.ultraThinMaterial, in: Circle())
         }.accessibilityLabel("السرعة")
         if c.audio.count > 1 { Menu { ForEach(c.audio, id: \.0) { a in Button(a.1) { c.selectAudio(a.0) } } } label: { circle("waveform") }.accessibilityLabel("الصوت") }
-        if !c.subs.isEmpty { Menu { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } label: { circle("captions.bubble") }.accessibilityLabel("الترجمة") }
+        Menu {
+            CaptionMenuRows(home: w?.studio ?? "")
+            if !c.subs.isEmpty { Section("اللي مع الفيديو") { Button("بدون ترجمة") { c.selectSub(nil) }; ForEach(c.subs, id: \.0) { s in Button(s.1) { c.selectSub(s.0) } } } }
+        } label: { circle("captions.bubble") }.accessibilityLabel("الترجمة")
         circleBtn(c.fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") { c.setFill(!c.fill); autoHide() }.accessibilityLabel(c.fill ? "الصورة كاملة" : "املأ الشاشة")
         if let w, TVSync.shared.canPlayOnTV { circleBtn("tv") { toTV(w) }.accessibilityLabel("كمّل على التلفزيون") }   // يرسل المكان الحالي ويوقف الجوال
     }

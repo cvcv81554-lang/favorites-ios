@@ -252,6 +252,8 @@ internal class PlayerSession(ctx: Context, outer: CoroutineScope, private val re
     private var polling = false
     private var playUrl = ""
     private var playHeaders: Map<String, String> = emptyMap()
+    /** What plays now, for the captions: nothing until it really plays. */
+    fun nowLink(): Pair<String, Map<String, String>> = if (playedOK && phase == Phase.Playing) playUrl to playHeaders else "" to emptyMap()
     private var playAddon = ""
     private var secsSinceSave = 0
     private var released = false

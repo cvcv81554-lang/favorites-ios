@@ -104,6 +104,7 @@ class SyncHandler(
         "/v1/state" -> state(plain)
         PATH_CLIPS -> clipsIn(plain)
         PATH_PLAY -> play(plain)
+        PATH_CAPTIONS -> encode(com.favlib.tv.data.CaptionsResponse.serializer(), com.favlib.tv.data.Captions.receive(decode(com.favlib.tv.data.CaptionsRequest.serializer(), plain)))
         else -> null
     }
 
@@ -203,6 +204,7 @@ class SyncHandler(
             addons = merged.addons,
             addonsUpdated = merged.addonsUpdated,
             nowPlaying = RemoteBus.nowPlaying.value?.copy(blackout = com.favlib.tv.player.Blackout.on),
+            captions = com.favlib.tv.data.Captions.want,
             change = change,
             siteData = site?.siteData,
             siteDataEmpty = site?.empty,
@@ -344,7 +346,8 @@ class SyncHandler(
         const val PATH_CLIPS = "/v1/clips"
         const val PATH_PLAY = "/v1/play"
         const val PATH_REMOTE = "/v1/remote"
-        val PATHS = setOf("/v1/hello", "/v1/library", "/v1/photos", "/v1/state", PATH_WAIT, PATH_CLIPS, PATH_PLAY, PATH_REMOTE)
+        const val PATH_CAPTIONS = "/v1/captions"
+        val PATHS = setOf("/v1/hello", "/v1/library", "/v1/photos", "/v1/state", PATH_WAIT, PATH_CLIPS, PATH_PLAY, PATH_REMOTE, PATH_CAPTIONS)
         private const val MAX_CLIPS = 400
     }
 }

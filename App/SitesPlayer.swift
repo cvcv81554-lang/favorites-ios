@@ -613,6 +613,7 @@ struct SiteNativePlayer: View {
         ZStack {
             Color.black.ignoresSafeArea()
             SiteLayer(player: e.player, fill: fill, pip: pip).ignoresSafeArea().allowsHitTesting(false)
+            CaptionLayer(source: CaptionSource(key: "site:" + page, url: e.ready ? media.url.absoluteString : "", headers: captionHeaders, len: e.length, home: siteId), time: e.time, lifted: controls)
             HStack(spacing: 0) { zone(-10); zone(10) }.environment(\.layoutDirection, .leftToRight).ignoresSafeArea()
             if e.buffering { ProgressView().tint(.white).scaleEffect(1.4).allowsHitTesting(false) }
             if !flash.isEmpty {
@@ -640,6 +641,13 @@ struct SiteNativePlayer: View {
         }
         .onDisappear { hide?.cancel(); e.stop() }
         .sheet(isPresented: $queueOpen) { PlayQueueSheet(play: play) }
+    }
+    private var siteId: String { SiteCatalog.byHost(SiteCapture.host(page))?.id ?? "" }
+    private var captionHeaders: [String: String] {
+        var h = media.headers
+        let jar = SitesNet.cookies(for: media.url) + cookies
+        for (k, v) in HTTPCookie.requestHeaderFields(with: jar) where !v.isEmpty { h[k] = v }
+        return h
     }
     private func hold(_ on: Bool) {
         if on { guard e.playing else { return }; fast = true; Haptic.soft() } else { guard fast else { return }; fast = false; fastEnd = Date() }
@@ -687,6 +695,7 @@ struct SiteNativePlayer: View {
             Button { fill.toggle() } label: { Label(fill ? "الصورة كاملة" : "املأ الشاشة", systemImage: fill ? "rectangle.compress.vertical" : "rectangle.expand.vertical") }
             if let c = pip.controller { Button { c.startPictureInPicture() } label: { Label("نافذة صغيرة", systemImage: "pip.enter") } }
         }
+        SwiftUI.Section { Menu { CaptionMenuRows(home: siteId) } label: { Label("الترجمة", systemImage: "captions.bubble") } }
         SwiftUI.Section { QueueRow { queueOpen = true } }
         if let moment {
             SwiftUI.Section {

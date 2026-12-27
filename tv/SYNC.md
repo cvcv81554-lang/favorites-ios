@@ -438,3 +438,16 @@ Optional like the rest. New words in `feat` of `/v1/hello`: `"runs"`, `"upgrade"
 - `up: -1`: he took the old one back. Neither side replaces it again. A side that doesn't know `up` drops it and shows the video as usual.
 - One device looks: the phone leaves it to a paired TV with `upgrade` in its `feat` that it synced with in the last three days. Which videos were looked at, and when, stays on the device.
 - Taste: the titles of `ignored` entries `w:…` («لا تقترح لي هذا», and «مو ذوقي» after a video closed at once) now count as half a dislike each, on both sides.
+
+## v7 — Arabic captions made by the phone (Dec 2026)
+
+The phone hears the video's words on the device (iOS 26 SpeechTranscriber), translates them on the device, and the TV shows the lines. `feat` has `captions`.
+
+### `captions` in the `/v1/state` response (TV → phone)
+`{"key": "<item key | site:page>", "url": "…", "headers": {…}, "len": 1500.0, "pos": 12.0, "home": "<studio | site id>"}`, only while a player is up, «ترجمة عربية» is on there and the video is not whole yet. The TV wakes the long wait when it appears or goes. The address is never logged or stored by the phone.
+
+### `POST /v1/captions` (phone → TV)
+Request `{"key", "len", "cues": [{"s": 1.0, "e": 2.5, "t": "…"}], "heard": [[0.0, 240.0]], "status": "…", "done": false}`: always the whole list so far. `heard` = the parts of the video that were heard (a part without cues has no words).
+Reply `{"want": {…}}` = the same object with the position now, or nothing when the TV needs no more: the phone stops.
+- The phone sends when something new is there, and at least every 6 s, to learn the position. It starts at the position and goes to the end, then the part before it. A video its own player is captioning comes first.
+- Both sides keep the lines per `key`; they fit a video whose length differs by at most 3 s. A list with less heard than the TV has is not taken.

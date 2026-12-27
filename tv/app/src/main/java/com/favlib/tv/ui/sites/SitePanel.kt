@@ -44,7 +44,7 @@ internal fun BoxScope.SitePanel(
             item(key = "h-more") { PanelHeader("أدوات") }
             darkRow(onDark)
         }
-        PanelPart.SOUND -> soundRows(w, first)
+        PanelPart.SOUND -> { soundRows(w, first); captionRows() }
         PanelPart.PICTURE -> pictureRows(w, first)
         PanelPart.MOMENTS -> toolSection(tools, first, close)
         PanelPart.THIS -> {

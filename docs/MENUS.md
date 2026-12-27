@@ -22,7 +22,7 @@ Phone part: worker MP. TV part: worker MT (below, section «التلفزيون»
 Rows in [ ] are not in the plan's list; they existed before and had to stay reachable, so they sit at the end or the start of the group they belong to and only show when there is something behind them.
 
 **Performer menu**: شغّل أعمالها ‖ أضفها للمفضلة، قيّمها ‖ أشبهها، ذكّرني ‖ لا تقترح لي هذا.
-**Main player, phone**: what he presses often sits above the seek bar, one tap away: السرعة، الصوت (more than one track)، الترجمة، ملء الشاشة، كمّل على التلفزيون; its panel keeps مؤقت النوم, التالي and لحظاتي هنا.
+**Main player, phone**: what he presses often sits above the seek bar, one tap away: السرعة، الصوت (more than one track)، الترجمة («ترجمة عربية» made by the phone: حجم الخط، التوقيت، لغة الكلام ‖ اللي مع الفيديو)، ملء الشاشة، كمّل على التلفزيون; its panel keeps مؤقت النوم, التالي and لحظاتي هنا.
 **Rating sheet** (v5, `RateRow`): النجوم، متى شفته؟، خلّصت عليه؟، ملاحظتك. In a player's «خلصته» card: النجوم، خلّصت عليه؟. TV: the same without the note, and the private line only when it is on there.
 **Player panel** (all players): التشغيل (السرعة، مؤقت النوم، التالي)، الصوت، الترجمة، الصورة (ملء الشاشة، نافذة صغيرة) ‖ لحظاتي هنا، كمّل على التلفزيون. Every choice is a submenu with the chosen value beside its name. On the bar itself: إغلاق، احفظ اللحظة، AirPlay، تعتيم، قفل.
 **«⋯» of a page**: do ‖ switches ‖ manage. **Filter sheet**: source and quality ‖ length, date, studio ‖ site and its tags ‖ performers ‖ tags ‖ save; «امسح» and «تم» in the bar.
@@ -221,7 +221,7 @@ The order lives in one file: `tv/app/src/main/java/com/favlib/tv/ui/menus/Menus.
 - **كل المصادر**: من ملفاتي في MEGA، ريل ديبريد والإضافات ‖ every copy on the sites ‖ قارنها بالصور (a frame of each copy, two copies or more)، دوّر له نسخة.
 - **Her page**: … ألبومها، قناتها، أعمالها بالترتيب، تثبيت. Routes: `saved?tab=`, `line/{id}`.
 - **Performer menu**: افتح ملفها، شغّل قناتها، شغّل مقاطعها ‖ أضفها للمفضلة، قيّمها ‖ ألبومها، ثبّته في صفوفي ‖ لا تقترح لي هذا.
-- **Panel of both players**: التشغيل (القناة، السرعة، مؤقت النوم، التالي، الرابط التالي، تعتيم)، الصوت والترجمة، الصورة (الحجم، الألوان، الحركة والمعلومات)، لحظاتي، هذا العمل (وش هذا الفيديو؟، المصادر، معلومات). ▲ opens the section he used last.
+- **Panel of both players**: التشغيل (القناة، السرعة، مؤقت النوم، التالي، الرابط التالي، تعتيم)، الصوت والترجمة (… ‖ ترجمة عربية، حجم الخط، أخّر، قدّم ‖ اللي مع الفيديو)، الصورة (الحجم، الألوان، الحركة والمعلومات)، لحظاتي، هذا العمل (وش هذا الفيديو؟، المصادر، معلومات). ▲ opens the section he used last.
 - **المقاطع, switch**: الكل، الحسابات، لمحات، مفضلاتي، المحفوظة, and on Friday and Saturday خلاصة الأسبوع. It comes with a pause (▲ from the panel); over لمحات ▲ on the first look, over المحفوظة Back or ▲. The place «لمحات» of المشاهدة opens this page at that part.
 - **المقاطع, panel** (OK): كمّل، أعجبني، احفظ، تعتيم، العمل كامل (a look: شغّله كامل; a moment: كمّل الفيديو)، المزيد. **المزيد**: جلسة ‹her›، جلسة ‹tag› ‖ الصوت، تشغيل متواصل، ثلاثة جنب بعض، مؤقت النوم ‖ نسخة ثانية، أضفه للمشاهدة، صفحة العمل، ‹her›. What does not apply is left out.
 - **المقاطع, buttons**: three beside each other: ◀ ▶ the one beside it, and on to the next three; ▲ ▼ the last / next row. A wide clip: ▲ ▼ last / next, ◀ ▶ five seconds. Held OK = like. ⏪ ⏩ always five seconds, CH± always one clip.

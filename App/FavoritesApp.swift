@@ -27,7 +27,7 @@ struct FavoritesApp: App {
 
     var body: some Scene {
         WindowGroup {
-            LockGate { RootView() }
+            LockGate { RootView().modifier(CaptionHost(root: true)) }
                 .id(LookStamp.shared.n)
                 .environment(model)
                 .environment(\.layoutDirection, .rightToLeft)

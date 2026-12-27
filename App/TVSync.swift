@@ -404,6 +404,8 @@ private struct TVStateIn: Decodable {
     var addons: [TVAddonIn]?
     var addonsUpdated: Int64 = 0
     var nowPlaying: TVNowPlaying?
+    /// v7: التلفزيون يبي ترجمة اللي يشتغل عليه.
+    var captions: TVCaptionWant?
     var change: Int64?
     var siteData: SiteData?
     var siteDataEmpty = false
@@ -421,7 +423,7 @@ private struct TVStateIn: Decodable {
     /// v5: بس لو التلفزيون قال `fx` في feat (شغّلها هو هناك).
     var fx: JSONValue?
     var takes: JSONValue?
-    private enum K: String, CodingKey { case runs, playQueue, tonight, fx, takes, moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
+    private enum K: String, CodingKey { case captions, runs, playQueue, tonight, fx, takes, moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         history = ((try? c.decodeIfPresent([TVLossy<WatchProgress>].self, forKey: .history)) ?? []).compactMap(\.value)
@@ -434,6 +436,7 @@ private struct TVStateIn: Decodable {
         if let d = try? c.decodeIfPresent([TVLossy<TVAddonIn>].self, forKey: .addons) { addons = d.compactMap(\.value) }
         addonsUpdated = TVNum.int64(c, .addonsUpdated)
         nowPlaying = (try? c.decodeIfPresent(TVNowPlaying.self, forKey: .nowPlaying)) ?? nil
+        captions = (try? c.decodeIfPresent(TVCaptionWant.self, forKey: .captions)) ?? nil
         if c.contains(.change) { change = TVNum.int64(c, .change) }
         siteData = (try? c.decodeIfPresent(SiteData.self, forKey: .siteData)) ?? nil
         siteDataEmpty = ((try? c.decodeIfPresent(Bool.self, forKey: .siteDataEmpty)) ?? nil) ?? false
@@ -986,6 +989,7 @@ private enum TVBuild {
                 if res.nowPlaying != nowPlayingRaw { nowPlayingRaw = res.nowPlaying }
             }
             if p.id == nowPlayingTV { nowPlayingAt = Date(); TVActivityCenter.shared.follow() }
+            TVCaptions.shared.want(res.captions, p)
             if let marks = res.clipMarks { TVLive.applyMarks(marks, m, social: social) }
             // الإعدادات والإضافات: الأحدث يفوز (التلفزيون يرسلها بس إذا وقته أحدث)
             if let pr = res.prefs, res.prefsUpdated > prefsStamp {

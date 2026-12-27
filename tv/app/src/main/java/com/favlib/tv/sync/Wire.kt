@@ -31,7 +31,7 @@ data class HelloResponse(
     /** v3: what else this TV understands. */
     val feat: List<String> = FEATURES,
 ) {
-    companion object { val FEATURES = listOf("remote", "siteData", "alerts", "tvBackup", "smart", "playSite", "lock", "moments", "plays", "queue", "playClip", "runs", "upgrade", "takes")
+    companion object { val FEATURES = listOf("remote", "siteData", "alerts", "tvBackup", "smart", "playSite", "lock", "moments", "plays", "queue", "playClip", "runs", "upgrade", "takes", "captions")
         /** The private marks are asked for only while they are on here. */
         fun features(fx: Boolean) = if (fx) FEATURES + "fx" else FEATURES }
 }
@@ -109,6 +109,8 @@ data class StateResponse(
     val addons: List<AddonEntry>? = null,
     val addonsUpdated: Long = 0,
     val nowPlaying: NowPlaying? = null,
+    /** v7: the video that plays wants Arabic captions. */
+    val captions: com.favlib.tv.data.CaptionWant? = null,
     /** RemoteBus.changed after this round (the phone's next /v1/wait `since`). */
     val change: Long = 0,
     // v3 (null = left out)

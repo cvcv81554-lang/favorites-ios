@@ -89,7 +89,7 @@ enum class SetOpt(val title: String, vararg val keys: String) {
     HISTORY("حد سجل المشاهدة", "history_cap"), CLOUD("التخزين السحابي"), RULES("شروط الروابط"),
     SITES("إدارة المواقع", "siteEnabled", "siteOrder", "userSites"), HEALTH("صحة المواقع"), FULL("10 دقايق وفوق بس", "site_full"),
     NATIVE("شغّل داخل التطبيق", "native"), UNHIDE("رجّع المخفي"),
-    NIGHT("صوت الليل", "play_night"), EVEN("نفس علو الصوت", "play_even"), SOFT("بداية هادية للصوت", "play_soft"),
+    NIGHT("صوت الليل", "play_night"), EVEN("نفس علو الصوت", "play_even"), SOFT("بداية هادية للصوت", "play_soft"), CAPTIONS("ترجمة عربية", "play_captions"),
     SMOOTH("حركة ناعمة", "play_smooth"), LOOK("ألوان الفيديو", "play_look"), ZOOM("حجم الصورة", "play_zoom"), INFO("معلومات التشغيل", "play_info"),
     PALETTE("ألوان التطبيق", "look"), ROWS("صفوفي", "rows"), IGNORED("ما تبغاه يُقترح"), HOME_TIME("الرئيسية تتبع الوقت", "home_time"),
     PHOTOS("صور المكتبة تتحرك", "library_photos"), SAVER("شاشة التوقف", "saver_minutes", "saver_names"), DREAM("شاشة توقف للتلفزيون كله"),
@@ -102,7 +102,7 @@ enum class SetCat(val id: String, val title: String, vararg options: SetOpt) {
     PHONE("phone", "التلفزيون والجوال", SetOpt.LINK, SetOpt.ARRIVED, SetOpt.UNLINK),
     WATCH("watch", "المشاهدة", SetOpt.ASK, SetOpt.PEEK, SetOpt.TRAILER, SetOpt.CLOUD, SetOpt.HISTORY, SetOpt.RULES),
     SITES("sites", "المواقع", SetOpt.SITES, SetOpt.HEALTH, SetOpt.FULL, SetOpt.NATIVE, SetOpt.UNHIDE),
-    MEDIA("media", "الصوت والصورة", SetOpt.NIGHT, SetOpt.EVEN, SetOpt.SOFT, SetOpt.SMOOTH, SetOpt.LOOK, SetOpt.ZOOM, SetOpt.INFO),
+    MEDIA("media", "الصوت والصورة", SetOpt.NIGHT, SetOpt.EVEN, SetOpt.SOFT, SetOpt.CAPTIONS, SetOpt.SMOOTH, SetOpt.LOOK, SetOpt.ZOOM, SetOpt.INFO),
     LOOK("look", "الشكل والرئيسية", SetOpt.PALETTE, SetOpt.ROWS, SetOpt.HOME_TIME, SetOpt.IGNORED, SetOpt.PHOTOS, SetOpt.SAVER, SetOpt.DREAM),
     PRIVACY("privacy", "الخصوصية والقفل", SetOpt.LOCK, SetOpt.TV_HOME, SetOpt.FX, SetOpt.VPN),
     APP("app", "التطبيق", SetOpt.UPDATE, SetOpt.AUTO_UPDATE, SetOpt.PERF, SetOpt.DIAG, SetOpt.CRASH);

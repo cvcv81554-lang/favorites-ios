@@ -29,6 +29,8 @@
 		<string>fetch</string>
 		<string>processing</string>
 	</array>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>لترجمة كلام الفيديو، على جهازك بس.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>لفتح «المفضلة» بوجهك بدل الرمز السري.</string>
 	<key>NSLocalNetworkUsageDescription</key>

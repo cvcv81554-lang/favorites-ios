@@ -122,7 +122,7 @@ object WatchLocalPrefs {
     fun setSaverNames(on: Boolean) { _saverNames.value = on; sp?.edit()?.putBoolean("saver_names", on)?.apply() }
 
     /** For [com.favlib.tv.sync.TvBackup]: these settings and nothing else in the file. */
-    private val BOOLS = setOf(K_TRAILER, K_ASK, "site_hd", "tv_home_row", "card_peek", "saver_names", "play_night", "play_smooth", "play_info",
+    private val BOOLS = setOf(K_TRAILER, K_ASK, "site_hd", "tv_home_row", "card_peek", "saver_names", "play_night", "play_captions", "play_smooth", "play_info",
         "play_even", "play_soft", "home_time", "auto_update")
     private val INTS = setOf("perf_fixed", "saver_minutes")
     private val TEXTS = setOf(K_VIEWS, "site_kind", "play_look", "play_zoom")
