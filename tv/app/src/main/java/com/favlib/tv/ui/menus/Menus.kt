@@ -100,9 +100,9 @@ enum class SetOpt(val title: String, vararg val keys: String) {
 /** Settings: the categories beside the rail, each with at most seven options. */
 enum class SetCat(val id: String, val title: String, vararg options: SetOpt) {
     PHONE("phone", "التلفزيون والجوال", SetOpt.LINK, SetOpt.ARRIVED, SetOpt.UNLINK),
-    WATCH("watch", "المشاهدة", SetOpt.ASK, SetOpt.PEEK, SetOpt.TRAILER, SetOpt.CLOUD, SetOpt.HISTORY, SetOpt.RULES),
+    WATCH("watch", "المشاهدة", SetOpt.ASK, SetOpt.PEEK, SetOpt.TRAILER, SetOpt.CLOUD, SetOpt.HISTORY, SetOpt.RULES, SetOpt.CAPTIONS),
     SITES("sites", "المواقع", SetOpt.SITES, SetOpt.HEALTH, SetOpt.FULL, SetOpt.NATIVE, SetOpt.UNHIDE),
-    MEDIA("media", "الصوت والصورة", SetOpt.NIGHT, SetOpt.EVEN, SetOpt.SOFT, SetOpt.CAPTIONS, SetOpt.SMOOTH, SetOpt.LOOK, SetOpt.ZOOM, SetOpt.INFO),
+    MEDIA("media", "الصوت والصورة", SetOpt.NIGHT, SetOpt.EVEN, SetOpt.SOFT, SetOpt.SMOOTH, SetOpt.LOOK, SetOpt.ZOOM, SetOpt.INFO),
     LOOK("look", "الشكل والرئيسية", SetOpt.PALETTE, SetOpt.ROWS, SetOpt.HOME_TIME, SetOpt.IGNORED, SetOpt.PHOTOS, SetOpt.SAVER, SetOpt.DREAM),
     PRIVACY("privacy", "الخصوصية والقفل", SetOpt.LOCK, SetOpt.TV_HOME, SetOpt.FX, SetOpt.VPN),
     APP("app", "التطبيق", SetOpt.UPDATE, SetOpt.AUTO_UPDATE, SetOpt.PERF, SetOpt.DIAG, SetOpt.CRASH);

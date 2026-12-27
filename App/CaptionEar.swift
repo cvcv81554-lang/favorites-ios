@@ -37,7 +37,8 @@ final class CaptionEar: @unchecked Sendable {
         }
         mpv_request_log_messages(m, "no")
         guard mpv_initialize(m) >= 0 else { mpv_terminate_destroy(m); return finish(bad: true) }
-        var c: [UnsafePointer<CChar>?] = ["loadfile", url, "replace"].map { UnsafePointer(strdup($0)) } + [nil]
+        let args: [String] = ["loadfile", url, "replace"]
+        var c: [UnsafePointer<CChar>?] = args.map { UnsafePointer(strdup($0)) } + [nil]
         mpv_command(m, &c)
         for p in c { free(UnsafeMutablePointer(mutating: p)) }
         var failed = false
