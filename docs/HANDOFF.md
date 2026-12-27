@@ -415,3 +415,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 
 ## 2026-12-28 — Claude: the speech model downloads from release `ear-model`
 - He saw «0٪» for good: the file came from Hugging Face and the download died with the player. Now `EarFiles` gets it from our own release (kept by `ear.yml`), resumes, and one download serves every caller; Hugging Face is the fallback.
+
+## 2026-12-28 — Claude: smart translator for captions
+- `App/CaptionCloud.swift`: his own Cloudflare Workers AI account (account id + token typed in «المفاتيح», Keychain only, never synced). Mistral Small 3.1 by default, Qwen3 30B to compare; a sample box there runs both. Text only, no titles or addresses. Quota gone, wrong key or no answer → the system's translation. Prompt and parsing: FavCore `CaptionPrompt`.
+- Lines made by it are marked `lang+ai`; older ones are made again. «ترجمه من جديد» in the captions menu.
+- Cloudflare's AI acceptable use policy (read 2026-12-28) does not forbid adult content as such; Gemma was left out because of Google's own policy.
+- Never run with a real account: the owner tests with his key.
