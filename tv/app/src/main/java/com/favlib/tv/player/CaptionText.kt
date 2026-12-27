@@ -32,9 +32,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** The Arabic captions over the video, in both players. [link] = what plays now (address and headers), "" while nothing does. */
+/** The Arabic captions over the video, in both players. [hidden] = the panel is up: no text, but the phone goes on. [link] = what plays now (address and headers), "" while nothing does. */
 @Composable
-internal fun BoxScope.CaptionText(key: String, home: String, player: Player, lifted: Boolean, link: () -> Pair<String, Map<String, String>>) {
+internal fun BoxScope.CaptionText(key: String, home: String, player: Player, lifted: Boolean, hidden: Boolean = false, link: () -> Pair<String, Map<String, String>>) {
     val ctx = LocalContext.current
     var line by remember { mutableStateOf<String?>(null) }
     var waiting by remember { mutableStateOf(false) }
@@ -68,6 +68,7 @@ internal fun BoxScope.CaptionText(key: String, home: String, player: Player, lif
         }
     }
     DisposableEffect(key, on) { onDispose { Captions.close(); RemoteBus.touch() } }
+    if (hidden) return
     val text = line
     if (on && text != null) {
         Text(

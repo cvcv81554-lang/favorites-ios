@@ -400,3 +400,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Five parts joined, two independent reviews applied. TV: unit tests and all pictures good. iPhone: core and device build green; the tour passed except `testWatchPlus` (it opened the last tab, not «لك»; fixed in the test, not rerun) and `testTour` (the known accessibility time-out).
 - «خلّصت عليه» on a site video without a record makes a record seen without a day.
 - Not tested: his phone, his TV, his data, live sites, pairing. TV: «تراجع» after «من زمان» gives back the day, not the closed history entries.
+
+## 2026-12-27 — Claude: Arabic captions on both apps (work/captions)
+- `App/Captions.swift` (CaptionCenter: SpeechTranscriber, iOS 26 → TranslationSession en→ar, all on the device), `App/CaptionEar.swift` (a second libmpv with `ao=pcm` reads the sound of 40 s / 240 s parts), rules in FavCore `Captions.swift` / TV `data/Captions.kt`; TV: `player/CaptionText.kt`, protocol `tv/SYNC.md` v7.
+- Languages are chosen per studio / site; Arabic and Japanese are left out. Lines are kept per video on both devices.
+- Not tested: nothing of the listening or translating has run (the simulator has neither). First check on his iPhone: does the Arabic download question appear, do lines come, are they in time.
+- Not built: making captions ahead for «التالي» while charging.
