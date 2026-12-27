@@ -1,0 +1,24 @@
+name: Ear
+# يجرب سماع الكلام فعليًا على ماك: أصوات النظام تقرا جمل، والنموذج يكتبها. بدون أي فيديو.
+on:
+  push:
+    paths: ["Packages/EarKit/**", ".github/workflows/ear.yml"]
+jobs:
+  ear:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Voices say, the model hears
+        run: |
+          swift build -c release --package-path Packages/EarKit 2>&1 | tail -20
+          mkdir -p s && cd s
+          one() { v=$(say -v '?' | grep " $2 " | head -1 | sed -E 's/ +[a-z]{2,3}_[A-Z0-9]+ .*//'); [ -n "$v" ] || { echo "no voice $2"; return; }
+            say -v "$v" -o $1.aiff "$3" && afconvert -f caff -d LEI16@16000 -c 1 $1.aiff $1.caf && afconvert -f WAVE -d LEI16@16000 -c 1 $1.caf $1.wav && tail -c +4097 $1.wav > $1.pcm; }
+          one en en_US "Good evening. I was waiting for you all day. Do you want to sit down and have some coffee? Tell me what happened at work, because you look very tired."
+          one cs cs_CZ "Dobrý večer. Čekala jsem na tebe celý den. Chceš si sednout a dát si kávu?"
+          one hu hu_HU "Jó estét. Egész nap vártam rád. Szeretnél leülni és inni egy kávét?"
+          one ru ru_RU "Добрый вечер. Я ждала тебя весь день. Хочешь сесть и выпить кофе?"
+          one es es_ES "Buenas noches. Te estuve esperando todo el día. ¿Quieres sentarte y tomar un café?"
+          one de de_DE "Guten Abend. Ich habe den ganzen Tag auf dich gewartet. Möchtest du dich setzen und einen Kaffee trinken?"
+          ls -l; ../Packages/EarKit/.build/release/eartry *.pcm

@@ -80,6 +80,54 @@ public struct CaptionTrack: Codable, Equatable, Sendable {
 public enum CaptionCut {
     static let sounds: Set<String> = ["oh", "ooh", "ah", "aah", "uh", "um", "mm", "mmm", "hmm", "hm", "huh", "ha", "eh", "ohh", "ahh", "uhh", "mhm"]
 
+    /// كلمات ورا بعض ← جمل كاملة بوقتها، عشان تتترجم بمعناها. الآهات لحالها ما تنكتب.
+    public static func sentences(_ words: [CaptionWord], maxLetters: Int = 240, gap: Double = 1.5) -> [CaptionCue] {
+        var out: [CaptionCue] = []
+        var now: [CaptionWord] = []
+        var letters = 0
+        func close() {
+            defer { now = []; letters = 0 }
+            guard let a = now.first, let b = now.last else { return }
+            let text = now.map { $0.t.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
+            let bare = text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
+            if bare.isEmpty || bare.allSatisfy({ sounds.contains($0) }) { return }
+            out.append(CaptionCue(a.s, max(b.e, a.s + 0.4), text))
+        }
+        for w in words {
+            if let b = now.last, w.s - b.e > gap || letters + w.t.count > maxLetters { close() }
+            now.append(w); letters += w.t.count + 1
+            if let last = w.t.trimmingCharacters(in: .whitespaces).last, ".?!…".contains(last) { close() }
+        }
+        close()
+        return out
+    }
+
+    /// جملة مترجمة طويلة ← أسطر ورا بعض، وقت كل سطر على قد طوله. القصيرة تبقى ثانية ونص لو ما وراها شي.
+    public static func spread(_ all: [CaptionCue], maxLetters: Int = 70) -> [CaptionCue] {
+        var out: [CaptionCue] = []
+        for c in all {
+            let words = c.t.split(whereSeparator: \.isWhitespace).map(String.init)
+            let total = words.reduce(0) { $0 + $1.count + 1 }
+            guard total > 0, c.e > c.s else { continue }
+            let parts = (total + maxLetters - 1) / maxLetters, goal = Double(total) / Double(parts)
+            var line: [String] = [], n = 0, done = 0, at = c.s
+            for (i, w) in words.enumerated() {
+                line.append(w); n += w.count + 1
+                if i == words.count - 1 || Double(n) >= goal {
+                    done += n
+                    let end = i == words.count - 1 ? c.e : c.s + (c.e - c.s) * Double(done) / Double(total)
+                    out.append(CaptionCue(at, end, line.joined(separator: " ")))
+                    at = end; line = []; n = 0
+                }
+            }
+        }
+        for i in out.indices {
+            let limit = i + 1 < out.count ? max(out[i + 1].s, out[i].e) : out[i].s + 10
+            out[i].e = min(max(out[i].e + 0.3, out[i].s + 1.5), limit)
+        }
+        return out.filter { $0.e > $0.s }
+    }
+
     /// كلمات ورا بعض ← أسطر تنقرا: السطر جملة، وما يطول عن ست ثواني أو 80 حرف. الآهات لحالها ما تنكتب.
     public static func cues(_ words: [CaptionWord], maxLetters: Int = 80, maxSeconds: Double = 6) -> [CaptionCue] {
         var out: [CaptionCue] = []

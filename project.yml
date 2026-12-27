@@ -8,6 +8,8 @@ options:
 packages:
   FavCore:
     path: Packages/FavCore
+  EarKit:
+    path: Packages/EarKit
   Nuke:
     url: https://github.com/kean/Nuke
     exactVersion: 12.8.0
@@ -23,6 +25,8 @@ targets:
       - path: Shared
     dependencies:
       - package: FavCore
+      - package: EarKit
+        product: EarKit
       - package: Nuke
         product: Nuke
       - package: MPVKit

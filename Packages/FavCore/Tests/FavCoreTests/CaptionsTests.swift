@@ -17,6 +17,14 @@ final class CaptionsTests: XCTestCase {
         t.add([], from: 0, to: 10)
         XCTAssertNil(t.gap(from: 0)); XCTAssertEqual(t.share, 0.985, accuracy: 0.001)
     }
+    func testSentences() {
+        let w = [CaptionWord("Do", 1, 1.2), CaptionWord("you", 1.3, 1.5), CaptionWord("want", 2.5, 2.8), CaptionWord("it?", 2.9, 3), CaptionWord("Oh.", 4, 4.2), CaptionWord("Yes", 6, 6.2)]
+        XCTAssertEqual(CaptionCut.sentences(w).map(\.t), ["Do you want it?", "Yes"])
+        let s = CaptionCut.spread([CaptionCue(0, 10, Array(repeating: "كلمة", count: 20).joined(separator: " ")), CaptionCue(12, 12.5, "نعم")])
+        XCTAssertEqual(s.count, 3); XCTAssertEqual(s[0].s, 0); XCTAssertEqual(s[1].s, 5, accuracy: 0.6); XCTAssertEqual(s[2].e, 13.5, accuracy: 0.001)
+        for i in 1..<s.count { XCTAssertLessThanOrEqual(s[i - 1].e, s[i].s + 0.001) }
+        XCTAssertTrue(CaptionCut.spread([]).isEmpty)
+    }
     func testCut() {
         let w = [CaptionWord("Come", 1, 1.2), CaptionWord(" here.", 1.2, 1.5), CaptionWord(" Oh,", 2, 2.2), CaptionWord(" ah.", 2.3, 2.5), CaptionWord(" Are", 5, 5.2), CaptionWord(" you", 5.2, 5.4), CaptionWord(" ready", 7, 7.4)]
         let c = CaptionCut.cues(w)

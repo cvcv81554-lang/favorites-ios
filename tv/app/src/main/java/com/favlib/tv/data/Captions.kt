@@ -53,7 +53,7 @@ object Captions {
     var answered by mutableStateOf(false); private set
     @Volatile private var dir: File? = null
 
-    fun attach(ctx: Context) { if (dir == null) dir = File(ctx.applicationContext.filesDir, "captions") }
+    fun attach(ctx: Context) { if (dir == null) dir = File(ctx.applicationContext.filesDir, "captions2")   // 2: the better ear (Dec 2026), older lines are made again }
 
     private fun file(key: String): File? = dir?.let { d ->
         File(d, MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(12).joinToString("") { "%02x".format(java.util.Locale.US, it) } + ".json")

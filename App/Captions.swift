@@ -3,6 +3,8 @@ import AVFoundation
 import Speech
 import CryptoKit
 import FavCore
+import EarKit
+import NaturalLanguage
 #if canImport(Translation)
 import Translation
 #endif
@@ -46,13 +48,13 @@ enum CaptionFiles {
     static let shared = CaptionCenter()
     enum Owner { case player, tv }
     enum Status: Equatable {
-        case idle, language, model, listening, done
+        case idle, language, model(Int?), listening, done
         case failed(String)
         var text: String {
             switch self {
             case .idle: return ""
             case .language: return "تنتظر تحميل اللغة العربية"
-            case .model: return "تنزّل ملف اللغة، مرة وحدة بس"
+            case .model(let p): return p.map { $0 < 100 ? "تنزّل ملف السماع \($0)٪، مرة وحدة بس" : "تجهّز ملف السماع" } ?? "تنزّل ملف اللغة، مرة وحدة بس"
             case .listening: return "تسمع وتترجم"
             case .done: return "جاهزة لكل الفيديو"
             case .failed(let why): return why
@@ -61,6 +63,8 @@ enum CaptionFiles {
     }
 
     private(set) var status: Status = .idle
+    /// ينزّل أو يسمع: الشاشة لازم تبقى صاحية.
+    var busy: Bool { switch status { case .model, .language, .listening: return true; default: return false } }
     private(set) var track: CaptionTrack?
     /// لغة نحتاج النظام يحمّلها، وأي شاشة تعرض السؤال.
     private(set) var needs: String?
@@ -80,10 +84,12 @@ enum CaptionFiles {
     /// ثواني: موجب = الأسطر تتأخر.
     var shift = 0.0
     static let english = "en-US"
-    func language(_ home: String) -> String { (UserDefaults.standard.dictionary(forKey: "cap_langs") as? [String: String])?[home] ?? Self.english }
+    /// يعرف اللغة لحاله (25 لغة أوروبية).
+    static let auto = "auto"
+    func language(_ home: String) -> String { (UserDefaults.standard.dictionary(forKey: "cap_langs") as? [String: String])?[home] ?? Self.auto }
     func setLanguage(_ id: String, home: String) {
         var all = (UserDefaults.standard.dictionary(forKey: "cap_langs") as? [String: String]) ?? [:]
-        all[home] = id == Self.english ? nil : id
+        all[home] = id == Self.auto ? nil : id
         UserDefaults.standard.set(all, forKey: "cap_langs")
         restart(clear: true)
     }
@@ -129,49 +135,163 @@ enum CaptionFiles {
     }
     private func fail(_ why: String) { if !Task.isCancelled { status = .failed(why); needs = nil } }
 
+    #if canImport(Translation)
+    /// مترجم من [code] للعربي. لو العربي ما هو محمّل، النظام يسأله مرة. nil = وقفنا وقلنا ليش.
     @available(iOS 26.0, *)
-    private func run(_ lang: String) async {
-        #if canImport(Translation)
-        guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: lang)) else {
-            return fail("جوالك ما يدعم سماع هاللغة")
-        }
-        // العربي: لو ما هو محمّل، النظام يسأله مرة
-        let from = Locale.Language(identifier: String(lang.prefix(2))), to = Locale.Language(identifier: "ar")
+    private func arabic(_ code: String) async -> TranslationSession? {
+        let from = Locale.Language(identifier: code), to = Locale.Language(identifier: "ar")
         let have = LanguageAvailability()
         var state = await have.status(from: from, to: to)
-        if state == .unsupported { return fail("النظام ما يترجم هاللغة للعربي") }
+        if state == .unsupported {
+            fail("الكلام \(Locale(identifier: "ar").localizedString(forLanguageCode: code) ?? code)، والنظام ما يترجمها للعربي"); return nil
+        }
         if state != .installed {
-            status = .language; needs = String(lang.prefix(2))
+            status = .language; needs = code
             for _ in 0..<300 where state != .installed {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if Task.isCancelled { return }
+                if Task.isCancelled { return nil }
                 state = await have.status(from: from, to: to)
             }
             needs = nil
-            if state != .installed { return fail("ما تحمّلت اللغة العربية. اضغط «جرّب مرة ثانية» ووافق على التحميل") }
+            if state != .installed { fail("ما تحمّلت اللغة العربية. اضغط «جرّب مرة ثانية» ووافق على التحميل"); return nil }
         }
+        return TranslationSession(installedSource: from, target: to)
+    }
+    @available(iOS 26.0, *)
+    private func translated(_ cues: [CaptionCue], _ session: TranslationSession) async throws -> [CaptionCue] {
+        guard !cues.isEmpty else { return [] }
+        var out = cues
+        let got = try await session.translations(from: cues.map { TranslationSession.Request(sourceText: $0.t) })
+        for i in out.indices where i < got.count { out[i].t = got[i].targetText }
+        return CaptionCut.spread(out)
+    }
+
+    /// وين الجزء الجاي: من مكانه لآخره، ولو خلص نرجع لأوله. nil = كله انسمع.
+    private func next(_ long: Double) -> (from: Double, to: Double)? {
+        guard let t = track, let hole = t.gap(from: at - 2) ?? t.gap(from: 0) else { return nil }
+        return (hole.from, min(hole.to, hole.from + (abs(hole.from - at) < 40 ? 40 : long)))
+    }
+    /// قدامه ربع ساعة: يكفي الحين. التلفزيون ياخذ الكل، عشان الجوال يرتاح بعدها.
+    private func enough(_ from: Double) -> Bool { owner == .player && (from > at + 900 || from < at - 3) }
+
+    /// الطريق الأساسي: Parakeet يسمع ويعرف اللغة، وترجمة النظام للعربي. false = ما قدر يجهّز، والسماع القديم يكمل.
+    @available(iOS 26.0, *)
+    private func runAuto() async -> Bool {
+        status = .model(0)
+        do {
+            try await SpeechEar.shared.prepare { p in
+                Task { @MainActor in
+                    let c = CaptionCenter.shared
+                    if case .model = c.status { c.status = .model(min(100, Int(p * 100))) }
+                }
+            }
+        } catch { return Task.isCancelled }
+        guard let first = await arabic("en") else { return true }
+        var sessions = ["en": first]
+        var votes: [String: Int] = [:]
+        var bad = 0
+        while !Task.isCancelled {
+            guard let s = source, let part = next(300) else {
+                if let track { status = .done; CaptionFiles.write(track) }
+                await SpeechEar.shared.rest()
+                return true
+            }
+            status = .listening
+            if enough(part.from) { try? await Task.sleep(nanoseconds: 2_000_000_000); continue }
+            do {
+                guard let sound = try await sound(s, part.from, part.to) else { continue }   // قدّم لمكان ثاني
+                let heard = try await SpeechEar.shared.words(sound.x)
+                if Task.isCancelled { return true }
+                let a = part.from
+                var lines = CaptionCut.sentences(heard.map { CaptionWord($0.text, a + $0.start, a + $0.end) })
+                let read = Double(sound.x.count) / Double(SpeechEar.rate)
+                let short = read < part.to - a - 5
+                if sound.bad, short, read < 5 { throw EarError() }
+                var end = short ? (sound.bad ? a + read : s.len) : part.to
+                // آخر جملة على حد الجزء ممكن تكون مقصوصة: الجزء الجاي يبدأ منها
+                if !short, part.to < s.len - 2, let last = lines.last, last.e > part.to - 1.5, last.s > a + 8 { lines.removeLast(); end = last.s }
+                if !lines.isEmpty {
+                    let code = Self.spoken(lines.map(\.t).joined(separator: " "), &votes)
+                    if sessions[code] == nil {
+                        guard let one = await arabic(code) else { return true }
+                        sessions[code] = one
+                    }
+                    if let session = sessions[code] { lines = try await translated(lines, session) }
+                }
+                guard source?.key == s.key, end > a else { continue }
+                track?.add(lines, from: a, to: end)
+                keep()
+                bad = 0
+            } catch {
+                if Task.isCancelled { return true }
+                bad += 1
+                if bad >= 3 { fail("ما قدرت أقرا صوت الفيديو"); return true }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+        }
+        return true
+    }
+
+    private static let european: [NLLanguage] = [.bulgarian, .croatian, .czech, .danish, .dutch, .english, .finnish, .french, .german, .greek, .hungarian, .italian, .polish, .portuguese, .romanian, .russian, .slovak, .spanish, .swedish, .ukrainian]
+    /// لغة الجزء. القصير واللي ما هو واضح ياخذ لغة أغلب الفيديو.
+    private static func spoken(_ text: String, _ votes: inout [String: Int]) -> String {
+        let r = NLLanguageRecognizer()
+        r.languageConstraints = european
+        r.processString(text)
+        let best = r.languageHypotheses(withMaximum: 1).first
+        if let best, best.value > 0.6, text.count > 25 { votes[best.key.rawValue, default: 0] += text.count }
+        let most = votes.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }?.key ?? "en"
+        if let best, best.value > 0.9, text.count > 120 { return best.key.rawValue }
+        return most
+    }
+
+    /// صوت الجزء كامل. nil = تغيّر مكانه قبل ما يخلص.
+    private func sound(_ s: CaptionSource, _ a: Double, _ b: Double) async throws -> (x: [Float], bad: Bool)? {
+        let ear = CaptionEar(url: s.url, headers: s.headers, from: a, seconds: b - a, rate: SpeechEar.rate, float: true)
+        defer { ear.stop() }
+        while !ear.done {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            if let hole = track?.gap(from: at - 2), abs(hole.from - at) < 40, hole.from < a - 5 || hole.from > b + 5 { return nil }
+        }
+        let bad = ear.bad, file = ear.file
+        let x = await Task.detached(priority: .userInitiated) { () -> [Float] in
+            guard let d = try? Data(contentsOf: file) else { return [] }
+            var out = [Float](repeating: 0, count: d.count / 4)
+            _ = out.withUnsafeMutableBytes { d.copyBytes(to: $0) }
+            return out
+        }.value
+        if x.isEmpty { throw EarError() }
+        return (x, bad)
+    }
+    #endif
+
+    @available(iOS 26.0, *)
+    private func run(_ wanted: String) async {
+        #if canImport(Translation)
+        var lang = wanted
+        if lang == Self.auto {
+            if await runAuto() { return }
+            lang = Self.english   // ما نزل الملف: السماع اللي في النظام
+        }
+        guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: lang)) else {
+            return fail("جوالك ما يدعم سماع هاللغة")
+        }
+        guard let session = await arabic(String(lang.prefix(2))) else { return }
         do {
             let probe = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
             if let ask = try await AssetInventory.assetInstallationRequest(supporting: [probe]) {
-                status = .model
+                status = .model(nil)
                 try await ask.downloadAndInstall()
             }
         } catch { return fail("ما نزل ملف اللغة، تأكد من النت") }
-        let session = TranslationSession(installedSource: from, target: to)
         var bad = 0
         while !Task.isCancelled {
             guard let t = track, let s = source else { return }
-            // من مكانه لآخره، ولو خلص (والتلفزيون يبي الكل) نرجع لأوله
-            guard let hole = t.gap(from: at - 2) ?? t.gap(from: 0) else { status = .done; CaptionFiles.write(t); return }
+            guard let part = next(240) else { status = .done; CaptionFiles.write(t); return }
             status = .listening
-            if owner == .player, hole.from > at + 900 || hole.from < at - 3 {   // قدامه ربع ساعة: يكفي الحين
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                continue
-            }
-            let near = abs(hole.from - at) < 40
-            let to = min(hole.to, hole.from + (near ? 40 : 240))
+            if enough(part.from) { try? await Task.sleep(nanoseconds: 2_000_000_000); continue }
             do {
-                try await listen(s, from: hole.from, to: to, locale: locale, session: session)
+                try await listen(s, from: part.from, to: part.to, locale: locale, session: session)
                 bad = 0
             } catch {
                 if Task.isCancelled { return }
@@ -298,7 +418,7 @@ enum CaptionFiles {
             let id = code == "en" ? english : l.identifier(.bcp47)
             out.append((id: id, name: ar.localizedString(forLanguageCode: code) ?? code))
         }
-        return out.sorted { $0.name < $1.name }
+        return [(id: auto, name: "تلقائي")] + out.sorted { $0.name < $1.name }
     }
 }
 
@@ -384,7 +504,7 @@ struct CaptionMenuRows: View {
                 if center.shift != 0 { Button("رجّعها") { center.shift = 0 } }
             } label: { Label(center.shift == 0 ? "التوقيت" : "التوقيت \(center.shift.formatted()) ث", systemImage: "timer") }
             Picker(selection: Binding(get: { center.language(home) }, set: { center.setLanguage($0, home: home) })) {
-                if center.langs.isEmpty { Text("الإنجليزية").tag(CaptionCenter.english) }
+                if center.langs.isEmpty { Text("تلقائي").tag(CaptionCenter.auto) }
                 ForEach(center.langs, id: \.id) { Text($0.name).tag($0.id) }
             } label: { Label("لغة الكلام", systemImage: "globe") }.pickerStyle(.menu)
         }
@@ -437,7 +557,7 @@ private struct TVCaptionReply: Decodable { var want: TVCaptionWant? }
             let note = mine ? center.status.text : "جوالك يترجم فيديو ثاني"
             let done = mine && center.status == .done
             // الشاشة تبقى صاحية لين يخلص، وإلا يوقف النظام القراءة
-            UIApplication.shared.isIdleTimerDisabled = mine && center.status == .listening
+            UIApplication.shared.isIdleTimerDisabled = mine && center.busy
             let mark = "\(w.key)|\(t?.cues.count ?? 0)|\(t?.heard.count ?? 0)|\(t?.heard.last?.last ?? 0)|\(note)"
             if mark != sent || Date().timeIntervalSince(sentAt) > 6 {
                 let out = TVCaptionOut(key: w.key, len: w.len, cues: t?.cues ?? [], heard: t?.heard ?? [], status: note, done: done)
