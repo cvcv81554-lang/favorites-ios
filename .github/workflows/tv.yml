@@ -125,6 +125,9 @@ jobs:
             adb install -r FavoritesTV.apk
             mkdir -p shots
             adb reverse tcp:8000 tcp:8000
+            adb shell am start -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --ez ear true ; sleep 45 ; adb logcat -d -s FavEar:I AndroidRuntime:E ExoPlayerImplInternal:E | tee shots/ear.txt
+            adb shell am force-stop com.favlib.favoritestv
+            adb shell pm clear com.favlib.favoritestv
             adb shell am start -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity ; sleep 12 ; adb exec-out screencap -p > shots/00-welcome.png
             adb shell am force-stop com.favlib.favoritestv
             for r in home library works watch clips discover news stats settings performer/demo-p0 work/demo-w1 ; do n=$(echo $r | tr '/' '-'); adb shell am start -S -W -n com.favlib.favoritestv/com.favlib.tv.MainActivity --ez demo true --es route "$r" ; sleep 14 ; adb exec-out screencap -p > shots/$n.png ; done

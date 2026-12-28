@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
             Graph.watch.saveProgress(com.favlib.tv.data.WatchProgress(item = demo, pos = 40.0, len = 100.0,
                 streamURL = "http://127.0.0.1:8000/demo.mp4"))
             runCatching { com.favlib.tv.sites.SiteMarks.adopt(DemoData.siteWorks()) }
+            if (intent?.getBooleanExtra("ear", false) == true) com.favlib.tv.player.EarCheck.run(this, "http://127.0.0.1:8000/demo.mp4")
             if (intent?.getBooleanExtra("queue", false) == true) {
                 val works = Graph.library.snapshot.value.works.filter { !it.seen && !it.upc }
                 com.favlib.tv.data.PlayQueue.fill(works.drop(3).take(4).map { com.favlib.tv.data.LineStore.of(it) }, "على قد وقتك")
