@@ -426,3 +426,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - `player/CaptionMaker.kt`: `CaptionEar` = a second ExoPlayer with only a sound renderer and a sink that collects (16 kHz parts of ≤28 s cut at quiet places), up to 8 minutes ahead, held while the video itself is short of buffer; four stalls stop it. `data/CaptionCloud.kt`: Whisper large v3 turbo + the chosen model on his account. Rules: `data/CaptionRules.kt`.
 - The owner agreed (28 Dec) that the sound of the video goes to Cloudflare and that the key is kept on the TV.
 - Not tested with a real account or his TV.
+
+## 2026-12-28 — Claude: better captions on the TV (work/cap-plus)
+- `data/SpeechFinder.kt`: Silero VAD (MIT) written out in Kotlin, weights in assets/speech.bin, checked against the original in SpeechFinderTest; only speech is sent, `SpeechPack` maps the times back; word times when Whisper gives them.
+- The track keeps its sentences (`src`: heard, Arabic, state); an editor model reads 40-line scenes again (stops at 70 % of the day's credit). «هذا السطر غلط» in the panel. `CaptionAhead` makes «موعد الليلة» and «التالي» while nothing plays (under half of the credit). `captionsMade`/`get` bring them to the phone. Credit is counted on the TV, about.
+- Not done, he said no: a choice of dialect. On the phone there is no review and no «سطر غلط».

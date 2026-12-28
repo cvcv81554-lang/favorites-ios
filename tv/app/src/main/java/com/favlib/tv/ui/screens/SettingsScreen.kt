@@ -228,7 +228,7 @@ private fun Option(o: SetOpt, m: Modifier, mem: FocusMemory, nav: AppNav, pinSet
             }
         }
 
-        SetOpt.CAPTIONS -> SetSwitch(o.title, PlayPrefs.captions, m, if (com.favlib.tv.data.CaptionCloud.installed) "تسمع كلام الفيديو وتترجمه من هنا، بدون الجوال" else "جوالك يسمع كلام الفيديو ويترجمه، وخل «المفضلة» مفتوح فيه", PlayPrefs::chooseCaptions)
+        SetOpt.CAPTIONS -> SetSwitch(o.title, PlayPrefs.captions, m, if (com.favlib.tv.data.CaptionCloud.installed) "تسمع كلام الفيديو وتترجمه من هنا، بدون الجوال. " + com.favlib.tv.data.CaptionCloud.left() else "جوالك يسمع كلام الفيديو ويترجمه، وخل «المفضلة» مفتوح فيه", PlayPrefs::chooseCaptions)
         SetOpt.NIGHT -> SetSwitch(o.title, PlayPrefs.night, m, "يرفع الهمس ويخفّف الأصوات العالية", PlayPrefs::chooseNight)
         SetOpt.EVEN -> SetSwitch(o.title, PlayPrefs.even, m, "ما تحتاج ترفع وتنزّل مع كل فيديو", PlayPrefs::chooseEven)
         SetOpt.SOFT -> SetSwitch(o.title, PlayPrefs.soft, m, "يرتفع شوي شوي أول ما يشتغل", PlayPrefs::chooseSoft)

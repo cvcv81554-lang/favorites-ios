@@ -59,6 +59,7 @@ class App : Application(), ImageLoaderFactory {
         com.favlib.tv.data.PlayQueue.init(filesDir)
         com.favlib.tv.data.Tonight.init(filesDir)
         com.favlib.tv.data.Captions.attach(this)
+        com.favlib.tv.player.CaptionAhead.start(this)
         com.favlib.tv.player.UsualStarts.init(filesDir)
         com.favlib.tv.data.SeriesRuns.init(filesDir)
         com.favlib.tv.sites.Upgrades.init(filesDir)

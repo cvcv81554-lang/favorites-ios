@@ -455,3 +455,6 @@ Reply `{"want": {…}}` = the same object with the position now, or nothing when
 
 ### v8 — the TV makes captions itself (Dec 2026)
 `/v1/state` request: `cfAccount`, `cfToken`, `cfModel` (Cloudflare Workers AI): null = not sent, "" = removed on the phone; kept in SecretStore, never logged. With them the TV hears (Whisper) and translates by itself and sends `captions` only when it cannot (no key, no credit, the picture stalled four times).
+
+### v9 — captions made on the TV reach the phone (Dec 2026)
+`/v1/state` request: `cfReview` (the model that checks). Response: `captionsMade: [{"key","len","n"}]`, the last 40 videos the TV captioned; `n` grows when the lines get better. `POST /v1/captions {"get": "<key>"}` → `{"track": {"key","len","cues","heard"}}`.

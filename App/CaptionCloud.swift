@@ -8,14 +8,17 @@ import FavCore
     enum Model: String, CaseIterable, Identifiable {
         case mistral = "@cf/mistralai/mistral-small-3.1-24b-instruct"
         case qwen = "@cf/qwen/qwen3-30b-a3b-fp8"
+        case qwenBig = "@cf/qwen/qwen3.8-27b"
         var id: String { rawValue }
-        var title: String { self == .mistral ? "Mistral" : "Qwen" }
+        var title: String { switch self { case .mistral: return "Mistral"; case .qwen: return "Qwen"; case .qwenBig: return "Qwen الكبير" } }
     }
     struct Trouble: LocalizedError { let why: String; var errorDescription: String? { why } }
 
     private(set) var account = Keychain.get("cf_account")
     private var token = Keychain.get("cf_ai_token")
     var model = Model(rawValue: UserDefaults.standard.string(forKey: "cap_model") ?? "") ?? .mistral { didSet { UserDefaults.standard.set(model.rawValue, forKey: "cap_model") } }
+    /// اللي يراجع الترجمة بعدها (في التلفزيون).
+    var review = Model(rawValue: UserDefaults.standard.string(forKey: "cap_review") ?? "") ?? .mistral { didSet { UserDefaults.standard.set(review.rawValue, forKey: "cap_review") } }
     /// آخر شي صار غلط، وإلى متى نرتاح منه.
     private(set) var trouble = ""
     @ObservationIgnored private var rest = Date.distantPast
@@ -50,7 +53,7 @@ import FavCore
     }
 
     private struct Msg: Codable { var role: String; var content: String }
-    private struct Body: Encodable { var model: String; var messages: [Msg]; var temperature = 0.2; var max_tokens = 4096 }
+    private struct Body: Encodable { var model: String; var messages: [Msg]; var temperature = 0.2; var max_tokens = 4096; var chat_template_kwargs: [String: Bool]? }
     private struct Answer: Decodable {
         struct Choice: Decodable { struct M: Decodable { var content: String? }; var message: M? }
         var choices: [Choice]?
@@ -63,7 +66,7 @@ import FavCore
         r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let user = CaptionPrompt.user(lines, before: before) + (m == .qwen ? "\n/no_think" : "")
-        r.httpBody = try JSONEncoder().encode(Body(model: m.rawValue, messages: [Msg(role: "system", content: CaptionPrompt.system), Msg(role: "user", content: user)]))
+        r.httpBody = try JSONEncoder().encode(Body(model: m.rawValue, messages: [Msg(role: "system", content: CaptionPrompt.system), Msg(role: "user", content: user)], chat_template_kwargs: m == .qwenBig ? ["enable_thinking": false] : nil))
         let (d, resp) = try await URLSession.shared.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 200, let t = (try? JSONDecoder().decode(Answer.self, from: d))?.choices?.first?.message?.content { trouble = ""; return t }
@@ -98,14 +101,16 @@ struct CaptionCloudSection: View {
             SecureField("API Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("حفظ وتجربة") { cloud.save(account: account, token: token); Task { await compare() } }.disabled(busy || account.isEmpty || token.isEmpty)
             if cloud.installed {
-                Picker("النموذج", selection: $cloud.model) { ForEach(CaptionCloud.Model.allCases) { Text($0.title).tag($0) } }
+                Picker("اللي يترجم", selection: $cloud.model) { ForEach(CaptionCloud.Model.allCases) { Text($0.title).tag($0) } }
+                Picker("اللي يراجع بعده", selection: $cloud.review) { ForEach(CaptionCloud.Model.allCases) { Text($0.title).tag($0) } }
+                Text("المراجعة في التلفزيون. «Qwen الكبير» ياخذ من الرصيد أكثر من Mistral بكثير.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
             }
             Text("من dash.cloudflare.com ← Workers AI ← Use REST API: تلقى فيها Account ID وزر يسوي لك API Token. من الجوال يروح لهم نص الكلام بس. ولو عندك تلفزيون مربوط ينرسل له المفتاح مشفّر، ويسمع ويترجم لحاله: يروح لهم صوت الفيديو، بدون اسمه ولا رابطه.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         }
         if cloud.installed {
             Section("جرّب بنفسك") {
                 TextField("اكتب أو الصق كلام بأي لغة", text: $sample, axis: .vertical).lineLimit(2...10).environment(\.layoutDirection, .leftToRight)
-                Button(busy ? "يترجم…" : "ترجم بالاثنين") { Task { await compare() } }.disabled(busy)
+                Button(busy ? "يترجم…" : "ترجم بالثلاثة") { Task { await compare() } }.disabled(busy)
                 ForEach(CaptionCloud.Model.allCases) { m in
                     if let t = results[m.rawValue] {
                         VStack(alignment: .leading, spacing: 4) {

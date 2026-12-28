@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 
 /** The Arabic captions over the video, in both players. [hidden] = the panel is up: no text, but the phone goes on. [link] = what plays now (address and headers), "" while nothing does. */
 @Composable
-internal fun BoxScope.CaptionText(key: String, home: String, player: Player, lifted: Boolean, hidden: Boolean = false, client: () -> okhttp3.OkHttpClient, link: () -> Pair<String, Map<String, String>>) {
+internal fun BoxScope.CaptionText(key: String, home: String, player: Player, lifted: Boolean, hidden: Boolean = false, women: Int = 0, client: () -> okhttp3.OkHttpClient, link: () -> Pair<String, Map<String, String>>) {
     val ctx = LocalContext.current
     var line by remember { mutableStateOf<String?>(null) }
     var waiting by remember { mutableStateOf(false) }
@@ -77,22 +77,25 @@ internal fun BoxScope.CaptionText(key: String, home: String, player: Player, lif
                 fine.set(now - stalledAt > 20_000 && (player.totalBufferedDuration > 6_000 || pos > l - 15))
                 // made here with his Cloudflare key: no phone. Else (no key, no credit, this TV cannot) the phone is asked
                 val self = CaptionCloud.ready && stalls < 4
-                if (self && !whole && madeFor != url + l) {
+                if (self && (!whole || t?.src?.any { it.c == 0 } == true) && madeFor != url + l) {
                     maker?.cancel()
                     madeFor = url + l
                     Captions.begin(key, l)
-                    val m = CaptionMaker(ctx, client(), url, headers, l, { here.get() }, { fine.get() })
+                    val m = CaptionMaker(ctx, client(), url, headers, l, Captions, women, { here.get() }, { fine.get() })
                     maker = launch(Dispatchers.Default) { m.run() }
                 } else if (stalls >= 4 && maker?.isActive == true) { maker?.cancel(); Captions.say("وقفت عشان الفيديو ما يقطع") }
                 val had = Captions.want
                 Captions.want = if (whole || maker?.isActive == true) null else CaptionWant(key, url, headers, len, pos, home)
                 if (had == null && Captions.want != null) RemoteBus.touch()   // the phone's long wait comes back and sees it
                 line = t?.line(pos - PlayPrefs.captionShift)
+                line?.let { Captions.lastAt = pos - PlayPrefs.captionShift; if (Captions.lastLine != it) { Captions.lastLine = it; CaptionFix.clear() } }
+                Captions.women = women
                 waiting = !whole && t?.heardAt(pos) != true
             } else line = null
             delay(200)
         }
     }
+    DisposableEffect(Unit) { Captions.playing++; onDispose { Captions.playing-- } }
     DisposableEffect(key, on) { onDispose { Captions.close(); RemoteBus.touch() } }
     if (hidden) return
     val text = line
@@ -109,6 +112,8 @@ internal fun BoxScope.CaptionText(key: String, home: String, player: Player, lif
 }
 
 private fun captionState() = when {
+    !Captions.answered && CaptionCloud.ready -> "تبدأ أول ما يحمّل الفيديو شوي"
+    !Captions.answered && CaptionCloud.installed && CaptionCloud.trouble.isNotEmpty() -> CaptionCloud.trouble + ". افتح «المفضلة» في جوالك تكمل منه"
     !Captions.answered -> "افتح «المفضلة» في جوالك وخلّه مفتوح"
     else -> Captions.status.ifEmpty { "جوالك يترجم" }
 }
@@ -120,10 +125,14 @@ internal fun LazyListScope.captionRows() {
         PanelRow("ترجمة عربية", PlayPrefs.captions, onClick = { PlayPrefs.chooseCaptions(!PlayPrefs.captions) }, icon = if (PlayPrefs.captions) null else Icons.Filled.ClosedCaption,
             sub = when {
                 !PlayPrefs.captions -> if (CaptionCloud.installed) "تسمع الكلام وتترجمه من هنا، بدون الجوال" else "جوالك يسمع الكلام ويترجمه، والأسطر تطلع هنا"
-                Captions.want == null && Captions.track != null -> "جاهزة لكل الفيديو"
+                Captions.track?.whole == true && Captions.status.isEmpty() -> "جاهزة لكل الفيديو"
                 else -> captionState()
             })
     }
+    if (PlayPrefs.captions && Captions.lastLine.isNotEmpty()) item(key = "cap-wrong") {
+        PanelRow("هذا السطر غلط", false, onClick = { CaptionFix.line(Captions.women) }, sub = CaptionFix.note.ifEmpty { "«${Captions.lastLine}»" })
+    }
+    if (PlayPrefs.captions && CaptionCloud.installed) item(key = "cap-credit") { PanelHeader(CaptionCloud.left()) }
     if (PlayPrefs.captions) {
         item(key = "cap-size") { PanelChips(listOf("خط صغير" to 0, "وسط" to 1, "كبير" to 2), PlayPrefs.captionSize) { PlayPrefs.chooseCaptionSize(it) } }
         item(key = "cap-later") { PanelRow("أخّر الترجمة نص ثانية", false, onClick = { PlayPrefs.shiftCaptions(0.5) }, sub = if (PlayPrefs.captionShift == 0.0) null else "الحين ${PlayPrefs.captionShift} ث") }

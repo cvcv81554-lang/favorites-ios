@@ -171,7 +171,7 @@ class SyncHandler(
         val req = decode(StateRequest.serializer(), plain)
         library.acknowledge(req.appliedEdits)
         com.favlib.tv.discover.DiscoverKeys.fromPhone(req.stashdbKey, req.tpdbKey)
-        com.favlib.tv.data.CaptionCloud.fromPhone(req.cfAccount, req.cfToken, req.cfModel)
+        com.favlib.tv.data.CaptionCloud.fromPhone(req.cfAccount, req.cfToken, req.cfModel, req.cfReview)
         val merged = watch.mergeFromPhone(
             addons = req.addons,
             rdKey = req.rdKey,
@@ -206,6 +206,7 @@ class SyncHandler(
             addonsUpdated = merged.addonsUpdated,
             nowPlaying = RemoteBus.nowPlaying.value?.copy(blackout = com.favlib.tv.player.Blackout.on),
             captions = com.favlib.tv.data.Captions.want,
+            captionsMade = com.favlib.tv.data.Captions.madeHere(),
             change = change,
             siteData = site?.siteData,
             siteDataEmpty = site?.empty,

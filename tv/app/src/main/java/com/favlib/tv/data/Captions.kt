@@ -12,9 +12,14 @@ import java.security.MessageDigest
 @Serializable
 data class CaptionCue(val s: Double = 0.0, val e: Double = 0.0, val t: String = "")
 
+/** A sentence as it was heard ([o]) and its Arabic ([a]). [c]: 0 = first translation, 1 = checked, 2 = corrected on his word. */
+@Serializable
+data class CaptionLine(val s: Double, val e: Double, val o: String, val a: String, val c: Int = 0)
+
 /** The captions of one video. The same rules as FavCore/Captions.swift. */
 @Serializable
-data class CaptionTrack(val key: String = "", val len: Double = 0.0, val cues: List<CaptionCue> = emptyList(), val heard: List<List<Double>> = emptyList()) {
+data class CaptionTrack(val key: String = "", val len: Double = 0.0, val cues: List<CaptionCue> = emptyList(), val heard: List<List<Double>> = emptyList(),
+    /** Made on this TV: what the lines come from. Empty = from the phone. */ val src: List<CaptionLine> = emptyList()) {
     /** A copy of another length says its words at other times. */
     fun fits(k: String, l: Double) = key == k && kotlin.math.abs(len - l) <= 3
 
@@ -50,6 +55,21 @@ data class CaptionTrack(val key: String = "", val len: Double = 0.0, val cues: L
         }
         return copy(cues = all, heard = out)
     }
+    /** Sentences of a part heard now. */
+    fun plusLines(new: List<CaptionLine>, a: Double, b: Double): CaptionTrack {
+        val all = (src.filter { it.s < a || it.s >= b } + new.filter { it.a.isNotBlank() && it.e > it.s }).sortedBy { it.s }
+        return plus(emptyList(), a, b).copy(src = all).drawn(cues.isNotEmpty() && src.isEmpty())
+    }
+    /** Better Arabic for some sentences (by their start). */
+    fun with(better: Map<Double, CaptionLine>): CaptionTrack = copy(src = src.map { better[it.s] ?: it }).drawn(false)
+    private fun drawn(keepOld: Boolean): CaptionTrack {
+        val made = CaptionRules.spread(src.map { CaptionCue(it.s, it.e, it.a) })
+        if (!keepOld) return copy(cues = made)
+        val from = src.firstOrNull()?.s ?: return this
+        val to = src.last().e
+        return copy(cues = (cues.filter { it.s < from || it.s >= to } + made).sortedBy { it.s })
+    }
+    val whole: Boolean get() = heard.any { it.size == 2 && it[0] <= 1 && it[1] >= len - 3 }
     fun heardAt(t: Double) = heard.any { it.size == 2 && t >= it[0] - 0.5 && t < it[1] }
 }
 
@@ -58,13 +78,25 @@ data class CaptionTrack(val key: String = "", val len: Double = 0.0, val cues: L
 data class CaptionWant(val key: String, val url: String, val headers: Map<String, String>? = null, val len: Double, val pos: Double = 0.0, val home: String = "")
 
 @Serializable
-data class CaptionsRequest(val key: String = "", val len: Double = 0.0, val cues: List<CaptionCue> = emptyList(), val heard: List<List<Double>> = emptyList(), val status: String = "", val done: Boolean = false)
+data class CaptionsRequest(val key: String = "", val len: Double = 0.0, val cues: List<CaptionCue> = emptyList(), val heard: List<List<Double>> = emptyList(), val status: String = "", val done: Boolean = false,
+    /** v9: the phone wants the lines this TV made for that video. */ val get: String? = null)
 
 @Serializable
-data class CaptionsResponse(val want: CaptionWant? = null)
+data class CaptionsResponse(val want: CaptionWant? = null, val track: CaptionTrack? = null)
+
+/** v9: a video whose lines were made on this TV. [n] grows when they get better. */
+@Serializable
+data class CaptionMade(val key: String, val len: Double, val n: Int = 1)
+
+/** Where a maker puts what it makes: the video that plays ([Captions]), or one made ahead. */
+interface CaptionBox {
+    val now: CaptionTrack?
+    fun put(t: CaptionTrack)
+    fun tell(text: String)
+}
 
 /** Captions on this TV: the ones that came are kept here, so a video he saw with them has them without the phone. */
-object Captions {
+object Captions : CaptionBox {
     private const val KEEP = 200
     /** Set by the player that is up while captions are on and this video lacks some. */
     @Volatile var want: CaptionWant? = null
@@ -83,14 +115,38 @@ object Captions {
     fun read(key: String, len: Double): CaptionTrack? = file(key)?.let { JsonFile(it, CaptionTrack.serializer()).read() }?.takeIf { it.fits(key, len) }
     fun open(t: CaptionTrack?) { track = t; status = ""; answered = false }
     /** Made here ([com.favlib.tv.player.CaptionMaker]). Any thread but main: it saves. */
-    fun add(new: List<CaptionCue>, a: Double, b: Double) { val t = track?.plus(new, a, b) ?: return; track = t; save(t) }
+    override val now: CaptionTrack? get() = track
+    @Synchronized override fun put(t: CaptionTrack) { if (track?.key == t.key) { track = t; save(t) } }
+    override fun tell(text: String) = say(text)
+    /** The last line he saw and when: «هذا السطر غلط» is about it. */
+    @Volatile var lastAt = -1.0
+    var lastLine by mutableStateOf("")
+    /** Women known in the video that plays, and how many players show captions now. */
+    @Volatile var women = 0
+    @Volatile var playing = 0
+    /** What is made here and the phone may take, the newest last. */
+    @Volatile private var made: List<CaptionMade>? = null
+    private fun index() = dir?.let { JsonFile(File(it.parentFile, "captions_made.json"), kotlinx.serialization.builtins.ListSerializer(CaptionMade.serializer())) }
+    fun madeHere(): List<CaptionMade> = made ?: (index()?.read() ?: emptyList()).also { made = it }
+    @Synchronized fun noteMade(t: CaptionTrack) {
+        if (t.src.isEmpty()) return
+        val old = madeHere().firstOrNull { it.key == t.key }
+        val all = (madeHere().filter { it.key != t.key } + CaptionMade(t.key, t.len, (old?.n ?: 0) + 1)).takeLast(40)
+        made = all
+        try { index()?.write(all) } catch (e: java.io.IOException) { FavLog.w("captions index not saved") }
+        RemoteBus.touch()
+    }
     fun say(text: String) { status = text; answered = true }
     fun begin(key: String, len: Double) { if (track?.fits(key, len) != true) track = CaptionTrack(key, len) }
-    fun close() { want = null; track = null; status = ""; answered = false }
+    fun close() { want = null; track = null; status = ""; answered = false; lastAt = -1.0; lastLine = "" }
 
     /** From the phone, on a server thread. The answer: what the TV wants now. */
     fun receive(r: CaptionsRequest): CaptionsResponse {
         val w = want
+        if (r.get != null) {
+            val m = madeHere().firstOrNull { it.key == r.get }
+            return CaptionsResponse(w, m?.let { read(it.key, it.len) }?.copy(src = emptyList()))
+        }
         if (w != null && w.key == r.key && kotlin.math.abs(w.len - r.len) <= 3) {
             val t = CaptionTrack(r.key, r.len, r.cues.filter { it.t.isNotBlank() && it.e > it.s }.sortedBy { it.s }.take(8000), r.heard.filter { it.size == 2 })
             // a phone that starts over does not take away what is here
@@ -103,11 +159,11 @@ object Captions {
             if (r.done) want = null
         } else if (r.done && r.key.isNotEmpty() && r.len > 0 && r.heard.isNotEmpty()) {
             // made ahead («جهّز ترجمته»): kept until he plays it
-            save(CaptionTrack(r.key, r.len, r.cues.filter { it.t.isNotBlank() && it.e > it.s }.sortedBy { it.s }.take(8000), r.heard.filter { it.size == 2 }))
+            if (read(r.key, r.len)?.src.isNullOrEmpty()) save(CaptionTrack(r.key, r.len, r.cues.filter { it.t.isNotBlank() && it.e > it.s }.sortedBy { it.s }.take(8000), r.heard.filter { it.size == 2 }))
         }
         return CaptionsResponse(want)
     }
-    private fun save(t: CaptionTrack) {
+    @Synchronized fun save(t: CaptionTrack) {
         val f = file(t.key) ?: return
         try {
             JsonFile(f, CaptionTrack.serializer()).write(t)

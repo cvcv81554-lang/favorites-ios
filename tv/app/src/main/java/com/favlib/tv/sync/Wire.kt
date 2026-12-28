@@ -70,6 +70,7 @@ data class StateRequest(
     val cfAccount: String? = null,
     val cfToken: String? = null,
     val cfModel: String? = null,
+    val cfReview: String? = null,
     // v3 (read one by one: a mistake in one never fails the round)
     val siteData: JsonElement? = null,
     /** The phone holds no site data (new install): it wants all of ours. */
@@ -115,6 +116,8 @@ data class StateResponse(
     val nowPlaying: NowPlaying? = null,
     /** v7: the video that plays wants Arabic captions. */
     val captions: com.favlib.tv.data.CaptionWant? = null,
+    /** v9: videos whose captions this TV made; the phone takes them with /v1/captions `get`. */
+    val captionsMade: List<com.favlib.tv.data.CaptionMade> = emptyList(),
     /** RemoteBus.changed after this round (the phone's next /v1/wait `since`). */
     val change: Long = 0,
     // v3 (null = left out)

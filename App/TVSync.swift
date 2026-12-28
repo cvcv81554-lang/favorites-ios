@@ -336,6 +336,7 @@ private struct TVStateOut: Encodable {
     var cfAccount: String?
     var cfToken: String?
     var cfModel: String?
+    var cfReview: String?
     // v2 (nil ⇒ ما ينرسل)
     var clipMarks: [String: TVClipMark]?
     var prefsUpdated: Int64?
@@ -410,6 +411,8 @@ private struct TVStateIn: Decodable {
     var nowPlaying: TVNowPlaying?
     /// v7: التلفزيون يبي ترجمة اللي يشتغل عليه.
     var captions: TVCaptionWant?
+    /// v9: فيديوهات ترجمها التلفزيون: ناخذها منه.
+    var captionsMade: [TVCaptionMade] = []
     var change: Int64?
     var siteData: SiteData?
     var siteDataEmpty = false
@@ -427,7 +430,7 @@ private struct TVStateIn: Decodable {
     /// v5: بس لو التلفزيون قال `fx` في feat (شغّلها هو هناك).
     var fx: JSONValue?
     var takes: JSONValue?
-    private enum K: String, CodingKey { case captions, runs, playQueue, tonight, fx, takes, moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
+    private enum K: String, CodingKey { case captions, captionsMade, runs, playQueue, tonight, fx, takes, moments, plays, history, queue, fixes, edits, clipMarks, prefs, prefsUpdated, addons, addonsUpdated, nowPlaying, change, tvBackup, tvBackupWant, alerts, siteData, siteDataEmpty }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         history = ((try? c.decodeIfPresent([TVLossy<WatchProgress>].self, forKey: .history)) ?? []).compactMap(\.value)
@@ -441,6 +444,7 @@ private struct TVStateIn: Decodable {
         addonsUpdated = TVNum.int64(c, .addonsUpdated)
         nowPlaying = (try? c.decodeIfPresent(TVNowPlaying.self, forKey: .nowPlaying)) ?? nil
         captions = (try? c.decodeIfPresent(TVCaptionWant.self, forKey: .captions)) ?? nil
+        captionsMade = ((try? c.decodeIfPresent([TVCaptionMade].self, forKey: .captionsMade)) ?? nil) ?? []
         if c.contains(.change) { change = TVNum.int64(c, .change) }
         siteData = (try? c.decodeIfPresent(SiteData.self, forKey: .siteData)) ?? nil
         siteDataEmpty = ((try? c.decodeIfPresent(Bool.self, forKey: .siteDataEmpty)) ?? nil) ?? false
@@ -995,6 +999,7 @@ private enum TVBuild {
             if p.id == nowPlayingTV { nowPlayingAt = Date(); TVActivityCenter.shared.follow() }
             TVCaptions.shared.want(res.captions, p)
             TVCaptions.shared.deliver(p)
+            TVCaptions.shared.take(res.captionsMade, p)
             if let marks = res.clipMarks { TVLive.applyMarks(marks, m, social: social) }
             // الإعدادات والإضافات: الأحدث يفوز (التلفزيون يرسلها بس إذا وقته أحدث)
             if let pr = res.prefs, res.prefsUpdated > prefsStamp {
@@ -1227,7 +1232,7 @@ private enum TVBuild {
                    appliedEdits: acks)
         out.stashdbKey = Keychain.lookup(APIKeyName.stash.rawValue)
         out.tpdbKey = Keychain.lookup(APIKeyName.tpdb.rawValue)
-        out.cfAccount = Keychain.lookup("cf_account"); out.cfToken = Keychain.lookup("cf_ai_token"); out.cfModel = CaptionCloud.shared.model.rawValue
+        out.cfAccount = Keychain.lookup("cf_account"); out.cfToken = Keychain.lookup("cf_ai_token"); out.cfModel = CaptionCloud.shared.model.rawValue; out.cfReview = CaptionCloud.shared.review.rawValue
         return out
     }
 
@@ -1249,7 +1254,7 @@ private enum TVBuild {
         h.combine(AddonStore.shared.entries)
         h.combine(RealDebrid.shared.key)
         h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
-        h.combine(Keychain.get("cf_account")); h.combine(Keychain.get("cf_ai_token")); h.combine(CaptionCloud.shared.model.rawValue)
+        h.combine(Keychain.get("cf_account")); h.combine(Keychain.get("cf_ai_token")); h.combine(CaptionCloud.shared.model.rawValue); h.combine(CaptionCloud.shared.review.rawValue)
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
         h.combine(SiteStore.shared.rev)
         h.combine(MomentStore.shared.rev); h.combine(PlayStore.shared.rev); h.combine(SeriesRunStore.shared.rev)
@@ -1324,7 +1329,7 @@ private enum TVBuild {
         h.combine(AddonStore.shared.entries)
         h.combine(RealDebrid.shared.key)
         h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
-        h.combine(Keychain.get("cf_account")); h.combine(Keychain.get("cf_ai_token")); h.combine(CaptionCloud.shared.model.rawValue)
+        h.combine(Keychain.get("cf_account")); h.combine(Keychain.get("cf_ai_token")); h.combine(CaptionCloud.shared.model.rawValue); h.combine(CaptionCloud.shared.review.rawValue)
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
         h.combine(TVLive.markSig(m))
         return h.finalize()

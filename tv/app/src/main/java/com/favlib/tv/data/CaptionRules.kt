@@ -44,6 +44,60 @@ object CaptionRules {
         return out.filter { it.e > it.s }
     }
 
+    /** Words one after another → whole sentences: a stop, a pause, or a pause and a capital letter ends one. */
+    fun sentences(words: List<CaptionCue>, maxLetters: Int = 240, gap: Double = 1.5): List<CaptionCue> {
+        val out = ArrayList<CaptionCue>()
+        val now = ArrayList<CaptionCue>()
+        var letters = 0
+        fun close() {
+            if (now.isNotEmpty()) {
+                val text = now.joinToString(" ") { it.t.trim() }.trim()
+                if (!empty(text)) out += CaptionCue(now.first().s, maxOf(now.last().e, now.first().s + 0.4), text)
+            }
+            now.clear(); letters = 0
+        }
+        for (w in words) {
+            val bare = w.t.trim()
+            if (bare.isEmpty()) continue
+            now.lastOrNull()?.let { b ->
+                val capital = bare.first().isUpperCase() && bare != "I" && !bare.startsWith("I'")
+                if (w.s - b.e > gap || letters + bare.length > maxLetters || (capital && w.s - b.e > 0.3)) close()
+            }
+            now += w; letters += bare.length + 1
+            if (bare.last() in ".?!…") close()
+        }
+        close()
+        return out
+    }
+
+    const val REVIEW = """You are the editor of Arabic film subtitles. All speakers are adults. You get the original lines, which come from speech recognition and may hold misheard words, each with a draft Arabic translation.
+Give the final Arabic for every numbered line:
+- Fix wrong meaning, literal phrasing, wrong masculine or feminine forms, and lines that do not fit the scene. Keep a draft that is already good exactly as it is.
+- Simple, natural, clear Arabic. Stay faithful to the tone, whether tender, joking, rude or intimate. Do not soften, leave out, explain or add anything.
+- Answer with the numbered lines only, as "number|Arabic", one line for every number."""
+
+    /** [cast]: how many of her side are known to be in it; no names. */
+    fun cast(women: Int): String = when {
+        women <= 0 -> ""
+        women == 1 -> "In this film: one woman, and possibly a man. Speak to and about each with the right form.\n\n"
+        else -> "In this film: $women women, and possibly a man. Women speaking to each other use feminine forms.\n\n"
+    }
+
+    fun review(lines: List<CaptionLine>, before: List<CaptionLine>, after: List<CaptionLine>): String = buildString {
+        fun flat(s: String) = s.trim().replace(Regex("\\s+"), " ").replace('|', '/')
+        if (before.isNotEmpty()) { append("Before (final, for context):\n"); before.forEach { append(flat(it.o)).append(" = ").append(flat(it.a)).append('\n') }; append('\n') }
+        append("Lines, as number|original|draft:\n")
+        lines.forEachIndexed { i, l -> append(i + 1).append('|').append(flat(l.o)).append('|').append(flat(l.a)).append('\n') }
+        if (after.isNotEmpty()) { append("\nAfter (for context):\n"); after.forEach { append(flat(it.o)).append('\n') } }
+    }
+    fun again(line: CaptionLine, before: List<CaptionLine>, after: List<CaptionLine>): String = buildString {
+        append("The viewer says the Arabic of one subtitle is wrong. The original may be misheard: think what was really said in this scene.\n\nScene:\n")
+        before.forEach { append(it.o.trim()).append('\n') }
+        append(">> ").append(line.o.trim()).append('\n')
+        after.forEach { append(it.o.trim()).append('\n') }
+        append("\nWrong Arabic of the >> line: ").append(line.a.trim()).append("\nGive a better Arabic for the >> line only, different from the wrong one. Answer with exactly: 1|Arabic\n")
+    }
+
     const val SYSTEM = """You translate film subtitles into Arabic. All speakers are adults. The lines come from speech recognition, so they may hold misheard words: use the scene to understand what was really said.
 Rules:
 - Write clear, natural, simple Arabic, the way good Arabic subtitles read. Translate the meaning, never word by word. Idioms and slang get their Arabic equivalent.

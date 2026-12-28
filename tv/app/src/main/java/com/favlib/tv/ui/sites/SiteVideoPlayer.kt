@@ -413,7 +413,7 @@ internal fun SiteVideoPlayer(
     ) {
         VideoSurface(player, keepOn = slept.isEmpty(), watch = watch)
         InfoLine(watch, Modifier.align(Alignment.TopEnd))
-        if (!asking && !over) CaptionText(nowKey, siteId.orEmpty(), player, lifted = show, hidden = panel, client = { media.client() }) { if (ready && !failed) media.url to captionHeaders(media) else "" to emptyMap() }
+        if (!asking && !over) CaptionText(nowKey, siteId.orEmpty(), player, lifted = show, hidden = panel, women = com.favlib.tv.sites.SitePlay.who(page).size, client = { media.client() }) { if (ready && !failed) media.url to captionHeaders(media) else "" to emptyMap() }
         if (hurry) FastMark(if (speed >= 2f) 3f else 2f)
         if (usualAt > 0 && !panel) FromStartLine()
         if (buffering && t < 1) {
@@ -469,7 +469,7 @@ internal fun SiteVideoPlayer(
 }
 
 /** What the phone has to send to read the same address. */
-private fun captionHeaders(media: SiteMedia): Map<String, String> {
+internal fun captionHeaders(media: SiteMedia): Map<String, String> {
     val all = media.headers.filterKeys { !it.equals("User-Agent", true) } + ("User-Agent" to (media.headers["User-Agent"] ?: Sites.DESKTOP_UA))
     val url = media.url.toHttpUrlOrNull() ?: return all
     val jar = runCatching { media.client().cookieJar.loadForRequest(url) }.getOrNull().orEmpty()

@@ -73,6 +73,7 @@ object DataModule {
         pairing = PairingStore(app, secrets, scope)
         com.favlib.tv.discover.DiscoverKeys.attach(secrets, scope)
         CaptionCloud.attach(secrets, scope)
+        CaptionCloud.attachCount(app)
 
         Graph.library = library
         Graph.watch = watch

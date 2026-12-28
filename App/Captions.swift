@@ -118,6 +118,7 @@ enum CaptionFiles {
     }
     /// ما أحد يستخدمه، أو التجهيز نفسه.
     func free(for key: String) -> Bool { source == nil || (owner == .prep && source?.key == key) }
+    func using(_ key: String) -> Bool { source?.key == key }
     func leave(_ o: Owner) { if owner == o { stop() } }
     func again() { restart(clear: false) }
     private func restart(clear: Bool) {
@@ -704,7 +705,14 @@ private struct TVCaptionOut: Encodable {
     var status: String
     var done: Bool
 }
-private struct TVCaptionReply: Decodable { var want: TVCaptionWant? }
+private struct TVCaptionReply: Decodable {
+    struct Track: Decodable { var key: String; var len: Double; var cues: [CaptionCue]?; var heard: [[Double]]? }
+    var want: TVCaptionWant?
+    var track: Track?
+}
+/// فيديو ترجمه التلفزيون لحاله. [n] يزيد كل ما تحسنت أسطره.
+struct TVCaptionMade: Decodable, Equatable, Sendable { var key: String; var len: Double; var n: Int? }
+private struct TVCaptionGet: Encodable { var get: String }
 
 @MainActor @Observable final class TVCaptions {
     static let shared = TVCaptions()
@@ -741,6 +749,31 @@ private struct TVCaptionReply: Decodable { var want: TVCaptionWant? }
         }
     }
     @ObservationIgnored private var sending = false
+    @ObservationIgnored private var taking = false
+    /// اللي ترجمه التلفزيون يوصل للجوال: ما ينعاد ولا ياخذ رصيد مرتين.
+    func take(_ made: [TVCaptionMade], _ p: TVPair) {
+        let got = (UserDefaults.standard.dictionary(forKey: "cap_got") as? [String: Int]) ?? [:]
+        let new = made.reversed().filter { got[$0.key] != ($0.n ?? 1) }.prefix(6)
+        guard !taking, !new.isEmpty, let ep = TVSync.shared.endpoint(p) else { return }
+        taking = true
+        Task {
+            defer { taking = false }
+            for m in new {
+                guard let body = try? JSONEncoder().encode(TVCaptionGet(get: m.key)), let d = try? await TVWire.post(p, ep, "/v1/captions", body, timeout: 15) else { return }
+                if let t = (try? JSONDecoder().decode(TVCaptionReply.self, from: d))?.track, t.key == m.key, !CaptionCenter.shared.using(t.key) {
+                    var mine = CaptionTrack(key: t.key, len: t.len, lang: CaptionCenter.auto + "+ai")
+                    let cues = t.cues ?? []
+                    for h in t.heard ?? [] where h.count == 2 { mine.add(cues.filter { $0.s >= h[0] && $0.s < h[1] }, from: h[0], to: h[1]) }
+                    let old = CaptionFiles.read(t.key, len: t.len)
+                    if !mine.heard.isEmpty, (old?.share ?? 0) <= mine.share + 0.02 || old?.lang.hasSuffix("+ai") != true { CaptionFiles.write(mine) }
+                }
+                var all = (UserDefaults.standard.dictionary(forKey: "cap_got") as? [String: Int]) ?? [:]
+                if all.count > 200 { all = [:] }
+                all[m.key] = m.n ?? 1
+                UserDefaults.standard.set(all, forKey: "cap_got")
+            }
+        }
+    }
     private func end() { loop?.cancel(); loop = nil; working = false; pair = ""; CaptionCenter.shared.leave(.tv); UIApplication.shared.isIdleTimerDisabled = false }
 
     private func serve(_ first: TVCaptionWant, _ p: TVPair) async {
