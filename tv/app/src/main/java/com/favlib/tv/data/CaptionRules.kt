@@ -68,14 +68,17 @@ object CaptionRules {
     /** A sentence whose voice changes in the middle is two people's. [hz]: the voice between two seconds of the video. */
     fun byVoice(line: List<CaptionCue>, hz: (Double, Double) -> Int): List<List<CaptionCue>> {
         if (line.size < 4 || line.last().e - line.first().s < 1.6) return listOf(line)
+        val each = line.map { VoicePitch.who(hz(it.s, it.e)) }
         var best = 0
-        var far = 0
+        var least = line.size / 4 + 1   // more than a quarter against it: no clear change
         for (k in 2..line.size - 2) {
             if (line[k - 1].e - line[0].s < 0.7 || line.last().e - line[k].s < 0.7) continue
             val a = hz(line[0].s, line[k - 1].e)
             val b = hz(line[k].s, line.last().e)
             if (VoicePitch.who(a) == ' ' || VoicePitch.who(b) == ' ' || VoicePitch.who(a) == VoicePitch.who(b)) continue
-            if (kotlin.math.abs(a - b) > far) { far = kotlin.math.abs(a - b); best = k }
+            // where the fewest words are on the wrong side
+            val wrong = each.withIndex().count { (i, w) -> w != ' ' && w != VoicePitch.who(if (i < k) a else b) }
+            if (wrong < least) { least = wrong; best = k }
         }
         return if (best == 0) listOf(line) else listOf(line.subList(0, best), line.subList(best, line.size))
     }
