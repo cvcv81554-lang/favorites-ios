@@ -15,6 +15,12 @@ final class RealDatesTests: XCTestCase {
         XCTAssertNil(year.works[0]["d"]); XCTAssertNil(year.works[0]["y"])
         XCTAssertEqual(yearsWord(57), "57 سنة")
     }
+    func testAboutText() {
+        XCTAssertEqual(CaptionPrompt.goodAbout("<think>x</think> زوجان يستقبلان  صديقة قديمة في بيتهما."), "زوجان يستقبلان صديقة قديمة في بيتهما.")
+        XCTAssertEqual(CaptionPrompt.goodAbout("I can't help with that request, sorry."), "")
+        XCTAssertLessThan(CaptionPrompt.dialogue(Array(repeating: String(repeating: "ا", count: 40), count: 1000)).count, 9000)
+        XCTAssertEqual(CaptionPrompt.dialogue(["أ", "ب"]), "أ\nب")
+    }
     func testJanuaryFirstIsTheYearOnly() {
         XCTAssertTrue(minorRec(["birth": "2008-01-01"], now: now)); XCTAssertFalse(adultOk(["birth": "2008-01-01"], now: now))
         XCTAssertFalse(minorRec(["birth": "2007-01-01"], now: now)); XCTAssertFalse(minorRec(["birth": "2008-01-02"], now: now))

@@ -236,7 +236,7 @@ enum CaptionFiles {
         var bad = 0
         while !Task.isCancelled {
             guard let s = source, let part = next(300) else {
-                if let track { status = .done; CaptionFiles.write(track); TVCaptions.shared.keep(track.key) }
+                if let track { status = .done; CaptionFiles.write(track); TVCaptions.shared.keep(track.key); CaptionAbout.make(track) }
                 await SpeechEar.shared.rest()
                 return true
             }
@@ -578,6 +578,22 @@ private struct Hearing {
     }
 }
 
+/// «نبذة»: سطرين عن قصة العمل من كلامه بعد ما يترجم، بجهازك بس.
+@MainActor enum CaptionAbout {
+    private static var all: [String: String] = WatchFiles.read("cap_about.json", [String: String].self) ?? [:]
+    static func text(_ key: String) -> String { all[key] ?? "" }
+    static func put(_ key: String, _ t: String) {
+        guard all[key] != t else { return }
+        if all.count > 400 { all.removeAll() }
+        all[key] = t; WatchFiles.write("cap_about.json", all)
+    }
+    static func make(_ t: CaptionTrack) {
+        guard text(t.key).isEmpty, t.cues.count >= 8, CaptionCloud.shared.ready else { return }
+        let lines = t.cues.map(\.t), key = t.key
+        Task { let a = await CaptionCloud.shared.about(lines); if !a.isEmpty { put(key, a) } }
+    }
+}
+
 /// صف «جهّز ترجمته» في قائمة البطاقة.
 struct CaptionPrepButton: View {
     @Environment(AppModel.self) private var model
@@ -706,7 +722,7 @@ private struct TVCaptionOut: Encodable {
     var done: Bool
 }
 private struct TVCaptionReply: Decodable {
-    struct Track: Decodable { var key: String; var len: Double; var cues: [CaptionCue]?; var heard: [[Double]]? }
+    struct Track: Decodable { var key: String; var len: Double; var cues: [CaptionCue]?; var heard: [[Double]]?; var about: String? }
     var want: TVCaptionWant?
     var track: Track?
 }
@@ -764,6 +780,7 @@ private struct TVCaptionGet: Encodable { var get: String }
                     var mine = CaptionTrack(key: t.key, len: t.len, lang: CaptionCenter.auto + "+ai")
                     let cues = t.cues ?? []
                     for h in t.heard ?? [] where h.count == 2 { mine.add(cues.filter { $0.s >= h[0] && $0.s < h[1] }, from: h[0], to: h[1]) }
+                    if let a = t.about, !a.isEmpty { CaptionAbout.put(t.key, a) }
                     let old = CaptionFiles.read(t.key, len: t.len)
                     if !mine.heard.isEmpty, (old?.share ?? 0) <= mine.share + 0.02 || old?.lang.hasSuffix("+ai") != true { CaptionFiles.write(mine) }
                 }

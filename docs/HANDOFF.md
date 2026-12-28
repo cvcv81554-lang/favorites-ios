@@ -431,3 +431,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - `data/SpeechFinder.kt`: Silero VAD (MIT) written out in Kotlin, weights in assets/speech.bin, checked against the original in SpeechFinderTest; only speech is sent, `SpeechPack` maps the times back; word times when Whisper gives them.
 - The track keeps its sentences (`src`: heard, Arabic, state); an editor model reads 40-line scenes again (stops at 70 % of the day's credit). «هذا السطر غلط» in the panel. `CaptionAhead` makes «موعد الليلة» and «التالي» while nothing plays (under half of the credit). `captionsMade`/`get` bring them to the phone. Credit is counted on the TV, about.
 - Not done, he said no: a choice of dialect. On the phone there is no review and no «سطر غلط».
+
+## 2026-12-28 — Claude: captions round 3, real dates, «ترتيبي» can be edited (work/cap-ten)
+- Dates: a birth on 1 January means «year only» (`birthDayKnown`): no birthday, no exact match, the gate waits for the end of the 18th year (TV too), and Enrich asks the sources again and completes it when two agree. A work of 1970-01-01 has no date (`realWorkDate`). «أول عمل» needs a known day after she was 18.
+- «ترتيبي»: `rankIds/setRank/moveRank` (no one twice), delete, type a number, undo, long press at home.
+- TV captions: unclear lines are heard twice and dropped if still unclear (`avg_logprob`), `VoicePitch` guesses man/woman for the translator and splits a sentence of two voices, two short lines in one picture with dashes, time to read (15 letters/s, «max N» for the editor), the title and description go to the translator without library names and links (owner agreed 2026-12-28), «أعد آخر جملة», «مترجم» on cards and the row «مترجمة وجاهزة», «نبذة» (`about`).

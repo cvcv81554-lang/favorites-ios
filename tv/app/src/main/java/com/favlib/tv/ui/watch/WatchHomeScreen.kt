@@ -1,6 +1,7 @@
 package com.favlib.tv.ui.watch
 
 import com.favlib.tv.ui.components.bringIntoViewOnFocus
+import com.favlib.tv.ui.upNext
 import com.favlib.tv.ui.components.CardRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box

@@ -1483,6 +1483,8 @@ struct WatchItemView: View {
     @State private var playing: PlayItem?
     @State private var showStreams = false
     @State private var desc = ""
+    /// ترجمته العربية كاملة عندنا.
+    @State private var captioned = false
     @State private var cast: [String] = []
     @State private var didAuto = false
     @State private var sitesChoice = false   // «من المواقع»: سؤال التشغيل (بس مع «اسألني كل مرة»)
@@ -1501,6 +1503,14 @@ struct WatchItemView: View {
                 libraryCard(g, pr).padding(.horizontal, Space.page)
                 moments
                 missingCast
+                if captioned {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("مترجم", systemImage: "captions.bubble").font(Theme.font(TextSize.note, .medium)).foregroundStyle(Theme.muted)
+                        let a = CaptionAbout.text(item.key)
+                        if !a.isEmpty { Text(a).font(Theme.font(TextSize.body)).foregroundStyle(Theme.text.opacity(0.88)).lineSpacing(5) }
+                    }.padding(.horizontal, Space.page)
+                    .accessibilityElement(children: .combine)
+                }
                 if !desc.isEmpty { Text(desc).font(Theme.font(TextSize.body)).foregroundStyle(Theme.text.opacity(0.88)).lineSpacing(5).lineLimit(8).padding(.horizontal, Space.page) }
                 sourceOptions.padding(.horizontal, Space.page)
                 streamsSection.padding(.horizontal, Space.page)
@@ -1788,6 +1798,7 @@ struct WatchItemView: View {
         if index.snap == nil { await index.refresh(model) }
         for e in store.enabled { addonNames[e.id] = store.name(e) }
         desc = item.metas.first { !$0.description.isEmpty }?.description ?? ""
+        captioned = CaptionFiles.read(item.key).map { $0.gap(from: 0) == nil && !$0.cues.isEmpty } ?? false
         cast = Array(Set(item.metas.flatMap(\.cast)))
         // استكمال فوري بالرابط المحفوظ (بدون انتظار)
         if autoplay, !didAuto, let pr = hist.entry(item.key), !pr.done, pr.pos >= 20, !pr.streamURL.isEmpty {

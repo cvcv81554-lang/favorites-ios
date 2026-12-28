@@ -458,3 +458,4 @@ Reply `{"want": {…}}` = the same object with the position now, or nothing when
 
 ### v9 — captions made on the TV reach the phone (Dec 2026)
 `/v1/state` request: `cfReview` (the model that checks). Response: `captionsMade: [{"key","len","n"}]`, the last 40 videos the TV captioned; `n` grows when the lines get better. `POST /v1/captions {"get": "<key>"}` → `{"track": {"key","len","cues","heard"}}`.
+The `track` of that answer also has `about` («نبذة», two lines about the story; "" = none).

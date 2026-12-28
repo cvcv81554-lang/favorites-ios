@@ -128,7 +128,7 @@ public enum CaptionCut {
         }
         for i in out.indices {
             let limit = i + 1 < out.count ? max(out[i + 1].s, out[i].e) : out[i].s + 10
-            out[i].e = min(max(out[i].e + 0.3, out[i].s + 1.5), limit)
+            out[i].e = min(max(out[i].e + 0.3, out[i].s + max(1.5, Double(out[i].t.count) / 15)), limit)
         }
         return out.filter { $0.e > $0.s }
     }
@@ -157,7 +157,7 @@ public enum CaptionCut {
         // السطر القصير يبقى ثانية ونص لو ما وراه شي
         for i in out.indices {
             let limit = i + 1 < out.count ? out[i + 1].s : out[i].s + 10
-            out[i].e = min(max(out[i].e + 0.3, out[i].s + 1.5), limit)
+            out[i].e = min(max(out[i].e + 0.3, out[i].s + max(1.5, Double(out[i].t.count) / 15)), limit)
         }
         return out.filter { $0.e > $0.s }
     }
