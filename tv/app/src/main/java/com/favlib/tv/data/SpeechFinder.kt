@@ -90,7 +90,7 @@ class SpeechFinder(weights: ByteArray) {
             if (start >= 0) raw += intArrayOf(start, p.size)
             val out = ArrayList<IntArray>()
             for (r in raw) {
-                if (r[1] - r[0] < 5) continue   // under a sixth of a second: a click
+                if (r[1] - r[0] < 7) continue   // under 0.22 s: a click, or the network waking up
                 val a = maxOf(0, r[0] * 512 - 4800); val b = minOf(size, r[1] * 512 + 4800)   // 0.3 s
                 val last = out.lastOrNull()
                 if (last != null && a - last[1] < 6400) last[1] = b else out += intArrayOf(a, b)
