@@ -98,7 +98,7 @@ struct LibraryView: View {
         case .nophoto: return p.photos.isEmpty
         case .noworks: return p.works.isEmpty
         case .nobirth: return p.birth.isEmpty
-        case .bday: return p.birth.count >= 7 && Int(p.birth.dropFirst(5).prefix(2)) == Calendar.current.component(.month, from: Date())
+        case .bday: return p.birth.count >= 7 && (p.birth.count == 7 || birthDayKnown(p.birth)) && Int(p.birth.dropFirst(5).prefix(2)) == Calendar.current.component(.month, from: Date())
         case .unlinked: return p.stashIds.isEmpty && p.pdbIds.isEmpty
         }
     }
@@ -198,7 +198,7 @@ struct LibraryView: View {
             // كتابة سريعة أو تعديلات متتالية ⇒ حساب واحد؛ الفلاتر والترتيب فورًا
             if let s = shownRun, s.query != r.query || s.rev != r.rev { do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return } }
             let src = Source(performers: model.performers, works: r.smart == .upcoming ? model.works : [], feats: model.feats, today: model.derived.today,
-                             profile: model.derived.profile, rank: r.sort == .rank ? (model.store.kv("my_rank")?.array ?? []).compactMap { $0.string } : [])
+                             profile: model.derived.profile, rank: r.sort == .rank ? model.rankIds : [])
             let sameLib = shownRun?.rev == r.rev, had = countries
             let out = await Task.detached(priority: .userInitiated) { (Self.filtered(r, src), sameLib ? had : Self.countries(src.performers)) }.value
             if Task.isCancelled { return }

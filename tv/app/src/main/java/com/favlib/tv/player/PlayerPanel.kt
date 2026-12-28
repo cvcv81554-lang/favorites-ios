@@ -142,7 +142,7 @@ internal fun BoxScope.PlayerPanel(s: PlayerSession, w: PlayWatch, tools: PlayToo
                     item(key = "h-audio") { PanelHeader("المسار الصوتي") }
                     itemsIndexed(s.audio, key = { i, _ -> "a$i" }) { _, a -> PanelRow(a.label, a.selected, onClick = { s.selectTrack(a, C.TRACK_TYPE_AUDIO) }) }
                 }
-                captionRows()
+                captionRows(onClose)
                 item(key = "h-subs") { PanelHeader("الترجمة اللي مع الفيديو") }
                 item(key = "s-off") { PanelRow("بدون ترجمة", s.subsOff, onClick = { s.subtitlesOff() }) }
                 itemsIndexed(s.subs, key = { i, _ -> "s$i" }) { _, t -> PanelRow(t.label, t.selected && !s.subsOff, onClick = { s.selectTrack(t, C.TRACK_TYPE_TEXT) }) }

@@ -1065,7 +1065,7 @@ internal fun BrowseCard(
         when {
             com.favlib.tv.ui.components.inCloud(e.workKey) -> StatusBadge(e.seen, "MEGA", Icons.Filled.Cloud)
             e.cached -> StatusBadge(e.seen, "جاهز", Icons.Filled.Bolt, Fav.ok)
-            else -> StatusBadge(e.seen, if (e.quality > 0) Browse.qualityLabel(e.quality) else "")
+            else -> StatusBadge(e.seen, (if (e.quality > 0) Browse.qualityLabel(e.quality) else "").let { b -> if (com.favlib.tv.data.Captions.isReady(e.itemKey) || com.favlib.tv.data.Captions.isReady(e.page?.let { "site:$it" })) listOf(b, "مترجم").filter { it.isNotEmpty() }.joinToString("  ") else b })
         }
         TimeBadge(Fmt.duration(e.durSec), progress = e.progress > 0)
     }

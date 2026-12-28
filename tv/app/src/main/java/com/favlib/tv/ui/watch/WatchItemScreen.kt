@@ -227,6 +227,9 @@ fun WatchItemScreen(itemKey: String, nav: AppNav) {
                         if (item.metas.size > 1) "${item.metas.size} مصادر" else "",
                         if (work != null) "في مكتبتك" else "",
                     ), Modifier.padding(top = 10.dp))
+                    com.favlib.tv.data.Captions.ready[item.key]?.let { r ->
+                        Text(if (r.about.isEmpty()) "ترجمته جاهزة" else "نبذة: " + r.about, style = MaterialTheme.typography.bodyMedium, color = Fav.text, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                    }
                     if (desc.isNotEmpty()) Text(desc, style = MaterialTheme.typography.bodyMedium, color = Fav.text, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
                 }
             }

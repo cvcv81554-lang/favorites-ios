@@ -95,7 +95,16 @@ import FavCore
     @ObservationIgnored private var reader: PageReader?
 
     // MARK: الحالة
-    private func load(_ m: AppModel) { if !loaded { data = m.store.kv("enrich")?.object ?? [:]; loaded = true } }
+    private func load(_ m: AppModel) {
+        guard !loaded else { return }
+        data = m.store.kv("enrich")?.object ?? [:]; loaded = true
+        // مرة وحدة: اللي ميلادهن «1 يناير» كانت المصادر تنرفض لهن، فنسألها من جديد عن التاريخ الصحيح
+        guard m.store.kv("enrich_meta")?["jan1"] == nil else { return }
+        for p in m.performers where p.birth.count >= 10 && yearOnly(p) { if var e = data[p.id]?.object { e["s"] = nil; data[p.id] = .object(e) } }
+        setMeta("jan1", .bool(true), m)
+    }
+    /// نعرف سنة ميلادها بس.
+    private func yearOnly(_ p: Performer) -> Bool { p.birth.count == 4 || (p.birth.count >= 10 && !birthDayKnown(p.birth)) }
     static func on(_ m: AppModel) -> Bool { m.store.kv("enrich_meta")?["on"]?.bool ?? true }
     func setOn(_ v: Bool, _ m: AppModel) { setMeta("on", .bool(v), m); status = v ? "" : "متوقفة"; rev += 1 }
     private func setMeta(_ k: String, _ v: JSONValue, _ m: AppModel) { var o = m.store.kv("enrich_meta")?.object ?? [:]; o[k] = v; try? m.store.setKV("enrich_meta", .object(o)) }
@@ -282,8 +291,8 @@ import FavCore
         }
         e["al"] = .array(kept.map { .string($0) }); e["ra"] = .array(gone.sorted().map { .string($0) })
         // سنة ميلاد بس عندك، ومصدرين متفقين على نفس التاريخ الكامل ونفس السنة ⇒ نكمّله. غير كذا الميلاد ما يُمس
-        if p.birth.count == 4, !off.contains("birth") {
-            let full = Dictionary(grouping: recs.filter { $0.birth.hasPrefix(p.birth) }, by: \.birth).filter { $0.value.count >= 2 }.keys
+        if yearOnly(p), !off.contains("birth") {
+            let full = Dictionary(grouping: recs.filter { birthDayKnown($0.birth) && $0.birth.hasPrefix(p.birth.prefix(4)) }, by: \.birth).filter { $0.value.count >= 2 }.keys
             if full.count == 1, let b = full.first { pending[p.id, default: [:]]["birth"] = .string(b); e["bd"] = .string(p.birth) }
         }
         data[p.id] = .object(e); dirty.insert(p.id)
@@ -301,7 +310,7 @@ import FavCore
             let al = (o["al"]?.array ?? []).compactMap(\.string)
             if !al.isEmpty { ch["aliases"] = .string(([p.aliases] + al).filter { !$0.isEmpty }.joined(separator: ", ")) }
             if let b = o["bio"], (p.raw["bio"]?.text ?? "").isEmpty { ch["bio"] = b }
-            if let b = o["birth"], p.birth.count == 4 { ch["birth"] = b }
+            if let b = o["birth"], yearOnly(p) { ch["birth"] = b }
             let ph = (o["ph"]?.array ?? []).filter { !p.photos.contains($0.string ?? "") }
             if !ph.isEmpty { ch["photos"] = .array(p.photos.map { .string($0) } + ph) }
             if let w = o["w"]?.array { ch["works"] = .array(mergeWorks(p.works, w.compactMap(\.object)).list.map { .object($0) }) }

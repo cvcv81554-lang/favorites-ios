@@ -116,6 +116,8 @@ public struct Memory: Identifiable, Sendable {
     public let p: Performer; public let text: String; public let inDays: Int; public let kind: String
     public var id: String { p.id + kind }
 }
+/// «سنة»، «سنتين»، «3 سنوات»، «12 سنة».
+func yearsWord(_ n: Int) -> String { n == 1 ? "سنة" : n == 2 ? "سنتين" : n <= 10 ? "\(n) سنوات" : "\(n) سنة" }
 /// ذكريات اليوم والأيام القادمة: سنوات على أول عمل لها، وسنوات على إضافتها لمكتبتك.
 public func memories(_ lib: [Performer], days: Int = 7, now: Date = Date()) -> [Memory] {
     let t = tday(now)
@@ -131,11 +133,14 @@ public func memories(_ lib: [Performer], days: Int = 7, now: Date = Date()) -> [
         }
     }
     for p in lib where !p.isMinor && (p.fav || p.rating >= 3.5) {
-        if let first = p.works.compactMap({ dnum($0["d"]?.text ?? "") }).filter({ $0 <= t }).min() {
-            anniversary(first, { "\($0 == 1 ? "سنة" : $0 == 2 ? "سنتين" : "\($0) سنوات") على أول عمل لها" }, p, "debut")
+        // أول عمل بيوم معروف، وبعد ما صار عمرها 18: غيره تاريخ غلط أو عمل مو لها
+        let adult = (Int(p.birth.prefix(4)) ?? 1900) + 18
+        let dates = p.works.compactMap { $0["d"]?.text }.filter { (Int($0.prefix(4)) ?? 0) >= adult }
+        if let d = dates.filter({ $0.count >= 4 }).min(), !d.dropFirst(4).hasPrefix("-01-01"), let first = dnum(d), first <= t {
+            anniversary(first, { "\(yearsWord($0)) على أول عمل لها" }, p, "debut")
         }
         if p.added > 0 {
-            anniversary(Int(p.added / 1000 / 86400), { "\($0 == 1 ? "سنة" : $0 == 2 ? "سنتين" : "\($0) سنوات") في مكتبتك" }, p, "added")
+            anniversary(Int(p.added / 1000 / 86400), { "\(yearsWord($0)) في مكتبتك" }, p, "added")
         }
     }
     return out.sorted { $0.inDays != $1.inDays ? $0.inDays < $1.inDays : ($0.p.fav ? 1 : 0) > ($1.p.fav ? 1 : 0) }

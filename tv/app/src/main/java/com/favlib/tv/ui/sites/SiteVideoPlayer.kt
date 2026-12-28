@@ -413,7 +413,8 @@ internal fun SiteVideoPlayer(
     ) {
         VideoSurface(player, keepOn = slept.isEmpty(), watch = watch)
         InfoLine(watch, Modifier.align(Alignment.TopEnd))
-        if (!asking && !over) CaptionText(nowKey, siteId.orEmpty(), player, lifted = show, hidden = panel, women = com.favlib.tv.sites.SitePlay.who(page).size, client = { media.client() }) { if (ready && !failed) media.url to captionHeaders(media) else "" to emptyMap() }
+        if (!asking && !over) CaptionText(nowKey, siteId.orEmpty(), player, lifted = show, hidden = panel, women = com.favlib.tv.sites.SitePlay.who(page).size,
+            item = remember(nowKey, title) { com.favlib.tv.data.WatchItem(nowKey, title, poster = com.favlib.tv.sites.SitePlay.hit(page)?.thumb.orEmpty(), performerIds = com.favlib.tv.sites.SitePlay.who(page).ifEmpty { who }) }, client = { media.client() }) { if (ready && !failed) media.url to captionHeaders(media) else "" to emptyMap() }
         if (hurry) FastMark(if (speed >= 2f) 3f else 2f)
         if (usualAt > 0 && !panel) FromStartLine()
         if (buffering && t < 1) {

@@ -31,6 +31,7 @@ import com.favlib.tv.data.SoundCutter
 import com.favlib.tv.data.SoundPart
 import com.favlib.tv.data.SpeechFinder
 import com.favlib.tv.data.SpeechPack
+import com.favlib.tv.data.VoicePitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -128,11 +129,16 @@ internal class CaptionMaker(
     private val ahead: Double = 480.0,
     /** Made before he opens it: the whole, then done. */
     private val once: Boolean = false,
+    /** The film, for the mark and the row of ready ones. */
+    private val item: com.favlib.tv.data.WatchItem? = null,
+    /** Its title and description, without names. */
+    private val story: suspend () -> String = { "" },
 ) {
     private var language: String? = null
     private val votes = HashMap<String, Int>()
     private var said: List<String> = emptyList()
-    private val cast = CaptionRules.cast(women)
+    private var cast = CaptionRules.cast(women)
+    private var toldAbout = false
     private val finder: SpeechFinder? by lazy {
         try { SpeechFinder(ctx.applicationContext.assets.open("speech.bin").use { it.readBytes() }) } catch (e: java.io.IOException) { null }
     }
@@ -142,10 +148,12 @@ internal class CaptionMaker(
     suspend fun run(): Boolean {
         var bad = 0
         try {
+            cast = story() + cast
             while (true) {
                 val hole = box.now?.gap(pos() - 2)
                 if (hole == null || hole.first > pos() + ahead) {
                     if (review(hole?.first ?: len, hole == null)) continue
+                    if (hole == null && about()) continue
                     if (once) return hole == null
                     box.tell(if (box.now?.whole == true) "جاهزة لكل الفيديو" else "جاهزة لقدّام")
                     note()
@@ -167,7 +175,8 @@ internal class CaptionMaker(
     /** The phone may take it. */
     private fun note() {
         val t = box.now ?: return
-        val mark = t.src.size * 4 + t.src.sumOf { it.c }
+        Captions.noteReady(t, item)
+        val mark = t.src.size * 4 + t.src.sumOf { it.c } + t.about.length
         if (mark != noted && t.src.isNotEmpty()) { noted = mark; Captions.noteMade(t) }
     }
 
@@ -217,22 +226,67 @@ internal class CaptionMaker(
         } finally { withContext(NonCancellable + Dispatchers.Main) { ear.release() } }
     }
 
+    /** «نبذة» once the whole film is there. true = written now. */
+    private suspend fun about(): Boolean {
+        val t = box.now ?: return false
+        if (toldAbout || t.about.isNotEmpty() || t.src.size < 8 || !CaptionCloud.ready || CaptionCloud.used > CaptionCloud.FREE * 9 / 10) return false
+        toldAbout = true
+        val a = try { CaptionCloud.about(t.src.map { it.a }.filter { it.isNotBlank() }) } catch (e: CaptionCloud.Trouble) { return false }
+        if (a.isEmpty()) return false
+        box.now?.let { box.put(it.copy(about = a)) }
+        return true
+    }
+
+    /** One sentence the ear was not sure of, louder and alone. null = no better. */
+    private suspend fun closer(sound: SoundPart, c: CaptionCue, sure: Double): CaptionCloud.Heard? {
+        val a = ((c.s - 0.3) * SoundPart.RATE).toInt().coerceIn(0, sound.samples.size)
+        val b = ((c.e + 0.3) * SoundPart.RATE).toInt().coerceIn(a, sound.samples.size)
+        if (b - a < SoundPart.RATE / 2) return null
+        var top = 1
+        for (i in a until b) top = maxOf(top, kotlin.math.abs(sound.samples[i].toInt()))
+        val gain = minOf(8f, 29_000f / top)
+        val part = SoundPart(a.toDouble() / SoundPart.RATE, b.toDouble() / SoundPart.RATE, ShortArray(b - a) { (sound.samples[a + it] * gain).toInt().coerceIn(-32768, 32767).toShort() })
+        val again = try { CaptionCloud.hear(part, language, close = true) } catch (e: CaptionCloud.Trouble) { return null }
+        return again.takeIf { it.lines.isNotEmpty() && it.sure.average() > sure + 0.1 }
+    }
+
     private suspend fun lines(pack: SpeechPack): List<CaptionLine> {
-        val heard = CaptionCloud.hear(pack.sound(), language)
+        val sound = pack.sound()
+        val heard = CaptionCloud.hear(sound, language)
         if (heard.lines.isEmpty()) return emptyList()
+        // unclear: heard a second time; still unclear: not shown, better than a wrong line
+        val all = ArrayList<Pair<CaptionCue, List<CaptionCue>>>()
+        var second = 0
+        heard.lines.forEachIndexed { i, c ->
+            val sure = heard.sure.getOrNull(i) ?: 0.0
+            val w = heard.words.getOrNull(i).orEmpty()
+            val better = if (sure < UNSURE && second < 3 && CaptionCloud.used < CaptionCloud.FREE * 7 / 10) { second++; closer(sound, c, sure) } else null
+            if (better != null) better.lines.forEachIndexed { k, b -> if (better.sure[k] > LOST) all += b to better.words[k] }
+            else if (sure > LOST) all += c to w
+        }
+        if (all.isEmpty()) return emptyList()
         if (language == null && heard.language.isNotEmpty()) {
             val n = (votes[heard.language] ?: 0) + heard.lines.sumOf { it.t.length }
             votes[heard.language] = n
             if (n > 200) language = heard.language
         }
         fun back(c: CaptionCue): CaptionCue { val s = pack.real(c.s); return c.copy(s = s, e = maxOf(pack.real(c.e, closing = true), s + 0.05)) }
-        val said1 = if (heard.words.isNotEmpty()) CaptionRules.sentences(heard.words.map(::back)) else heard.lines.map(::back).filter { it.e > it.s }
+        // the pitch is read in the pack, where the sound is
+        fun hz(a: Double, b: Double) = VoicePitch.hz(sound.samples, (a * SoundPart.RATE).toInt(), (b * SoundPart.RATE).toInt())
+        val packed = if (all.all { it.second.isNotEmpty() }) CaptionRules.sentences(all.flatMap { it.second }, split = ::hz) else all.map { it.first }
+        val pairs = packed.map { back(it) to hz(it.s, it.e) }.filter { it.first.e > it.first.s }
+        val said1 = pairs.map { it.first }
         if (said1.isEmpty()) return emptyList()
         val text = said1.map { it.t }
-        if (heard.language == "ar") return said1.map { CaptionLine(it.s, it.e, it.t, it.t, 1) }
-        val arabic = CaptionCloud.arabic(text, said, cast)
+        if (heard.language == "ar") return pairs.map { (it, f) -> CaptionLine(it.s, it.e, it.t, it.t, 1, f) }
+        val arabic = CaptionCloud.arabic(pairs.map { (c, f) -> CaptionRules.voiced(c.t, f) }, said, cast)
         said = (said + text).takeLast(6)
-        return said1.mapIndexedNotNull { i, c -> arabic[i]?.let { CaptionLine(c.s, c.e, c.t, it) } }
+        return said1.mapIndexedNotNull { i, c -> arabic[i]?.let { CaptionLine(c.s, c.e, c.t, it, f = pairs[i].second) } }
+    }
+    private companion object {
+        /** Under this a sentence is heard twice, and under that it is not shown. */
+        const val UNSURE = -0.75
+        const val LOST = -1.3
     }
 
     /** One scene looked at again. true = there was one. */
@@ -279,6 +333,28 @@ internal object CaptionFix {
         }
     }
     fun clear() { note = "" }
+}
+
+/** What is known of a film before it is heard: its title and description. Names of the library and links never go out. */
+internal object CaptionStory {
+    suspend fun of(x: com.favlib.tv.data.WatchItem?): String = withContext(Dispatchers.Default) {
+        if (x == null) return@withContext ""
+        val lib = com.favlib.tv.data.Graph.library
+        val about = x.metas.firstOrNull { it.description.isNotBlank() }?.description
+            ?: (if (x.metas.isNotEmpty()) runCatching { com.favlib.tv.watch.WatchFeed.details(x)?.description }.getOrNull() else null)
+            ?: x.workKey?.let { k -> runCatching { lib.work(k)?.ds }.getOrNull() } ?: ""
+        val who = x.performerIds.toSet()
+        // every name of the library that is in the text, hers with each word of it alone too
+        val names = ArrayList<String>()
+        val text = (x.title + " " + about).lowercase()
+        for (p in runCatching { lib.snapshot.value.performers }.getOrDefault(emptyList())) {
+            val all = com.favlib.tv.ui.sites.siteNames(p.name, p.aliases)
+            for (n in all) if (n.lowercase() in text) names += n
+            if (p.id in who) for (n in all) names += n.split(' ').filter { it.length >= 3 }
+        }
+        for (m in x.metas) for (n in m.cast) { names += n; names += n.split(' ').filter { it.length >= 3 } }
+        CaptionRules.story(x.title, about, names)
+    }
 }
 
 /** Captions before he opens it: «موعد الليلة» and the first of «التالي», while nothing plays and more than half of the day's credit is there. */
@@ -338,9 +414,9 @@ internal object CaptionAhead {
             override fun put(t: com.favlib.tv.data.CaptionTrack) { this.t = t; Captions.save(t) }
             override fun tell(text: String) {}
         }
-        if (box.now.whole) return
+        if (box.now.whole) { Captions.noteReady(box.now, x.copy(key = l.key)); return }
         kotlinx.coroutines.coroutineScope {
-            val job = launch { CaptionMaker(app, l.client, l.url, l.headers, len, box, x.performerIds.size, { 0.0 }, { true }, ahead = 1e9, once = true).run() }
+            val job = launch { CaptionMaker(app, l.client, l.url, l.headers, len, box, x.performerIds.size, { 0.0 }, { true }, ahead = 1e9, once = true, item = x.copy(key = l.key), story = { CaptionStory.of(x) }).run() }
             // he opens something, or the credit goes down: his watching comes first; what is made stays
             while (job.isActive) { delay(1_000); if (!idle()) { job.cancel(); tried -= x.key } }
         }

@@ -84,7 +84,15 @@ public func minorRec(_ x: JSONObject?, now: Date = Date()) -> Bool {
     let b = x["birth"]
     if b == nil || b!.isNull || b!.text.trimmingCharacters(in: .whitespaces).isEmpty { return true }
     let a = sdAge(b, now: now)
-    return a.invalid || (a.age ?? 0) < 18
+    return a.invalid || (a.age ?? 0) < 18 || maybeMinor(b!.text, now: now)
+}
+
+/// يوم ميلادها معروف؟ المصادر تكتب 1 يناير لما ما تعرف إلا السنة، فما نعتبره يوم.
+public func birthDayKnown(_ birth: String) -> Bool { matches(birth, #"^\d{4}-\d{2}-\d{2}"#) && !birth.dropFirst(4).hasPrefix("-01-01") }
+/// 1 يناير = السنة بس: ننتظر آخرها قبل نقول 18.
+private func maybeMinor(_ birth: String, now: Date) -> Bool {
+    let b = birth.trimmingCharacters(in: .whitespacesAndNewlines)
+    return b.dropFirst(4).hasPrefix("-01-01") && (sdAge(String(b.prefix(4)), now: now).age ?? 0) < 18
 }
 
 /// مرشح خارجي (له birthRaw أو birth): مقبول فقط إن كان تاريخه يؤكد 18+.
@@ -92,7 +100,7 @@ public func adultOk(_ m: JSONObject?, now: Date = Date()) -> Bool {
     guard let m else { return false }
     let raw = (m["birthRaw"]?.text ?? "").isEmpty ? m["birth"] : m["birthRaw"]
     let a = sdAge(raw, now: now)
-    return !a.invalid && (a.age ?? 0) >= 18
+    return !a.invalid && (a.age ?? 0) >= 18 && !maybeMinor(raw?.text ?? "", now: now)
 }
 
 /// فئة 18–21 في «اكتشف»: تاريخ كامل مؤكد فقط (لا سنة وحدها ولا سنة وشهر).

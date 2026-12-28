@@ -88,7 +88,7 @@ public func upcomingBirthdays(_ lib: [Performer], days: Int = 45, now: Date = Da
     let t = ymd(now)
     let today = gregorian.date(from: DateComponents(year: t.0, month: t.1, day: t.2))!
     var out: [(Performer, Int, Int)] = []
-    for p in lib where !p.isMinor && matches(p.birth, #"^\d{4}-\d{2}-\d{2}"#) {
+    for p in lib where !p.isMinor && birthDayKnown(p.birth) {
         let y = Int(p.birth.prefix(4))!, m = Int(p.birth.dropFirst(5).prefix(2))!, d = Int(p.birth.dropFirst(8).prefix(2))!
         for yr in [t.0, t.0 + 1] {
             guard let next = gregorian.date(from: DateComponents(year: yr, month: m, day: min(d, daysIn(year: yr, month: m)))) else { continue }

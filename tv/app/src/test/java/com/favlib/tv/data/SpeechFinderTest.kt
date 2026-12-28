@@ -32,6 +32,35 @@ class SpeechFinderTest {
         for (i in 0..100) { val t = p.real(p.seconds * i / 100); assertTrue(t >= last); last = t }
     }
 
+    private fun voice(hz: Int, sec: Double) = ShortArray((sec * 16_000).toInt()) { i -> val t = i / 16_000.0; ((1..8).sumOf { k -> kotlin.math.sin(2 * Math.PI * hz * k * t) / k } * 4000).toInt().toShort() }
+
+    @Test fun whoSpeaks() {
+        assertEquals('M', VoicePitch.who(VoicePitch.hz(voice(115, 1.0), 0, 16_000)))
+        assertEquals('W', VoicePitch.who(VoicePitch.hz(voice(215, 1.0), 0, 16_000)))
+        assertEquals(0, VoicePitch.hz(ShortArray(16_000), 0, 16_000))
+        assertEquals('M', VoicePitch.who(VoicePitch.hz(sound, 97_000, 120_000)))   // the robot voice
+        // a sentence with a man in its first second and a woman in the next is two
+        val both = voice(115, 1.0) + voice(215, 1.0)
+        val w = (0 until 8).map { CaptionCue(it * 0.25, it * 0.25 + 0.25, "w$it") }
+        val parts = CaptionRules.byVoice(w) { a, b -> VoicePitch.hz(both, (a * 16_000).toInt(), (b * 16_000).toInt()) }
+        assertEquals(listOf(4, 4), parts.map { it.size })
+    }
+
+    @Test fun twoPeopleOnePicture() {
+        val two = CaptionRules.shown(listOf(CaptionLine(1.0, 1.8, "Ready?", "جاهزة؟", f = 110), CaptionLine(2.0, 2.6, "Yes", "إيوه", f = 210), CaptionLine(9.0, 10.0, "?", "", 1), CaptionLine(12.0, 12.5, "x", "ا".repeat(60), f = 210)))
+        assertEquals(listOf("- جاهزة؟\n- إيوه", "ا".repeat(60)), two.map { it.t })
+        assertTrue("long enough to read", two[1].e - two[1].s >= 3.9)
+    }
+
+    @Test fun whatIsSentAndRead() {
+        assertEquals("About this film (background only, to understand the scene; it may be partly wrong):\nshe meets she\nSee now\n\n",
+            CaptionRules.story("Ana Vale meets Mia", "See https://x.y/z now", listOf("Ana Vale", "Mia", "Ana")))
+        assertEquals(mapOf(0 to "", 1 to "تعالي"), CaptionRules.read("1|-\n2|(W) تعالي|max 20", 2, hide = true))
+        assertTrue(CaptionRules.read("1|-", 1).isEmpty())
+        val long = CaptionLine(0.0, 1.0, "Hey", "ا".repeat(50), f = 200)
+        assertTrue(CaptionRules.review(listOf(long, CaptionLine(1.2, 2.0, "Go", "روح")), emptyList(), emptyList()).startsWith("Lines, as number|original|draft:\n1|(W) Hey|" + "ا".repeat(50) + "|max 20\n"))
+    }
+
     @Test fun linesFromSentences() {
         var t = CaptionTrack("k", 100.0).plusLines(listOf(CaptionLine(10.0, 12.0, "Hi", "أهلًا"), CaptionLine(13.0, 14.0, "Go", "روح")), 0.0, 40.0)
         assertEquals("أهلًا", t.line(11.0)); assertEquals(40.0, t.gap(0.0)!!.first, 0.0)

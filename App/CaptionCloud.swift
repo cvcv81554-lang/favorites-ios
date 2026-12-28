@@ -59,14 +59,20 @@ import FavCore
         var choices: [Choice]?
     }
 
-    private func ask(_ lines: [String], _ before: [String], _ m: Model) async throws -> String {
+    /// «نبذة»: سطرين عن القصة من كلامه. فاضي = ما طلع شي زين.
+    func about(_ lines: [String]) async -> String {
+        guard ready, let a = try? await ask(CaptionPrompt.about, CaptionPrompt.dialogue(lines), model) else { return "" }
+        return CaptionPrompt.goodAbout(a)
+    }
+    private func ask(_ lines: [String], _ before: [String], _ m: Model) async throws -> String { try await ask(CaptionPrompt.system, CaptionPrompt.user(lines, before: before), m) }
+    private func ask(_ system: String, _ text: String, _ m: Model) async throws -> String {
         guard account.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }), let url = URL(string: "https://api.cloudflare.com/client/v4/accounts/\(account)/ai/v1/chat/completions") else { throw Trouble(why: "رقم الحساب مو مضبوط") }
         var r = URLRequest(url: url, timeoutInterval: 90)
         r.httpMethod = "POST"
         r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let user = CaptionPrompt.user(lines, before: before) + (m == .qwen ? "\n/no_think" : "")
-        r.httpBody = try JSONEncoder().encode(Body(model: m.rawValue, messages: [Msg(role: "system", content: CaptionPrompt.system), Msg(role: "user", content: user)], chat_template_kwargs: m == .qwenBig ? ["enable_thinking": false] : nil))
+        let user = text + (m == .qwen ? "\n/no_think" : "")
+        r.httpBody = try JSONEncoder().encode(Body(model: m.rawValue, messages: [Msg(role: "system", content: system), Msg(role: "user", content: user)], chat_template_kwargs: m == .qwenBig ? ["enable_thinking": false] : nil))
         let (d, resp) = try await URLSession.shared.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 200, let t = (try? JSONDecoder().decode(Answer.self, from: d))?.choices?.first?.message?.content { trouble = ""; return t }

@@ -91,7 +91,7 @@ final class Derived {
                         ignore: Set((m.store.kv("taste_ignore")?.array ?? []).compactMap { $0.string }),
                         answers: (m.store.kv("intel_answers")?.object ?? [:]).compactMapValues { $0.string },
                         newsLog: (m.store.kv("news_log")?.array ?? []).compactMap { $0.object },
-                        myRank: (m.store.kv("my_rank")?.array ?? []).compactMap { $0.string },
+                        myRank: m.rankIds,
                         followed: Set((m.store.kv("my_studios")?.array ?? []).compactMap { $0.string.map(norm) }))
         inp.tasteIn = m.tasteInputs()
         inp.candExtra = d.candExtra

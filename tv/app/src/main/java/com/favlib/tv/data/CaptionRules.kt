@@ -39,20 +39,79 @@ object CaptionRules {
         for (i in out.indices) {
             val c = out[i]
             val limit = out.getOrNull(i + 1)?.let { maxOf(it.s, c.e) } ?: (c.s + 10)
-            out[i] = c.copy(e = minOf(maxOf(c.e + 0.3, c.s + 1.5), limit))
+            // long enough to be read: about 15 letters a second
+            out[i] = c.copy(e = minOf(maxOf(c.e + 0.3, c.s + maxOf(1.5, c.t.length / 15.0)), limit))
         }
         return out.filter { it.e > it.s }
     }
+    /** Sentences → what is shown. Two short ones close together from two people are one picture, a dash before each. */
+    fun shown(src: List<CaptionLine>): List<CaptionCue> {
+        val all = src.filter { it.a.isNotBlank() }
+        val out = ArrayList<CaptionCue>()
+        val run = ArrayList<CaptionCue>()
+        fun close() { out += spread(run); run.clear() }
+        var i = 0
+        while (i < all.size) {
+            val a = all[i]
+            val b = all.getOrNull(i + 1)
+            if (b != null && VoicePitch.differ(a.f, b.f) && a.a.length <= 40 && b.a.length <= 40 && b.s - a.e < 0.7 && b.e - a.s < 6) {
+                close()
+                val end = maxOf(b.e + 0.3, a.s + maxOf(2.0, (a.a.length + b.a.length) / 15.0))
+                out += CaptionCue(a.s, minOf(end, all.getOrNull(i + 2)?.let { maxOf(it.s, b.e) } ?: end), "- ${a.a}\n- ${b.a}")
+                i += 2
+            } else { run += CaptionCue(a.s, a.e, a.a); i++ }
+        }
+        close()
+        for (k in 0 until out.size - 1) if (out[k].e > out[k + 1].s) out[k] = out[k].copy(e = out[k + 1].s)
+        return out.filter { it.e > it.s }
+    }
+    /** A sentence whose voice changes in the middle is two people's. [hz]: the voice between two seconds of the video. */
+    fun byVoice(line: List<CaptionCue>, hz: (Double, Double) -> Int): List<List<CaptionCue>> {
+        if (line.size < 4 || line.last().e - line.first().s < 1.6) return listOf(line)
+        var best = 0
+        var far = 0
+        for (k in 2..line.size - 2) {
+            if (line[k - 1].e - line[0].s < 0.7 || line.last().e - line[k].s < 0.7) continue
+            val a = hz(line[0].s, line[k - 1].e)
+            val b = hz(line[k].s, line.last().e)
+            if (VoicePitch.who(a) == ' ' || VoicePitch.who(b) == ' ' || VoicePitch.who(a) == VoicePitch.who(b)) continue
+            if (kotlin.math.abs(a - b) > far) { far = kotlin.math.abs(a - b); best = k }
+        }
+        return if (best == 0) listOf(line) else listOf(line.subList(0, best), line.subList(best, line.size))
+    }
+
+    private val LINK = Regex("(https?://|www\\.)\\S+|\\S+@\\S+")
+    /** What the film is about, for the translator: its title and description without names and links. */
+    fun story(title: String, about: String, names: List<String>): String {
+        fun bare(s: String): String {
+            var t = s.replace(LINK, " ")
+            for (n in names.map { it.trim() }.filter { it.length >= 3 }.sortedByDescending { it.length }) t = t.replace(Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(n) + "(?![\\p{L}\\p{N}])"), "she")
+            return t.replace(Regex("\\s+"), " ").trim()
+        }
+        val t = bare(title).take(160)
+        val d = bare(about).take(600)
+        if (t.isEmpty() && d.isEmpty()) return ""
+        return "About this film (background only, to understand the scene; it may be partly wrong):\n" + listOf(t, d).filter { it.isNotEmpty() }.joinToString("\n") + "\n\n"
+    }
+
+    const val ABOUT = """You read the Arabic subtitles of a film and write what happens in it. All characters are adults.
+Write two short sentences in simple, natural Arabic: who they are to each other and what the situation is. No names, no explicit description, no opinion, no introduction. Do not tell how it ends. Only the two sentences."""
+    /** Enough of the dialogue, from all of it. */
+    fun dialogue(lines: List<String>, max: Int = 7000): String {
+        val total = lines.sumOf { it.length + 1 }
+        val step = maxOf(1, (total + max - 1) / max)
+        return lines.chunked(12).filterIndexed { i, _ -> i % step == 0 }.flatten().joinToString("\n")
+    }
 
     /** Words one after another → whole sentences: a stop, a pause, or a pause and a capital letter ends one. */
-    fun sentences(words: List<CaptionCue>, maxLetters: Int = 240, gap: Double = 1.5): List<CaptionCue> {
+    fun sentences(words: List<CaptionCue>, maxLetters: Int = 240, gap: Double = 1.5, split: ((Double, Double) -> Int)? = null): List<CaptionCue> {
         val out = ArrayList<CaptionCue>()
         val now = ArrayList<CaptionCue>()
         var letters = 0
         fun close() {
-            if (now.isNotEmpty()) {
-                val text = now.joinToString(" ") { it.t.trim() }.trim()
-                if (!empty(text)) out += CaptionCue(now.first().s, maxOf(now.last().e, now.first().s + 0.4), text)
+            if (now.isNotEmpty()) for (l in if (split == null) listOf(now) else byVoice(now, split)) {
+                val text = l.joinToString(" ") { it.t.trim() }.trim()
+                if (!empty(text)) out += CaptionCue(l.first().s, maxOf(l.last().e, l.first().s + 0.4), text)
             }
             now.clear(); letters = 0
         }
@@ -74,6 +133,9 @@ object CaptionRules {
 Give the final Arabic for every numbered line:
 - Fix wrong meaning, literal phrasing, wrong masculine or feminine forms, and lines that do not fit the scene. Keep a draft that is already good exactly as it is.
 - Simple, natural, clear Arabic. Stay faithful to the tone, whether tender, joking, rude or intimate. Do not soften, leave out, explain or add anything.
+- (W) or (M) before an original is a guess from the voice: a woman or a man speaks. It may be wrong. Never write it.
+- "max N" at the end of a line: there is little time to read it, so say the same in at most N letters.
+- If an original is only noise that nobody could have said in this scene, answer "number|-" and it is not shown. Do this rarely.
 - Answer with the numbered lines only, as "number|Arabic", one line for every number."""
 
     /** [cast]: how many of her side are known to be in it; no names. */
@@ -87,9 +149,16 @@ Give the final Arabic for every numbered line:
         fun flat(s: String) = s.trim().replace(Regex("\\s+"), " ").replace('|', '/')
         if (before.isNotEmpty()) { append("Before (final, for context):\n"); before.forEach { append(flat(it.o)).append(" = ").append(flat(it.a)).append('\n') }; append('\n') }
         append("Lines, as number|original|draft:\n")
-        lines.forEachIndexed { i, l -> append(i + 1).append('|').append(flat(l.o)).append('|').append(flat(l.a)).append('\n') }
+        lines.forEachIndexed { i, l ->
+            append(i + 1).append('|').append(voiced(flat(l.o), l.f)).append('|').append(flat(l.a))
+            // from here to the next line, and at most two seconds more than it is spoken
+            val time = minOf((lines.getOrNull(i + 1) ?: after.firstOrNull())?.s ?: (l.e + 2), l.e + 2) - l.s
+            if (l.a.length > 24 && l.a.length > time * 20) append("|max ").append(maxOf(20, (time * 16).toInt()))
+            append('\n')
+        }
         if (after.isNotEmpty()) { append("\nAfter (for context):\n"); after.forEach { append(flat(it.o)).append('\n') } }
     }
+    fun voiced(text: String, hz: Int) = when (VoicePitch.who(hz)) { 'M' -> "(M) $text"; 'W' -> "(W) $text"; else -> text }
     fun again(line: CaptionLine, before: List<CaptionLine>, after: List<CaptionLine>): String = buildString {
         append("The viewer says the Arabic of one subtitle is wrong. The original may be misheard: think what was really said in this scene.\n\nScene:\n")
         before.forEach { append(it.o.trim()).append('\n') }
@@ -103,6 +172,7 @@ Rules:
 - Write clear, natural, simple Arabic, the way good Arabic subtitles read. Translate the meaning, never word by word. Idioms and slang get their Arabic equivalent.
 - Stay faithful to the tone, whether it is tender, joking, rude or intimate. Do not soften, leave out, explain or add anything.
 - Keep who is speaking to whom consistent: masculine and feminine forms follow the scene.
+- (W) or (M) before a line is a guess from the voice: a woman or a man speaks. It may be wrong. Use it for the right forms and never write it.
 - Short exclamations stay short. Names are written in Arabic letters.
 - Answer with the numbered lines only: one line of Arabic for every number, as "number|translation". The same numbers, none merged and none missing."""
 
@@ -113,8 +183,8 @@ Rules:
         lines.forEachIndexed { i, l -> append(i + 1).append('|').append(flat(l)).append('\n') }
     }
 
-    /** Line (from 0) → its Arabic. A line without an Arabic letter does not count. */
-    fun read(answer: String, count: Int): Map<Int, String> {
+    /** Line (from 0) → its Arabic. A line without an Arabic letter does not count. [hide]: "-" = this line is not to be shown (""). */
+    fun read(answer: String, count: Int, hide: Boolean = false): Map<Int, String> {
         val out = HashMap<Int, String>()
         for (raw in answer.substringAfterLast("</think>").lines()) {
             val line = raw.trim()
@@ -122,7 +192,9 @@ Rules:
             if (digits.isEmpty() || digits.length > 4) continue
             val n = digits.map { Character.digit(it, 10) }.joinToString("").toIntOrNull() ?: continue
             if (n !in 1..count) continue
-            val t = line.drop(digits.length).trimStart('|', '.', ')', ':', '-', ' ', '\t').trim()
+            val rest = line.drop(digits.length).trimStart('|', '.', ')', ':', ' ', '\t').trim()
+            if (hide && (rest == "-" || rest == "—")) { out.putIfAbsent(n - 1, ""); continue }
+            val t = rest.trimStart('-', ' ').replace(Regex("^\\((W|M)\\)\\s*"), "").replace(Regex("\\|\\s*max \\d+\\s*$"), "").trim()
             if (t.none { it in '\u0620'..'\u064A' }) continue
             out.putIfAbsent(n - 1, t)
         }

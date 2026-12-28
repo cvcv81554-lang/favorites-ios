@@ -33,7 +33,7 @@ struct BracketView: View {
         .onAppear { if b == nil { b = Bracket(json: model.store.kv("bracket")) } }
     }
     var pool: [Performer] {
-        let rank = (model.store.kv("my_rank")?.array ?? []).compactMap { $0.string }
+        let rank = model.rankIds
         let r = Dictionary(rank.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         return model.performers.filter { ($0.fav || $0.rating >= 4) && !$0.cover.isEmpty }
             .sorted { (r[$0.id] ?? 9999, -$0.rating, -$0.elo) < (r[$1.id] ?? 9999, -$1.rating, -$1.elo) }

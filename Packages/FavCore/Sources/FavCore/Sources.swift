@@ -561,7 +561,8 @@ func namesOf(_ name: String, _ aliases: String) -> Set<String> {
     for a in aliases.components(separatedBy: CharacterSet(charactersIn: ",،;/")) where norm(a).count >= 3 { s.insert(norm(a)) }
     s.remove(""); return s
 }
-func fullDate(_ s: String) -> String { matches(s, #"^\d{4}-\d{2}-\d{2}"#) ? String(s.prefix(10)) : "" }
+/// تاريخ ميلاد يصلح للمطابقة: 1 يناير غالبًا «السنة بس»، فما يطابق ولا يخالف.
+func fullDate(_ s: String) -> String { birthDayKnown(s) ? String(s.prefix(10)) : "" }
 
 /// نفس الشخص في المصدرين؟ (محافظ: الخطأ يخلط ممثلتين)
 public func samePerson(_ a: Candidate, _ b: Candidate) -> Bool {

@@ -109,7 +109,7 @@ public func debuts(_ groups: [WorkGroup], now: Date = Date()) -> [Debut] {
     var first: [String: (Performer, WorkGroup)] = [:]
     let today = todayStr(now)
     for g in groups where !g.date.isEmpty && g.date <= today {
-        for p in g.who where !p.isMinor { if let f = first[p.id], f.1.date <= g.date { continue }; first[p.id] = (p, g) }
+        for p in g.who where !p.isMinor && (Int(g.date.prefix(4)) ?? 0) >= (Int(p.birth.prefix(4)) ?? 1900) + 18 { if let f = first[p.id], f.1.date <= g.date { continue }; first[p.id] = (p, g) }
     }
     return first.values.map { Debut(p: $0.0, g: $0.1, age: ageAtWork(birth: $0.0.birth, workDate: $0.1.d)) }.sorted { $0.g.date > $1.g.date }
 }

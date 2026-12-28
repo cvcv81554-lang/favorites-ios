@@ -337,20 +337,46 @@ struct RankRow: View {
 
 /// رف ترتيب: ثلاثة صفوف بأرقام كبيرة، والباقي في «الكل».
 struct RankShelf: View {
-    let title: String; let items: [Performer]; let value: (Performer) -> String
+    let title: String; let items: [Performer]
+    /// «ترتيبي»: يتعدل من مكانه (ضغطة مطوّلة)، و«عدّل» يفتح صفحته.
+    var editable = false
+    let value: (Performer) -> String
+    @Environment(AppModel.self) private var model
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Space.s) {
                 SectionHeader(title) {
-                    if items.count > 3 { NavigationLink { PerformerGridPage(title: title, items: items, caption: { value($0) }).themedScreen() } label: { MoreLabel() } }
+                    if editable { NavigationLink(value: Route.topList) { MoreLabel(text: "عدّل") } }
+                    else if items.count > 3 { NavigationLink { PerformerGridPage(title: title, items: items, caption: { value($0) }).themedScreen() } label: { MoreLabel() } }
                 }
                 ForEach(Array(items.prefix(3).enumerated()), id: \.element.id) { i, p in
                     NavigationLink(value: Route.performer(p.id)) { RankRow(rank: i + 1, p: p, value: value(p)) }
                         .buttonStyle(PressScale()).accessibilityIdentifier("shelf.performer")
+                        .contextMenu { if editable { RankMenu(id: p.id) } }
                 }
             }.padding(.horizontal, Space.page)
         }
     }
+}
+
+/// تحريكها في «ترتيبي» أو إزالتها منه.
+struct RankMenu: View {
+    @Environment(AppModel.self) private var model
+    let id: String
+    var changed: () -> Void = {}
+    var body: some View {
+        let ids = model.rankIds, i = ids.firstIndex(of: id) ?? 0
+        if i > 0 {
+            Button("خلها الأولى", systemImage: "arrow.up.to.line") { move(0) }
+            Button("ارفعها", systemImage: "arrow.up") { move(i - 1) }
+        }
+        if i < ids.count - 1 {
+            Button("نزّلها", systemImage: "arrow.down") { move(i + 1) }
+            Button("خلها الأخيرة", systemImage: "arrow.down.to.line") { move(ids.count - 1) }
+        }
+        Button("احذفها من ترتيبي", systemImage: "trash", role: .destructive) { model.setRank(ids.filter { $0 != id }); Haptic.tap(); changed() }
+    }
+    private func move(_ to: Int) { model.moveRank(id, to: to); Haptic.tap(); changed() }
 }
 
 /// رف وجوه دائرية: للّي تهم فيه المناسبة أكثر من الصورة.

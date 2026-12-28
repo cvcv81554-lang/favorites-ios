@@ -25,8 +25,8 @@ import java.util.concurrent.TimeUnit
  */
 object CaptionCloud {
     class Trouble(val why: String) : Exception(why)
-    /** [words]: with their own times, when the model gave them. */
-    class Heard(val lines: List<CaptionCue>, val language: String, val words: List<CaptionCue> = emptyList())
+    /** [words] of each line with their own times, and how [sure] it is of it (0 = very, −1 = hardly), when the model gave them. */
+    class Heard(val lines: List<CaptionCue>, val language: String, val words: List<List<CaptionCue>> = emptyList(), val sure: List<Double> = emptyList())
 
     private const val EAR = "@cf/openai/whisper-large-v3-turbo"
     private const val MISTRAL = "@cf/mistralai/mistral-small-3.1-24b-instruct"
@@ -100,10 +100,11 @@ object CaptionCloud {
     }
 
     /** What is said in [part], with the times of the video. [language]: known already, or null to find it. */
-    suspend fun hear(part: SoundPart, language: String?): Heard {
+    /** [close]: the second time, one unclear sentence: nothing of it is filtered out. */
+    suspend fun hear(part: SoundPart, language: String?, close: Boolean = false): Heard {
         val audio = withContext(Dispatchers.Default) { java.util.Base64.getEncoder().encodeToString(part.wav()) }
         val o = post("run/$EAR", buildJsonObject {
-            put("audio", audio); put("task", "transcribe"); put("vad_filter", true); put("condition_on_previous_text", false)
+            put("audio", audio); put("task", "transcribe"); put("vad_filter", !close); put("condition_on_previous_text", false)
             if (language != null) put("language", language)
         })
         spend((part.to - part.from) / 60 * 46.63)
@@ -112,24 +113,25 @@ object CaptionCloud {
 
     internal fun heard(o: JsonObject, from: Double, to: Double): Heard {
         fun JsonObject.num(k: String) = (this[k] as? JsonPrimitive)?.doubleOrNull
-        val words = ArrayList<CaptionCue>()
+        class Seg(val c: CaptionCue, val words: List<CaptionCue>, val sure: Double)
         val lines = (o["segments"] as? JsonArray).orEmpty().mapNotNull { e ->
             val s = e as? JsonObject ?: return@mapNotNull null
             val text = (s["text"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             val a = s.num("start") ?: return@mapNotNull null
             val b = s.num("end") ?: return@mapNotNull null
             if (CaptionRules.empty(text) || (s.num("no_speech_prob") ?: 0.0) > 0.8 || (s.num("compression_ratio") ?: 0.0) > 2.6) return@mapNotNull null
+            val words = ArrayList<CaptionCue>()
             for (x in (s["words"] as? JsonArray).orEmpty()) {
                 val o2 = x as? JsonObject ?: continue
                 val word = (o2["word"] as? JsonPrimitive)?.contentOrNull ?: continue
                 words += CaptionCue(from + (o2.num("start") ?: continue), from + (o2.num("end") ?: continue), word)
             }
-            CaptionCue(from + a, minOf(to, from + maxOf(b, a + 0.4)), text).takeIf { it.e > it.s }
+            CaptionCue(from + a, minOf(to, from + maxOf(b, a + 0.4)), text).takeIf { it.e > it.s }?.let { Seg(it, words, s.num("avg_logprob") ?: 0.0) }
         }
         // the same sentence again and again is the model's, not hers
-        val real = lines.filterIndexed { i, c -> i < 2 || lines[i - 1].t != c.t || lines[i - 2].t != c.t }
+        val real = lines.filterIndexed { i, c -> i < 2 || lines[i - 1].c.t != c.c.t || lines[i - 2].c.t != c.c.t }
         val lang = ((o["transcription_info"] as? JsonObject)?.get("language") as? JsonPrimitive)?.contentOrNull.orEmpty()
-        return Heard(real, lang, if (real.size == lines.size) words else emptyList())
+        return Heard(real.map { it.c }, lang, real.map { it.words }, real.map { it.sure })
     }
 
     /** Line → Arabic; what is missing twice stays out. */
@@ -143,7 +145,12 @@ object CaptionCloud {
     }
     /** The final Arabic of [lines] after a look at the whole scene. */
     suspend fun review(lines: List<CaptionLine>, before: List<CaptionLine>, after: List<CaptionLine>, cast: String): Map<Int, String> =
-        CaptionRules.read(ask(editor, CaptionRules.REVIEW, cast + CaptionRules.review(lines, before, after)), lines.size)
+        CaptionRules.read(ask(editor, CaptionRules.REVIEW, cast + CaptionRules.review(lines, before, after)), lines.size, hide = true)
+    /** «نبذة»: two lines about the story, from what is said in it. "" = nothing good came. */
+    suspend fun about(lines: List<String>): String {
+        val t = ask(editor, CaptionRules.ABOUT, CaptionRules.dialogue(lines), 0.3).substringAfterLast("</think>").replace(Regex("\\s+"), " ").trim()
+        return if (t.length in 20..420 && t.count { it in '\u0620'..'\u064A' } > t.length / 2) t else ""
+    }
     /** «هذا السطر غلط». */
     suspend fun again(line: CaptionLine, before: List<CaptionLine>, after: List<CaptionLine>, cast: String): String? =
         CaptionRules.read(ask(editor, CaptionRules.SYSTEM, cast + CaptionRules.again(line, before, after), 0.6), 1)[0]

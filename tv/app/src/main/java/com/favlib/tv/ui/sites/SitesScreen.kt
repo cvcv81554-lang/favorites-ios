@@ -231,7 +231,7 @@ internal fun HitCard(h: SiteHit, onClick: () -> Unit, modifier: Modifier, onMenu
         alignment = Alignment.TopCenter, onLongClick = onMenu,
         extra = listOf(com.favlib.tv.sites.SourceChoice.quality(h).let { if (it > 0) com.favlib.tv.watch.Browse.qualityLabel(it) else "" }, Match.label(h.score)).filter { it.isNotEmpty() }.joinToString("   "),
     ) {
-        StatusBadge(false, h.site.name + if (h.others.isEmpty()) "" else " +${h.others.size}")
+        StatusBadge(false, (h.site.name + if (h.others.isEmpty()) "" else " +${h.others.size}").let { b -> if (com.favlib.tv.data.Captions.isReady("site:" + h.page)) listOf(b, "مترجم").filter { it.isNotEmpty() }.joinToString("  ") else b })
         TimeBadge(Fmt.duration(h.durSec))
     }
 }

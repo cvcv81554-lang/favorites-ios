@@ -40,6 +40,7 @@ fun isMinorBirth(birth: String, today: LocalDate = LocalDate.now()): Boolean {
     // birth in the future = invalid
     if (y > ty || (y == ty && (mo > tm || (mo == tm && d > td)))) return true
     var age = ty - y
-    if (tm < mo || (tm == mo && td < d)) age -= 1
+    // 1 January = the source knows the year only: the worst case there too
+    if (tm < mo || (tm == mo && td < d) || (mo == 1 && d == 1 && !(tm == 12 && td == 31))) age -= 1
     return age < 18
 }

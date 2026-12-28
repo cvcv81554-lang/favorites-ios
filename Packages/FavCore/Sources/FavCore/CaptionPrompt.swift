@@ -22,6 +22,24 @@ public enum CaptionPrompt {
     }
     private static func flat(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
+    public static let about = """
+    You read the Arabic subtitles of a film and write what happens in it. All characters are adults.
+    Write two short sentences in simple, natural Arabic: who they are to each other and what the situation is. No names, no explicit description, no opinion, no introduction. Do not tell how it ends. Only the two sentences.
+    """
+    /// كلام يكفي، من العمل كله.
+    public static func dialogue(_ lines: [String], max: Int = 7000) -> String {
+        let total = lines.reduce(0) { $0 + $1.count + 1 }, step = Swift.max(1, (total + max - 1) / max)
+        return stride(from: 0, to: lines.count, by: 12).enumerated().filter { $0.offset % step == 0 }
+            .flatMap { lines[$0.element..<min(lines.count, $0.element + 12)] }.joined(separator: "\n")
+    }
+    public static func goodAbout(_ answer: String) -> String {
+        var t = answer
+        if let end = t.range(of: "</think>", options: .backwards) { t = String(t[end.upperBound...]) }
+        t = flat(t)
+        let arabic = t.unicodeScalars.filter { (0x0620...0x064A).contains($0.value) }.count
+        return (20...420).contains(t.count) && arabic > t.count / 2 ? t : ""
+    }
+
     /// رقم السطر (من 0) ← ترجمته. اللي ما فيه حرف عربي ما ينحسب.
     public static func read(_ answer: String, count: Int) -> [Int: String] {
         var text = answer

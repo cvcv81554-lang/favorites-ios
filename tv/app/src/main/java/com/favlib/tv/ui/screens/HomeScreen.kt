@@ -116,6 +116,7 @@ private class HomeData(
 /** Days until the next birthday (0 = today), or null without a full adult birth date. */
 private fun birthdayIn(p: Performer, now: LocalDate): Long? {
     val b = Fmt.parse(p.birth) ?: return null
+    if (b.dayOfYear == 1) return null   // 1 January = the source knows the year only
     val age = Fmt.age(p.birth) ?: return null
     if (age < 18) return null   // 18+ gate: the phone filters minors already; never show one here either
     var next = b.withYear(now.year)

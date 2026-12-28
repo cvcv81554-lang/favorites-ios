@@ -14,12 +14,14 @@ data class CaptionCue(val s: Double = 0.0, val e: Double = 0.0, val t: String = 
 
 /** A sentence as it was heard ([o]) and its Arabic ([a]). [c]: 0 = first translation, 1 = checked, 2 = corrected on his word. */
 @Serializable
-data class CaptionLine(val s: Double, val e: Double, val o: String, val a: String, val c: Int = 0)
+data class CaptionLine(val s: Double, val e: Double, val o: String, val a: String, val c: Int = 0,
+    /** How high the voice is ([VoicePitch]), 0 = not known. */ val f: Int = 0)
 
 /** The captions of one video. The same rules as FavCore/Captions.swift. */
 @Serializable
 data class CaptionTrack(val key: String = "", val len: Double = 0.0, val cues: List<CaptionCue> = emptyList(), val heard: List<List<Double>> = emptyList(),
-    /** Made on this TV: what the lines come from. Empty = from the phone. */ val src: List<CaptionLine> = emptyList()) {
+    /** Made on this TV: what the lines come from. Empty = from the phone. */ val src: List<CaptionLine> = emptyList(),
+    /** «نبذة»: two lines about the story, from its dialogue. */ val about: String = "") {
     /** A copy of another length says its words at other times. */
     fun fits(k: String, l: Double) = key == k && kotlin.math.abs(len - l) <= 3
 
@@ -63,13 +65,15 @@ data class CaptionTrack(val key: String = "", val len: Double = 0.0, val cues: L
     /** Better Arabic for some sentences (by their start). */
     fun with(better: Map<Double, CaptionLine>): CaptionTrack = copy(src = src.map { better[it.s] ?: it }).drawn(false)
     private fun drawn(keepOld: Boolean): CaptionTrack {
-        val made = CaptionRules.spread(src.map { CaptionCue(it.s, it.e, it.a) })
+        val made = CaptionRules.shown(src)
         if (!keepOld) return copy(cues = made)
         val from = src.firstOrNull()?.s ?: return this
         val to = src.last().e
         return copy(cues = (cues.filter { it.s < from || it.s >= to } + made).sortedBy { it.s })
     }
     val whole: Boolean get() = heard.any { it.size == 2 && it[0] <= 1 && it[1] >= len - 3 }
+    /** Where the sentence said at [t], or the last one before it, starts. */
+    fun sentence(t: Double): Double? = if (src.isNotEmpty()) src.lastOrNull { it.a.isNotBlank() && it.s <= t }?.s else cues.lastOrNull { it.s <= t }?.s
     fun heardAt(t: Double) = heard.any { it.size == 2 && t >= it[0] - 0.5 && t < it[1] }
 }
 
@@ -87,6 +91,10 @@ data class CaptionsResponse(val want: CaptionWant? = null, val track: CaptionTra
 /** v9: a video whose lines were made on this TV. [n] grows when they get better. */
 @Serializable
 data class CaptionMade(val key: String, val len: Double, val n: Int = 1)
+
+/** A video whose captions are whole: for the «مترجم» mark, its row, and «نبذة» on its page. */
+@Serializable
+data class CaptionReady(val item: WatchItem, val about: String = "")
 
 /** Where a maker puts what it makes: the video that plays ([Captions]), or one made ahead. */
 interface CaptionBox {
@@ -106,7 +114,7 @@ object Captions : CaptionBox {
     var answered by mutableStateOf(false); private set
     @Volatile private var dir: File? = null
 
-    fun attach(ctx: Context) { if (dir == null) dir = File(ctx.applicationContext.filesDir, "captions2") }   // 2: the better ear (Dec 2026), older lines are made again
+    fun attach(ctx: Context) { if (dir == null) { dir = File(ctx.applicationContext.filesDir, "captions2"); Thread { synchronized(this) { loadReady() } }.start() } }   // 2: the better ear (Dec 2026), older lines are made again
 
     private fun file(key: String): File? = dir?.let { d ->
         File(d, MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(12).joinToString("") { "%02x".format(java.util.Locale.US, it) } + ".json")
@@ -128,6 +136,24 @@ object Captions : CaptionBox {
     @Volatile private var made: List<CaptionMade>? = null
     private fun index() = dir?.let { JsonFile(File(it.parentFile, "captions_made.json"), kotlinx.serialization.builtins.ListSerializer(CaptionMade.serializer())) }
     fun madeHere(): List<CaptionMade> = made ?: (index()?.read() ?: emptyList()).also { made = it }
+    /** What plays now, for the row of ready ones. */
+    @Volatile var item: WatchItem? = null
+    /** Jumps in the video that plays (seconds). */
+    @Volatile var seek: ((Double) -> Unit)? = null
+    var ready by mutableStateOf<Map<String, CaptionReady>>(emptyMap()); private set
+    private fun shelf() = dir?.let { JsonFile(File(it.parentFile, "captions_ready.json"), kotlinx.serialization.builtins.ListSerializer(CaptionReady.serializer())) }
+    fun isReady(key: String?): Boolean = key != null && key in ready
+    private fun loadReady() { ready = shelf()?.read().orEmpty().associateBy { it.item.key } }
+    /** All of it is captioned. */
+    @Synchronized fun noteReady(t: CaptionTrack, x: WatchItem?) {
+        if (!t.whole || t.cues.isEmpty() || x == null || x.key != t.key) return
+        val old = ready[t.key]
+        val new = CaptionReady(x.copy(metas = if (x.metas.isNotEmpty()) x.metas else old?.item?.metas.orEmpty()), t.about.ifEmpty { old?.about.orEmpty() })
+        if (old == new) return
+        val all = (ready - t.key + (t.key to new)).entries.toList().takeLast(KEEP)
+        ready = all.associate { it.key to it.value }
+        try { shelf()?.write(all.map { it.value }) } catch (e: java.io.IOException) { FavLog.w("captions shelf not saved") }
+    }
     @Synchronized fun noteMade(t: CaptionTrack) {
         if (t.src.isEmpty()) return
         val old = madeHere().firstOrNull { it.key == t.key }

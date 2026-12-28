@@ -301,14 +301,14 @@ struct HomeView: View {
         case .dreams: dreamsCard(t)
         case .suggestions: suggestions
         case .because: BecauseYouLikeShelf()
-        case .myTop: RankShelf(title: "ترتيبي", items: myTop) { p in p.rating > 0 ? "\(p.rating.formatted()) من 5" : "" }
+        case .myTop: RankShelf(title: "ترتيبي", items: myTop, editable: true) { p in p.rating > 0 ? "\(p.rating.formatted()) من 5" : "" }
         case .insight: insightCard
         case .recent: RoundShelf(title: "تابعت مؤخرًا", items: ps.recent)
         case .topRated: RankShelf(title: "الأعلى تقييمًا", items: ps.topRated) { "\($0.rating.formatted()) من 5" }
         case .birthdays:
             let bd = model.derived.birthdays
             let bdById = Dictionary(bd.map { ($0.0.id, ($0.1, $0.2)) }, uniquingKeysWith: { a, _ in a })
-            RoundShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in bdById[p.id].map { $0.0 == 0 ? "اليوم، تكمل \($0.1)" : $0.0 == 1 ? "بكرة تكمل \($0.1)" : "بعد \($0.0) يوم تكمل \($0.1)" } }
+            RoundShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in bdById[p.id].map { $0.0 == 0 ? "اليوم، تكمل \($0.1)" : $0.0 == 1 ? "بكرة تكمل \($0.1)" : "بعد \($0.0) \($0.0 <= 10 ? "أيام" : "يوم") تكمل \($0.1)" } }
         case .toRate: PerformerShelf(title: "بانتظار تقييمك", items: ps.toRate)
         case .added: PerformerShelf(title: "أُضيفت حديثًا", items: ps.added, width: 104)
         }
@@ -403,7 +403,7 @@ struct HomeView: View {
         }
     }
 
-    var myTop: [Performer] { (model.store.kv("my_rank")?.array ?? []).compactMap { $0.string.flatMap { model.performer($0) } }.prefix(15).map { $0 } }
+    var myTop: [Performer] { model.rankIds.prefix(15).compactMap { model.performer($0) } }
 
     /// آخر 3 أخبار عن ممثلاتك.
     @ViewBuilder var newsCard: some View {

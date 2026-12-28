@@ -15,6 +15,14 @@ public func idConflict(_ a: JSONObject, _ b: JSONObject) -> Bool {
 }
 public func sharesId(_ a: JSONObject, _ b: JSONObject) -> Bool { !Set(sceneIdsOf(a)).isDisjoint(with: sceneIdsOf(b)) }
 
+/// 1970-01-01 (وقبل 1920) = المصدر ما عنده تاريخ: نشيله بدل ما نعرض سنة غلط.
+func realWorkDate(_ w: JSONObject) -> JSONObject {
+    guard let d = w["d"]?.string, d.hasPrefix("1970-01-01") || (d.count >= 4 && (Int(d.prefix(4)) ?? 0) < 1920) else { return w }
+    var o = w
+    o["d"] = nil
+    if let y = o["y"]?.text, y == "1970" || (Int(y) ?? 0) < 1920 { o["y"] = nil }
+    return o
+}
 func dayNumber(_ s: String) -> Int? {
     guard s.count >= 10, let y = Int(s.prefix(4)), let m = Int(s.dropFirst(5).prefix(2)), let d = Int(s.dropFirst(8).prefix(2)),
           let date = gregorian.date(from: DateComponents(year: y, month: m, day: d)) else { return nil }
@@ -72,6 +80,7 @@ public struct WorkGroup: Identifiable, Sendable {
     }
 
     mutating func absorb(_ w: JSONObject, _ it: Performer, _ idx: Int) {
+        let w = realWorkDate(w)
         func s0(_ k: String) -> String { w[k]?.text ?? "" }
         if t.isEmpty { t = s0("t") }
         if s.isEmpty { s = s0("s") }

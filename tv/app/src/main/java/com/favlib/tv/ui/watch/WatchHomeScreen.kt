@@ -230,6 +230,17 @@ fun WatchHomeScreen(nav: AppNav) {
                             .take(8)
                         for (fp in favs) item(key = "sites|" + fp.id) { com.favlib.tv.ui.sites.SitePerformerRow(fp.name, nav, mem, aliases = fp.aliases) }
                     }
+                    val spoken = com.favlib.tv.data.Captions.ready
+                    if (spoken.isNotEmpty() && selectedCat == null) item(key = "captioned") {
+                        Column(Modifier.padding(top = 22.dp)) {
+                            RowTitle("مترجمة وجاهزة", "ترجمتها العربية كاملة")
+                            CardRow {
+                                itemsIndexed(spoken.values.toList().asReversed(), key = { _, r -> r.item.key }) { _, r ->
+                                    WatchCard(r.item, { WatchCache.put(r.item); nav.upNext(r.item, "", queued = false) }, Modifier.focusKey(mem, "captioned|" + r.item.key), seen = isSeen(r.item, history), progress = history[r.item.key])
+                                }
+                            }
+                        }
+                    }
                     if (rows.isEmpty() && plan.isNotEmpty()) {
                         item(key = "none") {
                             Text(

@@ -189,7 +189,7 @@ struct PerformerScreen: View {
                 if let r = model.myRank(p.id) {
                     NavigationLink(value: Route.topList) { quickWord("#\(r) في ترتيبي") }.buttonStyle(.plain)
                 } else {
-                    Button { var l = (model.store.kv("my_rank")?.array ?? []); l.append(.string(p.id)); try? model.store.setKV("my_rank", .array(l)); Haptic.success(); model.touch() } label: { quickWord("أضف لترتيبي") }.buttonStyle(.plain)
+                    Button { model.setRank(model.rankIds + [p.id]); Haptic.success(); model.touch() } label: { quickWord("أضف لترتيبي") }.buttonStyle(.plain)
                 }
                 NavigationLink(value: Route.similar(p.id)) { quickWord("أشبهها") }.buttonStyle(.plain)
                 NavigationLink(value: Route.compare([p.id])) { quickWord("قارن") }.buttonStyle(.plain)

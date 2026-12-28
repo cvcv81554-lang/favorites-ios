@@ -103,28 +103,46 @@ struct TopListView: View {
     @Environment(AppModel.self) private var model
     @State private var ids: [String] = []
     @State private var adding = false
+    /// قبل آخر تغيير، لزر «تراجع».
+    @State private var before2: [String]?
+    @State private var placing: String?
+    @State private var place = ""
     var body: some View {
         let before = (model.store.kv("my_rank_snap")?["ids"]?.array ?? []).compactMap { $0.string }
         let moves = rankMovement(current: ids, before: before)
         ThemedList {
-            Section { Text("اسحب لإعادة الترتيب. يُحفظ تلقائيًا، وتظهر حركة كل واحدة منذ بداية الشهر.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
+            Section { Text("اسحب من الطرف عشان تغيّر مكانها، واضغط الدائرة الحمراء عشان تحذفها، واضغط رقمها عشان تكتب رقم ثاني. ينحفظ لحاله.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
             ForEach(Array(ids.enumerated()), id: \.element) { e in
                 if let p = model.performer(e.element) {
                     HStack(spacing: 12) {
-                        Text("\(e.offset + 1)").font(Theme.display(24)).monospacedDigit().foregroundStyle(e.offset == 0 ? Theme.gold : Theme.muted.opacity(0.7)).frame(minWidth: 34, alignment: .leading)
+                        Button { place = "\(e.offset + 1)"; placing = p.id } label: {
+                            Text("\(e.offset + 1)").font(Theme.display(24)).monospacedDigit().foregroundStyle(e.offset == 0 ? Theme.gold : Theme.muted.opacity(0.7)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.borderless).accessibilityLabel("رقمها \(e.offset + 1)، اضغط لتغييره")
                         PhotoView(ref: p.cover).frame(width: 60, height: 76).clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
                         VStack(alignment: .leading) { Text(p.name).font(Theme.font(TextSize.body, .semibold)); if p.rating > 0 { Stars(value: p.rating, size: 9) } }
                         Spacer()
                         movement(moves[p.id], isNew: !before.isEmpty && moves[p.id] == nil)
                     }
-                    .swipeActions { Button("إزالة", role: .destructive) { ids.removeAll { $0 == p.id }; save() } }
+                    .contextMenu { RankMenu(id: p.id) { before2 = ids; ids = model.rankIds } }
                 }
             }
-            .onMove { ids.move(fromOffsets: $0, toOffset: $1); save(); Haptic.tap() }
+            .onMove { before2 = ids; ids.move(fromOffsets: $0, toOffset: $1); save(); Haptic.tap() }
+            .onDelete { before2 = ids; ids.remove(atOffsets: $0); save(); Haptic.tap() }
         }
         .environment(\.editMode, .constant(.active))
         .pageTitle("ترتيبي")
-        .toolbar { Button { adding = true } label: { Image(systemName: "plus") } }
+        .toolbar {
+            if let old = before2 { Button("تراجع") { ids = old; before2 = nil; save(); Haptic.tap() } }
+            Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("أضف لترتيبك")
+        }
+        .alert("كم رقمها؟", isPresented: Binding(get: { placing != nil }, set: { if !$0 { placing = nil } })) {
+            TextField("الرقم", text: $place).keyboardType(.numberPad)
+            Button("تم") {
+                if let id = placing, let n = Int(place.map { $0.wholeNumberValue.map(String.init) ?? "" }.joined()), n > 0 { before2 = ids; model.moveRank(id, to: n - 1); ids = model.rankIds }
+                placing = nil
+            }
+            Button("إلغاء", role: .cancel) { placing = nil }
+        }
         .sheet(isPresented: $adding) { NavigationStack { pickList } }
         .onAppear { load() }
     }
@@ -141,20 +159,24 @@ struct TopListView: View {
         }.themedScreen().navigationTitle("أضف لترتيبك").toolbar { Button("تم") { adding = false } }
     }
     func load() {
-        ids = (model.store.kv("my_rank")?.array ?? []).compactMap { $0.string }.filter { model.performer($0) != nil }
-        if ids.isEmpty { ids = model.performers.filter { $0.fav || $0.rating >= 4 }.sorted { $0.rating != $1.rating ? $0.rating > $1.rating : $0.elo > $1.elo }.prefix(20).map(\.id); save() }
+        ids = model.rankIds
+        if model.store.kv("my_rank")?.array == nil { ids = model.performers.filter { $0.fav || $0.rating >= 4 }.sorted { $0.rating != $1.rating ? $0.rating > $1.rating : $0.elo > $1.elo }.prefix(20).map(\.id); save() }
         // لقطة شهرية للمقارنة
         let month = String(todayStr().prefix(7))
         if model.store.kv("my_rank_snap")?["m"]?.string != month {
             try? model.store.setKV("my_rank_snap", ["m": .string(month), "ids": .array(ids.map { .string($0) })])
         }
     }
-    func save() { try? model.store.setKV("my_rank", .array(ids.map { .string($0) })) }
+    func save() { model.setRank(ids) }
 }
 
 extension AppModel {
     /// ترتيبها في «ترتيبي» (1 = الأولى) أو nil.
-    func myRank(_ id: String) -> Int? { (store.kv("my_rank")?.array ?? []).firstIndex { $0.string == id }.map { $0 + 1 } }
+    func myRank(_ id: String) -> Int? { rankIds.firstIndex(of: id).map { $0 + 1 } }
+    /// «ترتيبي» بالترتيب، كل وحدة مرة وحدة.
+    var rankIds: [String] { var seen = Set<String>(); return (store.kv("my_rank")?.array ?? []).compactMap(\.string).filter { performer($0) != nil && seen.insert($0).inserted } }
+    func setRank(_ ids: [String]) { var seen = Set<String>(); try? store.setKV("my_rank", .array(ids.filter { seen.insert($0).inserted }.map { .string($0) })); touch() }
+    func moveRank(_ id: String, to: Int) { var l = rankIds.filter { $0 != id }; l.insert(id, at: max(0, min(to, l.count))); setRank(l) }
 }
 
 // MARK: - مقارنة

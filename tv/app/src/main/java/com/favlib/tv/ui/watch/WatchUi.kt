@@ -137,7 +137,7 @@ fun WatchCard(
         httpsRef(item.poster), item.title, listOf(names, Fmt.shortDate(item.date)), onClick, base, width = width,
         alignment = Alignment.TopCenter, onLongClick = onLongClick, seen = seen, progress = going?.fraction?.toFloat() ?: 0f,
     ) {
-        StatusBadge(seen, if (item.metas.size > 1) "${item.metas.size} مصادر" else "")
+        StatusBadge(seen, (if (item.metas.size > 1) "${item.metas.size} مصادر" else "").let { b -> if (com.favlib.tv.data.Captions.isReady(item.key)) listOf(b, "مترجم").filter { it.isNotEmpty() }.joinToString("  ") else b })
         if (going != null) TimeBadge(fmtLeft(going.remaining), progress = true)
     }
 }
