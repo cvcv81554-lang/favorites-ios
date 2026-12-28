@@ -171,6 +171,7 @@ class SyncHandler(
         val req = decode(StateRequest.serializer(), plain)
         library.acknowledge(req.appliedEdits)
         com.favlib.tv.discover.DiscoverKeys.fromPhone(req.stashdbKey, req.tpdbKey)
+        com.favlib.tv.data.CaptionCloud.fromPhone(req.cfAccount, req.cfToken, req.cfModel)
         val merged = watch.mergeFromPhone(
             addons = req.addons,
             rdKey = req.rdKey,

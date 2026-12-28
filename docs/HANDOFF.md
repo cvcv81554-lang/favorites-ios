@@ -421,3 +421,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Lines made by it are marked `lang+ai`; older ones are made again. «ترجمه من جديد» in the captions menu.
 - Cloudflare's AI acceptable use policy (read 2026-12-28) does not forbid adult content as such; Gemma was left out because of Google's own policy.
 - Never run with a real account: the owner tests with his key.
+
+## 2026-12-28 — Claude: captions on the TV without the phone (work/tv-ear)
+- `player/CaptionMaker.kt`: `CaptionEar` = a second ExoPlayer with only a sound renderer and a sink that collects (16 kHz parts of ≤28 s cut at quiet places), up to 8 minutes ahead, held while the video itself is short of buffer; four stalls stop it. `data/CaptionCloud.kt`: Whisper large v3 turbo + the chosen model on his account. Rules: `data/CaptionRules.kt`.
+- The owner agreed (28 Dec) that the sound of the video goes to Cloudflare and that the key is kept on the TV.
+- Not tested with a real account or his TV.

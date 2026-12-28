@@ -66,6 +66,10 @@ data class StateRequest(
     /** Discover keys (phone Keychain). null = not sent (keep), "" = removed on the phone. Never logged. */
     val stashdbKey: String? = null,
     val tpdbKey: String? = null,
+    /** Cloudflare Workers AI for captions: the same rules, never logged. */
+    val cfAccount: String? = null,
+    val cfToken: String? = null,
+    val cfModel: String? = null,
     // v3 (read one by one: a mistake in one never fails the round)
     val siteData: JsonElement? = null,
     /** The phone holds no site data (new install): it wants all of ours. */

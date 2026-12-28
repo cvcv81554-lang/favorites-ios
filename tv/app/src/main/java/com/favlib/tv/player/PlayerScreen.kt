@@ -382,7 +382,7 @@ fun PlayerScreen(request: PlayRequest, nav: AppNav) {
     ) {
         if (!leaving) VideoSurface(session.player, keepOn = !slept, watch = watch)
         InfoLine(watch, Modifier.align(Alignment.TopEnd).padding(top = 96.dp))
-        if (phase == Phase.Playing && !upNext) CaptionText(session.item?.key.orEmpty(), session.item?.studio.orEmpty(), session.player, lifted = controls || scrubTarget >= 0, hidden = panel) { session.nowLink() }
+        if (phase == Phase.Playing && !upNext) CaptionText(session.item?.key.orEmpty(), session.item?.studio.orEmpty(), session.player, lifted = controls || scrubTarget >= 0, hidden = panel, client = { com.favlib.tv.watch.AddonClient.http.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS).build() }) { session.nowLink() }
         if (session.hurrying) FastMark(session.speed)
         if (session.usualAt > 0 && !panel) FromStartLine()
 

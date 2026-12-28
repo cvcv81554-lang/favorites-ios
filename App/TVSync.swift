@@ -332,6 +332,10 @@ private struct TVStateOut: Encodable {
     /// تُرسل مشفّرة داخل الجولة فقط، ولا تُسجّل أبدًا.
     var stashdbKey: String?
     var tpdbKey: String?
+    /// المترجم الذكي: التلفزيون يسمع ويترجم لحاله. نفس القواعد.
+    var cfAccount: String?
+    var cfToken: String?
+    var cfModel: String?
     // v2 (nil ⇒ ما ينرسل)
     var clipMarks: [String: TVClipMark]?
     var prefsUpdated: Int64?
@@ -1223,6 +1227,7 @@ private enum TVBuild {
                    appliedEdits: acks)
         out.stashdbKey = Keychain.lookup(APIKeyName.stash.rawValue)
         out.tpdbKey = Keychain.lookup(APIKeyName.tpdb.rawValue)
+        out.cfAccount = Keychain.lookup("cf_account"); out.cfToken = Keychain.lookup("cf_ai_token"); out.cfModel = CaptionCloud.shared.model.rawValue
         return out
     }
 
@@ -1244,6 +1249,7 @@ private enum TVBuild {
         h.combine(AddonStore.shared.entries)
         h.combine(RealDebrid.shared.key)
         h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
+        h.combine(Keychain.get("cf_account")); h.combine(Keychain.get("cf_ai_token")); h.combine(CaptionCloud.shared.model.rawValue)
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
         h.combine(SiteStore.shared.rev)
         h.combine(MomentStore.shared.rev); h.combine(PlayStore.shared.rev); h.combine(SeriesRunStore.shared.rev)
@@ -1318,6 +1324,7 @@ private enum TVBuild {
         h.combine(AddonStore.shared.entries)
         h.combine(RealDebrid.shared.key)
         h.combine(Keychain.get(APIKeyName.stash.rawValue)); h.combine(Keychain.get(APIKeyName.tpdb.rawValue))
+        h.combine(Keychain.get("cf_account")); h.combine(Keychain.get("cf_ai_token")); h.combine(CaptionCloud.shared.model.rawValue)
         h.combine(WatchPrefs.maxRes); h.combine(WatchPrefs.maxGB); h.combine(WatchPrefs.cachedFirst); h.combine(WatchPrefs.autoNext)
         h.combine(TVLive.markSig(m))
         return h.finalize()

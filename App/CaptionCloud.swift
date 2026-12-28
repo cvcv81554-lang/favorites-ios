@@ -2,7 +2,7 @@ import SwiftUI
 import FavCore
 
 /// المترجم الذكي: نموذج مفتوح على حساب Cloudflare حقه (Workers AI). يروح له نص الكلام بس.
-/// المفتاح في سلسلة مفاتيح الجهاز، وما ينرسل للتلفزيون ولا يدخل النسخ الاحتياطية ولا أي سجل.
+/// المفتاح في سلسلة مفاتيح الجهاز، وينرسل للتلفزيون المربوط مشفّر داخل المزامنة، وما يدخل النسخ الاحتياطية ولا أي سجل.
 @MainActor @Observable final class CaptionCloud {
     static let shared = CaptionCloud()
     enum Model: String, CaseIterable, Identifiable {
@@ -100,7 +100,7 @@ struct CaptionCloudSection: View {
             if cloud.installed {
                 Picker("النموذج", selection: $cloud.model) { ForEach(CaptionCloud.Model.allCases) { Text($0.title).tag($0) } }
             }
-            Text("من dash.cloudflare.com ← Workers AI ← Use REST API: تلقى فيها Account ID وزر يسوي لك API Token. يروح لهم نص الكلام بس.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
+            Text("من dash.cloudflare.com ← Workers AI ← Use REST API: تلقى فيها Account ID وزر يسوي لك API Token. من الجوال يروح لهم نص الكلام بس. ولو عندك تلفزيون مربوط ينرسل له المفتاح مشفّر، ويسمع ويترجم لحاله: يروح لهم صوت الفيديو، بدون اسمه ولا رابطه.").font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
         }
         if cloud.installed {
             Section("جرّب بنفسك") {

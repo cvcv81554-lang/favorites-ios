@@ -452,3 +452,6 @@ Reply `{"want": {…}}` = the same object with the position now, or nothing when
 - The phone sends when something new is there, and at least every 6 s, to learn the position. It starts at the position and goes to the end, then the part before it. A video its own player is captioning comes first.
 - Both sides keep the lines per `key`; they fit a video whose length differs by at most 3 s. A list with less heard than the TV has is not taken.
 - A finished list (`done: true`) for a video the TV did not ask for is kept: the phone made it ahead («جهّز ترجمته»), and the TV shows it later without the phone.
+
+### v8 — the TV makes captions itself (Dec 2026)
+`/v1/state` request: `cfAccount`, `cfToken`, `cfModel` (Cloudflare Workers AI): null = not sent, "" = removed on the phone; kept in SecretStore, never logged. With them the TV hears (Whisper) and translates by itself and sends `captions` only when it cannot (no key, no credit, the picture stalled four times).

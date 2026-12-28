@@ -72,6 +72,7 @@ object DataModule {
         photos = PhotoStore(dir)
         pairing = PairingStore(app, secrets, scope)
         com.favlib.tv.discover.DiscoverKeys.attach(secrets, scope)
+        CaptionCloud.attach(secrets, scope)
 
         Graph.library = library
         Graph.watch = watch

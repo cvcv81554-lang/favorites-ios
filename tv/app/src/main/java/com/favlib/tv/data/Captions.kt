@@ -29,6 +29,27 @@ data class CaptionTrack(val key: String = "", val len: Double = 0.0, val cues: L
         val c = cues.getOrNull(lo - 1) ?: return null
         return if (t < c.e) c.t else null
     }
+    /** The first place not heard yet from [from], and where the next heard one starts. null = all of it is heard. */
+    fun gap(from: Double): Pair<Double, Double>? {
+        var a = maxOf(0.0, from)
+        for (h in heard) {
+            if (h.size != 2 || h[1] <= a + 0.5) continue
+            if (h[0] > a + 0.5) return a to minOf(h[0], len)
+            a = h[1]
+        }
+        return if (a < len - 2) a to len else null
+    }
+    /** Lines of a part heard now: they take the place of what was there. */
+    fun plus(new: List<CaptionCue>, a: Double, b: Double): CaptionTrack {
+        if (b <= a) return this
+        val all = (cues.filter { it.s < a || it.s >= b } + new.filter { it.t.isNotBlank() && it.e > it.s }).sortedBy { it.s }
+        val out = ArrayList<List<Double>>()
+        for (x in (heard.filter { it.size == 2 } + listOf(listOf(a, b))).sortedBy { it[0] }) {
+            val last = out.lastOrNull()
+            if (last != null && x[0] <= last[1] + 0.5) out[out.size - 1] = listOf(last[0], maxOf(last[1], x[1])) else out += x
+        }
+        return copy(cues = all, heard = out)
+    }
     fun heardAt(t: Double) = heard.any { it.size == 2 && t >= it[0] - 0.5 && t < it[1] }
 }
 
@@ -61,6 +82,10 @@ object Captions {
     /** What is kept of this video. Not on the main thread. */
     fun read(key: String, len: Double): CaptionTrack? = file(key)?.let { JsonFile(it, CaptionTrack.serializer()).read() }?.takeIf { it.fits(key, len) }
     fun open(t: CaptionTrack?) { track = t; status = ""; answered = false }
+    /** Made here ([com.favlib.tv.player.CaptionMaker]). Any thread but main: it saves. */
+    fun add(new: List<CaptionCue>, a: Double, b: Double) { val t = track?.plus(new, a, b) ?: return; track = t; save(t) }
+    fun say(text: String) { status = text; answered = true }
+    fun begin(key: String, len: Double) { if (track?.fits(key, len) != true) track = CaptionTrack(key, len) }
     fun close() { want = null; track = null; status = ""; answered = false }
 
     /** From the phone, on a server thread. The answer: what the TV wants now. */
