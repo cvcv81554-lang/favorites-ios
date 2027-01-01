@@ -173,7 +173,7 @@ final class SitesV3Tests: XCTestCase {
         let old = (1...5).map { hit("Garden \($0)") }
         s.channelStep(k, old, now: 1000, who: who)
         XCTAssertEqual(s.items.count, 3); XCTAssertFalse(s.items.contains(where: \.fresh))
-        var sea = WorkGroup(key: "sea"), past = WorkGroup(key: "past"); sea.t = "Sea"; sea.d = "2026-12-20"; past.t = "Old sea"; past.d = "2016-12-20"
+        var sea = FavCore.WorkGroup(key: "sea"), past = FavCore.WorkGroup(key: "past"); sea.t = "Sea"; sea.d = "2026-12-20"; past.t = "Old sea"; past.d = "2016-12-20"
         s.channelStep(k, [hit("Sea"), hit("Old sea"), hit("Lake"), hit("Mona at home"), hit("Short", 120)] + old, now: 2000, find: { h, _ in [sea, past].first { $0.t == h.title } }, today: "2027-01-01", who: who)
         XCTAssertTrue(s.items.contains { $0.hit.title == "Lake" && !$0.isNew }); XCTAssertFalse(s.items.contains { $0.hit.title == "Old sea" })
         XCTAssertEqual(s.items.filter(\.fresh).map(\.hit.title), ["Sea"]); XCTAssertEqual(s.items.first?.from, k)

@@ -136,7 +136,7 @@ final class HitRulesTests: XCTestCase {
     }
 
     func testNewIsWhatTheStudioReleasedLately() throws {
-        func w(_ k: String, _ d: String, seen: Bool = false) -> WorkGroup { var g = WorkGroup(key: k); g.t = k; g.d = d; g.du = 30; g.seen = seen; return g }
+        func w(_ k: String, _ d: String, seen: Bool = false) -> FavCore.WorkGroup { var g = FavCore.WorkGroup(key: k); g.t = k; g.d = d; g.du = 30; g.seen = seen; return g }
         let works = ["n": w("n", "2026-12-20"), "o": w("o", "2019-05-01"), "s": w("s", "2026-12-22", seen: true)], today = "2027-01-01"
         func of(_ t: String, _ k: String) -> SiteHit { var h = hit(t); h.work = k; return h }
         let a = hit("Alina Vale one"), new = of("Alina Vale Blue Garden", "n"), twin = of("Alina Vale - Blue Garden full", "n"), old = of("Alina Vale Old Garden", "o"), seen = of("Alina Vale Seen", "s")
