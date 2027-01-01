@@ -21,6 +21,7 @@ import com.favlib.tv.ui.screens.Choice
 import com.favlib.tv.ui.screens.ChoiceDialog
 import com.favlib.tv.ui.settingsAt
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PlayArrow
 import com.favlib.tv.ui.moments
 import com.favlib.tv.ui.queue
 import com.favlib.tv.ui.saved
