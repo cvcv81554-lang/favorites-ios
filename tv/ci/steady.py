@@ -22,4 +22,6 @@ print("before:", was)
 print("after: ", now)
 print("moved: ", *sorted(cards - later), "now:", *sorted(later - cards), sep="\n  ")
 print(f"cards on screen: {len(cards)}, still in their place: {len(cards & later)}")
-sys.exit(0 if was and was == now and len(cards) >= 2 and cards <= later else 1)
+# a long name runs while its card has the focus: at one moment it may be out of its frame
+same = bool(was and now) and was[1] == now[1] and (set(was[0].split()) <= set(now[0].split()) or set(now[0].split()) <= set(was[0].split()))
+sys.exit(0 if same and len(cards) >= 2 and cards <= later else 1)

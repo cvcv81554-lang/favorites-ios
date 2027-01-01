@@ -361,13 +361,16 @@ private fun CalmText(title: String, meta: List<String>, modifier: Modifier, extr
     val line = remember(meta, extra) { metaLine(listOfNotNull(extra?.let(::latinCommas)) + meta) }
     val run = if (on && com.favlib.tv.diag.Perf.fades) Modifier.basicMarquee(iterations = 2, initialDelayMillis = 900, velocity = 40.dp) else Modifier
     Column(modifier.fillMaxWidth().padding(top = 9.dp)) {
-        Text(
-            t, style = FavType.cardTitle.copy(textDirection = if (hasArabic(t)) TextDirection.Rtl else TextDirection.Ltr),
-            textAlign = right, maxLines = 1, overflow = if (on) TextOverflow.Clip else TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().then(run),
-        )
+        // a running line starts at the beginning of its own language: a Latin name from its left
+        androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides if (hasArabic(t)) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            Text(
+                t, style = FavType.cardTitle.copy(textDirection = if (hasArabic(t)) TextDirection.Rtl else TextDirection.Ltr),
+                textAlign = right, maxLines = 1, overflow = if (on) TextOverflow.Clip else TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().then(run),
+            )
+        }
         Text(
             if (on) line.first.ifEmpty { " " } else " ", style = FavType.meta.copy(textDirection = if (line.second) TextDirection.Rtl else TextDirection.Ltr),
-            color = Fav.muted, textAlign = right, maxLines = 1, overflow = if (on) TextOverflow.Clip else TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().then(run),
+            color = Fav.muted, textAlign = right, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
         )
     }
 }
