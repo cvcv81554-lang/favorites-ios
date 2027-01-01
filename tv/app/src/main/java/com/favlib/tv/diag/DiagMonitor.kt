@@ -208,7 +208,10 @@ object DiagMonitor {
         val n = android.os.Debug.getNativeHeapAllocatedSize()
         if (nativeBase < 0 || n < nativeBase) { nativeBase = n; return }
         // many site pages read at once: it went from 37 to 258 MB in 15 s, so past NATIVE_MANY it may go again sooner
-        if (n - nativeBase < (if (n > NATIVE_MANY) NATIVE_GC_BYTES / 2 else NATIVE_GC_BYTES) || now - nativeGcAt < (if (n > NATIVE_MANY) 2_000L else 5_000L)) return
+        val many = n > NATIVE_MANY
+        val step = if (many) NATIVE_GC_BYTES / 2 else NATIVE_GC_BYTES
+        val gap = if (many) 2_000L else 5_000L
+        if (n - nativeBase < step || now - nativeGcAt < gap) return
         nativeGcAt = now
         nativeGcs++
         Runtime.getRuntime().gc()
