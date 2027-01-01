@@ -172,6 +172,10 @@ object DiagRules {
         return redact(body).take(max).trimEnd()
     }
 
+    /** Clear again? Only when 40 MB (or 80 MB of address space) came since the last time, or ten minutes went by. A playing video sits at 400 MB by itself. KB. */
+    fun worthClearing(rss: Long, vm: Long, rssAfter: Long, vmAfter: Long, since: Long): Boolean =
+        rssAfter == 0L || rss > rssAfter + 40 * 1024 || vm > vmAfter + 80 * 1024 || since > 10 * 60_000L
+
     /** onTrimMemory level → title, null = not worth a line. */
     fun trimTitle(level: Int): String? = when (level) {
         10 -> "ذاكرة قليلة: الجهاز بدأ يضيق"              // TRIM_MEMORY_RUNNING_LOW

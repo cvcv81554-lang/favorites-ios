@@ -54,6 +54,8 @@ internal object MegaClient {
         fun asset(path: String) = context.assets.open(path).bufferedReader().use { it.readText() }
         val page = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'\">" +
             "<script>" + asset("package/dist/main.browser-umd.js") + "</script><script>" + asset("cloud.js") + "</script>"
+        // brings the browser's library in here: on the main thread it held the picture for 2.4 s
+        withContext(Dispatchers.IO) { runCatching { WebSettings.getDefaultUserAgent(context) } }
         val raw = withContext(Dispatchers.Main) {
             val result = CompletableDeferred<String>()
             val view = WebView(context)

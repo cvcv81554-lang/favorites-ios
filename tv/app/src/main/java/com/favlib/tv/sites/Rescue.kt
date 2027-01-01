@@ -214,9 +214,7 @@ object Rescue {
         _state.value = s
         val f = file ?: return@withContext
         try {
-            val tmp = File(f.path + ".tmp")
-            tmp.writeText(json.encodeToString(State.serializer(), s))
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            com.favlib.tv.data.JsonFile.writeAtomic(f, json.encodeToString(State.serializer(), s).toByteArray())
         } catch (e: CancellationException) { throw e } catch (e: Exception) { }
     }
 }

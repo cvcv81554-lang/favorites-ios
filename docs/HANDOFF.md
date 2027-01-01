@@ -436,3 +436,8 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - Dates: a birth on 1 January means «year only» (`birthDayKnown`): no birthday, no exact match, the gate waits for the end of the 18th year (TV too), and Enrich asks the sources again and completes it when two agree. A work of 1970-01-01 has no date (`realWorkDate`). «أول عمل» needs a known day after she was 18.
 - «ترتيبي»: `rankIds/setRank/moveRank` (no one twice), delete, type a number, undo, long press at home.
 - TV captions: unclear lines are heard twice and dropped if still unclear (`avg_logprob`), `VoicePitch` guesses man/woman for the translator and splits a sentence of two voices, two short lines in one picture with dashes, time to read (15 letters/s, «max N» for the editor), the title and description go to the translator without library names and links (owner agreed 2026-12-28), «أعد آخر جملة», «مترجم» on cards and the row «مترجمة وجاهزة», «نبذة» (`about`).
+
+## 2027-01-01 — Claude: the TV log of 1.0.297 (work/tv-log)
+- All five crashes: two saves of asks.json at once shared one temp file. `JsonFile.writeAtomic` is one at a time per file, `keep {}` saves the newest and never throws; WatchFeed, SiteNews, Rescue, Upgrades use them.
+- Memory: clearing repeats only when it grew again (`worthClearing`; a playing video sits at 400 MB), a sooner GC when many site pages are read. The browser library loads off the main thread for MEGA.
+- «tguard-kill» is TCL's own cleaner, with no video playing: not a crash.

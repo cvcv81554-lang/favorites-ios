@@ -29,9 +29,20 @@ class JsonFile<T>(val file: File, private val serializer: KSerializer<T>) {
         writeAtomic(file, bytes)
     }
 
+    /** For a save nobody waits for: [latest] is read when its turn comes, so the newest always ends up in the file; a failure is logged, never thrown. */
+    fun keep(latest: () -> T) {
+        try { synchronized(lockOf(file)) { write(latest()) } } catch (e: Exception) { FavLog.e("save failed: ${file.name}", e) }
+    }
+
     companion object {
-        /** Writes [bytes] to a temp file next to [target], syncs it, then renames it over [target]. */
-        fun writeAtomic(target: File, bytes: ByteArray) {
+        private val locks = Array(32) { Any() }
+        private fun lockOf(f: File): Any = locks[(f.path.hashCode() and 0x7fffffff) % locks.size]
+
+        /**
+         * Writes [bytes] to a temp file next to [target], syncs it, then renames it over [target]. One at a time for a file:
+         * two writers shared the temp file, the first renamed it away and the second died of it (asks.json, TV log of 2027-01-01).
+         */
+        fun writeAtomic(target: File, bytes: ByteArray): Unit = synchronized(lockOf(target)) {
             target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, target.name + ".tmp")
             FileOutputStream(tmp).use { out ->

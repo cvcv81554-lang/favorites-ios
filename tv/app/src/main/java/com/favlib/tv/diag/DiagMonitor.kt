@@ -183,6 +183,9 @@ object DiagMonitor {
     private const val RELIEF_RSS_KB = 380L * 1024
     private var lastRelief = 0L
     private var peakRss = 0L
+    private var readAfter = false
+    private var rssAfter = 0L
+    private var vmAfter = 0L
 
     private val memTick: Runnable = Runnable { runCatching { memStep() }; Diag.worker?.postDelayed(memTick, MEM_MS) }
 
@@ -192,6 +195,7 @@ object DiagMonitor {
 
     private const val NATIVE_MS = 2_000L
     private const val NATIVE_GC_BYTES = 64L * 1024 * 1024
+    private const val NATIVE_MANY = 120L * 1024 * 1024
     private var nativeBase = -1L
     private var nativeGcAt = 0L
     @Volatile private var nativeGcs = 0
@@ -203,7 +207,8 @@ object DiagMonitor {
         val now = SystemClock.uptimeMillis()
         val n = android.os.Debug.getNativeHeapAllocatedSize()
         if (nativeBase < 0 || n < nativeBase) { nativeBase = n; return }
-        if (n - nativeBase < NATIVE_GC_BYTES || now - nativeGcAt < 5_000L) return
+        // many site pages read at once: it went from 37 to 258 MB in 15 s, so past NATIVE_MANY it may go again sooner
+        if (n - nativeBase < (if (n > NATIVE_MANY) NATIVE_GC_BYTES / 2 else NATIVE_GC_BYTES) || now - nativeGcAt < (if (n > NATIVE_MANY) 2_000L else 5_000L)) return
         nativeGcAt = now
         nativeGcs++
         Runtime.getRuntime().gc()
@@ -243,10 +248,13 @@ object DiagMonitor {
             Diag.record(DiagEvent(System.currentTimeMillis(), "memory", "الذاكرة وصلت ${rss / 1024} MB", memLine(withSystem = true), Diag.screen))
         }
         val now = SystemClock.uptimeMillis()
+        // what the last clearing left: the same again would only make the pictures load anew
+        if (readAfter && now - lastRelief >= 10_000L) { readAfter = false; rssAfter = rss; vmAfter = vm }
+        val worth = DiagRules.worthClearing(rss, vm, rssAfter, vmAfter, now - lastRelief)
         val high = rss > HIGH_RSS_KB || (!Process.is64Bit() && vm > HIGH_VM_KB)
-        if (high && (lastHigh == 0L || now - lastHigh > 90_000L)) {
+        if (high && (lastHigh == 0L || (now - lastHigh > 90_000L && worth))) {
             // native memory / address space (WebView, decoders, bitmaps, regex copies, thread stacks): Java heap is small here
-            lastHigh = now; lastRelief = now
+            lastHigh = now; lastRelief = now; readAfter = true
             Perf.pressure()
             val before = memLine(withSystem = true)
             val map = addressMap()
@@ -263,8 +271,8 @@ object DiagMonitor {
                             (if (threads.isNotEmpty()) "\nالخيوط: $threads" else ""), Diag.screen))
                 }
             }, 3_000L)
-        } else if (rss > RELIEF_RSS_KB && (lastRelief == 0L || now - lastRelief > 60_000L)) {
-            lastRelief = now
+        } else if (rss > RELIEF_RSS_KB && (lastRelief == 0L || (now - lastRelief > 60_000L && worth))) {
+            lastRelief = now; readAfter = true
             main.post {
                 runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }
             }

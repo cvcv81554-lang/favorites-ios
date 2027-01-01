@@ -83,7 +83,7 @@ object Upgrades {
         val all = waiting()
         val page = UpgradeRules.next(all.filter { !Sites.recentlyFailed(it.value.site.id) }.keys.toList(), marks, now) ?: return false
         marks = marks.filter { (k, m) -> k in all || now - m.at < 86_400_000L } + (page to UpgradeMark(now, (marks[page]?.tries ?: 0) + 1))   // today's count stays whole when one is replaced
-        withContext(Dispatchers.IO) { file?.write(marks) }
+        withContext(Dispatchers.IO) { file?.keep { marks } }
         look(all.getValue(page))
         return true
     }

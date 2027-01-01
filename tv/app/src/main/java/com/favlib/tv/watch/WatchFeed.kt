@@ -249,10 +249,8 @@ object WatchFeed {
         val d = dir ?: return
         scope.launch(Dispatchers.IO) {
             try {
-                d.mkdirs()
-                val tmp = File(d, "feed.json.tmp")
-                tmp.writeText(AddonClient.jsonFmt.encodeToString(ListSerializer(WMeta.serializer()), all.take(1500).map { it.toWMeta() }))
-                tmp.renameTo(File(d, "feed.json"))
+                com.favlib.tv.data.JsonFile.writeAtomic(File(d, "feed.json"),
+                    AddonClient.jsonFmt.encodeToString(ListSerializer(WMeta.serializer()), all.take(1500).map { it.toWMeta() }).toByteArray())
             } catch (e: Exception) { }
         }
     }

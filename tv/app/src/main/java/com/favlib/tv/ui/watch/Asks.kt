@@ -79,7 +79,7 @@ object Asks {
         file = f
         f.read()?.let { state = it }
     }
-    private fun save(s: State) { state = s; scope.launch { file?.write(s) } }
+    private fun save(s: State) { state = s; scope.launch { file?.keep { state } } }
 
     fun background() { left = SystemClock.elapsedRealtime() }
     fun foreground() { if (left > 0 && SystemClock.elapsedRealtime() - left > 300_000) { visit = System.currentTimeMillis(); stale = null }; left = 0 }
