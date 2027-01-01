@@ -13,7 +13,7 @@ enum SitesQuery {
     /// nil لو ما فيه ممثلات أو وحدة منهن مو مؤكد إنها فوق 18 — ما ندوّر في المواقع أبدًا.
     static func forWork(_ g: FavCore.WorkGroup) -> SiteQuery? {
         guard !g.who.isEmpty, g.who.allSatisfy({ !$0.isMinor }) else { return nil }
-        return SiteQuery(title: g.t, performers: g.who.map(\.name), studio: g.s, durSec: seconds(g.du), source: g.u)
+        return SiteQuery(title: g.t, performers: g.who.map(\.name), studio: g.s, durSec: g.od > 0 ? g.od : seconds(g.du), source: g.u)
     }
 
     @MainActor static func forWatch(_ item: WatchItem, model: AppModel) -> SiteQuery? {

@@ -56,6 +56,9 @@ public struct WorkGroup: Identifiable, Sendable {
     /// شافه من زمان: "old" أو السنة (OldWatch.swift). لو له يوم ([wd]) فاليوم يحكم.
     public var wo = ""
     public var r = 0, du = 0, a: Int64 = 0
+    /// مدته بالثواني من صفحته الأصلية؛ 0 = ما نعرفها.
+    public var od = 0
+    private var hasOriginal = false
     /// التقييم بأنصاف النجوم (3.5 تبقى 3.5). `r` = نفسه مقرّب لأقرب رقم صحيح للمقارنات القديمة.
     public var rx = 0.0
     /// التقييم للعرض والحساب: بأنصاف النجوم لو موجود، وإلا `r`.
@@ -82,7 +85,8 @@ public struct WorkGroup: Identifiable, Sendable {
     mutating func absorb(_ w: JSONObject, _ it: Performer, _ idx: Int) {
         let w = realWorkDate(w)
         func s0(_ k: String) -> String { w[k]?.text ?? "" }
-        if t.isEmpty { t = s0("t") }
+        // العنوان كما هو في موقعه الأصلي (OriginalPage)؛ المفتاح يبقى من عنوانه عندنا
+        if t.isEmpty || (!hasOriginal && !s0("ot").isEmpty) { hasOriginal = !s0("ot").isEmpty; t = hasOriginal ? s0("ot") : s0("t") }
         if s.isEmpty { s = s0("s") }
         if d.isEmpty && !s0("d").isEmpty { d = s0("d"); y = String(d.prefix(4)) }
         if y.isEmpty { y = s0("y") }
@@ -94,6 +98,7 @@ public struct WorkGroup: Identifiable, Sendable {
         if ds.isEmpty { ds = s0("ds") }
         let rr = workRating(w); if rr > rx { rx = rr; r = Int(rr.rounded()) }
         let dd = w["du"]?.int ?? 0; if du == 0 && dd > 0 { du = dd }
+        if od == 0, let x = w["od"]?.int, x > 0 { od = x; du = (x + 30) / 60 }
         let aa = w["a"]?.int64 ?? 0; if aa > a { a = aa }
         if w["w"]?.isOn == true { seen = true; if s0("wd") > wd { wd = s0("wd") }; wo = OldWatch.better(wo, s0("wo")) }
         if w["q"]?.isOn == true { q = true }

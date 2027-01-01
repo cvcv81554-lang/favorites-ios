@@ -187,6 +187,8 @@ final class AppModel {
         await autoUpdate()
         Task { await socialLoop() }
         Task { await Enricher.shared.loop(self) }
+        Task { await OriginalPages.shared.loop(self) }   // عنوان العمل ومدته من موقعه الأصلي
+        Task { await FaceFocus.sweep(self) }   // وين الوجه في كل غلاف (للدوائر هنا وفي التلفزيون)
         Task { await SitePrep.shared.loop(self) }   // «من المواقع» يتجهز لحاله (App/SitesPrep.swift)
     }
 

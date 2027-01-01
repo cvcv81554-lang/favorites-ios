@@ -214,7 +214,7 @@ private fun Duel(pool: List<Performer>, nav: AppNav) {
                 table.forEachIndexed { i, p ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("${i + 1}", style = FavType.number, color = if (i == 0) Fav.gold else Fav.muted, modifier = Modifier.width(26.dp))
-                        FavImage(p.cover, 34.dp, 34.dp, Modifier.size(34.dp).clip(CircleShape))
+                        com.favlib.tv.ui.components.FaceCircle(p, 34.dp)
                         Text(p.name, style = FavType.cardTitle, color = Fav.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

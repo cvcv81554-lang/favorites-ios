@@ -43,6 +43,9 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RecentActors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -242,6 +245,14 @@ fun HomeScreen(nav: AppNav) {
     if (d == null && mem.returning) { Box(Modifier.fillMaxSize()); return }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HomeStage(d?.hero?.cover.orEmpty(), stage, list)
+    // the first opening: one row after the other, so that no single frame has to build the whole page
+    var rowsOn by remember { mutableIntStateOf(if (Opening.done || mem.returning) 99 else 1) }
+    LaunchedEffect(d != null) {
+        if (d == null || rowsOn > 50) return@LaunchedEffect
+        Opening.done = true
+        for (i in 2..4) { delay(180); rowsOn = i }
+        delay(180); rowsOn = 99
+    }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 48.dp)) {
         // first of all, whatever the hour
         if (tonight.isNotEmpty()) item(key = "tonight") { TonightRow(tonight, nav, mem, menu, nightFocus) }
@@ -252,7 +263,7 @@ fun HomeScreen(nav: AppNav) {
         if (d == null) {
             item(key = "continue") { ContinueWatchingRow(nav, mem, menu = menu) }
             item(key = "skeleton") { SkeletonShelf(Dims.workW, Dims.workW * 0.5625f) }
-        } else for (id in d.order) when (id) {
+        } else for (id in d.order.take(rowsOn)) when (id) {
             "continue" -> item(key = id) { ContinueWatchingRow(nav, mem, menu = menu) }
             "mine" -> for (r in d.mine) item(key = "my:" + r.row.id) {
                 if (r.people.isNotEmpty()) Shelf(r.title, r.people, { it.id }, subtitle = "من صفوفك", onAll = { nav.list(r.row.ref) }, allSize = perfSize) { p ->
@@ -336,11 +347,14 @@ private suspend fun warmTonight(x: com.favlib.tv.data.WatchItem) {
     com.favlib.tv.watch.Prefetch.focus(item)
 }
 
+/** The home page was built once since the app opened. */
+private object Opening { var done = false }
+
 /** Her photo while the head of the page shows; further down only the colours of the card he is on. */
 @Composable
 private fun HomeStage(star: String, stage: StageFocus, list: androidx.compose.foundation.lazy.LazyListState) {
     val atTop by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 200 } }
-    StagePicture(if (atTop) star else stage.ref.ifEmpty { star }, if (atTop) StageKind.PORTRAIT else StageKind.MOOD)
+    StagePicture(if (atTop) star else stage.ref.ifEmpty { star }, if (atTop) StageKind.STAR else StageKind.MOOD)
 }
 
 /** The shortcuts under the hero; «افتح ملفها» stays the one primary. */

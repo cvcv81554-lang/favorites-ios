@@ -294,6 +294,12 @@ fun WorkScreen(key: String, nav: AppNav) {
                     }
                 }
             }
+            if (w.fromSite) item(key = "stills") {
+                val hit = remember(w.page) { com.favlib.tv.sites.SitePlay.hit(w.page) ?: com.favlib.tv.sites.SiteWorks.hit(w) }
+                if (hit != null) com.favlib.tv.ui.sites.StillsRow(w.page, hit, mem) { t ->
+                    com.favlib.tv.sites.SiteWorks.offer(w); com.favlib.tv.player.StartAt.ask(w.page, t); nav.web(w.page, w.t)
+                }
+            }
             if (cast.isNotEmpty()) item(key = "cast") {
                 Shelf("الممثلات", cast, { it.id }) { p ->
                     PerformerCard(

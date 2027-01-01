@@ -106,6 +106,7 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.favlib.tv.data.Graph
+import com.favlib.tv.ui.upNext
 import com.favlib.tv.data.LibrarySnapshot
 import com.favlib.tv.data.Performer
 import com.favlib.tv.data.WatchItem
@@ -450,12 +451,19 @@ fun WatchBrowseScreen(nav: AppNav) {
     val noticeHidden by WatchLocalPrefs.noticeHidden.collectAsState()
     val placesOn = plain && tab == BrowseTab.ForYou
     val notice = placesOn && !hasAddons && !noticeHidden
-    // what stands before the cards in the grid: the places, the shelves, the notice, the title of the rest
-    val before = (if (placesOn) 1 else 0) + shelves.size + (if (notice) 1 else 0) + (if (shelves.isEmpty()) 0 else 1)
-    val placeOf by rememberUpdatedState { id: String -> shown.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(before) }
-    val cardFocus = remember { FocusRequester() }
     // the first press of OK on this page plays something: never a question's shelf
     val lead = shelves.firstOrNull { it.id != STALE && !it.id.startsWith(RUN) }
+    // «لك» opens with one work, large. It does not change under him once he is on the page's cards
+    val topNow = (lead?.entries ?: shown).firstOrNull()
+    val topKept = remember { mutableStateOf<BrowseEntry?>(null) }
+    SideEffect { if (!moving || topKept.value == null) topKept.value = topNow }
+    val top = if (moving) topKept.value ?: topNow else topNow
+    val topOn = placesOn && top != null
+    val spoken = if (placesOn) com.favlib.tv.data.Captions.ready.values.toList().asReversed() else emptyList()
+    // what stands before the cards in the grid: the large one, the places, what is captioned, the shelves, the notice, the title of the rest
+    val before = (if (placesOn) 1 else 0) + (if (topOn) 1 else 0) + (if (spoken.isNotEmpty()) 1 else 0) + shelves.size + (if (notice) 1 else 0) + (if (shelves.isEmpty()) 0 else 1)
+    val placeOf by rememberUpdatedState { id: String -> shown.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(before) }
+    val cardFocus = remember { FocusRequester() }
     val onTop by rememberUpdatedState(shelves.joinToString(",") { it.id } + "|" + (lead?.entries ?: shown).firstOrNull()?.id.orEmpty())
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -568,7 +576,8 @@ fun WatchBrowseScreen(nav: AppNav) {
         WhoRow(tab, f, adults, base.list, mem, filterStart, ::setFilter)
         LaunchedEffect(hasAddons) { if (hasAddons) WatchLocalPrefs.setNoticeHidden(false) }
         val gridPad = Dims.cards(Space.m, Space.xxxl)
-        StageFollower(stage, (shelves.firstOrNull()?.entries ?: shown).firstOrNull()?.let { httpsRef(it.poster) }.orEmpty())
+        val firstPic = (shelves.firstOrNull()?.entries ?: shown).firstOrNull()?.let { httpsRef(it.poster) }.orEmpty()
+        if (topOn) TopStage(httpsRef(top?.poster.orEmpty()), stage, gridState) else StageFollower(stage, firstPic)
         when {
             tab == BrowseTab.Sites && enabled.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 EmptyState(Icons.Filled.Language, "كل المواقع مقفّلة", "شغّل موقع واحد على الأقل عشان تطلع لك نتايج.", actionLabel = "اختر مواقعك", onAction = { manager = true })
@@ -603,14 +612,18 @@ fun WatchBrowseScreen(nav: AppNav) {
                 horizontalArrangement = Arrangement.spacedBy(Dims.gap),
                 verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
+                if (topOn && top != null) item(key = "top", span = { GridItemSpan(maxLineSpan) }, contentType = "top") {
+                    TopPick(top, sp.busy == top.id, mem, cardFocus, play = { lineUp(top, lead?.entries ?: shown); sp.play(top) }, menu = { lineUp(top, lead?.entries ?: shown); sp.menu = top })
+                }
                 if (placesOn) item(key = "places", span = { GridItemSpan(maxLineSpan) }, contentType = "places") { PlacesShelf(enabled.isNotEmpty(), mem, ::go) }
                 for (s in shelves) item(key = "shelf:" + s.id, span = { GridItemSpan(maxLineSpan) }, contentType = "shelf") {
-                    ShelfRow(s, sp, mem, stage, first = cardFocus.takeIf { s === lead }, pick = when {
+                    ShelfRow(s, sp, mem, stage, first = cardFocus.takeIf { s === lead && !topOn }, pick = when {
                         s.id == STALE -> ({ e: BrowseEntry -> staleFor = e })
                         s.id.startsWith(RUN) -> ({ e: BrowseEntry -> sp.line(s.id.removePrefix(RUN), e, full2.works) })
                         else -> null
                     })
                 }
+                if (spoken.isNotEmpty()) item(key = "shelf:spoken", span = { GridItemSpan(maxLineSpan) }, contentType = "shelf") { SpokenRow(spoken, nav, mem, stage) }
                 // until he closes it: how to add add-ons (Settings says it too)
                 if (notice) item(key = "notice", span = { GridItemSpan(maxLineSpan) }, contentType = "notice") {
                     NoAddons(nav, setupFocus, Modifier.padding(horizontal = Dims.ring, vertical = Space.s)) {
@@ -627,7 +640,7 @@ fun WatchBrowseScreen(nav: AppNav) {
                         onClick = { lineUp(e, shown); sp.play(e) },
                         onMenu = { lineUp(e, shown); sp.menu = e },
                         busy = sp.busy == e.id,
-                        modifier = (if (lead == null && e === shown.first()) Modifier.focusRequester(cardFocus) else Modifier).focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)),
+                        modifier = (if (lead == null && !topOn && e === shown.first()) Modifier.focusRequester(cardFocus) else Modifier).focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)),
                     )
                 }
             }
@@ -997,6 +1010,50 @@ internal fun SavedToWatch(nav: AppNav, who: String?, mem: com.favlib.tv.ui.compo
             items(l, key = { it.id }) { e ->
                 BrowseCard(e, onClick = { lineUp(e, l); sp.play(e) }, onMenu = { lineUp(e, l); sp.menu = e }, busy = sp.busy == e.id,
                     modifier = (if (e === l.first()) Modifier.focusRequester(first) else Modifier).focusKey(mem, "e:" + e.id).follow(stage, httpsRef(e.poster)))
+            }
+        }
+    }
+}
+
+/** The large picture of «لك» while its head shows; below only the colours of the card he is on. */
+@Composable
+private fun TopStage(ref: String, stage: StageFocus, grid: androidx.compose.foundation.lazy.grid.LazyGridState) {
+    val atTop by remember { androidx.compose.runtime.derivedStateOf { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset < 160 } }
+    com.favlib.tv.ui.components.StagePicture(
+        if (atTop) ref else stage.ref.ifEmpty { ref }, if (atTop) com.favlib.tv.ui.components.StageKind.HERO else com.favlib.tv.ui.components.StageKind.MOOD)
+}
+
+/** «لك» starts with one work: its name, who is in it, why it is here, and «شغّل». */
+@Composable
+private fun TopPick(e: BrowseEntry, busy: Boolean, mem: com.favlib.tv.ui.components.FocusMemory, first: FocusRequester, play: () -> Unit, menu: () -> Unit) {
+    val names = remember(e.id) { e.performerIds.distinct().mapNotNull { id -> runCatching { Graph.library.performer(id)?.name }.getOrNull() }.take(3).joinToString("، ") }
+    Column(Modifier.fillMaxWidth().bringIntoViewOnFocus().padding(horizontal = Dims.ring).padding(top = 18.dp, bottom = Space.s)) {
+        com.favlib.tv.ui.components.HeroTitle(e.title, Modifier.width(520.dp))
+        com.favlib.tv.ui.components.Facts(
+            listOf(names, Fmt.duration(e.durSec), if (e.quality > 0) Browse.qualityLabel(e.quality) else "", e.siteName.ifBlank { e.studio }), Modifier.padding(top = Space.s), color = Fav.text)
+        Text(
+            e.note.ifEmpty { e.why.substringBefore(" · ") }.ifEmpty { "اختيارنا لك الحين" }, style = FavType.lead, color = Fav.muted, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).width(520.dp))
+        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FavButton(
+                if (busy) "أدوّر على أفضل مصدر…" else if (e.progress > 0) "كمّل" else "شغّل", play,
+                Modifier.focusRequester(first).focusKey(mem, "top:play").onFocusChanged { com.favlib.tv.sites.Ahead.focus(e.page, it.isFocused) }, icon = Icons.Filled.PlayArrow, primary = true)
+            FavButton("خيارات", menu, Modifier.focusKey(mem, "top:menu"), icon = Icons.Filled.MoreHoriz)
+        }
+    }
+}
+
+/** «مترجمة وجاهزة»: works whose Arabic captions are whole. */
+@Composable
+private fun SpokenRow(l: List<com.favlib.tv.data.CaptionReady>, nav: AppNav, mem: com.favlib.tv.ui.components.FocusMemory, stage: StageFocus) {
+    val history by Graph.watch.history.collectAsState()
+    Column(Modifier.bringIntoViewOnFocus().padding(bottom = Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        SectionHeader("مترجمة وجاهزة", subtitle = "ترجمتها العربية كاملة", pad = Dims.ring)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(Dims.gap)) {
+            items(l, key = { it.item.key }) { r ->
+                WatchCard(
+                    r.item, { com.favlib.tv.watch.WatchCache.put(r.item); nav.upNext(r.item, "", queued = false) },
+                    Modifier.focusKey(mem, "spoken:" + r.item.key).follow(stage, httpsRef(r.item.poster)), seen = isSeen(r.item, history), progress = history[r.item.key])
             }
         }
     }

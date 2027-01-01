@@ -237,6 +237,8 @@ struct TVPerformerOut: Encodable, Sendable {
     var stashId = "", pdbId = "", status = "unknown", statusLabel = ""
     /// مراجعة البيانات (اختياري، للعرض فقط): مصدر الحالة («معتزلة حسب StashDB (2019)») وأعلام الملاحظات (ReviewKind.rawValue).
     var careerSrc = "", flags: [String] = []
+    /// v10: وين وجهها في الغلاف [الوسط أفقي، رأسي، ارتفاعه، نسبة الصورة]. ما ينرسل إلا لو نعرفه.
+    var face: [Double]?
 }
 
 struct TVWorkOut: Encodable, Sendable {
@@ -503,6 +505,7 @@ private enum TVBuild {
             }
             o.statusLabel = cs.label
             o.careerSrc = careerSourceText(p); o.flags = reviewFlagMap[p.id] ?? []
+            if let c = photos.first, let s = FaceFocus.sent[c], s.h > 0 { o.face = [s.x, s.y, s.h, s.r].map { ($0 * 1000).rounded() / 1000 } }
             return o
         }
         let ids = Set(perf.map(\.id))

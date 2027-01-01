@@ -30,6 +30,8 @@ data class Performer(
     val flags: List<String> = emptyList(),
     /** v4, optional: what the phone knows of her looks, with its own keys and values (`hair_color`, `eye_color`, `ethnicity`, `breast_type`, `tattoos` yes/no). */
     val facts: Map<String, String> = emptyMap(),
+    /** v10, optional: where her face is on the cover, found by the phone: middle x, middle y, height (0–1 of the picture), and the picture's width ÷ height. */
+    val face: List<Double> = emptyList(),
 ) {
     val cover: String get() = photos.firstOrNull() ?: ""
 }

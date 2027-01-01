@@ -144,6 +144,8 @@ struct PhotoView: View {
     /// true = تُعرض الصورة كاملة (للعارض)، false = تملأ الإطار.
     var fit = false
     var smart = false
+    /// دائرة وجه: الوجه في وسطها وكبير، حتى لو الصورة لجسمها كامل.
+    var face = false
     /// الصورة كاملة داخل الإطار (بلا قص) فوق خلفية ممّوهة منها — لصور الأعمال (لقطات المشاهد بنسب مختلفة).
     var whole = false
     /// مصدر اخترته أنت (مثل أغلفة إضافات المشاهدة) — يُحمَّل تلقائيًا بلا زر.
@@ -156,6 +158,7 @@ struct PhotoView: View {
     @State private var loadedKey = ""
     @State private var failed = false
     @State private var focus: UnitPoint?
+    @State private var spot: FaceSpot?
 
     static let trustedHosts = ["theporndb.net", "metadataapi.net", "stashdb.org", "ytimg.com", "wikimedia.org", "wikipedia.org", "twimg.com", "cdninstagram.com", "fbcdn.net", "redgifs.com", "bsky.app"]
     static func isTrusted(_ u: URL) -> Bool {
@@ -165,7 +168,7 @@ struct PhotoView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let px = ImageLoader.bucket(max(geo.size.width, geo.size.height) * scale, fit: fit)
+            let px = ImageLoader.bucket(max(geo.size.width, geo.size.height) * scale * (face ? 2 : 1), fit: fit)
             let key = "\(ref)#\(px)"
             Group {
                 if let img {
@@ -215,7 +218,7 @@ struct PhotoView: View {
         // نفس العرض انعاد استخدامه لصورة ثانية (ممثلة ثانية): ما نخلي صورة القديمة ظاهرة لين تحمّل الجديدة أو تفشل
         if img != nil, let cut = loadedKey.lastIndex(of: "#") {
             let shown = String(loadedKey[..<cut])
-            if shown != ref && !rotation.contains(shown) { img = nil; loadedKey = ""; focus = nil }
+            if shown != ref && !rotation.contains(shown) { img = nil; loadedKey = ""; focus = nil; spot = nil }
         }
         // ذاكرة فورية (بلا وميض)
         if let hit = ImageLoader.cached(ref, px: px, store: model.store) { img = hit; loadedKey = key; await detectFocus(hit); return }
@@ -227,6 +230,7 @@ struct PhotoView: View {
     }
 
     @MainActor func detectFocus(_ image: UIImage) async {
+        if face, spot == nil { spot = await FaceFocus.spot(ref, image); focus = spot.map { UnitPoint(x: $0.x, y: $0.y) }; return }
         guard smart || whole, !fit, focus == nil else { return }
         focus = await FaceFocus.focus(ref, image)
     }
@@ -247,7 +251,7 @@ struct PhotoView: View {
                         .mask { if lowRes { Self.softEdges } else { Rectangle() } }   // الصورة الكبيرة تذوب في خلفيتها بدل حد قاطع
                         .frame(width: size.width, height: size.height)
                 } else {
-                    filled(image, size, focus ?? FaceFocus.defaultFocus(image, size))
+                    filled(image, size, focus ?? FaceFocus.defaultFocus(image, size), zoom: faceZoom(image, size))
                 }
             }
         }
@@ -258,9 +262,15 @@ struct PhotoView: View {
     }
 
     /// تعبئة الإطار مع إبقاء نقطة [f] (الوجه) في الوسط قدر الإمكان، بلا تشويه.
-    func filled(_ image: UIImage, _ size: CGSize, _ f: UnitPoint) -> some View {
+    /// كم نقرّب عشان الوجه ياخذ أغلب الدائرة (بحد: ما تتشوش).
+    private func faceZoom(_ image: UIImage, _ size: CGSize) -> CGFloat {
+        guard face, let s = spot, s.h > 0 else { return 1 }
+        let h = max(size.height, size.width * image.size.height / max(image.size.width, 1))   // طول الصورة بعد ما تملى الإطار
+        return min(2.6, max(1, size.height * 0.62 / max(1, CGFloat(s.h) * h)))
+    }
+    func filled(_ image: UIImage, _ size: CGSize, _ f: UnitPoint, zoom: CGFloat = 1) -> some View {
         let iw = max(image.size.width, 1), ih = max(image.size.height, 1)
-        let s = max(size.width / iw, size.height / ih)
+        let s = max(size.width / iw, size.height / ih) * zoom
         let w = iw * s, h = ih * s
         let ox = min(0, max(size.width - w, size.width / 2 - f.x * w))
         let oy = min(0, max(size.height - h, size.height / 2 - f.y * h))
@@ -320,25 +330,52 @@ enum ImageLoader {
     }
 }
 
-/// موضع الوجه في الصورة (Vision على الجهاز، مرة واحدة لكل صورة) — للقص حول الوجه بدل المنتصف.
-enum FaceFocus {
-    nonisolated(unsafe) static var memo: [String: UnitPoint] = [:]
-    static let lock = NSLock()
+/// وين الوجه في صورة: وسطه وارتفاعه (0–1 من الصورة)، ونسبة عرض الصورة لطولها. ارتفاع 0 = ما فيها وجه واضح.
+struct FaceSpot: Codable, Sendable { var x = 0.5, y = 0.3, h = 0.0, r = 0.0 }
 
-    static func focus(_ ref: String, _ image: UIImage) async -> UnitPoint? {
-        lock.lock(); let hit = memo[ref]; lock.unlock()
-        if let hit { return hit }
+/// موضع الوجه في الصورة (Vision على الجهاز، مرة واحدة لكل صورة، وينحفظ) — للقص حول الوجه بدل المنتصف.
+enum FaceFocus {
+    nonisolated(unsafe) private static var memo: [String: FaceSpot] = WatchFiles.read("faces.json", [String: FaceSpot].self) ?? [:]
+    /// اللي يروح للتلفزيون: كما كان وقت فتح التطبيق، عشان ما تنرفع المكتبة مع كل وجه جديد.
+    static let sent: [String: FaceSpot] = { lock.lock(); defer { lock.unlock() }; return memo }()
+    private static let lock = NSLock()
+
+    static func known(_ ref: String) -> FaceSpot? { lock.lock(); defer { lock.unlock() }; return memo[ref] }
+    static func spot(_ ref: String, _ image: UIImage) async -> FaceSpot? {
+        if let hit = known(ref) { return hit }
         guard let cg = image.cgImage else { return nil }
-        let p = await Task.detached(priority: .utility) { () -> UnitPoint? in
+        let out = await Task.detached(priority: .utility) { () -> FaceSpot in
             let req = VNDetectFaceRectanglesRequest()
             try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
-            guard let f = (req.results ?? []).max(by: { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }) else { return nil }
+            let r = Double(cg.width) / Double(max(cg.height, 1))
+            guard let f = (req.results ?? []).max(by: { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }) else { return FaceSpot(r: r) }
             let b = f.boundingBox   // إحداثيات Vision: الأصل أسفل اليسار
-            return UnitPoint(x: b.midX, y: 1 - b.midY)
+            return FaceSpot(x: b.midX, y: 1 - b.midY, h: b.height, r: r)
         }.value
-        let out = p ?? UnitPoint(x: 0.5, y: 0.3)
-        lock.lock(); memo[ref] = out; lock.unlock()
+        keep(ref, out)
         return out
+    }
+    private static func keep(_ ref: String, _ s: FaceSpot) {
+        lock.lock()
+        if memo.count > 6000 { memo.removeAll() }
+        memo[ref] = s; let all = memo
+        lock.unlock()
+        WatchFiles.write("faces.json", all, delay: 5)
+    }
+    static func focus(_ ref: String, _ image: UIImage) async -> UnitPoint? { await spot(ref, image).map { UnitPoint(x: $0.x, y: $0.y) } }
+
+    /// أغلفة ممثلاتك وحدة وحدة، بعد ما يهدى التطبيق.
+    @MainActor static func sweep(_ m: AppModel) async {
+        _ = sent
+        guard !DemoData.enabled else { return }
+        try? await Task.sleep(for: .seconds(120))
+        for p in m.performers where !p.cover.isEmpty && known(p.cover) == nil {
+            while UIApplication.shared.applicationState != .active || DataSaver.expensive { try? await Task.sleep(for: .seconds(20)) }
+            let web = p.cover.hasPrefix("https://")
+            if web, URL(string: p.cover).map(PhotoView.isTrusted) != true { continue }
+            if let img = await ImageLoader.load(p.cover, px: 640, store: m.store, priority: .low) { _ = await spot(p.cover, img) }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
     }
 
     /// بلا كشف: الصورة الطولية في إطار أعرض منها تُقص من الثلث العلوي (حيث الوجه غالبًا) لا من المنتصف.

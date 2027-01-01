@@ -441,3 +441,10 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - All five crashes: two saves of asks.json at once shared one temp file. `JsonFile.writeAtomic` is one at a time per file, `keep {}` saves the newest and never throws; WatchFeed, SiteNews, Rescue, Upgrades use them.
 - Memory: clearing repeats only when it grew again (`worthClearing`; a playing video sits at 400 MB), a sooner GC when many site pages are read. The browser library loads off the main thread for MEGA.
 - «tguard-kill» is TCL's own cleaner, with no video playing: not a crash.
+
+## 2027-01-01 — Claude: v6, calmer and larger (work/v6)
+- TV «لك» opens with one work, large (`TopPick`/`TopStage`), the eight places are one slim row, «مترجمة وجاهزة» is really there now (it had been put in WatchHomeScreen, which nothing opens). Cards: the name only, the rest in one line with the focus (`CalmText`; the place is kept). Home: larger picture (`StageKind.STAR`), rows built one after the other at the first opening. «لقطات منه» on a site work's page (`StillsRow`). «التالي» without boxes.
+- Faces: `FaceFocus.spot` (phone, kept in faces.json, `sweep`), `PhotoView(face:)`, sent as `face` (SYNC v10), TV `FaceCircle`.
+- `OriginalPage` / `OriginalPages`: the studio's own page of a work → `ot` (title shown, the key stays from `t`) and `od` (seconds). One page every few seconds on Wi-Fi, a site that refuses rests a day. Switch: «تعبئة المعلومات من المواقع».
+- Sites: a 404 in the site's own clothes on every form = nothing found; 403 six times over 12 h = stopped for a week; an added site without any hit in ten searches is examined again.
+- Not done: a check of the failing sites from GitHub's runners (refused by the permission check; do not do it another way).

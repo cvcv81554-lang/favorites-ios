@@ -120,25 +120,8 @@ internal fun places(sites: Boolean) = Place.entries.filter { sites || it != Plac
 /** The places as one quiet shelf at the top of «لك»: two lines of four, so none is more than three presses away. */
 @Composable
 internal fun PlacesShelf(sites: Boolean, mem: FocusMemory, go: (Place) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = Dims.ring).padding(bottom = Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-        for (l in places(sites).chunked(4)) {
-            val start = rememberRowStart()
-            Row(Modifier.fillMaxWidth().enterAtStart(start), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-                l.forEachIndexed { i, p ->
-                    PlainCard(
-                        { go(p) },
-                        Modifier.weight(1f).height(44.dp).background(Fav.glass, CardShape).then(if (i == 0) Modifier.rowStart(start) else Modifier).focusKey(mem, "place:" + p.id),
-                    ) {
-                        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(icon(p), contentDescription = null, tint = Fav.muted, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(p.title, style = FavType.cardTitle, color = Fav.text, maxLines = 1)
-                        }
-                    }
-                }
-                repeat(4 - l.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+    com.favlib.tv.ui.components.ScrollRow(spacing = 6.dp, start = Dims.ring, end = Dims.ring) {
+        for (p in places(sites)) com.favlib.tv.ui.components.FavButton(p.title, { go(p) }, Modifier.focusKey(mem, "place:" + p.id), icon = icon(p), dense = true)
     }
 }
 
@@ -216,7 +199,7 @@ private fun FaceChip(p: Performer, on: Boolean, modifier: Modifier, onClick: () 
     ) {
         Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(38.dp).background(if (on) Fav.gold else Color.Transparent, CircleShape).padding(2.dp)) {
-                FavImage(p.cover, 40.dp, 40.dp, Modifier.size(34.dp).clip(CircleShape), placeholder = initials(p.name))
+                com.favlib.tv.ui.components.FaceCircle(p, 34.dp, placeholder = initials(p.name))
             }
             Spacer(Modifier.width(8.dp))
             Text(p.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)

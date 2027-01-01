@@ -308,7 +308,7 @@ struct HomeView: View {
         case .birthdays:
             let bd = model.derived.birthdays
             let bdById = Dictionary(bd.map { ($0.0.id, ($0.1, $0.2)) }, uniquingKeysWith: { a, _ in a })
-            RoundShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in bdById[p.id].map { $0.0 == 0 ? "اليوم، تكمل \($0.1)" : $0.0 == 1 ? "بكرة تكمل \($0.1)" : "بعد \($0.0) \($0.0 <= 10 ? "أيام" : "يوم") تكمل \($0.1)" } }
+            RoundShelf(title: "أعياد ميلاد قريبة", items: bd.map(\.0)) { p in bdById[p.id].map { $0.0 == 0 ? "اليوم\nتكمل \($0.1)" : $0.0 == 1 ? "بكرة\nتكمل \($0.1)" : "بعد \($0.0) \($0.0 <= 10 ? "أيام" : "يوم")\nتكمل \($0.1)" } }
         case .toRate: PerformerShelf(title: "بانتظار تقييمك", items: ps.toRate)
         case .added: PerformerShelf(title: "أُضيفت حديثًا", items: ps.added, width: 104)
         }
@@ -415,7 +415,7 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: Space.l) {
                         ForEach(items) { n in
                             HStack(spacing: 14) {
-                                PhotoView(ref: n.image).frame(width: 48, height: 48).clipShape(Circle())
+                                PhotoView(ref: n.image, face: true).frame(width: 48, height: 48).clipShape(Circle())
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(n.name).font(Theme.font(TextSize.body, .semibold)).foregroundStyle(Theme.text)
                                     Text(n.text).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)

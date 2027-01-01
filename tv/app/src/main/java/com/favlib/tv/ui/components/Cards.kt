@@ -10,6 +10,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -329,7 +330,8 @@ private fun metaLine(parts: List<String>): Pair<String, Boolean> {
  * laid out left-to-right but aligned right with the Arabic UI (the ellipsis then falls at its end).
  */
 @Composable
-fun CardText(title: String, meta: List<String>, modifier: Modifier = Modifier, extra: String? = null) {
+fun CardText(title: String, meta: List<String>, modifier: Modifier = Modifier, extra: String? = null, /** A card of a row: null = everything shows; else only the name, and the rest in its one line while it has the focus. */ on: Boolean? = null) {
+    if (on != null) { CalmText(title, meta, modifier, extra, on); return }
     @Suppress("NAME_SHADOWING") val extra = extra?.let(::latinCommas)
     val right = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
     val t = title.ifBlank { "بدون عنوان" }
@@ -346,6 +348,26 @@ fun CardText(title: String, meta: List<String>, modifier: Modifier = Modifier, e
         if (!extra.isNullOrEmpty()) Text(
             extra, style = FavType.meta.copy(textDirection = if (hasArabic(extra)) TextDirection.Rtl else TextDirection.Ltr),
             color = Fav.text.copy(alpha = 0.84f), textAlign = right, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** The name in one line (it runs when it is longer and has the focus), and under it, only then, the rest. The place of both is always kept: nothing moves. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun CalmText(title: String, meta: List<String>, modifier: Modifier, extra: String?, on: Boolean) {
+    val right = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
+    val t = title.ifBlank { "بدون عنوان" }
+    val line = remember(meta, extra) { metaLine(listOfNotNull(extra?.let(::latinCommas)) + meta) }
+    val run = if (on && com.favlib.tv.diag.Perf.fades) Modifier.basicMarquee(iterations = 2, initialDelayMillis = 900, velocity = 40.dp) else Modifier
+    Column(modifier.fillMaxWidth().padding(top = 9.dp)) {
+        Text(
+            t, style = FavType.cardTitle.copy(textDirection = if (hasArabic(t)) TextDirection.Rtl else TextDirection.Ltr),
+            textAlign = right, maxLines = 1, overflow = if (on) TextOverflow.Clip else TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().then(run),
+        )
+        Text(
+            if (on) line.first.ifEmpty { " " } else " ", style = FavType.meta.copy(textDirection = if (line.second) TextDirection.Rtl else TextDirection.Ltr),
+            color = Fav.muted, textAlign = right, maxLines = 1, overflow = if (on) TextOverflow.Clip else TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().then(run),
         )
     }
 }
@@ -390,7 +412,7 @@ fun MediaCard(
                 Text(busy, style = MaterialTheme.typography.bodySmall, color = Fav.text)
             }
         },
-        text = { CardText(title, meta, extra = extra) },
+        text = { focused -> CardText(title, meta, extra = extra, on = focused) },
     )
 }
 

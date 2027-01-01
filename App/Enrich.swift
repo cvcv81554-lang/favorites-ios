@@ -430,6 +430,7 @@ struct EnrichSection: View {
             row("راجعنا", "\(t.done) من \(model.performers.count)")
             row("كمّلنا", "\(t.filled) ممثلة، \(t.fields) معلومة")
             ForEach(t.sources, id: \.0) { s in row(s.0.name, s.1) }
+            row("عناوين الأعمال ومددها من مواقعها الأصلية", OriginalPages.shared.status)
             if !en.status.isEmpty { Text(en.status).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted) }
         } footer: { Text("تشتغل لحالها والتطبيق مفتوح على الواي فاي، وتبدأ بمفضلاتك. تضيف الناقص بس، ومصدر كل معلومة مكتوب جنبها.").font(Theme.font(TextSize.note)) }
         .task(id: en.rev) { on = Enricher.on(model); t = en.totals(model) }

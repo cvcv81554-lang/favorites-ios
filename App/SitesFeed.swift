@@ -15,7 +15,7 @@ actor SiteNames {
     private var scenes: [String: [SceneCredit]] = [:]
     private static let file = "site_names.json", ttl: Int64 = 45 * 24 * 3_600_000
 
-    private static func ask(_ query: String, _ variables: [String: String]) async -> String? {
+    static func ask(_ query: String, _ variables: [String: String]) async -> String? {
         let key = Net.shared.keys(.stash).trimmingCharacters(in: .whitespaces)
         guard !key.isEmpty, let u = URL(string: "https://stashdb.org/graphql") else { return nil }
         var r = URLRequest(url: u, timeoutInterval: 12)

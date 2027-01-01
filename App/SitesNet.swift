@@ -152,13 +152,15 @@ enum SitesNet {
 
     /// صيغ رابط البحث بالدور: اللي بعدها لو ردت بخطأ أو صفحة بلا نتايج. الحجب وانقطاع الشبكة يوقف على طول.
     private static func searchHTML(_ def: SiteDef, _ text: String, _ page: Int) async throws -> [SiteHit] {
-        var firstError: Error?, wall: String?, read = 0, walls = 0
+        var firstError: Error?, wall: String?, read = 0, walls = 0, none = 0, asks = 0
         for (i, form) in def.searchForms(page: page, working: forms.get(def.id)).enumerated() {
             try Task.checkCancellation()
             let asked = SiteDef.fill(form, text, page)
             let r = try await fetchRaw(asked)
             try checkCode(r)
             if r.code == 404, def.notFoundEmpty, SiteParse.isOwnPage(def, r.body) { return [] }
+            asks += 1
+            if r.code == 404, r.body.count > 20_000, SiteParse.isOwnPage(def, r.body) { none += 1 }   // صفحة «ما لقينا» حقته
             guard (200...299).contains(r.code) else { if firstError == nil { firstError = SiteHTTPError(code: r.code) }; continue }
             SiteCatalog.noteMirror(def, r.url)
             let hits = SiteParse.parse(def, r.body, at: r.url)
@@ -168,6 +170,7 @@ enum SitesNet {
             // «ما فيه نتايج» وصفحة ما نعرف نقراها شكلهم واحد: نجرب باقي الصيغ مرة كل نص ساعة
             if i == 0 && !forms.mayExplore(def.id) { break }
         }
+        if read == 0, none > 0, none == asks { return [] }
         if read == 0, let firstError { throw firstError }
         if let wall, walls == read { throw SiteBlockedError(why: wall == "redirect" ? "تحويل" : wall == "region" ? "منطقة" : "تحقق العمر") }
         return []

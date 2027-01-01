@@ -155,7 +155,7 @@ struct FlowLayout: Layout {
 struct Avatar: View {
     let p: Performer; var size: CGFloat = 44; var rotate = false
     var body: some View {
-        Group { if p.cover.isEmpty { ZStack { Theme.surface; Text(String(p.name.prefix(1))).font(Theme.font(size * 0.4, .bold)) } } else { PhotoView(ref: p.cover, rotation: rotate ? p.photos : []) } }
+        Group { if p.cover.isEmpty { ZStack { Theme.surface; Text(String(p.name.prefix(1))).font(Theme.font(size * 0.4, .bold)) } } else { PhotoView(ref: p.cover, face: true, rotation: rotate ? p.photos : []) } }
             .frame(width: size, height: size).clipShape(Circle())
     }
 }

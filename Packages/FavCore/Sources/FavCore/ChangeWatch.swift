@@ -172,5 +172,6 @@ public func liveWorkDiffs(_ l: [FieldDiff], works byId: (String) -> JSONObject?,
 public func acceptWorkDiff(_ d: FieldDiff, _ w: inout JSONObject) {
     guard ["t", "s", "d", "du"].contains(d.field) else { return }
     w[d.field] = d.theirs
+    if d.field == "t" { w["ot"] = nil } else if d.field == "du" { w["od"] = nil }   // اختياره يحكم على صفحته الأصلية
     if d.field == "d", d.theirs.text.count >= 4 { w["y"] = .string(String(d.theirs.text.prefix(4))) }
 }

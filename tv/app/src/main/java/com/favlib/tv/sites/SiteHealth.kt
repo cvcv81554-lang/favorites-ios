@@ -70,6 +70,8 @@ object HealthRules {
     fun useless(l: SiteLog, othersPlay: Boolean, now: Long): String? = when {
         l.keep || l.paused > 0 -> null
         l.dry >= DRY && now - l.dryAt >= DRY_FOR -> "ما جاب نتايج في ${l.dry} بحث ورا بعض"
+        // it refuses searches from here, and says so every time: no need to ask it for two days
+        l.dry >= 6 && "403" in l.why && l.whyAt == l.lastAt && now - l.dryAt >= 12 * HOUR -> "حاجب البحث (403) في ${l.dry} مرات ورا بعض"
         l.dead >= DEAD && now - l.deadAt >= DEAD_FOR && othersPlay -> "ما اشتغل منه فيديو في ${l.dead} محاولات ورا بعض"
         else -> null
     }
@@ -205,6 +207,9 @@ object SiteHealth {
     /** Opening the watch section: stopped sites whose week is over, one at a time and never beside a video. */
     fun tick() {
         Sites.refresh()
+        // an added site that answers but gave nothing ten times: its search is read anew, at most once a week ([UserSites.test])
+        val at = System.currentTimeMillis()
+        UserSites.sites.value.filter { s -> !s.paused && s.test.searchable && at - s.at > HealthRules.WEEK && log(s.id).let { it.dry >= 10 && it.hits == 0 } }.take(2).forEach { UserSites.test(it.host) }
         if (weekly?.isActive == true || !SitePrep.routeOk()) return
         val now = System.currentTimeMillis()
         val due = _logs.value.filterValues { HealthRules.due(it, now) }.keys.mapNotNull { Sites.byId(it) }

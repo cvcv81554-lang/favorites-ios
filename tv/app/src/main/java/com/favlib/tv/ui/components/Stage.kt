@@ -42,6 +42,8 @@ enum class StageKind {
     HERO,
     /** A portrait over the whole height of the free side: her page. */
     PORTRAIT,
+    /** A portrait over most of the page, softly into the reading side: the home page. */
+    STAR,
     /** Only its colours, very soft: behind a grid. */
     MOOD,
 }
@@ -107,6 +109,12 @@ private fun Shot(s: StageShot) {
                 FavImage(s.ref, 412.dp, 540.dp, Modifier.fillMaxSize(), alignment = BiasAlignment(0f, -0.6f), bg = Color.Transparent)
                 Box(Modifier.fillMaxSize().background(side(bg, 0.3f, 1f)))
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.48f to bg.copy(alpha = 0f), 0.66f to bg.copy(alpha = 0.4f), 0.84f to bg.copy(alpha = 0.88f), 0.94f to bg)))
+            }
+            StageKind.STAR -> Box(Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.62f)) {
+                val y = remember(s.ref) { FaceRules.cut(FaceRules.face(s.ref), frame = 595.0 / 540, want = 0.2, most = 1.0)?.biasY } ?: -0.6f
+                FavImage(s.ref, 595.dp, 540.dp, Modifier.fillMaxSize(), alignment = BiasAlignment(0f, y), bg = Color.Transparent)
+                Box(Modifier.fillMaxSize().background(side(bg, 0.3f, 1f)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.42f to bg.copy(alpha = 0f), 0.62f to bg.copy(alpha = 0.45f), 0.82f to bg.copy(alpha = 0.9f), 0.94f to bg)))
             }
             // decoded at a few dozen pixels and stretched: soft like a blur, for nothing
             StageKind.MOOD -> {

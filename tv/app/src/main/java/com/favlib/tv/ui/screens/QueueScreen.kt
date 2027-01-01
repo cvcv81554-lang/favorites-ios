@@ -175,7 +175,7 @@ fun QueueScreen(nav: AppNav) {
 }
 
 @Composable
-private fun QueueLine(n: String, x: WatchItem, modifier: Modifier, onClick: () -> Unit) = PlainCard(onClick, modifier.fillMaxWidth().height(84.dp).background(Fav.glass, RoundedCornerShape(12.dp))) {
+private fun QueueLine(n: String, x: WatchItem, modifier: Modifier, onClick: () -> Unit) = PlainCard(onClick, modifier.fillMaxWidth().height(84.dp)) {
     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (n.isNotEmpty()) Text(n, style = FavType.number, color = Fav.muted, modifier = Modifier.width(30.dp))
         FavImage(httpsRef(x.poster), 120.dp, 68.dp, Modifier.width(120.dp).height(68.dp).clip(RoundedCornerShape(8.dp)))

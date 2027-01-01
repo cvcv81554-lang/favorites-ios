@@ -846,6 +846,7 @@ object Sites {
         var readPages = 0
         var walls = 0
         var wallWhy: String? = null
+        var none = 0
         try {
             for ((i, form) in forms.withIndex()) {
                 if (def.id !in enabled.value && def.id !in probing) return emptyList()
@@ -866,6 +867,8 @@ object Sites {
                     return emptyList()
                 }
                 if (res.code !in 200..299) {
+                    // others do it too (the TV's log: DrTuber, Nuvid, SunPorno), but there the address may also be the wrong one: the next forms are asked
+                    if (res.code == 404 && res.body.length > 20_000 && isOwnPage(def, res.body)) none++
                     notes += info.toString()
                     if (firstErr == null) firstErr = IOException("HTTP ${res.code}")
                     continue
@@ -887,6 +890,7 @@ object Sites {
         } finally {
             lastInfo[def.id] = notes.joinToString(" | ")
         }
+        if (readPages == 0 && none > 0 && none == notes.size) return emptyList()   // its own «nothing found» page every time
         if (readPages == 0) firstErr?.let { throw it }
         wallWhy?.let { if (walls == readPages) throw SiteBlocked(it) }
         if (readPages > 0 && notes.any { it.contains("links=0") && (Regex("""bytes=(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() ?: 0) > 40_000 })

@@ -3,7 +3,12 @@ package com.favlib.tv.ui.sites
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +32,61 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.favlib.tv.sites.StoryFrame
+import com.favlib.tv.ui.components.focusKey
 import com.favlib.tv.ui.theme.Fav
+
+/** One picture of the video, whole or a cell of a sheet. */
+@Composable
+internal fun StoryPic(f: StoryFrame, referer: String, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    var img by remember(f.url) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(f.url) {
+        val b = ImageRequest.Builder(ctx).data(f.url).allowHardware(false)
+        // a sheet is cut by its own pixels; a single picture comes at the card's size
+        if (f.w > 0) b.size(coil.size.Size.ORIGINAL) else b.size(360, 202)
+        if (referer.isNotEmpty()) b.addHeader("Referer", referer)
+        ((ctx.imageLoader.execute(b.build())) as? SuccessResult)?.drawable?.toBitmap()?.let { img = it.asImageBitmap() }
+    }
+    Canvas(modifier) {
+        val b = img ?: return@Canvas
+        val whole = IntSize(size.width.toInt(), size.height.toInt())
+        if (f.w > 0 && f.x + f.w <= b.width && f.y + f.h <= b.height) drawImage(b, IntOffset(f.x, f.y), IntSize(f.w, f.h), dstSize = whole)
+        else if (f.w == 0) drawImage(b, dstSize = whole)
+    }
+}
+
+/** «لقطات منه»: pictures along a site video; a press starts it there. Empty when the site has none. */
+@Composable
+internal fun StillsRow(page: String, hit: com.favlib.tv.sites.SiteHit, mem: com.favlib.tv.ui.components.FocusMemory, play: (Double) -> Unit) {
+    val l by androidx.compose.runtime.produceState(emptyList<StoryFrame>(), page) {
+        if (com.favlib.tv.data.DemoLaunch.active) return@produceState
+        kotlinx.coroutines.delay(600)   // he may only pass by
+        val p = com.favlib.tv.sites.SiteFacts.open(hit)
+        val all = if (p.html.isEmpty()) emptyList() else com.favlib.tv.sites.Story.read(p.html, p.url)
+        value = StillRules.pick(all, (p.fact?.d ?: 0).takeIf { it > 0 } ?: hit.durSec)
+    }
+    if (l.isEmpty()) return
+    val from = hit.site.base.ifEmpty { page }
+    com.favlib.tv.ui.components.Shelf("لقطات منه", l, { it.from.toString() }, subtitle = "اضغط على اللقطة ويبدأ منها") { f ->
+        com.favlib.tv.ui.components.PictureCard(
+            { play(f.from) }, Modifier.width(com.favlib.tv.ui.components.Dims.workW * 0.8f).focusKey(mem, "still:" + f.from), null,
+            frame = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            picture = { StoryPic(f, from, Modifier.fillMaxSize()) },
+            text = { Text(f.from.toInt().let { s -> (if (s >= 3600) "${s / 3600}:%02d:%02d".format(java.util.Locale.ENGLISH, s / 60 % 60, s % 60) else "%d:%02d".format(java.util.Locale.ENGLISH, s / 60, s % 60)) }, style = com.favlib.tv.ui.theme.FavType.meta, color = Fav.muted, modifier = Modifier.padding(top = 6.dp)) },
+        )
+    }
+}
+
+internal object StillRules {
+    /** Twelve, evenly along it, without its first and last moments. */
+    fun pick(all: List<StoryFrame>, len: Int, n: Int = 12): List<StoryFrame> {
+        val end = if (len > 60) len.toDouble() else (all.lastOrNull()?.from ?: 0.0)
+        val l = all.filter { it.from >= end * 0.03 && it.from <= end * 0.97 }
+        if (l.size < 4) return emptyList()
+        if (l.size <= n) return l
+        return (0 until n).map { l[it * (l.size - 1) / (n - 1)] }.distinctBy { it.from }
+    }
+}
 
 /** Where ◀ ▶ would land: the picture of that moment (when the site has them) and its time. */
 @Composable

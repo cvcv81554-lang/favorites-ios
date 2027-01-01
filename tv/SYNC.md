@@ -459,3 +459,6 @@ Reply `{"want": {…}}` = the same object with the position now, or nothing when
 ### v9 — captions made on the TV reach the phone (Dec 2026)
 `/v1/state` request: `cfReview` (the model that checks). Response: `captionsMade: [{"key","len","n"}]`, the last 40 videos the TV captioned; `n` grows when the lines get better. `POST /v1/captions {"get": "<key>"}` → `{"track": {"key","len","cues","heard"}}`.
 The `track` of that answer also has `about` («نبذة», two lines about the story; "" = none).
+
+### v10 — where her face is (Jan 2027)
+A performer may have `face: [x, y, h, r]`: the middle of her face on the first photo and its height (0–1 of the picture), and the picture's width ÷ height. Left out when not known. The TV draws round pictures with it.

@@ -401,8 +401,8 @@ struct RoundPerformer: View {
     var body: some View {
         VStack(spacing: 5) {
             Avatar(p: p, size: size)
-            Text(p.name).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-            if let caption { Text(caption).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(1) }
+            Text(p.name).font(Theme.font(TextSize.note, .semibold)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.78)
+            if let caption { Text(caption).font(Theme.font(TextSize.small)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.center) }
         }
         .frame(width: size + 14).contentShape(Rectangle()).performerMenu(p)
         .accessibilityElement(children: .combine)
