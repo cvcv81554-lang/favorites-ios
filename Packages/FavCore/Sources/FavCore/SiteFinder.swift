@@ -284,5 +284,10 @@ public struct UserSite: Codable, Hashable, Sendable, Identifiable {
         jizzbunker.com megatube.xxx babesxworld.com hotsex.tv
         justporn.com hoes.tube momzr.com hd21.com tubeon.com vivatube.com viptube.com ah-me.com lesbify.com tukif.com pornoeggs.com
         playvids.com pornmonde.com serviporno.com xxxvogue.net theyarehuge.com lesbianbliss.com hqbang.com fapnado.com maturetubehere.com bigbumfun.com
+        txxx.com hclips.com upornia.com hdzog.com hotmovs.com tubepornclassic.com vxxx.com inporn.com pornl.com beeg.com slutload.com gotporn.com
+        porn.com pornhd.com yourlust.com sexu.com fuqer.com h2porn.com xcum.com cliphunter.com pervclips.com zbporn.com xtits.com xtits.xxx
+        freshporno.net neporn.com porn7.xxx pornmaki.com bigporn.com hdporn.com pornburst.xxx pornktube.tv pornditt.com hdtube.porn sextvx.com whoreshub.com
+        fullporner.com xxxfiles.com longvideos.xxx xxxdan.com heroero.com homemoviestube.com alohatube.com tubegalore.com madthumbs.com bellesa.co pornalin.com sexvid.porn
+        hdpussy.xxx porngo.xxx pornstar.tube xfreehd.com hdbraze.com pornwild.to netfapx.com pornxp.com
         """.split(whereSeparator: \.isWhitespace).map(String.init)
 }

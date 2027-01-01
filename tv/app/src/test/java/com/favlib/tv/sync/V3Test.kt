@@ -61,15 +61,15 @@ class V3Test {
     @Test fun alerts() {
         fun kept(page: String, who: String, at: Long) = KeptHit("eporner", "T $page", page, "https://x/$page.jpg", 1800, 1080, listOf(who), at)
         val news = SiteNews.State(
-            items = listOf(SiteNews.Item(kept("p1", "a", 10), true), SiteNews.Item(kept("p2", "a", 20), false), SiteNews.Item(kept("p3", "m", 30), true),
-                SiteNews.Item(kept("p4", "u", 30), true), SiteNews.Item(kept("p5", "a", 40), true), SiteNews.Item(kept("p6", "gone", 40), true)),
+            items = listOf(SiteNews.Item(kept("p1", "a", 10), true, work = "n-p1", orig = "2026-12-20"), SiteNews.Item(kept("p2", "a", 20), false), SiteNews.Item(kept("p3", "m", 30), true, work = "n-p2", orig = "2026-12-20"),
+                SiteNews.Item(kept("p4", "u", 30), true, work = "n-p4", orig = "2026-12-20"), SiteNews.Item(kept("p5", "a", 40), true, work = "n-p5", orig = "2026-12-20"), SiteNews.Item(kept("p6", "gone", 40), true, work = "n-p6", orig = "2026-12-20")),
             found = mapOf("w1" to kept("f1", "a", 50), "w2" to kept("f2", "a", 60), "w3" to kept("f3", "a", 70)))
         val lib = LibrarySnapshot(performers = listOf(adult, minor, unknown), works = listOf(Work("w1", t = "Work one", who = listOf("a")), Work("w2", who = listOf("a", "m")), Work("w3", who = listOf("a"), seen = true)))
         val l = Alerts.of(news, SiteMarks.State(hidden = setOf("p5")), lib, today)
-        assertEquals(listOf("found:w1", "siteNew:p1"), l.map { it.id })
+        assertEquals(listOf("found:w1", "siteNew:n-p1"), l.map { it.id })
         assertEquals(Alert("found:w1", "found", "a", "w1", "f1", "Work one", "https://x/f1.jpg", 50), l[0])
         assertTrue(Alerts.of(news, SiteMarks.State(ignored = setOf("p:a")), lib, today).isEmpty())
-        val many = news.copy(items = List(100) { SiteNews.Item(kept("q$it", "a", it.toLong()), true) }, found = emptyMap())
+        val many = news.copy(items = List(100) { SiteNews.Item(kept("q$it", "a", it.toLong()), true, work = "n-q$it", orig = "2026-12-20") }, found = emptyMap())
         assertEquals(60, Alerts.of(many, SiteMarks.State(), lib, today).size)
     }
 

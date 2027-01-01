@@ -188,10 +188,13 @@ class SitesV3Test {
     @Test fun newVideosOfAChannel() {
         val k = "redtube|https://tube.example/channels/blue"
         val who = { h: SiteHit -> if ("Mona" in h.title) null else emptyList<String>() }
-        val s1 = SiteNews.channelStep(SiteNews.State(), k, (1..5).map { hit("Garden $it") }, 1_000, who)
+        val s1 = SiteNews.channelStep(SiteNews.State(), k, (1..5).map { hit("Garden $it") }, 1_000, who = who)
         assertEquals("the first look only shows a few", 3, s1.items.size); assertTrue(s1.items.none { it.fresh })
-        val s2 = SiteNews.channelStep(s1, k, listOf(hit("Sea"), hit("Mona at home"), hit("Short", 120)) + (1..5).map { hit("Garden $it") }, 2_000, who)
+        val sea = com.favlib.tv.data.Work("sea", t = "Sea", d = "2026-12-20"); val old = com.favlib.tv.data.Work("old", t = "Old sea", d = "2016-12-20")
+        val s2 = SiteNews.channelStep(s1, k, listOf(hit("Sea"), hit("Old sea"), hit("Lake"), hit("Mona at home"), hit("Short", 120)) + (1..5).map { hit("Garden $it") }, 2_000,
+            { h, _ -> listOf(sea, old).firstOrNull { it.t == h.title } }, LocalDate.of(2026, 12, 23), who)
         assertEquals(listOf("Sea"), s2.items.filter { it.fresh }.map { it.hit.title }); assertEquals(k, s2.items.first().from)
+        assertTrue("nobody knows its date: in the row, no alert", s2.items.any { it.hit.title == "Lake" }); assertTrue("an old work isn't new", s2.items.none { it.hit.title == "Old sea" })
         val marks = SiteMarks.State(follows = listOf(Follow(k, "redtube", "https://tube.example/channels/blue", "Blue", "", 1)))
         val a = Alerts.of(s2, marks, LibrarySnapshot(), LocalDate.of(2026, 12, 23)).single()
         assertEquals("siteNew", a.kind); assertEquals("", a.pid)

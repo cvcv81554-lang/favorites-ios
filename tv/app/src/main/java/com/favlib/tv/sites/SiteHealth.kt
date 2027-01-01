@@ -80,6 +80,9 @@ object HealthRules {
     fun revive(l: SiteLog, now: Long): SiteLog =
         l.copy(paused = 0, pausedFor = "", retried = now, dry = 0, dryAt = 0, dead = minOf(l.dead, DEAD - 2), deadAt = if (l.dead == 0) 0 else l.deadAt)
 
+    /** Searching it gives nothing, again and again: its address or its pages changed. Not one whose videos only don't play. */
+    fun changed(l: SiteLog): Boolean = l.dry >= 6 || (l.asks >= 8 && l.hits == 0)
+
     fun due(l: SiteLog, now: Long) = l.paused > 0 && now - maxOf(l.paused, l.retried) >= WEEK
 
     fun grade(l: SiteLog): SiteGrade {
@@ -189,11 +192,15 @@ object SiteHealth {
     }
     private fun say(id: String, s: String) = _said.update { it + (id to s) }
 
-    private suspend fun look(def: SiteDef, deep: Boolean): String {
+    private suspend fun look(def: SiteDef, deep: Boolean, first: Boolean = true): String {
         _testing.update { it + def.id }
         try {
-            val hits = quiet { withTimeoutOrNull(40_000) { UserSites.probe(def) } } ?: return failed(def)
-            if (hits.isEmpty()) { retried(def.id); return "رد بس ما جاب نتايج" }
+            val hits = quiet { withTimeoutOrNull(40_000) { UserSites.probe(def) } }
+            if (hits.isNullOrEmpty()) {
+                if (first && quiet { UserSites.repair(def) } == true) Sites.byId(def.id)?.let { return "صلّحت بحثه. " + look(it, deep, first = false) }
+                if (hits == null) return failed(def)
+                retried(def.id); return "رد بس ما جاب نتايج"
+            }
             revive(def.id, his = deep)
             val media = if (!deep) null else quiet { withTimeoutOrNull(20_000) { SiteFacts.read(hits.first()) } }
             return "رد وجاب ${hits.size} نتيجة" + if (!deep) "" else if ((media?.h ?: 0) > 0) "، وفيديوهاته تنقرا (${media?.h}p)" else "، والفيديو يحتاج صفحة الموقع"
@@ -212,13 +219,15 @@ object SiteHealth {
         UserSites.sites.value.filter { s -> !s.paused && s.test.searchable && at - s.at > HealthRules.WEEK && log(s.id).let { it.dry >= 10 && it.hits == 0 } }.take(2).forEach { UserSites.test(it.host) }
         if (weekly?.isActive == true || !SitePrep.routeOk()) return
         val now = System.currentTimeMillis()
-        val due = _logs.value.filterValues { HealthRules.due(it, now) }.keys.mapNotNull { Sites.byId(it) }
+        // stopped ones whose week is over, and those that changed: not a week's wait for these
+        val due = (_logs.value.filterValues { HealthRules.due(it, now) }.keys.mapNotNull { Sites.byId(it) } + Sites.all.filter { it.id in Sites.chosen.value && UserSites.broken(it, now) }.take(4)).distinctBy { it.id }
         if (due.isEmpty()) return
         weekly = scope.launch {
             delay(30_000)
             for (d in due) {
                 while (Cloud.playback.value || !DiagMonitor.foreground) delay(2_000)
                 say(d.id, look(d, false))
+                UserSites.looked(d)
             }
         }
     }

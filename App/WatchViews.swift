@@ -217,7 +217,7 @@ struct WatchHomeView: View {
     var visibleShelves: [BrowseShelf] {
         guard plain else { return [] }
         if tab == .forYou { return browseShelves }
-        return tab == .sites && kind == .full ? browseShelves.filter { ["found", "sitenews", "sitechannels"].contains($0.id) } : []
+        return tab == .sites && kind == .full ? browseShelves.filter { ["found", "sitenews", "siteold", "sitechannels"].contains($0.id) } : []
     }
 
     // مقسومة ثلاث طبقات: المحتوى، ثم الشاشات اللي تنفتح، ثم الشغل اللي بالخلفية

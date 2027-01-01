@@ -9,7 +9,7 @@ public enum AlertKind: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .work: "عمل جديد لمن تتابعهم"
-        case .site: "فيديو جديد من المواقع"
+        case .site: "عمل جديد نزل في المواقع"
         case .found: "التلفزيون لقى عمل من مكتبتك"
         case .watch: "عمل صار متاح للمشاهدة"
         case .back: "رجعت بعد غياب"
@@ -25,7 +25,7 @@ public enum AlertKind: String, CaseIterable, Sendable {
         func p(_ one: String, _ two: String, _ few: String, _ many: String) -> String { n == 1 ? one : n == 2 ? two : n <= 10 ? "\(n) \(few)" : "\(n) \(many)" }
         switch self {
         case .work: return p("عمل جديد", "عملين جديدين", "أعمال جديدة", "عمل جديد")
-        case .site: return p("فيديو جديد من المواقع", "فيديوين جديدين من المواقع", "فيديوهات جديدة من المواقع", "فيديو جديد من المواقع")
+        case .site: return p("عمل جديد نزل في المواقع", "عملين جديدين نزلوا في المواقع", "أعمال جديدة نزلت في المواقع", "عمل جديد نزل في المواقع")
         case .found: return p("لقينا لك عمل على التلفزيون", "لقينا لك عملين على التلفزيون", "أعمال لقيناها لك على التلفزيون", "عمل لقيناها لك على التلفزيون")
         case .watch: return p("عمل صار متاح", "عملين صاروا متاحين", "أعمال صارت متاحة", "عمل صار متاح")
         case .back: return p("رجعت بعد غياب", "ثنتين رجعوا بعد غياب", "رجعوا بعد غياب", "رجعوا بعد غياب")

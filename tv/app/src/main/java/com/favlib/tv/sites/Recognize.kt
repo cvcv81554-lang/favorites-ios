@@ -88,7 +88,10 @@ internal object Recognize {
         }
         val b = best ?: return Answer.Unknown
         val hers = b.named.mapNotNull { p -> mine(p)?.id }.distinct()
-        if (b.sure) settle(page, b)
+        if (b.sure) {
+            settle(page, b)
+            SiteNews.recognised(page, b.scene.id, b.scene.title, b.scene.date, b.scene.sec)
+        }
         return Answer.Found(b, hers)
     }
 
@@ -119,10 +122,12 @@ internal object Recognize {
         val d = System.currentTimeMillis() / 86_400_000L
         if (d != day) { day = d; today = 0 }
         if (today >= PER_DAY) return false
-        val h = SitePlay.unproven().firstOrNull { it.page !in tried && SiteFacts.get(it.page)?.cast.isNullOrEmpty() } ?: return false
-        ask(h.page, who = SitePlay.who(h.page), quiet = true)
+        // a new upload first: is it a new work, or an old one put up again?
+        val new = SiteNews.unnamed().firstOrNull { it.page !in tried }
+        val page = new?.page ?: SitePlay.unproven().firstOrNull { it.page !in tried && SiteFacts.get(it.page)?.cast.isNullOrEmpty() }?.page ?: return false
+        ask(page, who = new?.who ?: SitePlay.who(page), quiet = true)
         // reached only when it wasn't cut off by a button
-        tried.add(h.page)
+        tried.add(page)
         today++
         return true
     }

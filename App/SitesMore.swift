@@ -213,13 +213,22 @@ struct SiteCardsGrid: View {
         if due.isEmpty { return false }
         let library = m.performers + m.unverified
         let gate = await Task.detached(priority: .utility) { SiteStranger(library) }.value
+        var books: [String: HitRules.Works] = [:]
+        func find(_ h: SiteHit, _ who: [String]) -> FavCore.WorkGroup? {
+            for id in who {
+                let b = books[id] ?? HitRules.Works(m.works.filter { g in g.who.contains { $0.id == id } }, names: m.performer(id).map { [$0.name] } ?? [])
+                books[id] = b
+                if let k = b.find(h) { return m.work(k) }
+            }
+            return nil
+        }
         for f in due {
             guard let def = SiteCatalog.def(f.site) else { continue }
             let got = await SitesNet.channel(def, f.page)
             if Task.isCancelled { return true }
             let hits = got?.hits ?? []
             store.update { n in
-                if hits.isEmpty { n.channelNothing(f.key, now: nowMs()) } else { n.channelStep(f.key, hits, now: nowMs(), who: { h in gate.who(h) }) }
+                if hits.isEmpty { n.channelNothing(f.key, now: nowMs()) } else { n.channelStep(f.key, hits, now: nowMs(), find: { find($0, $1) }, who: { h in gate.who(h) }) }
             }
         }
         return true
@@ -288,7 +297,7 @@ struct SiteFollowsView: View {
                             Text(SiteCatalog.def(f.site)?.name ?? f.site).font(Theme.font(TextSize.note)).foregroundStyle(Theme.muted)
                         }
                         Spacer(minLength: 0)
-                        let n = news.news.items.filter { $0.from == f.key && $0.fresh && !store.marks.seen.contains($0.hit.page) }.count
+                        let n = news.news.items.filter { $0.from == f.key && $0.isNew && !store.marks.seen.contains($0.hit.page) }.count
                         if n > 0 { TagBadge(text: "\(n) جديد") }
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)

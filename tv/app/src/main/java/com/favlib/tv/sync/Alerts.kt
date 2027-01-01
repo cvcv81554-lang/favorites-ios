@@ -21,10 +21,14 @@ object Alerts {
         // a followed channel's video may name nobody of the library ([SiteGate] let it in): `pid` is "" then
         fun mine(i: SiteNews.Item) = if (i.from.isEmpty() || i.hit.who.isNotEmpty()) fine(i.hit.who, i.hit.page) && "${i.hit.who.first()}|${i.hit.page}" !in marks.notHer
             else i.hit.page !in marks.hidden && i.hit.page !in marks.seen
-        val fresh = news.items.filter { it.fresh && (it.from.isEmpty() || it.from in follows) && mine(it) }.map { i ->
-            Alert("siteNew:" + i.hit.page, "siteNew", i.hit.who.firstOrNull().orEmpty(), null, i.hit.page, i.hit.title, https(i.hit.thumb), i.hit.at)
+        val fresh = news.items.filter { it.fresh && it.orig.isNotEmpty() && works[it.work]?.seen != true && (it.from.isEmpty() || it.from in follows) && mine(it) }.map { i ->
+            val w = works[i.work]
+            // one work, one alert, whichever device and site met it first
+            Alert("siteNew:" + i.work.ifEmpty { i.hit.page }, "siteNew", i.hit.who.firstOrNull().orEmpty(), w?.key, i.hit.page, w?.t?.ifBlank { null } ?: i.hit.title, https(w?.p.orEmpty()).ifEmpty { https(i.hit.thumb) }, i.hit.at)
         }
+        val told = news.items.filter { it.fresh }.mapTo(HashSet()) { it.work }
         val found = news.found.mapNotNull { (key, h) ->
+            if (key in told) return@mapNotNull null
             val w = works[key]?.takeIf { !it.seen && fine(it.who, h.page) && "w:$key" !in marks.ignored } ?: return@mapNotNull null
             Alert("found:$key", "found", w.who.first(), key, h.page, w.t.ifBlank { h.title }, https(w.p).ifEmpty { https(h.thumb) }, h.at)
         }

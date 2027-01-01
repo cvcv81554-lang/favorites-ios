@@ -101,6 +101,13 @@ public struct SiteDef: Hashable, Sendable, Identifiable {
                 media: m ?? media, domains: domains, alt: alt, notFoundEmpty: notFoundEmpty)
     }
 
+    /// موقع تغيّر بحثه، بالبحث اللي انقرا من الموقع نفسه؛ والعنوان القديم يبقى محاولة ثانية.
+    public func fixed(_ r: UserSite?) -> SiteDef {
+        guard let r, r.test.searchable, !r.search.isEmpty, !r.link.isEmpty else { return self }
+        return SiteDef(id, name, .html, r.search, link: r.link, base: r.base.isEmpty ? base : r.base, official: official, performer: r.performer.isEmpty ? performer : r.performer,
+                       media: r.kvs ? .kvs : media, domains: domains + r.domains.filter { !domains.contains($0) }, alt: kind == .html ? [search] + alt : [], notFoundEmpty: notFoundEmpty)
+    }
+
     public func searchURL(_ text: String, page: Int = 1) -> URL? { URL(string: Self.fill(search, text, page)) }
     public func browseURL(_ text: String) -> URL? {
         URL(string: (browse.isEmpty ? search : browse).replacingOccurrences(of: "{q}", with: formEncode(text))
@@ -278,22 +285,28 @@ public enum SiteCatalog {
     // المواقع المضافة ونطاقات المرايا: تنقرا من خيوط البحث وتتغيّر من الواجهة
     private static let lock = NSLock()
     private static var extra: [SiteDef] = []
+    private static var mine = builtin
+    /// رقم الموقع ← بحثه الجديد ([SiteDef.fixed]).
+    public static func setFixed(_ m: [String: UserSite]) {
+        let l = lock.withLock { () -> [SiteDef] in mine = builtin.map { $0.fixed(m[$0.id]) }; return extra }
+        setExtra(l)
+    }
     private static var byId: [String: SiteDef] = Dictionary(uniqueKeysWithValues: builtin.map { ($0.id, $0) })
     private static var mirrors: [String: String] = [:]
 
     /// [builtin] ثم مواقع صاحب التطبيق اللي نجح فحصها ([UserSite]).
-    public static var all: [SiteDef] { lock.withLock { builtin + extra } }
+    public static var all: [SiteDef] { lock.withLock { mine + extra } }
     public static func setExtra(_ l: [SiteDef]) {
         lock.withLock {
             extra = l
-            byId = Dictionary((builtin + l).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            byId = Dictionary((mine + l).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         }
     }
     public static func def(_ id: String) -> SiteDef? { lock.withLock { byId[id] } }
     public static func byHost(_ host: String) -> SiteDef? {
         let d = baseDomain(host)
         guard !d.isEmpty else { return nil }
-        let (list, mirror) = lock.withLock { (builtin + extra, mirrors[d].flatMap { byId[$0] }) }
+        let (list, mirror) = lock.withLock { (mine + extra, mirrors[d].flatMap { byId[$0] }) }
         return list.first { $0.domains.contains(d) || baseDomain(SiteCapture.host($0.base)) == d } ?? mirror
     }
     /// نطاق مراية: سيرفر الموقع نفسه حوّل بحثنا له، واسمه يبدأ باسم الموقع. بالذاكرة فقط، ٢٠ بالكثير.

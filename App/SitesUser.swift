@@ -14,10 +14,12 @@ import FavCore
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var later: Task<Void, Never>?
     @ObservationIgnored private var fails: [String: (n: Int, since: Date)] = [:]
-    private static let file = "user_sites.json", triedKey = "sites_ready_tried"
+    private static let file = "user_sites.json", triedKey = "sites_ready_tried2"
     nonisolated private static let gate = AsyncGate(2)
 
     private init() {
+        for s in WatchFiles.read(Self.fixedFile, [UserSite].self) ?? [] { fixed[s.name] = s }
+        SiteCatalog.setFixed(fixed)
         sites = WatchFiles.read(Self.file, [UserSite].self) ?? []
         SiteCatalog.setExtra(sites.compactMap(\.def))
     }
@@ -93,7 +95,7 @@ import FavCore
     /// يفحص اللي مع التطبيق والمضافة والدفعة الجاهزة، ويشغّل كل اللي يرد. الباقي يبقى كما هو.
     func checkAll() {
         guard job == nil else { return }
-        let builtin = SiteCatalog.builtin.filter { !SiteCatalog.dead.contains($0.id) }, names = searchNames()
+        let builtin = SiteCatalog.builtin.map { SiteCatalog.def($0.id) ?? $0 }.filter { !SiteCatalog.dead.contains($0.id) }, names = searchNames()
         var hosts: [String] = []
         for h in sites.map(\.host) + UserSite.readyHosts where !hosts.contains(h) && SiteCatalog.byHost(h)?.id.hasPrefix("u.") != false { hosts.append(h) }
         check = Check(done: 0, total: builtin.count + hosts.count, ok: 0, running: true)
@@ -121,23 +123,79 @@ import FavCore
         while await PlayerActivity.shared.playing, !Task.isCancelled { try? await Task.sleep(nanoseconds: 1_500_000_000) }
     }
 
-    private func answers(_ d: SiteDef, _ names: [String]) async -> Bool {
+    private func answers(_ d: SiteDef, _ names: [String], again: Bool = true) async -> Bool {
         for n in names.prefix(2) + names.suffix(1) {
-            guard let hits = (try? await withTimeout(22, { try await SitesNet.search(d, n) })) ?? nil else { return false }
+            guard let hits = (try? await withTimeout(22, { try await SitesNet.search(d, n) })) ?? nil else { break }
             let words = SiteMatch.words(n)
             if hits.filter({ SiteFinder.relevant($0.title + " " + $0.page.replacingOccurrences(of: "/", with: " ") + " " + $0.names.joined(separator: " "), words) }).count >= 2 {
                 SitesPrefs.shared.set(d.id, on: true, his: false)
                 return true
             }
         }
-        return false
+        // يرد وما يعطي شي لها: بحثه تغيّر
+        guard again, !Task.isCancelled, await repair(d), let new = SiteCatalog.def(d.id) else { return false }
+        return await answers(new, names, again: false)
+    }
+
+    // MARK: موقع من مواقعنا تغيّر
+
+    /// رقم الموقع ← بحثه الجديد، انقرا من الموقع نفسه ([UserSite.name] = الرقم). محاولة ما لقت شي تبقى لوقتها.
+    @ObservationIgnored private var fixed: [String: UserSite] = [:]
+    /// بحث ورا بحث بلا نتيجة وغيره يلقى.
+    @ObservationIgnored private var dry: [String: Int] = [:]
+    @ObservationIgnored private var lastHit: (id: String, at: Date)?
+    @ObservationIgnored private var fixing = false
+    private static let fixedFile = "fixed_sites.json"
+
+    private func keep(_ s: UserSite) { fixed[s.name] = s; WatchFiles.write(Self.fixedFile, Array(fixed.values)) }
+
+    /// يدوّر بحث [d] في الموقع نفسه، مثل موقع مضاف. true = رجع يرد بالعنوان الجديد.
+    @discardableResult private func repair(_ d: SiteDef) async -> Bool {
+        guard !d.id.hasPrefix("u."), !SiteCatalog.dead.contains(d.id), !DemoData.enabled else { return false }
+        let host = SiteCatalog.baseDomain(SiteCapture.host([d.base, d.browse, d.search].first { !$0.isEmpty } ?? "")), names = searchNames()
+        // ما وصلنا له: ما يقول شي عن الموقع
+        guard !host.isEmpty, var r = try? await withTimeout(100, { try await SiteExaminer.examine(host, names: names) }), r.test != .blocked, r.test != .offline else { return false }
+        guard r.test.searchable else { return false }
+        r.name = d.id; r.at = nowMs()
+        keep(r)
+        SiteCatalog.setFixed(fixed)
+        dry[d.id] = nil
+        return true
+    }
+    /// اللي يشغّلها وما عاد تلقى شي: تنصلح لحالها، كل موقع مرة في الأسبوع.
+    private func mend() {
+        guard !fixing, !DataSaver.expensive, !NetworkWatch.everUsedVPN || NetworkWatch.vpnActive() else { return }
+        let week: Int64 = 7 * 24 * 3_600_000, now = nowMs()
+        let todo = SiteCatalog.all.filter { (dry[$0.id] ?? 0) >= 6 && SitesPrefs.shared.isOn($0.id) && now - (fixed[$0.id]?.at ?? 0) > week }.prefix(3)
+        guard !todo.isEmpty else { return }
+        fixing = true
+        Task {
+            for d in todo where UIState.active {
+                await Self.idle()
+                guard await Self.gate.enter() else { break }
+                if await !answers(d, searchNames()) {
+                    var s = fixed[d.id] ?? UserSite(host: ""); s.name = d.id; s.at = nowMs()
+                    keep(s)
+                }
+                Self.gate.leave()
+            }
+            fixing = false
+        }
     }
 
     // MARK: موقع يموت
 
     /// رد كل موقع. مضاف يفشل ٦ مرات ورا بعض خلال ساعتين وغيره يرد: يوقف.
-    func noted(_ id: String, failed: Bool) {
-        guard id.hasPrefix("u.") else { return }
+    func noted(_ id: String, failed: Bool, count: Int = 0) {
+        guard id.hasPrefix("u.") else {
+            if !failed, count > 0 { dry[id] = nil; lastHit = (id, Date()) }
+            // غيره يلقى وهو لا: العيب منه مو من الشبكة
+            else if let l = lastHit, l.id != id, Date().timeIntervalSince(l.at) < 600 {
+                dry[id, default: 0] += 1
+                if dry[id] == 6 { mend() }
+            }
+            return
+        }
         if !failed { fails[id] = nil; return }
         let now = Date()
         // الشبكة نفسها طايحة
@@ -162,6 +220,7 @@ import FavCore
         }
         guard !DemoData.enabled else { return }
         for s in sites where s.paused && nowMs() - s.at > 24 * 3_600_000 && !testing.contains(s.host) { test(s.host) }
+        mend()
         catchUp()
     }
 
@@ -169,7 +228,12 @@ import FavCore
     private func catchUp() {
         guard later == nil, job == nil, !DataSaver.expensive, !(AppModel.shared?.performers.isEmpty ?? true) else { return }
         let d = UserDefaults.standard
-        let tried = Set(d.stringArray(forKey: Self.triedKey) ?? []), have = Set(sites.map(\.host))
+        // "host"، أو "host@يوم" للي ما فتح: يمكن من الشبكة، فينجرّب بعد أسبوعين
+        let day = Int(nowMs() / 86_400_000)
+        let tried = Set((d.stringArray(forKey: Self.triedKey) ?? []).compactMap { s -> String? in
+            let p = s.split(separator: "@")
+            return p.count < 2 || day - (Int(p[1]) ?? 0) < 14 ? String(p.first ?? "") : nil
+        }), have = Set(sites.map(\.host))
         let fresh = UserSite.readyHosts.filter { !tried.contains($0) && !have.contains($0) && SiteCatalog.byHost($0) == nil }
         let old = sites.filter { $0.v < UserSite.testVersion && !$0.paused }.map(\.host)
         let todo = Array((fresh.map { ($0, true) } + old.map { ($0, false) }).prefix(8))
@@ -182,7 +246,10 @@ import FavCore
                 let r = await run(h, ready: isNew || sites.first { $0.host == h }?.ready == true)
                 Self.gate.leave()
                 // ما وصل له ولا رد: يمكن الـVPN مطفي، ينجرّب مرة ثانية بعدين
-                if isNew, let r, r.test != .offline || !NetworkWatch.everUsedVPN || NetworkWatch.vpnActive() { d.set((d.stringArray(forKey: Self.triedKey) ?? []) + [h], forKey: Self.triedKey) }
+                if isNew, let r, r.test != .offline || !NetworkWatch.everUsedVPN || NetworkWatch.vpnActive() {
+                    let soft = r.test == .offline || r.test == .blocked
+                    d.set((d.stringArray(forKey: Self.triedKey) ?? []).filter { $0 != h && !$0.hasPrefix(h + "@") } + [soft ? "\(h)@\(day)" : h], forKey: Self.triedKey)
+                }
             }
             later = nil
         }

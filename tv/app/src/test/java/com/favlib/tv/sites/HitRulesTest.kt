@@ -119,12 +119,40 @@ class HitRulesTest {
         assertNull(SiteFinder.performerPath("<a href=\"/models/alina-valery/\">", "Alina Vale", "https://site.com", own))
     }
 
-    @Test fun dailyRowShowsOnlyNewWholeVideos() {
-        val a = hit("Alina Vale one"); val b = hit("Alina Vale two"); val poor = hit("Alina Vale poor", q = 480); val clip = hit("Alina Vale clip", 200)
-        val day1 = SiteNews.step(SiteNews.State(), "p", listOf(a, poor, clip), 1_000)
-        assertEquals(listOf(false), day1.items.map { it.fresh })
-        val day2 = SiteNews.step(day1, "p", listOf(a, b, poor, clip), 2_000)
-        assertEquals(listOf(b.page), day2.items.filter { it.fresh }.map { it.hit.page })
-        assertTrue(SiteNews.step(day2, "p", listOf(a, b), 3_000).items.count { it.fresh } == 1)
+    @Test fun newIsWhatTheStudioReleasedLately() {
+        val today = java.time.LocalDate.of(2027, 1, 1)
+        val works = listOf(Work("n", t = "Blue Garden", d = "2026-12-20", du = 30, who = listOf("p")), Work("o", t = "Old Garden", d = "2019-05-01", du = 30, who = listOf("p")),
+            Work("y", t = "Year Only", y = "2026", du = 30, who = listOf("p")), Work("s", t = "Seen Garden", d = "2026-12-22", du = 30, seen = true, who = listOf("p"))).associateBy { it.key }
+        val a = hit("Alina Vale one"); val b = hit("Alina Vale two"); val poor = hit("Alina Vale poor", q = 480)
+        val new = hit("Alina Vale Blue Garden").copy(work = "n"); val twin = hit("Alina Vale - Blue Garden full").copy(work = "n")
+        val old = hit("Alina Vale Old Garden").copy(work = "o"); val year = hit("Alina Vale Year Only").copy(work = "y"); val seen = hit("Alina Vale Seen Garden").copy(work = "s")
+        fun step(s: SiteNews.State, l: List<SiteHit>, now: Long) = SiteNews.step(s, "p", l, now, works = works, today = today)
+        val day1 = step(SiteNews.State(), listOf(a, poor), 1_000)
+        assertEquals(listOf(a.page), day1.items.map { it.hit.page }); assertFalse(day1.items.single().fresh)
+        val day2 = step(day1, listOf(a, old, year, seen, new, b), 2_000)
+        assertEquals("an old work uploaded today is not new", listOf(new.page), day2.items.filter { it.fresh }.map { it.hit.page })
+        assertEquals("2026-12-20", day2.items.first().orig)
+        assertTrue("nothing is lost: it is in the other row", day2.items.any { it.hit.page == old.page && !it.fresh })
+        assertEquals("once for a work, whatever site has it next", 1, step(day2, listOf(twin, a, old), 3_000).items.count { it.fresh })
+        // known before its work was: the library learned of it a day later
+        val late = step(step(SiteNews.State(), listOf(new.copy(work = null), a), 1_000), listOf(new, a), 2_000)
+        assertEquals(listOf(new.page), late.items.filter { it.fresh }.map { it.hit.page })
+    }
+    @Test fun picturesSayWhichWorkItIs() {
+        val today = java.time.LocalDate.of(2027, 1, 1)
+        val a = hit("Alina Vale hot video"); val s = SiteNews.step(SiteNews.State(), "p", listOf(a), 1_000, today = today)
+        val n = SiteNews.named(s, a.page, "id1", "Blue Garden", "2026-12-20", a.durSec, null, 2_000, today).items.single()
+        assertTrue(n.fresh); assertEquals("Blue Garden", n.hit.title); assertEquals("stash:id1", n.work)
+        assertFalse(SiteNews.named(s, a.page, "id1", "Blue Garden", "2018-12-20", a.durSec, null, 2_000, today).items.single().fresh)
+        assertFalse("a part of it", SiteNews.named(s, a.page, "id1", "Blue Garden", "2026-12-20", a.durSec * 3, null, 2_000, today).items.single().fresh)
+    }
+    @Test fun aChangedSiteKeepsItsNameAndGetsItsNewSearch() {
+        val d = Sites.builtin.first { it.id == "4tube" }
+        val r = UserSite("4tube.com", "4tube", "https://www.4tube.com", "https://www.4tube.com/find/{qd}", "href=\"(/v/[0-9]+)\"", test = SiteTest.SEARCH)
+        val x = Sites.fixed(d, r)
+        assertEquals("4tube", x.id); assertEquals(r.search, x.search); assertTrue(d.search in x.alt)
+        assertEquals(d, Sites.fixed(d, null)); assertEquals(d, Sites.fixed(d, r.copy(test = SiteTest.PAGE)))
+        assertTrue(HealthRules.changed(SiteLog(asks = 8))); assertFalse(HealthRules.changed(SiteLog(asks = 9, hits = 3, dead = 6)))
+        assertTrue(UserSites.READY.none { SiteFinder.refused(it, "") }); assertEquals(UserSites.READY.size, UserSites.READY.toSet().size)
     }
 }

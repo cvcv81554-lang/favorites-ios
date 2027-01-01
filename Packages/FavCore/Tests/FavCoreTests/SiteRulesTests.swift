@@ -135,16 +135,31 @@ final class HitRulesTests: XCTestCase {
         XCTAssertEqual(j.judge(hit("Alina Vale golden hour sunset drive"), nil)?.work, "w")
     }
 
-    func testDailyRowShowsOnlyNewWholeVideos() {
-        let a = hit("Alina Vale one"), b = hit("Alina Vale two"), poor = hit("Alina Vale poor", q: 480), clip = hit("Alina Vale clip", 200)
+    func testNewIsWhatTheStudioReleasedLately() throws {
+        func w(_ k: String, _ d: String, seen: Bool = false) -> WorkGroup { var g = WorkGroup(key: k); g.t = k; g.d = d; g.du = 30; g.seen = seen; return g }
+        let works = ["n": w("n", "2026-12-20"), "o": w("o", "2019-05-01"), "s": w("s", "2026-12-22", seen: true)], today = "2027-01-01"
+        func of(_ t: String, _ k: String) -> SiteHit { var h = hit(t); h.work = k; return h }
+        let a = hit("Alina Vale one"), new = of("Alina Vale Blue Garden", "n"), twin = of("Alina Vale - Blue Garden full", "n"), old = of("Alina Vale Old Garden", "o"), seen = of("Alina Vale Seen", "s")
         var s = SiteNews()
-        s.step("p", [a, poor, clip], now: 1000)
-        XCTAssertEqual(s.items.map(\.fresh), [false])
-        s.step("p", [a, b, poor, clip], now: 2000)
-        XCTAssertEqual(s.items.filter(\.fresh).map(\.hit.page), [b.page])
-        s.step("p", [a, b], now: 3000)
-        XCTAssertEqual(s.items.filter(\.fresh).count, 1)
-        XCTAssertEqual(try JSONDecoder().decode(SiteNews.self, from: JSONEncoder().encode(s)).known, s.known)
+        s.step("p", [a], now: 1000, works: works, today: today)
+        XCTAssertEqual(s.items.map(\.isNew), [false])
+        s.step("p", [a, old, seen, new], now: 2000, works: works, today: today)
+        XCTAssertEqual(s.items.filter(\.isNew).map(\.hit.page), [new.page]); XCTAssertEqual(s.items.first?.orig, "2026-12-20")
+        XCTAssertTrue(s.items.contains { $0.hit.page == old.page && !$0.isNew })
+        s.step("p", [twin, a, old], now: 3000, works: works, today: today)
+        XCTAssertEqual(s.items.filter(\.isNew).count, 1)
+        let l = s.alerts(marks: SiteMarks(), titles: { _ in "Blue Garden" })
+        XCTAssertEqual(l.map(\.id), ["siteNew:n"]); XCTAssertEqual(l.first?.title, "Blue Garden")
+        let back = try JSONDecoder().decode(SiteNews.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back.known, s.known); XCTAssertEqual(back.told, ["n": 2000])
+        XCTAssertNil(SiteNews.released("2026", today: today)); XCTAssertNil(SiteNews.released("2026-10-01", today: today)); XCTAssertNil(SiteNews.released("2027-02-01", today: today))
+    }
+
+    func testAChangedSiteGetsItsNewSearch() throws {
+        let d = try XCTUnwrap(SiteCatalog.builtin.first { $0.id == "4tube" })
+        var r = UserSite(host: "4tube.com"); r.search = "https://www.4tube.com/find/{qd}"; r.link = #"href="(/v/[0-9]+)""#; r.test = .search
+        XCTAssertEqual(d.fixed(r).id, "4tube"); XCTAssertEqual(d.fixed(r).search, r.search); XCTAssertTrue(d.fixed(r).alt.contains(d.search))
+        XCTAssertEqual(d.fixed(nil), d); r.test = .page; XCTAssertEqual(d.fixed(r), d)
     }
 
     func testPreparationTakesTurns() {

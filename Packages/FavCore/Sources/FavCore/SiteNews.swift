@@ -8,7 +8,12 @@ public struct SiteNews: Codable, Sendable {
         public var fresh: Bool
         /// مفتاح القناة اللي جا منها ([Follow])؛ nil = لمفضلة.
         public var from: String?
-        public init(hit: KeptHit, fresh: Bool, from: String? = nil) { self.hit = hit; self.fresh = fresh; self.from = from }
+        /// عمل المكتبة اللي هو، واليوم اللي أصدره فيه الاستديو؛ nil = ما نعرف.
+        public var work: String?
+        public var orig: String?
+        public init(hit: KeptHit, fresh: Bool, from: String? = nil, work: String? = nil, orig: String? = nil) { self.hit = hit; self.fresh = fresh; self.from = from; self.work = work; self.orig = orig }
+        /// عمل أصدره الاستديو من قريب. فيديو انرفع اليوم لعمل قديم مو جديد.
+        public var isNew: Bool { fresh && orig != nil }
     }
     public var items: [Item] = []
     /// الممثلة ← آخر نظرة سريعة، وآخر تجهيز كامل (ملي ثانية).
@@ -19,17 +24,38 @@ public struct SiteNews: Codable, Sendable {
     /// عمل المكتبة ← النسخة الكاملة اللي لقيناها، وآخر مرة دورنا له.
     public var found: [String: KeptHit] = [:]
     public var tried: [String: Int64] = [:]
+    /// عمل جديد ← أول ما طلع في موقع: ينقال مرة، أيًا كان الموقع اللي بعده.
+    public var told: [String: Int64]?
     public init() {}
 
+    /// كم يوم من إصدار الاستديو ويبقى جديد.
+    public static let recent = 60
+    /// يوم إصداره لو كان تاريخ كامل وقريب. سنة بس ما تكفي.
+    public static func released(_ date: String, today: String = todayStr()) -> String? {
+        guard date.count == 10, let d = dayNumber(date), let t = dayNumber(today), d <= t, t - d <= recent else { return nil }
+        return date
+    }
+    private static func new(_ w: WorkGroup?, _ h: SiteHit, _ today: String) -> String? {
+        guard let w, !w.seen, !w.upc, HitRules.full(h.durSec, workSeconds(w.du)) else { return nil }
+        return released(w.d, today: today)
+    }
+    private mutating func tell(_ add: [Item], _ now: Int64) {
+        var t = (told ?? [:]).filter { now - $0.value < 200 * Self.dayMs }
+        for i in add where i.fresh { if let w = i.work { t[w] = now } }
+        told = t
+    }
+
     /// الجديد كأخبار بنفس معرّفات التلفزيون (Alerts.kt)، فما يجي عن نفس الفيديو تنبيهين.
-    public func alerts(marks: SiteMarks) -> [TVAlert] {
+    public func alerts(marks: SiteMarks, titles: (String) -> String? = { _ in nil }) -> [TVAlert] {
         let follows = Set(marks.follows.map(\.key))
         return items.compactMap { i in
             // قناة يتابعها يمكن ما يكون في فيديوها أحد من المكتبة: ‎pid‎ فاضي
             let pid = i.hit.who.first ?? ""
-            guard i.fresh, i.from.map(follows.contains) ?? !pid.isEmpty, !marks.hidden.contains(i.hit.page), !marks.seen.contains(i.hit.page),
+            guard i.isNew, i.from.map(follows.contains) ?? !pid.isEmpty, !marks.hidden.contains(i.hit.page), !marks.seen.contains(i.hit.page),
                   pid.isEmpty || !marks.notHer.contains(pid + "|" + i.hit.page) else { return nil }
-            return TVAlert(json: .object(["id": .string("siteNew:" + i.hit.page), "kind": .string("siteNew"), "pid": .string(pid), "page": .string(i.hit.page), "title": .string(i.hit.title), "at": .int(i.hit.at)]))
+            // عمل واحد تنبيه واحد، أيًا كان الجهاز والموقع اللي لقاه أول
+            return TVAlert(json: .object(["id": .string("siteNew:" + (i.work ?? i.hit.page)), "kind": .string("siteNew"), "pid": .string(pid), "workKey": .string(i.work ?? ""), "page": .string(i.hit.page),
+                                          "title": .string(i.work.flatMap(titles) ?? i.hit.title), "at": .int(i.hit.at)]))
         }
     }
 
@@ -39,8 +65,8 @@ public struct SiteNews: Codable, Sendable {
     /// بصمة ثابتة بين التشغيلات (hashValue تتغيّر كل مرة).
     static func mark(_ page: String) -> UInt32 { page.utf8.reduce(2_166_136_261) { ($0 ^ UInt32($1)) &* 16_777_619 } }
 
-    /// نظرة على نتايج ممثلة: الأولى تعبّي الصف بس (ما نقدر نقول عن شي إنه جديد).
-    public mutating func step(_ pid: String, _ hits: [SiteHit], now: Int64, full: Bool = false) {
+    /// نظرة على نتايج ممثلة. اللي هو عمل أصدره الاستديو من قريب ([works]) جديد، مرة لكل عمل؛ والباقي اللي ما كان موجود يروح لصف القديمة (أول نظرة تعبيه شوي بس).
+    public mutating func step(_ pid: String, _ hits: [SiteHit], now: Int64, full: Bool = false, works: [String: WorkGroup] = [:], today: String = todayStr()) {
         let old = Set(known[pid] ?? [])
         let good = hits.filter { h in
             let q = SiteChoice.quality(h)
@@ -48,17 +74,26 @@ public struct SiteNews: Codable, Sendable {
         }
         // أول بحث كامل يلقى كل اللي ما وصلته النظرات السريعة: مو جديد
         let first = known[pid] == nil || (full && prep[pid] == nil)
-        let add = (first ? good.prefix(2) : good.filter { h in !h.copies.contains { old.contains(Self.mark($0.page)) } }.prefix(4))
-            .map { Item(hit: KeptHit($0, who: [pid], at: now), fresh: !first) }
-        join(Array(add), now)
+        var add: [Item] = [], rest: [SiteHit] = [], once = Set<String>()
+        for h in good {
+            guard let k = h.work, let day = Self.new(works[k], h, today) else { rest.append(h); continue }
+            if told?[k] == nil, once.insert(k).inserted { add.append(Item(hit: KeptHit(h, who: [pid], at: now), fresh: true, work: k, orig: day)) }
+        }
+        let more: [SiteHit] = first ? Array(rest.prefix(2)) : Array(rest.filter { h in !h.copies.contains { old.contains(Self.mark($0.page)) } }.prefix(4))
+        for h in more {
+            let d = h.work.flatMap { works[$0]?.d } ?? ""
+            add.append(Item(hit: KeptHit(h, who: [pid], at: now), fresh: false, work: h.work, orig: d.isEmpty ? nil : d))
+        }
+        tell(add, now)
+        join(add, now)
         remember(pid, hits, now)
     }
 
     private mutating func join(_ add: [Item], _ now: Int64) {
-        let kept = items.filter { now - $0.hit.at < ($0.fresh ? 10 : 3) * Self.dayMs }
+        let kept = items.filter { now - $0.hit.at < ($0.isNew ? 21 : 3) * Self.dayMs }
         var pages = Set<String>()
         let all = (add + kept).filter { pages.insert($0.hit.page).inserted }
-        let l = all.filter(\.fresh) + all.filter { !$0.fresh }
+        let l = all.filter(\.isNew).sorted { ($0.orig ?? "") > ($1.orig ?? "") } + all.filter { !$0.isNew }
         items = Array(l.filter { $0.from == nil }.prefix(60)) + Array(l.filter { $0.from != nil }.prefix(60))
     }
     private mutating func remember(_ key: String, _ hits: [SiteHit], _ now: Int64) {
@@ -68,14 +103,19 @@ public struct SiteNews: Codable, Sendable {
         at[key] = now
     }
 
-    /// نظرة على قناة يتابعها: اللي ما كان موجود جديد، وأول نظرة تعرض ثلاثة بس. [who]: ممثلات المكتبة في الفيديو، nil = ما ينعرض ([SiteStranger]).
-    public mutating func channelStep(_ key: String, _ hits: [SiteHit], now: Int64, who: (SiteHit) -> [String]?) {
+    /// نظرة على قناة يتابعها: اللي ما كان موجود يدخل صفها، وأول نظرة تعرض ثلاثة بس. [who]: ممثلات المكتبة في الفيديو، nil = ما ينعرض ([SiteStranger]).
+    /// [find]: العمل اللي هو. التنبيه لعمل أصدره الاستديو من قريب بس، والمعروف إنه قديم ما يدخل الصف.
+    public mutating func channelStep(_ key: String, _ hits: [SiteHit], now: Int64, find: (SiteHit, [String]) -> WorkGroup? = { _, _ in nil }, today: String = todayStr(), who: (SiteHit) -> [String]?) {
         let k = "c:" + key, old = Set(known[k] ?? []), first = known[k] == nil
         var add: [Item] = []
         for h in hits where add.count < (first ? 3 : 8) && (h.durSec == 0 || h.durSec >= 300) && !HitRules.mix(h.title) && (first || !old.contains(Self.mark(h.page))) {
             guard let w = who(h) else { continue }
-            add.append(Item(hit: KeptHit(h, who: w, at: now), fresh: !first, from: key))
+            let g = find(h, w), day = Self.new(g, h, today)
+            if let g, g.d.count == 10, Self.released(g.d, today: today) == nil { continue }
+            let untold = g.map { told?[$0.key] == nil } ?? false
+            add.append(Item(hit: KeptHit(h, who: w, at: now), fresh: day != nil && untold, from: key, work: g?.key, orig: day))
         }
+        tell(add, now)
         join(add, now)
         remember(k, hits, now)
     }
@@ -97,9 +137,9 @@ public struct SiteNews: Codable, Sendable {
     /// ما طلع شي: الشبكة طاحت أو ما لها شي. ينعاد بعد ساعتين.
     public mutating func nothing(_ pid: String, now: Int64) { at[pid] = now - Self.day + 2 * 3_600_000 }
 
-    public mutating func prepared(_ pid: String, _ hits: [SiteHit], now: Int64) {
+    public mutating func prepared(_ pid: String, _ hits: [SiteHit], now: Int64, works: [String: WorkGroup] = [:]) {
         if hits.isEmpty { prep[pid] = now - 18 * 3_600_000; return }
-        step(pid, hits, now: now, full: true)
+        step(pid, hits, now: now, full: true, works: works)
         prep[pid] = now
     }
 

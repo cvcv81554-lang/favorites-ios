@@ -448,3 +448,9 @@ Format: date · who · branch/PR · what changed · files · status / what's lef
 - `OriginalPage` / `OriginalPages`: the studio's own page of a work → `ot` (title shown, the key stays from `t`) and `od` (seconds). One page every few seconds on Wi-Fi, a site that refuses rests a day. Switch: «تعبئة المعلومات من المواقع».
 - Sites: a 404 in the site's own clothes on every form = nothing found; 403 six times over 12 h = stopped for a week; an added site without any hit in ten searches is examined again.
 - Not done: a check of the failing sites from GitHub's runners (refused by the permission check; do not do it another way).
+
+## 2027-01-01 — Claude: new means new at the studio (work/fresh)
+- `SiteNews` (both apps): `fresh` needs `orig`, the day the studio released the work (≤ 60 days, a whole date of the library work the video was matched to). Once per work (`told`), also when the library learns of the work after the upload. Old works and unknown ones go to a second shelf, `siteold`, without an alert. Channels: an old work is left out, an unknown one stays in the row without an alert. `found` is silent for a work already told as new.
+- TV only: `Recognize.idle` first asks StashDB about new uploads no title could name (`SiteNews.unnamed` → `named`).
+- Broken sites: `UserSites.repair` reads the site's own search again (`examine`) and `Sites.fixed` / `SiteDef.fixed` puts it over the built-in definition; after 6 empty searches in a row, from «جرّبه», and in «افحص المواقع»; each site once a week. TV pref `siteFixed`, phone `fixed_sites.json`.
+- 56 more ready sites, by name only: every device tests them itself and keeps the ones that work. One that didn't open is tried again after two weeks (`readyTried2`, `sites_ready_tried2`), so the whole batch is tried once more.

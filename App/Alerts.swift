@@ -64,7 +64,7 @@ import FavCore
     /// فيديوهات جديدة لمفضلاته لقاها الجوال نفسه في المواقع (SitePrep).
     func fromSites(_ m: AppModel) async {
         await SiteStore.shared.load(); await SiteNewsStore.shared.load()
-        await fromTV(SiteNewsStore.shared.news.alerts(marks: SiteStore.shared.marks), m)
+        await fromTV(SiteNewsStore.shared.news.alerts(marks: SiteStore.shared.marks, titles: { m.work($0)?.t }), m)
     }
 
     /// أخبار جات مع مزامنة التلفزيون. بلا إذن تبقى عند التلفزيون وتجي الجولة الجاية.

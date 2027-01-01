@@ -162,8 +162,10 @@ struct BrowseMaker {
     }
 
     /// فيديو محفوظ أو لقاه البحث اليومي: تحت أول ممثلاته الباقيات في المكتبة.
-    private func kept(_ k: KeptHit) -> BrowseEntry? {
-        guard i.sitesOn.contains(k.site), let h = k.hit else { return nil }
+    private func kept(_ k: KeptHit) -> BrowseEntry? { kept(k, work: nil) }
+    private func kept(_ k: KeptHit, work: String?) -> BrowseEntry? {
+        guard i.sitesOn.contains(k.site), var h = k.hit else { return nil }
+        if let work, worksByKey[work] != nil { h.work = work }
         if let pid = k.who.first(where: { id in !i.minors.contains(id) && i.performers.contains { $0.id == id } }) { return site(h, pid) }
         // ما فيه أحد من المكتبة (من قناة يتابعها أو بحث حر): بقاعدة العمر حقتهم بس
         return k.who.isEmpty && strangers?.who(h) != nil ? site(h, nil) : nil
@@ -186,16 +188,19 @@ struct BrowseMaker {
         }
         if !found.isEmpty { out.append(BrowseShelf(id: "found", title: "لقيت لك", sub: "أعمال من مكتبتك ما كان لها رابط، لقيتها كاملة في المواقع", entries: found)) }
         let mine = news.items.filter { $0.from == nil }, titles = Dictionary(i.marks.follows.map { ($0.key, $0.title) }, uniquingKeysWith: { a, _ in a })
-        let fresh = mine.contains(where: \.fresh)
-        let new = mine.prefix(40).compactMap { n -> BrowseEntry? in
-            guard var e = kept(n.hit), !e.seen else { return nil }
-            e.why = n.fresh ? "جديد" : ""
+        // الجديد: عمل أصدره الاستديو من قريب ووصل المواقع. واللي انرفع اليوم وهو قديم له صف لحاله
+        let new = mine.filter(\.isNew).compactMap { n -> BrowseEntry? in
+            guard var e = kept(n.hit, work: n.work), !e.seen else { return nil }
+            e.why = "صدر " + workDateLabel(n.orig ?? "")
             return e
         }
-        if !new.isEmpty {
-            out.append(BrowseShelf(id: "sitenews", title: fresh ? "جديد مفضلاتك في المواقع" : "لمفضلاتك من المواقع",
-                                   sub: fresh ? "يتحدث كل يوم" : "أول ما ينزل شي جديد لهن يطلع هنا", entries: Array(new.prefix(30))))
+        if !new.isEmpty { out.append(BrowseShelf(id: "sitenews", title: "نزل جديد في المواقع", sub: "أعمال أصدرها الاستديو من قريب ووصلت المواقع", entries: Array(new.prefix(30)))) }
+        let old = mine.filter { !$0.isNew }.prefix(40).compactMap { n -> BrowseEntry? in
+            guard var e = kept(n.hit, work: n.work), !e.seen else { return nil }
+            e.why = n.orig.map { "صدر " + workDateLabel($0) } ?? ""
+            return e
         }
+        if !old.isEmpty { out.append(BrowseShelf(id: "siteold", title: "لمفضلاتك من المواقع", sub: "انرفعت من قريب، وأغلبها أعمال قديمة", entries: Array(old.prefix(30)))) }
         let chan = news.items.compactMap { n -> BrowseEntry? in
             guard let t = n.from.flatMap({ titles[$0] }), var e = kept(n.hit), !e.seen else { return nil }
             e.why = t

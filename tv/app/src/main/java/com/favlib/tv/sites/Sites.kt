@@ -292,6 +292,16 @@ object Sites {
     val basic: Set<String> get() = builtinIds - optional
     private val builtinIds = builtin.map { it.id }.toSet()
 
+    /** A site of the app whose search changed, with what was read from the site itself ([UserSites.repair]); the old address stays as a second try. */
+    internal fun fixed(d: SiteDef, r: UserSite?): SiteDef = if (r == null || !r.test.searchable || r.search.isEmpty() || r.link.isEmpty()) d else d.copy(
+        kind = SiteKind.HTML, search = r.search, link = r.link, base = r.base.ifEmpty { d.base }, performer = r.performer.ifEmpty { d.performer },
+        media = if (r.kvs) SiteMediaKind.KVS else d.media, domains = (d.domains + r.domains).distinct(), browse = "", alt = if (d.kind == SiteKind.HTML) listOf(d.search) + d.alt else emptyList())
+    @Volatile private var mine: List<SiteDef> = builtin
+    @Synchronized internal fun setFixed(m: Map<String, UserSite>) {
+        mine = builtin.map { fixed(it, m[it.id]) }
+        setExtra(all.filter { it.id.startsWith("u.") })
+    }
+
     /** [builtin], then the owner's own sites that passed their test ([UserSites]). */
     @Volatile var all: List<SiteDef> = builtin
         private set
@@ -299,7 +309,7 @@ object Sites {
     fun isOptional(id: String): Boolean = id in optional || id.startsWith("u.")
 
     @Synchronized internal fun setExtra(extra: List<SiteDef>) {
-        all = builtin + extra
+        all = mine + extra
         linkRx.clear()
         refresh()   // the saved choice stays: a stopped site comes back as it was
     }

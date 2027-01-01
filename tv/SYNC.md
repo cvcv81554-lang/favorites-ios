@@ -312,7 +312,7 @@ All fields are optional; an older peer ignores them. The TV says what it underst
 have and anyone who is not a confirmed adult. Without it the TV shows the hand-made lists from `lists` + `performers[].lists`.
 
 ### `alerts` in the `/v1/state` response (TV → phone)
-`[ {"id","kind":"siteNew"|"found","pid","workKey","page","title","thumb","at"} ]`, newest 60, in every reply while there are any. `id` is `siteNew:<page>` or
+`[ {"id","kind":"siteNew"|"found","pid","workKey","page","title","thumb","at"} ]`, newest 60, in every reply while there are any. `siteNew` is only a work its studio released in the last 60 days, `id` `siteNew:<work>` (the library key, or `stash:<scene>`), so both devices tell of it once; before 2027-01-01 it was `siteNew:<page>`. The other `id` is
 `found:<workKey>`; `workKey` only with `found`. Seen, hidden and ignored ones are left out. A new one bumps `change`.
 
 ### `POST /v1/remote` (phone → TV)

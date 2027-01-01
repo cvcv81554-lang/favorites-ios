@@ -329,7 +329,7 @@ fun WatchBrowseScreen(nav: AppNav) {
         val addonSnap = BrowseFetch.addon.toMap()
         val sitesSnap = BrowseFetch.sites.toMap()
         value = withContext(Dispatchers.Default) {
-            source.mine(rows, views, addonSnap, sitesSnap, favIds) + source.shelves(plan) + listOfNotNull(source.found(news.found), source.news(news.items), source.channels(news.items))
+            source.mine(rows, views, addonSnap, sitesSnap, favIds) + source.shelves(plan) + listOfNotNull(source.found(news.found), source.news(news.items), source.old(news.items), source.channels(news.items))
         }
         BrowseFetch.shelves = value
     }
@@ -347,7 +347,7 @@ fun WatchBrowseScreen(nav: AppNav) {
     val liveShelves = when {
         plain && tab == BrowseTab.ForYou -> allShelves.take(1) + extra + allShelves.drop(1)
         plain && tab == BrowseTab.Continue -> extra
-        plain && tab == BrowseTab.Sites && siteKind == "full" -> allShelves.filter { it.id == "sitenews" || it.id == "found" || it.id == "sitechannels" }
+        plain && tab == BrowseTab.Sites && siteKind == "full" -> allShelves.filter { it.id == "sitenews" || it.id == "siteold" || it.id == "found" || it.id == "sitechannels" }
         else -> emptyList()
     }
     // the daily look at his favourites, only while nothing else asks the sites
@@ -819,11 +819,11 @@ internal class BrowseData(
     private val savedPages by lazy { marks.saved.map { it.page }.toHashSet() }
 
     /** A video he kept or the daily row found: under the first of its performers still in the library. */
-    private fun kept(k: com.favlib.tv.sites.KeptHit): BrowseEntry? {
+    private fun kept(k: com.favlib.tv.sites.KeptHit, work: String = ""): BrowseEntry? {
         val pid = k.who.firstOrNull { id -> id !in minors && lib.performers.any { it.id == id } }
         // nobody of the library in it (a followed channel's, kept from a search): allowed only by the rule for those
         if (pid == null && (k.who.isNotEmpty() || k.hit()?.let { gate.who(it) } == null)) return null
-        return k.hit()?.takeIf { it.site.id in Sites.enabled.value }?.let { site(it, pid) }
+        return k.hit()?.takeIf { it.site.id in Sites.enabled.value }?.let { site(if (work in worksByKey) it.copy(work = work) else it, pid) }
     }
     private val gate by lazy { com.favlib.tv.sites.SiteGate(lib.performers, today) }
     fun saved(): List<BrowseEntry> = marks.saved.mapNotNull { kept(it) }
@@ -835,12 +835,15 @@ internal class BrowseData(
         return if (e.isEmpty()) null else Shelf("sitechannels", "جديد القنوات اللي تتابعها", "تتابع ${names.size}، وتديرها من «القنوات»", e.take(30))
     }
 
+    /** Works their studios released lately that reached the sites. */
     fun news(all: List<com.favlib.tv.sites.SiteNews.Item>): Shelf? {
-        val l = all.filter { it.from.isEmpty() }
-        val e = l.mapNotNull { i -> kept(i.hit)?.takeIf { !it.seen && !off(it) }?.copy(why = if (i.fresh) "جديد" else "") }
-        val fresh = l.any { it.fresh }
-        return if (e.isEmpty()) null else Shelf("sitenews", if (fresh) "جديد مفضلاتك في المواقع" else "لمفضلاتك من المواقع",
-            if (fresh) "يتحدث كل يوم" else "أول ما ينزل شي جديد لهن يطلع هنا", e.take(30))
+        val e = all.filter { it.fresh && it.orig.isNotEmpty() }.sortedByDescending { it.orig }.mapNotNull { i -> kept(i.hit, i.work)?.takeIf { !it.seen && !off(it) }?.copy(why = "صدر ${Fmt.shortDate(i.orig)}") }
+        return if (e.isEmpty()) null else Shelf("sitenews", "نزل جديد في المواقع", "أعمال أصدرها الاستديو من قريب ووصلت المواقع", e.take(30))
+    }
+    /** New uploads of favourites that are old works, or nobody knows when they were released. */
+    fun old(all: List<com.favlib.tv.sites.SiteNews.Item>): Shelf? {
+        val e = all.filter { it.from.isEmpty() && !it.fresh }.mapNotNull { i -> kept(i.hit, i.work)?.takeIf { !it.seen && !off(it) }?.copy(why = i.orig.takeIf { it.length == 10 }?.let { "صدر ${Fmt.shortDate(it)}" }.orEmpty()) }
+        return if (e.isEmpty()) null else Shelf("siteold", "لمفضلاتك من المواقع", "انرفعت من قريب، وأغلبها أعمال قديمة", e.take(30))
     }
 
     /** One card per work: a site copy of a library work goes onto that work's card (it plays from there when nothing is on Real-Debrid). */

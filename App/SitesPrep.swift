@@ -95,7 +95,8 @@ extension NetworkWatch {
             guard let s = SiteFeed.Setup(p.name, depth: .deep, model: m) else { store.update { $0.prep[p.id] = nowMs() }; return true }
             let hits = await SiteFeed.hits(s, depth: .deep)
             if Task.isCancelled { return true }
-            store.update { $0.prepared(p.id, hits, now: nowMs()) }
+            let hers = Self.works(p, m)
+            store.update { $0.prepared(p.id, hits, now: nowMs(), works: hers) }
             return true
         case .work(let w)?:
             guard let q = SitesQuery.forWork(w) else { store.update { $0.triedWork(w.key, nil, who: [], now: nowMs()) }; return true }
@@ -106,6 +107,10 @@ extension NetworkWatch {
             return true
         case nil: return false
         }
+    }
+
+    private static func works(_ p: Performer, _ m: AppModel) -> [String: FavCore.WorkGroup] {
+        Dictionary(m.works.filter { g in g.who.contains { $0.id == p.id } }.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
     /// داخل مهمة iOS الخلفية: لين [seconds] أو يخلص الشغل.
@@ -131,7 +136,8 @@ extension NetworkWatch {
             guard let s = SiteFeed.Setup(p.name, depth: .row, model: m) else { continue }
             let hits = await SiteFeed.hits(s, depth: .row)
             if Task.isCancelled { return }
-            store.update { if hits.isEmpty { $0.nothing(p.id, now: nowMs()) } else { $0.step(p.id, hits, now: nowMs()) } }
+            let hers = Self.works(p, m)
+            store.update { if hits.isEmpty { $0.nothing(p.id, now: nowMs()) } else { $0.step(p.id, hits, now: nowMs(), works: hers) } }
         }
     }
 }

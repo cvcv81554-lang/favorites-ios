@@ -78,8 +78,40 @@ object UserSites {
     val testing: StateFlow<Set<String>> = busy
     private var job: Job? = null
 
+    // ── a site of the app that changed ──────────────────────────────────────────
+
+    /** Site id → how it is searched now, read from the site itself ([repair]). [UserSite.name] is the id; a try that found nothing is kept for its time. */
+    private val _fixed = MutableStateFlow<Map<String, UserSite>>(emptyMap())
+
+    /** It gave nothing for long and was not read anew in the last week. */
+    internal fun broken(d: SiteDef, now: Long): Boolean = !d.id.startsWith("u.") && d.id !in Sites.dead && now - (_fixed.value[d.id]?.at ?: 0) > HealthRules.WEEK &&
+        HealthRules.changed(SiteHealth.log(d.id))
+
+    @Synchronized private fun keep(s: UserSite) {
+        _fixed.value = _fixed.value + (s.name to s)
+        prefs?.edit()?.putString("siteFixed", json.encodeToString(ListSerializer(UserSite.serializer()), _fixed.value.values.toList()))?.apply()
+    }
+    /** It had its look: not again for a week. */
+    internal fun looked(d: SiteDef) { if (!d.id.startsWith("u.")) keep((_fixed.value[d.id] ?: UserSite("", d.id)).copy(at = System.currentTimeMillis())) }
+
+    /** Looks for the search of [d] on the site itself, as for an added one. true = it answers again, with the new address. */
+    internal suspend fun repair(d: SiteDef): Boolean {
+        if (d.id.startsWith("u.") || d.id in Sites.dead || com.favlib.tv.data.DemoLaunch.active) return false
+        val host = Sites.baseDomain(Capture.host(d.base.ifEmpty { d.browse }.ifEmpty { d.search }))
+        val r = withTimeoutOrNull(100_000) { examine(host) } ?: return false
+        // the road to it is closed: says nothing about the site
+        if (r.test == SiteTest.BLOCKED || r.test == SiteTest.OFFLINE) return false
+        if (!r.test.searchable) return false
+        keep(r.copy(name = d.id, at = System.currentTimeMillis()))
+        Sites.setFixed(_fixed.value)
+        com.favlib.tv.diag.Diag.event("search", "صلّحت ${d.name}", "لقيت بحثه الجديد من الموقع نفسه")
+        return true
+    }
+
     internal fun init(p: SharedPreferences) {
         prefs = p
+        _fixed.value = p.getString("siteFixed", null)?.let { s -> runCatching { json.decodeFromString(ListSerializer(UserSite.serializer()), s) }.getOrNull() }.orEmpty().associateBy { it.name }
+        Sites.setFixed(_fixed.value)
         _sites.value = p.getString("userSites", null)?.let { s -> runCatching { json.decodeFromString(ListSerializer(UserSite.serializer()), s) }.getOrNull() }.orEmpty()
         Sites.setExtra(_sites.value.mapNotNull { it.def() })
     }
@@ -224,7 +256,7 @@ object UserSites {
         job = scope.launch {
             try {
                 val names = names()
-                (builtin.map { d -> async { gate.withPermit { idle(); step(answers(d, names)) } } } +
+                (builtin.map { d -> async { gate.withPermit { idle(); step(answers(Sites.byId(d.id) ?: d, names)) } } } +
                     hosts.map { h -> async { gate.withPermit { idle(); step(run(h, ready = _sites.value.none { it.host == h && !it.ready })?.def() != null) } } }).awaitAll()
             } finally { _check.update { it?.copy(running = false) } }
         }
@@ -248,15 +280,16 @@ object UserSites {
         return emptyList()
     }
 
-    private suspend fun answers(d: SiteDef, names: List<String>): Boolean {
+    private suspend fun answers(d: SiteDef, names: List<String>, again: Boolean = true): Boolean {
         for (n in names.take(2) + names.last()) {
-            val hits = quiet { withTimeoutOrNull(22_000) { Sites.searchForTest(d, n) } } ?: return false
+            val hits = quiet { withTimeoutOrNull(22_000) { Sites.searchForTest(d, n) } } ?: break
             if (hits.count { SiteFinder.relevant(it.title + " " + it.page.replace('/', ' ') + " " + it.names.joinToString(" "), Match.words(n)) } >= 2) {
                 Sites.setEnabled(d.id, true, his = false)
                 return true
             }
         }
-        return false
+        // it answers and gives nothing of hers: its search changed
+        return again && repair(d) && Sites.byId(d.id)?.let { answers(it, names, again = false) } == true
     }
 
     // ── a site that dies ────────────────────────────────────────────────────────
@@ -297,7 +330,9 @@ object UserSites {
         if (com.favlib.tv.data.DemoLaunch.active) return
         if (later?.isActive == true || job?.isActive == true) return
         val p = prefs ?: return
-        val tried = p.getStringSet("readyTried", emptySet()).orEmpty()
+        // "host", or "host@day" when it didn't open: it may have been the network, so again after two weeks
+        val day = System.currentTimeMillis() / 86_400_000L
+        val tried = p.getStringSet("readyTried2", emptySet()).orEmpty().filter { '@' !in it || day - (it.substringAfter('@').toLongOrNull() ?: 0) < 14 }.mapTo(HashSet()) { it.substringBefore('@') }
         val have = _sites.value.map { it.host }.toSet()
         val fresh = READY.filter { it !in tried && it !in have && Sites.byHost(it) == null }
         val old = _sites.value.filter { it.v < TEST && !it.paused }.map { it.host }
@@ -307,8 +342,10 @@ object UserSites {
             delay(20_000)
             for ((h, isNew) in todo) {
                 idle()
-                gate.withPermit { run(h, ready = isNew || _sites.value.firstOrNull { it.host == h }?.ready == true) } ?: continue
-                if (isNew) p.edit().putStringSet("readyTried", p.getStringSet("readyTried", emptySet()).orEmpty() + h).apply()
+                if (!SitePrep.routeOk()) return@launch
+                val r = gate.withPermit { run(h, ready = isNew || _sites.value.firstOrNull { it.host == h }?.ready == true) } ?: continue
+                if (isNew) p.edit().putStringSet("readyTried2", p.getStringSet("readyTried2", emptySet()).orEmpty().filterTo(HashSet()) { it.substringBefore('@') != h } +
+                    (if (r.test == SiteTest.OFFLINE || r.test == SiteTest.BLOCKED) "$h@$day" else h)).apply()
             }
         }
     }
@@ -336,5 +373,13 @@ object UserSites {
         "justporn.com", "hoes.tube", "momzr.com", "hd21.com", "tubeon.com", "vivatube.com", "viptube.com", "ah-me.com",
         "lesbify.com", "tukif.com", "pornoeggs.com", "playvids.com", "pornmonde.com", "serviporno.com", "xxxvogue.net", "theyarehuge.com",
         "lesbianbliss.com", "hqbang.com", "fapnado.com", "maturetubehere.com", "bigbumfun.com",
+        // added 2027-01-01 by name only
+        "txxx.com", "hclips.com", "upornia.com", "hdzog.com", "hotmovs.com", "tubepornclassic.com", "vxxx.com", "inporn.com",
+        "pornl.com", "beeg.com", "slutload.com", "gotporn.com", "porn.com", "pornhd.com", "yourlust.com", "sexu.com",
+        "fuqer.com", "h2porn.com", "xcum.com", "cliphunter.com", "pervclips.com", "zbporn.com", "xtits.com", "xtits.xxx",
+        "freshporno.net", "neporn.com", "porn7.xxx", "pornmaki.com", "bigporn.com", "hdporn.com", "pornburst.xxx", "pornktube.tv",
+        "pornditt.com", "hdtube.porn", "sextvx.com", "whoreshub.com", "fullporner.com", "xxxfiles.com", "longvideos.xxx", "xxxdan.com",
+        "heroero.com", "homemoviestube.com", "alohatube.com", "tubegalore.com", "madthumbs.com", "bellesa.co", "pornalin.com", "sexvid.porn",
+        "hdpussy.xxx", "porngo.xxx", "pornstar.tube", "xfreehd.com", "hdbraze.com", "pornwild.to", "netfapx.com", "pornxp.com",
     )
 }

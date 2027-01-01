@@ -299,7 +299,7 @@ final class SiteFacts: @unchecked Sendable {
         stats[id] = (stats[id] ?? SiteStats()).add(ok: ok, ms: ms, height: height)
         if let x = try? JSONEncoder().encode(stats) { d.set(x, forKey: "sites_stats") }
     }
-    func note(_ id: String, _ r: SiteResult) { health[id] = r; UserSites.shared.noted(id, failed: r.failed) }
+    func note(_ id: String, _ r: SiteResult) { health[id] = r; UserSites.shared.noted(id, failed: r.failed, count: r.count) }
     func count(_ hits: [SiteHit]) { for h in hits { for c in h.copies where (met[c.siteId]?.count ?? 0) < 5000 { met[c.siteId, default: []].insert(c.page) } } }
     func metCount(_ id: String) -> Int { met[id]?.count ?? 0 }
     func recentlyFailed(_ id: String) -> Bool { health[id]?.recentlyFailed() ?? false }
